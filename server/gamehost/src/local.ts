@@ -29,6 +29,8 @@ export interface LaunchInput {
   maxPlayers: number;
   /** A private writable folder for this server (Godot's user://). */
   dataDir: string;
+  /** T-20: run this project folder instead of the installed game (a hot-reload restart). */
+  projectDir?: string;
 }
 
 /**
@@ -48,9 +50,21 @@ export interface WorldsHook {
   session(partyId: string, gameSlug: string, opts: { gameVersion?: string }): WorldSessionLike;
 }
 
+/**
+ * T-20 hot reload, seen from the host (server/livereload LiveReload.hook()):
+ * which project folder a version runs from, and the Reload addon's flags
+ * (its control folder inside dataDir, the restart snapshot to restore).
+ */
+export interface ReloadHook {
+  projectDir(partyId: string, gameSlug: string, version: string): string | undefined;
+  args(input: { partyId: string; gameSlug: string; version: string; dataDir: string }): string[];
+}
+
 export interface LocalOptions {
   /** T-24 persistent worlds: saves for every world this host runs. */
   worlds?: WorldsHook;
+  /** T-20 hot reload: project folders and flags per launch. */
+  reload?: ReloadHook;
   ports: PortPool;
   /** The command for one game server; undefined when the game is not installed. */
   launch: (input: LaunchInput) => LaunchSpec | undefined;
@@ -107,13 +121,15 @@ export class LocalGameHost implements GameHost {
   private launches = 0;
   private changes = new Emitter<GameInfo>();
   private readonly logBook: LogBook;
-  private readonly o: Required<Omit<LocalOptions, "logs" | "worlds" | "onNotice">>;
+  private readonly o: Required<Omit<LocalOptions, "logs" | "worlds" | "onNotice" | "reload">>;
   private readonly worlds?: WorldsHook;
+  private readonly reload?: ReloadHook;
   private readonly onNotice?: (partyId: string, text: string) => void;
 
   constructor(opts: LocalOptions) {
     this.logBook = opts.logs ?? new LogBook();
     this.worlds = opts.worlds;
+    this.reload = opts.reload;
     this.onNotice = opts.onNotice;
     this.o = {
       maxPlayers: 6,
@@ -128,7 +144,7 @@ export class LocalGameHost implements GameHost {
       saveGraceMs: 3_000,
       host: "127.0.0.1",
       ...opts,
-    } as Required<Omit<LocalOptions, "logs" | "worlds" | "onNotice">>;
+    } as Required<Omit<LocalOptions, "logs" | "worlds" | "onNotice" | "reload">>;
   }
 
   /** Runs start/stop for one party one at a time (friends pressing Join together). */
@@ -155,13 +171,16 @@ export class LocalGameHost implements GameHost {
 
   private async startNow(req: StartRequest): Promise<StartResult> {
     const cur = this.entries.get(req.partyId);
+    let kept: string | undefined;
     if (cur && !cur.stopping && (cur.info.status === "starting" || cur.info.status === "running")) {
       if (cur.info.gameSlug === req.gameSlug && cur.info.version === req.version) return { url: cur.info.url, token: cur.info.token };
+      if (req.keepToken && cur.info.gameSlug === req.gameSlug) kept = cur.info.token;
       await this.stopNow(req.partyId, `switching to ${req.gameSlug} ${req.version}`);
     }
-    const token = newGameToken();
+    const token = kept ?? newGameToken();
     const dataDir = join(this.o.dataRoot, `${req.partyId}-${++this.launches}`);
-    const probe = this.o.launch({ ...req, port: 0, token, maxPlayers: this.o.maxPlayers, dataDir });
+    const projectDir = this.reload?.projectDir(req.partyId, req.gameSlug, req.version);
+    const probe = this.o.launch({ ...req, port: 0, token, maxPlayers: this.o.maxPlayers, dataDir, projectDir });
     if (!probe) throw new Error(`game ${req.gameSlug} is not installed on this server`);
     const port = await this.o.ports.take();
     if (port === undefined) throw new Error("no free game server slot: too many worlds are running");
@@ -264,7 +283,8 @@ export class LocalGameHost implements GameHost {
     const { partyId, gameSlug, version, token } = e.info;
     const dataDir = e.dataDir;
     mkdirSync(dataDir, { recursive: true });
-    const spec = this.o.launch({ partyId, gameSlug, version, port: e.port!, token, maxPlayers: this.o.maxPlayers, dataDir });
+    const projectDir = this.reload?.projectDir(partyId, gameSlug, version);
+    const spec = this.o.launch({ partyId, gameSlug, version, port: e.port!, token, maxPlayers: this.o.maxPlayers, dataDir, projectDir });
     if (!spec) return this.crashed(e, gen, `game ${gameSlug} is not installed`);
     // A new save session per launch: it first collects what a crashed run left.
     e.session = undefined;
@@ -281,7 +301,8 @@ export class LocalGameHost implements GameHost {
         this.log(partyId, "host", `world saves unavailable: ${(err as Error).message}`);
       }
     }
-    const args = e.session ? [...spec.args, ...e.session.args()] : spec.args;
+    const args = e.session ? [...spec.args, ...e.session.args()] : [...spec.args];
+    if (this.reload) args.push(...this.reload.args({ partyId, gameSlug, version, dataDir }));
     let child: ChildProcess;
     try {
       child = spawn(spec.cmd, args, {

@@ -4,10 +4,18 @@ extends RefCounted
 ##   client:  godot --path <kit> -- --url=ws://127.0.0.1:9080 --token=T --name=Ana
 ##   web:     index.html?server=ws://127.0.0.1:9080&token=T&name=Ana
 ##   alone:   no flags (offline: you are the authority, peer 1)
-## Returns a short status line for the HUD.
+## Returns a short status line for the HUD. A world re-instanced while the
+## connection is up (a hot reload, T-20) keeps it: only Net.mode() "none" starts.
 
 
 static func start() -> String:
+	match Net.mode():
+		"server":
+			return "server on port %d" % Net.cli.port
+		"client":
+			return "connected" if Net.is_online_client() else "joining"
+		"offline":
+			return "playing alone"
 	var url: String = Net.cli.url
 	var token: String = Net.cli.token
 	if OS.has_feature("web"):

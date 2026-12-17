@@ -32,6 +32,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-15b | Director hand-off fixes: the pitch (GameSoul.md, the Board's winning card, Opus's fold-in) never promises an add-on parked in Later (`splitAddOns`, `promisesParked` in `server/agents/director/src/soul.ts`); realize keeps the Director's win condition, and its "Not this" line when the solo or online mode still matches (`carryDirectorLines` in `server/agents/producer/src/handoff.ts`; the plan's win-screen task follows); `handoff.test.ts` covers everyone, inspire and leader modes and every IdeateResult field ([task](tasks/T-15b-director-handoff.md)) | T-15b PR |
 | T-27 | M4 wave 1: accounts with passkeys in `server/auth/` (SimpleWebAuthn 14, mounted at `/auth`, same SQLite): accounts (generated avatar, `isAdmin` only from `ADMIN_ACCOUNT_IDS`), several passkeys per account (Add a device), httpOnly Secure SameSite=Lax session cookie with a fresh id at every sign-in, CSRF (JSON + Origin + Sec-Fetch-Site on every mutating route, `X-CSRF-Token` for signed-in ones); "Save my stuff" makes the account and claims every seat the browser holds (member or host token as proof, one account per member record); My games (`/me/games`: hosted or joined, last played, Continue issues a fresh member token for any device); `AuthProvider` with Discord (on only with `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`). Web: `/account`, `/me/games`, links on the home page and party panel. Tests: `make auth-test` (in `make test`: software passkey, session fixation, CSRF, claim race, isAdmin escalation, Discord on a mocked OAuth server), `server/app/tests/accounts.test.ts`, and the virtual-authenticator browser test in `party-e2e`; screenshots `docs/screenshots/T-27/`; decision 0027 | T-27 PR |
 | T-27b | Deploy-safe origin for accounts: `PUBLIC_URL` required with `NODE_ENV=production` (the server stops at boot with a clear error), origin check, passkey rpID and the cookie `Secure` flag from it; `X-Forwarded-Proto`/`-Host`/`-For` believed only from `TRUSTED_PROXY` (IPs, CIDR, `loopback`, `private`), so a client cannot pick its own origin or rate-limit bucket, and behind Fly the passkey rate limit is per person; `server/auth/src/origin.ts`, `deploy/fly.toml` (`TRUSTED_PROXY = "private"`), `docs/deploy.md`. Tests: `server/auth/tests/proxy.test.ts` (in `make auth-test`) and `server/app/tests/boot-origin.test.ts` (real entry point, in `make app-test`). **Covers T-32 fix 6c: T-32 should skip it** | T-27b PR |
+| T-20 | M3 wave 3: hot reload into the live world. `server/livereload/` (`LiveReload`): diffs a merged game against what is live and picks **live patch** (scenes, scripts no autoload holds, resources: a `.pck` from `godot --export-pack` with a generated filtered preset, binary-token scripts, plus an undo pack) or **restart** (`project.godot`, export presets, an autoload and what it preloads, a `class_name`: snapshot, new build with `--reload-restore` and the same token, clients back on their own, old build again if the new one fails); one reload at a time per party; Board notice and status line per reload (what, who asked, how long); a failed reload appends to the failure log and marks the harness run failed. `Reload` autoload in `games/_shared/reload/` (`scripts/game/sync_reload.py --register`): prepare (download plus SHA-256), in-place script reload, re-instance the main scene with `set_state()` on one ordered stream, server-side undo of a broken patch, `{base, patches}` versions with `_hello`, catch-up for late joiners and failed clients (their player state carried over), "world updating..." overlay and reconnect, desktop self-restart or page reload on a new base, crash restarts reload live patches. Hooks: `runHarness({ onMerged })`, `LocalGameHost({ reload })` (`projectDir`, flags), `StartRequest.keepToken`; kit worlds keep their connection when re-instanced (`kit_boot.gd`). `make livereload-test` (in `make test`): unit tests, then real Godot on the platformer kit with the real game host and `/play` proxy, 2 headless friends and a late rendered one: live patch (speed 200 to 400, places and coins kept, all converge), late joiner plus a failed download (both catch up), restart path, broken patch (rolled back, world untouched, logged), no unexpected errors; timings below; decision 0020 | T-20 PR |
 
 ## In progress
 
@@ -235,6 +236,36 @@ from one sentence.
   <https://pr-6.buildparty.pages.dev/smoke/>).
 
 ## Notes for the next worker
+
+- **Hot reload (T-20).** `server/livereload/README.md`,
+  `games/_shared/reload/README.md`, decision 0020. Measured in
+  `make livereload-test` locally (4 cores; CI prints `timings.json`):
+
+  | Path | From apply() to every client updated | Of that: building |
+  |---|---|---|
+  | live patch (2 clients) | 5.2 s | 4.7 s (`--export-pack`, patch and undo in parallel) |
+  | live patch, one client's download fails and it reconnects (3 clients) | 5.4 s | |
+  | restart (autoload change, 3 clients back on the new build) | 2.2 s | 0.06 s copy (already imported) |
+  | broken patch, rolled back on the server | 4.5 s | |
+
+  Follow-ups: (1) wire it in `server/app`: a `LiveReload` per app with
+  `reload: lr.hook()` on the local host, a route serving `patchDir`, `track()`
+  when a party's world starts from its own game build, and `onMerged` on the
+  party's harness runs (today worlds run the image's build and studio
+  builds are dry, so there is nothing to wire it to yet). (2) Kits get the
+  Reload addon with `sync_reload.py --register` (after T-24b, which edits the
+  kits' `project.godot`); until then only the test's kit copy has it. (3) Web
+  clients: the patch URL is resolved on the page's origin and the restart
+  path reloads the page, which serves the image's build: per-party web builds
+  are needed for restart-path changes to reach web players. (4) T-16 rollback
+  can call `apply()` with the older build's folder (same diff, live or
+  restart); not wired. (5) A failed reload's line in the failure log is not
+  yet turned into a `docs/debug-log.md` row (rows need a verified fix).
+  (6) Changing a file an autoload loaded in `_ready` (the kit's music) is
+  classified live but the autoload keeps the old one until a restart.
+  (7) With Persist in the kits (T-24b) a restart restores twice (Persist's
+  save and the reload snapshot): check which lands last and keep the
+  snapshot, it is newer.
 
 - **Game worlds (T-22).** `server/gamehost/README.md`, decision 0022. The
   party server owns one `GameManager` (`createPartyServer(config, {games})`,

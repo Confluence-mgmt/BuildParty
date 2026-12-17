@@ -1,0 +1,364 @@
+/**
+ * LiveReload (T-20, decision 0020): puts a merged change into a party's
+ * running world, within seconds, without anyone leaving the game.
+ *
+ *   const lr = new LiveReload({ godot, workDir, patchDir, patchUrl, host, notice, statusLine });
+ *   new LocalGameHost({ ..., reload: lr.hook() });     // flags and folders per launch
+ *   await lr.track(partyId, { gameSlug, dir, version }) // the base build
+ *   await host.start({ partyId, gameSlug, version })
+ *   // after each harness merge (HarnessOptions.onMerged):
+ *   const r = await lr.apply({ partyId, gameDir, version, who, task })
+ *
+ * apply() diffs the merged game against what is live and picks a path:
+ * - live: export the changed files as a .pck patch (plus an undo pack of the
+ *   files they replace), hand both to the game server's Reload addon, which
+ *   loads the patch, re-instances the world with its state and tells every
+ *   client to do the same. A patch the server cannot load is undone there.
+ * - restart: copy and import the new build, snapshot the world, start the new
+ *   build with the snapshot; clients show "world updating..." and come back.
+ *   If the new build does not come up, the old one starts again from the same
+ *   snapshot.
+ * Every reload ends with a Board notice and a status line (what changed, who
+ * asked, how long); a failed one also with a line in the failure log for the
+ * debugger (docs/debug-log.md rows are added once a fix is verified).
+ */
+import { randomBytes } from "node:crypto";
+import { appendFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { GameInfo, ReloadHook, StartRequest, StartResult } from "../../gamehost/src/index.ts";
+import { classify, type Classification, type ReloadPath } from "./classify.ts";
+import { Control, type ControlResult } from "./control.ts";
+import { diffGames, type GameDiff } from "./diff.ts";
+import { buildPack, importGame } from "./pack.ts";
+
+export interface PatchInfo {
+  id: string;
+  /** What clients download. */
+  url: string;
+  sha256: string;
+  /** res:// paths in the patch. */
+  files: string[];
+  /** Server-side paths. */
+  pck: string;
+  undo: string;
+}
+
+export interface ReloadRequest {
+  partyId: string;
+  /** The game folder after the merge. */
+  gameDir: string;
+  /** A label for the new build (a commit, "v7"): a restart runs it under this name. */
+  version: string;
+  /** Who asked for the change (shown in the notice). */
+  who?: string;
+  /** The task, in plain words. */
+  task?: string;
+}
+
+export interface ReloadResult {
+  ok: boolean;
+  path: ReloadPath;
+  /** From the start of apply() to every client on the new version (or the timeout). */
+  ms: number;
+  /** Building the patch (or copying and importing the new build). */
+  buildMs: number;
+  files: string[];
+  reasons: string[];
+  /** True when no world was running: the change waits for the next start. */
+  queued?: boolean;
+  /** Clients that did not confirm in time (they reconnect and catch up). */
+  lagging?: number;
+  error?: string;
+  rolledBack?: boolean;
+  patch?: string;
+}
+
+interface Party {
+  gameSlug: string;
+  /** The version the game server runs (its base build). */
+  base: string;
+  /** Immutable, imported build folders by version. */
+  dirs: Map<string, string>;
+  /** Mirror of what is live (base plus patches): diffs and undo packs come from here. */
+  tree: string;
+  patches: PatchInfo[];
+  control?: Control;
+  restore?: { version: string; file: string };
+  queue: Promise<unknown>;
+}
+
+export interface LiveReloadOptions {
+  godot: string;
+  /** Build copies, the live mirror, undo packs and snapshots. */
+  workDir: string;
+  /** Patch files clients download: <patchDir>/<partyId>/<id>.pck. */
+  patchDir: string;
+  /** The URL a client fetches a patch file from (absolute, or a path on the play page's origin). */
+  patchUrl: (partyId: string, file: string) => string;
+  host: { start(req: StartRequest): Promise<StartResult>; status(partyId: string): GameInfo | undefined };
+  /** Board notice (plain words, one per reload). */
+  notice?: (partyId: string, text: string) => void;
+  /** Status line (short; "updating...", then the outcome). */
+  statusLine?: (partyId: string, line: string) => void;
+  /** JSON lines, one per failed reload, for the debugger. */
+  failureLog?: string;
+  /** Called when a reload fails (mark the task failed). */
+  onFailed?: (partyId: string, req: ReloadRequest, result: ReloadResult) => void;
+  /** How long the game server may take to apply a patch (clients included). Default 45 s. */
+  applyTimeoutMs?: number;
+  /** How long a restart may take until clients are back. Default 30 s. */
+  restartTimeoutMs?: number;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function copyBuild(from: string, to: string): void {
+  rmSync(to, { recursive: true, force: true });
+  mkdirSync(dirname(to), { recursive: true });
+  cpSync(from, to, { recursive: true, filter: (src) => !/\/(build|\.git|node_modules)$/.test(src) });
+}
+
+function describe(files: string[], reasons: string[]): string {
+  const names = files.map((f) => f.replace(/^res:\/\//, ""));
+  const shown = names.slice(0, 3).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "");
+  return reasons.length ? `${reasons[0]}${reasons.length > 1 ? ` (+${reasons.length - 1})` : ""}` : shown || "no files";
+}
+
+const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+
+export class LiveReload {
+  private parties = new Map<string, Party>();
+  private readonly applyTimeoutMs: number;
+  private readonly restartTimeoutMs: number;
+
+  constructor(private readonly o: LiveReloadOptions) {
+    this.applyTimeoutMs = o.applyTimeoutMs ?? 45_000;
+    this.restartTimeoutMs = o.restartTimeoutMs ?? 30_000;
+    mkdirSync(o.workDir, { recursive: true });
+    mkdirSync(o.patchDir, { recursive: true });
+  }
+
+  /** Pass to LocalGameHost({ reload }): the folder each version runs from and the Reload flags. */
+  hook(): ReloadHook {
+    return {
+      projectDir: (partyId, _slug, version) => this.parties.get(partyId)?.dirs.get(version),
+      args: ({ partyId, version, dataDir }) => {
+        const p = this.parties.get(partyId);
+        if (!p || !p.dirs.has(version)) return [];
+        const dir = join(dataDir, "reload");
+        p.control = new Control(dir);
+        const args = [`--reload-dir=${dir}`, `--reload-base=${version}`];
+        if (version === p.base && p.patches.length) args.push(`--reload-patches=${this.patchesFile(partyId)}`);
+        if (p.restore?.version === version) {
+          args.push(`--reload-restore=${p.restore.file}`);
+          p.restore = undefined;
+        }
+        return args;
+      },
+    };
+  }
+
+  /** What a party's world runs: its base build and the patches on top. */
+  version(partyId: string): { base: string; patches: string[] } | undefined {
+    const p = this.parties.get(partyId);
+    return p ? { base: p.base, patches: p.patches.map((x) => x.id) } : undefined;
+  }
+
+  /** The base build a party's world starts from (copied and imported here). */
+  async track(partyId: string, b: { gameSlug: string; dir: string; version: string }): Promise<void> {
+    const vdir = await this.installBuild(partyId, b.dir, b.version);
+    const tree = join(this.o.workDir, partyId, "tree");
+    copyBuild(vdir, tree);
+    this.parties.set(partyId, {
+      gameSlug: b.gameSlug,
+      base: b.version,
+      dirs: new Map([[b.version, vdir]]),
+      tree,
+      patches: [],
+      queue: Promise.resolve(),
+    });
+  }
+
+  forget(partyId: string): void {
+    this.parties.delete(partyId);
+    rmSync(join(this.o.workDir, partyId), { recursive: true, force: true });
+    rmSync(join(this.o.patchDir, partyId), { recursive: true, force: true });
+  }
+
+  /** Puts a merged change into the party's world (one reload at a time per party). */
+  apply(req: ReloadRequest): Promise<ReloadResult> {
+    const p = this.parties.get(req.partyId);
+    if (!p) return Promise.reject(new Error(`party ${req.partyId} has no tracked world (call track() first)`));
+    const run = p.queue.then(() => this.applyNow(p, req));
+    p.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async applyNow(p: Party, req: ReloadRequest): Promise<ReloadResult> {
+    const t0 = Date.now();
+    const d = diffGames(p.tree, req.gameDir);
+    const c = classify(d, p.tree, req.gameDir);
+    const base: ReloadResult = { ok: true, path: c.path, ms: 0, buildMs: 0, files: c.files, reasons: c.reasons };
+    if (c.path === "none") return { ...base, ms: Date.now() - t0 };
+    this.o.statusLine?.(req.partyId, `Updating the world: ${describe(c.files, c.reasons)}...`);
+    let r: ReloadResult;
+    try {
+      r = c.path === "live" ? await this.live(p, req, d, c, t0) : await this.restart(p, req, c, t0);
+    } catch (e) {
+      r = { ...base, ok: false, ms: Date.now() - t0, error: (e as Error).message };
+    }
+    this.report(req, r);
+    return r;
+  }
+
+  private async live(p: Party, req: ReloadRequest, d: GameDiff, c: Classification, t0: number): Promise<ReloadResult> {
+    const id = `p${p.patches.length + 1}-${randomBytes(4).toString("hex")}`;
+    const pck = join(this.o.patchDir, req.partyId, `${id}.pck`);
+    const undoFile = join(this.o.workDir, req.partyId, "undo", `${id}.pck`);
+    const scratchRoot = join(this.o.workDir, "scratch");
+    const [patch, undo] = await Promise.all([
+      buildPack({ godot: this.o.godot, gameDir: req.gameDir, files: c.files, outFile: pck, scratchRoot }),
+      c.undoFiles.length ? buildPack({ godot: this.o.godot, gameDir: p.tree, files: c.undoFiles, outFile: undoFile, scratchRoot }) : undefined,
+    ]);
+    const buildMs = Date.now() - t0;
+    const info: PatchInfo = { id, url: this.o.patchUrl(req.partyId, `${id}.pck`), sha256: patch.sha256, files: c.files, pck, undo: undo?.file ?? "" };
+    const out: ReloadResult = { ok: true, path: "live", ms: 0, buildMs, files: c.files, reasons: [], patch: id };
+    if (!this.running(req.partyId, p)) {
+      this.accept(p, req, d, info);
+      return { ...out, ms: Date.now() - t0, queued: true };
+    }
+    const res: ControlResult = await p.control!.request({ action: "patch", patch: info }, this.applyTimeoutMs);
+    if (!res.ok) {
+      return { ...out, ok: false, ms: Date.now() - t0, error: res.error ?? "the patch did not load", rolledBack: res.rolled_back === true };
+    }
+    this.accept(p, req, d, info);
+    const clients = (res.clients ?? {}) as Record<string, boolean>;
+    const resync = Array.isArray(res.resync) ? res.resync.length : 0;
+    const lagging = Object.values(clients).filter((v) => v !== true).length + resync;
+    return { ...out, ms: Date.now() - t0, lagging };
+  }
+
+  private async restart(p: Party, req: ReloadRequest, c: Classification, t0: number): Promise<ReloadResult> {
+    const prev = { base: p.base, patches: p.patches };
+    const vdir = await this.installBuild(req.partyId, req.gameDir, req.version);
+    p.dirs.set(req.version, vdir);
+    const buildMs = Date.now() - t0;
+    const out: ReloadResult = { ok: true, path: "restart", ms: 0, buildMs, files: c.files, reasons: c.reasons };
+    const commit = () => {
+      p.base = req.version;
+      p.patches = [];
+      this.writePatches(req.partyId, p);
+      copyBuild(vdir, p.tree);
+    };
+    if (!this.running(req.partyId, p)) {
+      commit();
+      return { ...out, ms: Date.now() - t0, queued: true };
+    }
+    const snap = join(this.o.workDir, req.partyId, "snapshots", `${Date.now()}.json`);
+    mkdirSync(dirname(snap), { recursive: true });
+    const before = p.control!.status();
+    const players = before?.players ?? 0;
+    const res = await p.control!.request({ action: "restart", base: req.version, state_out: snap }, 10_000);
+    if (!res.ok) throw new Error(`could not snapshot the world: ${res.error ?? "unknown"}`);
+    p.restore = { version: req.version, file: snap };
+    const started = Date.now();
+    let up = false;
+    try {
+      await this.o.host.start({ partyId: req.partyId, gameSlug: p.gameSlug, version: req.version, keepToken: true });
+      up = await this.waitBack(req.partyId, p, req.version, players, this.restartTimeoutMs - (Date.now() - started));
+    } catch {
+      up = false;
+    }
+    if (up || this.o.host.status(req.partyId)?.status === "running") {
+      if (!up) out.lagging = players;
+      commit();
+      return { ...out, ms: Date.now() - t0 };
+    }
+    // The new build did not come up: the previous one again, from the same snapshot.
+    const error = this.o.host.status(req.partyId)?.error ?? "the new build did not start";
+    p.restore = { version: prev.base, file: snap };
+    await this.o.host.start({ partyId: req.partyId, gameSlug: p.gameSlug, version: prev.base, keepToken: true }).catch(() => undefined);
+    return { ...out, ok: false, ms: Date.now() - t0, error, rolledBack: true };
+  }
+
+  /** Until the new server runs `version` and every player who was in is back on it. */
+  private async waitBack(partyId: string, p: Party, version: string, players: number, ms: number): Promise<boolean> {
+    const end = Date.now() + Math.max(ms, 1000);
+    while (Date.now() < end) {
+      const s = p.control?.status();
+      if (s && s.version?.base === version && (s.current ?? 0) >= players && this.o.host.status(partyId)?.status === "running") return true;
+      if (this.o.host.status(partyId)?.status === "crashed") return false;
+      await sleep(50);
+    }
+    return false;
+  }
+
+  private running(partyId: string, p: Party): boolean {
+    return this.o.host.status(partyId)?.status === "running" && p.control !== undefined;
+  }
+
+  private accept(p: Party, req: ReloadRequest, d: GameDiff, info: PatchInfo): void {
+    p.patches.push(info);
+    this.writePatches(req.partyId, p);
+    // The mirror follows: next diff starts from what is live now.
+    for (const f of [...d.changed, ...d.added]) {
+      mkdirSync(dirname(join(p.tree, f)), { recursive: true });
+      cpSync(join(req.gameDir, f), join(p.tree, f));
+    }
+    for (const f of d.removed) rmSync(join(p.tree, f), { force: true });
+  }
+
+  private patchesFile(partyId: string): string {
+    return join(this.o.workDir, partyId, "patches.json");
+  }
+
+  /** Server-side list a restarted server (crash restart) loads before the world starts. */
+  private writePatches(partyId: string, p: Party): void {
+    mkdirSync(join(this.o.workDir, partyId), { recursive: true });
+    writeFileSync(this.patchesFile(partyId), JSON.stringify({ base: p.base, patches: p.patches }));
+  }
+
+  private async installBuild(partyId: string, dir: string, version: string): Promise<string> {
+    const vdir = join(this.o.workDir, partyId, "builds", `${version.replace(/[^\w.-]/g, "_")}-${randomBytes(3).toString("hex")}`);
+    copyBuild(dir, vdir);
+    if (!existsSync(join(vdir, ".godot", "global_script_class_cache.cfg")) || !existsSync(join(vdir, ".godot", "imported"))) {
+      await importGame(this.o.godot, vdir, `${vdir}.import.log`);
+    }
+    return vdir;
+  }
+
+  private report(req: ReloadRequest, r: ReloadResult): void {
+    const what = describe(r.files, r.reasons);
+    const by = req.who ? ` (asked by ${req.who}${req.task ? `: "${req.task}"` : ""})` : req.task ? ` ("${req.task}")` : "";
+    if (r.ok) {
+      const how = r.path === "restart" ? "World restarted on the new version" : "Live update";
+      const tail = r.queued ? "; the world is off, so it starts with it next time" : r.lagging ? `; ${r.lagging} player(s) are catching up` : "";
+      this.o.notice?.(req.partyId, `${how} in ${secs(r.ms)}: ${what}${by}${tail}.`);
+      this.o.statusLine?.(req.partyId, `${how}: ${what} in ${secs(r.ms)}`);
+      return;
+    }
+    const kept = r.rolledBack ? "The world went back to the version before it" : "The world kept running";
+    this.o.notice?.(req.partyId, `The update ${what}${by} could not go live: ${r.error}. ${kept}; the task goes back to the queue.`);
+    this.o.statusLine?.(req.partyId, `Update failed: ${what} (${r.error?.split("\n")[0]})`);
+    if (this.o.failureLog) {
+      mkdirSync(dirname(this.o.failureLog), { recursive: true });
+      appendFileSync(
+        this.o.failureLog,
+        JSON.stringify({
+          at: new Date().toISOString(),
+          stage: "hot-reload",
+          partyId: req.partyId,
+          version: req.version,
+          task: req.task,
+          who: req.who,
+          path: r.path,
+          files: r.files,
+          signature: (r.error ?? "").split("\n")[0],
+          error: r.error,
+          rolledBack: r.rolledBack === true,
+        }) + "\n",
+      );
+    }
+    this.o.onFailed?.(req.partyId, req, r);
+  }
+}

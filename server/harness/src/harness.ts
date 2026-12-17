@@ -26,6 +26,14 @@ export interface HarnessOptions {
   /** Merge a passing copy back into gameDir. Default true. */
   merge?: boolean;
   keepCopies?: boolean;
+  /**
+   * T-20 hot reload: runs once right after a passing copy merged into
+   * gameDir; server/livereload's LiveReload.apply puts the change into the
+   * party's running world. `ok: false` (the world rolled itself back) marks
+   * the run "failed" with that error so the task goes back to the queue; the
+   * merge itself stays.
+   */
+  onMerged?: (info: { gameDir: string; task: string; changedFiles: string[] }) => Promise<{ ok: boolean; error?: string } | void>;
 }
 
 export interface HarnessDeps {
@@ -233,6 +241,17 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
         ...j.verdict.criteria.filter((c) => !c.pass).map((c) => `${c.criterion}: ${c.reason}`),
         ...j.verdict.reasons,
       ].join("\n- ")}`;
+    }
+    if (merged && status === "passed" && opts.onMerged) {
+      const files = attempts[attempts.length - 1]?.changedFiles ?? [];
+      const r = await opts.onMerged({ gameDir, task: opts.task, changedFiles: files });
+      if (r && !r.ok) {
+        status = "failed";
+        error = `hot reload into the live world failed: ${r.error ?? "unknown error"}`;
+        log(`[harness] ${error}`);
+      } else {
+        log(`[harness] hot reload: done`);
+      }
     }
   } catch (e) {
     status = "error";

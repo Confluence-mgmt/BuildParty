@@ -1,4 +1,4 @@
-.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test
+.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test
+test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
@@ -33,6 +33,24 @@ gamehost-test:
 	cd server/gamehost && npm ci --no-audit --no-fund --loglevel=error
 	cd server/gamehost && npm run typecheck && npm test
 	cd server/gamehost && GODOT=$$(../../scripts/ci/install-godot.sh) npm run test:godot
+
+# T-20 hot reload (server/livereload + games/_shared/reload): typecheck, unit
+# tests (diff, live-or-restart rules, patch preset, control files), then the
+# real thing on the platformer kit: a world under the real game host, 2
+# headless friends and a late one (rendered under Xvfb for screenshots): live
+# patch, a failed download that reconnects, restart path, broken-patch
+# rollback. Times in build/livereload/timings.json, screenshots in
+# build/livereload/shots/ (printed as base64 on CI).
+livereload-test:
+	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
+	  sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 >/dev/null; fi
+	cd server/livereload && npm ci --no-audit --no-fund --loglevel=error
+	test -d server/gamehost/node_modules || (cd server/gamehost && npm ci --no-audit --no-fund --loglevel=error)
+	cd server/livereload && npm run typecheck && npm test
+	cd server/livereload && GODOT=$$(../../scripts/ci/install-godot.sh) ../../scripts/ci/with-display.sh npm run test:godot
+	@if [ "$$CI" = "true" ]; then for f in build/livereload/shots/*.png; do \
+	  if [ -f "$$f" ]; then echo "::group::$$f base64"; base64 -w0 "$$f"; echo; echo "::endgroup::"; fi; done; \
+	  cat build/livereload/timings.json; fi
 
 # T-19 multiplayer kits: every Godot check per kit (import, GUT, Web export,
 # screenshot, and kit_check.py: a server, 2 clients and a late joiner converge).

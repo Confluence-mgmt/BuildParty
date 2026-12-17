@@ -130,4 +130,4 @@ Rules for kit authors:
 
 No client-side interpolation or prediction (fine on nearby servers, laggy
 far away); `wss://` comes from the app's `/play/:partyId` proxy behind its TLS (T-22, decision 0022); no automatic
-reconnect; hot reload is T-20, persistence T-24.
+reconnect (the Reload addon's restart path reconnects, T-20, `games/_shared/reload/`); persistence T-24.

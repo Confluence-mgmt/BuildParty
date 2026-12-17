@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EdgegapGameHost } from "./edgegap.ts";
-import { LocalGameHost, type LaunchSpec, type WorldsHook } from "./local.ts";
+import { LocalGameHost, type LaunchSpec, type ReloadHook, type WorldsHook } from "./local.ts";
 import { GameManager, type ManagerOptions } from "./manager.ts";
 import { parsePortRange, PortPool } from "./ports.ts";
 import { jsonLogPrinter, LogBook } from "./util.ts";
@@ -48,8 +48,9 @@ export function defaultWorldsDir(env: NodeJS.ProcessEnv = process.env): string {
 
 /** Godot as a headless game server for one party (T-18's Net flags). */
 export function godotLaunch(godot: string, worldsDir: string) {
-  return (i: { gameSlug: string; port: number; token: string; maxPlayers: number }): LaunchSpec | undefined => {
-    const dir = gameProjectDir(worldsDir, i.gameSlug);
+  return (i: { gameSlug: string; port: number; token: string; maxPlayers: number; projectDir?: string }): LaunchSpec | undefined => {
+    // T-20: a hot-reload restart runs the new build from LiveReload's folder.
+    const dir = i.projectDir ?? gameProjectDir(worldsDir, i.gameSlug);
     if (!dir) return undefined;
     return {
       cmd: godot,
@@ -66,12 +67,12 @@ export interface FromEnvResult {
 
 export function createGameManagerFromEnv(
   env: NodeJS.ProcessEnv = process.env,
-  opts: ManagerOptions & { print?: boolean; worlds?: WorldsHook } = {},
+  opts: ManagerOptions & { print?: boolean; worlds?: WorldsHook; reload?: ReloadHook } = {},
 ): FromEnvResult {
   const want = (env.BP_GAME_HOST || "auto").toLowerCase();
   if (want === "off") return { summary: "game servers off (BP_GAME_HOST=off)" };
   const logs = new LogBook(500, opts.print === false ? undefined : jsonLogPrinter);
-  const { worlds, print: _print, ...rest } = opts;
+  const { worlds, reload, print: _print, ...rest } = opts;
   const managerOpts: ManagerOptions = { idleMs: num(env, "BP_GAME_IDLE_MINUTES", 10) * 60_000, ...rest };
   let note = "";
   if (want === "edgegap" || want === "auto") {
@@ -96,6 +97,7 @@ export function createGameManagerFromEnv(
   let manager: GameManager | undefined;
   const host = new LocalGameHost({
     worlds,
+    reload,
     onNotice: (partyId, text) => manager?.notice(partyId, text),
     ports: new PortPool(range.from, range.to),
     launch: godotLaunch(godot, worldsDir),

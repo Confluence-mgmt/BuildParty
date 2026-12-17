@@ -212,3 +212,51 @@ test("acceptance criteria are matched by name, not count, after de-duplication",
   assert.equal(verdictPasses(v([crit("sprite is red"), crit("anything")]), ["sprite is red", "Sprite is red"]), false);
   assert.equal(verdictPasses(v([]), []), false);
 });
+
+test("T-20: onMerged runs after the merge; a failed hot reload marks the run failed", async () => {
+  const script = "scripts/player_controller.gd";
+  const edit = () =>
+    new FakeWorker([
+      (t) => {
+        t.edit(script, "walk_speed: float = 5.0", "walk_speed: float = 10.0");
+      },
+    ]);
+  const calls: { gameDir: string; task: string; changedFiles: string[]; merged: boolean }[] = [];
+  let g = scratchGame(FPS_TEMPLATE);
+  const ok = await runHarness(
+    opts(g, {
+      onMerged: async (i) => {
+        calls.push({ ...i, merged: /walk_speed: float = 10\.0/.test(readFileSync(join(i.gameDir, script), "utf8")) });
+        return { ok: true };
+      },
+    }),
+    { lead: new FakeLead(), worker: edit(), judge: new FakeJudge(), checks: new FakeChecks() },
+  );
+  assert.equal(ok.status, "passed", ok.failureReport);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0]!.changedFiles, [script]);
+  assert.equal(calls[0]!.merged, true, "the hook sees the merged game");
+
+  g = scratchGame(FPS_TEMPLATE);
+  const bad = await runHarness(opts(g, { onMerged: async () => ({ ok: false, error: "script kit/player.gd does not load" }) }), {
+    lead: new FakeLead(),
+    worker: edit(),
+    judge: new FakeJudge(),
+    checks: new FakeChecks(),
+  });
+  assert.equal(bad.status, "failed");
+  assert.equal(bad.merged, true);
+  assert.match(bad.error ?? "", /hot reload into the live world failed: script kit\/player\.gd does not load/);
+  assert.match(bad.failureReport ?? "", /hot reload/);
+
+  g = scratchGame(FPS_TEMPLATE);
+  let called = false;
+  const off = await runHarness(opts(g, { merge: false, onMerged: async () => void (called = true) }), {
+    lead: new FakeLead(),
+    worker: edit(),
+    judge: new FakeJudge(),
+    checks: new FakeChecks(),
+  });
+  assert.equal(off.status, "passed");
+  assert.equal(called, false, "no merge, no hot reload");
+});
