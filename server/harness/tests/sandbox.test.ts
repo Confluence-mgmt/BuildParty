@@ -166,6 +166,18 @@ test("a timed-out process that left its process group is still killed", { skip: 
   assert.equal(existsSync(marker), false, "setsid child died with the pid namespace");
 });
 
+test("nothing outlives a timeout even without network or filesystem policy", { skip: !netnsAvailable() && "no unprivileged namespaces here" }, async () => {
+  const marker = join(dir, `survivor-open-${Date.now()}`);
+  const r = await runSandboxed("bash", ["-c", `setsid bash -c 'sleep 3; touch ${marker}' & sleep 30`], {
+    ...base,
+    timeoutMs: 500,
+    network: { mode: "open" },
+  });
+  assert.equal(r.timedOut, true);
+  await new Promise((res) => setTimeout(res, 4000));
+  assert.equal(existsSync(marker), false);
+});
+
 test("host Unix sockets are unreachable from confined code", { skip: !netnsAvailable() && "no unprivileged namespaces here" }, async () => {
   const { createServer: netServer } = await import("node:net");
   // Outside /tmp on purpose: the private /tmp would hide a socket there anyway.
@@ -194,7 +206,7 @@ test("prlimit missing: refused when isolation is required", async () => {
   const saved = process.env.PATH;
   process.env.PATH = "/nonexistent-bp";
   try {
-    await assert.rejects(runSandboxed("true", [], { ...base, requireIsolation: true }), /isolation required|prlimit/);
+    await assert.rejects(runSandboxed("true", [], { ...base, network: { mode: "open" }, requireIsolation: true }), /prlimit/);
   } finally {
     process.env.PATH = saved;
   }

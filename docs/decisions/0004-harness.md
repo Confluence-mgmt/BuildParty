@@ -63,10 +63,15 @@ writes it with diffs and logs to `build/harness/<run id>/`.
   `/proc/sys`, and dropped capabilities cover what we found; running the
   harness as a non-root user is still the safer default for hosting.
 - Host Unix sockets: `/run` is replaced by an empty read-only tmpfs and every
-  other socket file found at start gets `/dev/null` bound over it. A socket
-  the host creates after that scan, outside `/run`, would still be
-  reachable. In `allowlist` network mode there is no network namespace, so
-  host abstract Unix sockets stay reachable too.
+  other socket file the start-up scan finds gets `/dev/null` bound over it.
+  Known gaps, not kernel-enforced: a socket created after the scan outside
+  `/run`; a socket inside a folder the harness user cannot list (only when the
+  harness runs as non-root; the scan logs those folders to the run log);
+  sockets under `/usr`, `/boot` or `/snap` (skipped for speed). In `allowlist`
+  mode there is no network namespace, so abstract sockets and
+  `/proc/net/unix` stay visible. The real fix is a confined root built from
+  an allowlist of read-only binds instead of the whole host `/` (a seccomp
+  block on Unix sockets would also break Xvfb, which the screenshot needs).
 - Workers can edit tests. CLAUDE.md forbids weakening tests; a later gate
   (T-07 reviewer) should flag deleted or weakened tests in the diff.
 - Judge cost is priced from token usage at list prices; lead and worker cost

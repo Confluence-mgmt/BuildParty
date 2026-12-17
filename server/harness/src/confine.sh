@@ -53,10 +53,19 @@ for r in /run /var/run; do
   [ -d "$r" ] && [ ! -L "$r" ] || continue
   mount -t tmpfs -o ro,mode=755,nosuid,nodev,noexec,size=1m tmpfs "$r" || fail "tmpfs $r"
 done
+# The scan sees only folders this user can list; unreadable ones are logged
+# (see 0004, "Host Unix sockets"). Big read-only system trees are skipped, and
+# the scan is capped at 60 s so a slow network mount cannot stall a run.
+scan_err=$priv_tmp/.bp-socket-scan.err
 while IFS= read -r -d '' sock; do
   mount --bind /dev/null "$sock" || fail "cover socket $sock"
-done < <(find / \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /var/run -o -path "$priv_tmp" \) -prune \
-  -o -type s -print0 2>/dev/null)
+done < <(timeout 60 find / \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /var/run \
+  -o -path "$priv_tmp" -o -path /usr -o -path /boot -o -path /snap \) -prune -o -type s -print0 2>"$scan_err" || true)
+if [ -s "$scan_err" ]; then
+  echo "confine.sh: socket scan could not list $(wc -l < "$scan_err") path(s); sockets there stay reachable:" >&2
+  head -n 20 "$scan_err" >&2
+fi
+rm -f "$scan_err"
 
 # Read-only every mount except /proc (fresh, ours) and the new /dev.
 while read -r _ _ _ _ mp opts _; do

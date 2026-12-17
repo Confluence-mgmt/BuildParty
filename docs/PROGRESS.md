@@ -114,7 +114,10 @@ each PR as `https://pr-<number>.<project>.pages.dev/`.
 - **Harness follow-ups.** Multi-frame screenshots for motion criteria (Genex
   `play with keys`); kernel-enforced network allowlist; give workers a
   sandboxed `check` tool so they can self-verify; flag weakened tests in the
-  worker diff (T-07).
+  worker diff (T-07); build the sandbox root from an allowlist of read-only
+  binds so host Unix sockets are blocked by the kernel, not by a scan (gaps
+  listed in 0004); run `tests/sandbox.test.ts` in the live workflow too, since
+  GitHub's runners skip the namespace tests in the `test` job.
 
 ## Repo settings
 
