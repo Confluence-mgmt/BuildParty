@@ -4,8 +4,8 @@ import { friendJoins, MOCK, noHorizontalScroll, PHONE } from "./helpers";
 
 // T-32b, spec "Edge cases": Mobile only (call-out, chat and the Board usable
 // one-handed at 360 px), Friend joins mid-session (the catch-up card) and
-// Cost runaway (the host's budget meter on a phone). The built client runs
-// against the mock party server; the budget routes are answered in the
+// Cost runaway (the host's usage meter on a phone, T-48). The built client runs
+// against the mock party server; the meter routes are answered in the
 // browser with the shapes server/budget returns (its own tests cover the
 // server side).
 const OUT = process.env.BP_SCREENSHOT_DIR ?? "screenshots";
@@ -77,11 +77,11 @@ test("Mobile only: chat, the Board and the party are usable one-handed at 360 px
   }
   await sam.getByTestId("tab-stage").click();
   await sam.screenshot({ path: `${OUT}/phone-board-360.png` });
-  // The host's party tab too (budget meter, host controls).
+  // The host's party tab too (usage meter, host controls).
   await host.page.route(/\/parties\/[^/]+\/budget$/, (route) => route.fulfill({ json: meterJson({}) }));
   await host.page.reload();
   await host.page.getByTestId("tab-party").click();
-  await expect(host.page.getByRole("region", { name: "Budget" })).toBeVisible();
+  await expect(host.page.getByRole("region", { name: "Building this month" })).toBeVisible();
   await oneHanded(host.page, "the host's party tab");
 });
 
@@ -102,12 +102,14 @@ test("Friend joins mid-session: the catch-up card offers open lanes and the play
   await expect(sam.getByRole("region", { name: "Lanes" })).toContainText("Sam");
 });
 
-test("Cost runaway: the host's budget meter on a phone warns, holds jobs at 100% and raises the budget", async ({ browser }) => {
+// T-48: hosts and players never see money words on these screens.
+const MONEY = /\bbudget|\bcosts?\b|\bspen[dt]|\bdollar|\$\s?\d/i;
+
+test("Cost runaway: the host's Building this month meter on a phone: soft note, pause at the allowance, a big job asks in plain words, no money", async ({ browser }) => {
   mkdirSync(OUT, { recursive: true });
   const host = await hostOnPhone(browser);
   const page = host.page;
-  let state = meterJson({ spentUsd: 20, remainingUsd: 0, used: 1, level: "full", waiting: [{ what: "Robot wander AI", since: Date.now() }] });
-  const raised: number[] = [];
+  let state = meterJson({ spentUsd: 17, remainingUsd: 3, used: 0.85, level: "warn" });
   const answers: unknown[] = [];
   await page.route(/\/parties\/[^/]+\/budget(\/asks\/[^/]+)?$/, async (route) => {
     const req = route.request();
@@ -115,30 +117,65 @@ test("Cost runaway: the host's budget meter on a phone warns, holds jobs at 100%
     if (req.method() === "POST" && /\/asks\//.test(req.url())) {
       answers.push(req.postDataJSON());
       state = { ...state, asks: [] };
-    } else if (req.method() === "POST") {
-      const n = (req.postDataJSON() as { budgetUsd: number }).budgetUsd;
-      raised.push(n);
-      state = meterJson({ budgetUsd: n, spentUsd: 20, remainingUsd: n - 20, used: 20 / n, level: 20 / n >= 0.8 ? "warn" : "ok", asks: [{ id: "a1", memberId: "m1", what: "Build the plan (6 tasks)", usd: 6, jobs: 6, at: Date.now(), held: false }] });
     }
     return route.fulfill({ json: state });
   });
   await page.reload();
   await page.getByTestId("tab-party").click();
-  const meter = page.getByRole("region", { name: "Budget" });
-  await expect(meter.getByRole("alert")).toContainText("Budget used up: $20.00 of $20.00. New jobs wait until you raise it.");
-  await expect(meter).toContainText("1 job waiting for budget:");
+  const meter = page.getByRole("region", { name: "Building this month" });
+  await expect(meter.getByRole("meter", { name: "Building this month" })).toHaveAttribute("aria-valuenow", "85");
+  await expect(meter.getByRole("status")).toContainText("You're close to this month's building allowance; your plan resets on");
+  await meter.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}/phone-usage-warn-360.png` });
+
+  // At the allowance: building pauses until the reset date, or upgrade (a placeholder); the host has nothing to raise.
+  state = meterJson({ spentUsd: 20, remainingUsd: 0, used: 1, level: "full", waiting: [{ what: "Robot wander AI", since: Date.now() }] });
+  await expect(meter.getByRole("status")).toContainText("Building pauses until", { timeout: 10_000 });
+  await expect(meter.getByRole("status")).toContainText("or upgrade your plan.");
+  await expect(meter.getByRole("link", { name: "Upgrade your plan" })).toBeVisible();
+  await expect(meter).toContainText("1 job paused until building resumes:");
+  await expect(meter.getByRole("button", { name: /Raise/ })).toHaveCount(0);
+  expect(await meter.textContent()).not.toMatch(MONEY);
   await noHorizontalScroll(page);
-  await page.screenshot({ path: `${OUT}/phone-budget-full-360.png` });
-  await meter.getByRole("button", { name: /^Raise to \$/ }).click();
-  expect(raised).toHaveLength(1);
-  expect(raised[0]).toBeGreaterThan(20);
-  // The next big job asks first: an estimate that waits for a yes.
+  await oneHanded(page, "the usage meter");
+  await meter.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}/phone-usage-full-360.png` });
+
+  // The next big job asks first, in plain words, and waits for a yes.
+  state = meterJson({ asks: [{ id: "a1", memberId: "m1", what: "Build the plan (6 tasks)", usd: 6, jobs: 6, at: Date.now(), held: false }] });
   const ask = meter.getByRole("listitem", { name: "Build the plan (6 tasks)" });
-  await expect(ask).toContainText("costs about $6.00 (6 jobs). Start it?");
-  await page.screenshot({ path: `${OUT}/phone-budget-estimate-360.png` });
-  await ask.getByRole("button", { name: "Yes, start it" }).click();
+  await expect(ask).toContainText("this is a big one, it'll take a while. Go ahead?", { timeout: 10_000 });
+  expect(await meter.textContent()).not.toMatch(MONEY);
+  await ask.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}/phone-usage-ask-360.png` });
+  await ask.getByRole("button", { name: "Yes, go ahead" }).click();
   expect(answers).toEqual([{ yes: true }]);
   await expect(ask).toHaveCount(0);
+});
+
+test("Plan approval on a phone: what gets built, how long, a light usage note for the host, no money", async ({ browser }) => {
+  mkdirSync(OUT, { recursive: true });
+  const host = await hostOnPhone(browser);
+  const page = host.page;
+  await page.route(/\/parties\/[^/]+\/budget$/, (route) => route.fulfill({ json: meterJson({ taskUsd: 1, budgetUsd: 100 }) }));
+  await page.request.post(`${MOCK}/mock/parties/${host.partyId}/seed`);
+  const sam = await friendJoins(browser, host.invite, "Sam");
+  await page.request.post(`${MOCK}/mock/parties/${host.partyId}/approval`);
+  await page.getByTestId("tab-stage").click();
+  const panel = page.getByRole("region", { name: /Approve the plan/ });
+  await expect(panel.getByRole("list", { name: "What gets built" })).toBeVisible();
+  await expect(panel).toContainText(/Should take about \d+ minutes\. Uses about \d+% of this month's building\./);
+  expect(await panel.textContent()).not.toMatch(MONEY);
+  await oneHanded(page, "the plan approval");
+  await panel.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${OUT}/phone-plan-approval-host-360.png` });
+  // A friend sees what and how long, without the usage note.
+  await sam.getByTestId("tab-stage").click();
+  const theirs = sam.getByRole("region", { name: /Approve the plan/ });
+  await expect(theirs).toContainText(/Should take about \d+ minutes\./);
+  await expect(theirs).not.toContainText("this month's building");
+  await theirs.scrollIntoViewIfNeeded();
+  await sam.screenshot({ path: `${OUT}/phone-plan-approval-friend-360.png` });
 });
 
 test("Mobile only: the call-out sheet keeps Send within thumb reach at 360 px", async ({ browser }) => {

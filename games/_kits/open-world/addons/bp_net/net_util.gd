@@ -123,6 +123,80 @@ static func query_param(url: String, name: String) -> String:
 	return ""
 
 
+## T-24e: the URL with its `ticket` query parameter set to `ticket` (added
+## when missing, removed when `ticket` is ""). Other parameters keep their order.
+static func url_with_ticket(url: String, ticket: String) -> String:
+	var q := url.find("?")
+	var base := url if q < 0 else url.substr(0, q)
+	var query := "" if q < 0 else url.substr(q + 1)
+	var frag := ""
+	var hash := query.find("#")
+	if hash >= 0:
+		frag = query.substr(hash)
+		query = query.substr(0, hash)
+	elif q < 0 and base.find("#") >= 0:
+		frag = base.substr(base.find("#"))
+		base = base.substr(0, base.find("#"))
+	var kept: PackedStringArray = []
+	var placed := false
+	for pair in query.split("&", false):
+		if pair.get_slice("=", 0) == "ticket":
+			if not placed and not ticket.is_empty():
+				kept.append("ticket=" + ticket.uri_encode())
+			placed = true
+		else:
+			kept.append(pair)
+	if not placed and not ticket.is_empty():
+		kept.append("ticket=" + ticket.uri_encode())
+	if kept.is_empty():
+		return base + frag
+	return base + "?" + "&".join(kept) + frag
+
+
+## T-24e: the member a ticket names (its payload, unchecked: the client asks
+## the party page for a fresh ticket for the same member), or "".
+static func ticket_member(ticket: String) -> String:
+	if not ticket.begins_with(TICKET_PREFIX):
+		return ""
+	var parts := ticket.substr(TICKET_PREFIX.length()).split(".")
+	if parts.size() != 2 or not is_base64url(parts[0]):
+		return ""
+	var json := JSON.new()
+	if json.parse(base64url_decode(parts[0]).get_string_from_utf8()) != OK or typeof(json.data) != TYPE_DICTIONARY:
+		return ""
+	var m = json.data.get("m")
+	return String(m) if typeof(m) == TYPE_STRING and is_member_id(String(m)) else ""
+
+
+## T-24e: true when url is exactly ws(s)://<host>/play/<party>[?...] on the
+## given host (wss:// when the page is https). Ports and case must match;
+## userinfo, backslashes and other paths are refused.
+static func is_play_url_on(url: String, host: String, secure: bool) -> bool:
+	var scheme := "wss://" if secure else "ws://"
+	if not url.begins_with(scheme) or host.is_empty():
+		return false
+	var rest := url.substr(scheme.length())
+	var slash := rest.find("/")
+	if slash < 0 or rest.substr(0, slash) != host:
+		return false
+	var path := rest.substr(slash).get_slice("?", 0).get_slice("#", 0)
+	if path.find("\\") >= 0 or not path.begins_with("/play/"):
+		return false
+	return not play_party(url).is_empty()
+
+
+## T-24e: the party id of a /play URL (ws[s]://host/play/<party>[?...]), or "".
+static func play_party(url: String) -> String:
+	var path := url.get_slice("?", 0).get_slice("#", 0)
+	var at := path.find("/play/")
+	if at < 0:
+		return ""
+	var rest := path.substr(at + 6).trim_suffix("/")
+	if rest.is_empty() or rest.find("/") >= 0:
+		return ""
+	return rest.uri_decode()
+
+
 ## The URL with its `token` query parameter removed, so the token never
 ## travels in the WebSocket handshake (it goes in the auth message instead).
 static func url_without_token(url: String) -> String:

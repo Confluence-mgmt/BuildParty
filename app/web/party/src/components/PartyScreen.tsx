@@ -9,6 +9,7 @@ import type { WorldsApi } from "../net/worlds";
 import type { PartyLevelApi } from "../net/safety";
 import type { CalloutsApi } from "../net/callouts";
 import { calloutIsOurs, listenForCallouts, type GameCallout } from "../lib/callout";
+import { withoutTicket } from "../lib/world";
 import { CalloutSheet } from "./CalloutSheet";
 import { CalloutsPanel } from "./CalloutsPanel";
 import { RemixBanner } from "./RemixPage";
@@ -41,12 +42,14 @@ export interface PartyScreenProps {
   remix?: RemixApi;
   /** T-31: the party's content level (host only). */
   level?: PartyLevelApi;
-  /** T-32b: the host's budget meter. */
+  /** T-48: the host's usage meter (T-32b's meter, worded as usage). */
   budget?: BudgetApi;
+  /** T-48: an admin account also sees dollars. */
+  admin?: boolean;
 }
 
 /** The lobby: Board, buddy chat and party panel; pure over the view. */
-export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds, callouts, remix, level, budget }: PartyScreenProps) {
+export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds, callouts, remix, level, budget, admin }: PartyScreenProps) {
   // UI-1: a phone opens on the buddy while the group is still at the start, on the Stage after.
   // Picked once, when the Board first arrives, so a phase change never moves a friend mid-sentence.
   const [picked, setTab] = useState<ShellTab>();
@@ -66,7 +69,11 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
     recentParty.current = view.board.party.id;
     recent.current = [];
   }
-  if (view.game?.url && !recent.current.some((g) => g.url === view.game!.url)) recent.current = [view.game, ...recent.current].slice(0, 3);
+  // T-24e: one world, whatever ticket its URL carries this minute (the newest entry keeps the newest URL).
+  if (view.game?.url) {
+    const url = withoutTicket(view.game.url);
+    recent.current = [view.game, ...recent.current.filter((g) => withoutTicket(g.url) !== url)].slice(0, 3);
+  }
   useEffect(
     () => (callouts ? listenForCallouts(setDraft, window, (c) => calloutIsOurs(c, [game.current, ...recent.current], window.location)) : undefined),
     [callouts],
@@ -142,6 +149,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
           worlds={worlds}
           level={level}
           budget={budget}
+          admin={admin}
           onChat={onChat}
         />
       }
@@ -155,7 +163,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
       stage={
         <>
           <CatchUpCard board={board} me={me} send={send} onChat={() => setTab("buddy")} />
-          <NowPanel board={board} me={me} session={view.session} send={send} />
+          <NowPanel board={board} me={me} session={view.session} send={send} usage={budget} />
           <CalloutsPanel board={board} callouts={view.session?.callouts} />
           <BoardPanel board={board} me={me} send={send} onChat={onChat} />
         </>

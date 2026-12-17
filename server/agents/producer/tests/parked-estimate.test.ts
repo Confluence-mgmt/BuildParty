@@ -60,7 +60,8 @@ test("runParked: a re-estimate that moved more than 20% asks the host again befo
   assert.equal(asks.length, 1, "asked again");
   assert.ok(asks[0].usd > 0);
   assert.equal(asks[0].usd, 3 * asks[0].jobs, "fresh estimate: the party's own $3 average per task");
-  assert.match(link.last("m1"), /changed since you said yes \(was about \$\d+\.00\)/);
+  assert.match(link.last("m1"), /It grew since you said yes\./);
+  assert.doesNotMatch(link.last("m1"), /\$\s?\d|\bcosts?\b|\bbudget/i, "T-48: no money words");
   assert.equal(await hostSays("yes"), true);
   for (let i = 0; i < 50 && s.stage !== "built"; i++) await tick();
   for (let i = 0; i < 50 && calls.length === before; i++) await tick();

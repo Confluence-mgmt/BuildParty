@@ -3,6 +3,8 @@ import { PROTOCOL_VERSION, type BoardState, type ClientMessage, type Phase, type
 import { canSteer, memberName } from "../lib/board";
 import { partyServerUrl } from "../net/config";
 import { PlaytestPanel, VersionHistory } from "./PlaytestPanel";
+import type { BudgetApi, BudgetMeterView } from "../lib/budget";
+import { aboutTime, buildMinutes, planUsageNote } from "../lib/usage";
 
 const v = PROTOCOL_VERSION;
 type Send = (msg: ClientMessage) => void;
@@ -166,28 +168,66 @@ export function RealizeVote({ board, me, session, send }: { board: BoardState; m
   );
 }
 
-/** The plan approval screen: who approved, approve, or send it back with a reason. */
-export function PlanApproval({ board, me, session, send }: { board: BoardState; me?: string; session: Session; send: Send }) {
+/**
+ * The plan approval screen: what will be built, how long it should take, who
+ * approved, approve, or send it back with a reason. T-48: the host also sees
+ * a light usage note ("Uses about 3% of this month's building") when the
+ * share is worth mentioning; never money.
+ */
+export function PlanApproval({ board, me, session, send, usage }: { board: BoardState; me?: string; session: Session; send: Send; usage?: BudgetApi }) {
   const id = useId();
   const [reason, setReason] = useState("");
   const [rejecting, setRejecting] = useState(false);
+  const [meter, setMeter] = useState<BudgetMeterView>();
   const plan = session.plan;
+  const isHost = !!me && me === board.party.hostId;
+  const open = !!plan && (session.stage === "approval" || session.stage === "revising");
+  useEffect(() => {
+    if (!usage || !isHost || !open) return;
+    let live = true;
+    usage.get().then(
+      (m) => live && setMeter(m),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [usage, isHost, open]);
   if (!plan || (session.stage !== "approval" && session.stage !== "revising")) return null;
   const approved = !!me && plan.approvals.includes(me);
   const rule =
     plan.rule === "majority" ? `Most of the group approves (${Math.floor(board.members.length / 2) + 1} of ${board.members.length}).` : plan.rule === "leader" ? "The leader (or host) approves." : "The host approves.";
   const tasks = board.tasks.filter((t) => t.status === "todo");
+  const busyLanes = board.lanes.filter((l) => tasks.some((t) => t.laneId === l.id)).length;
+  const time = tasks.length ? aboutTime(buildMinutes(tasks.length, busyLanes)) : undefined;
+  const note = isHost ? planUsageNote(meter, tasks.length) : undefined;
   return (
     <section className="section plan-approval" aria-labelledby={id}>
       <h2 id={id}>Approve the plan{plan.revision > 1 ? ` (revision ${plan.revision})` : ""}</h2>
       <p className="hint">{rule} Nothing gets built until then.</p>
-      <ul className="plan-lanes">
-        {board.lanes.map((l) => (
-          <li key={l.id}>
-            <strong>{l.name}</strong> · {l.ownerId ? memberName(board, l.ownerId) : "Director"} · {tasks.filter((t) => t.laneId === l.id).length} tasks
-          </li>
-        ))}
+      <ul className="plan-lanes" aria-label="What gets built">
+        {board.lanes.map((l) => {
+          const mine = tasks.filter((t) => t.laneId === l.id);
+          return (
+            <li key={l.id}>
+              <strong>{l.name}</strong> · {l.ownerId ? memberName(board, l.ownerId) : "Director"} · {mine.length} tasks
+              {mine.length > 0 && (
+                <ul className="plan-tasks">
+                  {mine.slice(0, 4).map((t) => (
+                    <li key={t.id}>{t.title}</li>
+                  ))}
+                  {mine.length > 4 && <li className="hint">and {mine.length - 4} more</li>}
+                </ul>
+              )}
+            </li>
+          );
+        })}
       </ul>
+      {time && (
+        <p className="plan-time">
+          Should take {time}.{note ? ` ${note}` : ""}
+        </p>
+      )}
       {plan.approvals.length > 0 && <p className="approvals">Approved by {plan.approvals.map((m) => memberName(board, m)).join(", ")}</p>}
       {plan.rejections.length > 0 && (
         <ul className="rejections" aria-label="Worries">
@@ -234,13 +274,13 @@ export function PlanApproval({ board, me, session, send }: { board: BoardState; 
 }
 
 /** What needs everyone now: the open realize vote or the plan approval. Shown on top of the Board. */
-export function NowPanel({ board, me, session, send }: { board: BoardState; me?: string; session?: Session; send: Send }) {
+export function NowPanel({ board, me, session, send, usage }: { board: BoardState; me?: string; session?: Session; send: Send; usage?: BudgetApi }) {
   if (!session) return null;
   return (
     <div className="now">
       {session.question && <RealizeVote board={board} me={me} session={session} send={send} />}
       <PlaytestPanel board={board} me={me} session={session} send={send} />
-      <PlanApproval board={board} me={me} session={session} send={send} />
+      <PlanApproval board={board} me={me} session={session} send={send} usage={usage} />
       {session.answers && session.answers.length > 0 && !session.question && session.stage === "questions" && <p className="hint">Settling the answers…</p>}
       <VersionHistory board={board} me={me} session={session} send={send} />
     </div>

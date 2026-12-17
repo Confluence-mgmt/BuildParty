@@ -1,0 +1,65 @@
+# BuildParty docs
+
+The index of every doc in this folder. Rule (CLAUDE.md, decision
+[0049](decisions/0049-docs-rule.md)): every markdown file under `docs/` is
+linked here or from a README.md in its own folder that is linked here.
+`tests/test_docs.py` fails `ci` otherwise. Memory and chat are not
+documentation.
+
+## Start here
+
+- [spec.md](spec.md): the product spec, source of truth
+- [PROGRESS.md](PROGRESS.md): what is done, in progress and next
+- [architecture.md](architecture.md): one-page system map, netcode decision, lane disagreements
+- [launch.md](launch.md): launch plan; "Needs Mike" lists every Mike-only item
+- [spend-log.md](spend-log.md): every paid live run, against the $200 line
+
+## Features
+
+One page per shipped area: what it does, how it works, how to test it, limits, borrowed from.
+
+- [Accounts](features/accounts.md)
+- [Assets](features/assets.md)
+- [Backups](features/backups.md)
+- [Board](features/board.md)
+- [Buddies](features/buddies.md)
+- [Call-outs](features/call-outs.md)
+- [Director](features/director.md)
+- [Gallery](features/gallery.md)
+- [Gates](features/gates.md)
+- [Harness](features/harness.md)
+- [Hot reload](features/hot-reload.md)
+- [Kits](features/kits.md)
+- [Live world](features/live-world.md)
+- [Observability](features/observability.md)
+- [Party](features/party.md)
+- [Persistence](features/persistence.md)
+- [Playtest](features/playtest.md)
+- [Realize](features/realize.md)
+- [Remix](features/remix.md)
+- [Safety](features/safety.md)
+- [UI: design system and Party Room shell](features/ui.md)
+- [Usage (was budget)](features/usage.md)
+
+## Work records
+
+- [tasks/README.md](tasks/README.md): every task file
+- [decisions/README.md](decisions/README.md): every decision
+- [debug-log.md](debug-log.md): error signatures and fixes (debugger loop)
+
+## Reference
+
+- [protocol.md](protocol.md): party protocol, generated from `packages/protocol`
+- [deploy.md](deploy.md): the Docker image, compose and Fly
+- [ops/backup.md](ops/backup.md): backups and restore
+- [ops/routes.md](ops/routes.md): every route and its rate limit class
+- [policy/content.md](policy/content.md): content policy for publishing
+- [ui/design-system.md](ui/design-system.md): tokens, primitives and the Party Room shell (UI-1)
+
+## Legal drafts (need lawyer review)
+
+- [legal/README.md](legal/README.md): what each page is
+- [legal/terms.md](legal/terms.md), [legal/privacy.md](legal/privacy.md),
+  [legal/ai-content.md](legal/ai-content.md),
+  [legal/acceptable-use.md](legal/acceptable-use.md),
+  [legal/cookies.md](legal/cookies.md), [legal/QUESTIONS.md](legal/QUESTIONS.md)

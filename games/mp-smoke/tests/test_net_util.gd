@@ -164,3 +164,41 @@ func test_parse_args_bind_defaults_to_loopback() -> void:
 	assert_eq(U.parse_args(PackedStringArray(["--bind="])).bind, "127.0.0.1")
 	assert_eq(U.parse_args(PackedStringArray(["--bind=0.0.0.0"])).bind, "0.0.0.0")
 	assert_eq(U.parse_args(PackedStringArray(["--bind=0.0.0.0"])).extra, {})
+
+
+# T-24e: a fresh ticket replaces the link's before every join and retry.
+func test_url_with_ticket() -> void:
+	assert_eq(U.url_with_ticket("ws://h/play/p1?ticket=old&name=Ana", "bpt1.new"), "ws://h/play/p1?ticket=bpt1.new&name=Ana")
+	assert_eq(U.url_with_ticket("ws://h/play/p1", "bpt1.a"), "ws://h/play/p1?ticket=bpt1.a")
+	assert_eq(U.url_with_ticket("ws://h/play/p1?token=T", "bpt1.a"), "ws://h/play/p1?token=T&ticket=bpt1.a")
+	assert_eq(U.url_with_ticket("ws://h/play/p1?ticket=a&ticket=b", "bpt1.c"), "ws://h/play/p1?ticket=bpt1.c")
+	assert_eq(U.url_with_ticket("ws://h/play/p1?ticket=a&x=1", ""), "ws://h/play/p1?x=1")
+	assert_eq(U.url_with_ticket("ws://h/play/p1?x=1#f", "bpt1.a"), "ws://h/play/p1?x=1&ticket=bpt1.a#f")
+	# Characters a ticket never has are still encoded; the URL reads back the same ticket.
+	assert_eq(U.ticket_from_url(U.url_with_ticket("ws://h/play/p1", "bpt1.a b&c")), "bpt1.a b&c")
+
+
+func test_ticket_member_and_play_party() -> void:
+	var payload := U.base64url_encode(JSON.stringify({"p": "p1", "m": "m-ana", "e": 1, "s": "", "u": "world"}).to_utf8_buffer())
+	assert_eq(U.ticket_member("bpt1.%s.sig" % payload), "m-ana")
+	assert_eq(U.ticket_member("bpt1.!!.sig"), "")
+	assert_eq(U.ticket_member("nope"), "")
+	assert_eq(U.ticket_member(""), "")
+	assert_eq(U.play_party("wss://h/play/p_abc?ticket=x"), "p_abc")
+	assert_eq(U.play_party("ws://127.0.0.1:2567/play/p1/"), "p1")
+	assert_eq(U.play_party("ws://h:9080/"), "")
+	assert_eq(U.play_party("ws://h/play/a/b"), "")
+
+
+# T-24e (review): a fresh ticket is asked for only when the game joins this page's own /play.
+func test_is_play_url_on() -> void:
+	assert_true(U.is_play_url_on("wss://party.example/play/p1?ticket=x", "party.example", true))
+	assert_true(U.is_play_url_on("ws://127.0.0.1:2567/play/p1", "127.0.0.1:2567", false))
+	assert_false(U.is_play_url_on("wss://evil.example/play/p1", "party.example", true))
+	assert_false(U.is_play_url_on("wss://party.example.evil.example/play/p1", "party.example", true))
+	assert_false(U.is_play_url_on("wss://party.example@evil.example/play/p1", "party.example", true))
+	assert_false(U.is_play_url_on("ws://party.example/play/p1", "party.example", true), "https page: wss only")
+	assert_false(U.is_play_url_on("wss://party.example:444/play/p1", "party.example", true))
+	assert_false(U.is_play_url_on("wss://party.example/other/p1", "party.example", true))
+	assert_false(U.is_play_url_on("wss://party.example/play/", "party.example", true))
+	assert_false(U.is_play_url_on("wss://party.example", "party.example", true))

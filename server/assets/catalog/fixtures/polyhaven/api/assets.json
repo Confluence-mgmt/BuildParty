@@ -1,0 +1,46 @@
+{
+ "wooden_crate_02": {
+  "name": "Wooden Crate 02",
+  "type": 2,
+  "authors": {
+   "Jorge Camacho": "All"
+  },
+  "categories": [
+   "props",
+   "containers"
+  ],
+  "tags": [
+   "crate",
+   "wood",
+   "box",
+   "storage"
+  ],
+  "polycount": 12,
+  "thumbnail_url": "https://dl.polyhaven.org/file/ph-assets/wooden_crate_02/thumb.png",
+  "max_resolution": [
+   4096,
+   4096
+  ]
+ },
+ "rocky_terrain": {
+  "name": "Rocky Terrain",
+  "type": 1,
+  "authors": {
+   "Rob Tuytel": "All"
+  },
+  "categories": [
+   "terrain",
+   "rock"
+  ],
+  "tags": [
+   "rocky",
+   "ground",
+   "stones"
+  ],
+  "thumbnail_url": "https://dl.polyhaven.org/file/ph-assets/rocky_terrain/thumb.png",
+  "dimensions": [
+   2000,
+   2000
+  ]
+ }
+}

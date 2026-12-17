@@ -379,24 +379,27 @@ button.link { min-height: var(--tap); min-width: var(--tap); }
 .callout-actions button { flex: 1 1 0; }
 .lane button, .votes button, .task button { min-height: var(--tap); }
 
-/* T-32b: budget meter (host) */
-.budget .budget-bar { position: relative; display: block; height: 10px; margin: 6px 0 10px; overflow: visible; }
-.budget .budget-bar > span:first-child { border-radius: 5px; }
-.budget .warn-mark { position: absolute; top: -3px; width: 2px; height: 16px; background: var(--muted); }
-.budget-warn .budget-bar > span:first-child { background: #f5a03c; }
-.budget-full .budget-bar > span:first-child { background: var(--bad); }
-.budget-warn .budget-headline { color: var(--accent); }
-.budget-full .budget-headline { color: var(--bad); font-weight: 700; }
-.budget-asks { display: grid; gap: 8px; margin: 8px 0; }
-.budget-ask { background: var(--card); border: 1px solid var(--accent); border-radius: var(--radius); padding: 10px; }
-.budget-waiting ul { list-style: disc; padding-left: 20px; color: var(--muted); font-size: 14px; }
-.budget-raise { margin: 8px 0; }
-.budget-details summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; font-weight: 600; }
-.budget-details h3 { font-size: 14px; color: var(--muted); margin-top: 8px; }
-.budget-rows { display: grid; gap: 4px; font-size: 14px; }
-.budget-rows li { display: flex; justify-content: space-between; gap: 8px; }
-.budget-set { margin-top: 10px; }
-.budget-set label { flex-basis: 100%; }
+/* T-48: usage meter (host; was T-32b budget meter) */
+.usage .usage-bar { position: relative; display: block; height: 10px; margin: 6px 0 4px; overflow: visible; }
+.usage .usage-bar > span:first-child { border-radius: 5px; }
+.usage-pct { font-size: 28px; font-weight: 700; margin: 0; }
+.usage-warn .usage-bar > span:first-child { background: #f5a03c; }
+.usage-full .usage-bar > span:first-child { background: #f5a03c; }
+.usage-headline { color: var(--muted); }
+.usage-warn .usage-headline, .usage-full .usage-headline { color: var(--accent); }
+.usage-upgrade a { display: inline-flex; align-items: center; min-height: var(--tap); font-weight: 600; }
+.usage-asks { display: grid; gap: 8px; margin: 8px 0; }
+.usage-ask { background: var(--card); border: 1px solid var(--accent); border-radius: var(--radius); padding: 10px; }
+.usage-waiting ul { list-style: disc; padding-left: 20px; color: var(--muted); font-size: 14px; }
+.usage-raise { margin: 8px 0; }
+.usage-details summary, .usage-admin summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.usage-details h3, .usage-admin h3 { font-size: 14px; color: var(--muted); margin-top: 8px; }
+.usage-rows { display: grid; gap: 4px; font-size: 14px; }
+.usage-rows li { display: flex; justify-content: space-between; gap: 8px; }
+.usage-set { margin-top: 10px; }
+.usage-set label { flex-basis: 100%; }
+.plan-tasks { list-style: disc; padding-left: 20px; color: var(--muted); font-size: 14px; margin: 4px 0 6px; }
+.plan-time { margin: 8px 0; }
 
 /* T-32b: catch-up for a friend who joins mid-session */
 .catch-up { background: var(--panel); border: 1px solid var(--info); border-radius: var(--radius); padding: 12px; }
