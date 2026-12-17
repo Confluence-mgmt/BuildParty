@@ -72,6 +72,10 @@ export async function main(argv: string[]): Promise<number> {
       checks: new FakeChecks(),
     };
   } else {
+    if (!process.env.ANTHROPIC_API_KEY) {
+      process.stderr.write("ANTHROPIC_API_KEY is not set. Use --fake for a dry run.\n");
+      return 2;
+    }
     // T-26e: real workers' tool processes run only in the workspace jail. Never silently without it.
     const iso = workerIsolation();
     if (!iso.ok && (realWorkers() || !values["allow-unisolated"])) {
@@ -80,10 +84,6 @@ export async function main(argv: string[]): Promise<number> {
           `Use --fake for a dry run${realWorkers() ? "" : ", or --allow-unisolated on a dev machine"}.\n`,
       );
       return 3;
-    }
-    if (!process.env.ANTHROPIC_API_KEY) {
-      process.stderr.write("ANTHROPIC_API_KEY is not set. Use --fake for a dry run.\n");
-      return 2;
     }
     const checks = new GodotChecks({ allowUnisolated: values["allow-unisolated"] });
     checks.prepare(values.game);
