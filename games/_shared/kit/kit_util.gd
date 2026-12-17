@@ -3,6 +3,8 @@ extends RefCounted
 ## call-outs, player names, and state comparison for tests and CI.
 
 const MAX_NAME := 16
+## Longest member id (party member id, --member / ?member=, or a device id).
+const MAX_MEMBER_ID := 64
 
 
 ## Give a node a stable id that every peer agrees on: the node's name and its
@@ -88,8 +90,8 @@ static func is_state_for(state: Dictionary, kit: String, version: int) -> bool:
 ## node names (no "/", ":", "%" or "..": an id can never reach outside its
 ## own folder of nodes). set_state() checks every section before it changes
 ## anything, so a bad state leaves the world as it was.
-## Pass node_ids = false for a section keyed by something else (players are
-## keyed by display name).
+## Pass node_ids = false for a section keyed by something else (old saves
+## keyed players by display name; see is_player_section for member ids).
 static func is_plain_section(section: Variant, node_ids := true) -> bool:
 	if section == null:
 		return true
@@ -101,13 +103,41 @@ static func is_plain_section(section: Variant, node_ids := true) -> bool:
 	return true
 
 
+## True when `section` is absent or a Dictionary of plain entries keyed by
+## member ids (is_member_id): the "players" part of a kit state (T-24b).
+static func is_player_section(section: Variant) -> bool:
+	if not is_plain_section(section, false):
+		return false
+	if section == null:
+		return true
+	for id in section:
+		if not is_member_id(String(id)):
+			return false
+	return true
+
+
+## A stable player id: 1 to 64 characters, letters, digits and _ - . : ~
+## only, starting with a letter or digit. The party's member id fits, and so
+## does a device id from KitBoot.member_id().
+static func is_member_id(id: String) -> bool:
+	if id.is_empty() or id.length() > MAX_MEMBER_ID:
+		return false
+	for i in id.length():
+		var c := id.unicode_at(i)
+		var alnum := (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
+		if not alnum and (i == 0 or not char(c) in ["_", "-", ".", ":", "~"]):
+			return false
+	return true
+
+
 ## True for a non-empty, short id that is a valid node name as it stands.
 static func is_node_id(id: String) -> bool:
 	return not id.is_empty() and id.length() <= 64 and id.validate_node_name() == id and not id.begins_with(".")
 
 
 ## An entry is a Dictionary with String keys where "pos" is 2 or 3 finite
-## numbers, "kind" is a short String, and every other value is a bool, an int
+## numbers, "kind" is a short String, "name" (a player's display name) is a
+## String of at most 64 characters, and every other value is a bool, an int
 ## or a finite float. Everything kits read with int(), float(), bool(),
 ## String() or array_to_vec*() is then safe.
 static func is_plain_entry(entry: Variant) -> bool:
@@ -126,6 +156,9 @@ static func is_plain_entry(entry: Variant) -> bool:
 						return false
 			"kind":
 				if not (v is String or v is StringName) or String(v).length() > 32:
+					return false
+			"name":
+				if not (v is String or v is StringName) or String(v).length() > 64:
 					return false
 			_:
 				if not (v is bool or _is_number(v)):

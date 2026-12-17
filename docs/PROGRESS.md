@@ -31,7 +31,9 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-19 | M3 wave 2: three multiplayer game kits in `games/_kits/` (platformer from 2d-brario-platformer, arena from 2d-vampire-survivor-roguelike, open-world from 3d-procedural-road-world; MIT, attribution in each `KIT.md`): one hero per connection through `Net`, server-authoritative enemies and pickups, name tags, phone stick and buttons, `WorldState.get_state()`/`set_state()`, `bp_id` on every pointable node. Shared kit helpers in `games/_shared/kit/` (copied by `scripts/game/sync_kit.py`). `scripts/ci/kit_check.py` (server, 2 rendered clients and a late joiner converge; run by `check.sh` and the `check-local` job; screenshots as base64 on CI), `make kits-test`, kits in the CI game matrix (`scripts/ci/game-dir.sh`). The flow and Director recommend `mp-platformer`, `mp-arena`, `mp-open-world` in a party and then play online (playerCount up to 6); decision 0019 | T-19 PR |
 | T-15b | Director hand-off fixes: the pitch (GameSoul.md, the Board's winning card, Opus's fold-in) never promises an add-on parked in Later (`splitAddOns`, `promisesParked` in `server/agents/director/src/soul.ts`); realize keeps the Director's win condition, and its "Not this" line when the solo or online mode still matches (`carryDirectorLines` in `server/agents/producer/src/handoff.ts`; the plan's win-screen task follows); `handoff.test.ts` covers everyone, inspire and leader modes and every IdeateResult field ([task](tasks/T-15b-director-handoff.md)) | T-15b PR |
 | T-27 | M4 wave 1: accounts with passkeys in `server/auth/` (SimpleWebAuthn 14, mounted at `/auth`, same SQLite): accounts (generated avatar, `isAdmin` only from `ADMIN_ACCOUNT_IDS`), several passkeys per account (Add a device), httpOnly Secure SameSite=Lax session cookie with a fresh id at every sign-in, CSRF (JSON + Origin + Sec-Fetch-Site on every mutating route, `X-CSRF-Token` for signed-in ones); "Save my stuff" makes the account and claims every seat the browser holds (member or host token as proof, one account per member record); My games (`/me/games`: hosted or joined, last played, Continue issues a fresh member token for any device); `AuthProvider` with Discord (on only with `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`). Web: `/account`, `/me/games`, links on the home page and party panel. Tests: `make auth-test` (in `make test`: software passkey, session fixation, CSRF, claim race, isAdmin escalation, Discord on a mocked OAuth server), `server/app/tests/accounts.test.ts`, and the virtual-authenticator browser test in `party-e2e`; screenshots `docs/screenshots/T-27/`; decision 0027 | T-27 PR |
+| T-15c | CI apt 403 flake fixed (the Dec 2026 runner images already ship xvfb and Mesa, so the wrapper now skips apt entirely there; the cache and retries cover images that do not): the Ubuntu 26.04 runner's `packages.microsoft.com` repo answered `InRelease 403` and failed `apt-get update` (Install xvfb step, and `make test`'s Xvfb install). Every CI apt call now goes through `scripts/ci/apt-install.sh`: 3 tries with backoff and `Acquire::Retries=3`; on CI a third-party source that answers 403 is switched off for the job, an Ubuntu mirror that answers 403 twice is swapped for `archive.ubuntu.com`; failure names the packages and the mirror; `.deb` cache in `~/.cache/buildparty/apt` (`actions/cache`, keyed on runner image version plus package list; a hit installs offline with `dpkg -i`); `--update-only` runs before every `playwright install --with-deps`. Package list `scripts/ci/display-packages.txt`. `ci.yml` `test` job installs Xvfb with the cache before `make test`. Tests `tests/test_apt_install.py` (stub apt: retry, source switch-off, mirror fallback, failure message, cache hit, no direct apt) | T-15c PR |
 | T-27b | Deploy-safe origin for accounts: `PUBLIC_URL` required with `NODE_ENV=production` (the server stops at boot with a clear error), origin check, passkey rpID and the cookie `Secure` flag from it; `X-Forwarded-Proto`/`-Host`/`-For` believed only from `TRUSTED_PROXY` (IPs, CIDR, `loopback`, `private`), so a client cannot pick its own origin or rate-limit bucket, and behind Fly the passkey rate limit is per person; `server/auth/src/origin.ts`, `deploy/fly.toml` (`TRUSTED_PROXY = "private"`), `docs/deploy.md`. Tests: `server/auth/tests/proxy.test.ts` (in `make auth-test`) and `server/app/tests/boot-origin.test.ts` (real entry point, in `make app-test`). **Covers T-32 fix 6c: T-32 should skip it** | T-27b PR |
+| T-24b | Saves on the three multiplayer kits: `Persist` in `games/_kits/{platformer,arena,open-world}` (autoload after `Net`, WorldState in `bp_world_state`), `STATE_VERSION` 2 with a `migrate_state(1, ...)` step and a stub for the next; players keyed by member id, not display name (the PR 32 spot-check bug: two "Sam"s collided) through the shared `games/_shared/kit/player_roster.gd` (restore on join, friends who left stay in the save, version 1 saves matched by name once, two tabs of one friend kept apart as `<id>~2`); clients send `set_member_id` (`--member=` / `?member=`, else a device id in `user://`), and the party's Join world link adds `member` and `name`; `persist.gd` treats `set_state() == false` as a failed load (falls back to an older save); `kit_check.py` now asserts the coin or beacon was taken before the late client joined and that the late client sees it; KIT.md "Saves" (5 lines for agents). Tests: GUT `tests/test_saves.gd` per kit; `server/worlds/tests/godot/kits.test.ts` (in `make worlds-test`): real kit servers killed with `kill -9` and restored with two "Sam"s reconnecting, losing at most one autosave interval, a stop round trip and a state 1 migration per kit; decision 0024b ([task](tasks/T-24b-kit-worlds.md)) | T-24b PR |
 | T-21 | M3 wave 3: call-outs in the live world. In-game picker `games/_shared/callout/` (copied to each kit as `addons/bp_callout` by `scripts/game/sync_callout.py`): C key or long-press (0.6 s), physics pick then nearest `bp_id` node, JPEG screenshot with marker, sent to the web shell by same-origin `postMessage`/BroadcastChannel (desktop: `--callout-out` file or `--callout-ws`). Protocol (additive, still v3): `CalloutRequest`, chips, status, `Session.callouts`. Board `addTask` (keeps the approved plan; unknown owner lands in a Director-owned "Call-outs" lane). Router `server/agents/callout/` (`CalloutRouter`: object to scene file to lane by Board path claims, then history, then object id, else Director; Sonnet 5.5 vision drafts title, acceptance and a one-line confirm with a built-in fallback; caller buddy confirms yes/no; task assigned to `lane:<id>`; owner's buddy notified; runs through the harness when the plan is approved and no build is running; "Fixed, take a look!" when the task merges). Server route `POST /parties/:id/callouts` (1.5 MB, member or host token, 1 per 3 s burst 3) and `/callout-shots/`. Web: "Play here" world overlay, call-out sheet (screenshot + marker, chips, text), Call-outs panel linked to Board tasks. Tests: kit GUT pick tests (2D and 3D), `server/agents/callout` router tests plus a real-Godot scripted call-out (`make callout-test`), `server/app/tests/callouts*.test.ts`, web unit + Playwright `callout.spec.ts`; screenshots `docs/screenshots/T-21/`; decision 0021 | T-21 PR |
 
 ## In progress
@@ -302,9 +304,7 @@ from one sentence.
   and the `Persist` autoload after `Net`; `tests/games/test_persist_copies.py`
   checks games that have the copy. For T-20: `Persist`'s helper
   (`persist.gd` snapshot and restore) is the hot-reload snapshot too.
-- **Worlds follow-ups (not done in T-24).** Round trip on a kit: T-19 had not
-  merged, so only mp-smoke is tested; task
-  [T-24b](tasks/T-24b-kit-worlds.md) adds each kit to the `test:godot` suite. No client uploads a
+- **Worlds follow-ups (not done in T-24).** Kit round trips: done in T-24b. No client uploads a
   thumbnail yet (T-20 or T-26: upload a canvas snapshot when a player leaves);
   the list shows the game's first letter until then. Autosave 30 s, keep 10
   and the 512 KiB thumbnail cap are guesses. Saves are not tied to a party
@@ -571,15 +571,25 @@ from one sentence.
   gameplay is in `kit/` scenes and scripts, the only autoloads are `Net`
   plus the template's `GameManager` and `Sfx` (platformer) which a patch must
   not touch. For T-21: point at nodes by their `bp_id` meta (`coin_5_7`,
-  `enemy_12`, `beacon_0`, `player_<peer id>`). For T-24: the state is a
-  plain Dictionary with `kit` and `version`; players are keyed by display
-  name and restored when they rejoin; set_state returns false (changing
-  nothing) on a client or for malformed data, so T-24b's Persist fallback
-  can try the next save. T-24b: Persist's README says players are not part of
-  the state, but the kits keep players by name on purpose (stats come back on
-  rejoin); keep that or drop `players` in a STATE_VERSION 2. For T-22: kits take the same server
+  `enemy_12`, `beacon_0`, `player_<peer id>`). The state is a
+  plain Dictionary with `kit` and `version` (2 since T-24b); players are
+  keyed by member id (T-24b, `player_roster.gd`) and restored when they
+  rejoin; set_state returns false (changing nothing) on a client or for
+  malformed data, and Persist then tries the next older save. For T-22: kits take the same server
   flags as mp-smoke (`--server --port --token`), clients `--url`, `--name`,
-  or `?server=&token=&name=` on the web.
+  `--member`, or `?server=&token=&name=&member=` on the web.
+- **Kit saves (T-24b).** Decision 0024b, each KIT.md "Saves". For T-20 (hot
+  reload): `get_state()`/`set_state()` now carry `players` by member id and
+  `legacy_players`; a reload keeps saves of friends who are offline. For
+  T-26/whoever builds kits into the image: the kits already have
+  `addons/bp_persist`, so `server/worlds` sessions work on them as on
+  mp-smoke. Follow-ups: (1) the member id is the client's word (anyone with
+  the party's game token can claim a friend's id and their hero's save);
+  the `/play` proxy could pass a signed member ticket that Net's auth step
+  checks. (2) Two tabs of one friend get `<id>~2`, which is stable only by
+  join order. (3) Arena's spawn timer and open-world drones' patrol phase
+  restart from zero after a load (under a few seconds; not saved on
+  purpose).
 - **Kit follow-ups (not done in T-19).** Platformer: boss tile skipped (not
   networked), one level, crumble-block shake client-side. Arena: no level-up
   upgrades, extra weapons or boss. Open world: no car, no interactive props,

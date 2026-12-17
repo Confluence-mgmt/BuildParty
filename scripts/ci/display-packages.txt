@@ -1,0 +1,7 @@
+# Virtual display and software OpenGL for headless Godot runs (xvfb, Mesa).
+# Installed by scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt
+xvfb
+xauth
+libgl1
+libgl1-mesa-dri
+libglx-mesa0

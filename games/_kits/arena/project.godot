@@ -25,6 +25,7 @@ config/icon="res://icon.svg"
 [autoload]
 
 Net="*res://addons/bp_net/net.gd"
+Persist="*res://addons/bp_persist/world_saver.gd"
 Sfx="*res://scripts/sfx.gd"
 
 [display]

@@ -15,7 +15,7 @@ const STATUS_TEXT: Record<PartyGame["status"], string> = {
  * T-22: the party's live game world. "Join world" starts it (join-world) and,
  * once it runs, opens the game's web build pointed at the party's server.
  */
-export function WorldPanel({ game, send }: { game?: PartyGame; send: Send }) {
+export function WorldPanel({ game, send, who }: { game?: PartyGame; send: Send; who?: { id: string; name?: string } }) {
   const id = useId();
   // T-21: "Play here" runs the world inside the party page, so a call-out opens the sheet right over it.
   const [here, setHere] = useState(false);
@@ -31,7 +31,7 @@ export function WorldPanel({ game, send }: { game?: PartyGame; send: Send }) {
       </p>
       {running && game ? (
         <div className="row">
-          <a className="button" href={worldLink(game, window.location)} target="_blank" rel="noopener">
+          <a className="button" href={worldLink(game, window.location, who)} target="_blank" rel="noopener">
             Join world
           </a>
           <button type="button" className="secondary" onClick={() => setHere(true)}>
@@ -46,7 +46,7 @@ export function WorldPanel({ game, send }: { game?: PartyGame; send: Send }) {
       {running && game && <p className="world-hint">Something off? Press C or long-press, then tap it.</p>}
       {here && running && game && (
         <div className="world-frame" role="dialog" aria-label="Game world">
-          <iframe src={worldLink(game, window.location)} title="Game world" allow="fullscreen; gamepad" />
+          <iframe src={worldLink(game, window.location, who)} title="Game world" allow="fullscreen; gamepad" />
           <button type="button" className="secondary world-close" onClick={() => setHere(false)}>
             Close
           </button>
