@@ -12,6 +12,7 @@ import { z } from "zod";
 import { ClaudeModel, type FlowModel, type ParseClient as FlowParseClient } from "../../../flow/src/model.ts";
 import { ClaudeConsentClassifier, type ConsentAnswer, type ConsentRequest } from "./consent.ts";
 import type { Turn } from "./memory.ts";
+import { levelRule, type ContentLevel } from "../../../safety/src/levels.ts";
 
 export const MODELS = { small: "claude-haiku-5-5", writer: "claude-sonnet-5-5" } as const;
 
@@ -136,11 +137,21 @@ export type BuddyClient = Pick<Anthropic["messages"], "create" | "parse">;
 export class ClaudeBuddyModel implements BuddyModel {
   calls = { chat: 0, route: 0, summarize: 0, pitch: 0, question: 0, consent: 0 };
   private client: BuddyClient;
-  private system = buddySystemPrompt();
+  private base = buddySystemPrompt();
   private flow: FlowModel;
   private consentReader: ClaudeConsentClassifier;
 
-  constructor(private meter: SpendMeter, client?: BuddyClient) {
+  /** T-31: the party's content level is the last line of the system prompt (read per call, so a host's change applies at once). */
+  get system(): string {
+    const level = this.opts.contentLevel?.();
+    return level ? `${this.base}\n\n${levelRule(level)}` : this.base;
+  }
+
+  constructor(
+    private meter: SpendMeter,
+    client?: BuddyClient,
+    private opts: { contentLevel?: () => ContentLevel } = {},
+  ) {
     this.client = client ?? new Anthropic().messages;
     // T-06's question writer runs on Sonnet; meter it on this member's cap.
     const parse = async (body: Parameters<BuddyClient["parse"]>[0], opts?: Parameters<BuddyClient["parse"]>[1]) => {
