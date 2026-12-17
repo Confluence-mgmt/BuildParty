@@ -426,10 +426,12 @@ test("builds, style frames and covers follow visibility, hiding and unpublishing
   const pub = await urls();
   for (const u of Object.values(pub)) assert.equal(await status(u), 200, u);
 
-  // The party's own /play folders of a published game run sandboxed too.
-  for (const folder of ["rot-game--v2", "rot-game--v1"]) {
-    const r = await anon(`/play/${folder}/index.html`);
-    assert.equal(r.status, 200);
+  // The party's own /play folders of a published game run sandboxed too. T-31b: strangers
+  // get only published versions (v2); the party's other builds (v1) are for its makers.
+  assert.equal((await anon("/play/rot-game--v1/index.html")).status, 404, "an unpublished version, logged out");
+  for (const [folder, b] of [["rot-game--v2", undefined], ["rot-game--v1", ana]] as const) {
+    const r = b ? await b.req("GET", `/play/${folder}/index.html`) : await anon(`/play/${folder}/index.html`);
+    assert.equal(r.status, 200, folder);
     assert.match(r.headers.get("content-security-policy") ?? "", /^sandbox allow-scripts/, folder);
     // Sandboxed means an opaque origin: the build's own .wasm/.pck fetches need CORS.
     assert.equal(r.headers.get("access-control-allow-origin"), "*", folder);

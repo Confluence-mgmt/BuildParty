@@ -4,12 +4,14 @@
 //
 // - GET  /safety/policy                       the rules shown at publish time, levels, report reasons
 // - GET  /safety/me/level                     the viewer's gallery level (everyone when signed out)
-// - PUT  /safety/me/level        {level}      signed in + CSRF
+// - PUT  /safety/me/level        {level}      signed in + CSRF; or a guest, same-origin JSON, {level, confirm: true}
+//                                              (T-31b: a session cookie, since nobody's level is above everyone by default)
 // - GET  /safety/levels/party/:partyId        the party's level
 // - PUT  /safety/levels/party/:partyId {level} host token (Authorization: Bearer)
 // - POST /safety/reports         {gameId, reason, text}  signed in + CSRF, rate limited per account
 // - GET  /safety/admin/queue                  admins only
 // - GET  /safety/admin/audit                  admins only
+// - GET  /safety/admin/audit/verify           admins only: the chain and its anchored head (T-31b)
 // - GET  /safety/admin/bans                   admins only
 // - POST /safety/admin/games/:gameId/(hide|restore|unpublish) {note?}   admins only + CSRF
 // - POST /safety/admin/accounts/:accountId/(ban|unban)        {note?}   admins only + CSRF
@@ -22,9 +24,10 @@ import type Database from "better-sqlite3";
 import { z } from "zod";
 import type { SafetyClassifier } from "./classifier.ts";
 import { createPublishChecks, type PublishChecks } from "./checks.ts";
-import { LEVEL_LABEL, LEVEL_SUMMARY, LEVELS, type ContentLevel } from "./levels.ts";
+import { randomBytes } from "node:crypto";
+import { LEVEL_LABEL, LEVEL_SUMMARY, LEVELS, parseLevel, type ContentLevel } from "./levels.ts";
 import { CATEGORIES, CATEGORY_LABEL, policyText } from "./policy.ts";
-import { REPORT_REASON_LABEL, REPORT_REASONS, SafetyStore, type AdminAction, type ReportReason } from "./store.ts";
+import { REPORT_REASON_LABEL, REPORT_REASONS, SafetyStore, type AdminAction, type ReportReason, type ReportSource } from "./store.ts";
 
 /** The account fields safety needs (T-27's Account fits). */
 export interface SafetyAccount {
@@ -43,13 +46,40 @@ export interface SafetyAuth {
 /** What safety calls on the gallery (T-29). */
 export interface GalleryControl {
   setHidden(gameId: string, hidden: boolean): void | Promise<void>;
+  /** An admin's takedown: the host can't publish again until `clearTakedown` (T-31b). */
   unpublish(gameId: string): void | Promise<void>;
+  /** T-31b: an admin's restore lifts a takedown. */
+  clearTakedown?(gameId: string): void | Promise<void>;
 }
 
 export interface GameInfo {
   title: string;
   /** Accounts that published or host the game (the admin can ban them from the queue). */
   ownerAccountIds: string[];
+  /** T-31b: the gallery's real state (hidden, unpublished or taken down), told to reporters. */
+  hidden?: boolean;
+}
+
+/** T-31b: what decides whether an account's report counts toward auto-hide. */
+export interface ReporterInfo {
+  createdAt: number;
+  /** The account has played: it holds a seat in a party. */
+  played: boolean;
+}
+
+/** IPv4 /24 or IPv6 /48: one household, school or phone carrier cell reads as one network. */
+export function networkOf(address: string): string {
+  const a = address.replace(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i, "$1");
+  const v4 = /^(\d+)\.(\d+)\.(\d+)\.\d+$/.exec(a);
+  if (v4) return `${v4[1]}.${v4[2]}.${v4[3]}.0/24`;
+  if (a.includes(":")) {
+    const [head = "", tail = ""] = a.toLowerCase().split("::");
+    const left = head ? head.split(":") : [];
+    const right = tail ? tail.split(":") : [];
+    const groups = a.includes("::") ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right] : left;
+    return `${groups.slice(0, 3).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/48`;
+  }
+  return a;
 }
 
 export interface SafetyOptions {
@@ -67,6 +97,15 @@ export interface SafetyOptions {
   /** Reports one account may file per hour and per day. */
   reportsPerHour?: number;
   reportsPerDay?: number;
+  /** T-31b: reports one device (browser) may file per hour and per day, across accounts. */
+  reportsPerDeviceHour?: number;
+  reportsPerDeviceDay?: number;
+  /** T-31b: the client's address (behind TRUSTED_PROXY, the forwarded one, T-27b). */
+  clientAddress?: (req: Request) => string;
+  /** T-31b: account age and play, for whether a report counts toward auto-hide. */
+  reporter?: (accountId: string) => ReporterInfo | undefined;
+  /** T-31b: accounts younger than this that never played don't count toward auto-hide. Default 24 (SAFETY_REPORTER_MIN_AGE_HOURS). */
+  reporterMinAgeHours?: number;
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -81,12 +120,51 @@ export interface Safety {
   moderate(actorId: string, action: AdminAction, targetId: string, note?: string): Promise<void>;
   /** False when moderation took the game out of the gallery. */
   isListed(gameId: string): boolean;
+  /** T-31b: the viewer's content level: the account's setting, a guest's confirmed toggle, else everyone. */
+  viewerLevel(req: Request): ContentLevel;
+  /** T-31b: something an admin must look at (a published build changed): one audit row and a log line. */
+  alert(gameId: string, note: string): void;
   /** For buddies and asset generation (T-12, T-25). */
   partyLevel(partyId: string): ContentLevel;
 }
 
 const Level = z.enum(LEVELS);
-const LevelBody = z.object({ level: Level }).strict();
+const LevelBody = z.object({ level: Level, confirm: z.boolean().optional() }).strict();
+/** T-31b: a guest's content level, for this browser session only. */
+const LEVEL_COOKIE = "bp_level";
+/** The per-browser id the gallery already sets (T-29 plays), reused as the report device. */
+const DEVICE_COOKIE = "bp_viewer";
+const DEVICE_ID = /^[A-Za-z0-9_-]{16,64}$/;
+
+function cookies(req: Request): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const part of (req.headers.cookie ?? "").split(";")) {
+    const i = part.indexOf("=");
+    if (i <= 0) continue;
+    try {
+      out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    } catch {
+      // a malformed cookie is ignored
+    }
+  }
+  return out;
+}
+
+/** A guest's write: JSON, not cross-site, and from this site's own origin when the browser says one. */
+function sameSiteJson(req: Request): boolean {
+  if (!req.is("application/json")) return false;
+  const site = req.get("sec-fetch-site");
+  if (site && site !== "same-origin" && site !== "none") return false;
+  const origin = req.get("origin");
+  if (origin) {
+    try {
+      if (new URL(origin).host !== req.get("host")) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
 const ReportBody = z.object({ reason: z.enum(REPORT_REASONS), text: z.string().trim().max(500).default("") }).strict();
 const ReportRouteBody = ReportBody.extend({ gameId: z.string().min(1).max(120) }).strict();
 const NoteBody = z.object({ note: z.string().trim().max(500).optional() }).strict();
@@ -94,8 +172,15 @@ const Id = /^[A-Za-z0-9_.:-]{1,120}$/;
 
 export function createSafety(o: SafetyOptions): Safety {
   const now = o.now ?? (() => Date.now());
-  const store = new SafetyStore(o.sqlite, now);
   const log = o.log ?? ((l: string) => process.stderr.write(`[safety] ${l}\n`));
+  const store = new SafetyStore(o.sqlite, now, log);
+  // T-31b: check the audit log at boot (and anchor one written before the head table).
+  store.anchorExisting();
+  const boot = store.auditStatus();
+  if (!boot.intact) log(`AUDIT LOG BROKEN at boot: chain ${boot.chain ? "ok" : "BROKEN"}, head ${boot.anchored ? "ok" : "DOES NOT MATCH"} (${boot.rows} rows)`);
+  const minAgeMs = Math.max(0, o.reporterMinAgeHours ?? (Number(process.env.SAFETY_REPORTER_MIN_AGE_HOURS) || 24)) * 3600_000;
+  const perDeviceHour = o.reportsPerDeviceHour ?? 5;
+  const perDeviceDay = o.reportsPerDeviceDay ?? 20;
   const threshold = Math.max(1, o.reportThreshold ?? (Number(process.env.SAFETY_REPORT_THRESHOLD) || 3));
   const perHour = o.reportsPerHour ?? 5;
   const perDay = o.reportsPerDay ?? 20;
@@ -110,6 +195,7 @@ export function createSafety(o: SafetyOptions): Safety {
         break;
       case "restore":
         await o.gallery?.setHidden(targetId, false);
+        await o.gallery?.clearTakedown?.(targetId);
         store.setGameState(targetId, "visible");
         store.resolveReports(targetId, "restored");
         break;
@@ -129,31 +215,55 @@ export function createSafety(o: SafetyOptions): Safety {
     log(`${actorId} ${action} ${targetId}`);
   };
 
+  /** T-31b: the browser's id (set when missing), its network, and whether the account's reports count yet. */
+  const sourceOf = (req: Request, res: Response, accountId: string): ReportSource => {
+    let device = cookies(req)[DEVICE_COOKIE] ?? "";
+    if (!DEVICE_ID.test(device)) {
+      device = randomBytes(18).toString("base64url");
+      res.append("set-cookie", `${DEVICE_COOKIE}=${device}; Path=/; Max-Age=${400 * 24 * 3600}; HttpOnly; SameSite=Lax`);
+    }
+    const address = o.clientAddress?.(req) ?? req.socket.remoteAddress ?? "";
+    const info = o.reporter?.(accountId);
+    // Without account facts (a bare test setup) every report counts, as before.
+    const counts = !o.reporter || (!!info && (info.played || now() - info.createdAt >= minAgeMs));
+    return { device, network: address ? networkOf(address) : "", counts };
+  };
+
   /** Files a report; auto-hides at the threshold. */
-  const fileReport = async (res: Response, reporterId: string, gameId: string, reason: ReportReason, text: string) => {
+  const fileReport = async (req: Request, res: Response, reporterId: string, gameId: string, reason: ReportReason, text: string) => {
     // Without the gallery's game list nothing is reportable (no made-up ids filling the queue).
     if (!o.describe) return void res.status(503).json({ error: "reports open when the gallery is on" });
     if (!Id.test(gameId) || !o.describe(gameId)) return void res.status(404).json({ error: "no such game" });
     const t = now();
-    if (store.reportsSince(reporterId, t - 3600_000) >= perHour || store.reportsSince(reporterId, t - 86_400_000) >= perDay) {
+    const source = sourceOf(req, res, reporterId);
+    if (
+      store.reportsSince(reporterId, t - 3600_000) >= perHour ||
+      store.reportsSince(reporterId, t - 86_400_000) >= perDay ||
+      store.reportsFromDeviceSince(source.device, t - 3600_000) >= perDeviceHour ||
+      store.reportsFromDeviceSince(source.device, t - 86_400_000) >= perDeviceDay
+    ) {
       return void res.status(429).json({ error: "You've sent a lot of reports. Try again later." });
     }
-    const r = store.addReport(gameId, reporterId, reason, text);
-    if (r === "added" && store.gameState(gameId).state === "visible") {
+    const r = store.addReport(gameId, reporterId, reason, text, source);
+    // T-31b: whatever the game's state (an unpublished game can come back), unless it is hidden already.
+    if (r === "added" && store.gameState(gameId).state !== "hidden") {
       const n = store.autoHideReporters(gameId);
       // The conditional update picks one winner when reports arrive together.
+      const before = store.gameState(gameId);
       if (n >= threshold && store.hideIfVisible(gameId, true)) {
         try {
           await o.gallery?.setHidden(gameId, true);
         } catch (e) {
-          store.setGameState(gameId, "visible");
+          store.setGameState(gameId, before.state, before.auto);
           throw e;
         }
         store.audit({ actor: "system", action: "auto-hide", targetKind: "game", targetId: gameId, note: `${n} people reported it` });
         log(`auto-hid ${gameId} after ${n} reports`);
       }
     }
-    res.status(r === "added" ? 201 : 200).json({ ok: true, already: r === "already", hidden: store.gameState(gameId).state !== "visible" });
+    // T-31b: what the gallery really shows, not what moderation last wrote.
+    const real = o.describe(gameId)?.hidden;
+    res.status(r === "added" ? 201 : 200).json({ ok: true, already: r === "already", hidden: real ?? store.gameState(gameId).state !== "visible" });
   };
 
   const report = async (req: Request, res: Response, gameId: string): Promise<void> => {
@@ -161,7 +271,7 @@ export function createSafety(o: SafetyOptions): Safety {
     if (!a) return;
     const b = ReportBody.safeParse(req.body ?? {});
     if (!b.success) return void res.status(400).json({ error: "pick a reason (text up to 500 characters)" });
-    await fileReport(res, a.id, gameId, b.data.reason, b.data.text);
+    await fileReport(req, res, a.id, gameId, b.data.reason, b.data.text);
   };
 
   /** Admins only: 401 signed out, 403 for everyone else. */
@@ -185,8 +295,25 @@ export function createSafety(o: SafetyOptions): Safety {
     });
   });
 
-  router.get("/me/level", (req, res) => void res.json({ level: store.viewerLevel(o.auth.accountFor(req)?.id) }));
+  const viewerLevel = (req: Request): ContentLevel => {
+    const a = o.auth.accountFor(req);
+    if (a) return store.viewerLevel(a.id);
+    return parseLevel(cookies(req)[LEVEL_COOKIE]);
+  };
+
+  router.get("/me/level", (req, res) => void res.json({ level: viewerLevel(req), guest: !o.auth.accountFor(req) }));
   router.put("/me/level", (req, res) => {
+    if (!o.auth.accountFor(req)) {
+      // T-31b: a guest's toggle lasts for this browser session, after an explicit confirm.
+      if (!sameSiteJson(req)) return void res.status(403).json({ error: "send JSON from this site" });
+      const b = LevelBody.safeParse(req.body ?? {});
+      if (!b.success) return void res.status(400).json({ error: "level is everyone, teen or mature" });
+      if (b.data.level !== "everyone" && b.data.confirm !== true) {
+        return void res.status(400).json({ error: `confirm that you want to see ${b.data.level} games`, confirm: true });
+      }
+      res.append("set-cookie", `${LEVEL_COOKIE}=${b.data.level}; Path=/; HttpOnly; SameSite=Strict`);
+      return void res.json({ level: b.data.level, guest: true });
+    }
     const a = o.auth.requireAccount(req, res);
     if (!a) return;
     const b = LevelBody.safeParse(req.body ?? {});
@@ -212,7 +339,7 @@ export function createSafety(o: SafetyOptions): Safety {
     if (!a) return;
     const b = ReportRouteBody.safeParse(req.body ?? {});
     if (!b.success) return void res.status(400).json({ error: "pick a reason (text up to 500 characters)" });
-    await fileReport(res, a.id, b.data.gameId, b.data.reason, b.data.text);
+    await fileReport(req, res, a.id, b.data.gameId, b.data.reason, b.data.text);
   });
 
   router.get("/admin/queue", (req, res) => {
@@ -241,6 +368,11 @@ export function createSafety(o: SafetyOptions): Safety {
   router.get("/admin/audit", (req, res) => {
     if (!admin(req, res)) return;
     res.json({ entries: store.auditLog(200), intact: store.verifyAudit() });
+  });
+
+  router.get("/admin/audit/verify", (req, res) => {
+    if (!admin(req, res)) return;
+    res.json(store.auditStatus());
   });
 
   router.get("/admin/bans", (req, res) => {
@@ -282,6 +414,11 @@ export function createSafety(o: SafetyOptions): Safety {
     report,
     moderate,
     isListed: (gameId) => store.gameState(gameId).state === "visible",
+    viewerLevel,
+    alert(gameId, note) {
+      store.audit({ actor: "system", action: "alert", targetKind: "game", targetId: gameId, note: note.slice(0, 500) });
+      log(`ALERT ${gameId}: ${note}`);
+    },
     partyLevel: (partyId) => store.partyLevel(partyId),
   };
 }

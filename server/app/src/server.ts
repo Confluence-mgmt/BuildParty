@@ -11,6 +11,7 @@
  * - DELETE /parties/:id/invites/:token host only; 204, or 404 when not a live invite of this party
  * - GET  /parties/:id                  200 {partyId, phase, members, maxMembers}; loads the room if needed
  * - GET  /play/:slug/...                a party's build (T-15), from PLAY_DIR
+ *                                      (a gallery game's follow the gallery's canView, T-31b)
  * - GET  /game-files/:slug/.buildparty/style-frames/:file   style frame images for the Board (T-15, T-25)
  * - POST /parties/:id/callouts         T-21 call-outs (member token), GET /callout-shots/:id/:file (src/callouts.ts)
  * - /auth/...                           accounts (T-27): passkeys, guest claim, My games (server/auth)
@@ -216,6 +217,10 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         // T-31's checks and reports (safety is made below; these run per request).
         checks: { run: (i) => safety.checks.run({ ...i, publisherId: i.publisherId ?? "" }) },
         report: (req, res, slug) => safety.report(req, res, slug),
+        // T-31b: viewers' content levels, admin unpublish through the audited path, build-hash alerts.
+        viewerLevel: (req) => safety.viewerLevel(req),
+        moderate: (actorId, action, slug, note) => safety.moderate(actorId, action, slug, note),
+        alert: (slug, version, note) => safety.alert(slug, `${version}: ${note}`),
         ...opts.gallery,
       })
     : undefined;
@@ -227,6 +232,12 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     accounts,
     gallery: opts.moderation?.gallery ?? gallery?.control,
     describe: opts.moderation?.describe ?? (gallery ? (id) => gallery.control.describe(id) : undefined),
+    // T-31b: reports are grouped by device and network, and new accounts that never played don't count.
+    clientAddress: (req) => clientAddress(req, trustedProxy),
+    reporter: (accountId) => {
+      const a = accounts.store.account(accountId);
+      return a ? { createdAt: a.createdAt, played: accounts.store.membersOf(accountId).length > 0 } : undefined;
+    },
   });
 
   const createLimiter = new RateLimiter((opts.createPerMinute ?? 10) / 60, opts.createPerMinute ?? 10);
@@ -398,13 +409,10 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       app.get(["/play", "/play/"], (_req, res) => void res.redirect(302, "/gallery"));
       // T-29: a game in the gallery is played by strangers, so its party builds
       // (/play/<slug>/ and /play/<slug>--v<n>/) never run with the site's origin either.
-      if (gallery) {
-        app.use("/play/:folder", (req, res, next) => {
-          const slug = String(req.params.folder).replace(/--v\d+$/, "");
-          if (gallery.store.get(slug)) res.set(gallery.buildHeaders);
-          next();
-        });
-      }
+      // T-31b: and they follow the gallery's view rule (canView): private, link without
+      // its key, hidden, unpublished, taken down or above the viewer's level are 404/403;
+      // strangers get the frozen, hash-checked build of a published version, the party its own folder.
+      if (gallery) app.use("/play/:folder", gallery.play);
       // A party's build (T-15). Plain files; nothing here is secret (the party's own game).
       app.use("/play", express.static(config.playDir, { index: "index.html" }));
       // An unknown play link is a 404, not the web app.

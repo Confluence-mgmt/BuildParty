@@ -2,6 +2,9 @@
 // reports, moderation states, publishing bans and the append-only audit log.
 // The audit log refuses UPDATE and DELETE (triggers) and chains each row to
 // the one before by SHA-256, so a gap or an edit made outside SQLite shows.
+// T-31b: the newest row's hash is also kept in safety_audit_head (and written
+// to the server log at each change), so rewriting the chain from some row to
+// the end, or cutting rows off the end, shows too.
 import { createHash } from "node:crypto";
 import type Database from "better-sqlite3";
 import { DEFAULT_LEVEL, parseLevel, type ContentLevel } from "./levels.ts";
@@ -22,7 +25,10 @@ CREATE TABLE IF NOT EXISTS safety_reports (
   text TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved')),
-  resolution TEXT
+  resolution TEXT,
+  device TEXT NOT NULL DEFAULT '',
+  network TEXT NOT NULL DEFAULT '',
+  counts INTEGER NOT NULL DEFAULT 1
 );
 CREATE UNIQUE INDEX IF NOT EXISTS safety_reports_one_open ON safety_reports (game_id, reporter_id) WHERE status = 'open';
 CREATE INDEX IF NOT EXISTS safety_reports_by_reporter ON safety_reports (reporter_id, created_at);
@@ -49,6 +55,12 @@ CREATE TABLE IF NOT EXISTS safety_audit (
   prev_hash TEXT NOT NULL,
   hash TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS safety_audit_head (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  seq INTEGER NOT NULL,
+  hash TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
 CREATE TRIGGER IF NOT EXISTS safety_audit_no_update BEFORE UPDATE ON safety_audit
 BEGIN SELECT RAISE(ABORT, 'safety_audit is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS safety_audit_no_delete BEFORE DELETE ON safety_audit
@@ -72,6 +84,27 @@ export const REPORT_REASON_LABEL: Record<ReportReason, string> = {
 
 export type GameState = "visible" | "hidden" | "unpublished";
 export type AdminAction = "hide" | "restore" | "unpublish" | "ban" | "unban";
+
+/** T-31b: where a report came from, for counting distinct people. */
+export interface ReportSource {
+  /** The browser's id (the bp_viewer cookie). */
+  device: string;
+  /** The client's network (IPv4 /24, IPv6 /48), from the trusted-proxy address. */
+  network: string;
+  /** False when the account is too new and never played: the report reaches the queue but not auto-hide. */
+  counts: boolean;
+}
+
+export interface AuditStatus {
+  /** The chain is whole and ends at the anchored head. */
+  intact: boolean;
+  /** Every row chains to the one before. */
+  chain: boolean;
+  /** The newest row is the anchored head (or there are no rows and no head). */
+  anchored: boolean;
+  rows: number;
+  head?: { seq: number; hash: string };
+}
 
 export interface Report {
   id: number;
@@ -106,8 +139,15 @@ export class SafetyStore {
   constructor(
     readonly sqlite: Database.Database,
     readonly now: () => number = () => Date.now(),
+    /** T-31b: each new audit head goes to the server log (the anchor outside the database). */
+    readonly log: (line: string) => void = () => undefined,
   ) {
     sqlite.exec(SAFETY_DDL);
+    // T-31b: databases made before report sources.
+    const cols = new Set((sqlite.prepare("PRAGMA table_info(safety_reports)").all() as { name: string }[]).map((c) => c.name));
+    if (!cols.has("device")) sqlite.exec("ALTER TABLE safety_reports ADD COLUMN device TEXT NOT NULL DEFAULT ''");
+    if (!cols.has("network")) sqlite.exec("ALTER TABLE safety_reports ADD COLUMN network TEXT NOT NULL DEFAULT ''");
+    if (!cols.has("counts")) sqlite.exec("ALTER TABLE safety_reports ADD COLUMN counts INTEGER NOT NULL DEFAULT 1");
   }
 
   // ------------------------------------------------------------- levels
@@ -143,11 +183,17 @@ export class SafetyStore {
     return (this.sqlite.prepare("SELECT COUNT(*) AS n FROM safety_reports WHERE reporter_id = ? AND created_at >= ?").get(reporterId, since) as { n: number }).n;
   }
 
+  /** Reports filed from this device since `since` (T-31b: rate limit per device, whatever the account). */
+  reportsFromDeviceSince(device: string, since: number): number {
+    if (!device) return 0;
+    return (this.sqlite.prepare("SELECT COUNT(*) AS n FROM safety_reports WHERE device = ? AND created_at >= ?").get(device, since) as { n: number }).n;
+  }
+
   /** "added", or "already" when this account has an open report on the game. */
-  addReport(gameId: string, reporterId: string, reason: ReportReason, text: string): "added" | "already" {
+  addReport(gameId: string, reporterId: string, reason: ReportReason, text: string, source?: ReportSource): "added" | "already" {
     const r = this.sqlite
-      .prepare("INSERT INTO safety_reports (game_id, reporter_id, reason, text, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
-      .run(gameId, reporterId, reason, text, this.now());
+      .prepare("INSERT INTO safety_reports (game_id, reporter_id, reason, text, created_at, device, network, counts) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
+      .run(gameId, reporterId, reason, text, this.now(), source?.device ?? "", source?.network ?? "", source && !source.counts ? 0 : 1);
     return r.changes === 1 ? "added" : "already";
   }
 
@@ -163,14 +209,32 @@ export class SafetyStore {
    * game again and again.
    */
   autoHideReporters(gameId: string): number {
-    return (
-      this.sqlite
-        .prepare(
-          `SELECT COUNT(DISTINCT reporter_id) AS n FROM safety_reports WHERE game_id = ? AND status = 'open'
-           AND reporter_id NOT IN (SELECT reporter_id FROM safety_reports WHERE game_id = ? AND status = 'resolved' AND resolution = 'restored')`,
-        )
-        .get(gameId, gameId) as { n: number }
-    ).n;
+    const rows = this.sqlite
+      .prepare(
+        `SELECT reporter_id, device, network FROM safety_reports WHERE game_id = ? AND status = 'open' AND counts = 1
+         AND reporter_id NOT IN (SELECT reporter_id FROM safety_reports WHERE game_id = ? AND status = 'resolved' AND resolution = 'restored')`,
+      )
+      .all(gameId, gameId) as { reporter_id: string; device: string; network: string }[];
+    // T-31b: one person with several accounts is still one reporter. Reports that
+    // share an account, a device or a network are grouped; each group counts once.
+    const parent = new Map<string, string>();
+    const find = (x: string): string => {
+      let r = x;
+      while (parent.get(r) !== r) r = parent.get(r)!;
+      parent.set(x, r);
+      return r;
+    };
+    const join = (a: string, b: string) => {
+      for (const x of [a, b]) if (!parent.has(x)) parent.set(x, x);
+      parent.set(find(a), find(b));
+    };
+    for (const r of rows) {
+      const me = `a:${r.reporter_id}`;
+      if (!parent.has(me)) parent.set(me, me);
+      if (r.device) join(me, `d:${r.device}`);
+      if (r.network) join(me, `n:${r.network}`);
+    }
+    return new Set(rows.map((r) => find(`a:${r.reporter_id}`))).size;
   }
 
   reports(gameId: string, status?: "open" | "resolved"): Report[] {
@@ -204,12 +268,16 @@ export class SafetyStore {
     return r ? { state: r.state, auto: r.auto === 1 } : { state: "visible", auto: false };
   }
 
-  /** Visible to hidden in one statement; true only for the caller that changed it (no double auto-hide). */
+  /**
+   * To hidden in one statement, whatever the state was (T-31b: also after an
+   * unpublish, which a host could otherwise undo); true only for the caller that
+   * changed it (no double auto-hide).
+   */
   hideIfVisible(gameId: string, auto: boolean): boolean {
     return (
       this.sqlite
         .prepare(
-          "INSERT INTO safety_games (game_id, state, auto, updated_at) VALUES (?, 'hidden', ?, ?) ON CONFLICT (game_id) DO UPDATE SET state = 'hidden', auto = excluded.auto, updated_at = excluded.updated_at WHERE safety_games.state = 'visible'",
+          "INSERT INTO safety_games (game_id, state, auto, updated_at) VALUES (?, 'hidden', ?, ?) ON CONFLICT (game_id) DO UPDATE SET state = 'hidden', auto = excluded.auto, updated_at = excluded.updated_at WHERE safety_games.state != 'hidden'",
         )
         .run(gameId, auto ? 1 : 0, this.now()).changes === 1
     );
@@ -255,9 +323,37 @@ export class SafetyStore {
       const r = this.sqlite
         .prepare("INSERT INTO safety_audit (at, actor, action, target_kind, target_id, note, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
         .run(row.at, row.actor, row.action, row.targetKind, row.targetId, row.note, prevHash, hash);
-      return { seq: Number(r.lastInsertRowid), ...row, prevHash, hash };
+      const seq = Number(r.lastInsertRowid);
+      this.setHead(seq, hash);
+      return { seq, ...row, prevHash, hash };
     });
-    return write.immediate();
+    const entry = write.immediate();
+    this.log(`audit head ${entry.seq} ${entry.hash}`);
+    return entry;
+  }
+
+  private setHead(seq: number, hash: string): void {
+    this.sqlite
+      .prepare("INSERT INTO safety_audit_head (id, seq, hash, at) VALUES (1, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET seq = excluded.seq, hash = excluded.hash, at = excluded.at")
+      .run(seq, hash, this.now());
+  }
+
+  auditHead(): { seq: number; hash: string } | undefined {
+    const r = this.sqlite.prepare("SELECT seq, hash FROM safety_audit_head WHERE id = 1").get() as { seq: number; hash: string } | undefined;
+    return r ? { seq: Number(r.seq), hash: String(r.hash) } : undefined;
+  }
+
+  /**
+   * A log written before the head table existed gets its head once, from its
+   * newest row, and only when its chain is whole. Returns true when it anchored.
+   */
+  anchorExisting(): boolean {
+    if (this.auditHead()) return false;
+    const last = this.auditLog(1)[0];
+    if (!last || !this.chainIntact()) return false;
+    this.setHead(last.seq, last.hash);
+    this.log(`audit head ${last.seq} ${last.hash} (anchored an existing log)`);
+    return true;
   }
 
   auditLog(limit = 200, targetId?: string): AuditEntry[] {
@@ -277,14 +373,29 @@ export class SafetyStore {
     }));
   }
 
-  /** True when every row chains to the one before (no edits or gaps). */
-  verifyAudit(): boolean {
+  /** Every row chains to the one before (no edits or gaps inside the log). */
+  private chainIntact(): boolean {
     let prev = GENESIS;
     for (const e of this.auditLog(Number.MAX_SAFE_INTEGER).reverse()) {
       if (e.prevHash !== prev || auditHash(prev, e) !== e.hash) return false;
       prev = e.hash;
     }
     return true;
+  }
+
+  /** T-31b: the chain is whole and its newest row is the anchored head. */
+  auditStatus(): AuditStatus {
+    const chain = this.chainIntact();
+    const rows = (this.sqlite.prepare("SELECT COUNT(*) AS n FROM safety_audit").get() as { n: number }).n;
+    const last = this.auditLog(1)[0];
+    const head = this.auditHead();
+    const anchored = last ? !!head && head.seq === last.seq && head.hash === last.hash : !head;
+    return { intact: chain && anchored, chain, anchored, rows, head };
+  }
+
+  /** True when every row chains to the one before and the newest is the anchored head. */
+  verifyAudit(): boolean {
+    return this.auditStatus().intact;
   }
 }
 

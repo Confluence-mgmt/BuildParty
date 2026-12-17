@@ -27,14 +27,15 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 import express, { type Request, type Response } from "express";
 import type Database from "better-sqlite3";
 import { z } from "zod";
 import { checkRepoPath, GAME_ID, isExported, NotFoundError, VERSION, type GameMeta, type GameStore } from "../../gamestore/src/index.ts";
 import { stubPublishChecks, type PublishChecks } from "./checks.ts";
 import { buildRecipe, findKey, funScore, genreOf, isText, nameOf, pitchOf, type PlaytestVersion, type Recipe } from "./recipe.ts";
-import { CONTENT_LEVELS, GalleryStore, newKey, SORTS, VISIBILITIES, type ContentLevel, type Published, type Visibility } from "./store.ts";
+import { CONTENT_LEVELS, GalleryStore, newKey, SORTS, TakenDownError, VISIBILITIES, type BuildManifest, type ContentLevel, type Published, type Visibility } from "./store.ts";
+import { canView, levelFits, sameKey, type Access, type Role } from "./access.ts";
 import { injectMeta } from "./meta.ts";
 
 export interface GalleryAccount {
@@ -81,6 +82,18 @@ export interface GalleryDeps {
   screenshot?: (gameId: string, partyIds: string[]) => Buffer | undefined;
   /** A new cover through T-25's asset router, PNG. */
   generateCover?: (i: { gameId: string; title: string; pitch: string; styleBible?: string }) => Promise<Buffer>;
+  /**
+   * T-31b: the viewer's content level (account setting, or a guest's confirmed
+   * toggle). Default: everyone, so teen and mature games need an explicit choice.
+   */
+  viewerLevel?: (req: Request) => ContentLevel;
+  /**
+   * T-31b: the one logged path for admin actions (T-31's moderate: it acts
+   * through `control` and writes the audit row). An admin's unpublish goes here.
+   */
+  moderate?: (actorId: string, action: "unpublish", slug: string, note?: string) => Promise<void>;
+  /** T-31b: a served build no longer matches what was published (the admin is told). */
+  alert?: (slug: string, version: string, note: string) => void;
   now?: () => number;
 }
 
@@ -96,8 +109,11 @@ export interface CreditLink {
 /** What T-31 drives (auto-hide, admin actions). */
 export interface GalleryControl {
   setHidden(slug: string, hidden: boolean): void;
+  /** An admin's takedown: unpublished, and the host can't publish it again until `clearTakedown`. */
   unpublish(slug: string): void;
-  describe(slug: string): { title: string; ownerAccountIds: string[] } | undefined;
+  clearTakedown(slug: string): void;
+  /** `hidden`: out of view for everyone but its owners and admins (hidden, unpublished or taken down). */
+  describe(slug: string): { title: string; ownerAccountIds: string[]; hidden: boolean } | undefined;
 }
 
 export interface Gallery {
@@ -111,6 +127,13 @@ export interface Gallery {
   published(gameId: string): { version: string; title: string; pitch?: string; visibility: Visibility } | undefined;
   /** T-28 export `allow`: the published version of a public game, or of a link game with its key. */
   allowExport(gameId: string, req: Request): boolean;
+  /**
+   * T-31b: mount at /play/:folder before the party builds' static files. A
+   * gallery game's /play/<slug>[--v<n>]/ follows `canView`: its makers get the
+   * party's folder (next), other allowed viewers the frozen, verified build of a
+   * published version, everyone else 404. Games not in the gallery: next.
+   */
+  play: express.RequestHandler;
 }
 
 const PublishBody = z
@@ -167,10 +190,13 @@ export const BUILD_HEADERS: Readonly<Record<string, string>> = {
   "cross-origin-resource-policy": "cross-origin",
 };
 
-function sameKey(a: string, b: string): boolean {
-  const x = Buffer.from(a);
-  const y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
+const sha256 = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
+
+/** T-31b: the content hash of a build: every file's SHA-256, in path order. */
+export function manifestOf(files: Map<string, Buffer>): BuildManifest {
+  const out: Record<string, string> = {};
+  for (const f of [...files.keys()].sort()) out[f] = sha256(files.get(f)!);
+  return { hash: sha256(JSON.stringify(Object.entries(out))), files: out };
 }
 
 function parseCookies(header: string | undefined): Record<string, string> {
@@ -199,7 +225,6 @@ export function createGallery(d: GalleryDeps): Gallery {
   };
   const partiesOf = (id: string) => meta(id)?.parties ?? [];
 
-  type Role = "admin" | "owner" | "maker";
   /** The viewer's strongest tie to the game: admin, owner (hosts a party that made it), maker (any seat in one). */
   const roleOf = (req: Request, id: string): Role | undefined => {
     const parties = partiesOf(id);
@@ -218,17 +243,28 @@ export function createGallery(d: GalleryDeps): Gallery {
     return undefined;
   };
 
-  /** Undefined when this request may not see the game at all. */
-  const canSee = (req: Request, p: Published | undefined): { p: Published; role?: Role } | undefined => {
-    if (!p) return undefined;
+  const viewerLevel = (req: Request): ContentLevel => d.viewerLevel?.(req) ?? "everyone";
+
+  /** `canView` for this request (T-31b: the same rule as /play). */
+  const access = (req: Request, p: Published | undefined, version?: string): { access: Access; role?: Role } => {
+    if (!p) return { access: { ok: false, why: "not-found" } };
     const role = roleOf(req, p.slug);
-    const staff = role === "owner" || role === "admin";
-    if (p.unpublishedAt !== undefined || p.hidden) return staff ? { p, role } : undefined;
-    if (role) return { p, role };
-    if (p.visibility === "public") return { p };
-    const k = typeof req.query.k === "string" ? req.query.k : "";
-    if (p.visibility === "link" && k && sameKey(k, p.linkKey)) return { p };
-    return undefined;
+    const key = typeof req.query.k === "string" ? req.query.k : undefined;
+    return { access: canView({ role, key, level: viewerLevel(req) }, p, version), role };
+  };
+
+  /** Undefined when this request may not see the game at all (the content level is not checked here). */
+  const canSee = (req: Request, p: Published | undefined): { p: Published; role?: Role } | undefined => {
+    const a = access(req, p);
+    return a.access.ok || a.access.why === "level" ? { p: p!, role: a.role } : undefined;
+  };
+
+  /** The game page's answer when the viewer may not see it: 404, or 403 with the level to turn on. */
+  const refuse = (res: Response, a: Access, p: Published | undefined): void => {
+    if (!a.ok && a.why === "level") {
+      return void res.status(403).json({ error: `This game is rated ${p!.contentLevel}. Turn on ${p!.contentLevel} games in your settings to see it.`, contentLevel: p!.contentLevel, gate: "level" });
+    }
+    res.status(404).json({ error: "no such game" });
   };
 
   // ------------------------------------------------------------ counters
@@ -379,6 +415,75 @@ export function createGallery(d: GalleryDeps): Gallery {
     }
   };
 
+  // ------------------------------------------------------------ frozen builds
+
+  /** Alerts once per game version per process (a tampered build is asked for many times). */
+  const alerted = new Set<string>();
+
+  /**
+   * One file of a published version's frozen build, checked against the hashes
+   * recorded at publish (T-31b). A file that changed, or one that wasn't there,
+   * is refused and the admin is alerted. Versions published before T-31b have no
+   * hashes and are served as they are.
+   */
+  async function sendBuild(res: Response, p: Published, version: string, file: string): Promise<void> {
+    const v = p.versions.find((x) => x.version === version);
+    if (!v) return void res.status(404).end();
+    try {
+      checkRepoPath(file);
+    } catch {
+      return void res.status(404).end();
+    }
+    const body = await d.games.buildFile(p.slug, version, file);
+    const want = v.build?.files[file];
+    if (v.build && (want === undefined ? body !== undefined : !body || sha256(body) !== want)) {
+      const key = `${p.slug}@${version}`;
+      if (!alerted.has(key)) {
+        alerted.add(key);
+        d.alert?.(p.slug, version, `${file} of the published ${version} build does not match what was published`);
+      }
+      res.set("cache-control", "no-store");
+      return void res.status(503).type("text/plain").send("This build failed its integrity check and an admin was told.\n");
+    }
+    if (!body) return void res.status(404).end();
+    const ext = file.split(".").pop()!.toLowerCase();
+    res.set({
+      "content-type": TYPES[ext] ?? "application/octet-stream",
+      ...BUILD_HEADERS,
+      "x-content-type-options": "nosniff",
+      "cache-control": "public, max-age=300",
+    });
+    res.end(body);
+  }
+
+  /** /play/:folder (mounted by the party server): see Gallery.play. */
+  const play: express.RequestHandler = (req, res, next) => {
+    const folder = String(req.params.folder ?? "");
+    const m = /^(.*?)(?:--v(\d+))?$/.exec(folder)!;
+    const p = store.get(m[1]!);
+    if (!p) return next();
+    // "" = the party's current, unversioned build (never shown outside the party).
+    const version = m[2] ? `bp-v${Number(m[2])}` : "";
+    const a = access(req, p, version);
+    res.set(BUILD_HEADERS);
+    if (!a.access.ok) {
+      res.set("cache-control", "no-store");
+      return void res.status(a.access.why === "level" ? 403 : 404).type("text/plain").send(a.access.why === "level" ? `This game is rated ${p.contentLevel}.\n` : "No game here yet.\n");
+    }
+    // The party that made it plays its own folder, newer builds included.
+    if (a.role) return next();
+    if (req.method !== "GET" && req.method !== "HEAD") return void res.status(405).end();
+    let file = req.path.replace(/^\/+/, "");
+    if (file === "" || file.endsWith("/")) file += "index.html";
+    let name: string;
+    try {
+      name = decodeURIComponent(file);
+    } catch {
+      return void res.status(404).end();
+    }
+    void sendBuild(res, p, version, name).catch(next);
+  };
+
   // ------------------------------------------------------------ routes
 
   /** Counted plays per client address per game per day (in memory; a restart only resets the cap). */
@@ -389,14 +494,17 @@ export function createGallery(d: GalleryDeps): Gallery {
 
   router.get("/api/gallery", (req, res) => {
     const sort = SORTS.includes(req.query.sort as never) ? (req.query.sort as (typeof SORTS)[number]) : "new";
-    const level = CONTENT_LEVELS.includes(req.query.level as never) ? (req.query.level as ContentLevel) : "everyone";
+    // T-31b: never above the viewer's own level (everyone unless they chose more).
+    const asked = CONTENT_LEVELS.includes(req.query.level as never) ? (req.query.level as ContentLevel) : "everyone";
+    const own = viewerLevel(req);
+    const level = levelFits(asked, own) ? asked : own;
     const genre = typeof req.query.genre === "string" ? req.query.genre.slice(0, 40) : undefined;
     const q = typeof req.query.q === "string" ? req.query.q.slice(0, 80) : undefined;
     const offset = Math.max(0, Math.min(10_000, Number(req.query.offset) || 0));
     let games = store.listPublic({ sort, genre: genre || undefined, level, q }).map(card);
     if (sort === "remixes") games = games.sort((a, b) => b.remixes - a.remixes || b.publishedAt - a.publishedAt);
     res.set("cache-control", "no-cache");
-    res.json({ games: games.slice(offset, offset + PAGE), total: games.length, offset, genres: store.genres(), sort, level });
+    res.json({ games: games.slice(offset, offset + PAGE), total: games.length, offset, genres: store.genres(), sort, level, viewerLevel: own });
   });
 
   router.get("/api/gallery/mine", async (req, res) => {
@@ -429,6 +537,7 @@ export function createGallery(d: GalleryDeps): Gallery {
               contentLevel: p.contentLevel,
               live: p.unpublishedAt === undefined,
               hidden: p.hidden,
+              takenDown: p.takenDownAt !== undefined ? true : undefined,
               url: pageUrl(p),
               coverUrl: coverUrl(p),
             }
@@ -450,6 +559,9 @@ export function createGallery(d: GalleryDeps): Gallery {
     return account;
   };
 
+  const takenDown = (res: Response) =>
+    res.status(403).json({ error: "An admin took this game down, so it can't be published again until an admin restores it.", reason: "taken-down" });
+
   router.post("/api/gallery/:slug/publish", async (req, res) => {
     const slug = String(req.params.slug);
     const account = hostOf(req, res, slug);
@@ -457,6 +569,7 @@ export function createGallery(d: GalleryDeps): Gallery {
     const body = PublishBody.safeParse(req.body ?? {});
     if (!body.success) return void res.status(400).json({ error: z.prettifyError(body.error) });
     const b = body.data;
+    if (store.get(slug)?.takenDownAt !== undefined) return void takenDown(res);
     if (!objects) return void res.status(503).json({ error: "this server has no place to keep builds" });
     let commit: string;
     try {
@@ -510,6 +623,13 @@ export function createGallery(d: GalleryDeps): Gallery {
 
     // Freeze: the tag is never moved (GameStore), the build is copied once per version.
     if (!(await freezeBuild(slug, b.version))) return void res.status(409).json({ error: `version ${b.version} has no web build yet` });
+    // T-31b: the frozen build's content hash, next to the tag that passed the checks; verified when served.
+    const built = new Map<string, Buffer>();
+    for (const f of await d.games.buildFiles(slug, b.version)) {
+      const body = await d.games.buildFile(slug, b.version, f);
+      if (body) built.set(f, body);
+    }
+    const build = manifestOf(built);
     let coverId = b.cover === "keep" ? old?.cover : undefined;
     if (cover) {
       coverId = newKey();
@@ -524,7 +644,9 @@ export function createGallery(d: GalleryDeps): Gallery {
       playtests: playtestsOf(slug),
     });
     const genre = genreOf(read(".buildparty/GameSoul.md")?.toString("utf8"));
-    const p = store.publish({
+    let p: Published;
+    try {
+      p = store.publish({
       slug,
       title: b.title,
       pitch: b.pitch,
@@ -534,10 +656,16 @@ export function createGallery(d: GalleryDeps): Gallery {
       contentLevel: verdict.level && CONTENT_LEVELS.indexOf(verdict.level) > CONTENT_LEVELS.indexOf(b.contentLevel) ? verdict.level : b.contentLevel,
       version: b.version,
       commit,
+      build,
       cover: coverId,
       recipe,
       publishedBy: account.id,
     });
+    } catch (e) {
+      // An admin took it down while the checks ran.
+      if (e instanceof TakenDownError) return void takenDown(res);
+      throw e;
+    }
     if (coverId === undefined && old?.cover) store.sqlite.prepare("UPDATE gallery_games SET cover = NULL WHERE slug = ?").run(slug);
     remixCache = undefined;
     res.status(201).json({ game: page(store.get(slug)!, "owner"), url: pageUrl(p), issues: verdict.issues });
@@ -553,7 +681,7 @@ export function createGallery(d: GalleryDeps): Gallery {
     res.json({ game: page(store.get(slug)!, "owner") });
   });
 
-  router.post("/api/gallery/:slug/unpublish", (req, res) => {
+  router.post("/api/gallery/:slug/unpublish", async (req, res) => {
     const slug = String(req.params.slug);
     const account = d.auth.requireAccount(req, res);
     if (!account) return;
@@ -561,20 +689,27 @@ export function createGallery(d: GalleryDeps): Gallery {
     const host = d.auth.seatsOf(account.id).some((s) => s.role === "host" && parties.includes(s.partyId));
     if (!host && !account.isAdmin) return void res.status(403).json({ error: "only a host of the party that made this game can unpublish it" });
     if (!store.get(slug)) return void res.status(404).json({ error: "not published" });
-    store.unpublish(slug);
+    if (host) store.unpublish(slug);
+    // T-31b: an admin's unpublish is a takedown, through the one audited path.
+    else if (d.moderate) await d.moderate(account.id, "unpublish", slug);
+    else return void res.status(503).json({ error: "moderation is not wired on this server" });
     res.status(204).end();
   });
 
   router.get("/api/gallery/:slug", (req, res) => {
-    const seen = canSee(req, store.get(String(req.params.slug)));
-    if (!seen) return void res.status(404).json({ error: "no such game" });
+    const p = store.get(String(req.params.slug));
+    const a = access(req, p);
     res.set("cache-control", "no-store");
-    res.json({ game: page(seen.p, seen.role) });
+    if (!a.access.ok) return void refuse(res, a.access, p);
+    res.json({ game: page(p!, a.role) });
   });
 
   router.get("/api/gallery/:slug/recipe", (req, res) => {
-    const seen = canSee(req, store.get(String(req.params.slug)));
-    if (!seen) return void res.status(404).json({ error: "no such game" });
+    const p0 = store.get(String(req.params.slug));
+    const a = access(req, p0);
+    res.set("cache-control", "no-store");
+    if (!a.access.ok) return void refuse(res, a.access, p0);
+    const seen = { p: p0! };
     const r = seen.p.recipe as Recipe;
     const base = `/gallery-files/${enc(seen.p.slug)}/${enc(seen.p.buildKey)}/style-frames/`;
     res.set("cache-control", "no-store");
@@ -582,8 +717,10 @@ export function createGallery(d: GalleryDeps): Gallery {
   });
 
   router.post("/api/gallery/:slug/play", (req, res) => {
-    const seen = canSee(req, store.get(String(req.params.slug)));
-    if (!seen) return void res.status(404).json({ error: "no such game" });
+    const p0 = store.get(String(req.params.slug));
+    const a = access(req, p0);
+    if (!a.access.ok) return void refuse(res, a.access, p0);
+    const seen = { p: p0! };
     if (!req.is("application/json")) return void res.status(415).json({ error: "send JSON" });
     // Once per viewer per day: the account when signed in, else the viewer cookie; and at most
     // PLAYS_PER_ADDRESS counted plays per address per game per day, so dropping the cookie can't pump the count.
@@ -623,22 +760,7 @@ export function createGallery(d: GalleryDeps): Gallery {
       res.set({ "content-type": "image/png", "cache-control": "public, max-age=3600", "x-content-type-options": "nosniff" });
       return void res.end(b);
     }
-    if (!p.versions.some((v) => v.version === version)) return void res.status(404).end();
-    try {
-      checkRepoPath(file!);
-    } catch {
-      return void res.status(404).end();
-    }
-    const body = await d.games.buildFile(slug!, version!, file!);
-    if (!body) return void res.status(404).end();
-    const ext = file!.split(".").pop()!.toLowerCase();
-    res.set({
-      "content-type": TYPES[ext] ?? "application/octet-stream",
-      ...BUILD_HEADERS,
-      "x-content-type-options": "nosniff",
-      "cache-control": "public, max-age=300",
-    });
-    res.end(body);
+    await sendBuild(res, p, version!, file!);
   });
 
   router.get("/gallery-covers/:slug/:file", async (req, res) => {
@@ -661,7 +783,10 @@ export function createGallery(d: GalleryDeps): Gallery {
     if (!d.webDir) return next();
     const index = join(d.webDir, "index.html");
     if (!existsSync(index)) return next();
-    const seen = canSee(req, store.get(String(req.params.slug)));
+    const p0 = store.get(String(req.params.slug));
+    const a = access(req, p0);
+    // A game above the viewer's level (T-31b) does not unfurl either.
+    const seen = a.access.ok ? { p: p0! } : a.access.why === "level" ? { p: { ...p0!, hidden: true } } : undefined;
     const origin = d.publicUrl ?? `${req.protocol}://${req.get("host")}`;
     const html = readFileSync(index, "utf8");
     res.set({ "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" });
@@ -681,16 +806,18 @@ export function createGallery(d: GalleryDeps): Gallery {
 
   return {
     router,
+    play,
     buildHeaders: BUILD_HEADERS,
     store,
     control: {
       setHidden: (slug, hidden) => store.setHidden(slug, hidden),
-      unpublish: (slug) => store.unpublish(slug),
+      unpublish: (slug) => store.takeDown(slug),
+      clearTakedown: (slug) => store.clearTakedown(slug),
       describe(slug) {
         const p = store.get(slug);
         if (!p) return undefined;
         const parties = partiesOf(slug);
-        return { title: p.title, ownerAccountIds: d.auth.hostAccounts(parties) };
+        return { title: p.title, ownerAccountIds: d.auth.hostAccounts(parties), hidden: p.hidden || p.unpublishedAt !== undefined || p.takenDownAt !== undefined };
       },
     },
     published(gameId) {
@@ -701,6 +828,7 @@ export function createGallery(d: GalleryDeps): Gallery {
     allowExport(gameId, req) {
       const p = store.get(gameId);
       if (!p || p.unpublishedAt !== undefined || p.hidden || p.visibility === "private") return false;
+      if (!levelFits(p.contentLevel, viewerLevel(req))) return false;
       const version = typeof req.query.version === "string" ? req.query.version : "";
       if (!p.versions.some((v) => v.version === version)) return false;
       if (p.visibility === "public") return true;

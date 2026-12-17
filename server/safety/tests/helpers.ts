@@ -3,7 +3,8 @@ import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import Database from "better-sqlite3";
 import express from "express";
-import { createAuth, type Auth } from "../../auth/src/index.ts";
+import { createHash } from "node:crypto";
+import { createAuth, SESSION_COOKIE, type Auth } from "../../auth/src/index.ts";
 import { Browser, FakeParties } from "../../auth/tests/helpers.ts";
 import { createSafety, FakeSafetyClassifier, type GalleryControl, type Safety, type SafetyOptions } from "../src/index.ts";
 
@@ -23,6 +24,13 @@ export class FakeGallery implements GalleryControl {
     this.calls.push(`unpublish ${id}`);
     this.unpublished.add(id);
   }
+}
+
+/** A made-up IPv4 address per session cookie: one browser, one network. */
+function fakeAddress(cookieHeader: string): string {
+  const session = new RegExp(`(?:^|; )${SESSION_COOKIE}=([^;]*)`).exec(cookieHeader)?.[1] ?? "";
+  const h = createHash("sha256").update(session).digest();
+  return `10.${h[0]}.${h[1]}.7`;
 }
 
 export interface TestApp {
@@ -57,6 +65,9 @@ export async function startApp(over: Partial<SafetyOptions> = {}): Promise<TestA
     isPartyHost: (partyId, token) => parties.hostForToken(partyId, token) !== undefined,
     now: () => clock.t,
     log: () => undefined,
+    // T-31b: reports are grouped by network; here each signed-in browser is on its own
+    // network unless a test says otherwise with an x-test-ip header.
+    clientAddress: (req) => req.get("x-test-ip") ?? fakeAddress(req.headers.cookie ?? ""),
     ...over,
   });
   app.use("/auth", auth.router);
