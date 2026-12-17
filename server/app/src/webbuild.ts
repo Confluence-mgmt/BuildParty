@@ -12,8 +12,10 @@
  * The game's code is written by agents (and, after a remix, by another
  * party), and a headless export opens the project in the editor, which runs
  * `@tool` scripts and editor plugins. So the export runs with a minimal
- * environment (no server secrets), under `prlimit` caps when it exists, one
- * at a time per server, and its log goes outside the served play folder.
+ * environment (no server secrets) in its own user and PID namespace (the
+ * server's process is out of sight), under `prlimit` caps when it exists,
+ * one at a time per server, killed with everything it started after 5 min,
+ * and its log goes outside the served play folder.
  *
  * BP_PLAY_BUILD=dry forces the dry page; =web needs Godot. Default: web when
  * GODOT (or BP_GODOT) is set, else dry.
@@ -61,7 +63,7 @@ export class WebPlayBuilder implements PlayBuilder {
     if (!project) return dry;
     const t0 = Date.now();
     const logDir = this.o.logDir ?? join(dirname(input.playDir), "build-logs");
-    const r = await oneAtATime(() => exportWeb(this.o.godot, input.gameDir, out, this.o.timeoutMs ?? 300_000, join(logDir, `${input.slug}.export.log`)));
+    const r = await oneAtATime(() => exportWeb(this.o.godot, input.gameDir, out, this.o.timeoutMs ?? 300_000, join(logDir, `${input.slug}.export.log`), this.o.log));
     const secs = ((Date.now() - t0) / 1000).toFixed(1);
     if (!r.ok) {
       this.o.log?.(`web build of ${input.slug} failed (${r.detail}); ${exported() ? "the last web build stays" : "the dry page stays"}`);
@@ -105,12 +107,29 @@ function exportEnv(scratch: string): NodeJS.ProcessEnv {
 const HAS_PRLIMIT = spawnSync("prlimit", ["--version"], { stdio: "ignore" }).status === 0;
 
 /**
+ * Its own user and PID namespace (`unshare`), so the game's code cannot see
+ * the server's process (`/proc/<server pid>/environ` holds every secret) and
+ * everything it starts dies with it. Probed once; where the host forbids user
+ * namespaces the export still runs with the scrubbed environment, and the
+ * server says so at the first export (PROGRESS: a blocker before going public).
+ */
+const UNSHARE = ["unshare", "--user", "--map-root-user", "--pid", "--fork", "--mount-proc", "--"];
+let isolated: boolean | undefined;
+function canIsolate(log?: (l: string) => void): boolean {
+  if (isolated === undefined) {
+    isolated = spawnSync(UNSHARE[0]!, [...UNSHARE.slice(1), "true"], { stdio: "ignore", timeout: 10_000 }).status === 0;
+    if (!isolated) log?.("WARNING: web exports run without a private PID namespace (unshare refused): game code can read the server's process");
+  }
+  return isolated;
+}
+
+/**
  * Exports `gameDir` (on a copy: the folder is a live git worktree) to the web
  * and swaps the result into `out` only when every file is there. Scratch
  * folders sit next to `out` (same file system, so the swap is two renames,
  * never a copy) with a leading dot, which /play does not serve.
  */
-export async function exportWeb(godot: string, gameDir: string, out: string, timeoutMs: number, logFile: string): Promise<{ ok: boolean; detail: string }> {
+export async function exportWeb(godot: string, gameDir: string, out: string, timeoutMs: number, logFile: string, log?: (l: string) => void): Promise<{ ok: boolean; detail: string }> {
   const parent = dirname(out);
   mkdirSync(parent, { recursive: true });
   const name = basename(out);
@@ -125,20 +144,42 @@ export async function exportWeb(godot: string, gameDir: string, out: string, tim
     mkdirSync(join(scratch, "home"), { recursive: true });
     const args = ["--headless", "--path", src, "--export-release", "Web", join(dest, "index.html")];
     // CPU seconds and file size caps (memory caps break Godot's large address-space reservations).
-    const [cmd, argv] = HAS_PRLIMIT ? ["prlimit", ["--cpu=900", `--fsize=${2 * 1024 ** 3}`, "--", godot, ...args]] : [godot, args];
+    const capped = HAS_PRLIMIT ? ["prlimit", "--cpu=900", `--fsize=${2 * 1024 ** 3}`, "--", godot, ...args] : [godot, ...args];
+    const [cmd, ...argv] = canIsolate(log) ? [...UNSHARE, ...capped] : capped;
     let text = "";
     const code = await new Promise<number | null>((done) => {
-      const child = spawn(cmd, argv as string[], { stdio: ["ignore", "pipe", "pipe"], env: exportEnv(scratch) });
+      // Its own process group: a timeout kills Godot and anything it started (which could hold our pipes open).
+      const child = spawn(cmd!, argv, { stdio: ["ignore", "pipe", "pipe"], env: exportEnv(scratch), detached: true });
+      const killAll = () => {
+        try {
+          process.kill(-child.pid!, "SIGKILL");
+        } catch {
+          /* gone */
+        }
+      };
       child.stdout.on("data", (d) => (text = (text + d).slice(-200_000)));
       child.stderr.on("data", (d) => (text = (text + d).slice(-200_000)));
-      const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
-      child.on("close", (c) => {
+      let settled = false;
+      const finish = (c: number | null) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
+        killAll();
+        child.stdout.destroy();
+        child.stderr.destroy();
         done(c);
-      });
+      };
+      const timer = setTimeout(() => {
+        text += "\n(killed: the export took too long)";
+        killAll();
+        setTimeout(() => finish(null), 2_000);
+      }, timeoutMs);
+      // On exit, not close: a leftover child can keep the pipes open forever. Give the pipes a moment to drain.
+      child.on("exit", (c) => setTimeout(() => finish(c), 500));
+      child.on("close", (c) => finish(c));
       child.on("error", (e) => {
         text += `\n${e.message}`;
-        done(-1);
+        finish(-1);
       });
     });
     const missing = EXPORTED.filter((f) => !existsSync(join(dest, f)));

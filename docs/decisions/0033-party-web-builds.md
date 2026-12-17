@@ -29,10 +29,14 @@ in its page, its stored build or the gallery.
    Godot stops the boot.
 2. Game code is agent-written (and, after a remix, another party's), and a
    headless export runs `@tool` scripts and editor plugins. So the export
-   gets a minimal environment (PATH, its own HOME and config, the real data
-   home for the templates; no API keys or tokens), `prlimit` caps (900 CPU
-   seconds, 2 GiB files) where `prlimit` exists, a 5 min kill, and one
-   export at a time per server.
+   runs in its own user and PID namespace (`unshare --user --map-root-user
+   --pid --fork --mount-proc`: the server's process, whose environment holds
+   every secret, is out of sight), with a minimal environment (PATH, its own
+   HOME and config, the real data home for the templates), `prlimit` caps
+   (900 CPU seconds, 2 GiB files) where `prlimit` exists, in its own process
+   group killed whole after 5 min (a leftover child cannot hold the queue),
+   and one export at a time per server. Where the host refuses user
+   namespaces the export still runs, and the server logs a WARNING once.
 3. `rebuiltPreview` (server/app/src/agents.ts) builds a playtest version's
    page from the frozen tag (`git archive bp-v<n>` into a temp folder) before
    it is copied and stored for the gallery. A failed rebuild logs and freezes
@@ -43,8 +47,10 @@ in its page, its stored build or the gallery.
 
 ## Costs and limits
 
-- No memory cap (Godot reserves a large address space); a sandboxed export
-  (T-05's ProcessSandbox) is a follow-up.
+- No memory cap (Godot reserves a large address space), and the game's code
+  can still read files the server's user can read (the data folder): a
+  file-system sandbox (T-05's ProcessSandbox or bwrap) is a follow-up
+  before going public.
 - A freeze waits for an export: about 6 s for the platformer kit on a CI-size
   machine, longer for big games (no progress line yet).
 - Each frozen version keeps a full web build (Godot's wasm is about 36 MiB

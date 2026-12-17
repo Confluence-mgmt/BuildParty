@@ -178,3 +178,38 @@ test("a freeze rebuilds from the frozen tag's files, not the live folder", async
   assert.notEqual(dir, g);
   assert.equal(existsSync(dir), false, "the temporary checkout is removed");
 });
+
+test("game code in the export cannot find the server's secrets in any process it can see", async () => {
+  const root = mkdtempSync(join(tmpdir(), "bp-webbuild-"));
+  const bin = join(root, "godot-snoop");
+  writeFileSync(
+    bin,
+    `#!/bin/sh
+out=""
+while [ $# -gt 0 ]; do case "$1" in --export-release) out="$3"; shift 3;; *) shift;; esac; done
+for f in /proc/[0-9]*/environ; do grep -q "sk-test-snoop" "$f" 2>/dev/null && { echo "found in $f" >&2; exit 7; }; done
+d=$(dirname "$out"); for f in index.html index.js index.wasm index.pck; do echo x > "$d/$f"; done
+`,
+  );
+  chmodSync(bin, 0o755);
+  process.env.SNOOP_SECRET = "sk-test-snoop";
+  try {
+    const r = await new WebPlayBuilder({ godot: bin }).publish({ gameDir: game(root), slug: "s", board, playDir: join(root, "play") });
+    assert.equal(r.ok, true, `${r.detail} ${existsSync(join(root, "build-logs", "s.export.log")) ? readFileSync(join(root, "build-logs", "s.export.log"), "utf8") : ""}`);
+  } finally {
+    delete process.env.SNOOP_SECRET;
+  }
+});
+
+test("an export that leaves a child holding its output is killed at the timeout, and the next export still runs", async () => {
+  const root = mkdtempSync(join(tmpdir(), "bp-webbuild-"));
+  const bin = join(root, "godot-hang");
+  writeFileSync(bin, "#!/bin/sh\nsleep 300 &\nsleep 300\n");
+  chmodSync(bin, 0o755);
+  const t0 = Date.now();
+  const r = await new WebPlayBuilder({ godot: bin, timeoutMs: 1_000 }).publish({ gameDir: game(root), slug: "s", board, playDir: join(root, "play") });
+  assert.equal(r.ok, false);
+  assert.ok(Date.now() - t0 < 10_000, `it gave up in ${Date.now() - t0} ms`);
+  const next = await new WebPlayBuilder({ godot: fakeGodot(root, "ok") }).publish({ gameDir: game(mkdtempSync(join(tmpdir(), "bp-webbuild-"))), slug: "t", board, playDir: join(root, "play") });
+  assert.equal(next.ok, true);
+});
