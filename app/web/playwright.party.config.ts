@@ -24,7 +24,7 @@ export default defineConfig({
   outputDir: "test-results/party-e2e",
   use: { baseURL: BASE, trace: "off" },
   webServer: {
-    command: `npx vite build && cd ../../server/app && npx tsx tests/gallery-e2e-seed.ts && npx tsx src/main.ts`,
+    command: `npx vite build && cd ../../server/app && npx tsx tests/gallery-e2e-seed.ts && npx tsx tests/remix-e2e-seed.ts && npx tsx src/main.ts`,
     env: {
       VITE_PARTY_SERVER: "",
       PORT: String(PORT),

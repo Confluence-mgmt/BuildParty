@@ -1,4 +1,4 @@
-export { Director, DEFAULT_TIMEOUTS, type DirectorOptions } from "./director.ts";
+export { Director, DEFAULT_TIMEOUTS, type DirectorOptions, type RemixBase } from "./director.ts";
 export { ClaudeDirectorModel, DEFAULT_CAP_USD, MODEL, SpendMeter, type DirectorModel } from "./model.ts";
 export { writeGameSoul, flowStateFor, slugFor, reserveSlug, MAX_MECHANICS } from "./soul.ts";
 export { mergeHeuristic, notesFor, inspirePitches, validatePlan, validatePitches, VIBE_CHIPS } from "./merge.ts";

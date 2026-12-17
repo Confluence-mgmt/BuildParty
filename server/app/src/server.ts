@@ -16,6 +16,7 @@
  * - WS   /play/:partyId?ticket=...      T-32a: the world proxy checks the ticket before it takes a slot
  * - POST /parties/:id/callouts         T-21 call-outs (member token), GET /callout-shots/:id/:file (src/callouts.ts)
  * - /auth/...                           accounts (T-27): passkeys, guest claim, My games (server/auth)
+ * - GET /games/:id/remix-info, POST /games/:id/remix, GET /parties/:id/remix   T-30 remix (src/remix.ts)
  * - /api/gallery/..., /gallery/:slug, /gallery-files/..., /gallery-covers/...   the gallery (T-29, server/gallery), with a game store
  * - /safety/...                         T-31 publish safety: policy, content levels, reports, admin queue (server/safety)
  * - opts.routes (main.ts: server/worlds' "Continue a world" routes under /parties/:id/worlds, T-24)
@@ -42,6 +43,8 @@ import { RateLimiter } from "./ratelimit.ts";
 import { attachPlayProxy, createGameManagerFromEnv, defaultWorldsDir, publicGame, type GameManager } from "./game.ts";
 import { createAccounts } from "./accounts.ts";
 import { mountCallouts } from "./callouts.ts";
+import { mountRemix } from "./remix.ts";
+import { linkLive, type PublishedLookup, type WorldsLike } from "../../remix/src/index.ts";
 import type { LiveWorlds } from "./live.ts";
 import { createSafetyFor } from "./safety.ts";
 import { ShotKeeper, type ShotKeeperOptions } from "./shots.ts";
@@ -125,6 +128,12 @@ export interface PartyServerOptions {
   gameStore?: GameStore;
   /** World for join-world when the party has no gameSlug yet. Default BP_DEFAULT_WORLD or mp-smoke. */
   defaultWorld?: string;
+  /**
+   * T-30: remix public games (needs gameStore). `published` defaults to the
+   * gallery's (T-29) live published version; tests may bring their own.
+   * `worlds` copies a save for "start from their world".
+   */
+  remix?: { published?: PublishedLookup; worlds?: WorldsLike };
   /** T-29 gallery hooks: T-31's publish checks and report handler, T-30's remix link, covers. */
   gallery?: Pick<GalleryDeps, "checks" | "report" | "remixUrl" | "screenshot" | "generateCover">;
   /**
@@ -230,9 +239,13 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         // T-31's checks and reports (safety is made below; these run per request).
         checks: { run: (i) => safety.checks.run({ ...i, publisherId: i.publisherId ?? "" }) },
         report: (req, res, slug) => safety.report(req, res, slug),
+        // T-30: the game page's Remix button opens the remix page at the published version.
+        remixUrl: opts.remix ? (slug, version) => `/remix/${encodeURIComponent(slug)}?version=${encodeURIComponent(version)}` : undefined,
         ...opts.gallery,
       })
     : undefined;
+  // T-30: "is this game published" = the gallery's live published version (not unpublished, not hidden).
+  const published: PublishedLookup | undefined = opts.remix?.published ?? (gallery ? (id) => gallery.published(id) : undefined);
   // T-31: publish safety shares the party database and the accounts.
   // Moderation hides and unpublishes through the gallery (T-29) unless a test brings its own.
   const safety = createSafetyFor({
@@ -300,7 +313,17 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     express: (app) => {
       // T-21: call-outs carry a screenshot, so they have their own body limit (before the 16 KB parser).
       mountCallouts(app, { store, gamesDir: config.gamesDir, ensureRoom, rate: opts.calloutRate, shots });
-      if (opts.gameStore) mountExport(app, { store, games: opts.gameStore, ensureRoom, allow: gallery ? (id, req) => gallery.allowExport(id, req) : undefined, publicRecipe: (_path, body) => scrubFile(body) });
+      if (opts.gameStore) {
+        const g = opts.gameStore;
+        mountExport(app, {
+          store,
+          games: g,
+          ensureRoom,
+          allow: gallery ? (id, req) => gallery.allowExport(id, req) : undefined,
+          publicRecipe: (_path, body) => scrubFile(body),
+          creditLive: published ? (l) => linkLive(g, l, published) : undefined,
+        });
+      }
       app.use(express.json({ limit: "16kb" }));
       // T-20b: patch files for the worlds' Reload addon, members only.
       if (opts.live) {
@@ -319,23 +342,35 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         res.json({ ok: true, protocol: PROTOCOL_VERSION, parties: store.partyIds().length });
       });
 
-      app.post("/parties", async (req, res) => {
-        // T-32a: per client; behind Fly the forwarded address counts only from TRUSTED_PROXY.
-        if (!createLimiter.take(clientAddress(req, trustedProxy))) return void res.status(429).json({ error: "too many parties, try again in a minute" });
-        const body = CreateBody.safeParse(req.body ?? {});
-        if (!body.success) return void res.status(400).json({ error: z.prettifyError(body.error) });
+      // POST /parties, and T-30's remix (same limit, same answer).
+      // T-32a: per client; behind Fly the forwarded address counts only from TRUSTED_PROXY.
+      const allowCreate = (req: Request) => createLimiter.take(clientAddress(req, trustedProxy));
+      const TOO_MANY = { status: 429, json: { error: "too many parties, try again in a minute" } };
+      // The remix route takes its slot from the limiter before it makes anything (limited: false here).
+      const newParty = async (req: Request, input: unknown, limited = true): Promise<{ status: number; json: Record<string, unknown> }> => {
+        if (limited && !allowCreate(req)) return TOO_MANY;
+        const body = CreateBody.safeParse(input ?? {});
+        if (!body.success) return { status: 400, json: { error: z.prettifyError(body.error) } };
         const created = Party.create(store, { inviteTtlSeconds: config.inviteTtlSeconds || undefined, ...body.data }, config.snapshotEvery);
-        if ("error" in created) return void res.status(400).json({ error: created.error.message });
+        if ("error" in created) return { status: 400, json: { error: created.error.message } };
         await ensureRoom(created.party.id);
-        res.status(201).json({
-          partyId: created.party.id,
-          inviteUrl: inviteUrl(req, created.inviteToken),
-          inviteToken: created.inviteToken,
-          inviteExpiresAt: created.inviteExpiresAt,
-          hostToken: created.hostToken,
-          hostMemberId: created.hostMemberId,
-          maxMembers: MAX_MEMBERS,
-        });
+        return {
+          status: 201,
+          json: {
+            partyId: created.party.id,
+            inviteUrl: inviteUrl(req, created.inviteToken),
+            inviteToken: created.inviteToken,
+            inviteExpiresAt: created.inviteExpiresAt,
+            hostToken: created.hostToken,
+            hostMemberId: created.hostMemberId,
+            maxMembers: MAX_MEMBERS,
+          },
+        };
+      };
+
+      app.post("/parties", async (req, res) => {
+        const r = await newParty(req, req.body);
+        res.status(r.status).json(r.json);
       });
 
       // T-32a: a signed member ticket, for the world's /play link (and any member route).
@@ -352,6 +387,18 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         res.set("cache-control", "no-store");
         res.status(201).json({ ticket: t.ticket, memberId, expiresAt: t.expiresAt });
       });
+
+      if (opts.gameStore && opts.remix && published) {
+        mountRemix(app, {
+          store,
+          games: opts.gameStore,
+          published,
+          worlds: opts.remix.worlds,
+          ensureRoom,
+          allowCreate,
+          newParty: (req, body) => newParty(req, body, false),
+        });
+      }
 
       app.get("/invite/:token", async (req, res) => {
         const check = store.checkInvite(String(req.params.token));

@@ -15,7 +15,7 @@
  */
 import type express from "express";
 import type { Request, Response } from "express";
-import { exportGame, GAME_ID, NotFoundError, VERSION, type GameStore } from "../../gamestore/src/index.ts";
+import { exportGame, GAME_ID, NotFoundError, VERSION, type ExportOptions, type GameStore } from "../../gamestore/src/index.ts";
 import type { Store } from "./db.ts";
 import type { PartyRoom } from "./room.ts";
 import { RateLimiter } from "./ratelimit.ts";
@@ -29,6 +29,8 @@ export interface ExportDeps {
   /** T-29: how recipe files are rewritten for someone allowed only by `allow` (not the party): scrubbed. */
   publicRecipe?: (path: string, body: Buffer) => Buffer;
   perMinute?: number;
+  /** T-30: a remix's README marks credit-chain links that are no longer live as "(original removed)". */
+  creditLive?: ExportOptions["creditLive"];
   /** Exports running at once on this server (default 2); more get 503. */
   concurrent?: number;
 }
@@ -63,7 +65,8 @@ export function mountExport(app: express.Application, d: ExportDeps): void {
     running++;
     try {
       // Only the party gets its recipe as written; everyone else gets it scrubbed like the Recipe tab.
-      const r = await exportGame(d.games, id, version, party ? {} : { recipeFile: d.publicRecipe ?? (() => Buffer.alloc(0)) });
+      // T-30: a remix's README marks ancestors that are no longer published as "original removed".
+      const r = await exportGame(d.games, id, version, party ? { creditLive: d.creditLive } : { creditLive: d.creditLive, recipeFile: d.publicRecipe ?? (() => Buffer.alloc(0)) });
       res.set({
         "content-type": "application/zip",
         "content-disposition": `attachment; filename="${r.filename}"`,

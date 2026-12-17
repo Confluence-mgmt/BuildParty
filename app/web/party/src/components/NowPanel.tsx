@@ -35,6 +35,14 @@ export function phaseLine(board: BoardState, session?: Session): string {
       return "Waiting for friends. The host starts ideating when everyone is in.";
     case "ideate": {
       const d = session?.director?.stage;
+      // T-30: a remix party starts from the original (the Director's base card links the party's game).
+      const slug = board.party.gameSlug;
+      const remix = !!slug && board.cards.some((c) => c.authorId === "director" && c.kind === "pitch" && (c.links ?? []).some((l) => l.kind === "game" && l.value === slug));
+      if (remix && d === "review") {
+        return board.party.mode === "leader"
+          ? "Remix: tell your buddy what to change; the leader picks which changes to take."
+          : "Remix: tell your buddy what to change, then vote on each change. Vote up the original to keep it as it is.";
+      }
       if (d === "vote") return "Vote for the game you want to make (tap the arrows on the cards).";
       if (d === "review") return "The leader picks which suggestions to take.";
       if (d === "vibes") return "Vote for a vibe; the Director turns it into pitches.";
