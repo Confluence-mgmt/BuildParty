@@ -146,7 +146,11 @@ M2 works end to end without any of these; each is optional or a test run.
    credentials; T-22 hosting can add it behind `PreviewDeployer`); builds
    are still dry, so a frozen version is the dry play page; a rollback
    restores the game's files but leaves the Board's done tasks as they are;
-   the T-12 regex reads "yes 👎" as a clear yes (strips emoji).
+   the T-12 regex reads "yes 👎" as a clear yes (strips emoji); after a
+   rollback drops a pending sprint, `RealizeSession.plan` and `plan.json`
+   still hold that sprint's revision (harmless: the next sprint bumps it);
+   the rollback refusals while a plan is approved or building have no
+   direct test yet.
 9. Proposed task T-15b (from the PR 27 spot-check, not in T-16's brief): the
    Director's pitch sentence must not promise a mechanic it parked in Later;
    `handoff.test.ts` should cover inspire and everyone modes and all six

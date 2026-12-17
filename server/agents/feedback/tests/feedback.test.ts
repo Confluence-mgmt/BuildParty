@@ -274,7 +274,7 @@ describe("playtest", () => {
     assert.match(b.party.last("m2"), /No feedback came in/);
   });
 
-  it("a later 'no' to sharing wins over an earlier unclear reply the model reads as yes", async () => {
+  it("chat answers are read in order; a late classifier answer never overwrites a finished one", async () => {
     let release!: () => void;
     const slowYes = { classify: () => new Promise<"yes">((res) => (release = () => res("yes"))) };
     const { pt } = setup({ consent: slowYes });
