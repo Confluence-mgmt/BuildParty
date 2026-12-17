@@ -94,7 +94,7 @@ func snapshot(nodes: Array, authority: bool) -> Dictionary:
 
 
 ## "<id>~N": an older extra connection of someone online under <id>. "~" is
-## the server's: players refuse a client's id with it (set_member_id).
+## the server's: member ids from world tickets never contain it (NetUtil.is_member_id).
 static func _is_extra(id: String) -> bool:
 	return id.contains("~")
 
