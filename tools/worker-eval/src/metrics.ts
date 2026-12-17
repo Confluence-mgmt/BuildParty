@@ -35,6 +35,8 @@ export interface TaskEval {
   /** The worker's last attempt passes the hidden verifier, whatever the gates said. */
   solved: boolean;
   costUsd: number;
+  /** costUsd is the task's cap, not a meter reading (the harness threw part way). */
+  costEstimated?: boolean;
   turns: number;
   seconds: number;
   attempts: AttemptEval[];
@@ -131,7 +133,10 @@ export function summaryMarkdown(m: SweepMetrics, tasks: TaskEval[], title: strin
     `- Solved: ${pct(m.solved)}: the worker's last attempt passes the hidden verifier, whatever the gates said.`,
     `- Gates vs verifier, per attempt (${m.gates.n}): precision ${pct(m.gates.precision)}, recall ${pct(m.gates.recall)} (tp ${m.gates.tp}, fp ${m.gates.fp}, fn ${m.gates.fn}, tn ${m.gates.tn}).`,
     `- Reviewer vs verifier, attempts it judged (${m.reviewer.n}): precision ${pct(m.reviewer.precision)}, recall ${pct(m.reviewer.recall)}.`,
-    `- Cost $${m.costUsd.toFixed(2)}, ${m.turns} turns, ${Math.round(m.seconds / 60)} min.`,
+    `- Cost $${m.costUsd.toFixed(2)}, ${m.turns} turns, ${Math.round(m.seconds / 60)} min.` +
+      (tasks.some((t) => t.costEstimated)
+        ? ` Includes the cap of ${tasks.filter((t) => t.costEstimated).length} task(s) whose run threw (not metered).`
+        : ""),
     `- Rejected at: ${Object.entries(m.failedGates).map(([g, n]) => `${g} ${n}`).join(", ") || "none"}.`,
     `- By kind: ${Object.entries(m.byKind).map(([k, v]) => `${k} ${pct(v.pass1)} of ${v.tasks}`).join(", ")}.`,
     "",

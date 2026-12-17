@@ -37,3 +37,18 @@ test("game output that imitates the verifier fails the run", () => {
   assert.match(parseRun(ok + "\nhello " + ev({ event: "expect", label: "x", ok: true }), 0, false).reason, /imitate/);
   assert.match(parseRun(ok + "\n" + TAG + "{not json", 0, false).reason, /imitate/);
 });
+
+test("with a run nonce, only events that carry it count", () => {
+  const n = "abc123";
+  const withN = (e: Record<string, unknown>) => ev({ ...e, n });
+  const good = [withN({ event: "start" }), withN({ event: "expect", label: "a", ok: true }), withN({ event: "done", passed: 1, failed: 0 })].join("\n");
+  assert.equal(parseRun(good, 0, false, n).pass, true);
+  // Game code printing look-alike lines without the nonce (an early fake done, then quit).
+  const fake = [withN({ event: "start" }), ev({ event: "expect", label: "x", ok: true }), ev({ event: "done", passed: 1, failed: 0 })].join("\n");
+  assert.match(parseRun(fake, 0, false, n).reason, /imitate/);
+  // A second start (game code that reran the runner) fails.
+  assert.match(parseRun(withN({ event: "start" }) + "\n" + good, 0, false, n).reason, /start events/);
+  // The end's own count must match the expectations printed.
+  const short = [withN({ event: "start" }), withN({ event: "expect", label: "a", ok: true }), withN({ event: "done", passed: 3, failed: 0 })].join("\n");
+  assert.match(parseRun(short, 0, false, n).reason, /reports 3 checks/);
+});

@@ -29,11 +29,19 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   actions, wait game frames at `--fixed-fps 30`, read nodes and on-screen
   text) and calls `v.expect(label, ok, detail)`. `eval_runner.gd` prints one
   `BP_EVAL {json}` line per event. A run passes only with exactly one `done`,
-  at least one expectation, none failed, exit 0; extra or mid-line tags count
-  as tampering and fail.
+  at least one expectation, none failed, exit 0, and the end's own count
+  matching the expectations printed. Every event carries a per-run nonce
+  (`nonce.txt`, read and deleted by the runner), so look-alike lines from
+  game code fail, as do extra or mid-line tags.
+- Verifier Godot runs go through the harness's ProcessSandbox
+  (`server/harness/src/sandbox.ts`): own user, mount and pid namespaces with
+  a fresh `/proc`, no network, writes only to the copy and the output dir,
+  host env dropped. With an API key in the environment (a sweep) or
+  `BP_EVAL_REQUIRE_SANDBOX=1` it refuses to run without namespaces; the
+  workflow's checkout keeps no GitHub token.
 - **Validation** (`make worker-eval-test`, CI job `worker-eval` in `ci`, $0):
   each verifier must fail on the base and pass on the reference, in fresh
-  copies with a clean environment (no API keys).
+  copies (no API keys; namespaces when the machine has them).
 - **Sweep** (`make worker-eval TASKS= MODEL= EFFORT= LABEL= MAX_USD=`, or the
   manual workflow `.github/workflows/worker-eval.yml`): for each task a fresh
   base copy, `runHarness` with `keepCopies`, the real gates, then the hidden
@@ -42,13 +50,14 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   (reviewer input with its images, verdict, gate report, verifier result).
   It appends a row to the results doc and one to
   [spend-log.md](../spend-log.md). It stops starting tasks at `MAX_USD`
-  (default 15).
+  (default 15; anything but a number above 0 is refused). A task whose
+  harness run throws is charged its full cap ($2), since its spend is unknown.
 - **Re-judge** (`make reviewer-rejudge RUN=<dir>`, about $0.10 a task): runs
   only the reviewer on the stored bundles and compares its verdicts with the
   stored verifier results, so a reviewer change is measured without paying
   for workers again.
-- `tools/worker-eval/src/engine.ts` is the only file that imports
-  `server/harness` and `server/gates`.
+- `tools/worker-eval/src/engine.ts` is the only file that imports the
+  harness and gates engine; `src/godot.ts` imports only the sandbox.
 - Decision: [0054](../decisions/0054-worker-eval.md).
 
 ## How to test it
@@ -62,10 +71,11 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
 
 ## Limits
 
-- Verifiers run game code in-process, so a worker's game code could print a
-  fake `BP_EVAL` line. Mid-line, malformed and duplicate tags fail, but a
-  determined fake is possible (same limit as the playtest gate, T-07). The
-  verifier stays outside the worker's copy until after the run.
+- Verifiers run game code in the same Godot process. An autoload's `_init`
+  runs before the runner and could read the nonce file, so a determined fake
+  is still possible (same limit as the playtest gate, T-07); the worker never
+  sees the verifier or the runner. Dry CI validation runs unconfined where
+  the runner has no namespaces (it only runs our own reference diffs).
 - Batch 6's plan files could not be downloaded (Actions artifact storage is
   blocked in the sandbox), so its tasks are reconstructed in the same style
   on the same templates.

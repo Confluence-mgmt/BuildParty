@@ -1,9 +1,13 @@
-// Running Godot for the hidden verifiers: the pinned binary, a clean
-// environment (no API keys reach game code), a timeout, captured output.
-import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+// Running Godot for the hidden verifiers: the pinned binary, inside the
+// harness's ProcessSandbox (own user, mount and pid namespaces with a fresh
+// /proc, no network, writes only to the game copy and the output dir, host
+// env dropped), so worker-written game code can't read this process's
+// environment (ANTHROPIC_API_KEY in a sweep) or send anything out.
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runSandboxed } from "../../../server/harness/src/sandbox.ts";
 import { INSTALL_GODOT } from "./paths.ts";
 
 let cached: string | undefined;
@@ -20,14 +24,17 @@ export function godotBin(): string {
 }
 
 /**
- * Only what Godot needs. Game code from a worker runs here, so nothing else
- * from the environment (ANTHROPIC_API_KEY, GH tokens) is passed on. Each run
- * gets its own XDG folders (Godots started together race on the shader cache).
+ * Must the verifier refuse to run without namespaces? Always when an API key
+ * is in this process's environment (a sweep), or when BP_EVAL_REQUIRE_SANDBOX=1.
+ * Dry validation of our own reference diffs may run unconfined.
  */
-export function cleanEnv(): NodeJS.ProcessEnv {
-  const home = mkdtempSync(join(tmpdir(), "bp-eval-home-"));
+export function isolationRequired(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.BP_EVAL_REQUIRE_SANDBOX === "1" || Boolean(env.ANTHROPIC_API_KEY);
+}
+
+/** Each run's own HOME and XDG folders (Godots started together race on the shader cache). */
+export function godotEnv(home: string): Record<string, string> {
   return {
-    PATH: process.env.PATH ?? "/usr/bin:/bin",
     HOME: home,
     XDG_DATA_HOME: join(home, "data"),
     XDG_CONFIG_HOME: join(home, "config"),
@@ -42,28 +49,31 @@ export interface GodotRun {
   timedOut: boolean;
   output: string;
   ms: number;
+  /** How the sandbox applied network and filesystem rules. */
+  isolation: string;
 }
 
-const CAP = 4 * 1024 * 1024;
-
-export function runGodot(args: string[], opts: { cwd: string; timeoutMs: number }): Promise<GodotRun> {
-  const t0 = Date.now();
-  return new Promise((done) => {
-    const p = spawn(godotBin(), args, { cwd: opts.cwd, env: cleanEnv(), stdio: ["ignore", "pipe", "pipe"] });
-    let out = "";
-    const add = (b: Buffer) => {
-      if (out.length < CAP) out += b.toString("utf8");
-    };
-    p.stdout.on("data", add);
-    p.stderr.on("data", add);
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      p.kill("SIGKILL");
-    }, opts.timeoutMs);
-    p.on("close", (code, signal) => {
-      clearTimeout(timer);
-      done({ code, signal, timedOut, output: out, ms: Date.now() - t0 });
+/** Run Godot with writes allowed only in `writable` (the game copy and the output dir). */
+export async function runGodot(args: string[], opts: { cwd: string; timeoutMs: number; writable: string[]; logFile: string }): Promise<GodotRun> {
+  const home = mkdtempSync(join(tmpdir(), "bp-eval-home-"));
+  try {
+    const r = await runSandboxed(godotBin(), args, {
+      cwd: opts.cwd,
+      env: godotEnv(home),
+      timeoutMs: opts.timeoutMs,
+      cpuSeconds: Math.ceil((opts.timeoutMs / 1000) * 2),
+      memoryMb: 16_384,
+      network: { mode: "none" },
+      filesystem: { writable: [...opts.writable, home], tmpDir: join(home, "tmp") },
+      requireIsolation: isolationRequired(),
+      logFile: opts.logFile,
     });
-  });
+    return {
+      code: r.code, signal: r.signal, timedOut: r.timedOut,
+      output: r.stdout + "\n" + r.stderr, ms: r.durationMs,
+      isolation: `network=${r.network} filesystem=${r.filesystem}`,
+    };
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 }

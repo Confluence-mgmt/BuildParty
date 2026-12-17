@@ -66,6 +66,9 @@ jobs:
       LABEL: ${{ inputs.label }}
       MAX_USD: ${{ inputs.max_usd }}
       REJUDGE_RUN: ${{ inputs.rejudge_run }}
+      # Hidden verifiers run worker-written game code: refuse to run them
+      # without namespaces (no network, fresh /proc, read-only host).
+      BP_EVAL_REQUIRE_SANDBOX: "1"
     steps:
       - name: Skip without the API key
         if: env.ANTHROPIC_API_KEY == ''
@@ -74,6 +77,9 @@ jobs:
           echo "Skipped: ANTHROPIC_API_KEY is not set, nothing spent." >> "$GITHUB_STEP_SUMMARY"
       - if: env.ANTHROPIC_API_KEY != ''
         uses: actions/checkout@v4
+        with:
+          # No GitHub token left in .git/config for game code to read.
+          persist-credentials: false
       - if: env.ANTHROPIC_API_KEY != ''
         uses: actions/setup-node@v4
         with:

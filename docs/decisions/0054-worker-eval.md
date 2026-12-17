@@ -27,8 +27,12 @@ cheap eval suite with hidden checks first.
 - Every attempt stores an **evidence bundle** (reviewer input with images,
   verdict, gate report, verifier result) so a reviewer change is re-judged
   for about $0.10 a task without rerunning workers.
-- `tools/worker-eval/src/engine.ts` is the only file importing
-  `server/harness` and `server/gates`, so T-34's move touches one file.
+- `tools/worker-eval/src/engine.ts` is the only file importing the harness
+  and gates engine (plus `src/godot.ts` importing the sandbox), so T-34's
+  move touches at most two import lines.
+- Verifier runs use the harness ProcessSandbox and refuse to run
+  unconfined during a sweep (an API key is in the parent's environment);
+  every runner event carries a per-run nonce.
 - The sweep stops starting tasks at `MAX_USD` (default $15) and logs its
   cost in `docs/spend-log.md`.
 
@@ -37,7 +41,7 @@ cheap eval suite with hidden checks first.
 - T-54b and T-54c report against the baseline row in
   `docs/worker-eval-results.md`; live studio batches resume only after they
   beat it.
-- In-process verifiers can be faked by determined game code (same limit as
-  the playtest gate); the worker never sees `check.gd` (guard confines it to
-  its copy).
+- In-process verifiers can still be faked by determined game code (an
+  autoload can read the nonce first; same limit as the playtest gate); the
+  worker never sees `check.gd` or the runner (guard confines it to its copy).
 - Batch 6's plans were not downloadable, so those tasks are reconstructed.

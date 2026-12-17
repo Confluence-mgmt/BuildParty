@@ -116,7 +116,19 @@ export function insertTableRow(file: string, line: string, header: string): void
   writeFileSync(file, lines.join("\n"));
 }
 
+/** A dollar cap from the command line or workflow input: a finite number above 0, else undefined. */
+export function usdCap(v: unknown): number | undefined {
+  const n = typeof v === "number" ? v : typeof v === "string" && /^\s*\d+(\.\d+)?\s*$/.test(v) ? Number(v) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+
 export async function runSweep(o: SweepOptions, verifyFn: Verify = verify): Promise<number> {
+  for (const [name, v] of [["max-usd", o.maxUsd], ["task-usd", o.taskUsd]] as const) {
+    if (v !== undefined && usdCap(v) === undefined) {
+      process.stderr.write(`worker-eval run: --${name} must be a number of dollars above 0 (got ${JSON.stringify(v)}); nothing was run\n`);
+      return 2;
+    }
+  }
   if (!process.env.ANTHROPIC_API_KEY) {
     process.stderr.write("worker-eval run: ANTHROPIC_API_KEY is not set (the sweep uses real models). `worker-eval validate` is the dry check.\n");
     return 2;
@@ -128,6 +140,7 @@ export async function runSweep(o: SweepOptions, verifyFn: Verify = verify): Prom
   const out = o.out ?? join(BUILD_DIR, runId);
   mkdirSync(out, { recursive: true });
   const maxUsd = o.maxUsd ?? 15;
+  const taskUsd = o.taskUsd ?? 2;
   const evals: TaskEval[] = [];
   let spent = 0;
   for (const task of tasks) {
@@ -144,13 +157,15 @@ export async function runSweep(o: SweepOptions, verifyFn: Verify = verify): Prom
       const result = await runHarness(
         {
           gameDir: game, task: task.request, taskId: task.id, mechanic: task.mechanic, acceptance: acceptanceLines(task),
-          caps: { taskUsd: o.taskUsd ?? 2 }, artifactsDir: join(dir, "harness"), workRoot: join(dir, "work"), keepCopies: true, merge: false,
+          caps: { taskUsd }, artifactsDir: join(dir, "harness"), workRoot: join(dir, "work"), keepCopies: true, merge: false,
         },
         deps,
       );
       te = await evaluateTask(task, result, (Date.now() - t0) / 1000, (n) => join(dir, "work", `attempt-${n}`, task.base), verifyFn);
     } catch (e) {
-      te = { id: task.id, base: task.base, kind: task.kind, accepted: false, pass: false, solved: false, costUsd: 0, turns: 0, seconds: (Date.now() - t0) / 1000, attempts: [], failedGate: "error", error: (e as Error).message };
+      // The harness threw part way: its spend so far is unknown, so charge the
+      // task's cap (the most it may spend) to the sweep cap and the spend log.
+      te = { id: task.id, base: task.base, kind: task.kind, accepted: false, pass: false, solved: false, costUsd: taskUsd, costEstimated: true, turns: 0, seconds: (Date.now() - t0) / 1000, attempts: [], failedGate: "error", error: (e as Error).message };
     }
     spent += te.costUsd;
     evals.push(te);

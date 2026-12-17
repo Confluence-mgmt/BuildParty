@@ -23,6 +23,9 @@ var _max_frames := 60 * FPS
 var _frame := 0
 var _api: RefCounted
 var _finished := false
+## Per-run secret from tools/worker-eval (nonce.txt, read then deleted here):
+## every event carries it, so game code that prints look-alike lines fails.
+var _nonce := ""
 
 
 func _initialize() -> void:
@@ -35,6 +38,10 @@ func _initialize() -> void:
 		printerr("eval_runner.gd: pass -- --out=/abs/dir")
 		quit(2)
 		return
+	var nonce_path := "res://addons/buildparty_eval/nonce.txt"
+	if FileAccess.file_exists(nonce_path):
+		_nonce = FileAccess.get_file_as_string(nonce_path).strip_edges()
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(nonce_path))
 	seed(1)
 	var api_script := load("res://addons/buildparty_eval/eval_api.gd") as GDScript
 	var check_script := load("res://addons/buildparty_eval/check.gd") as GDScript
@@ -73,6 +80,7 @@ func _process(_delta: float) -> bool:
 
 func emit(e: Dictionary) -> void:
 	e["frame"] = _frame
+	e["n"] = _nonce
 	print(TAG + JSON.stringify(e))
 
 

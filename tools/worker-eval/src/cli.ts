@@ -68,7 +68,8 @@ export async function main(argv: string[]): Promise<number> {
     }
     case "run": {
       const { runSweep } = await import("./run.ts");
-      return runSweep({ tasks: list(values.tasks), model: values.model, effort: values.effort, label: values.label, out: values.out ? resolve(values.out) : undefined, maxUsd: values["max-usd"] ? Number(values["max-usd"]) : undefined });
+      // Number("$15") is NaN: runSweep refuses it instead of running with no cap.
+      return runSweep({ tasks: list(values.tasks), model: values.model, effort: values.effort, label: values.label, out: values.out ? resolve(values.out) : undefined, maxUsd: values["max-usd"] === undefined ? undefined : Number(values["max-usd"]) });
     }
     case "rejudge": {
       const { rejudgeRun } = await import("./rejudge.ts");
