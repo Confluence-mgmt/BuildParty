@@ -99,21 +99,32 @@ export function partyMetrics(reg: Registry, src: PartySources): () => void {
     for (const host of hosts) for (const status of GAME_STATUSES) games.set({ status, host }, byGame.get(`${status}\u0000${host}`) ?? 0);
   });
 
-  // Gate failures: every setTaskStatus in the append-only event log that reports a failed gate.
+  // Gate failures: from the append-only event log. A failure counts when a task's gate
+  // turns to "fail" (the same gate sent again with the next move, e.g. review then
+  // failed, is not a new failure); rework (back to todo or doing) wipes the gates.
   let lastEventRow = 0;
+  const gateNow = new Map<string, string>();
   reg.collect(() => {
     const rows = src.sqlite
-      .prepare("SELECT rowid AS r, input FROM events WHERE action = 'setTaskStatus' AND rowid > ? ORDER BY rowid LIMIT 20000")
-      .all(lastEventRow) as { r: number; input: string }[];
+      .prepare("SELECT rowid AS r, party_id AS p, input FROM events WHERE action = 'setTaskStatus' AND rowid > ? ORDER BY rowid LIMIT 20000")
+      .all(lastEventRow) as { r: number; p: string; input: string }[];
     for (const row of rows) {
       lastEventRow = Math.max(lastEventRow, Number(row.r));
-      let gate: Record<string, unknown> | undefined;
+      let input: { taskId?: unknown; status?: unknown; gate?: Record<string, unknown> };
       try {
-        gate = (JSON.parse(row.input) as { gate?: Record<string, unknown> }).gate;
+        input = JSON.parse(row.input);
       } catch {
         continue;
       }
-      for (const g of GATES) if (gate?.[g] === "fail") gates.inc({ gate: g });
+      const task = `${row.p}\u0000${String(input.taskId)}`;
+      if ((input.status === "todo" || input.status === "doing") && !input.gate) for (const g of GATES) gateNow.delete(`${task}\u0000${g}`);
+      for (const g of GATES) {
+        const v = input.gate?.[g];
+        if (typeof v !== "string") continue;
+        const k = `${task}\u0000${g}`;
+        if (v === "fail" && gateNow.get(k) !== "fail") gates.inc({ gate: g });
+        gateNow.set(k, v);
+      }
     }
   });
 

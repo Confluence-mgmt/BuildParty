@@ -30,7 +30,8 @@ Status: accepted (T-39, orchestrator call, reversible).
 - **Metrics are read, not pushed.** Collectors read live rooms (parties,
   players, tasks by status), the game manager (servers by status) and the
   party SQLite at scrape time: gate failures from the append-only `events`
-  log (each `setTaskStatus` with a gate `fail`, counted once), spend from
+  log (a gate counts when it turns to `fail`; the same fail sent with the
+  next move is not counted again; rework resets), spend from
   T-32b's `budget_costs` (last hour and total, by agent). Reload durations
   come from T-20b's `live.onEvent`. So no agent or harness code changed.
 - **Access**: `/metrics` and `/api/admin/health` are for admin accounts

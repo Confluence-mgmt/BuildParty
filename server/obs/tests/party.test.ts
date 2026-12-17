@@ -113,7 +113,9 @@ test("after a scripted party run, /metrics shows parties, players, game servers,
   ok(room.party.apply("addTask", { task: { id: "t3", laneId: "l1", title: "Win screen", acceptance: ["win shows"], agent: "worker" } }));
   ok(room.party.apply("setTaskStatus", { taskId: "t1", status: "failed", gate: { build: "fail" } }));
   ok(room.party.apply("setTaskStatus", { taskId: "t2", status: "failed", gate: { build: "pass", playtest: "fail" } }));
-  ok(room.party.apply("setTaskStatus", { taskId: "t2", status: "todo" }));
+  ok(room.party.apply("setTaskStatus", { taskId: "t2", status: "doing" }));
+  ok(room.party.apply("setTaskStatus", { taskId: "t2", status: "review", gate: { build: "pass", playtest: "pass", reviewer: "fail" } }));
+  // The same failed gate sent again with the next move is not a second failure.
   ok(room.party.apply("setTaskStatus", { taskId: "t2", status: "failed", gate: { build: "pass", playtest: "pass", reviewer: "fail" } }));
 
   // --- spend: the budget meter's rows (an hour-old one counts in the total only)
