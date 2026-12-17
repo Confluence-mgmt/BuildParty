@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { JoinPage } from "../../party/src/components/JoinPage";
 import type { PartyApi } from "../../party/src/net/api";
-import { loadSeat } from "../../party/src/lib/seat";
+import { loadSeat, saveSeat } from "../../party/src/lib/seat";
 
 function api(over: Partial<PartyApi> = {}): PartyApi {
   return {
@@ -42,6 +42,13 @@ describe("Join page", () => {
     expect(await screen.findByText("in the party")).toBeInTheDocument();
     expect(a.resolveInvite).toHaveBeenCalledWith("tok1");
     expect(loadSeat("p1")).toMatchObject({ name: "Ana", inviteToken: "tok1" });
+  });
+
+  it("an existing seat is kept: tapping the invite again goes straight back in", async () => {
+    saveSeat("p1", { name: "Mike", hostToken: "h1", memberToken: "mt" });
+    renderJoin(api());
+    expect(await screen.findByText("in the party")).toBeInTheDocument();
+    expect(loadSeat("p1")).toEqual({ name: "Mike", hostToken: "h1", memberToken: "mt" });
   });
 
   it("says so when the invite is not valid", async () => {

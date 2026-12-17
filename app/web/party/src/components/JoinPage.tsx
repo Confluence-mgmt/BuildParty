@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import type { InviteInfo, PartyApi } from "../net/api";
 import { inviteLink } from "../net/api";
-import { saveSeat } from "../lib/seat";
+import { loadSeat, saveSeat } from "../lib/seat";
 
 /** /join/:token: a friend picks a name and lands in the party. */
 export function JoinPage({ api }: { api: PartyApi }) {
@@ -13,13 +13,20 @@ export function JoinPage({ api }: { api: PartyApi }) {
   useEffect(() => {
     let live = true;
     api.resolveInvite(token).then(
-      (i) => live && setInfo(i),
+      (i) => {
+        if (!live) return;
+        // Tapping the invite again (or the host opening their own link) must
+        // not trade a seat for a new one: go straight back in.
+        const seat = loadSeat(i.partyId);
+        if (seat?.memberToken || seat?.hostToken) navigate(`/party/${encodeURIComponent(i.partyId)}`, { replace: true });
+        else setInfo(i);
+      },
       (e: unknown) => live && setError(e instanceof Error ? e.message : String(e)),
     );
     return () => {
       live = false;
     };
-  }, [api, token]);
+  }, [api, token, navigate]);
 
   const title = info?.hostName ? `Join ${info.hostName}'s party` : "Join the party";
   return (
@@ -36,7 +43,7 @@ export function JoinPage({ api }: { api: PartyApi }) {
           submitLabel="Join"
           onSubmit={(name) => {
             if (!info) return;
-            saveSeat(info.partyId, { name, inviteToken: token, inviteUrl: inviteLink({ inviteToken: token }) });
+            saveSeat(info.partyId, { ...loadSeat(info.partyId), name, inviteToken: token, inviteUrl: inviteLink({ inviteToken: token }) });
             navigate(`/party/${encodeURIComponent(info.partyId)}`);
           }}
         />

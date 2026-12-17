@@ -38,6 +38,14 @@ describe("applyPatch (JSON Patch subset from the protocol: add, remove, replace)
     expect(applyPatch({ a: 1 }, [{ op: "replace", path: "", value: { a: 2 } }])).toEqual({ a: 2 });
   });
 
+  it("refuses prototype paths and odd array indexes", () => {
+    expect(() => applyPatch({}, [{ op: "add", path: "/__proto__/polluted", value: 1 }])).toThrow();
+    expect(() => applyPatch({ a: {} }, [{ op: "add", path: "/a/constructor/x", value: 1 }])).toThrow();
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(() => applyPatch({ xs: [1] }, [{ op: "replace", path: "/xs/01", value: 2 }])).toThrow();
+    expect(() => applyPatch({ xs: [1] }, [{ op: "replace", path: "/xs/", value: 2 }])).toThrow();
+  });
+
   it("throws on a path that does not exist", () => {
     expect(() => applyPatch(doc, [{ op: "replace", path: "/nope/x", value: 1 }])).toThrow();
   });

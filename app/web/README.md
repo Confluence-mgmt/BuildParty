@@ -36,3 +36,6 @@ fallback to `dist/index.html`.
   update live, 360 px width) plus `screenshots.spec.ts`, which writes phone
   and desktop PNGs to `screenshots/`.
 - `make web-test` from the repo root runs all of it, as CI does.
+
+The mock keeps every party in memory until it stops (no clean-up); it is for
+development and tests only.

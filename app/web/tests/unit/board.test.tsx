@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { renderParty } from "./fixtures";
+import { demoBoard, renderParty } from "./fixtures";
 
 describe("Board: pitch cards and votes", () => {
   it("shows author, title, one line and refs on each card", () => {
@@ -31,7 +31,7 @@ describe("Board: pitch cards and votes", () => {
   it("shows the score", () => {
     renderParty();
     const card = screen.getByRole("article", { name: "Glow bots" });
-    expect(within(card).getByLabelText("Score")).toHaveTextContent("2");
+    expect(within(card).getByRole("img", { name: "Score 2" })).toHaveTextContent("2");
   });
 
   it("merged cards show their parents and the Director as author", () => {
@@ -84,6 +84,14 @@ describe("Board: lanes and tasks", () => {
     expect(within(tilemap).getByLabelText("reviewer: pending")).toBeInTheDocument();
     const robots = within(tasks).getByRole("group", { name: "Robots" });
     expect(within(robots).getByLabelText("playtest: fail")).toBeInTheDocument();
+  });
+
+  it("never hides a task whose lane is missing", () => {
+    const board = demoBoard();
+    board.tasks.push({ id: "t9", laneId: "gone", title: "Orphan task", acceptance: ["x"], status: "todo", agent: "worker" });
+    renderParty({ board });
+    const group = within(screen.getByRole("region", { name: "Tasks" })).getByRole("group", { name: "No lane" });
+    expect(within(group).getByText("Orphan task")).toBeInTheDocument();
   });
 
   it("shows a live status line per agent", () => {

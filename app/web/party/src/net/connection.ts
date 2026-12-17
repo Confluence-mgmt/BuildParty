@@ -51,13 +51,18 @@ export function parseWelcome(payload: unknown): Welcome | undefined {
   return { memberId: p.memberId, memberToken: p.memberToken };
 }
 
-/** Exactly one credential, strongest first: rejoining beats a new seat. */
-export function joinOptions(req: JoinRequest): Record<string, unknown> {
+/**
+ * Join options to try in order, one credential each, strongest first:
+ * rejoining as the same member beats a new seat. If the server no longer
+ * knows a member token, the host or invite token still gets the person in.
+ */
+export function joinAttempts(req: JoinRequest): Record<string, unknown>[] {
   const base = { v: PROTOCOL_VERSION, type: "join" as const, name: req.name };
-  if (req.memberToken) return { ...base, memberToken: req.memberToken };
-  if (req.hostToken) return { ...base, hostToken: req.hostToken };
-  if (req.inviteToken) return { ...base, inviteToken: req.inviteToken };
-  return base;
+  const out: Record<string, unknown>[] = [];
+  if (req.memberToken) out.push({ ...base, memberToken: req.memberToken });
+  if (req.hostToken) out.push({ ...base, hostToken: req.hostToken });
+  if (req.inviteToken) out.push({ ...base, inviteToken: req.inviteToken });
+  return out.length ? out : [base];
 }
 
 function wire(room: Room, handlers: Handlers): PartyLink {
@@ -97,5 +102,15 @@ export const connectColyseus: Connect = async (req, handlers) => {
       /* the seat expired (over 60 s, or the server restarted): join again below */
     }
   }
-  return wire(await client.joinById(req.partyId, joinOptions(req)), handlers);
+  let last: unknown;
+  for (const options of joinAttempts(req)) {
+    try {
+      return wire(await client.joinById(req.partyId, options), handlers);
+    } catch (e) {
+      last = e;
+      // Too many joins: trying another token would only make it worse.
+      if ((e as { code?: number }).code === 429) break;
+    }
+  }
+  throw last;
 };

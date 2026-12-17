@@ -50,14 +50,18 @@ function Members({ board, me }: { board: BoardState; me?: string }) {
         {board.members.map((m) => {
           const tags = [m.role === "host" ? "host" : undefined, board.party.leaderId === m.id && board.party.mode === "leader" ? "leader" : undefined, m.id === me ? "you" : undefined].filter(Boolean);
           return (
-            <li key={m.id} aria-label={`${m.name}${tags.length ? ` (${tags.join(", ")})` : ""}`} className="member">
+            <li key={m.id} aria-labelledby={`${id}-${m.id}`} className="member">
               <span className={`dot ${m.connected ? "on" : "off"}`} aria-hidden="true" />
-              <span className="name">{m.name}</span>
+              <span className="name" id={`${id}-${m.id}`}>
+                {m.name}
+                {tags.length > 0 && <span className="visually-hidden"> ({tags.join(", ")})</span>}
+              </span>
               {tags.map((t) => (
-                <span key={t} className="tag">
+                <span key={t} className="tag" aria-hidden="true">
                   {t}
                 </span>
               ))}
+              {!m.connected && <span className="visually-hidden">offline</span>}
               <span className="buddy">with {m.buddy.name}</span>
             </li>
           );
@@ -165,9 +169,11 @@ function StatusLines({ board }: { board: BoardState }) {
         <p className="empty">Agents report here once work starts.</p>
       ) : (
         <ul className="status-lines">
-          {board.status.map((s) => (
-            <li key={s.agent} aria-label={s.agent} className="status-line">
-              <span className="agent">{s.agent}</span>
+          {board.status.map((s, i) => (
+            <li key={s.agent} aria-labelledby={`${id}-s${i}`} className="status-line">
+              <span className="agent" id={`${id}-s${i}`}>
+                {s.agent}
+              </span>
               <span className="text">{s.text}</span>
               <span
                 className="bar"

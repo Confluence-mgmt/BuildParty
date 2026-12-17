@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { PROTOCOL_VERSION, type BoardState, type ServerMessage } from "@buildparty/protocol";
 import { startMockServer, type MockServer } from "../../mock/server";
-import { connectColyseus, joinOptions, parseWelcome, type Welcome } from "../../party/src/net/connection";
+import { connectColyseus, joinAttempts, parseWelcome, type Welcome } from "../../party/src/net/connection";
 import { initialView, reducePartyView, type PartyView } from "../../party/src/lib/partyState";
 
 const v = PROTOCOL_VERSION;
@@ -46,11 +46,14 @@ function member(req: Parameters<typeof connectColyseus>[0]) {
   return connectColyseus(req, handlers).then((link) => ({ link, box }));
 }
 
-describe("joinOptions and parseWelcome", () => {
-  it("sends exactly one credential, member token first", () => {
-    expect(joinOptions({ partyId: "p", name: "A", inviteToken: "i", memberToken: "m" })).toEqual({ v, type: "join", name: "A", memberToken: "m" });
-    expect(joinOptions({ partyId: "p", name: "A", inviteToken: "i", hostToken: "h" })).toEqual({ v, type: "join", name: "A", hostToken: "h" });
-    expect(joinOptions({ partyId: "p", name: "A", inviteToken: "i" })).toEqual({ v, type: "join", name: "A", inviteToken: "i" });
+describe("joinAttempts and parseWelcome", () => {
+  it("sends exactly one credential per attempt, member token first", () => {
+    expect(joinAttempts({ partyId: "p", name: "A", inviteToken: "i", memberToken: "m" })).toEqual([
+      { v, type: "join", name: "A", memberToken: "m" },
+      { v, type: "join", name: "A", inviteToken: "i" },
+    ]);
+    expect(joinAttempts({ partyId: "p", name: "A", inviteToken: "i", hostToken: "h" })[0]).toEqual({ v, type: "join", name: "A", hostToken: "h" });
+    expect(joinAttempts({ partyId: "p", name: "A" })).toEqual([{ v, type: "join", name: "A" }]);
   });
   it("accepts only well-formed welcomes", () => {
     expect(parseWelcome({ type: "welcome", memberId: "m1", memberToken: "t" })).toEqual({ memberId: "m1", memberToken: "t" });
@@ -102,6 +105,14 @@ describe("client network layer against the mock server", () => {
     expect(host.box.view.seq).toBe(anaTab2.box.view.seq);
 
     for (const m of [host, ana, anaTab2]) m.link.leave();
+  });
+
+  it("falls back to the invite when the server forgot the member token", async () => {
+    const res = await fetch(`${mock.url}/parties`, { method: "POST", body: JSON.stringify({ hostName: "Mike" }) });
+    const party = (await res.json()) as { partyId: string; inviteToken: string };
+    const m = await member({ partyId: party.partyId, name: "Ana", memberToken: "forgotten", inviteToken: party.inviteToken });
+    await until(() => m.box.welcome);
+    m.link.leave();
   });
 
   it("refuses a join without a valid token", async () => {

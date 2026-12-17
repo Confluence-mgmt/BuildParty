@@ -23,12 +23,12 @@ test("two browsers join; both see a new card and the votes update live", async (
 
   // Votes update live in both directions.
   await hostCard.getByRole("button", { name: "Vote up Glow garden" }).click();
-  await expect(anaCard.getByLabel("Score")).toHaveText("1");
+  await expect(anaCard.getByRole("img", { name: /^Score/ })).toHaveText("1");
   await anaCard.getByRole("button", { name: "Vote up Glow garden" }).click();
-  await expect(hostCard.getByLabel("Score")).toHaveText("2");
+  await expect(hostCard.getByRole("img", { name: /^Score/ })).toHaveText("2");
   await expect(anaCard.getByRole("button", { name: "Vote up Glow garden" })).toHaveAttribute("aria-pressed", "true");
   await anaCard.getByRole("button", { name: "Vote down Glow garden" }).click();
-  await expect(hostCard.getByLabel("Score")).toHaveText("0");
+  await expect(hostCard.getByRole("img", { name: /^Score/ })).toHaveText("0");
 
   // A card posted from elsewhere (the server side) shows up live too.
   await host.page.request.post(`http://localhost:${process.env.BP_MOCK_PORT ?? 2567}/mock/parties/${host.partyId}/cards`, {

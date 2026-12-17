@@ -60,29 +60,37 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
 
   useEffect(() => {
     let cancelled = false;
-    connect(
-      { partyId, ...seat, ...loadSeat(partyId) },
-      {
-        onWelcome: (w) => {
-          saveSeat(partyId, { ...loadSeat(partyId), name: seat.name, memberToken: w.memberToken, memberId: w.memberId });
-          dispatch({ type: "connected", me: w.memberId });
+    const live = <A extends unknown[]>(fn: (...a: A) => void) => (...a: A) => {
+      if (!cancelled) fn(...a);
+    };
+    // Start on the next task: React StrictMode mounts, unmounts and mounts
+    // again at once, and two invite joins would seat the friend twice.
+    const start = setTimeout(() => {
+      connect(
+        { partyId, ...seat, ...loadSeat(partyId) },
+        {
+          onWelcome: live((w) => {
+            saveSeat(partyId, { ...loadSeat(partyId), name: seat.name, memberToken: w.memberToken, memberId: w.memberId });
+            dispatch({ type: "connected", me: w.memberId });
+          }),
+          onMessage: live((msg) => dispatch({ type: "server", msg })),
+          onLeave: live((reason) => dispatch({ type: "disconnected", reason })),
         },
-        onMessage: (msg) => dispatch({ type: "server", msg }),
-        onLeave: (reason) => dispatch({ type: "disconnected", reason }),
-      },
-    ).then(
-      (l) => {
-        if (cancelled) return l.leave();
-        link.current = l;
-        const latest = loadSeat(partyId);
-        saveSeat(partyId, { ...latest, name: seat.name, reconnectionToken: l.reconnectionToken });
-        // A reconnect keeps the session and may send no welcome: we are still the member we were.
-        if (latest?.memberId) dispatch({ type: "connected", me: latest.memberId });
-      },
-      (e: unknown) => !cancelled && dispatch({ type: "disconnected", reason: e instanceof Error ? e.message : String(e) }),
-    );
+      ).then(
+        (l) => {
+          if (cancelled) return l.leave();
+          link.current = l;
+          const latest = loadSeat(partyId);
+          saveSeat(partyId, { ...latest, name: seat.name, reconnectionToken: l.reconnectionToken });
+          // A reconnect keeps the session and may send no welcome: we are still the member we were.
+          if (latest?.memberId) dispatch({ type: "connected", me: latest.memberId });
+        },
+        live((e: unknown) => dispatch({ type: "disconnected", reason: e instanceof Error ? e.message : String(e) })),
+      );
+    }, 0);
     return () => {
       cancelled = true;
+      clearTimeout(start);
       link.current?.leave();
       link.current = undefined;
       clearTimeout(typingTimer.current);

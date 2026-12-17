@@ -81,7 +81,7 @@ function CardView({ board, card, me, send }: { board: BoardState; card: Card; me
           >
             ▲
           </button>
-          <span className="score" aria-label="Score">
+          <span className="score" role="img" aria-label={`Score ${score(card)}`}>
             {score(card)}
           </span>
           <button
@@ -112,8 +112,10 @@ function Lanes({ board, me, send }: { board: BoardState; me?: string; send: Send
             const free = !lane.ownerId || lane.ownerId === "director";
             const mineLane = !!me && lane.ownerId === me;
             return (
-              <li key={lane.id} aria-label={lane.name} className="lane">
-                <span className="lane-name">{lane.name}</span>
+              <li key={lane.id} aria-labelledby={`${id}-${lane.id}`} className="lane">
+                <span className="lane-name" id={`${id}-${lane.id}`}>
+                  {lane.name}
+                </span>
                 <span className="owner">{memberName(board, lane.ownerId)}</span>
                 {free && me && (
                   <button type="button" onClick={() => send({ v, type: "claim-lane", laneId: lane.id })} aria-label={`Claim ${lane.name}`}>
@@ -144,9 +146,12 @@ const GATE_ICON = { pending: "…", pass: "✓", fail: "✗" } as const;
 
 function Tasks({ board }: { board: BoardState }) {
   const id = useId();
-  const groups = board.lanes
-    .map((lane) => ({ lane, tasks: board.tasks.filter((t) => t.laneId === lane.id) }))
-    .filter((g) => g.tasks.length > 0);
+  const laneIds = new Set(board.lanes.map((l) => l.id));
+  const groups = [
+    ...board.lanes.map((lane) => ({ lane, tasks: board.tasks.filter((t) => t.laneId === lane.id) })),
+    // Never hide work: tasks whose lane is missing get their own group.
+    { lane: { id: "no-lane", name: "No lane" }, tasks: board.tasks.filter((t) => !laneIds.has(t.laneId)) },
+  ].filter((g) => g.tasks.length > 0);
   return (
     <section aria-labelledby={id} className="section">
       <h2 id={id}>Tasks</h2>
@@ -169,16 +174,19 @@ function Tasks({ board }: { board: BoardState }) {
 }
 
 function TaskRow({ task }: { task: Task }) {
+  const id = useId();
   return (
-    <li aria-label={task.title} className={`task task-${task.status}`}>
-      <span className="task-title">{task.title}</span>
+    <li aria-labelledby={id} className={`task task-${task.status}`}>
+      <span className="task-title" id={id}>
+        {task.title}
+      </span>
       <span className={`task-status status-${task.status}`}>{task.status}</span>
       {task.gate && (
       <span className="gates">
         {GATES.map((g) => {
           const r = task.gate![g];
           return (
-            <span key={g} className={`badge gate-${r}`} aria-label={`${g}: ${r}`} title={`${g}: ${r}`}>
+            <span key={g} className={`badge gate-${r}`} role="img" aria-label={`${g}: ${r}`} title={`${g}: ${r}`}>
               {g} {GATE_ICON[r]}
             </span>
           );
