@@ -1,4 +1,4 @@
-.PHONY: check lint test packages-test web-test app-test app harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core
+.PHONY: check lint test packages-test web-test app-test app buddy-test buddy-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: packages-test web-test app-test harness-test gates-test flow-test e2e-test
+test: packages-test web-test app-test harness-test gates-test flow-test e2e-test buddy-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-09 shared packages (root npm workspace): protocol schemas and Board logic.
@@ -101,3 +101,19 @@ studio:
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/e2e && npm ci --no-audit --no-fund --loglevel=error
 	server/e2e/bin/studio.mjs new "$(IDEA)" $(STUDIO_ARGS)
+
+# T-12 buddy agent: typecheck and scripted conversations with mocked models.
+# Imports the T-06 flow (server/flow) and the T-09 packages (root workspace).
+buddy-test:
+	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
+	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
+	cd server/agents/buddy && npm ci --no-audit --no-fund --loglevel=error
+	cd server/agents/buddy && npm run typecheck && npm test
+
+# Live: real Haiku and Sonnet, two friends, under $1. Skips without ANTHROPIC_API_KEY.
+# Not yet a harness-live.yml suite (.github is outside T-12): T-15 adds `suite: buddy`.
+buddy-live:
+	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
+	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
+	cd server/agents/buddy && npm ci --no-audit --no-fund --loglevel=error
+	cd server/agents/buddy && npm run test:live
