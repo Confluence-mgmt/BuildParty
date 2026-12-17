@@ -62,9 +62,9 @@ test("works at 360 px wide: no sideways scroll on any tab, keyboard reaches the 
   await raj.keyboard.press("ArrowLeft");
   await expect(raj.getByRole("tab", { name: "Board" })).toBeFocused();
   await expect(raj.getByRole("region", { name: "Lanes" })).toBeVisible();
-  await expect(raj.getByRole("button", { name: /voice later/i })).toHaveCount(0);
+  await expect(raj.getByRole("button", { name: /talk to/i })).toHaveCount(0);
   await raj.getByRole("tab", { name: "Buddy chat" }).click();
-  await expect(raj.getByRole("button", { name: /voice later/i })).toBeDisabled();
+  await expect(raj.getByRole("button", { name: /talk to/i })).toBeVisible();
 });
 
 test("a bad invite says so", async ({ page }) => {

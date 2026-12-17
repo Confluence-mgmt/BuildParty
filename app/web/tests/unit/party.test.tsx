@@ -1,5 +1,5 @@
 import { PROTOCOL_VERSION } from "@buildparty/protocol";
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { hostOnly } from "../../mock/demo";
@@ -100,9 +100,12 @@ describe("Buddy chat", () => {
     expect(screen.getByText("Pip is typing…")).toBeInTheDocument();
   });
 
-  it("has a mic button that is off until voice lands", () => {
+  it("T-50: has a mic in the composer; with no speech support it says to type instead", () => {
     renderParty();
-    expect(screen.getByRole("button", { name: /voice later/i })).toBeDisabled();
+    const mic = screen.getByRole("button", { name: /talk to your buddy \(not available/i });
+    expect(mic).toBeEnabled();
+    fireEvent.pointerDown(mic, { button: 0 });
+    expect(screen.getByRole("note")).toHaveTextContent(/type instead/i);
   });
 });
 

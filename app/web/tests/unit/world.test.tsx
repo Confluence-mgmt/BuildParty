@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import type { PartyGame } from "@buildparty/protocol";
+import { PROTOCOL_VERSION, type PartyGame } from "@buildparty/protocol";
 import { reducePartyView, initialView } from "../../party/src/lib/partyState";
 import { worldLink, worldSocketUrl } from "../../party/src/lib/world";
 import { renderParty } from "./fixtures";
@@ -14,7 +14,7 @@ describe("T-22 game world", () => {
     const world = screen.getByRole("region", { name: "Game world" });
     expect(within(world).getByText("No world yet.")).toBeInTheDocument();
     await userEvent.click(within(world).getByRole("button", { name: "Join world" }));
-    expect(send).toHaveBeenLastCalledWith({ v: 3, type: "join-world" });
+    expect(send).toHaveBeenLastCalledWith({ v: PROTOCOL_VERSION, type: "join-world" });
   });
 
   it("while starting the button waits", () => {
@@ -67,8 +67,8 @@ describe("T-22 game world", () => {
   });
 
   it("the game message lands in the view", () => {
-    const v = reducePartyView(initialView(), { type: "server", msg: { v: 3, type: "game", game: running } });
+    const v = reducePartyView(initialView(), { type: "server", msg: { v: PROTOCOL_VERSION, type: "game", game: running } });
     expect(v.game).toEqual(running);
-    expect(reducePartyView(v, { type: "server", msg: { v: 3, type: "game", game: null } }).game).toBeUndefined();
+    expect(reducePartyView(v, { type: "server", msg: { v: PROTOCOL_VERSION, type: "game", game: null } }).game).toBeUndefined();
   });
 });
