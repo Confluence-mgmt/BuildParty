@@ -1,7 +1,7 @@
 extends Node
 ## T-26 world e2e probe. Test only: the e2e server adds it to the party's
 ## game as the autoload "WorldProbe"; it is never part of a kit.
-## - Game server: writes what the world holds to $BP_PROBE_OUT/server.json
+## - Game server: writes what the world holds to $BP_GAME_PROBE_OUT/server.json
 ##   every 0.2 s (atomically).
 ## - Web client: puts the same as JSON in window.__bpProbe, and drives its own
 ##   hero from window.__bpInput ([x, y]; null lets go).
@@ -19,7 +19,7 @@ var _picks := 0  # call-outs the picker sent from this tab
 
 
 func _ready() -> void:
-	_out = OS.get_environment("BP_PROBE_OUT")
+	_out = OS.get_environment("BP_GAME_PROBE_OUT")
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
 

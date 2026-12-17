@@ -52,6 +52,18 @@ describe("godotEnv", () => {
     }
   });
 
+  test("the game server's BP_GAME_* settings can be forwarded, never secret-looking ones", () => {
+    const host = { PATH: "/bin", BP_GAME_PROBE_OUT: "/tmp/probe", BP_GAME_IDLE_MINUTES: "10", BP_GAME_SECRET: "no", BP_TICKET_KEY: "no", ANTHROPIC_API_KEY: "no" };
+    const g = godotEnv({}, { hostEnv: host, tmpRoot: tmp, forwardGameVars: true });
+    assert.equal(g.env.BP_GAME_PROBE_OUT, "/tmp/probe");
+    assert.equal(g.env.BP_GAME_IDLE_MINUTES, "10");
+    for (const k of ["BP_GAME_SECRET", "BP_TICKET_KEY", "ANTHROPIC_API_KEY"]) assert.equal(g.env[k], undefined, k);
+    g.dispose();
+    const n = godotEnv({}, { hostEnv: host, tmpRoot: tmp });
+    assert.equal(n.env.BP_GAME_PROBE_OUT, undefined, "off unless asked");
+    n.dispose();
+  });
+
   test("secret-looking names are refused; the world's derived key is allowed", () => {
     for (const name of ["ANTHROPIC_API_KEY", "BP_TICKET_KEY", "TICKET_SECRET", "CLOUDFLARE_API_TOKEN", "SENTRY_DSN", "R2_ACCESS_KEY_ID"]) {
       assert.throws(() => godotEnv({ [name]: "x" }, { tmpRoot: tmp }), /looks like a secret/, name);

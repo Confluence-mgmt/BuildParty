@@ -7,7 +7,7 @@
  * key, Cloudflare and R2 keys, ...). Node's spawn inherits the whole
  * process.env unless told otherwise, so every Godot spawn takes its env from
  * `godotEnv()`: PATH, a private HOME and XDG_* folders, the export templates
- * (linked in), and only the BP_GAME_* style values the caller passes. A test
+ * (linked in), and only the BP_GAME_* values the game needs. A test
  * (server/gamehost/tests/godot-env.test.ts) fails on any Godot spawn that
  * passes process.env or no env at all.
  *
@@ -22,7 +22,9 @@ import { dirname, join, relative, sep } from "node:path";
 
 /** Names a caller may pass that still look like secrets: only the world's own derived key. */
 const SECRETISH = /(KEY|SECRET|TOKEN|PASSW|CREDENTIAL|DSN|COOKIE|AUTH)/;
-const ALLOWED_SECRETISH = new Set(["BP_WORLD_KEY"]);
+const ALLOWED_SECRETISH = new Set(["BP_WORLD_KEY", "BP_GAME_TOKEN"]);
+/** Host settings a game may read (BP_GAME_*), forwarded with `forwardGameVars`. */
+const GAME_VAR = /^BP_GAME_[A-Z0-9_]+$/;
 const NAME = /^[A-Z][A-Z0-9_]*$/;
 
 export interface GodotEnvOptions {
@@ -36,6 +38,8 @@ export interface GodotEnvOptions {
   tmpRoot?: string;
   /** The host env to read PATH and the templates' location from (tests). */
   hostEnv?: NodeJS.ProcessEnv;
+  /** Also pass the host's BP_GAME_* settings (the game server: settings a game reads). Never secret-looking ones. */
+  forwardGameVars?: boolean;
 }
 
 export interface GodotEnv {
@@ -83,6 +87,9 @@ export function godotEnv(extra: Record<string, string | undefined> = {}, opts: G
       mkdirSync(dirname(link), { recursive: true });
       symlinkSync(host, link);
     }
+  }
+  if (opts.forwardGameVars) {
+    for (const [k, v] of Object.entries(hostEnv)) if (v !== undefined && GAME_VAR.test(k) && !SECRETISH.test(k)) env[k] = v;
   }
   for (const [k, v] of Object.entries(extra)) if (v !== undefined) env[k] = v;
   return {

@@ -310,7 +310,7 @@ export class LocalGameHost implements GameHost {
       child = spawn(spec.cmd, args, {
         cwd: spec.cwd,
         // T-26b: party code runs here, so only an allowlisted env (no app secrets).
-        env: godotEnv(spec.env, { home: join(dataDir, "home"), dataHome: dataDir, templates: false }).env,
+        env: godotEnv(spec.env, { home: join(dataDir, "home"), dataHome: dataDir, templates: false, forwardGameVars: true }).env,
         stdio: ["ignore", "pipe", "pipe"],
       });
     } catch (err) {
