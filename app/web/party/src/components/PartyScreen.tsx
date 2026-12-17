@@ -3,6 +3,7 @@ import type { ClientMessage } from "@buildparty/protocol";
 import type { PartyView } from "../lib/partyState";
 import { BoardPanel } from "./BoardPanel";
 import { ChatPanel } from "./ChatPanel";
+import { NowPanel, PhaseBanner } from "./NowPanel";
 import { PartyPanel } from "./PartyPanel";
 
 export type Layout = "phone" | "desktop";
@@ -39,7 +40,12 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
   const buddyName = board.members.find((m) => m.id === me)?.buddy.name ?? "your buddy";
   const panels: Record<TabKey, ReactNode> = {
     chat: <ChatPanel buddyName={buddyName} chat={view.chat} typing={view.buddyTyping} send={send} />,
-    board: <BoardPanel board={board} me={me} send={send} />,
+    board: (
+      <>
+        <NowPanel board={board} me={me} session={view.session} send={send} />
+        <BoardPanel board={board} me={me} send={send} />
+      </>
+    ),
     party: <PartyPanel board={board} me={me} send={send} inviteUrl={inviteUrl} game={view.game} />,
   };
 
@@ -47,6 +53,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
     return (
       <div className="screen desktop">
         <Notices view={view} onDismiss={onDismissNotice} onRetry={onRetry} />
+        <PhaseBanner board={board} me={me} session={view.session} send={send} />
         <div className="columns">
           <aside aria-label="Party" className="col col-party">
             {panels.party}
@@ -73,6 +80,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
   return (
     <div className="screen phone">
       <Notices view={view} onDismiss={onDismissNotice} onRetry={onRetry} />
+      <PhaseBanner board={board} me={me} session={view.session} send={send} />
       <div
         role="tablist"
         aria-label="Party views"

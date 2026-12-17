@@ -16,6 +16,11 @@ for dir in server/harness server/gates server/flow; do
   [ -f "$dir/package.json" ] && (cd "$dir" && npmci --omit=dev)
 done
 
+echo "== agents and asset router the party server runs (T-12..T-14, T-25; wired in T-15)"
+for dir in server/assets server/agents/buddy server/agents/director server/agents/producer; do
+  [ -f "$dir/package.json" ] && (cd "$dir" && npmci --omit=dev)
+done
+
 if [ -f server/app/package.json ]; then
   echo "== server/app (party server)"
   (cd server/app && npmci)
@@ -38,7 +43,7 @@ fi
 # The Agent SDK ships its CLI for glibc and musl; the image is glibc (Debian),
 # so the musl copy (about 300 MB) is dead weight.
 if ldd --version 2>&1 | grep -qi 'glibc\|gnu libc'; then
-  rm -rf server/*/node_modules/@anthropic-ai/*-musl
+  rm -rf server/*/node_modules/@anthropic-ai/*-musl server/agents/*/node_modules/@anthropic-ai/*-musl
 fi
 
 # Shared packages only need dist/ and their runtime deps from here on.

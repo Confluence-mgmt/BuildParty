@@ -12,8 +12,8 @@
  *   reconnection token (`client.reconnect`) and keeps the same session.
  */
 import { matchMaker, Room, ServerError, type Client } from "@colyseus/core";
-import { ClientMessage, JoinMsg, PROTOCOL_VERSION, type BoardState, type WelcomeMsg } from "@buildparty/protocol";
-import { MAX_MEMBERS, type ActionResult, type BoardError } from "@buildparty/board";
+import { ClientMessage, JoinMsg, PROTOCOL_VERSION, type BoardState, type SessionMsg, type WelcomeMsg } from "@buildparty/protocol";
+import { MAX_MEMBERS, type ActionResult, type BoardError, type BoardEvent } from "@buildparty/board";
 import type { Store } from "./db.ts";
 import { newToken } from "./db.ts";
 import { Party, randomId, type ApplyOutcome, type ServerActionName } from "./party.ts";
@@ -85,6 +85,10 @@ export class PartyRoom extends Room {
   private limiter!: RateLimiter;
   private chatLimiter!: RateLimiter;
   private joinLimiter!: RateLimiter;
+  /** Board events waiting to go to the gateway (after the action that made them returns). */
+  private pendingEvents: BoardEvent[] = [];
+  private flushScheduled = false;
+  private eventChain: Promise<unknown> = Promise.resolve();
   private offGame?: () => void;
 
   onCreate(options: { partyId?: unknown; internal?: unknown }): void {
@@ -110,6 +114,8 @@ export class PartyRoom extends Room {
       board: () => structuredClone(this.party.state),
       say: (memberId, text) => this.buddySay(memberId, text),
       act: (action, input) => this.act(action, input),
+      notice: (memberId, level, text, code) => this.noticeTo(memberId, level, text, code),
+      sessionChanged: () => this.broadcastSession(),
     });
     this.onMessage("*", (client: Client, type: string | number, message: unknown) => this.handle(client, type, message));
     this.offGame = this.d.games?.onChange((v) => {
@@ -165,6 +171,7 @@ export class PartyRoom extends Room {
     client.send("welcome", welcome);
     this.publish(this.party.setConnected(memberId, true));
     this.sendFull(client);
+    this.sendSession(client);
     this.sendGame(client);
     void Promise.resolve(this.gateway.onMemberJoined(memberId)).catch((e) => console.error("buddy onMemberJoined", e));
   }
@@ -189,6 +196,7 @@ export class PartyRoom extends Room {
     const memberId = this.memberOf.get(client.sessionId);
     if (memberId) this.publish(this.party.setConnected(memberId, true));
     this.sendFull(client);
+    this.sendSession(client);
     this.sendGame(client);
   }
 
@@ -201,8 +209,19 @@ export class PartyRoom extends Room {
   }
 
   async onDispose(): Promise<void> {
+    await this.eventChain.catch(() => undefined);
     this.offGame?.();
     await this.gateway?.close?.();
+  }
+
+  /** Resolves once every queued Board event has been handled by the gateway (tests). */
+  async settled(): Promise<void> {
+    for (;;) {
+      const c = this.eventChain;
+      await new Promise((r) => setImmediate(r));
+      await c.catch(() => undefined);
+      if (c === this.eventChain && !this.flushScheduled && this.pendingEvents.length === 0) return;
+    }
   }
 
   /** Runs a Board action for an agent (Director, buddy). Accepted changes are saved and broadcast. */
@@ -267,21 +286,39 @@ export class PartyRoom extends Room {
         return;
       case "join-world":
         return void this.joinWorld(client, memberId, msg.gameSlug);
+      case "realize-vote":
+      case "reject-plan":
+      case "skip-wait":
+      case "approve-plan":
+      case "claim-lane":
+        if (this.gateway.routes?.(msg) && this.gateway.onClientMessage) {
+          void Promise.resolve(this.gateway.onClientMessage(memberId, msg)).catch((e) => {
+            console.error(`gateway ${msg.type}`, e);
+            this.notice(client, "error", "something went wrong on the server, try again", "server-error");
+          });
+          return;
+        }
+        if (msg.type === "approve-plan" || msg.type === "claim-lane") return this.boardMessage(client, memberId, msg);
+        return this.notice(client, "warn", `${msg.type}: nothing is waiting for that right now`, "not-allowed");
       case "playtest": {
         this.publish(this.party.apply("note", { kind: "playtest", memberId, fun: msg.fun, note: msg.note }));
         return this.notice(client, "info", "playtest note saved", "noted");
       }
-      default: {
-        const r = this.party.apply("client", { actorId: memberId, message: msg });
-        if (!r.ok) return this.notice(client, "warn", errorText(r.error), r.error.code);
-        this.publish(r);
-      }
+      default:
+        return this.boardMessage(client, memberId, msg);
     }
   }
 
-  /** Broadcasts the change between `before` and the new state as one patch. */
+  private boardMessage(client: Client, memberId: string, msg: ClientMessage): void {
+    const r = this.party.apply("client", { actorId: memberId, message: msg });
+    if (!r.ok) return this.notice(client, "warn", errorText(r.error), r.error.code);
+    this.publish(r);
+  }
+
+  /** Broadcasts the change between `before` and the new state as one patch; queues its events for the gateway. */
   private publish(r: ApplyOutcome): void {
     if (!r.ok) return;
+    this.queueEvents(r.events);
     const patch = diff(r.before, r.state);
     if (patch.length === 0) return;
     this.seq += 1;
@@ -318,6 +355,48 @@ export class PartyRoom extends Room {
     }
     const v = games.view(this.party.id);
     if (v) client.send("game", gameMessage(v));
+  }
+
+  /**
+   * Events reach the gateway after the action that made them has returned
+   * (an agent calling `act` never re-enters itself), in order, one batch at a
+   * time. Connection changes are not sent: they are not Board history.
+   */
+  private queueEvents(events: BoardEvent[]): void {
+    const kept = events.filter((e) => e.type !== "member-connection");
+    if (!kept.length || !this.gateway?.onBoardEvents) return;
+    this.pendingEvents.push(...kept);
+    if (this.flushScheduled) return;
+    this.flushScheduled = true;
+    setImmediate(() => {
+      this.flushScheduled = false;
+      const batch = this.pendingEvents;
+      this.pendingEvents = [];
+      this.eventChain = this.eventChain
+        .catch(() => undefined)
+        .then(() => this.gateway.onBoardEvents!(batch))
+        .catch((e) => console.error("gateway onBoardEvents", e));
+    });
+  }
+
+  private sessionMsg(): SessionMsg | undefined {
+    const session = this.gateway?.session?.();
+    return session ? { v: PROTOCOL_VERSION, type: "session", session } : undefined;
+  }
+
+  private sendSession(client: Client): void {
+    const m = this.sessionMsg();
+    if (m) client.send("session", m);
+  }
+
+  private broadcastSession(): void {
+    const m = this.sessionMsg();
+    if (m) this.broadcast("session", m);
+  }
+
+  /** A notice to one member's connections, or to everyone. */
+  private noticeTo(memberId: string | null, level: "info" | "warn" | "error", text: string, code?: string): void {
+    for (const c of this.clients) if (memberId === null || this.memberOf.get(c.sessionId) === memberId) this.notice(c, level, text, code);
   }
 
   private sendFull(client: Client): void {

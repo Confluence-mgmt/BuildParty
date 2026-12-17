@@ -1,3 +1,8 @@
+import { dirname, join, resolve } from "node:path";
+
+/** Which models the party's agents use (T-15). */
+export type ModelMode = "live" | "fake" | "none";
+
 /** Runtime settings, all from the environment (T-17's image sets these). */
 export interface Config {
   port: number;
@@ -14,6 +19,18 @@ export interface Config {
   reconnectSeconds: number;
   /** Default invite lifetime in seconds; 0 means no expiry. */
   inviteTtlSeconds: number;
+  /** T-15: where party games are written (games/<slug>/). Default: next to the database. */
+  gamesDir: string;
+  /** T-15: where finished builds are served from, at /play/<slug>/. Default: next to the database. */
+  playDir: string;
+  /**
+   * T-15: the agents' models. live: Claude (needs ANTHROPIC_API_KEY); fake:
+   * scripted test models, $0; none: built-in wording only. Default: live with
+   * a key, else none.
+   */
+  models: ModelMode;
+  /** T-15: Director waits (pitches, votes, review) and each realize question, in ms. */
+  waits: { pitchMs: number; voteMs: number; reviewMs: number; questionMs: number };
 }
 
 function int(name: string, raw: string | undefined, fallback: number): number {
@@ -23,15 +40,33 @@ function int(name: string, raw: string | undefined, fallback: number): number {
   return n;
 }
 
+function models(raw: string | undefined, hasKey: boolean): ModelMode {
+  if (raw === undefined || raw === "") return hasKey ? "live" : "none";
+  if (raw === "live" || raw === "fake" || raw === "none") return raw;
+  throw new Error(`BUILDPARTY_MODELS must be live, fake or none, got ${raw}`);
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const databasePath = env.DATABASE_PATH || "./data/buildparty.sqlite";
+  const dataDir = databasePath === ":memory:" ? resolve("./data") : dirname(resolve(databasePath));
   return {
     port: int("PORT", env.PORT, 2567),
     host: env.HOST || "0.0.0.0",
-    databasePath: env.DATABASE_PATH || "./data/buildparty.sqlite",
+    databasePath,
     webDir: env.WEB_DIR || undefined,
     publicUrl: env.PUBLIC_URL ? env.PUBLIC_URL.replace(/\/+$/, "") : undefined,
     snapshotEvery: Math.max(1, int("SNAPSHOT_EVERY", env.SNAPSHOT_EVERY, 25)),
     reconnectSeconds: int("RECONNECT_SECONDS", env.RECONNECT_SECONDS, 60),
     inviteTtlSeconds: int("INVITE_TTL_SECONDS", env.INVITE_TTL_SECONDS, 0),
+    gamesDir: resolve(env.GAMES_DIR || join(dataDir, "games")),
+    playDir: resolve(env.PLAY_DIR || join(dataDir, "play")),
+    models: models(env.BUILDPARTY_MODELS, !!env.ANTHROPIC_API_KEY),
+    // [guess] 5, 3 and 5 minutes for the Director (T-13), 60 s per realize question (T-14); the host can skip.
+    waits: {
+      pitchMs: int("PITCH_WAIT_MS", env.PITCH_WAIT_MS, 5 * 60_000),
+      voteMs: int("VOTE_WAIT_MS", env.VOTE_WAIT_MS, 3 * 60_000),
+      reviewMs: int("REVIEW_WAIT_MS", env.REVIEW_WAIT_MS, 5 * 60_000),
+      questionMs: int("QUESTION_WAIT_MS", env.QUESTION_WAIT_MS, 60_000),
+    },
   };
 }
