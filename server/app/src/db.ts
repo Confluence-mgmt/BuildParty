@@ -226,6 +226,12 @@ export class Store {
    * source token is still live (a member token of that member, or the host
    * token). Used by the /play proxy only.
    */
+  /** T-32a: the party of a live /play ticket (see playTicket), else undefined. */
+  ticketParty(ticket: string): string | undefined {
+    const t = this.tickets.verify(ticket);
+    return t.ok && this.hasParty(t.ticket.partyId) && this.playTicket(t.ticket.partyId, ticket) ? t.ticket.partyId : undefined;
+  }
+
   playTicket(partyId: string, ticket: string): boolean {
     const t = this.tickets.verify(ticket, partyId);
     if (!t.ok || !t.ticket.source) return false;

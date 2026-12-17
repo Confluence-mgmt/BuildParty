@@ -25,7 +25,7 @@
  */
 import type { GameStore } from "../../gamestore/src/index.ts";
 import { mountExport } from "./export.ts";
-import { createGallery, scrubFile, type Gallery, type GalleryDeps } from "../../gallery/src/index.ts";
+import { createGallery, scrubFile, splitPlayTicket, type Gallery, type GalleryDeps } from "../../gallery/src/index.ts";
 import { clientAddress, isTicket, parseTrustedProxy } from "../../auth/src/index.ts";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -48,7 +48,7 @@ import { mountRemix } from "./remix.ts";
 import { linkLive, type PublishedLookup, type WorldsLike } from "../../remix/src/index.ts";
 import type { LiveWorlds } from "./live.ts";
 import { createSafetyFor } from "./safety.ts";
-import { ShotKeeper, type ShotKeeperOptions } from "./shots.ts";
+import { ShotKeeper, styleFramePath, type ShotKeeperOptions } from "./shots.ts";
 import { mountBudget } from "../../budget/src/index.ts";
 import type { GalleryControl, GameInfo, Safety } from "../../safety/src/index.ts";
 
@@ -183,6 +183,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     joinRate: opts.joinRate ?? { perSecond: 0.2, burst: 10 },
     games,
     defaultWorld,
+    publicUrl: config.publicUrl,
   });
 
   const pending = new Map<string, Promise<PartyRoom | undefined>>();
@@ -225,6 +226,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         },
         parties: {
           seatToken: (partyId, token) => store.hasParty(partyId) && (store.isHostToken(partyId, token) || store.memberForToken(partyId, token) !== undefined),
+          ticketParty: (ticket) => store.ticketParty(ticket),
           memberName(partyIds, memberId) {
             for (const p of partyIds) {
               const m = store.hasParty(p) ? boardOf(p)?.members.find((x) => x.id === memberId) : undefined;
@@ -521,15 +523,28 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       // handler below then only runs on servers without a gallery).
       if (gallery) app.use("/play", gallery.play);
       // A party's build (T-15). Plain files; nothing here is secret (the party's own game).
+      // T-32a: without a gallery the member's play-link ticket segment is just dropped.
+      app.use("/play", (req, _res, next) => {
+        const q = req.url.indexOf("?");
+        const path = q >= 0 ? req.url.slice(0, q) : req.url;
+        const split = splitPlayTicket(path.split("/").slice(1));
+        if (split.ticket) req.url = "/" + split.segments.join("/") + (q >= 0 ? req.url.slice(q) : "");
+        next();
+      });
       app.use("/play", express.static(config.playDir, { index: "index.html" }));
       // An unknown play link is a 404, not the web app.
       app.use("/play", (_req, res) => void res.status(404).type("text/plain").send("No game here yet.\n"));
 
       // Style frames (T-25) for the Board's image cards: only that folder of a game, PNGs only.
+      // T-32a: members only (a signed Board link) unless the gallery shows the game to this viewer.
       app.get("/game-files/:slug/.buildparty/style-frames/:file", (req, res) => {
         const slug = String(req.params.slug);
         const file = String(req.params.file);
         if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug) || !/^[A-Za-z0-9._-]+\.png$/.test(file) || file.startsWith(".")) {
+          return void res.status(404).end();
+        }
+        // T-32a: a Board link (signed when the frame was made), or a game this viewer may see in the gallery.
+        if (!store.tickets.checkForever(styleFramePath(slug, file), req.query.sig) && !gallery?.viewable(req as never, slug)) {
           return void res.status(404).end();
         }
         const path = join(config.gamesDir, slug, ".buildparty", "style-frames", file);

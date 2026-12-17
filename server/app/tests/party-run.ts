@@ -57,6 +57,9 @@ async function answer(f: F, lines: string[], k: number): Promise<void> {
  * next sprint (3 to 6 tasks linked to notes) is approved by a majority and
  * queued: a second build runs. A friend cannot roll back; the host can.
  */
+/** T-32a: a play link without the member's ticket segment. */
+const plainPlay = (url: string) => url.replace(/\/_t\/[^/]+\//, "/");
+
 async function playtestRound(friends: [F, F, F], base: string, gamesDir: string, slug: string, k: number): Promise<void> {
   const [ana, ben, cy] = friends;
   ben.send({ type: "playtest-start", minutes: 1 });
@@ -64,10 +67,11 @@ async function playtestRound(friends: [F, F, F], base: string, gamesDir: string,
   ana.send({ type: "playtest-start", minutes: 1 });
   const pt = await until(() => (ana.session?.playtest?.stage === "playing" ? ana.session.playtest : undefined), "the playtest starts", 15_000 * k);
   assert.equal(pt.version, 1);
-  assert.equal(pt.playUrl, `/play/${slug}--v1/`);
+  // T-32a: each member's link carries their own /play ticket (guests open private games' builds with it).
+  assert.match(pt.playUrl, new RegExp(`^/play/${slug}--v1/_t/bpt1\\.[^/]+/$`));
   const frozen = await fetch(base + pt.playUrl);
   assert.equal(frozen.status, 200, "the frozen version is served");
-  await until(() => friends.every((f) => f.buddy.some((b) => /Playtest time!/.test(b.text) && b.text.includes(pt.playUrl))), "everyone gets the playtest link");
+  await until(() => friends.every((f) => f.buddy.some((b) => /Playtest time!/.test(b.text) && b.text.includes(`/play/${slug}--v1/`))), "everyone gets the playtest link");
   assert.equal(ana.session!.versions?.[0]?.tag, "bp-v1");
 
   ana.send({ type: "playtest-end" });
@@ -97,7 +101,7 @@ async function playtestRound(friends: [F, F, F], base: string, gamesDir: string,
   cy.send({ type: "approve-plan" });
   await until(() => sprint.tasks.every((t) => ana.board!.tasks.find((x) => x.id === t.taskId)?.status !== "todo"), "the sprint's tasks are queued and run", 120_000 * k);
   const rebuilt = await until(() => (ana.session?.stage === "built" ? ana.session.build : undefined), "the sprint is built", 120_000 * k);
-  assert.equal(rebuilt.playUrl, `/play/${slug}/`);
+  assert.equal(plainPlay(rebuilt.playUrl), `/play/${slug}/`);
 
   // Rollback: host only, and the session's history says which version the files are.
   ben.send({ type: "rollback", version: 1, confirm: true });
@@ -211,8 +215,10 @@ export async function runThreeFriends(o: PartyRun): Promise<void> {
     // --- dry build: the harness runs each task; everyone gets the play link
     const build = await until(() => (["built", "failed"].includes(ana.session?.stage ?? "") ? ana.session!.build : undefined), "the build", 180_000 * k);
     assert.equal(build.status, "done", JSON.stringify(build));
-    assert.equal(build.playUrl, `/play/${slug}/`);
-    await until(() => friends.every((f) => f.session?.build?.playUrl === build.playUrl), "everyone has the play link");
+    assert.equal(plainPlay(build.playUrl), `/play/${slug}/`);
+    // T-32a: everyone has the link, each with their own ticket.
+    await until(() => friends.every((f) => plainPlay(f.session?.build?.playUrl ?? "") === `/play/${slug}/`), "everyone has the play link");
+    assert.equal(new Set(friends.map((f) => f.session!.build!.playUrl)).size, friends.length, "one ticket per member");
     assert.ok(ana.board!.tasks.filter((t) => t.status === "done").length >= 1, "tasks done on the Board");
     assert.equal(ana.board!.party.phase, "play");
     const page = await fetch(base + build.playUrl);

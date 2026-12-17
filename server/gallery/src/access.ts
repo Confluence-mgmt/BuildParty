@@ -59,3 +59,39 @@ export function canView(viewer: Viewer, game: Published | undefined, version?: s
   if (!levelFits(game.contentLevel, viewer.level)) return { ok: false, why: "level" };
   return { ok: true };
 }
+
+/**
+ * T-32a: a party member's play link carries a signed /play ticket as a path
+ * segment pair, `/play/<folder>/_t/<ticket>/...`, so a guest without an
+ * account can open their party's builds of a private or link-only game.
+ * It is in the path, not a cookie, because builds run sandboxed (an opaque
+ * origin), and their own fetches of .wasm and .pck send no cookies; relative
+ * URLs keep the segment. Returns the path segments without it, and the ticket.
+ */
+export const PLAY_TICKET_SEGMENT = "_t";
+
+export function splitPlayTicket(segments: string[]): { segments: string[]; ticket: string } {
+  if (segments.length >= 3 && segments[1] === PLAY_TICKET_SEGMENT && segments[2]) {
+    return { segments: [segments[0]!, ...segments.slice(3)], ticket: segments[2] };
+  }
+  return { segments, ticket: "" };
+}
+
+/**
+ * Adds a ticket to a same-site play link (`/play/<folder>/...`, relative or
+ * on `origin`); other links come back unchanged.
+ */
+export function withPlayTicket(url: string, ticket: string, origin?: string): string {
+  let u: URL;
+  try {
+    u = new URL(url, "http://relative.invalid");
+  } catch {
+    return url;
+  }
+  const relative = u.origin === "http://relative.invalid" && !/^[a-z][a-z0-9+.-]*:/i.test(url) && !url.startsWith("//");
+  if (!relative && (!origin || u.origin !== new URL(origin).origin)) return url;
+  const m = /^\/play\/([^/]+)(\/.*)?$/.exec(u.pathname);
+  if (!m || (m[2] ?? "").startsWith(`/${PLAY_TICKET_SEGMENT}/`)) return url;
+  const path = `/play/${m[1]}/${PLAY_TICKET_SEGMENT}/${encodeURIComponent(ticket)}${m[2] ?? "/"}`;
+  return relative ? `${path}${u.search}${u.hash}` : `${u.origin}${path}${u.search}${u.hash}`;
+}

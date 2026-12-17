@@ -74,6 +74,20 @@ public launch.
   `server/agents/director` and `server/remix` touches are outside the brief's
   file list (the orchestrator was told).
 
+- **Play links for guests (follow-up k).** Builds of a private or link-only
+  game are the party's. A guest has no account, and builds run sandboxed (an
+  opaque origin), so their own `.wasm`/`.pck` fetches carry no cookie. The
+  ticket therefore rides in the path: the room rewrites every `playUrl` in a
+  member's session to `/play/<folder>/_t/<ticket>/` (their own ticket, the
+  same one as the world link), relative URLs keep it, and the gallery's
+  `/play` handler strips it and treats a live ticket of a party that made the
+  game as a maker (`Store.ticketParty`). Responses carry `Referrer-Policy:
+  no-referrer`. Revoking the token ends the link. Buddy chat lines keep the
+  plain link.
+- **Style frames (follow-up l).** Board image cards get a signed link that
+  does not expire (`Tickets.signForever`, the Board keeps the URL); without
+  it, only a viewer the gallery lets see the game gets the file.
+
 ## Why
 
 These are the gaps the M3 and M4 spot-checks found. Each fix is the smallest

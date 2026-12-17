@@ -113,6 +113,22 @@ export class Tickets {
     return `exp=${exp}&sig=${b64(mac(this.key, "path", `${path}\n${exp}`))}`;
   }
 
+  /**
+   * A signature for a path that does not expire (a capability link, for
+   * files shown on the members-only Board: style frames). The Board keeps
+   * the URL, so it has to keep working.
+   */
+  signForever(path: string): string {
+    return b64(mac(this.key, "cap", path)).slice(0, 32);
+  }
+
+  checkForever(path: string, sig: unknown): boolean {
+    if (typeof sig !== "string" || sig.length !== 32) return false;
+    const want = Buffer.from(b64(mac(this.key, "cap", path)).slice(0, 32));
+    const got = Buffer.from(sig);
+    return got.length === want.length && timingSafeEqual(got, want);
+  }
+
   /** True when exp/sig sign this path and have not expired. */
   checkPath(path: string, exp: unknown, sig: unknown): boolean {
     if (typeof exp !== "string" || typeof sig !== "string" || !/^\d{1,12}$/.test(exp)) return false;

@@ -52,3 +52,11 @@ Item c is already done by T-27b (PUBLIC_URL / trusted proxy). Verify its tests e
 - `ci` is green, with a named test for each item a, b and d to j.
 - No regressions in the M2 party test, the M3 e2e tests or the T-29 visibility matrix.
 - PROGRESS.md marks T-32a done.
+
+## Follow-up (orchestrator, after T-31b)
+
+- k. Party guests without an account open their party's playtest links of a
+  game published private or link-only: each member's session play links carry
+  their own `/play` ticket (`/play/<folder>/_t/<ticket>/`).
+- l. `GET /game-files/<slug>/.buildparty/style-frames/<file>` answers a signed
+  Board link, or a viewer the gallery lets see the game; nobody else.

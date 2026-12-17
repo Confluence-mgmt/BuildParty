@@ -19,6 +19,7 @@ import { hashToken, newToken } from "./db.ts";
 import { Party, randomId, type ApplyOutcome, type ServerActionName } from "./party.ts";
 import { diff } from "./patch.ts";
 import { signShotUrl } from "./shots.ts";
+import { withPlayTicket } from "../../gallery/src/access.ts";
 import { RateLimiter } from "./ratelimit.ts";
 import type { BuddyGateway, BuddyGatewayFactory, CalloutResult } from "./buddy.ts";
 import { gameMessage, type GameManager, type GameView } from "./game.ts";
@@ -38,6 +39,8 @@ export interface RoomDeps {
   games?: GameManager;
   /** T-22: the world started by join-world when the party has no gameSlug yet. */
   defaultWorld?: string;
+  /** T-32a: the server's public origin (absolute play links on it get the member's ticket). */
+  publicUrl?: string;
 }
 
 /** Set once by `createPartyServer` before any room is created (single process). */
@@ -480,14 +483,35 @@ export class PartyRoom extends Room {
     return session ? { v: PROTOCOL_VERSION, type: "session", session } : undefined;
   }
 
+  /**
+   * T-32a: each member's session carries their own /play ticket in every play
+   * link (`/play/<folder>/_t/<ticket>/`), so a guest without an account can
+   * open the party's builds once the game is published private or link-only.
+   */
+  private sessionFor(client: Client, m: SessionMsg): SessionMsg {
+    const memberId = this.memberOf.get(client.sessionId);
+    const token = this.tokenOf.get(client.sessionId);
+    if (!memberId || !token) return m;
+    const ticket = this.ticketFor(memberId, token);
+    const origin = this.d.publicUrl;
+    const sign = (v: unknown): unknown => {
+      if (Array.isArray(v)) return v.map(sign);
+      if (!v || typeof v !== "object") return v;
+      const out: Record<string, unknown> = {};
+      for (const [k, x] of Object.entries(v)) out[k] = k === "playUrl" && typeof x === "string" ? withPlayTicket(x, ticket, origin) : sign(x);
+      return out;
+    };
+    return { ...m, session: sign(m.session) as SessionMsg["session"] };
+  }
+
   private sendSession(client: Client): void {
     const m = this.sessionMsg();
-    if (m) client.send("session", m);
+    if (m) client.send("session", this.sessionFor(client, m));
   }
 
   private broadcastSession(): void {
     const m = this.sessionMsg();
-    if (m) this.broadcast("session", m);
+    if (m) for (const c of this.clients) c.send("session", this.sessionFor(c, m));
   }
 
   /** A notice to one member's connections, or to everyone. */
