@@ -180,6 +180,9 @@ a.button, .play-link { display: inline-flex; align-items: center; min-height: 44
 .backups { display: grid; gap: 4px; font-size: 13px; padding-left: 16px; }
 .backups li { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 
+/* T-22: game world (a.button comes from T-15) */
+.world-status { margin: 0 0 8px; }
+.world-error { opacity: .8; }
 /* T-16 playtest and versions */
 .playtest .fun { border: 0; padding: 0; margin: 0 0 0.5rem; display: flex; gap: 0.4rem; flex-wrap: wrap; }
 .playtest .fun legend { margin-bottom: 0.3rem; }

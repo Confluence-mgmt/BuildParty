@@ -67,7 +67,10 @@ then move the party to the realize phase.
 - **inspire:** three different original pitches in the chosen vibe, leaning
   on the friends' own ideas when there are any.
 - **fold-in:** one card that is the leader's pitch with every accepted
-  suggestion folded in. The leader's idea stays the base.
+  suggestion folded in. The leader's idea stays the base. A suggestion that
+  GameSoul parks in Later (scope creep, or past the third mechanic) is not
+  sent and must not be named; a line that names one is replaced by the
+  built-in wording (T-15b).
 
 ## Inputs
 

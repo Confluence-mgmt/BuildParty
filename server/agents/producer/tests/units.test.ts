@@ -197,3 +197,32 @@ describe("Claude wrappers", () => {
     assert.match(systemPrompt("producer"), /3 to 6 lanes/);
   });
 });
+
+describe("T-15b carryDirectorLines", async () => {
+  const { carryDirectorLines } = await import("../src/handoff.ts");
+  const { draftGameSoul } = await import("../../../flow/src/outputs.ts");
+  // A real, schema-valid online party soul from T-06's own draft.
+  const soul = draftGameSoul({
+    version: 1, game: "games/glow-hop", current: null, stuck: false, later: [], redirects: [], history: [], party: true,
+    answers: {
+      pitch: "A platformer where you jump between giant mushrooms to reach the top.", genre: "platformer", coreLoop: "Run, jump, reach the flag.",
+      mechanics: ["Double jump"], tone: "playful", scope: "one-sitting", kit: "mp-platformer", controls: "kit", artStyle: "pixel",
+      audioMood: "chiptune", players: "online", target: "web",
+    },
+  } as any);
+  assert.ok(soul.playerCount.max > 1, "fixture is an online game");
+  it("keeps a clean Director win condition, and not-this only for the same play mode", () => {
+    const out = carryDirectorLines(soul, { pitch: "x", winCondition: "Light every lantern.", notThis: "Not a combat game.", online: false });
+    assert.equal(out.winCondition, "Light every lantern.");
+    assert.equal(out.notThis, soul.notThis, "solo not-this is not carried into an online game");
+  });
+  it("carries an online not-this line that names what the game leaves out (no scope check on not-this)", () => {
+    const line = "Not an open-world RPG or an MMO: one shared level, one sitting.";
+    assert.equal(carryDirectorLines(soul, { pitch: "x", notThis: line, online: true }).notThis, line);
+  });
+  it("refuses lines that fail the guardrails (named IP, scope creep, too short or long)", () => {
+    for (const bad of ["Beat Mario to the flag.", "Clear all 100 levels.", "Win", "x".repeat(201)]) {
+      assert.equal(carryDirectorLines(soul, { pitch: "x", winCondition: bad }).winCondition, soul.winCondition, bad);
+    }
+  });
+});

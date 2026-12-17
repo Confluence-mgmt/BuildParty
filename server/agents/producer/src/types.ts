@@ -32,6 +32,12 @@ export interface IdeateResult {
   scope?: string;
   /** The Director's Later list (parked ideas); kept in the realize flow's Later. */
   later?: string[];
+  /** T-15b: the Director's GameSoul win condition; realize keeps it instead of regenerating it. */
+  winCondition?: string;
+  /** T-15b: the Director's "Not this" line; kept when realize settles the same solo/online mode. */
+  notThis?: string;
+  /** T-15b: whether the Director's GameSoul was for online play (more than one player). */
+  online?: boolean;
 }
 
 /** How a realize question was settled. */

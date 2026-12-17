@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Compose test for T-22 (run by deploy/ci-image.sh, or alone against a running
+# `docker compose -p bp-ci` stack): two parties each get their own game world.
+#
+#  1. Creates parties A and B, the host starts each one's world
+#     (POST /parties/:id/game), both reach "running".
+#  2. Inside the container, a headless Godot client per party joins through
+#     the app's own /play/:partyId proxy (port 2567, like a phone would) with
+#     its party's game token, using mp-smoke's ci driver (--ci-hold).
+#  3. A client with party A's token knocks on party B's world: refused.
+#  4. Each world's log shows exactly its own one player; each party counts 1
+#     player; the world's Web export is served at /worlds/mp-smoke/; no game
+#     server runs as root.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+BP_PORT=${BP_PORT:-2567}
+BASE=http://localhost:$BP_PORT
+dc() { docker compose -p "${BP_COMPOSE_PROJECT:-bp-ci}" "$@"; }
+tmp=$(mktemp -d)
+trap 'dc exec -T app sh -c "pkill -f ci-out=/tmp/wc- || true" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+fail() { echo "WORLDS FAIL: $*" >&2; exit 1; }
+json() { node -e 'const o=JSON.parse(require("fs").readFileSync(0,"utf8")); const v=process.argv[1].split(".").reduce((a,k)=>a==null?a:a[k],o); console.log(typeof v==="object"?JSON.stringify(v):v)' "$1"; }
+
+party() {
+  curl -fsS -X POST -H 'content-type: application/json' -d '{"hostName":"Ana"}' "$BASE/parties"
+}
+start_world() { # partyId hostToken
+  curl -fsS -X POST -H 'content-type: application/json' -H "authorization: Bearer $2" -d '{}' "$BASE/parties/$1/game"
+}
+status() { curl -fsS "$BASE/parties/$1/game"; }
+wait_running() {
+  for _ in $(seq 1 120); do
+    s=$(status "$1" | json status)
+    [ "$s" = running ] && return 0
+    [ "$s" = crashed ] && fail "world of $1 crashed: $(status "$1")"
+    sleep 0.5
+  done
+  fail "world of $1 not running after 60 s: $(status "$1")"
+}
+client() { # name partyId token mode
+  dc exec -T -u node app sh -c "XDG_DATA_HOME=/tmp/wc-$1/user timeout 120 \"\$GODOT\" --headless --path /app/worlds/mp-smoke/project -- --url=ws://127.0.0.1:2567/play/$2?token=$3 --ci-out=/tmp/wc-$1 $4 > /tmp/wc-$1.log 2>&1; echo \$? > /tmp/wc-$1.exit" &
+}
+state() { dc exec -T -u node app sh -c "cat /tmp/wc-$1/state.json 2>/dev/null" || true; }
+logs() { # partyId hostToken
+  curl -fsS -H "authorization: Bearer $2" "$BASE/parties/$1/game/logs?limit=500" | node -e 'for (const l of JSON.parse(require("fs").readFileSync(0,"utf8")).lines) console.log(l.stream + " " + l.line)'
+}
+
+echo "== worlds: two parties"
+party > "$tmp/a"; party > "$tmp/b"
+A=$(json partyId < "$tmp/a"); AH=$(json hostToken < "$tmp/a")
+B=$(json partyId < "$tmp/b"); BH=$(json hostToken < "$tmp/b")
+TA=$(start_world "$A" "$AH" | json token)
+TB=$(start_world "$B" "$BH" | json token)
+[ -n "$TA" ] && [ -n "$TB" ] && [ "$TA" != "$TB" ] || fail "game tokens missing or equal"
+status "$A" | grep -q '"token"' && fail "public world status leaks the token"
+wait_running "$A"; wait_running "$B"
+echo "ok   both worlds running"
+
+echo "== a player per party through /play/:partyId"
+client a "$A" "$TA" --ci-hold
+client b "$B" "$TB" --ci-hold
+for _ in $(seq 1 120); do
+  if state a | grep -q '"joined": true' && state b | grep -q '"joined": true'; then break; fi
+  sleep 0.5
+done
+state a | grep -q '"joined": true' || { dc exec -T app cat /tmp/wc-a.log || true; fail "party A's player did not join its world"; }
+state b | grep -q '"joined": true' || { dc exec -T app cat /tmp/wc-b.log || true; fail "party B's player did not join its world"; }
+echo "ok   each party's player joined"
+
+echo "== party A's token on party B's world"
+client x "$B" "$TA" --ci-expect-reject
+for _ in $(seq 1 120); do
+  [ -n "$(dc exec -T app sh -c 'cat /tmp/wc-x.exit 2>/dev/null' || true)" ] && break
+  sleep 0.5
+done
+[ "$(dc exec -T app sh -c 'cat /tmp/wc-x.exit 2>/dev/null' | tr -d '[:space:]')" = 0 ] || { dc exec -T app cat /tmp/wc-x.log || true; fail "the intruder client was not refused cleanly"; }
+state x | grep -q '"reason": "refused"' || fail "the intruder was not refused by the server: $(state x)"
+echo "ok   refused"
+
+logs "$A" "$AH" > "$tmp/la"; logs "$B" "$BH" > "$tmp/lb"
+ja=$(grep -c 'joined' "$tmp/la" || true); jb=$(grep -c 'joined' "$tmp/lb" || true)
+[ "$ja" = 1 ] || { cat "$tmp/la"; fail "party A's world logged $ja joins, want 1"; }
+[ "$jb" = 1 ] || { cat "$tmp/lb"; fail "party B's world logged $jb joins, want 1"; }
+grep -qE 'refused peer [0-9]+: bad token' "$tmp/lb" || { cat "$tmp/lb"; fail "party B's world has no refusal line"; }
+grep -q 'bad token' "$tmp/la" && fail "the intruder reached party A's world"
+pa=$(grep -oE 'port [0-9]+' "$tmp/la" | head -1); pb=$(grep -oE 'port [0-9]+' "$tmp/lb" | head -1)
+[ "$pa" != "$pb" ] || fail "both worlds on the same $pa"
+for p in "$A" "$B"; do
+  n=$(status "$p" | json players)
+  [ "$n" = 1 ] || fail "party $p counts $n players, want 1"
+done
+echo "ok   separate worlds: A on $pa, B on $pb, one player each"
+
+c=$(curl -sS -o /dev/null -w '%{http_code}' "$BASE/worlds/mp-smoke/index.html")
+[ "$c" = 200 ] || fail "GET /worlds/mp-smoke/index.html returned $c"
+echo "ok   web build at /worlds/mp-smoke/"
+
+root=$(dc top app | awk 'NR==1 { for (i = 1; i <= NF; i++) if ($i == "UID") c = i; next } c && ($c == "root" || $c == "0")' | grep -v docker-init || true)
+[ -z "$root" ] || fail "processes running as root: $root"
+dc top app | grep -q -- '--server' || fail "no game server process in the container"
+echo "PASS: worlds: 2 parallel parties, separate Godot worlds through /play/:partyId"

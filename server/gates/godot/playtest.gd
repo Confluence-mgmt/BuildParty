@@ -18,6 +18,17 @@ const GAP := 0.2
 const MAX_ACTIONS := 6
 const RANDOM_EVERY := 0.25
 const MOVE_WORDS := ["move", "walk", "run", "left", "right", "up", "down", "forward", "back", "strafe", "jump", "turn"]
+## Menus before the game: while no player exists, press a "start" button (its
+## label holds one of the MENU_GO words, as whole words, and none of the
+## MENU_AVOID words), up to MENU_MAX times, MENU_EVERY seconds apart. Other
+## buttons (Pause, Restart, Leave...) are never pressed. Kits open on a title
+## menu (and sometimes a character select), so without this every playtest
+## stayed on the menu and the reviewer never saw the game.
+const MENU_MAX := 4
+const MENU_EVERY := 0.5
+const MENU_DEADLINE := 3.0  # seconds of game time spent on menus at most
+const MENU_GO := ["play", "start", "new game", "begin", "continue", "go", "ok", "confirm", "select", "ready", "next", "enter"]
+const MENU_AVOID := ["quit", "exit", "option", "setting", "back", "credit", "menu", "fullscreen", "volume", "mute"]
 
 var _out := ""
 var _seconds := 10.0
@@ -47,6 +58,12 @@ var _seq_times: Array[float] = []
 var _seq_images: Array[Image] = []
 var _next_random := 0.0
 var _random_held := ""
+var _set_up := false
+var _menu_presses := 0
+var _menu_next := 0.3
+var _offset := 0.0
+var _player_path := ""
+var _player_kind := ""
 
 
 func _initialize() -> void:
@@ -73,7 +90,10 @@ func _initialize() -> void:
 		_emit({"event": "error", "message": "cannot load main scene '%s'" % path})
 		quit(3)
 		return
-	root.add_child(packed.instantiate())
+	var scene := packed.instantiate()
+	root.add_child(scene)
+	# Like a normal run, so the game's own change_scene_to_*() replaces it.
+	current_scene = scene
 	_start_usec = Time.get_ticks_usec()
 	_emit({"event": "start", "scene": path, "seconds": _seconds, "seed": _rng.seed, "render": not _no_render})
 
@@ -83,9 +103,9 @@ func _process(delta: float) -> bool:
 		return false
 	_t += delta
 	_frame += 1
-	if _frame == 2:
-		_setup()
-	if _frame >= 2:
+	if _frame >= 2 and not _set_up:
+		_enter_game()
+	if _set_up:
 		_measure()
 		_drive()
 		_capture()
@@ -97,9 +117,86 @@ func _process(delta: float) -> bool:
 	return false
 
 
+## Get past title menus, then set up. A game that starts with its player set
+## up at frame 2 exactly as before (no offset).
+func _enter_game() -> void:
+	if _find_player() != null or _t >= MENU_DEADLINE:
+		_begin()
+		return
+	if _t < _menu_next:
+		return
+	# After the last press, wait one more MENU_EVERY for the level (and a
+	# deferred player spawn) before setting up.
+	if _menu_presses >= MENU_MAX:
+		_begin()
+		return
+	_menu_next = _t + MENU_EVERY
+	var b := _start_button()
+	if b == null:
+		if _menu_presses == 0:
+			_begin()  # no start menu: set up as before
+		return  # a scene change may still be under way: look again next time
+	_menu_presses += 1
+	_emit({"event": "menu", "t": snappedf(_t, 0.01), "frame": _frame, "pressed": _button_label(b), "path": str(b.get_path())})
+	b.pressed.emit()
+
+
+func _begin() -> void:
+	_offset = 0.0 if _menu_presses == 0 else _t
+	_setup()
+
+
+## The first visible, enabled button whose label says "start the game"; null
+## if none.
+func _start_button() -> BaseButton:
+	for b in _buttons(root):
+		var words := _words(_button_label(b))
+		if _has_any(words, MENU_AVOID):
+			continue
+		if _has_any(words, MENU_GO):
+			return b
+	return null
+
+
+## " play  game " style: lower-case letters only, words padded by spaces, so
+## " go " matches "Go!" but not "Logo".
+func _words(label: String) -> String:
+	var out := " "
+	for ch in label.to_lower():
+		out += ch if (ch >= "a" and ch <= "z") else " "
+	return out + " "
+
+
+func _has_any(words: String, list: Array) -> bool:
+	var squeezed := " " + " ".join(words.split(" ", false)) + " "
+	for w in list:
+		if squeezed.contains(" " + w + " "):
+			return true
+	return false
+
+
+func _buttons(n: Node) -> Array[BaseButton]:
+	var out: Array[BaseButton] = []
+	if n is BaseButton and (n as BaseButton).is_visible_in_tree() and not (n as BaseButton).disabled:
+		out.append(n)
+	for c in n.get_children():
+		out.append_array(_buttons(c))
+	return out
+
+
+func _button_label(b: BaseButton) -> String:
+	if b is Button and not (b as Button).text.is_empty():
+		return (b as Button).text
+	return String(b.name)
+
+
 ## Find the player and the movement actions, and lay out the probe windows.
 func _setup() -> void:
+	_set_up = true
 	_player = _find_player()
+	if _player != null:
+		_player_path = str(_player.get_path())
+		_player_kind = _player.get_class()
 	for a in InputMap.get_actions():
 		var name := String(a)
 		if name.begins_with("ui_") or name.begins_with("spatial_editor"):
@@ -118,7 +215,7 @@ func _setup() -> void:
 		if InputMap.has_action(name) and not _random_actions.has(name):
 			_random_actions.append(name)
 
-	var at := BOOT_SECONDS
+	var at := _offset + BOOT_SECONDS
 	_windows.append({"name": "baseline", "action": "", "from": at, "to": at + WINDOW})
 	at += WINDOW + GAP
 	for a in _actions:
@@ -130,16 +227,19 @@ func _setup() -> void:
 		_sums[w.name] = _zero()
 
 	for i in _shots:
-		_shot_times.append(BOOT_SECONDS if i == 0 else BOOT_SECONDS + (_seconds - BOOT_SECONDS - 0.2) * float(i) / float(maxi(1, _shots - 1)))
-	var seq_span := maxf(_probe_end - BOOT_SECONDS, 1.0)
+		var first := _offset + BOOT_SECONDS
+		_shot_times.append(first if i == 0 else first + (_seconds - first - 0.2) * float(i) / float(maxi(1, _shots - 1)))
+	var seq_span := maxf(_probe_end - _offset - BOOT_SECONDS, 1.0)
 	for i in _frames:
-		_seq_times.append(BOOT_SECONDS + seq_span * float(i) / float(maxi(1, _frames)))
+		_seq_times.append(_offset + BOOT_SECONDS + seq_span * float(i) / float(maxi(1, _frames)))
 	_emit({
 		"event": "setup",
-		"player": "" if _player == null else str(_player.get_path()),
-		"player_kind": "" if _player == null else _player.get_class(),
+		"player": _player_path,
+		"player_kind": _player_kind,
 		"actions": _actions,
 		"random_actions": _random_actions,
+		"menu_presses": _menu_presses,
+		"t": snappedf(_t, 0.01),
 	})
 
 
@@ -150,14 +250,29 @@ func _find_player() -> Node:
 	return _search(root)
 
 
+## By name first over the whole tree, then by script file name, so a manager
+## or spawner with a player_*.gd script never wins over the node named Player.
 func _search(n: Node) -> Node:
-	if (n is Node2D or n is Node3D) and String(n.name).to_lower().begins_with("player"):
-		return n
+	var found := _search_by(n, false)
+	return found if found != null else _search_by(n, true)
+
+
+func _search_by(n: Node, by_script: bool) -> Node:
+	if n is Node2D or n is Node3D:
+		if _player_script(n) if by_script else String(n.name).to_lower().begins_with("player"):
+			return n
 	for c in n.get_children():
-		var found := _search(c)
+		var found := _search_by(c, by_script)
 		if found != null:
 			return found
 	return null
+
+
+## Spawned players often get an engine name ("@CharacterBody3D@12"); their
+## script file usually still says what they are (res://scripts/player.gd).
+func _player_script(n: Node) -> bool:
+	var sc: Script = n.get_script()
+	return sc != null and sc.resource_path.get_file().to_lower().begins_with("player")
 
 
 func _pos() -> Variant:
@@ -197,24 +312,59 @@ func _drive() -> void:
 				want = w.action
 		if want != _pressed:
 			if _pressed != "":
-				Input.action_release(_pressed)
+				_release(_pressed)
 			if want != "":
-				Input.action_press(want)
+				_press(want)
 				_emit({"event": "input", "t": snappedf(_t, 0.01), "frame": _frame, "press": want})
 			_pressed = want
 		return
 	if _pressed != "":
-		Input.action_release(_pressed)
+		_release(_pressed)
 		_pressed = ""
 	if _random_actions.is_empty() or _t < _next_random:
 		return
 	_next_random += RANDOM_EVERY
 	if _random_held != "":
-		Input.action_release(_random_held)
+		_release(_random_held)
 		_random_held = ""
 	if _rng.randf() < 0.75:
 		_random_held = _random_actions[_rng.randi_range(0, _random_actions.size() - 1)]
-		Input.action_press(_random_held)
+		_press(_random_held)
+
+
+## Press an action the way a player would: the action itself, and the keys
+## bound to it as key events, so games that poll keys directly
+## (Input.is_physical_key_pressed) see the press too.
+func _press(action: String) -> void:
+	Input.action_press(action)
+	_send_keys(action, true)
+
+
+func _release(action: String) -> void:
+	Input.action_release(action)
+	_send_keys(action, false)
+
+
+## Not for ui_accept, ui_select, ui_cancel and the like: their keys (Enter,
+## Space, Esc) would press the game's own focused buttons. Arrow actions
+## (ui_left...) do send keys: kits move the player with them.
+const NO_KEYS := ["ui_accept", "ui_select", "ui_cancel", "ui_focus_next", "ui_focus_prev", "ui_menu"]
+
+
+func _send_keys(action: String, down: bool) -> void:
+	if NO_KEYS.has(action) or not InputMap.has_action(action):
+		return
+	for e in InputMap.action_get_events(action):
+		if e is InputEventKey:
+			var k := e as InputEventKey
+			var code := k.physical_keycode if k.physical_keycode != KEY_NONE else k.keycode
+			if code == KEY_NONE:
+				continue
+			var ev := InputEventKey.new()
+			ev.keycode = k.keycode if k.keycode != KEY_NONE else code
+			ev.physical_keycode = code
+			ev.pressed = down
+			Input.parse_input_event(ev)
 
 
 func _capture() -> void:
@@ -265,9 +415,9 @@ func _save_sequence() -> void:
 func _finish() -> void:
 	_done = true
 	if _pressed != "":
-		Input.action_release(_pressed)
+		_release(_pressed)
 	if _random_held != "":
-		Input.action_release(_random_held)
+		_release(_random_held)
 	_save_sequence()
 	var probes := []
 	for w in _windows:
@@ -280,8 +430,10 @@ func _finish() -> void:
 		"frame": _frame,
 		"real_seconds": snappedf(real, 0.01),
 		"fps": snappedf(_frame / maxf(real, 0.001), 0.1),
-		"player": "" if _player == null else str(_player.get_path()),
-		"player_kind": "" if _player == null else _player.get_class(),
+		# The player found at setup, even if the game freed it later (a level
+		# reload after the probes): the probes measured that node.
+		"player": _player_path,
+		"player_kind": _player_kind,
 		"probes": probes,
 	})
 	quit(0)

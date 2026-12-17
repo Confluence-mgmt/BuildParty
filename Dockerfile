@@ -1,8 +1,10 @@
 # syntax=docker/dockerfile:1
 # BuildParty app image (T-17, docs/decisions/0009-m2-app-server.md).
 # One image: the party server (server/app), the studio harness with Godot
-# 4.6.3 headless and its Web export templates, and the web client build,
-# served as static files by the party server. See docs/deploy.md.
+# 4.6.3 headless and its Web export templates, the web client build, served
+# as static files by the party server, and the game worlds (T-22): one
+# headless Godot game server per party, started by server/gamehost and
+# reached through /play/<partyId> on port 2567 (decision 0022). See docs/deploy.md.
 
 # Node LTS, the same major as CI (actions/setup-node in .github/workflows).
 # Build stages use the full image (curl, unzip, git, python3, make, g++ are
@@ -19,6 +21,16 @@ COPY scripts/ci/install-godot.sh scripts/ci/lib.sh scripts/ci/godot-version scri
 ENV HOME=/home/node
 RUN /pins/install-godot.sh --templates \
  && "$HOME/.cache/buildparty/godot/$(cat /pins/godot-version)/Godot_v$(cat /pins/godot-version)-stable_linux.x86_64" --headless --version
+
+# --- Worlds (T-22): every multiplayer game (games/*/addons/bp_net), imported
+# for `godot --headless --path ... -- --server`, plus its Web export for the
+# "Join world" button. Served from /app/worlds/<slug>/{project,web}.
+FROM godot AS worlds
+COPY games /src/games
+COPY scripts/ci /src/scripts/ci
+COPY deploy/build-worlds.sh /src/deploy/build-worlds.sh
+# build-worlds.sh finds the pinned Godot and templates installed above (cache hit).
+RUN /src/deploy/build-worlds.sh /worlds --web
 
 # --- Build: shared packages, harness, party server, web client --------------
 FROM ${BUILD_IMAGE} AS build
@@ -39,11 +51,15 @@ RUN if ! command -v git >/dev/null; then \
 COPY --from=godot --chown=node:node /home/node/.cache /home/node/.cache
 COPY --from=godot --chown=node:node /home/node/.local /home/node/.local
 COPY --from=build /app /app
+# Game worlds (T-22), owned by the node user that runs the game servers.
+COPY --from=worlds --chown=node:node /worlds /app/worlds
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=2567 \
     DATABASE_PATH=/data/buildparty.sqlite \
-    GODOT=/home/node/.cache/buildparty/godot/4.6.3/Godot_v4.6.3-stable_linux.x86_64
+    GODOT=/home/node/.cache/buildparty/godot/4.6.3/Godot_v4.6.3-stable_linux.x86_64 \
+    BP_WORLDS_DIR=/app/worlds \
+    BP_GAME_PORTS=9100-9199
 WORKDIR /app
 VOLUME ["/data"]
 EXPOSE 2567
