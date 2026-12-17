@@ -151,7 +151,8 @@ from one sentence.
   decision 0024. For T-22: wrap each game server in `worlds.session(partyId,
   gameSlug, { gameVersion })`: append `session.args()` to the server's user
   args, `session.attach(child)`, `await session.stop(child)` on idle or
-  shutdown, forward `session.on("notice")` to the Board, and pass a
+  shutdown, restart after a restore = old session's `stop`, then a new
+  `worlds.session(...)`, forward `session.on("notice")` to the Board, and pass a
   `launcher` to `worldsRouter` in `server/app/src/main.ts` (Continue answers
   503 until then). For T-19: every kit needs a WorldState node in the group
   `bp_world_state` plus `python3 scripts/game/sync_persist.py games/_kits/<kit>`
@@ -159,8 +160,8 @@ from one sentence.
   checks games that have the copy. For T-20: `Persist`'s helper
   (`persist.gd` snapshot and restore) is the hot-reload snapshot too.
 - **Worlds follow-ups (not done in T-24).** Round trip on a kit: T-19 had not
-  merged, so only mp-smoke is tested; add each kit to the `test:godot` suite
-  (`gameCopy("<kit>")`) once it has a WorldState. No client uploads a
+  merged, so only mp-smoke is tested; task
+  [T-24b](tasks/T-24b-kit-worlds.md) adds each kit to the `test:godot` suite. No client uploads a
   thumbnail yet (T-20 or T-26: upload a canvas snapshot when a player leaves);
   the list shows the game's first letter until then. Autosave 30 s, keep 10
   and the 512 KiB thumbnail cap are guesses. Saves are not tied to a party

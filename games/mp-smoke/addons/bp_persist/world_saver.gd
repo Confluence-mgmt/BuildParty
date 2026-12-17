@@ -160,6 +160,8 @@ func _check_request(ws: Node) -> void:
 	if not FileAccess.file_exists(req):
 		return
 	var what := FileAccess.get_file_as_string(req).strip_edges()
+	if what.is_empty():
+		return  # the app server writes through a rename; empty = not ours yet, look again next poll
 	DirAccess.remove_absolute(req)
 	if what == "quit":
 		save(ws, "stop")

@@ -14,7 +14,7 @@
  * server killed mid-session loses at most one autosave interval.
  */
 import { EventEmitter } from "node:events";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { IngestResult, LaunchSpec, LoadReport, SaveRow, WorldRow, WorldStore } from "./store.ts";
 
@@ -40,6 +40,8 @@ export interface WorldSessionEvents {
   /** A load notice for the Board (fallback to an older save, or a migration). */
   notice: [string];
   rejected: [{ file: string; error: string }];
+  /** Collecting failed (disk full, permissions); the game keeps its files and the next collect retries. */
+  failed: [Error];
 }
 
 export class WorldSession extends EventEmitter<WorldSessionEvents> {
@@ -57,7 +59,8 @@ export class WorldSession extends EventEmitter<WorldSessionEvents> {
     super();
     this.world = store.world(partyId, gameSlug);
     // Collect anything a crashed run left behind before laying out the next start.
-    this.collect();
+    const leftovers = store.ingest(this.world.id);
+    for (const x of leftovers.rejected) console.error(`[worlds] ${this.world.id}: rejected ${x.file}: ${x.error}`);
     this.launch = store.prepareLaunch(this.world.id, { gameVersion: opts.gameVersion, autosaveSeconds: opts.autosaveSeconds });
     this.everyMs = opts.ingestEveryMs ?? 2000;
   }
@@ -70,11 +73,11 @@ export class WorldSession extends EventEmitter<WorldSessionEvents> {
   /** Start collecting saves from a running game server; collects once more when it exits. */
   attach(proc: GameProcess): void {
     this.detach();
-    this.timer = setInterval(() => this.collect(), this.everyMs);
+    this.timer = setInterval(() => this.safeCollect(), this.everyMs);
     this.timer.unref?.();
     proc.once("exit", () => {
       this.detach();
-      this.collect();
+      this.safeCollect();
     });
   }
 
@@ -85,7 +88,7 @@ export class WorldSession extends EventEmitter<WorldSessionEvents> {
 
   /** Ask the running game to save now (reason "request"). */
   requestSave(): void {
-    writeFileSync(join(this.launch.outDir, "request"), "save");
+    this.request("save");
   }
 
   /**
@@ -95,19 +98,19 @@ export class WorldSession extends EventEmitter<WorldSessionEvents> {
   async stop(proc: GameProcess, timeoutMs = 5000): Promise<void> {
     if (proc.exitCode === null && !proc.signalCode) {
       const exited = new Promise<void>((resolve) => proc.once("exit", () => resolve()));
-      writeFileSync(join(this.launch.outDir, "request"), "quit");
+      this.request("quit");
       const t = setTimeout(() => proc.kill("SIGKILL"), timeoutMs);
       await exited;
       clearTimeout(t);
     }
     this.detach();
-    this.collect();
+    this.safeCollect();
   }
 
-  /** Take in new save files now. */
+  /** Take in new save files now (from this session's launch; dropped if a restore came since). */
   collect(): IngestResult {
-    if (!existsSync(this.store.outDir(this.world.id))) return { added: [], rejected: [] };
-    const r = this.store.ingest(this.world.id);
+    if (!existsSync(this.launch.outDir)) return { added: [], rejected: [] };
+    const r = this.store.ingest(this.world.id, this.launch.outDir);
     for (const s of r.added) this.emit("saved", s);
     for (const x of r.rejected) this.emit("rejected", x);
     if (r.loaded) {
@@ -115,5 +118,23 @@ export class WorldSession extends EventEmitter<WorldSessionEvents> {
       if (r.loaded.notice) this.emit("notice", r.loaded.notice);
     }
     return r;
+  }
+
+  /** collect() for timers and exit handlers: an I/O error must not take the party server down. */
+  private safeCollect(): void {
+    try {
+      this.collect();
+    } catch (e) {
+      const err = e instanceof Error ? e : new Error(String(e));
+      if (this.listenerCount("failed") > 0) this.emit("failed", err);
+      else console.error(`[worlds] collecting saves for ${this.world.id} failed: ${err.message}`);
+    }
+  }
+
+  /** Written through a temp file and a rename, so the game never reads half a request. */
+  private request(what: "save" | "quit"): void {
+    const tmp = join(this.launch.outDir, "request.tmp");
+    writeFileSync(tmp, what);
+    renameSync(tmp, join(this.launch.outDir, "request"));
   }
 }

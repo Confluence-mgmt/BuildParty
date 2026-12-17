@@ -22,7 +22,7 @@ so it lands on the data volume):
 ```text
 worlds.db
 worlds/<worldId>/saves/<saveId>.json     the kept saves
-worlds/<worldId>/live/out/               the running server writes here
+worlds/<worldId>/live/out-<gen>/         the running server writes here (gen: bumped by a restore)
 worlds/<worldId>/live/load/              candidates for the next start, 00.json = newest
 worlds/<worldId>/thumb.png               last screenshot
 ```
@@ -37,8 +37,15 @@ session.attach(child);            // collects saves every 2 s and when it exits
 session.on("notice", (text) => board.notice(text));   // fallback or migration
 // stopping (idle, shutdown, redeploy):
 await session.stop(child);        // asks the game to save and quit, kills after 5 s
-// host pressed Restore: the router calls your launcher with { restart: true }
+// host pressed Restore: the router calls your launcher with { restart: true }.
+// Restart = await oldSession.stop(child), then a NEW worlds.session(...) and spawn.
 ```
+
+A restore bumps the world's launch generation. Each launch writes into its
+own `live/out-<gen>/`, so whatever a server from before the restore still
+writes (its autosaves, its stop save) is dropped instead of burying the
+restored save. Collecting never throws out of the timer: errors go to the
+session's `failed` event (or the log).
 
 `session` first collects anything a crashed run left in `live/out/`, then
 lays out every kept save as a candidate, newest first. The game loads the
@@ -78,7 +85,8 @@ game) and `test:godot` on a scratch copy of `games/mp-smoke` with real Godot
 - `kill -9` mid-session restores within one autosave interval;
 - a state-1 save is migrated to state 2;
 - a newer save the game can't read falls back to the last compatible one, with a notice;
-- the host restores an old save and the game starts on it.
+- the host restores an old save and the game starts on it, also while the
+  world runs (the old server's later saves are dropped).
 
 `server/app/tests/worlds.test.ts` checks the routes on the real party server
 with real party tokens.

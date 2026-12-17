@@ -56,7 +56,9 @@ def sync(game: Path) -> None:
 
 
 def games_with_persist() -> list[Path]:
-    return sorted(p.parent.parent for p in (REPO / "games").glob(f"*/{DEST}") if p.is_dir())
+    # Games and the T-19 kits (games/_kits/<kit>/).
+    found = [*(REPO / "games").glob(f"*/{DEST}"), *(REPO / "games/_kits").glob(f"*/{DEST}")]
+    return sorted(p.parent.parent for p in found if p.is_dir())
 
 
 def main(argv: list[str]) -> int:

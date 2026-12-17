@@ -25,6 +25,12 @@ export const worlds = sqliteTable(
     /** What the game said after its last load (fallback or migration), "" if nothing. */
     lastNotice: text("last_notice").notNull(),
     hasThumbnail: integer("has_thumbnail").notNull(),
+    /**
+     * Launch generation. A host restore bumps it: saves a game server of an
+     * older generation still writes (its autosaves, its stop save) are dropped,
+     * so they can't bury the restored save.
+     */
+    gen: integer("gen").notNull(),
   },
   (t) => [uniqueIndex("worlds_party_game").on(t.partyId, t.gameSlug)],
 );
@@ -58,7 +64,8 @@ CREATE TABLE IF NOT EXISTS worlds (
   last_played_at INTEGER NOT NULL,
   next_seq INTEGER NOT NULL,
   last_notice TEXT NOT NULL,
-  has_thumbnail INTEGER NOT NULL
+  has_thumbnail INTEGER NOT NULL,
+  gen INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS worlds_party_game ON worlds (party_id, game_slug);
 CREATE TABLE IF NOT EXISTS saves (

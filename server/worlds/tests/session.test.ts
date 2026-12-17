@@ -106,3 +106,57 @@ test("requestSave drops a request file for the game", () => {
     t.done();
   }
 });
+
+test("a host restore while the world runs survives the running server's later saves", async () => {
+  const t = tempStore();
+  try {
+    const w = t.store.world("p1", "mp-smoke");
+    const old = t.store.addSave(w.id, makeSave({ counter: 1 }))!;
+    t.store.addSave(w.id, makeSave({ counter: 2 }));
+    const s = t.store.session("p1", "mp-smoke", { ingestEveryMs: 1000 });
+    const game = new FakeGame(s.launch.outDir);
+    s.attach(game);
+    t.store.restore(w.id, old.id, { isHost: true });
+    // Restart: the old server obeys "quit" with a stop save of its own state (42).
+    const timer = setInterval(() => game.poll(), 10);
+    await s.stop(game, 2000);
+    clearInterval(timer);
+    assert.equal(t.store.saves(w.id)[0]?.reason, "restore");
+    const next = t.store.session("p1", "mp-smoke");
+    assert.deepEqual(decodeNative(JSON.parse(readFileSync(join(next.launch.loadDir, "00.json"), "utf8")).state), { counter: 1 });
+  } finally {
+    t.done();
+  }
+});
+
+test("a collect error is reported, not thrown out of the timer", async () => {
+  const t = tempStore();
+  try {
+    const s = t.store.session("p1", "mp-smoke", { ingestEveryMs: 10 });
+    const errors: Error[] = [];
+    s.on("failed", (e) => errors.push(e));
+    t.store.ingest = () => {
+      throw new Error("EACCES: permission denied");
+    };
+    const game = new FakeGame(s.launch.outDir);
+    s.attach(game);
+    await new Promise((r) => setTimeout(r, 50));
+    game.exit(0, null);
+    assert.ok(errors.length >= 2, `got ${errors.length} errors`);
+    assert.match(errors[0]!.message, /EACCES/);
+  } finally {
+    t.done();
+  }
+});
+
+test("requests are written whole (temp file and rename)", () => {
+  const t = tempStore();
+  try {
+    const s = t.store.session("p1", "mp-smoke");
+    s.requestSave();
+    assert.equal(existsSync(join(s.launch.outDir, "request.tmp")), false);
+    assert.equal(readFileSync(join(s.launch.outDir, "request"), "utf8"), "save");
+  } finally {
+    t.done();
+  }
+});

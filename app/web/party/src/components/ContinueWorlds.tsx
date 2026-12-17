@@ -61,9 +61,20 @@ function World({ world, api, isHost }: { world: WorldSummary; api: WorldsApi; is
   const [backups, setBackups] = useState<WorldSave[] | undefined>(undefined);
   useEffect(() => {
     let live = true;
-    if (world.hasThumbnail) api.thumbnail(world.worldId).then((u) => live && setThumb(u), () => undefined);
+    let url: string | undefined;
+    if (world.hasThumbnail) {
+      api.thumbnail(world.worldId).then(
+        (u) => {
+          url = u;
+          if (live) setThumb(u);
+          else if (u?.startsWith("blob:")) URL.revokeObjectURL(u);
+        },
+        () => undefined,
+      );
+    }
     return () => {
       live = false;
+      if (url?.startsWith("blob:")) URL.revokeObjectURL(url);
     };
   }, [api, world.worldId, world.hasThumbnail]);
 

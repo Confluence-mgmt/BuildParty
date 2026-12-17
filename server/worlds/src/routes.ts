@@ -12,7 +12,8 @@
  * - PUT  /parties/:id/worlds/:worldId/thumbnail       body: image/png, at most 512 KiB
  * - POST /parties/:id/worlds/:worldId/continue        start the game server on the latest save
  *                                                     (503 until a launcher is wired: T-22)
- * - POST /parties/:id/worlds/:worldId/restore         host only, {saveId}: that save becomes the latest
+ * - POST /parties/:id/worlds/:worldId/restore         host only, {saveId}: that save becomes the latest;
+ *                                                     the launcher restarts a running world on it
  */
 import express, { type Request, type Response, type Router } from "express";
 import { MAX_THUMBNAIL_BYTES, NotHostError, type SaveRow, type WorldRow, type WorldStore } from "./store.ts";
@@ -80,7 +81,7 @@ export function worldsRouter(opts: { store: WorldStore; auth: WorldsAuth; launch
     if (!w) return;
     const path = store.thumbnailPath(w.id);
     if (!w.hasThumbnail || !existsSync(path)) return void res.status(404).json({ error: "no thumbnail yet" });
-    res.type("png").sendFile(path);
+    res.type("png").sendFile(path, { dotfiles: "allow" });
   });
 
   r.put("/parties/:id/worlds/:worldId/thumbnail", express.raw({ type: "image/png", limit: MAX_THUMBNAIL_BYTES }), (req, res) => {

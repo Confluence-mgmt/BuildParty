@@ -4,7 +4,9 @@
  * Layout under `dataDir` (the data volume):
  *   worlds.db                          SQLite index (tables in db.ts)
  *   worlds/<worldId>/saves/<id>.json   kept saves (last `keep`, default 10)
- *   worlds/<worldId>/live/out/         the running game server writes saves here
+ *   worlds/<worldId>/live/out-<gen>/   the running game server writes saves here
+ *                                      (gen = launch generation; a host restore
+ *                                      bumps it and older dirs are dropped)
  *   worlds/<worldId>/live/load/        candidates for the next start (00.json = newest)
  *   worlds/<worldId>/thumb.png         last screenshot, if a client sent one
  *
@@ -27,6 +29,8 @@ import { WorldSession, type WorldSessionOptions } from "./session.ts";
 export const DEFAULT_KEEP = 10;
 export const DEFAULT_AUTOSAVE_SECONDS = 30;
 export const MAX_THUMBNAIL_BYTES = 512 * 1024;
+/** A save bigger than this is rejected, not read (a runaway get_state()). */
+export const MAX_SAVE_BYTES = 4 * 1024 * 1024;
 const SLUG = /^[a-z0-9][a-z0-9._-]{0,79}$/;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -60,6 +64,8 @@ export interface IngestResult {
   added: SaveRow[];
   /** Files that were not valid saves (moved to live/rejected/). */
   rejected: { file: string; error: string }[];
+  /** Saves dropped because they came from a launch older than the last restore. */
+  discarded?: number;
   /** The game's load report, when a new one arrived. */
   loaded?: LoadReport;
 }
@@ -117,6 +123,7 @@ export class WorldStore {
       nextSeq: 1,
       lastNotice: "",
       hasThumbnail: 0,
+      gen: 0,
     };
     this.db.insert(worlds).values(row).run();
     return row;
@@ -196,11 +203,20 @@ export class WorldStore {
    * (oldest first) and loaded.json. Safe to call any time; the game writes
    * through a .tmp file and a rename, so a file is never half written.
    */
-  ingest(worldId: string): IngestResult {
+  ingest(worldId: string, outDir?: string): IngestResult {
     this.mustWorld(worldId);
-    const out = this.outDir(worldId);
+    const current = this.outDir(worldId);
+    const out = outDir ?? current;
     const result: IngestResult = { added: [], rejected: [] };
     if (!existsSync(out)) return result;
+    if (out !== current) {
+      // A launch from before the last restore: what it still writes is dropped.
+      // Only the files go: the old server may still write (and read its stop request) here.
+      const stale = readdirSync(out).filter((n) => /^save-\d+-\d+\.json$/.test(n) || n === "loaded.json");
+      for (const n of stale) rmSync(join(out, n), { force: true });
+      result.discarded = stale.filter((n) => n !== "loaded.json").length;
+      return result;
+    }
     const names = readdirSync(out)
       .filter((n) => /^save-\d+-\d+\.json$/.test(n))
       .sort((a, b) => {
@@ -210,8 +226,9 @@ export class WorldStore {
       });
     for (const name of names) {
       const path = join(out, name);
-      const text = readFileSync(path, "utf8");
-      const parsed = parseSave(text);
+      const big = statSync(path).size > MAX_SAVE_BYTES;
+      const text = big ? "" : readFileSync(path, "utf8");
+      const parsed: ReturnType<typeof parseSave> = big ? { ok: false, error: `bigger than ${MAX_SAVE_BYTES} bytes` } : parseSave(text);
       if (!parsed.ok) {
         mkdirSync(join(this.liveDir(worldId), "rejected"), { recursive: true });
         renameSync(path, join(this.liveDir(worldId), "rejected", name));
@@ -252,7 +269,12 @@ export class WorldStore {
     rmSync(loadDir, { recursive: true, force: true });
     mkdirSync(loadDir, { recursive: true });
     mkdirSync(outDir, { recursive: true });
-    rmSync(join(outDir, "request"), { force: true });
+    // Stale requests, half-written files from a killed run, and the out dirs of
+    // launches before the last restore.
+    for (const n of readdirSync(outDir)) if (n === "request" || n.endsWith(".tmp")) rmSync(join(outDir, n), { force: true });
+    for (const n of readdirSync(this.liveDir(worldId))) {
+      if (/^out-\d+$/.test(n) && join(this.liveDir(worldId), n) !== outDir) rmSync(join(this.liveDir(worldId), n), { recursive: true, force: true });
+    }
     const candidates = this.saves(worldId).map((s, i) => {
       const file = `${String(i).padStart(2, "0")}.json`;
       copyFileSync(this.savePath(worldId, s.id), join(loadDir, file));
@@ -268,12 +290,16 @@ export class WorldStore {
 
   /**
    * Host only: make an older save the latest again (a new save that copies
-   * it, so history is kept). Restart the game server to play it.
+   * it, so history is kept). Bumps the launch generation, so a game server
+   * that is still running can't bury it with its own saves: restart it with
+   * a new session (old session's `stop`, then `store.session(...)`).
    */
   restore(worldId: string, saveId: string, who: { isHost: boolean }): SaveRow {
     if (!who.isHost) throw new NotHostError();
     const s = this.getSave(saveId);
     if (!s || s.worldId !== worldId) throw new Error(`no save ${saveId} in this world`);
+    const w = this.mustWorld(worldId);
+    this.db.update(worlds).set({ gen: w.gen + 1 }).where(eq(worlds.id, worldId)).run();
     const row = this.addSave(worldId, this.readSave(saveId), { restoredFrom: saveId, reason: "restore" });
     return row!;
   }
@@ -294,8 +320,9 @@ export class WorldStore {
     return join(this.worldDir(worldId), "thumb.png");
   }
 
+  /** Where the current launch generation's game server writes. */
   outDir(worldId: string): string {
-    return join(this.liveDir(worldId), "out");
+    return join(this.liveDir(worldId), `out-${this.mustWorld(worldId).gen}`);
   }
 
   /** Prepare a party's game world for a game server start (see session.ts). */

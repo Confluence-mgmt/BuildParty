@@ -5,7 +5,8 @@
  * - kill -9 mid-session: the world restores within one autosave interval;
  * - an old state shape is migrated on load;
  * - a save the game can't read falls back to the last compatible one, with a notice;
- * - the host restores an old save and the game starts on it.
+ * - the host restores an old save and the game starts on it, also while the
+ *   world is running (the running server's later saves don't bury it).
  */
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -117,8 +118,8 @@ describe("persistent worlds on a real game server", { skip }, () => {
     try {
       await waitFor("client joined", () => /joined/.test(srv.log()));
       await waitFor("two autosaves", () => (srv.log().match(/\(autosave\)/g) ?? []).length >= 2);
-      // Let the counter move past the last autosave, then pull the plug.
-      await new Promise((r) => setTimeout(r, 500));
+      // Pull the plug at a random point between two autosaves (the worst case is just before the next).
+      await new Promise((r) => setTimeout(r, Math.random() * AUTOSAVE_S * 1000));
       srv.proc.kill("SIGKILL");
       await exited(srv.proc);
       atKill = lastBump(srv.log());
@@ -168,5 +169,29 @@ describe("persistent worlds on a real game server", { skip }, () => {
     const r = await whatLoads("p-restore");
     assert.deepEqual(r.state, { counter: 1 });
     assert.equal(store.saves(w.id).length, 4);
+  });
+
+  test("a restore while the world runs wins over the running server's later saves", async () => {
+    const party = "p-restore-live";
+    const w = store.world(party, "mp-smoke");
+    const old = store.addSave(w.id, makeSave({ counter: 1000 }, { stateVersion: 2 }))!;
+    const s = store.session(party, "mp-smoke", { autosaveSeconds: AUTOSAVE_S, ingestEveryMs: 100 });
+    const { srv, port, token } = await server(s, [`--ci-bump-every=${BUMP_S}`]);
+    const c = client(port, token);
+    try {
+      await waitFor("client joined", () => /joined/.test(srv.log()));
+      await waitFor("an autosave", () => /\(autosave\)/.test(srv.log()));
+      store.restore(w.id, old.id, { isHost: true });
+      // The running world keeps bumping and autosaving, then the host's restart stops it.
+      await waitFor("another autosave", () => (srv.log().match(/\(autosave\)/g) ?? []).length >= 2);
+      await s.stop(srv.proc);
+      assert.match(srv.log(), /\(stop\)/);
+      assert.doesNotMatch(srv.log(), /could not write/);
+    } finally {
+      await killAll(c, srv);
+    }
+    assert.equal(store.saves(w.id)[0]?.reason, "restore");
+    const r = await whatLoads(party);
+    assert.equal(r.state.counter, 1000);
   });
 });

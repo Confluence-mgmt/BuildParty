@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { decodeNative, encodeNative, makeSave, parseSave } from "../src/save.ts";
-import { NotHostError, WorldStore } from "../src/store.ts";
+import { MAX_SAVE_BYTES, NotHostError, WorldStore } from "../src/store.ts";
 import { gameWrites, PNG, tempStore } from "./helpers.ts";
 
 const state = (text: string) => decodeNative(JSON.parse(text).state) as Record<string, unknown>;
@@ -175,5 +175,47 @@ test("the index survives reopening the database", () => {
   } finally {
     again.close();
     rmSync(t.dir, { recursive: true, force: true });
+  }
+});
+
+test("restore drops what an older launch still writes, and the next launch starts on the restore", () => {
+  const t = tempStore();
+  try {
+    const w = t.store.world("p1", "mp-smoke");
+    const old = t.store.addSave(w.id, makeSave({ counter: 1 }))!;
+    t.store.addSave(w.id, makeSave({ counter: 2 }));
+    const running = t.store.prepareLaunch(w.id);
+    t.store.restore(w.id, old.id, { isHost: true });
+    // The still-running server autosaves and then writes its stop save.
+    writeFileSync(join(running.outDir, "save-1-1.json"), makeSave({ counter: 3 }, { reason: "autosave" }));
+    writeFileSync(join(running.outDir, "save-2-2.json"), makeSave({ counter: 3 }, { reason: "stop" }));
+    const r = t.store.ingest(w.id, running.outDir);
+    assert.equal(r.added.length, 0);
+    assert.equal(r.discarded, 2);
+    assert.notEqual(t.store.outDir(w.id), running.outDir);
+    const next = t.store.prepareLaunch(w.id);
+    assert.deepEqual(state(readFileSync(join(next.loadDir, "00.json"), "utf8")), { counter: 1 });
+    assert.equal(existsSync(running.outDir), false, "old launch dir removed");
+  } finally {
+    t.done();
+  }
+});
+
+test("prepareLaunch clears half-written files; oversized saves are rejected unread", () => {
+  const t = tempStore();
+  try {
+    const w = t.store.world("p1", "mp-smoke");
+    const out = t.store.outDir(w.id);
+    mkdirSync(out, { recursive: true });
+    writeFileSync(join(out, "save-1-1.json.tmp"), "{half");
+    writeFileSync(join(out, "loaded.json.tmp"), "{half");
+    t.store.prepareLaunch(w.id);
+    assert.deepEqual(readdirSync(out), []);
+    writeFileSync(join(out, "save-3-3.json"), Buffer.alloc(MAX_SAVE_BYTES + 1, 32));
+    const r = t.store.ingest(w.id);
+    assert.equal(r.added.length, 0);
+    assert.match(r.rejected[0]?.error ?? "", /bigger than/);
+  } finally {
+    t.done();
   }
 });
