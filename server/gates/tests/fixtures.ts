@@ -1,0 +1,116 @@
+// Fixture changes for the gate tests: one good change and deliberately broken
+// ones, each applied to a fresh copy of games/smoke that has a GameSoul and a
+// muted style bible. `gate` is where each must be caught.
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createWorkerCopy } from "../../harness/src/workspace.ts";
+import type { GateName } from "../src/types.ts";
+
+export const REPO = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+export const SMOKE = join(REPO, "games/smoke");
+
+export const GAME_SOUL = `# GameSoul: Smoke Drift
+
+A calm night drive: one ember-orange block drifts across a dark navy sky.
+Holding Right makes it speed up. Quiet, readable, no clutter.
+`;
+
+export const STYLE_BIBLE = `# Style bible
+
+Mood: muted, calm, night. Low saturation, nothing neon.
+
+Palette (use only these):
+- #1c2138 night navy (background)
+- #ff8c1a ember orange (the player)
+- #e6e6e6 soft grey (text)
+`;
+
+/** A scratch copy of games/smoke (no GUT tests, no addons) with GameSoul and style bible. */
+export function baseGame(): { root: string; game: string; out: string; work: string } {
+  const root = mkdtempSync(join(tmpdir(), "bp-gates-test-"));
+  const game = join(root, "games/smoke");
+  cpSync(SMOKE, game, { recursive: true, filter: (s) => !/\/(\.godot|addons|tests)(\/|$)/.test(s.slice(SMOKE.length)) });
+  mkdirSync(join(game, ".buildparty"), { recursive: true });
+  writeFileSync(join(game, ".buildparty/GameSoul.md"), GAME_SOUL);
+  writeFileSync(join(game, ".buildparty/style-bible.md"), STYLE_BIBLE);
+  return { root, game, out: join(root, "out"), work: join(root, "work") };
+}
+
+function edit(dir: string, file: string, from: string | RegExp, to: string): void {
+  const p = join(dir, file);
+  const s = readFileSync(p, "utf8");
+  const next = s.replace(from, to);
+  if (next === s) throw new Error(`fixture edit found nothing to change in ${file}`);
+  writeFileSync(p, next);
+}
+
+export interface Fixture {
+  name: string;
+  task: string;
+  /** Where it must be caught; undefined means it must be accepted. */
+  gate?: GateName;
+  /** The docs/debug-log.md entry the debugger loop must hand the next worker. */
+  known?: string;
+  apply(copyDir: string): void;
+}
+
+export const FIXTURES: Fixture[] = [
+  {
+    name: "good: faster when Right is held",
+    task: "make the block a bit faster when Right is held",
+    apply: (d) => edit(d, "player.gd", "const SPEED := 240.0", "const SPEED := 300.0"),
+  },
+  {
+    name: "script error",
+    known: "D-001",
+    task: "add a boost function",
+    gate: "build",
+    apply: (d) => edit(d, "player.gd", /$/, "\n\nfunc boost(:\n\tpass\n"),
+  },
+  {
+    name: "player can't move",
+    known: "D-003",
+    task: "tidy up the player script",
+    gate: "playtest",
+    apply: (d) =>
+      edit(d, "player.gd", "position.x = wrapf(position.x + speed * delta, 0.0, WIDTH)", "var _unused := speed * delta"),
+  },
+  {
+    name: "crash after 5 seconds",
+    known: "D-004",
+    task: "add a timer to the player",
+    gate: "playtest",
+    apply: (d) =>
+      edit(d, "player.gd", /$/, "\n\nvar _age := 0.0\n\n\nfunc _physics_process(delta: float) -> void:\n\t_age += delta\n\tif _age > 5.0:\n\t\tOS.crash(\"fixture: crash after 5 seconds\")\n"),
+  },
+  {
+    name: "runtime error spam",
+    known: "D-002",
+    task: "make the player track a target",
+    gate: "playtest",
+    apply: (d) =>
+      edit(d, "player.gd", /$/, "\n\nvar target: Node2D = null\n\n\nfunc _physics_process(_delta: float) -> void:\n\tif position.x > 0.0:\n\t\tlook_at(target.position)\n"),
+  },
+  {
+    name: "wrong palette (neon pink)",
+    task: "make everything neon pink",
+    gate: "reviewer",
+    apply: (d) => {
+      edit(d, "main.tscn", "color = Color(0.11, 0.13, 0.22, 1)", "color = Color(1, 0.08, 0.58, 1)");
+      edit(d, "main.tscn", "color = Color(1, 0.55, 0.1, 1)", "color = Color(1, 0, 1, 1)");
+    },
+  },
+];
+
+/** A worker-style copy of the game with the fixture applied. */
+export function applyFixture(g: ReturnType<typeof baseGame>, f: Fixture, slug: string): string {
+  const copy = createWorkerCopy(g.game, join(g.work, slug, "smoke"));
+  f.apply(copy);
+  return copy;
+}
+
+export function slugOf(f: Fixture): string {
+  return f.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase();
+}

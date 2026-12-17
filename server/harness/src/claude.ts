@@ -203,7 +203,7 @@ const PRICES: Record<string, [number, number]> = {
   "claude-sonnet-5-5": [2, 10],
 };
 
-function priceUsd(model: string, u: Anthropic.Usage): number {
+export function priceUsd(model: string, u: Anthropic.Usage): number {
   const [inp, out] = PRICES[model] ?? [4, 20];
   const input = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) * 1.25 + (u.cache_read_input_tokens ?? 0) * 0.1;
   return (input * inp + (u.output_tokens ?? 0) * out) / 1e6;

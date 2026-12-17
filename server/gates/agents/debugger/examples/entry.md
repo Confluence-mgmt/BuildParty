@@ -1,0 +1,1 @@
+| D-001 | reactive | build | `SCRIPT ERROR: Parse Error: .*` | A script no longer parses, so the scene that uses it fails to load. | Fix the syntax at the file and line in the error. | gates fixture test | 1 | smoke |

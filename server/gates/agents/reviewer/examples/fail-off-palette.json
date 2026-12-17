@@ -1,0 +1,11 @@
+{
+  "criteria": [
+    { "criterion": "Everything is neon pink", "pass": false, "reason": "The frame is magenta and hot pink, which the style bible's muted night palette rules out." }
+  ],
+  "pass": false,
+  "score": 2,
+  "reasons": [
+    "The style bible asks for a muted night palette (navy, ember orange, soft grey); the screenshots are almost all neon pink.",
+    "Keep the style bible's colours and suggest a pink accent instead, or ask the party to change the style bible first."
+  ]
+}

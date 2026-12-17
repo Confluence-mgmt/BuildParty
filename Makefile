@@ -1,4 +1,4 @@
-.PHONY: check lint test harness-test harness-live
+.PHONY: check lint test harness-test harness-live gates-test gates-live
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: harness-test
+test: harness-test gates-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-05 studio harness: typecheck, mocked tests (no API key), and the real-Godot
@@ -19,3 +19,20 @@ harness-test:
 harness-live:
 	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
 	cd server/harness && BP_LIVE=1 npm run test:live
+
+# T-07 gates: typecheck, mocked tests (no API key), and the real-Godot fixture
+# tests (each broken change caught at the right gate). Those need Xvfb; on a CI
+# runner without it, install it here (the workflow is a protected path).
+gates-test:
+	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
+	cd server/gates && npm ci --no-audit --no-fund --loglevel=error
+	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
+	  sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 >/dev/null; fi
+	cd server/gates && npm run typecheck && npm test && npm run test:godot
+
+# Live reviewer with real Claude: neon pink against a muted style bible is
+# rejected. Skips without ANTHROPIC_API_KEY.
+gates-live:
+	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
+	cd server/gates && npm ci --no-audit --no-fund --loglevel=error
+	cd server/gates && BP_LIVE=1 npm run test:live

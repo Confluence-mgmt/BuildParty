@@ -1,0 +1,87 @@
+// The playtester's verdict from a run's output (no Godot): crash, hang, error
+// spam, a player that can't move, and games with no player.
+import assert from "node:assert/strict";
+import { deflateSync } from "node:zlib";
+import { test } from "node:test";
+import { decodePng, paletteFrom, paletteShare } from "../src/png.ts";
+import { evaluate, moveCheck } from "../src/playtest.ts";
+
+const ev = (o: object) => `BP_PLAYTEST ${JSON.stringify(o)}`;
+const start = ev({ event: "start", scene: "res://main.tscn", seconds: 10 });
+const setup = ev({ event: "setup", player: "/root/Main/Player", actions: ["move_right"] });
+const ticks = (to: number) => Array.from({ length: to * 4 }, (_, i) => ev({ event: "tick", t: (i + 1) / 4, frame: (i + 1) * 7.5 })).join("\n");
+const probes = (moved: number) => [
+  { name: "baseline", action: "", seconds: 0.5, moved: [30, 0], distance: 30 },
+  { name: "move_right", action: "move_right", seconds: 0.5, moved: [moved, 0], distance: moved },
+];
+const end = (moved = 120) => ev({ event: "end", t: 10, frame: 300, fps: 200, player: "/root/Main/Player", probes: probes(moved) });
+const opts = { seconds: 10, maxErrors: 0, logPath: "/x/playtest.log", headless: true };
+const ok = { code: 0, signal: null, timedOut: false };
+
+test("a clean run passes every check", () => {
+  const r = evaluate([start, setup, ticks(10), end()].join("\n"), ok, opts);
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(r.checks.map((c) => c.name), ["started", "no-crash", "no-errors", "main-loop", "player-moves"]);
+});
+
+test("a crash names roughly when it happened", () => {
+  const r = evaluate([start, setup, ticks(5), "handle_crash: Program crashed with signal 4", "Aborted"].join("\n"), { code: 134, signal: null, timedOut: false }, opts);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /^The game crashed after about 5 s of play \(exit code 134/);
+  assert.equal(r.crashedAt, 5);
+});
+
+test("a hang is a failure", () => {
+  const r = evaluate([start, setup, ticks(3)].join("\n"), { code: null, signal: "SIGKILL", timedOut: true }, opts);
+  assert.match(r.reason, /stopped responding after about 3 s/);
+});
+
+test("error lines fail the run even when it finishes", () => {
+  const r = evaluate([start, setup, "SCRIPT ERROR: Invalid access to property 'x'", ticks(10), end()].join("\n"), ok, opts);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /1 error line\(s\) while playing/);
+});
+
+test("a player that does not respond to input fails; one that does passes", () => {
+  assert.equal(moveCheck(probes(30), "/root/Main/Player").ok, false);
+  assert.match(moveCheck(probes(30), "/root/Main/Player").detail, /can't move/);
+  assert.equal(moveCheck(probes(120), "/root/Main/Player").ok, true);
+  const r = evaluate([start, setup, ticks(10), end(30)].join("\n"), ok, opts);
+  assert.match(r.reason, /^The player can't move/);
+});
+
+test("no player node or no movement actions: movement is skipped, not failed", () => {
+  const r = evaluate([start, ev({ event: "setup", player: "", actions: [] }), ticks(10), ev({ event: "end", t: 10, frame: 300, probes: [] })].join("\n"), ok, opts);
+  assert.equal(r.ok, true);
+  assert.equal(r.checks.find((c) => c.name === "player-moves")?.skipped, true);
+});
+
+test("a game that prints our tag itself cannot fake a pass", () => {
+  const r = evaluate([start, setup, ticks(10), "BP_PLAYTEST {not json", end()].join("\n"), { code: 134, signal: null, timedOut: false }, opts);
+  assert.equal(r.ok, false, "a non-zero exit still fails");
+});
+
+function png(w: number, h: number, rgb: [number, number, number]): Buffer {
+  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w }, () => rgb).flat())]);
+  const raw = Buffer.concat(Array.from({ length: h }, () => row));
+  const chunk = (kind: string, body: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(body.length);
+    return Buffer.concat([len, Buffer.from(kind, "latin1"), body, Buffer.alloc(4)]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+test("png reader and palette share", () => {
+  const navy = decodePng(png(4, 3, [0x1c, 0x21, 0x38]));
+  assert.equal(navy.width, 4);
+  assert.equal(navy.height, 3);
+  const pal = paletteFrom("- #1c2138 navy\n- #ff8c1a orange");
+  assert.equal(paletteShare(navy, pal), 1);
+  assert.equal(paletteShare(decodePng(png(2, 2, [255, 20, 147])), pal), 0);
+});

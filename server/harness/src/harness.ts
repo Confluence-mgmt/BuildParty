@@ -10,7 +10,7 @@ import { readGameSoul, REPO_ROOT, tail } from "./checks.ts";
 import { log as logLine } from "./sandbox.ts";
 import { allChanged, changedFiles, changedSymlinks, createWorkerCopy, diffText, isGameDir, mergeBack, snapshot, type Snapshot } from "./workspace.ts";
 import type {
-  AttemptRecord, BudgetCaps, CheckRunner, HarnessResult, JudgeAgent, LeadAgent, Plan, Verdict, WorkerAgent,
+  AttemptRecord, BudgetCaps, CheckRunner, GateName, GateReport, GateRunner, HarnessResult, JudgeAgent, LeadAgent, Plan, Verdict, WorkerAgent,
 } from "./types.ts";
 
 export interface HarnessOptions {
@@ -33,6 +33,11 @@ export interface HarnessDeps {
   worker: WorkerAgent;
   judge: JudgeAgent;
   checks: CheckRunner;
+  /**
+   * The T-07 gate pipeline (server/gates): build check, playtest, reviewer.
+   * When set it replaces `checks` and `judge`, and only an accepted change merges.
+   */
+  gates?: GateRunner;
 }
 
 export const MAX_ATTEMPTS = 3;
@@ -55,6 +60,8 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
   let error: string | undefined;
   let lastDiff: string | undefined;
   let lastShot: string | undefined;
+  let failedGate: GateName | undefined;
+  let lastRejected: GateReport | undefined;
 
   const finish = (): HarnessResult => {
     const result: HarnessResult = {
@@ -67,6 +74,7 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
       merged,
       cost: { usd: budget.spentUsd, turns: budget.turns, caps: budget.caps, byRole: budget.byRole },
       artifacts: { dir: artifactsDir, log: logPath, diff: lastDiff, screenshot: lastShot },
+      failedGate: status === "passed" ? undefined : failedGate,
       failureReport: status === "passed" ? undefined : failureReport(status, attempts, error),
       error,
     };
@@ -149,6 +157,40 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
         continue;
       }
 
+      if (deps.gates) {
+        // Gate order: build check, playtest, reviewer; merge only when all pass.
+        const g = await deps.gates.run({ task: opts.task, acceptance: plan.acceptance, gameDir, copyDir, outDir: join(attemptDir, "gates") });
+        budget.add("reviewer", g.usage);
+        rec.gates = g.gates;
+        if (g.verdict) rec.verdict = verdict = g.verdict;
+        if (g.screenshot) lastShot = g.screenshot;
+        log(`[gates] attempt ${n}: ${g.gates.map((x) => `${x.skipped ? "SKIP" : x.ok ? "PASS" : "FAIL"} ${x.gate}`).join(", ")}`);
+        if (g.accepted && (!g.verdict || verdictPasses(g.verdict, plan.acceptance))) {
+          rec.outcome = "passed";
+          if (opts.merge !== false) {
+            mergeBack(snap, gameDir);
+            merged = true;
+            log(`[harness] merge gate: merged ${rec.changedFiles.length} file(s) into ${gameDir}`);
+          }
+          if (lastRejected) {
+            try {
+              deps.gates.recordFix?.(lastRejected, out.summary, basename(gameDir));
+            } catch (e) {
+              log(`[harness] could not record the fix in the debug log: ${(e as Error).message}`);
+            }
+          }
+          status = "passed";
+          break;
+        }
+        lastRejected = g;
+        rec.failedGate = failedGate = g.accepted ? "reviewer" : (g.failedGate ?? "build");
+        rec.outcome = rec.failedGate === "build" ? "checks_failed" : rec.failedGate === "playtest" ? "playtest_failed" : "judge_failed";
+        rec.feedback = feedback =
+          g.feedback ?? `Rejected at the ${rec.failedGate} gate: ${g.reason ?? "the reviewer's verdict skipped or failed a criterion"}`;
+        log(`[gates] attempt ${n}: rejected at ${rec.failedGate}: ${g.reason ?? ""}`);
+        continue;
+      }
+
       const checks = await deps.checks.run(copyDir, join(attemptDir, "checks"));
       rec.checks = { ok: checks.ok, steps: checks.steps, logPath: checks.logPath };
       if (checks.screenshot) lastShot = checks.screenshot;
@@ -220,7 +262,8 @@ function failureReport(status: string, attempts: AttemptRecord[], error?: string
   const lines = [`Status: ${status} after ${attempts.length} attempt(s).`];
   if (error) lines.push(`Error: ${error}`);
   for (const a of attempts) {
-    lines.push(`Attempt ${a.attempt}: ${a.outcome}${a.changedFiles.length ? ` (${a.changedFiles.join(", ")})` : ""}.`);
+    const gate = a.failedGate ? ` at the ${a.failedGate} gate` : "";
+    lines.push(`Attempt ${a.attempt}: ${a.outcome}${gate}${a.changedFiles.length ? ` (${a.changedFiles.join(", ")})` : ""}.`);
     if (a.feedback) lines.push(`  ${a.feedback.split("\n")[0]}`);
   }
   return lines.join("\n");
