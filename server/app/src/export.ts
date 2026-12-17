@@ -16,6 +16,7 @@
 import type express from "express";
 import type { Request, Response } from "express";
 import { exportGame, GAME_ID, NotFoundError, VERSION, type ExportOptions, type GameStore } from "../../gamestore/src/index.ts";
+import { remixExportGuard } from "../../remix/src/index.ts";
 import type { Store } from "./db.ts";
 import type { PartyRoom } from "./room.ts";
 import { RateLimiter } from "./ratelimit.ts";
@@ -66,7 +67,10 @@ export function mountExport(app: express.Application, d: ExportDeps): void {
     try {
       // Only the party gets its recipe as written; everyone else gets it scrubbed like the Recipe tab.
       // T-30: a remix's README marks ancestors that are no longer published as "original removed".
-      const r = await exportGame(d.games, id, version, party ? { creditLive: d.creditLive } : { creditLive: d.creditLive, recipeFile: d.publicRecipe ?? (() => Buffer.alloc(0)) });
+      // T-30b guard: a remix's party gets the original's recipe paths scrubbed too (its repo never held more, but belt and braces).
+      const scrub = d.publicRecipe ?? (() => Buffer.alloc(0));
+      const recipeFile = party ? remixExportGuard(d.games, id, scrub) : scrub;
+      const r = await exportGame(d.games, id, version, { creditLive: d.creditLive, ...(recipeFile ? { recipeFile } : {}) });
       res.set({
         "content-type": "application/zip",
         "content-disposition": `attachment; filename="${r.filename}"`,

@@ -30,9 +30,10 @@ export class FilePublications {
 
   get = (gameId: string): Publication | undefined => this.all()[gameId];
 
-  publish(gameId: string, p: { version: string; title: string; pitch?: string; visibility?: Visibility }): Publication {
+  /** publishedAt defaults to now (ms). */
+  publish(gameId: string, p: { version: string; title: string; pitch?: string; visibility?: Visibility; publishedAt?: number }): Publication {
     const all = this.all();
-    all[gameId] = { version: p.version, title: p.title, ...(p.pitch ? { pitch: p.pitch } : {}), visibility: p.visibility ?? "public" };
+    all[gameId] = { version: p.version, title: p.title, ...(p.pitch ? { pitch: p.pitch } : {}), visibility: p.visibility ?? "public", publishedAt: p.publishedAt ?? Date.now() };
     this.save(all);
     return all[gameId];
   }

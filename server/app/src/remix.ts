@@ -14,15 +14,18 @@
  *                                  404 when the party isn't remixing
  *
  * Login or guest: no account needed, like starting any party. The new game is
- * a GameStore repo cloned from the published tag (server/remix), linked to
- * the party (its gameSlug), so the Director opens ideate from the original.
+ * a GameStore repo made from one scrubbed snapshot of the published version
+ * (server/remix, T-30b: no history, only what the public export holds),
+ * linked to the party (its gameSlug), so the Director opens ideate from the
+ * original. "Start from their world" copies only the save frozen with the
+ * published version (`hasWorld` false = start fresh only).
  */
 import type express from "express";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { PartyMode } from "@buildparty/protocol";
 import { GAME_ID, type GameStore } from "../../gamestore/src/index.ts";
-import { copyWorld, createRemix, creditChain, discardRemix, latestSave, remixable, remixInfo, RemixError, type PublishedLookup, type WorldsLike } from "../../remix/src/index.ts";
+import { copyWorld, createRemix, creditChain, discardRemix, hasPublishedWorld, publishedWorld, PublishedWorlds, remixable, remixInfo, RemixError, type PublishedLookup, type WorldsLike } from "../../remix/src/index.ts";
 import type { Store } from "./db.ts";
 import type { PartyRoom } from "./room.ts";
 
@@ -31,7 +34,7 @@ export interface RemixDeps {
   games: GameStore;
   /** Is a game published, at which version: the gallery's live published version (T-29). */
   published: PublishedLookup;
-  /** T-24 world saves, for "start from their world". */
+  /** T-24 world saves, for "start from their world" (only the save frozen with the published version, T-30b). */
   worlds?: WorldsLike;
   ensureRoom: (partyId: string) => Promise<PartyRoom | undefined>;
   /** Takes one slot of POST /parties' per-IP limit; false = over the limit. Called before anything is made. */
@@ -64,7 +67,8 @@ function sendError(res: Response, e: unknown): void {
 
 export function mountRemix(app: express.Application, d: RemixDeps): void {
   const idOk = (id: string) => GAME_ID.test(id);
-  const hasWorld = (id: string) => !!d.worlds && !!latestSave(d.worlds, d.games, id);
+  const snaps = new PublishedWorlds(d.games.root);
+  const hasWorld = (id: string) => !!d.worlds && hasPublishedWorld(d.worlds, d.games, snaps, d.published, id);
 
   app.get("/games/:id/remix-info", (req, res) => {
     const id = String(req.params.id);
@@ -116,7 +120,7 @@ export function mountRemix(app: express.Application, d: RemixDeps): void {
     let worldError: string | undefined;
     if (start === "world" && d.worlds) {
       try {
-        worldSave = copyWorld(d.worlds, d.games, { gameId: id }, { partyId, gameId: remix.gameId });
+        worldSave = copyWorld(d.worlds, d.games, snaps, d.published, { gameId: id }, { partyId, gameId: remix.gameId });
       } catch (e) {
         worldError = (e as Error).message;
       }
@@ -148,5 +152,27 @@ export function mountRemix(app: express.Application, d: RemixDeps): void {
       original: { ...chain[0], pitch: chain[0]?.status === "ok" ? (meta.remixOf.base?.pitch ?? "") : "" },
       chain,
     });
+  });
+}
+
+/**
+ * T-30b: freezes the published version's world save the moment the gallery
+ * publishes a game, so later saves can never stand in for it. Mounted before
+ * the gallery's router; runs after a successful publish answer.
+ */
+export function mountPublishFreeze(app: express.Application, d: { games: GameStore; published: PublishedLookup; worlds: WorldsLike; log?: (msg: string) => void }): void {
+  const snaps = new PublishedWorlds(d.games.root);
+  app.post("/api/gallery/:slug/publish", (req, res, next) => {
+    const slug = String(req.params.slug);
+    res.on("finish", () => {
+      if (res.statusCode >= 300 || !GAME_ID.test(slug)) return;
+      try {
+        const pub = d.published(slug);
+        if (pub) publishedWorld(d.worlds, d.games, snaps, slug, pub);
+      } catch (e) {
+        d.log?.(`remix: could not freeze the published world of ${slug}: ${(e as Error).message}`);
+      }
+    });
+    next();
   });
 }
