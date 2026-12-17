@@ -15,6 +15,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-07 | Quality gates in the harness: build check, headless playtest (`godot/playtest.gd`: 10 game seconds, movement probe, seeded random input, screenshots and frame sheet), code-blind reviewer (GameSoul, style bible, playtest images), merge; debugger loop on `docs/debug-log.md` (4 seeded entries); agent folders for reviewer, playtester, debugger (`server/gates/`, `docs/decisions/0007-gates.md`). Live reviewer check (neon pink rejected) runs with `harness-live` | T-07 gates PR |
 | T-05 | Studio harness: `harness run` CLI, lead and workers on the Claude Agent SDK, worker copies, ProcessSandbox, Godot health check, code-blind judge, 3-attempt stuck rule, budgets (`server/harness/`, `docs/decisions/0004-harness.md`). Live acceptance: run `harness-live` by hand (T-05b added the workflow) | T-05 harness PR |
 | T-06 | Solo question flow: one question at a time with a recommended default and why, IP and scope guardrails, writes `.buildparty/GameSoul.md`, `style-bible.md` and `plan.json` (`server/flow/`, `app/flow/`, `docs/decisions/0006-question-flow.md`). Live model test not yet run: needs the API key | T-06 flow PR |
+| T-09 | M2 wave 1: shared protocol (`packages/protocol`: zod schemas, types, client and server messages, version 1, generated `docs/protocol.md`) and Board logic (`packages/board`: pure actions for cards, votes, tie-breaks per mode, lanes, plan, tasks, path claims, status; 100% line coverage); root npm workspace; decision 0009 (M2 app server) | T-09 PR |
 
 ## In progress
 
@@ -201,6 +202,34 @@ from one sentence.
 - **Flow follow-ups.** The IP guard is a hand-kept name list (decision 0006);
   extend it when playtests find misses. Style frames (images) for the art
   step come in M2.
+
+- **Shared packages (T-09).** `packages/protocol` and `packages/board`,
+  built by `make packages-test` (root `npm ci`, build, typecheck, tests).
+  The root `package.json` is an npm workspace for `packages/*` only;
+  `server/*` packages keep their own lockfiles. To use the shared code from
+  `server/app` (T-10) or the web client (T-11), import `@buildparty/protocol`
+  or `@buildparty/board` by name: Node finds them in the root `node_modules`
+  after `make packages-test` (checked by `tests/test_packages.py`), or add the
+  new package to the root workspace list. The browser client still needs a
+  bundler (T-11). After changing a schema, run
+  `npm run docs -w @buildparty/protocol` and bump `PROTOCOL_VERSION` on
+  breaking changes; a test fails when `docs/protocol.md` is stale.
+- **Board rules (T-09), with guesses marked.** Actions are pure and return
+  `{ok, state, events}` or `{ok: false, error: {code}}`; the server maps
+  events to state patches and errors to `notice` messages. Ties: everyone and
+  inspire modes run a runoff (tied cards' votes cleared, then
+  `tally({cardIds, round: 2})`); a tie in round 2 goes to the host's +1, else
+  the first-posted card [guess, so a vote always ends]. Leader mode: the
+  leader's +1 wins, otherwise `leader-decides`. A leaving friend's lanes go to
+  `director` and their votes are withdrawn; the host cannot leave [guess]; a
+  leaving leader hands leadership back to the host [guess]. Work starts only
+  after `approvePlan` (host, or leader in leader mode); a new proposal resets
+  approval; `done` needs build, playtest and reviewer all `pass`, and
+  done/failed release that task's path claims (and
+  cannot claim new ones); moving back to todo or doing clears old gate
+  results. A claimed path without a trailing `/` also covers anything under it. `applyClientMessage` routes
+  vote, claim-lane, approve-plan, set-mode and start-phase; join,
+  chat-to-buddy and playtest belong to the server (T-10, T-12).
 
 ## Repo settings
 

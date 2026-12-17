@@ -16,3 +16,4 @@ games/*/addons/buildparty_ci/
 !/vendor/summer/templates/3d-city-kit/
 !/vendor/summer/templates/3d-fps-old-school/
 !/vendor/summer/templates/3d-procedural-road-world/
+coverage/

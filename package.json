@@ -1,0 +1,16 @@
+{
+  "name": "buildparty",
+  "private": true,
+  "description": "Root npm workspace for shared packages (T-09). server/ packages keep their own lockfiles.",
+  "workspaces": [
+    "packages/protocol",
+    "packages/board"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "test": "npm test --workspaces"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
