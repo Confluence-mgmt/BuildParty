@@ -2,7 +2,7 @@
 // instead), and no scope that won't fit one sitting in one kit.
 
 export interface IpHit {
-  /** The name as the player wrote it. */
+  /** The matched name, lower-cased and without accents. */
   name: string;
   /** An original take that keeps the feel and drops names, characters and art. */
   take: string;

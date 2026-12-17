@@ -327,7 +327,7 @@ export function parseStyleBible(md: string): StyleBible {
 // ---------------------------------------------------------------- build + write
 
 export async function buildOutputs(st: FlowState, model?: FlowModel): Promise<FlowOutputs> {
-  const soul0 = draftGameSoul(st);
+  const soul0 = scrubIp(draftGameSoul(st), st);
   const style0 = draftStyleBible(st, soul0);
   let rewrite: BriefRewrite | null = null;
   if (model) {
@@ -337,7 +337,7 @@ export async function buildOutputs(st: FlowState, model?: FlowModel): Promise<Fl
       process.stderr.write(`[flow] brief model failed, using the flow's own brief: ${(e as Error).message}\n`);
     }
   }
-  let { soul, style } = mergeBrief(scrubIp(soul0, st), style0, rewrite);
+  let { soul, style } = mergeBrief(soul0, style0, rewrite);
   // Belt and braces: anything that fails the schema after the merge falls back to the draft.
   if (validate("gamesoul", soul).length) soul = soul0;
   if (validate("style-bible", style).length) style = { ...style0, name: soul.name };
