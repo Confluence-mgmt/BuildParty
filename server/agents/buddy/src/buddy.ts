@@ -682,6 +682,9 @@ export class Buddy {
   // ------------------------------------------------------------ idle chat
 
   private async idle(text: string): Promise<void> {
+    // T-32b: "I'll be the playtester" (the Board's catch-up button) works any time after ideate.
+    const phase = this.deps.port.state().party.phase;
+    if (phase !== "lobby" && phase !== "ideate" && wantsPlaytester(text) && this.rec.data.role !== "playtester") return this.offer(text);
     const dropped = this.rec.data.dropped;
     if (dropped && /\b(pitch|card|idea)\b/i.test(text) && /\b(back|again|restore|redo|undo|bring)\b/i.test(text)) {
       this.rec.data.dropped = undefined;

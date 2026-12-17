@@ -101,6 +101,21 @@ test("Friend joins mid-session: a lane goes through realize's claim when a plan 
   }
 });
 
+test("Friend joins mid-session: the Board's \"Be the playtester\" button works after the friend took a lane", async () => {
+  const p = underway();
+  partyActions.set("p1", { claimLane: () => ({ ok: true }) });
+  try {
+    joinLate(p, "m-eve", "Eve");
+    await p.join("m-eve");
+    await p.chat("m-eve", "take Audio");
+    assert.match(p.last("m-eve"), /you direct Audio now/);
+    await p.chat("m-eve", "I'll be the playtester");
+    assert.match(p.last("m-eve"), /You're our playtester/);
+  } finally {
+    partyActions.clear("p1");
+  }
+});
+
 test("Friend joins mid-session: during ideate the catch-up names the pitches so far and leads into the warm-up", async () => {
   const p = new TestParty([
     { id: "m-ana", name: "Ana" },

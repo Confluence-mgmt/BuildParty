@@ -318,3 +318,43 @@ button.danger { background: #b3261e; color: #fff; }
 .content-level { margin: 8px 0; }
 .content-level select { margin-left: 8px; }
 .policy { height: auto; }
+
+/* T-32b: one-handed phone layout (360 px). The tab bar sits at the bottom,
+   under the thumb; the chat box sits just above it; every tap target is at
+   least 44 px; the call-out sheet keeps its Send button in reach. */
+.screen.phone { --tabbar-h: 50px; }
+.screen.phone .tabs { order: 99; top: auto; bottom: 0; border-bottom: 0; border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0); }
+.screen.phone .tabs [role="tab"] { min-height: 48px; border-bottom: 0; border-top: 3px solid transparent; }
+.screen.phone .tabs [role="tab"][aria-selected="true"] { border-top-color: var(--accent); }
+.screen.phone .panel-chat .composer { bottom: var(--tabbar-h); background: var(--bg); }
+.screen.phone .panel-chat .messages { min-height: 40dvh; }
+button.link { min-height: 44px; min-width: 44px; }
+.callout-actions { position: sticky; bottom: 0; background: var(--panel); padding: 8px 0 calc(8px + env(safe-area-inset-bottom, 0)); }
+.callout-actions button { flex: 1 1 0; }
+.lane button, .votes button, .task button { min-height: 44px; }
+
+/* T-32b: budget meter (host) */
+.budget .budget-bar { position: relative; display: block; height: 10px; margin: 6px 0 10px; overflow: visible; }
+.budget .budget-bar > span:first-child { border-radius: 5px; }
+.budget .warn-mark { position: absolute; top: -3px; width: 2px; height: 16px; background: var(--muted); }
+.budget-warn .budget-bar > span:first-child { background: #f5a03c; }
+.budget-full .budget-bar > span:first-child { background: var(--bad); }
+.budget-warn .budget-headline { color: var(--accent); }
+.budget-full .budget-headline { color: var(--bad); font-weight: 700; }
+.budget-asks { display: grid; gap: 8px; margin: 8px 0; }
+.budget-ask { background: var(--card); border: 1px solid var(--accent); border-radius: var(--radius); padding: 10px; }
+.budget-waiting ul { list-style: disc; padding-left: 20px; color: var(--muted); font-size: 14px; }
+.budget-raise { margin: 8px 0; }
+.budget-details summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.budget-details h3 { font-size: 14px; color: var(--muted); margin-top: 8px; }
+.budget-rows { display: grid; gap: 4px; font-size: 14px; }
+.budget-rows li { display: flex; justify-content: space-between; gap: 8px; }
+.budget-set { margin-top: 10px; }
+.budget-set label { flex-basis: 100%; }
+
+/* T-32b: catch-up for a friend who joins mid-session */
+.catch-up { background: var(--panel); border: 1px solid var(--info); border-radius: var(--radius); padding: 12px; }
+.catch-up-head { display: flex; justify-content: space-between; align-items: center; }
+.catch-up-head h2 { margin: 0; color: var(--text); }
+.catch-up-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.catch-up-actions button { flex: 1 1 140px; }
