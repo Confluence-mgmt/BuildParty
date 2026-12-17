@@ -54,13 +54,22 @@ for r in /run /var/run; do
   mount -t tmpfs -o ro,mode=755,nosuid,nodev,noexec,size=1m tmpfs "$r" || fail "tmpfs $r"
 done
 # The scan sees only folders this user can list; unreadable ones are logged
-# (see 0004, "Host Unix sockets"). Big read-only system trees are skipped, and
-# the scan is capped at 60 s so a slow network mount cannot stall a run.
+# (see 0004, "Host Unix sockets"). Big read-only system trees and /tmp (made
+# private below) are skipped; the scan is capped at 60 s and fails closed.
 scan_err=$priv_tmp/.bp-socket-scan.err
+scan_out=$priv_tmp/.bp-socket-scan.out
+set +e
+timeout 60 find / \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /var/run -o -path /tmp \
+  -o -path "$priv_tmp" -o -path /usr -o -path /boot -o -path /snap \) -prune -o -type s -print0 >"$scan_out" 2>"$scan_err"
+code=$?
+set -e
+# find exits 1 on unreadable folders (logged below); a timeout (124) or any
+# other failure means sockets may be left uncovered: fail closed.
+[ "$code" -le 1 ] || fail "socket scan failed or timed out (exit $code)"
 while IFS= read -r -d '' sock; do
   mount --bind /dev/null "$sock" || fail "cover socket $sock"
-done < <(timeout 60 find / \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /var/run \
-  -o -path "$priv_tmp" -o -path /usr -o -path /boot -o -path /snap \) -prune -o -type s -print0 2>"$scan_err" || true)
+done < "$scan_out"
+rm -f "$scan_out"
 if [ -s "$scan_err" ]; then
   echo "confine.sh: socket scan could not list $(wc -l < "$scan_err") path(s); sockets there stay reachable:" >&2
   head -n 20 "$scan_err" >&2
