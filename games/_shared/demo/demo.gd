@@ -33,6 +33,9 @@ var _emit: Callable
 var _grab: Callable
 var _press: Callable
 var _release: Callable
+## Finds the player again (set by playtest.gd): games that reload their level
+## (a grid puzzle on reset) free the player the demo started with.
+var _refind: Callable
 
 var _inputs: Array = []
 var _next_input := 0
@@ -205,6 +208,8 @@ func _read(e: Dictionary) -> Dictionary:
 		return {"value": float(_tree.get_nodes_in_group(StringName(str(e.get("group", "")))).size())}
 	var node: Node = null
 	if subject == "player":
+		if (_player == null or not is_instance_valid(_player) or not _player.is_inside_tree()) and _refind.is_valid():
+			_player = _refind.call()
 		node = _player if _player != null and is_instance_valid(_player) and _player.is_inside_tree() else null
 		if node == null:
 			return {"error": "no player in the scene"}

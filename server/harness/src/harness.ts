@@ -149,6 +149,17 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
     // One entry per distinct criterion, so the judge's verdict can be matched 1:1.
     const seen = new Set<string>();
     plan.acceptance = plan.acceptance.filter((a) => !seen.has(normCriterion(a)) && seen.add(normCriterion(a)) && a.trim() !== "");
+    // The gates' reviewer sees screenshots, the input demo and error lines,
+    // never the run log or test results, so a criterion the lead added about
+    // those can only fail. The caller's own criteria always stay.
+    if (deps.gates) {
+      const given = new Set((opts.acceptance ?? []).map(normCriterion));
+      const dropped = plan.acceptance.filter((a) => !given.has(normCriterion(a)) && unseeableCriterion(a));
+      if (dropped.length) {
+        plan.acceptance = plan.acceptance.filter((a) => !dropped.includes(a));
+        log(`[harness] dropped ${dropped.length} criteria the reviewer cannot see: ${dropped.join(" / ")}`);
+      }
+    }
     log(`[lead] ${plan.summary} | acceptance: ${plan.acceptance.join(" / ")}`);
     if (plan.acceptance.length === 0) throw new Error("lead returned no acceptance criteria");
 
@@ -404,6 +415,15 @@ function baseContentsOf(baseDir: string, changes: Changes): Map<string, Buffer |
     out.set(f, existsSync(p) ? readFileSync(p) : null);
   }
   return out;
+}
+
+/**
+ * A criterion only the run log or a test run could prove: a printed or
+ * logged line, a GUT or unit test result, or the code itself. The gates'
+ * reviewer never sees those (T-08b batch 7: most rejections were these).
+ */
+export function unseeableCriterion(a: string): boolean {
+  return /\b(run log|log (shows|says|contains|line)|console|GUT|unit tests?|tests? (pass|passes|passing|passed)|test_\w+|in the code|script contains)\b|\bprint(s|ed)?\s*["'“(]|\bprint(s|ed)? (a |the )?(line|message)/i.test(a);
 }
 
 /**
