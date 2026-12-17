@@ -19,10 +19,10 @@
  * call-out router (T-21) learns which lane owns which file from the work
  * itself and routes a call-out on that thing to that lane.
  */
-import { execFile } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkPartyProject, godotEnv, type GodotEnv } from "../../gamehost/src/index.ts";
+import { runGodot } from "../../sandbox/src/run.ts";
 import type { HarnessCall, HarnessOutcome, HarnessRunner } from "../../agents/producer/src/adapter.ts";
 import type { GateReport, GateRunner } from "../../harness/src/types.ts";
 import { createWorkerCopy } from "../../harness/src/workspace.ts";
@@ -230,10 +230,14 @@ function diff(base: FileMap, work: FileMap): { files: FileMap; before: FileMap }
 /** Runs Godot without blocking the party server's event loop; never rejects. */
 function godotRun(godot: string, args: string[], timeoutMs: number, env: GodotEnv): Promise<string> {
   return new Promise((res) => {
-    // T-26b: party code runs in this editor run: allowlisted env only (no app secrets).
-    execFile(godot, args, { encoding: "utf8", timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, env: env.env }, (err, stdout, stderr) => {
-      res(`${stdout ?? ""}${stderr ?? ""}${err && (err as { killed?: boolean }).killed ? "\nParse Error: the Godot check timed out" : ""}`);
-    });
+    // T-26b: party code runs in this editor run: allowlisted env only (no app secrets). T-26c: in the sandbox.
+    const child = runGodot("import", godot, args, { env: env.env, limits: { timeoutMs } });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d) => (stdout = (stdout + d).slice(-4 * 1024 * 1024)));
+    child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-4 * 1024 * 1024)));
+    child.once("error", () => undefined);
+    child.once("close", () => res(`${stdout}${stderr}${child.killedBy?.startsWith("ran longer") ? "\nParse Error: the Godot check timed out" : ""}`));
   });
 }
 

@@ -4,12 +4,11 @@
  * on /proc), auto-restart on crash (at most `maxRestarts`, then "crashed"),
  * structured logs. Idle stop lives in GameManager (it knows the players).
  */
-import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
-import { setPriority } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { worldTicketKey } from "../../auth/src/worldkey.ts";
+import { runGodot, type GodotProcess } from "../../sandbox/src/run.ts";
 import { godotEnv } from "./godot-env.ts";
 import type { PortPool } from "./ports.ts";
 import type { GameHost, GameInfo, LogLine, ProxyTarget, StartRequest, StartResult } from "./types.ts";
@@ -42,8 +41,8 @@ export interface LaunchInput {
  */
 export interface WorldSessionLike {
   args(): string[];
-  attach(proc: ChildProcess): void;
-  stop(proc: ChildProcess, timeoutMs?: number): Promise<void>;
+  attach(proc: GodotProcess): void;
+  stop(proc: GodotProcess, timeoutMs?: number): Promise<void>;
   /** Stop collecting (also when the process never really started). */
   detach(): void;
   on(event: "notice", listener: (text: string) => void): unknown;
@@ -115,7 +114,7 @@ interface Entry {
   /** This start's own user:// folder (never shared with a later start). */
   dataDir: string;
   port?: number;
-  child?: ChildProcess;
+  child?: GodotProcess;
   /** T-24 save session of the current launch. */
   session?: WorldSessionLike;
   stopping: boolean;
@@ -362,14 +361,13 @@ export class LocalGameHost implements GameHost {
       // T-26b: the party's own world key, never the ticket key (game code could read it).
       keyEnv[TICKET_KEY_ENV] = this.worldKey(partyId).toString("base64url");
     }
-    let child: ChildProcess;
+    let child: GodotProcess;
     try {
-      child = spawn(spec.cmd, args, {
-        cwd: spec.cwd,
-        // T-26b: party code runs here, so only an allowlisted env (no app secrets): the world gets its party's own key.
-        env: godotEnv({ ...spec.env, ...keyEnv }, { home: join(dataDir, "home"), dataHome: dataDir, templates: false, forwardGameVars: true }).env,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+      // T-26b: party code runs here, so only an allowlisted env (no app secrets): the world gets its party's own key.
+      const env = godotEnv({ ...spec.env, ...keyEnv }, { home: join(dataDir, "home"), dataHome: dataDir, templates: false, forwardGameVars: true }).env;
+      // T-26c: in its own uid and namespaces; it may write only its user:// folder and its world's save folder.
+      const write = [dataDir, ...args.filter((a) => a.startsWith("--world-out=")).map((a) => a.slice("--world-out=".length))];
+      child = runGodot("server", spec.cmd, args, { cwd: spec.cwd, env, write, limits: { nice: this.o.niceness }, log: (l) => this.log(partyId, "host", l) });
     } catch (err) {
       e.session?.detach();
       return this.crashed(e, gen, `could not start: ${(err as Error).message}`);
@@ -394,13 +392,6 @@ export class LocalGameHost implements GameHost {
       if (e.stopping) return;
       this.crashed(e, gen, e.info.error ?? `game server exited (${signal ?? `code ${code}`})`);
     });
-    if (child.pid !== undefined && this.o.niceness) {
-      try {
-        setPriority(child.pid, this.o.niceness);
-      } catch {
-        /* not allowed here: fine */
-      }
-    }
     this.set(e, { status: "starting" });
     void this.waitReady(e, gen);
   }

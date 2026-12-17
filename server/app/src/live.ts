@@ -20,13 +20,13 @@
  *   only to that party's members (the party's game token, or a member or host
  *   token), 403 otherwise.
  */
-import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, normalize, resolve as resolvePath } from "node:path";
 import express from "express";
 import type { WorldReload } from "@buildparty/protocol";
 import { checkPartyProject, godotEnv, type GameManager, type ReloadHook, type StartRequest } from "../../gamehost/src/index.ts";
+import { runGodot } from "../../sandbox/src/run.ts";
 import { LiveReload, type ReloadRequest, type ReloadResult } from "../../livereload/src/index.ts";
 import { GameQueues, liveReloadTarget, type LiveTarget } from "../../mergequeue/src/index.ts";
 
@@ -409,7 +409,7 @@ export class LiveWorlds {
     const genv = godotEnv();
     try {
       const code = await new Promise<number | null>((done) => {
-        const child = spawn(this.o.godot, ["--headless", "--path", tmp, "--export-release", "Web", join(out, "index.html")], { stdio: ["ignore", "pipe", "pipe"], env: genv.env });
+        const child = runGodot("export", this.o.godot, ["--headless", "--path", tmp, "--export-release", "Web", join(out, "index.html")], { env: genv.env });
         let text = "";
         child.stdout.on("data", (d) => (text += d));
         child.stderr.on("data", (d) => (text += d));

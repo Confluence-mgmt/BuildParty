@@ -20,3 +20,6 @@ coverage/
 games/_kits/*/addons/gut/
 games/_kits/*/addons/buildparty_ci/
 *.tsbuildinfo
+
+# T-26c isolation tests: the fake data volume (removed after each run)
+server/sandbox/.probe-*/
