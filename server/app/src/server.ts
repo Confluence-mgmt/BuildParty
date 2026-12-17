@@ -14,6 +14,7 @@
  * - GET  /game-files/:slug/.buildparty/style-frames/:file   style frame images for the Board (T-15, T-25)
  * - POST /parties/:id/callouts         T-21 call-outs (member token), GET /callout-shots/:id/:file (src/callouts.ts)
  * - /auth/...                           accounts (T-27): passkeys, guest claim, My games (server/auth)
+ * - GET /games/:id/remix-info, POST /games/:id/remix, GET /parties/:id/remix   T-30 remix (src/remix.ts)
  * - opts.routes (main.ts: server/worlds' "Continue a world" routes under /parties/:id/worlds, T-24)
  * - static WEB_DIR at / (SPA fallback to index.html), when set
  */
@@ -36,6 +37,8 @@ import { RateLimiter } from "./ratelimit.ts";
 import { attachPlayProxy, createGameManagerFromEnv, defaultWorldsDir, publicGame, type GameManager } from "./game.ts";
 import { createAccounts } from "./accounts.ts";
 import { mountCallouts } from "./callouts.ts";
+import { mountRemix } from "./remix.ts";
+import type { PublishedLookup, WorldsLike } from "../../remix/src/index.ts";
 
 export const ROOM_NAME = "party";
 export const MAX_WS_PAYLOAD = 32 * 1024;
@@ -100,6 +103,8 @@ export interface PartyServerOptions {
   gameStore?: GameStore;
   /** World for join-world when the party has no gameSlug yet. Default BP_DEFAULT_WORLD or mp-smoke. */
   defaultWorld?: string;
+  /** T-30: remix published games (needs gameStore). `published` is T-29's gallery lookup; `worlds` copies a save. */
+  remix?: { published: PublishedLookup; worlds?: WorldsLike };
 }
 
 export function createPartyServer(config: Config, opts: PartyServerOptions = {}): PartyServer {
@@ -200,23 +205,36 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         res.json({ ok: true, protocol: PROTOCOL_VERSION, parties: store.partyIds().length });
       });
 
-      app.post("/parties", async (req, res) => {
-        if (!createLimiter.take(req.ip ?? "?")) return void res.status(429).json({ error: "too many parties, try again in a minute" });
-        const body = CreateBody.safeParse(req.body ?? {});
-        if (!body.success) return void res.status(400).json({ error: z.prettifyError(body.error) });
+      // POST /parties, and T-30's remix (same limit, same answer).
+      const newParty = async (req: Request, input: unknown): Promise<{ status: number; json: Record<string, unknown> }> => {
+        if (!createLimiter.take(req.ip ?? "?")) return { status: 429, json: { error: "too many parties, try again in a minute" } };
+        const body = CreateBody.safeParse(input ?? {});
+        if (!body.success) return { status: 400, json: { error: z.prettifyError(body.error) } };
         const created = Party.create(store, { inviteTtlSeconds: config.inviteTtlSeconds || undefined, ...body.data }, config.snapshotEvery);
-        if ("error" in created) return void res.status(400).json({ error: created.error.message });
+        if ("error" in created) return { status: 400, json: { error: created.error.message } };
         await ensureRoom(created.party.id);
-        res.status(201).json({
-          partyId: created.party.id,
-          inviteUrl: inviteUrl(req, created.inviteToken),
-          inviteToken: created.inviteToken,
-          inviteExpiresAt: created.inviteExpiresAt,
-          hostToken: created.hostToken,
-          hostMemberId: created.hostMemberId,
-          maxMembers: MAX_MEMBERS,
-        });
+        return {
+          status: 201,
+          json: {
+            partyId: created.party.id,
+            inviteUrl: inviteUrl(req, created.inviteToken),
+            inviteToken: created.inviteToken,
+            inviteExpiresAt: created.inviteExpiresAt,
+            hostToken: created.hostToken,
+            hostMemberId: created.hostMemberId,
+            maxMembers: MAX_MEMBERS,
+          },
+        };
+      };
+
+      app.post("/parties", async (req, res) => {
+        const r = await newParty(req, req.body);
+        res.status(r.status).json(r.json);
       });
+
+      if (opts.gameStore && opts.remix) {
+        mountRemix(app, { store, games: opts.gameStore, published: opts.remix.published, worlds: opts.remix.worlds, ensureRoom, newParty });
+      }
 
       app.get("/invite/:token", async (req, res) => {
         const check = store.checkInvite(String(req.params.token));

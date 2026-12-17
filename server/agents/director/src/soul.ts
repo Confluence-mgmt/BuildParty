@@ -41,6 +41,10 @@ export interface SoulInput {
   gamesRoot: string;
   /** T-06 brief model (Opus) to polish the brief; undefined keeps the flow's own draft. */
   briefModel?: FlowModel;
+  /** T-30: write into this existing game folder (a remix) instead of a new slug from the title. */
+  slug?: string;
+  /** T-30: the original's genre line and mechanics, kept unless the group's changes replace them. */
+  remix?: { genre?: string; mechanics: string[] };
 }
 
 export interface SoulOutput {
@@ -117,9 +121,11 @@ export function splitAddOns(addOns: Card[]): { kept: Card[]; parked: Card[] } {
 }
 
 /** Up to 3 mechanics: add-ons first (scope-checked, no IP), then the genre's own. */
-export function mechanicsFor(addOns: Card[], genre: Genre): { mechanics: string[]; later: string[] } {
+export function mechanicsFor(addOns: Card[], genre: Genre, base: string[] = []): { mechanics: string[]; later: string[] } {
   const { kept, parked } = splitAddOns(addOns);
   const out = kept.map((c) => clip(oneLine(c.oneLine), 160));
+  // T-30: a remix keeps the original's mechanics after the group's changes (the changes win a slot first).
+  for (const m of base.map((b) => clip(oneLine(b), 160)).filter((b) => b.length >= 3 && !findIp(b))) if (out.length < MAX_MECHANICS && !out.includes(m)) out.push(m);
   for (const m of genre.mechanics) if (out.length < MAX_MECHANICS && !out.includes(m)) out.push(m);
   // Anything past the third mechanic is parked, never dropped silently.
   return { mechanics: out, later: parked.map((c) => clip(oneLine(c.oneLine), 160)) };
@@ -178,7 +184,7 @@ export function flowStateFor(input: SoulInput, slug: string): FlowState {
   const ip = findIp(winnerText);
   if (ip) pitch = ip.take;
 
-  const genre = genreFor([winnerText, ...parentTexts], vibeId);
+  const genre = genreFor([winnerText, ...(input.remix?.genre ? [input.remix.genre] : []), ...parentTexts], vibeId);
   // The kit must be one we have (KITS); kitFor falls back to the default genre's kit.
   // A party gets the genre's shared-world kit first (T-19): that kit plays online
   // from the first build, so online play is not parked.
@@ -196,7 +202,7 @@ export function flowStateFor(input: SoulInput, slug: string): FlowState {
   pitch = clip(pitch, 300);
   if (pitch.length < 8) pitch = `${pitch} A small game for one sitting.`;
 
-  const { mechanics, later: parked } = mechanicsFor(addOns, genre);
+  const { mechanics, later: parked } = mechanicsFor(addOns, genre, input.remix?.mechanics);
   later.push(...parked);
 
   const vibe = VIBES.find((v) => v.id === vibeId);
@@ -236,7 +242,8 @@ export function flowStateFor(input: SoulInput, slug: string): FlowState {
 
 /** Build and write GameSoul.md (plus T-06's style bible and plan) for the winner. Throws if invalid. */
 export async function writeGameSoul(input: SoulInput): Promise<SoulOutput> {
-  const slug = slugFor(input.winner.title, input.gamesRoot);
+  if (input.slug !== undefined && !/^[a-z0-9][a-z0-9-]{0,63}$/.test(input.slug)) throw new Error(`bad game folder ${input.slug}`);
+  const slug = input.slug ?? slugFor(input.winner.title, input.gamesRoot);
   const state = flowStateFor(input, slug);
   const outputs = await buildOutputs(state, input.briefModel);
   const gameDir = join(input.gamesRoot, slug);

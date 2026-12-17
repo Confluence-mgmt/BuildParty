@@ -5,6 +5,7 @@ import { loadConfig } from "./config.ts";
 import { createPartyServer } from "./server.ts";
 import { createGameManagerFromEnv, worldLauncher } from "./game.ts";
 import { partyAgents } from "./agents.ts";
+import { FilePublications } from "../../remix/src/index.ts";
 import { adoptFolders, GameStore, objectStoreFromEnv, storeProjects } from "../../gamestore/src/index.ts";
 
 const config = loadConfig();
@@ -26,6 +27,8 @@ const app = createPartyServer(config, {
   games,
   gameStore,
   agents: (store) => partyAgents({ config, store, gameStore }),
+  // T-30 remix. "Is it published" comes from a small file until T-29's gallery store replaces it.
+  remix: { published: new FilePublications(config.gamesDir).get, worlds },
   // T-27 My games: last played = the newest world of the party (T-24).
   lastPlayed: (partyId) => worlds.listWorlds(partyId)[0]?.lastPlayedAt,
   routes: (express, store) =>

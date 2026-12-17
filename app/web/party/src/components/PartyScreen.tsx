@@ -10,6 +10,8 @@ import type { CalloutsApi } from "../net/callouts";
 import { calloutIsOurs, listenForCallouts, type GameCallout } from "../lib/callout";
 import { CalloutSheet } from "./CalloutSheet";
 import { CalloutsPanel } from "./CalloutsPanel";
+import { RemixBanner } from "./RemixPage";
+import type { RemixApi } from "../net/remix";
 
 export type Layout = "phone" | "desktop";
 type TabKey = "chat" | "board" | "party";
@@ -30,10 +32,12 @@ export interface PartyScreenProps {
   worlds?: WorldsApi;
   /** T-21: sends call-outs from the game; without it the sheet does not open. */
   callouts?: CalloutsApi;
+  /** T-30: shows "Remixing <game>" while the party is in the lobby or ideate; omitted in tests and the mock. */
+  remix?: RemixApi;
 }
 
 /** The lobby: Board, buddy chat and party panel; pure over the view. */
-export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds, callouts }: PartyScreenProps) {
+export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds, callouts, remix }: PartyScreenProps) {
   const [tab, setTab] = useState<TabKey>("chat");
   const id = useId();
   // T-21: a call-out from the game (a "Play here" frame or a game tab of this site) opens the sheet.
@@ -55,6 +59,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
     );
   }
   const me = view.me;
+  const remixLine = remix && (board.party.phase === "lobby" || board.party.phase === "ideate") ? <RemixBanner partyId={board.party.id} api={remix} /> : null;
   const buddyName = board.members.find((m) => m.id === me)?.buddy.name ?? "your buddy";
   const panels: Record<TabKey, ReactNode> = {
     chat: <ChatPanel buddyName={buddyName} chat={view.chat} typing={view.buddyTyping} send={send} />,
@@ -85,6 +90,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
         {sheet}
         <Notices view={view} onDismiss={onDismissNotice} onRetry={onRetry} />
         <PhaseBanner board={board} me={me} session={view.session} send={send} />
+        {remixLine}
         <div className="columns">
           <aside aria-label="Party" className="col col-party">
             {panels.party}
@@ -113,6 +119,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
       {sheet}
       <Notices view={view} onDismiss={onDismissNotice} onRetry={onRetry} />
       <PhaseBanner board={board} me={me} session={view.session} send={send} />
+        {remixLine}
       <div
         role="tablist"
         aria-label="Party views"

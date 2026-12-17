@@ -131,7 +131,10 @@ function readme(store: GameStore, id: string, version: string, commit: string, f
   const meta = store.meta(id);
   const text = (f: string) => (files.includes(f) ? store.read(id, f, version).toString("utf8") : undefined);
   const date = git(["show", "-s", "--format=%cI", commit], { gitDir: store.repoDir(id) });
-  const authors = git(["log", "--format=%aN", commit], { gitDir: store.repoDir(id) })
+  // T-30: a remix's history starts with the original's commits; only work after the remix point is credited here
+  // (the original's makers are in the "Remix of" section).
+  const since = meta.remixOf?.commit && /^[0-9a-f]{40,64}$/.test(meta.remixOf.commit) ? meta.remixOf.commit : undefined;
+  const authors = git(["log", "--format=%aN", since ? `${since}..${commit}` : commit], { gitDir: store.repoDir(id) })
     .split("\n")
     .map((s) => s.trim())
     .filter((s) => s && s !== "BuildParty");
@@ -160,6 +163,15 @@ function readme(store: GameStore, id: string, version: string, commit: string, f
   out.push(meta.kit ? `Started from the \`${meta.kit.name}\` kit.` : "No kit recorded.");
   if (meta.fromTag) out.push("", `Made from \`${meta.fromTag.gameId}\` version \`${meta.fromTag.version}\`.`);
   if (attribution) out.push("", attribution);
+  if (meta.remixOf) {
+    // T-30: the credit chain, frozen when the remix was made (nearest first).
+    out.push("", "## Remix of", "");
+    for (const [i, l] of [meta.remixOf, ...meta.remixOf.chain].entries()) {
+      const by = l.authors.length ? ` by ${l.authors.map(cell).join(", ")}` : "";
+      const gone = store.exists(l.gameId) ? "" : " (original removed)";
+      out.push(`${i === 0 ? "- Remix of" : "- which remixed"} "${cell(l.title)}"${by} (\`${cell(l.gameId)}\` version \`${cell(l.version)}\`)${gone}`);
+    }
+  }
   out.push("", "## Credits", "");
   out.push(credits.length ? credits.map((c) => `- ${cell(c)}`).join("\n") : "- The party that made it with BuildParty.");
   out.push("", "## Licenses", "");

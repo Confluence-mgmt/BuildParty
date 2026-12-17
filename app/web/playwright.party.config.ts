@@ -8,7 +8,8 @@ import { defineConfig } from "@playwright/test";
 // built client from the same origin, as the Docker image does.
 const PORT = Number(process.env.BP_PARTY_PORT ?? 2577);
 const BASE = `http://localhost:${PORT}`;
-const data = mkdtempSync(join(tmpdir(), "bp-party-e2e-"));
+// One data folder for the runner and its workers (T-30's remix test seeds a game into it).
+const data = process.env.BP_PARTY_E2E_DATA || (process.env.BP_PARTY_E2E_DATA = mkdtempSync(join(tmpdir(), "bp-party-e2e-")));
 
 export default defineConfig({
   testDir: "tests/party-e2e",
