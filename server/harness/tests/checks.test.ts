@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { genexCheckOk, genexFailure, parseSteps, provideGut, quiet } from "../src/checks.ts";
+import { GodotChecks, REPO_ROOT, genexCheckOk, genexFailure, parseSteps, provideGut, quiet } from "../src/checks.ts";
 import { listFiles } from "../src/workspace.ts";
 
 test("check.sh summary lines are parsed", () => {
@@ -32,7 +33,9 @@ test("genexFailure says why the whole-project load failed, in a line errorText p
 
 test("genexFailure names a sandbox that never started (confine.sh exit 70)", () => {
   assert.equal(genexFailure(70, null, false, 900, "find: ‘/x’: Permission denied\nconfine.sh: read-only / (mount: permission denied)"),
-    "ERROR: sandbox setup failed (confine.sh exit 70), Godot never ran: confine.sh: read-only / (mount: permission denied)");
+    "ERROR: sandbox setup failed (exit 70), Godot never ran: confine.sh: read-only / (mount: permission denied)");
+  assert.equal(genexFailure(70, null, false, 900, "with-display.sh: try 3 of 3 on :92: Xvfb exited: boom\nwith-display.sh: no virtual display after 3 tries"),
+    "ERROR: sandbox setup failed (exit 70), Godot never ran: with-display.sh: no virtual display after 3 tries");
 });
 
 test("genexCheckOk and genexFailure agree on what counts as an error", () => {
@@ -215,5 +218,84 @@ test("provideGut replaces a cache folder left without a stamp and keeps a ready 
     assert.ok(existsSync(join(f.copy, "addons/gut/.bp-version")), "GUT copied from the ready cache");
   } finally {
     rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+// with-display.sh (batch 6: a robot baseline died with exit 70 and no reason
+// in the log): it retries Xvfb and prints why each try failed.
+const WITH_DISPLAY = join(import.meta.dirname, "../../../scripts/ci/with-display.sh");
+
+test("with-display.sh says why after every failed Xvfb try, then exits 70", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-xvfb-"));
+  try {
+    const fake = join(dir, "Xvfb");
+    writeFileSync(fake, "#!/bin/sh\necho 'Fatal server error: cannot open log' >&2\nexit 1\n", { mode: 0o755 });
+    const r = spawnSync("bash", [WITH_DISPLAY, "true"], { encoding: "utf8", env: { ...process.env, BP_XVFB: fake, BP_XVFB_WAIT: "1" } });
+    assert.equal(r.status, 70);
+    assert.equal((r.stderr.match(/with-display\.sh: try \d of 3 on :\d+: Xvfb exited: Fatal server error/g) ?? []).length, 3, r.stderr);
+    assert.match(r.stderr, /no virtual display after 3 tries, last: Xvfb exited: Fatal server error/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("with-display.sh runs the command once a later Xvfb try works, with its exit code", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-xvfb-"));
+  try {
+    const fake = join(dir, "Xvfb");
+    // First try: exits. Second try: opens the display socket and stays up.
+    writeFileSync(fake, `#!/usr/bin/env python3
+import os, signal, socket, sys, time
+signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
+mark = ${JSON.stringify(join(dir, "tried"))}
+if not os.path.exists(mark):
+    open(mark, "w").close(); sys.exit(1)
+os.makedirs("/tmp/.X11-unix", exist_ok=True)
+path = "/tmp/.X11-unix/X" + sys.argv[1][1:]
+s = socket.socket(socket.AF_UNIX); s.bind(path)
+try:
+    time.sleep(30)
+finally:
+    os.unlink(path)
+`, { mode: 0o755 });
+    const r = spawnSync("bash", [WITH_DISPLAY, "sh", "-c", 'echo "display=$DISPLAY"; exit 3'], { encoding: "utf8", env: { ...process.env, BP_XVFB: fake, BP_XVFB_WAIT: "5" } });
+    assert.equal(r.status, 3, r.stderr);
+    assert.match(r.stdout, /display=:\d+/);
+    assert.match(r.stderr, /try 1 of 3 .*Xvfb exited/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a sandbox setup failure (exit 70, no steps) skips the Genex load and says why, in both modes", async () => {
+  for (const mode of ["import", "check"] as const) {
+    // Outside /tmp: the sandbox gives the check a private /tmp.
+    mkdirSync(join(REPO_ROOT, "build"), { recursive: true });
+    const root = mkdtempSync(join(REPO_ROOT, "build", "bp-setup70-"));
+    const display = process.env.DISPLAY;
+    process.env.DISPLAY = ":0"; // no with-display.sh wrapper for the stub
+    try {
+      const repo = join(root, "repo");
+      mkdirSync(join(repo, "scripts/ci"), { recursive: true });
+      for (const name of ["import.sh", "check.sh"]) {
+        writeFileSync(join(repo, "scripts/ci", name), "#!/bin/sh\necho 'with-display.sh: no virtual display after 3 tries, last: Xvfb exited: boom' >&2\nexit 70\n", { mode: 0o755 });
+      }
+      const called = join(root, "godot-called");
+      const godot = join(root, "godot");
+      writeFileSync(godot, `#!/bin/sh\ntouch ${called}\necho GENEX_CHECKED 1\n`, { mode: 0o755 });
+      const copy = join(root, "game");
+      mkdirSync(copy);
+      writeFileSync(join(copy, "project.godot"), "config_version=5\n");
+      const checks = new GodotChecks({ mode, repoRoot: repo, godot, allowUnisolated: true, timeoutMs: 30_000 });
+      const r = await checks.run(copy, join(root, "out"));
+      assert.equal(r.ok, false, mode);
+      assert.deepEqual(r.steps, [{ name: "sandbox", ok: false }], mode);
+      assert.equal(existsSync(called), false, `${mode}: Genex load skipped`);
+      assert.match(r.logTail.trimEnd().split("\n").at(-1)!, /^ERROR: sandbox setup failed \(exit 70\), Godot never ran: with-display\.sh: .*boom/, mode);
+    } finally {
+      if (display === undefined) delete process.env.DISPLAY;
+      else process.env.DISPLAY = display;
+      rmSync(root, { recursive: true, force: true });
+    }
   }
 });
