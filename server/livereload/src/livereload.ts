@@ -27,7 +27,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } 
 import { dirname, join, relative } from "node:path";
 import type { GameInfo, ReloadHook, StartRequest, StartResult } from "../../gamehost/src/index.ts";
 import { classify, type Classification, type ReloadPath } from "./classify.ts";
-import { Control, readJson, type ControlResult } from "./control.ts";
+import { Control, readJson, writeJsonAtomic, type ControlResult } from "./control.ts";
 import { diffGames, type GameDiff } from "./diff.ts";
 import { buildPack, importGame, ROOT_SKIP } from "./pack.ts";
 
@@ -359,7 +359,7 @@ export class LiveReload {
   /** Server-side list a restarted server (crash restart) loads before the world starts. */
   private writePatches(partyId: string, p: Party): void {
     mkdirSync(join(this.o.workDir, partyId), { recursive: true });
-    writeFileSync(this.patchesFile(partyId), JSON.stringify({ base: p.base, patches: p.patches }));
+    writeJsonAtomic(this.patchesFile(partyId), { base: p.base, patches: p.patches });
   }
 
   private async installBuild(partyId: string, dir: string, version: string): Promise<string> {

@@ -10,7 +10,7 @@
 // Needs GODOT (scripts/ci/install-godot.sh); skipped without it.
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -114,7 +114,10 @@ function seen(name: string): Seen | undefined {
 }
 
 function command(name: string, cmd: Record<string, unknown>): void {
-  writeFileSync(join(root, `cmd-${name}.json`), JSON.stringify({ ...cmd, seq: ++cmdSeq }));
+  // Atomic (tmp + rename): the driver polls this file and must never read it half-written.
+  const file = join(root, `cmd-${name}.json`);
+  writeFileSync(`${file}.tmp`, JSON.stringify({ ...cmd, seq: ++cmdSeq }));
+  renameSync(`${file}.tmp`, file);
 }
 
 async function until<T>(what: string, fn: () => T | undefined | false, ms = 20_000): Promise<T> {
