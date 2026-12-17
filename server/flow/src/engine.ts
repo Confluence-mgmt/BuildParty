@@ -6,7 +6,7 @@
 //
 // State is plain JSON so the web API can store it between requests.
 import { cap, findCreep, findIp, laterOf, oneLine, splitList, trimCreep } from "./guard.ts";
-import { DEFAULT_GENRE, GENRES, detectGenre, genreById, kitBySlug, kitFor, KITS, type Genre, type Kit } from "./kits.ts";
+import { DEFAULT_GENRE, GENRES, detectGenre, genreById, kitBySlug, kitFor, kitOptions, KITS, type Genre, type Kit } from "./kits.ts";
 import type { FlowModel } from "./model.ts";
 import { buildOutputs } from "./outputs.ts";
 import { nearestStyle, styleById, stylesFor } from "./style.ts";
@@ -244,7 +244,7 @@ export function genreOf(st: FlowState): Genre {
 
 export function kitOf(st: FlowState): Kit {
   const k = st.answers.kit;
-  return (typeof k === "string" && kitBySlug(k)) || kitFor(genreOf(st).id);
+  return (typeof k === "string" && kitBySlug(k)) || kitFor(genreOf(st).id, { party: st.party });
 }
 
 export function toneOf(st: FlowState): string {
@@ -331,11 +331,15 @@ function baseQuestion(st: FlowState): Question {
         };
       case "kit": {
         const g = genreOf(st);
-        const opts = [g.kit, ...g.alternatives].map((s) => kitBySlug(s)!).map((k) => ({ id: k.slug, label: k.label }));
+        const opts = kitOptions(g.id, { party: st.party }).map((k) => ({ id: k.slug, label: k.label }));
+        const rec = opts[0].id;
+        const shared = kitBySlug(rec)?.policy === "multiplayer";
         return {
           text: "Which starter kit do we build on? Each is a working Godot project.",
-          options: opts, recommended: g.kit, recommendedLabel: label(opts, g.kit),
-          why: "It's the closest working template to your genre, so the first build already plays.",
+          options: opts, recommended: rec, recommendedLabel: label(opts, rec),
+          why: shared
+            ? "It's a shared world already: everyone in the party spawns in and plays together from the first build."
+            : "It's the closest working template to your genre, so the first build already plays.",
           allowFree: true,
         };
       }
@@ -368,6 +372,13 @@ function baseQuestion(st: FlowState): Question {
         };
       }
       case "players":
+        if (st.party && kitOf(st).policy === "multiplayer") {
+          return {
+            text: "How many players?", options: PLAYERS, recommended: "online", recommendedLabel: label(PLAYERS, "online"),
+            why: "Your kit is a shared world: friends join the same game from their own phones or computers.",
+            allowFree: true,
+          };
+        }
         return {
           text: "How many players?", options: PLAYERS, recommended: "solo", recommendedLabel: "1 player",
           why: "Playing together arrives with the party layer; a solo version is the fastest to test.",
@@ -569,6 +580,12 @@ function handle(st: FlowState, q: Question, raw: string, useDefault: boolean): R
       const o = matchOption(raw, PLAYERS);
       // Solo rules on purpose: this step asks exactly whether the game is multiplayer.
       const multi = (o && o.id !== "solo") || (!o && findCreep(raw).some((c) => c.later.startsWith("Multiplayer"))) || /\b([2-9]|two|three|four) players?\b/i.test(raw);
+      const local = o?.id === "local" || /screen|couch|local/i.test(raw);
+      if (st.party && kitOf(st).policy === "multiplayer" && multi && !local) {
+        // A multiplayer kit (T-19) plays online from the first build.
+        a.players = "online";
+        return { step, value: "online", usedDefault: false };
+      }
       a.players = "solo";
       if (multi) {
         const what = o?.id === "local" || /screen|couch|local/i.test(raw) ? "Local multiplayer on one screen" : "Online play with friends";

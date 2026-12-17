@@ -5,6 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { AUDIO, genreOf, kitOf, SCOPES, TARGETS, TONES, type FlowState } from "./engine.ts";
+import { kitBySlug, kitFolder, type Kit, type KitPolicy } from "./kits.ts";
 import { cap, findCreep, findIp, oneLine, type ScopeContext } from "./guard.ts";
 import type { BriefRewrite, FlowModel } from "./model.ts";
 import { validate } from "./schema.ts";
@@ -24,6 +25,7 @@ export function draftGameSoul(st: FlowState): GameSoul {
   const a = st.answers;
   const g = genreOf(st);
   const kit = kitOf(st);
+  const online = a.players === "online" && kit.policy === "multiplayer";
   const scope = SCOPES.find((s) => s.id === a.scope) ?? SCOPES[0];
   const artId = String(a.artStyle);
   return {
@@ -37,11 +39,14 @@ export function draftGameSoul(st: FlowState): GameSoul {
     audioMood: pick(AUDIO, a.audioMood),
     scope: { size: scope.id === "tiny" ? "tiny" : "one-sitting", playMinutes: scope.minutes, summary: scope.summary || SCOPES[0].summary },
     winCondition: g.winCondition,
-    notThis: "Not a long or online game: one player, one level, one sitting.",
+    notThis: online
+      ? "Not a long game: one shared level, one sitting; friends drop in and out."
+      : "Not a long or online game: one player, one level, one sitting.",
     kit: { slug: kit.slug, label: kit.label },
     camera: kit.camera,
     controls: a.controls === "kit" || !a.controls ? kit.controls : oneLine(String(a.controls)),
-    playerCount: { min: 1, max: 1 },
+    // A multiplayer kit (T-19) holds up to 6 friends, the party cap.
+    playerCount: online ? { min: 1, max: 6 } : { min: 1, max: 1 },
     platforms: [...(TARGETS.find((t) => t.id === a.target) ?? TARGETS[0]).platforms],
     later: [...st.later],
   };
@@ -139,10 +144,11 @@ export function mergeBrief(soul: GameSoul, style: StyleBible, r: BriefRewrite | 
 
 // ---------------------------------------------------------------- plan
 
-export function buildPlan(game: string, soul: GameSoul, style: StyleBible, policy: "vendored" | "on-demand"): BuildPlan {
+export function buildPlan(game: string, soul: GameSoul, style: StyleBible, policy: KitPolicy): BuildPlan {
   const slug = soul.kit.slug;
-  const copy = `cp -r vendor/summer/templates/${slug}/. ${game}/`;
-  const setup = policy === "vendored" ? copy : `scripts/vendor/sync.sh fetch summer-template-${slug} && ${copy}`;
+  const folder = kitFolder(kitBySlug(slug) ?? { slug, policy } as Kit);
+  const copy = `cp -r ${folder ?? `vendor/summer/templates/${slug}`}/. ${game}/`;
+  const setup = policy === "on-demand" ? `scripts/vendor/sync.sh fetch summer-template-${slug} && ${copy}` : copy;
   const tasks: PlanTask[] = [];
   const add = (title: string, task: string, acceptance: string[], dependsOn: string[]) => {
     const id = `P-${String(tasks.length + 1).padStart(2, "0")}`;
@@ -152,7 +158,9 @@ export function buildPlan(game: string, soul: GameSoul, style: StyleBible, polic
   const phone = soul.platforms.includes("mobile-web") ? " Add on-screen touch buttons for every control, sized for a phone." : "";
   const start = add(
     "Make the kit yours",
-    `Turn the starter kit (${soul.kit.label}) into "${soul.name}": show the title "${soul.name}" on the first screen, set window/stretch/mode="canvas_items" so it fills a phone screen, and start the player in one level. Camera: ${soul.camera}. Controls: ${soul.controls}.${phone} Read .buildparty/GameSoul.md first.`,
+    policy === "multiplayer"
+      ? `Turn the shared-world starter kit (${soul.kit.label}) into "${soul.name}": show the title "${soul.name}" in the HUD and keep it multiplayer (read KIT.md first: the server runs gameplay, players only send input, every new thing gets a bp_id and a place in WorldState). Camera: ${soul.camera}. Controls: ${soul.controls}. Read .buildparty/GameSoul.md first.`
+      : `Turn the starter kit (${soul.kit.label}) into "${soul.name}": show the title "${soul.name}" on the first screen, set window/stretch/mode="canvas_items" so it fills a phone screen, and start the player in one level. Camera: ${soul.camera}. Controls: ${soul.controls}.${phone} Read .buildparty/GameSoul.md first.`,
     [`The first screen shows the title "${soul.name}"`, "The player character is visible in the level"],
     [],
   );

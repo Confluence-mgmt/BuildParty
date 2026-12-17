@@ -16,7 +16,8 @@ export interface GameSoul {
   kit: { slug: string; label: string };
   camera: string;
   controls: string;
-  playerCount: { min: 1; max: 1 };
+  /** max 1 = solo; up to 6 for a shared-world (multiplayer) kit. */
+  playerCount: { min: 1; max: number };
   platforms: Platform[];
   later: string[];
 }
@@ -49,7 +50,7 @@ export interface BuildPlan {
   game: string;
   gameSoul: ".buildparty/GameSoul.md";
   styleBible: ".buildparty/style-bible.md";
-  kit: { slug: string; policy: "vendored" | "on-demand"; setup: string };
+  kit: { slug: string; policy: "vendored" | "on-demand" | "multiplayer"; setup: string };
   tasks: PlanTask[];
 }
 

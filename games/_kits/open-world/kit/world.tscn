@@ -1,0 +1,99 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://kit/world.gd" id="1_kit"]
+[ext_resource type="Script" path="res://scripts/world_generator.gd" id="1_world"]
+[ext_resource type="Script" path="res://scripts/weather_system.gd" id="5_weather"]
+[ext_resource type="Script" path="res://kit/world_state.gd" id="6_state"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_world"]
+sky_top_color = Color(0.12, 0.25, 0.37, 1)
+sky_horizon_color = Color(0.63, 0.73, 0.72, 1)
+ground_bottom_color = Color(0.06, 0.08, 0.08, 1)
+ground_horizon_color = Color(0.42, 0.5, 0.48, 1)
+sun_angle_max = 18.0
+sun_curve = 0.09
+
+[sub_resource type="Sky" id="Sky_world"]
+sky_material = SubResource("ProceduralSkyMaterial_world")
+
+[sub_resource type="Environment" id="Environment_world"]
+background_mode = 2
+sky = SubResource("Sky_world")
+ambient_light_source = 3
+ambient_light_color = Color(0.62, 0.7, 0.74, 1)
+ambient_light_energy = 0.62
+reflected_light_source = 2
+tonemap_mode = 2
+fog_light_color = Color(0.62, 0.7, 0.71, 1)
+fog_light_energy = 0.7
+fog_density = 0.0009
+fog_height = -25.0
+fog_height_density = 0.003
+
+[node name="World" type="Node3D"]
+script = ExtResource("1_kit")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_world")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.88294756, 0.36994863, -0.2890356, 0, 0.6156615, 0.7880107, 0.46947157, -0.6957722, 0.5435968, 0, 0, 0)
+light_color = Color(1, 0.93, 0.8, 1)
+light_energy = 1.25
+shadow_enabled = true
+directional_shadow_max_distance = 520.0
+
+[node name="SkyFill" type="DirectionalLight3D" parent="."]
+transform = Transform3D(-0.7880108, -0.37903905, 0.48514786, 0, 0.7880108, 0.6156615, -0.61566144, 0.4851479, -0.620961, 0, 0, 0)
+light_color = Color(0.55, 0.72, 0.86, 1)
+light_energy = 0.52
+
+[node name="WeatherSystem" type="Node3D" parent="."]
+script = ExtResource("5_weather")
+default_weather = "CLEAR"
+
+[node name="WorldGenerator" type="Node3D" parent="."]
+script = ExtResource("1_world")
+generate_on_ready = false
+world_seed = 1847
+chunk_count = 3
+chunk_size = 128.0
+chunk_resolution = 24
+branch_count = 2
+decoration_count = 300
+tree_count = 220
+rock_count = 90
+high_place_count = 2
+interactive_prop_count = 0
+
+[node name="Players" type="Node3D" parent="."]
+
+[node name="Things" type="Node3D" parent="."]
+
+[node name="WorldState" type="Node" parent="."]
+script = ExtResource("6_state")
+
+[node name="WaitCamera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.7071068, 0.7071068, 0, -0.7071068, 0.7071068, 0, 160, 160)
+far = 2200.0
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Status" type="Label" parent="HUD"]
+offset_left = 16.0
+offset_top = 10.0
+offset_right = 1200.0
+offset_bottom = 40.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 20
+text = "building the world..."
+
+[node name="Stats" type="Label" parent="HUD"]
+offset_left = 16.0
+offset_top = 42.0
+offset_right = 1200.0
+offset_bottom = 76.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 24
