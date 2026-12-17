@@ -1,0 +1,5 @@
+{"version":1,"assets":[
+{"file":"assets/hero.png","kind":"sprite","provider":"placeholder","model":"shapes","license":"CC0-1.0 (generated placeholder)"},
+{"file":"assets/tile.png","kind":"tile","provider":"fal","model":"flux-schnell","license":"Apache-2.0 model output, owned by the game's makers"},
+{"file":"assets/coin.png","kind":"sprite","provider":"placeholder","model":"shapes","license":"CC0-1.0 (generated placeholder)"}
+]}

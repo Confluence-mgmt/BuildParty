@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import type { Account, AccountApi, MyGame } from "../net/account";
 import { localSeats } from "../lib/seats";
 import { loadSeat, saveSeat } from "../lib/seat";
+import { SignupConsent } from "../../../legal/LegalPages";
 
 function message(e: unknown): string {
   const text = e instanceof Error ? e.message : String(e);
@@ -145,6 +146,7 @@ export function AccountPage({ api }: { api: AccountApi }) {
             <button type="submit" disabled={busy || !name.trim()}>
               Save my stuff
             </button>
+            <SignupConsent />
             {local.seats.length > 0 && (
               <p className="hint">
                 Brings along {local.seats.length} part{local.seats.length === 1 ? "y" : "ies"} from this browser.

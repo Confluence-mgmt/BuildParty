@@ -10,6 +10,7 @@ import { httpGalleryApi, type GalleryApi } from "./net/gallery";
 import { connectColyseus, type Connect } from "./net/connection";
 import { AdminPage } from "./components/Safety";
 import { httpSafetyApi, type SafetyApi } from "./net/safety";
+import { LegalDoc, LegalIndex, LicencesPage, SiteFooter } from "../../legal/LegalPages";
 
 const defaultAccounts = httpAccountApi();
 const defaultGallery = httpGalleryApi();
@@ -41,8 +42,12 @@ export function App({
         <Route path="/gallery" element={<GalleryPage api={gallery} />} />
         <Route path="/gallery/:slug" element={<GamePage api={gallery} />} />
         <Route path="/admin" element={<AdminPage api={safety} />} />
+        <Route path="/legal" element={<LegalIndex />} />
+        <Route path="/legal/licenses" element={<LicencesPage />} />
+        <Route path="/legal/:page" element={<LegalDoc />} />
         <Route path="*" element={<p className="page">Nothing here. Open your invite link again.</p>} />
       </Routes>
+      <SiteFooter />
     </BrowserRouter>
   );
 }
