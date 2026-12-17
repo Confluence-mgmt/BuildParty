@@ -74,9 +74,9 @@ def git_branch(root: Path) -> str:
 def current_task(root: Path) -> str | None:
     if os.environ.get("BP_TASK"):
         return os.environ["BP_TASK"]
-    m = re.search(r"t-?(\d{2})", git_branch(root), re.IGNORECASE)
+    m = re.search(r"t-?(\d{2}[a-z]?)(?![a-z0-9])", git_branch(root), re.IGNORECASE)
     if m:
-        return f"T-{m.group(1)}"
+        return f"T-{m.group(1).lower()}"
     marker = root / ".claude" / "current-task"
     if marker.is_file():
         return marker.read_text().strip() or None
@@ -85,12 +85,16 @@ def current_task(root: Path) -> str | None:
 
 def allowed_protected(root: Path) -> list[str]:
     task = current_task(root)
-    m = re.search(r"(\d{2})", task or "")
+    m = re.search(r"(\d{2}[a-z]?)(?![a-z0-9])", task or "", re.IGNORECASE)
     if not m:
         return []
-    for f in sorted((root / "docs" / "tasks").glob(f"T-{m.group(1)}*.md")):
+    tid = f"T-{m.group(1).lower()}"
+    # Exact id only: T-05 reads T-05.md or T-05-*.md, never T-05b-*.md.
+    files = [f for f in sorted((root / "docs" / "tasks").glob("T-*.md"))
+             if f.stem.lower() == tid.lower() or f.stem.lower().startswith(tid.lower() + "-")]
+    for f in files:
         for line in f.read_text().splitlines():
-            hit = re.match(r"\W*allowed protected paths\W*:?\s*(.*)", line, re.IGNORECASE)
+            hit = re.match(r"\W*allowed protected paths\W*?:[\s*]*(.*)", line, re.IGNORECASE)
             if hit:
                 return [p.strip().strip("`") for p in hit.group(1).split(",")
                         if p.strip() and not p.strip().startswith("(")]

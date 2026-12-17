@@ -81,5 +81,6 @@ writes it with diffs and logs to `build/harness/<run id>/`.
 
 - CI needs no API key: every role sits behind an interface with fakes.
 - The live end-to-end test (`make harness-live`) needs `ANTHROPIC_API_KEY`.
-  Its workflow is drafted in `server/harness/ci/harness-live.yml` and goes in
-  `.github/workflows/` once a task or Mike may edit `.github/`.
+  Its workflow is `.github/workflows/harness-live.yml` (moved there by
+  T-05b). It runs only by hand (`workflow_dispatch`), because a run can cost
+  up to about $20.

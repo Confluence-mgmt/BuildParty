@@ -30,11 +30,18 @@ jobs:
   test:
     name: test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # The template import test (T-03) and the harness Godot check (T-05)
+      # install the pinned Godot; share the Godot jobs' cache.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/godot
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
       - run: make test
 
   # T-02 Godot checks. `games` finds every folder under games/ with a project.godot,
@@ -68,8 +75,10 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/buildparty/godot
-          key: godot-editor-${{ hashFiles('scripts/ci/godot-version') }}
-      - run: scripts/ci/import.sh games/${{ matrix.game }}
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      - env:
+          GAME: ${{ matrix.game }}
+        run: scripts/ci/import.sh "games/$GAME"
 
   godot-test:
     name: godot-test (${{ matrix.game }})
@@ -85,8 +94,10 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/buildparty/godot
-          key: godot-editor-${{ hashFiles('scripts/ci/godot-version') }}
-      - run: scripts/ci/test.sh games/${{ matrix.game }}
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      - env:
+          GAME: ${{ matrix.game }}
+        run: scripts/ci/test.sh "games/$GAME"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -108,12 +119,14 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/buildparty/godot
-          key: godot-editor-${{ hashFiles('scripts/ci/godot-version') }}
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
       - uses: actions/cache@v4
         with:
           path: ~/.local/share/godot/export_templates
-          key: godot-web-templates-${{ hashFiles('scripts/ci/godot-version') }}
-      - run: scripts/ci/export-web.sh games/${{ matrix.game }}
+          key: godot-web-templates-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      - env:
+          GAME: ${{ matrix.game }}
+        run: scripts/ci/export-web.sh "games/$GAME"
       - uses: actions/upload-artifact@v4
         with:
           name: web-${{ matrix.game }}
@@ -137,16 +150,20 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/buildparty/godot
-          key: godot-editor-${{ hashFiles('scripts/ci/godot-version') }}
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
       - name: Install xvfb and Mesa (software OpenGL)
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 > /dev/null
-      - run: scripts/ci/screenshot.sh games/${{ matrix.game }}
+      - env:
+          GAME: ${{ matrix.game }}
+        run: scripts/ci/screenshot.sh "games/$GAME"
       - name: Print screenshot as base64 (for reviewers and agents without artifact access)
+        env:
+          GAME: ${{ matrix.game }}
         run: |
           echo "::group::screenshot.png base64"
-          base64 -w0 build/ci/${{ matrix.game }}/screenshot.png
+          base64 -w0 "build/ci/$GAME/screenshot.png"
           echo
           echo "::endgroup::"
       - id: upload
@@ -202,16 +219,18 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/buildparty/godot
-          key: godot-editor-${{ hashFiles('scripts/ci/godot-version') }}
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
       - uses: actions/cache@v4
         with:
           path: ~/.local/share/godot/export_templates
-          key: godot-web-templates-${{ hashFiles('scripts/ci/godot-version') }}
+          key: godot-web-templates-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
       - name: Install xvfb and Mesa (software OpenGL)
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 > /dev/null
-      - run: scripts/ci/check.sh games/${{ matrix.game }}
+      - env:
+          GAME: ${{ matrix.game }}
+        run: scripts/ci/check.sh "games/$GAME"
 
   # Required status check. Branch protection requires a check named "ci".
   # Every new job must be added to needs below.

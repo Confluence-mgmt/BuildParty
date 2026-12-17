@@ -2,7 +2,7 @@
 # Install the pinned Godot editor (version in scripts/ci/godot-version) and print its path.
 # --templates also installs the Web export templates. Reuses the cache when present.
 set -euo pipefail
-HERE=$(cd "$(dirname "$0")" && pwd)
+source "$(dirname "$0")/lib.sh"
 VERSION=$(tr -d '[:space:]' < "$HERE/godot-version")
 CACHE=${BP_GODOT_CACHE:-$HOME/.cache/buildparty/godot}/$VERSION
 BIN=$CACHE/Godot_v${VERSION}-stable_linux.x86_64
@@ -16,7 +16,7 @@ if [ ! -x "$BIN" ]; then
   mkdir -p "$CACHE"
   tmp=$(mktemp -d)
   fetch "$BASE/Godot_v${VERSION}-stable_linux.x86_64.zip" "$tmp/godot.zip"
-  sha256sum "$tmp/godot.zip" >&2
+  bp_verify_sha256 "$tmp/godot.zip" "Godot_v${VERSION}-stable_linux.x86_64.zip"
   unzip -q -o "$tmp/godot.zip" -d "$CACHE"
   chmod +x "$BIN"
   rm -rf "$tmp"
@@ -27,7 +27,7 @@ if [ "${1:-}" = "--templates" ] && [ ! -f "$TPL_DIR/web_nothreads_release.zip" ]
   mkdir -p "$TPL_DIR"
   tmp=$(mktemp -d)
   fetch "$BASE/Godot_v${VERSION}-stable_export_templates.tpz" "$tmp/templates.tpz"
-  sha256sum "$tmp/templates.tpz" >&2
+  bp_verify_sha256 "$tmp/templates.tpz" "Godot_v${VERSION}-stable_export_templates.tpz"
   unzip -q -j -o "$tmp/templates.tpz" templates/version.txt \
     templates/web_nothreads_release.zip templates/web_nothreads_debug.zip -d "$TPL_DIR"
   rm -rf "$tmp"

@@ -80,6 +80,24 @@ class GuardTest(unittest.TestCase):
             self.run_guard("Write", {"file_path": ".github/workflows/ci.yml"}, task="T-03"), 2
         )
 
+    def test_lettered_task_reads_its_own_file(self) -> None:
+        tasks = self.root / "docs" / "tasks"
+        (tasks / "T-05-harness.md").write_text("# T-05\n\n- Allowed protected paths: vendor/\n")
+        (tasks / "T-05b-ci.md").write_text(
+            "# T-05b\n\n- Allowed protected paths: .github/workflows/\n"
+        )
+        wf = {"file_path": ".github/workflows/x.yml"}
+        vendor = {"file_path": "vendor/x/LICENSE"}
+        self.assertEqual(self.run_guard("Write", wf, task="T-05b"), 0)
+        self.assertEqual(self.run_guard("Write", vendor, task="T-05b"), 2)
+        self.assertEqual(self.run_guard("Write", vendor, task="T-05"), 0)
+        self.assertEqual(self.run_guard("Write", wf, task="T-05"), 2)
+        (tasks / "T-07-gates.md").write_text("- **Allowed protected paths:** .github/workflows/\n")
+        self.assertEqual(self.run_guard("Write", wf, task="T-07"), 0)
+        self.git("checkout", "-q", "-b", "task/T-05b-ci")
+        self.assertEqual(self.run_guard("Write", wf), 0)
+        self.assertEqual(self.run_guard("Write", vendor), 2)
+
     def test_allows_normal_edits(self) -> None:
         self.assertEqual(self.run_guard("Write", {"file_path": "server/src/room.ts"}), 0)
         self.assertEqual(self.run_guard("Edit", {"file_path": "docs/PROGRESS.md"}), 0)

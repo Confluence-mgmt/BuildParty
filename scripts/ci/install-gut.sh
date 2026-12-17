@@ -13,7 +13,7 @@ echo "Installing GUT $VERSION into $GAME/addons/gut" >&2
 tmp=$(mktemp -d)
 curl -fsSL --retry 4 --retry-delay 3 -o "$tmp/gut.zip" \
   "https://github.com/bitwes/Gut/archive/refs/tags/v${VERSION}.zip"
-sha256sum "$tmp/gut.zip" >&2
+bp_verify_sha256 "$tmp/gut.zip" "Gut-${VERSION}.zip"
 unzip -q "$tmp/gut.zip" -d "$tmp"
 src=$(find "$tmp" -mindepth 3 -maxdepth 3 -type d -path '*/addons/gut' | head -n 1)
 if [ -z "$src" ]; then
