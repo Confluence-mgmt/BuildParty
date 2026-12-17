@@ -48,7 +48,12 @@ export interface CalloutJob {
   screenshotPath?: string;
 }
 
-export type CalloutRunner = (job: CalloutJob) => Promise<{ ok: boolean; gate?: Gate; detail?: string }>;
+/**
+ * `liveFailed` (T-20b): the change passed its gates but could not go live in
+ * the world (the world rolled back); the caller hears it is still being
+ * worked on rather than that its checks failed.
+ */
+export type CalloutRunner = (job: CalloutJob) => Promise<{ ok: boolean; gate?: Gate; detail?: string; liveFailed?: string }>;
 
 export interface RouterOptions {
   board(): BoardState;
@@ -88,6 +93,8 @@ interface Rec {
   reasks: number;
   shotPath?: string;
   awaitingWorld?: boolean;
+  /** T-20b: the fix passed its gates but did not go live (the world rolled back). */
+  liveFailed?: string;
 }
 
 const randomId = () => {
@@ -152,11 +159,26 @@ export class CalloutRouter {
     });
   }
 
-  /** T-20: the live world now runs the newest build; every done call-out is announced. */
-  worldUpdated(): Promise<void> {
+  /** T-20b: tasks whose change is live although their Board task is not done yet (the reload came first). */
+  private liveTasks = new Set<string>();
+
+  /**
+   * T-20: the live world runs a new version (world.reloaded). With task ids
+   * (T-20b), only the call-outs of those tasks are announced ("Fixed, take a
+   * look!"): the version that contains their fix is live; a task that is not
+   * done yet is remembered and announced when it is. Without ids (a world
+   * that just started runs everything merged), every done call-out is.
+   */
+  worldUpdated(taskIds?: string[]): Promise<void> {
     return this.serial(async () => {
       let n = 0;
-      for (const rec of this.recs) if (rec.awaitingWorld) (this.fixed(rec), n++);
+      const ids = taskIds ? new Set(taskIds) : undefined;
+      for (const rec of this.recs) {
+        const id = rec.callout.taskId;
+        if (ids && (!id || !ids.has(id))) continue;
+        if (rec.awaitingWorld) (this.fixed(rec), n++);
+        else if (id && rec.callout.status === "open") this.liveTasks.add(id);
+      }
       if (n) this.changed();
     });
   }
@@ -334,7 +356,7 @@ export class CalloutRouter {
         }
         const doing = this.o.act("setTaskStatus", { taskId: task.id, status: "doing" });
         if (!doing.ok) return this.log(`call-out ${c.id}: could not start: ${doing.error.code}`);
-        let out: { ok: boolean; gate?: Gate; detail?: string };
+        let out: Awaited<ReturnType<CalloutRunner>>;
         try {
           out = await run({
             calloutId: c.id,
@@ -355,6 +377,7 @@ export class CalloutRouter {
           const fin = this.o.act("setTaskStatus", { taskId: task.id, status: "done", gate });
           if (!fin.ok) this.o.act("setTaskStatus", { taskId: task.id, status: "failed", gate });
         } else {
+          if (out.liveFailed) rec.liveFailed = out.liveFailed;
           this.o.act("setTaskStatus", { taskId: task.id, status: "failed", ...(out.gate ? { gate: out.gate } : {}) });
           this.log(`call-out ${c.id}: the lane's agent failed: ${out.detail ?? "no detail"}`);
         }
@@ -382,13 +405,19 @@ export class CalloutRouter {
   private taskMoved(rec: Rec, status: string): boolean {
     const c = rec.callout;
     if (status === "done" && c.status === "open" && !rec.awaitingWorld) {
-      if (this.o.waitForWorld) rec.awaitingWorld = true;
+      const live = c.taskId !== undefined && this.liveTasks.delete(c.taskId);
+      if (this.o.waitForWorld && !live) rec.awaitingWorld = true;
       else this.fixed(rec);
       return true;
     }
     if (status === "failed" && c.status === "open") {
       c.status = "failed";
-      void this.o.say(c.memberId, `The fix for the ${rec.thing} didn't pass its checks yet. It's still on the Board.`);
+      if (c.taskId) this.liveTasks.delete(c.taskId);
+      const said = rec.liveFailed
+        ? `The fix for the ${rec.thing} passed its checks but couldn't go live in the world yet (${rec.liveFailed.split("\n")[0]!.slice(0, 160)}). It's still being worked on.`
+        : `The fix for the ${rec.thing} didn't pass its checks yet. It's still on the Board.`;
+      rec.liveFailed = undefined;
+      void this.o.say(c.memberId, said);
       return true;
     }
     if ((status === "todo" || status === "doing") && c.status === "failed") {

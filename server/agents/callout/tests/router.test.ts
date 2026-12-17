@@ -308,3 +308,47 @@ test("review fixes: a slow model falls back; a caller who leaves drops their unc
   assert.equal(h.router.wants("m2"), false);
   await h.router.settled();
 });
+
+test("T-20b: Fixed only for the tasks in the version that went live; a reload before the task is done counts; a failed reload says it's still being worked on", async () => {
+  // Two call-outs, both merged; the world reloads only the first one's version.
+  const h = setup({ waitForWorld: true });
+  await h.router.submit("m3", req({ chips: ["too-fast"], objectId: "enemy_2", scene: "kit/scenes/Enemy.tscn" }));
+  await h.router.hear("m3", "yes");
+  await h.router.submit("m1", req({ chips: ["too-big"], objectId: "coin_1", scene: "kit/scenes/Coin.tscn" }));
+  await h.router.hear("m1", "yes");
+  await h.router.settled();
+  const [a, b] = h.router.list();
+  assert.equal(a!.status, "open");
+  assert.equal(b!.status, "open");
+  await h.router.worldUpdated([a!.taskId!]);
+  assert.equal(h.router.list()[0]!.status, "fixed");
+  assert.equal(h.router.list()[1]!.status, "open", "the other fix is not in that version");
+  assert.ok(!h.lines("m1").some((l) => l.startsWith("Fixed")));
+  await h.router.worldUpdated([b!.taskId!]);
+  assert.match(h.lines("m1").at(-1)!, /^Fixed, take a look!/);
+
+  // The app reloads the world inside the run, before the router marks the task done.
+  let router: CalloutRouter | undefined;
+  const r = setup({
+    waitForWorld: true,
+    run: async (job) => {
+      await router!.worldUpdated([job.taskId]);
+      return { ok: true };
+    },
+  });
+  router = r.router;
+  await r.router.submit("m3", req({ chips: ["too-fast"], objectId: "enemy_2", scene: "kit/scenes/Enemy.tscn" }));
+  await r.router.hear("m3", "yes");
+  await r.router.settled();
+  assert.equal(r.router.list()[0]!.status, "fixed");
+  assert.match(r.lines("m3").at(-1)!, /^Fixed, take a look!/);
+
+  // The fix passed its gates but the reload failed: not fixed, and the buddy says so.
+  const f = setup({ waitForWorld: true, run: async () => ({ ok: false, liveFailed: "script kit/enemy.gd does not load" }) });
+  await f.router.submit("m3", req({ chips: ["broken"], objectId: "enemy_2", scene: "kit/scenes/Enemy.tscn" }));
+  await f.router.hear("m3", "yes");
+  await f.router.settled();
+  assert.equal(f.router.list()[0]!.status, "failed");
+  assert.ok(!f.lines("m3").some((l) => l.startsWith("Fixed")));
+  assert.match(f.lines("m3").at(-1)!, /couldn't go live in the world yet \(script kit\/enemy\.gd does not load\)\. It's still being worked on\./);
+});

@@ -25,6 +25,7 @@ receive `ServerMessage`s. Board actions are pure functions in `packages/board`.
 - [BoardState](#boardstate)
 - [Session](#session)
 - [PartyGame](#partygame)
+- [WorldReload](#worldreload)
 - [ClientMessage](#clientmessage)
 - [ServerMessage](#servermessage)
 
@@ -2191,6 +2192,182 @@ The party's live game world (T-22)
 }
 ```
 
+## WorldReload
+
+A change on its way into the party's running world (T-20b)
+
+```json
+{
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "event": {
+          "type": "string",
+          "const": "world.reloading"
+        },
+        "path": {
+          "type": "string",
+          "enum": [
+            "live",
+            "restart"
+          ],
+          "description": "\"live\": a patch swaps into the running world; \"restart\": a new build, players come back on their own"
+        },
+        "what": {
+          "type": "string",
+          "maxLength": 280,
+          "description": "What changed, in plain words (files or the reason for a restart)"
+        },
+        "who": {
+          "description": "Who asked for the change",
+          "type": "string",
+          "maxLength": 80
+        },
+        "task": {
+          "description": "The task, in plain words",
+          "type": "string",
+          "maxLength": 280
+        },
+        "taskId": {
+          "description": "The Board task the change belongs to",
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "event",
+        "path",
+        "what"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "event": {
+          "type": "string",
+          "const": "world.reloaded"
+        },
+        "path": {
+          "type": "string",
+          "enum": [
+            "live",
+            "restart"
+          ],
+          "description": "\"live\": a patch swaps into the running world; \"restart\": a new build, players come back on their own"
+        },
+        "what": {
+          "type": "string",
+          "maxLength": 280,
+          "description": "What changed, in plain words (files or the reason for a restart)"
+        },
+        "who": {
+          "description": "Who asked for the change",
+          "type": "string",
+          "maxLength": 80
+        },
+        "task": {
+          "description": "The task, in plain words",
+          "type": "string",
+          "maxLength": 280
+        },
+        "taskId": {
+          "description": "The Board task the change belongs to",
+          "type": "string",
+          "maxLength": 64
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The world's version now (a restart's new build, or the live patch's base)"
+        },
+        "patch": {
+          "description": "The live patch's id",
+          "type": "string",
+          "maxLength": 64
+        },
+        "ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "From the start of the update to every player on it"
+        },
+        "lagging": {
+          "description": "Players still catching up (they reconnect on their own)",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "event",
+        "path",
+        "what",
+        "version",
+        "ms"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "event": {
+          "type": "string",
+          "const": "world.reload_failed"
+        },
+        "path": {
+          "type": "string",
+          "enum": [
+            "live",
+            "restart"
+          ],
+          "description": "\"live\": a patch swaps into the running world; \"restart\": a new build, players come back on their own"
+        },
+        "what": {
+          "type": "string",
+          "maxLength": 280,
+          "description": "What changed, in plain words (files or the reason for a restart)"
+        },
+        "who": {
+          "description": "Who asked for the change",
+          "type": "string",
+          "maxLength": 80
+        },
+        "task": {
+          "description": "The task, in plain words",
+          "type": "string",
+          "maxLength": 280
+        },
+        "taskId": {
+          "description": "The Board task the change belongs to",
+          "type": "string",
+          "maxLength": 64
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "rollbackVersion": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The version the world runs after the failure (the one before the change)"
+        }
+      },
+      "required": [
+        "event",
+        "path",
+        "what",
+        "reason",
+        "rollbackVersion"
+      ],
+      "additionalProperties": false
+    }
+  ],
+  "description": "A change on its way into the party's running world (T-20b)"
+}
+```
+
 ## ClientMessage
 
 Client to server
@@ -4331,6 +4508,196 @@ Server to client
       ],
       "additionalProperties": false,
       "description": "The party's game world: on join (when one exists), on join-world, and on every change"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 3,
+          "description": "Protocol version"
+        },
+        "type": {
+          "type": "string",
+          "const": "world"
+        },
+        "reload": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "event": {
+                  "type": "string",
+                  "const": "world.reloading"
+                },
+                "path": {
+                  "type": "string",
+                  "enum": [
+                    "live",
+                    "restart"
+                  ],
+                  "description": "\"live\": a patch swaps into the running world; \"restart\": a new build, players come back on their own"
+                },
+                "what": {
+                  "type": "string",
+                  "maxLength": 280,
+                  "description": "What changed, in plain words (files or the reason for a restart)"
+                },
+                "who": {
+                  "description": "Who asked for the change",
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "task": {
+                  "description": "The task, in plain words",
+                  "type": "string",
+                  "maxLength": 280
+                },
+                "taskId": {
+                  "description": "The Board task the change belongs to",
+                  "type": "string",
+                  "maxLength": 64
+                }
+              },
+              "required": [
+                "event",
+                "path",
+                "what"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "event": {
+                  "type": "string",
+                  "const": "world.reloaded"
+                },
+                "path": {
+                  "type": "string",
+                  "enum": [
+                    "live",
+                    "restart"
+                  ],
+                  "description": "\"live\": a patch swaps into the running world; \"restart\": a new build, players come back on their own"
+                },
+                "what": {
+                  "type": "string",
+                  "maxLength": 280,
+                  "description": "What changed, in plain words (files or the reason for a restart)"
+                },
+                "who": {
+                  "description": "Who asked for the change",
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "task": {
+                  "description": "The task, in plain words",
+                  "type": "string",
+                  "maxLength": 280
+                },
+                "taskId": {
+                  "description": "The Board task the change belongs to",
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "version": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "description": "The world's version now (a restart's new build, or the live patch's base)"
+                },
+                "patch": {
+                  "description": "The live patch's id",
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "ms": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "From the start of the update to every player on it"
+                },
+                "lagging": {
+                  "description": "Players still catching up (they reconnect on their own)",
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "event",
+                "path",
+                "what",
+                "version",
+                "ms"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "event": {
+                  "type": "string",
+                  "const": "world.reload_failed"
+                },
+                "path": {
+                  "type": "string",
+                  "enum": [
+                    "live",
+                    "restart"
+                  ],
+                  "description": "\"live\": a patch swaps into the running world; \"restart\": a new build, players come back on their own"
+                },
+                "what": {
+                  "type": "string",
+                  "maxLength": 280,
+                  "description": "What changed, in plain words (files or the reason for a restart)"
+                },
+                "who": {
+                  "description": "Who asked for the change",
+                  "type": "string",
+                  "maxLength": 80
+                },
+                "task": {
+                  "description": "The task, in plain words",
+                  "type": "string",
+                  "maxLength": 280
+                },
+                "taskId": {
+                  "description": "The Board task the change belongs to",
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "reason": {
+                  "type": "string",
+                  "maxLength": 1000
+                },
+                "rollbackVersion": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "description": "The version the world runs after the failure (the one before the change)"
+                }
+              },
+              "required": [
+                "event",
+                "path",
+                "what",
+                "reason",
+                "rollbackVersion"
+              ],
+              "additionalProperties": false
+            }
+          ],
+          "description": "A change on its way into the party's running world (T-20b)"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "reload"
+      ],
+      "additionalProperties": false,
+      "description": "Hot reload of the party's world: reloading, then reloaded or reload_failed (T-20b, additive)"
     }
   ],
   "description": "Server to client"

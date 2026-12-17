@@ -36,6 +36,7 @@ import { RateLimiter } from "./ratelimit.ts";
 import { attachPlayProxy, createGameManagerFromEnv, defaultWorldsDir, publicGame, type GameManager } from "./game.ts";
 import { createAccounts } from "./accounts.ts";
 import { mountCallouts } from "./callouts.ts";
+import type { LiveWorlds } from "./live.ts";
 
 export const ROOM_NAME = "party";
 export const MAX_WS_PAYLOAD = 32 * 1024;
@@ -100,6 +101,13 @@ export interface PartyServerOptions {
   gameStore?: GameStore;
   /** World for join-world when the party has no gameSlug yet. Default BP_DEFAULT_WORLD or mp-smoke. */
   defaultWorld?: string;
+  /**
+   * T-20b hot reload: a party's own game runs as a tracked build, merged
+   * changes go into the running world, `world` events and notices go to the
+   * party, and /patches/ serves patch files to members. Pass the same
+   * LiveWorlds to the agents (src/agents.ts) and the local game host.
+   */
+  live?: LiveWorlds;
 }
 
 export function createPartyServer(config: Config, opts: PartyServerOptions = {}): PartyServer {
@@ -117,6 +125,14 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
   games?.onNotice(({ partyId, text }) => {
     const room = matchMaker.getLocalRoomById(partyId) as PartyRoom | undefined;
     room?.broadcast("notice", { v: PROTOCOL_VERSION, type: "notice", level: "error", text: text.slice(0, 4000), code: "world-crashed" });
+  });
+  // T-20b: hot-reload events to everyone in the party.
+  if (games && opts.live) opts.live.attach(games);
+  opts.live?.onEvent((partyId, e) => {
+    const room = matchMaker.getLocalRoomById(partyId) as PartyRoom | undefined;
+    if (!room) return;
+    if (e.kind === "reload") room.broadcast("world", { v: PROTOCOL_VERSION, type: "world", reload: e.reload });
+    else if (e.kind === "notice") room.broadcast("notice", { v: PROTOCOL_VERSION, type: "notice", level: e.level, text: e.text.slice(0, 4000), code: e.level === "warn" ? "world-update-failed" : "world-updated" });
   });
   setRoomDeps({
     store,
@@ -193,6 +209,14 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       mountCallouts(app, { store, gamesDir: config.gamesDir, ensureRoom, rate: opts.calloutRate });
       if (opts.gameStore) mountExport(app, { store, games: opts.gameStore, ensureRoom });
       app.use(express.json({ limit: "16kb" }));
+      // T-20b: patch files for the worlds' Reload addon, members only.
+      if (opts.live) {
+        app.use(
+          opts.live.patchRouter({
+            isMember: (partyId, token) => store.hasParty(partyId) && (store.isHostToken(partyId, token) || store.memberForToken(partyId, token) !== undefined),
+          }) as unknown as express.RequestHandler,
+        );
+      }
 
       app.use("/auth", accounts.router as unknown as express.RequestHandler);
 

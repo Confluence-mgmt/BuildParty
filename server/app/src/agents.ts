@@ -51,6 +51,7 @@ import type { FlowModel } from "../../flow/src/model.ts";
 import type { GameStore } from "../../gamestore/src/index.ts";
 import type { BuddyGateway, BuddyGatewayFactory, CalloutResult, PartyLink } from "./buddy.ts";
 import { calloutDir } from "./callouts.ts";
+import type { LiveEvent, LiveWorlds, MergedOutcome } from "./live.ts";
 import type { Config } from "./config.ts";
 import type { Store } from "./db.ts";
 
@@ -159,6 +160,12 @@ export interface AgentDeps {
   gameStore?: GameStore;
   /** Absolute base for image URLs on the Board (Card.imageUrl must be absolute). Default: config.publicUrl or http://localhost:<port>. */
   publicUrl?: string;
+  /**
+   * T-20b hot reload: every harness run that merged a change puts it into
+   * the party's running world; the World status line follows each reload,
+   * and call-outs say "Fixed" once the version with their fix is live.
+   */
+  live?: LiveWorlds;
   log?: (line: string) => void;
 }
 
@@ -221,6 +228,7 @@ export class PartyAgents implements BuddyGateway {
   /** T-21: call-outs from the live world. */
   callouts!: CalloutRouter;
   private closed = false;
+  private offLive?: () => void;
   private readonly harness: HarnessRunner;
   private readonly builder: PlayBuilder;
 
@@ -229,12 +237,57 @@ export class PartyAgents implements BuddyGateway {
     private deps: AgentDeps,
   ) {
     const { config } = deps;
-    this.harness = storeCommits(deps.harness ?? cliHarnessRunner({ fake: true }), deps.gameStore, (l) => this.log(l));
+    this.harness = storeCommits(this.withLive(deps.harness ?? cliHarnessRunner({ fake: true })), deps.gameStore, (l) => this.log(l));
     this.builder = deps.builder ?? new DryPlayBuilder();
     this.hub = new BuddyHub({
       store: new SqliteMemoryStore(deps.store, partyId),
       modelFor: config.models === "none" ? undefined : (_id, meter) => (config.models === "fake" ? new FakeBuddyModel(meter) : new ClaudeBuddyModel(meter)),
     });
+  }
+
+  /**
+   * T-20b: after a harness run that passed, the merged change goes into the
+   * party's running world. A change that cannot go live (the world rolled
+   * back; LiveWorlds put the folder back) fails the run, so its task goes back
+   * to the queue; `live` says what happened.
+   */
+  private withLive(run: HarnessRunner): HarnessRunner {
+    const live = this.deps.live;
+    if (!live) return run;
+    return async (call) => {
+      const r = await run(call);
+      if (r.status !== "passed" || (r as { merged?: boolean }).merged === false) return r;
+      // The harness reports the files of the attempt it merged.
+      const files = (r as { attempts?: { changedFiles?: string[] }[] }).attempts?.at(-1)?.changedFiles;
+      const m = await live.merged(this.partyId, {
+        gameDir: call.gameDir, task: call.task.slice(0, 280), taskId: call.taskId, who: this.laneWho(call.laneId),
+        ...(Array.isArray(files) && files.length ? { files } : {}),
+      });
+      if (m.ok) return Object.assign(r, { live: m });
+      const error = `the change passed its gates but could not go live in the world: ${m.error ?? "unknown error"}`;
+      return Object.assign({ ...r, status: "failed" as const, error, failureReport: `${r.failureReport ? `${r.failureReport}\n` : ""}${error}` }, { live: m });
+    };
+  }
+
+  /** Who a lane's change is "asked by": its owner's name, else the lane's. */
+  private laneWho(laneId: string): string | undefined {
+    if (!this.link) return undefined;
+    const st = this.link.board();
+    const lane = st.lanes.find((l) => l.id === laneId);
+    return st.members.find((m) => m.id === lane?.ownerId)?.name ?? lane?.name;
+  }
+
+  /** T-20b: a party event from the live world. */
+  private onLive(e: LiveEvent): void {
+    if (e.kind === "status") {
+      const r = this.link.act("pushStatus", { agent: "World", text: e.text.slice(0, 280), pct: /^Updating/.test(e.text) ? 50 : 100 });
+      if (!r.ok) this.log(`world status line refused: ${r.error.code}`);
+    } else if (e.kind === "reload" && e.reload.event === "world.reloaded") {
+      void this.callouts?.worldUpdated(e.reload.taskId ? [e.reload.taskId] : undefined).catch((err) => this.log(`call-outs: ${err}`));
+    } else if (e.kind === "started") {
+      // A world that starts runs everything merged so far.
+      void this.callouts?.worldUpdated().catch((err) => this.log(`call-outs: ${err}`));
+    }
   }
 
   private log(line: string): void {
@@ -267,11 +320,16 @@ export class PartyAgents implements BuddyGateway {
       consent: this.models.consent,
       shots: new FileShotStore(join(dir, "shots"), `${base}/callout-shots/${encodeURIComponent(this.partyId)}`),
       run: (job) => this.runCallout(job),
+      // T-20b: with hot reload wired, "Fixed, take a look!" waits for the version that holds the fix.
+      waitForWorld: this.deps.live !== undefined,
       ready: () => !!link.board().party.gameSlug && this.build?.status !== "running" && this.realize?.stage !== "building",
       pitch: () => this.realize?.soul?.pitch,
       file: join(dir, "callouts.json"),
       onChange: () => this.changed(),
       log: (l) => this.log(l),
+    });
+    this.offLive = this.deps.live?.onEvent((partyId, e) => {
+      if (partyId === this.partyId && !this.closed) this.onLive(e);
     });
     // A party restored mid-ideate picks up from the Board.
     if (link.board().party.phase === "ideate") {
@@ -332,7 +390,15 @@ export class PartyAgents implements BuddyGateway {
     } finally {
       if (this.calloutRun === run) this.calloutRun = undefined;
     }
-    return { ok: r.status === "passed", gate: gateOf(r), detail: r.failureReport ?? r.error };
+    const live = (r as { live?: MergedOutcome }).live;
+    // Nothing a player runs changed: there is no new version to wait for.
+    if (r.status === "passed" && live?.none) await this.callouts.worldUpdated([job.taskId]);
+    return {
+      ok: r.status === "passed",
+      gate: gateOf(r),
+      detail: r.failureReport ?? r.error,
+      ...(live && !live.ok ? { liveFailed: live.error ?? "the world rolled back" } : {}),
+    };
   }
 
   say(memberId: string, text: string): Promise<void> {
@@ -341,6 +407,7 @@ export class PartyAgents implements BuddyGateway {
 
   async close(): Promise<void> {
     this.closed = true;
+    this.offLive?.();
     if (this.ticker) clearInterval(this.ticker);
     this.director?.close();
     await this.hub.close();

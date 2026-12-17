@@ -5,6 +5,8 @@ import { test } from "node:test";
 import { treeHash } from "../../harness/src/workspace.ts";
 import { applyFiles, MergeQueue } from "../src/queue.ts";
 import { DirectorResolver } from "../src/director.ts";
+import { GameQueues } from "../src/registry.ts";
+import { liveReloadTarget } from "../src/adapters.ts";
 import { merge3 } from "../src/merge3.ts";
 import { boardLines, outcomeLine } from "../src/board.ts";
 import type { Change, Outcome, QueueView } from "../src/types.ts";
@@ -426,4 +428,53 @@ test("a task re-queued while its batch goes live, then the world refuses the bat
   assert.equal(oNew.status, "merged");
   assert.match(read(s.live, "scripts/coin.gd"), /VALUE := 22/);
   s.done();
+});
+
+// ---------------------------------------------------------------- T-20b
+
+test("T-20b: a live adapter that throws synchronously still rolls the folder back and rejects the change", async () => {
+  const s = setup();
+  let calls = 0;
+  const q = new MergeQueue({
+    game: "g", liveDir: s.live, liveVersion: "v0", workDir: join(s.root, "w-sync"), gates: s.gates, patchSafe: () => true,
+    live: {
+      apply: ((() => {
+        if (calls++ === 0) throw new Error("adapter blew up before returning a promise");
+        return Promise.resolve({ ok: true });
+      }) as unknown) as NonNullable<ConstructorParameters<typeof MergeQueue>[0]["live"]>["apply"],
+    },
+  });
+  const a = await q.enqueue(change(s.v0, "v0", "a", "l1", { "scripts/coin.gd": "extends Node\nconst VALUE := 9\n" }));
+  assert.equal(a.status, "rejected");
+  assert.match((a as Extract<Outcome, { status: "rejected" }>).reason, /adapter blew up/);
+  assert.match(read(s.live, "scripts/coin.gd"), /VALUE := 1/, "the rejected change is not left in the live folder");
+  assert.equal(q.liveVersion, "v0");
+  const b = await q.enqueue(change(s.v0, "v0", "b", "l2", { "scripts/spike.gd": "extends Node\nconst DAMAGE := 9\n" }));
+  assert.equal(b.status, "merged");
+  assert.match(read(s.live, "scripts/coin.gd"), /VALUE := 1/);
+  s.done();
+});
+
+test("T-20b: one queue per game: the registry hands out the same queue and refuses a second one on the same folder", async () => {
+  const s = setup();
+  const queues = new GameQueues();
+  const opts = (game: string, dir = s.live) => () => ({ game, liveDir: dir, liveVersion: "v0", workDir: join(s.root, `w-${game}`), gates: s.gates, patchSafe: () => true });
+  const q1 = queues.get("g", opts("g"));
+  assert.equal(queues.get("g", opts("g")), q1, "same game, same queue");
+  assert.throws(() => queues.get("other", opts("other")), /already has a merge queue \(game g\)/);
+  // The same folder through a symlink is still the same folder.
+  const link = join(s.root, "live-link");
+  symlinkSync(s.live, link);
+  assert.throws(() => queues.get("alias", opts("alias", link)), /one queue per game folder/);
+  queues.drop("g");
+  assert.notEqual(queues.get("other", opts("other")), q1, "after drop the folder can get a new queue");
+  s.done();
+});
+
+test("T-20b: liveReloadTarget for a party with no world: the merge stands (applies on the next start)", async () => {
+  let applied = 0;
+  const lr = { version: () => undefined, apply: async () => (applied++, { ok: false } as never) };
+  const r = await liveReloadTarget(lr, "p1").apply({ gameDir: "/x", version: "v1", changes: [] } as never);
+  assert.equal(r.ok, true);
+  assert.equal(applied, 0);
 });
