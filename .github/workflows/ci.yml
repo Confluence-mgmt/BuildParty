@@ -45,6 +45,17 @@ jobs:
         with:
           path: ~/.cache/buildparty/godot
           key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      # T-15c: the Makefile's Godot targets need Xvfb; install it here through
+      # the wrapper and the .deb cache, so make test skips its own install.
+      - id: apt
+        name: apt cache key
+        run: scripts/ci/apt-install.sh --cache-key -f scripts/ci/display-packages.txt >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/apt
+          key: ${{ steps.apt.outputs.key }}
+      - name: Install xvfb and Mesa (software OpenGL)
+        run: scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt
       - run: make test
 
   # T-02 Godot checks. `games` finds every folder under games/ with a project.godot,
@@ -157,10 +168,17 @@ jobs:
         with:
           path: ~/.cache/buildparty/godot
           key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      # T-15c: apt goes through the wrapper (retries, 403 fallback) and the
+      # .deb cache, keyed on the runner image and the package list.
+      - id: apt
+        name: apt cache key
+        run: scripts/ci/apt-install.sh --cache-key -f scripts/ci/display-packages.txt >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/apt
+          key: ${{ steps.apt.outputs.key }}
       - name: Install xvfb and Mesa (software OpenGL)
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 > /dev/null
+        run: scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt
       - env:
           GAME: ${{ matrix.game }}
         run: scripts/ci/screenshot.sh "$(scripts/ci/game-dir.sh "$GAME")"
@@ -230,10 +248,17 @@ jobs:
         with:
           path: ~/.local/share/godot/export_templates
           key: godot-web-templates-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      # T-15c: apt goes through the wrapper (retries, 403 fallback) and the
+      # .deb cache, keyed on the runner image and the package list.
+      - id: apt
+        name: apt cache key
+        run: scripts/ci/apt-install.sh --cache-key -f scripts/ci/display-packages.txt >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/apt
+          key: ${{ steps.apt.outputs.key }}
       - name: Install xvfb and Mesa (software OpenGL)
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 > /dev/null
+        run: scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt
       - env:
           GAME: ${{ matrix.game }}
         run: scripts/ci/check.sh "$(scripts/ci/game-dir.sh "$GAME")"

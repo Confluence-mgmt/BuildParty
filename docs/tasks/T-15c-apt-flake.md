@@ -33,6 +33,9 @@ install). We never install anything from that repo.
 - `Makefile`: the Xvfb fallback installs and `playwright --with-deps` go
   through the wrapper.
 - `tests/test_apt_install.py` (new).
+- `tests/test_ci_followups.py`: its "job uses Godot" heuristic (any
+  `scripts/ci/` path) skips `scripts/ci/apt-install.sh`, which installs apt
+  packages, not Godot. No job that was checked before stops being checked.
 
 ## Acceptance checks (each becomes a test or CI step, written first)
 
