@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { Catalog } from "../../catalog/catalog.ts";
 import { fixtureCatalog } from "../../catalog/tests/helpers.ts";
 import { readManifest } from "../../src/manifest.ts";
+import { materialImport } from "../godot-import.ts";
 import { ASSET_TOOL_SPECS, HaikuSearchModel, ImportRefused, assetTools, credits, importAsset, search, type SearchModel } from "../index.ts";
 
 async function cat(extraLocal: Parameters<typeof fixtureCatalog>[0] = {}) {
@@ -172,4 +173,12 @@ test("tool spec and tool object: search, get, import, credits", async () => {
   await tools.import(hit.id, g);
   assert.equal(tools.credits(g).thanks[0].id, hit.id);
   mkdirSync(join(g, "x"), { recursive: true });
+});
+
+test("material maps: only a whole normal token is a normal map; DirectX normals flip Y", () => {
+  const n = (f: string) => materialImport(`res://assets/library/x/${f}`);
+  assert.match(n("rock_nor_gl_1k.png"), /compress\/normal_map=1/);
+  assert.match(n("Bricks090_1K-PNG_NormalGL.png"), /normal_map_invert_y=false/);
+  assert.match(n("Bricks090_1K-PNG_NormalDX.png"), /normal_map_invert_y=true/);
+  for (const f of ["Minor_Color.png", "nordic_forest_diff_1k.png"]) assert.match(n(f), /compress\/normal_map=0/, f);
 });

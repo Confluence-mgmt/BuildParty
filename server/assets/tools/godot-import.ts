@@ -21,8 +21,15 @@ function generic(importer: string, type: string, resPath: string, ext: string, p
  * exports need no VRAM-compression setting), normal maps marked as such.
  */
 export function materialImport(resPath: string): string {
-  const normal = /(nor(_gl|mal)?|normalgl)[^/]*\.png$/i.test(resPath) ? 1 : 0;
-  return importConfig(resPath).replace("mipmaps/generate=false", "mipmaps/generate=true").replace("compress/normal_map=0", `compress/normal_map=${normal}`).replace("detect_3d/compress_to=0", "detect_3d/compress_to=1");
+  const name = resPath.split("/").pop()!.replace(/\.[^.]+$/, "");
+  // A whole token: "rock_nor_gl_1k", "Bricks_NormalDX"; not "Minor_Color" or "nordic_forest".
+  const m = name.match(/(^|[_\-.])(nor(_gl|_dx)?|normal(gl|dx)?)([_\-.]|$)/i);
+  const dx = !!m && /dx/i.test(m[2]);
+  return importConfig(resPath)
+    .replace("mipmaps/generate=false", "mipmaps/generate=true")
+    .replace("compress/normal_map=0", `compress/normal_map=${m ? 1 : 0}`)
+    .replace("process/normal_map_invert_y=false", `process/normal_map_invert_y=${dx}`)
+    .replace("detect_3d/compress_to=0", "detect_3d/compress_to=1");
 }
 
 /** The .import text for a file Godot loads by resPath, or undefined when Godot needs none (.bin). */

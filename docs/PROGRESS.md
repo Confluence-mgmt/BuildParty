@@ -363,6 +363,9 @@ restore work. Models are mocked: CI spends $0. Local run Dec 17 2026: 2.9 min.
 - `recordAsset` in the router is read-modify-write: two routers writing the
   same game's manifest at the same moment can drop a line (temp files no
   longer collide; the race itself predates T-52).
+- Fetcher checks only the final URL of a redirect chain for https (the
+  sha256 pin limits the harm); follow redirects by hand if a source starts
+  redirecting through http.
 
 ## T-41: rate limits, notes for the next worker
 

@@ -93,7 +93,7 @@ export interface PackResult {
 }
 
 /** Folders that only sort formats (Kenney: "Models/GLB format", Quaternius: "glTF", "FBX"). */
-const FORMAT_DIR = /^(models?|(glb|gltf|fbx|obj|blend|png|ogg|wav|mp3)( ?format)?|.* format)$/i;
+const FORMAT_DIR = /^(models?|(glb|gltf|fbx|obj|blend|png|ogg|wav|mp3)( ?format)?|.* format)( ?\(.*\))?$/i;
 
 const ext = (p: string) => p.split(".").pop()!.toLowerCase();
 

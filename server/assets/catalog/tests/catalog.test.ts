@@ -31,6 +31,13 @@ test("licence classes: A CC0 and OFL fonts, B CC-BY with an author, C private, X
   for (const bad of ["CC-BY 4.0, NoDerivs", "CC-BY 4.0 (no derivs)", "Creative Commons Attribution 4.0 NoDerivs", "CC-BY 4.0, non commercial use only", "CC-BY 4.0, Not for commercial use", "CC-BY 4.0, personal use only", "CC-BY 4.0, editorial use", "All rights reserved. This is not public domain.", "Royalty free, purchased from itch, CC0 not", "CC0 models, CC-BY 4.0 textures", "CC0, Mixamo animations", "Proprietary"])
     assert.equal(c(bad, { author: "Ada" }).class, "X", `${bad} refused`);
   assert.equal(c("CC-BY 4.0", { author: "unknown" }).class, "X", "unknown is no author");
+  // Review round 2: the spaced "CC BY" spelling, ND/NC wordings, the CC-BY legal footer.
+  for (const bad of ["CC0 models, CC BY 4.0 textures", "CC0, sounds from freesound under CC BY 3.0", "CC0 except textures: Attribution 4.0 International", "CC-BY 3.0, No Derivative Works", "CC BY 4.0, derivative works not allowed", "CC BY 4.0, do not modify", "CC BY 4.0, commercial use prohibited"])
+    assert.equal(c(bad, { author: "Ada" }).class, "X", `${bad} refused`);
+  assert.equal(c("CC BY 4.0", { author: "Ada" }).spdx, "CC-BY-4.0", "spaced CC BY is class B");
+  assert.equal(c("Attribution 4.0 International (CC BY 4.0)", { author: "Ada" }).class, "B");
+  assert.equal(c("Creative Commons Attribution 4.0 International Public License ... Creative Commons may elect to apply one of its public licenses to material it publishes; the CC0 Public Domain Dedication ...", { author: "Ada" }).class, "B", "CC-BY legal footer is not a second licence");
+  assert.equal(c("CC0 1.0. See the CC0 notice in this folder.").class, "A");
   assert.equal(c("CC0, NoAI").class, "A", "NoAI is fine when no model edits it");
   assert.equal(c("CC0, NoAI", { modelEdit: true }).class, "X", "NoAI refused for a model edit");
 });
