@@ -1,4 +1,4 @@
-.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test
+.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test assets-test mp-test worlds-test
+test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
@@ -74,6 +74,7 @@ app-test:
 	test -d server/agents/buddy/node_modules || (cd server/agents/buddy && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/agents/director/node_modules || (cd server/agents/director && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/agents/producer/node_modules || (cd server/agents/producer && npm ci --no-audit --no-fund --loglevel=error)
+	test -d server/agents/feedback/node_modules || (cd server/agents/feedback && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/harness/node_modules || (cd server/harness && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/assets/node_modules || (cd server/assets && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/auth/node_modules || (cd server/auth && npm ci --no-audit --no-fund --loglevel=error)
@@ -88,7 +89,7 @@ app-test:
 # in app/web/test-results/party-e2e/. CI job `party-e2e`.
 party-e2e:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
-	for d in server/flow server/harness server/assets server/auth server/worlds server/agents/buddy server/agents/director server/agents/producer server/app app/web; do \
+	for d in server/flow server/harness server/assets server/auth server/worlds server/agents/buddy server/agents/director server/agents/producer server/agents/feedback server/app app/web; do \
 	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
 	@if [ "$$CI" = "true" ]; then cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
 	cd app/web && npx playwright test -c playwright.party.config.ts --trace off
@@ -213,12 +214,23 @@ producer-live:
 	cd server/agents/producer && npm ci --no-audit --no-fund --loglevel=error
 	cd server/agents/producer && npm run test:live
 
+# T-16 playtest feedback loop: versions and rollback in git (real git in a
+# temp folder), the Director's next sprint from notes (built-in and mocked
+# Opus), the playtest conversation with a mocked Haiku consent reader, and the
+# sprint through T-14's approval into the harness queue (fake harness).
+feedback-test:
+	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
+	for d in server/flow server/agents/buddy server/agents/producer; do \
+	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
+	cd server/agents/feedback && npm ci --no-audit --no-fund --loglevel=error
+	cd server/agents/feedback && npm run typecheck && npm test
+
 # Live party: three scripted friends on the real party server with real Claude
 # behind every agent and a dry build, capped under $5 (tests/live in server/app).
 # Skips without ANTHROPIC_API_KEY. Also harness-live.yml `suite: party` (T-15).
 party-live:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
-	for d in server/flow server/harness server/assets server/agents/buddy server/agents/director server/agents/producer server/app; do \
+	for d in server/flow server/harness server/assets server/agents/buddy server/agents/director server/agents/producer server/agents/feedback server/app; do \
 	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
 	cd server/app && npm run test:live
 

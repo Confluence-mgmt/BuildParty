@@ -2,7 +2,7 @@
 
 # BuildParty protocol
 
-Protocol version: **2**. Every message carries `v: 2`.
+Protocol version: **3**. Every message carries `v: 3`.
 The party server rejects other versions with a `notice` of level `error`.
 
 Records live on the shared Board (`BoardState`). Clients send `ClientMessage`s and
@@ -1467,6 +1467,265 @@ Agent state outside the Board (not saved; rebuilt by the server)
       ],
       "additionalProperties": false
     },
+    "playtest": {
+      "description": "The current playtest (version 3)",
+      "type": "object",
+      "properties": {
+        "stage": {
+          "type": "string",
+          "enum": [
+            "playing",
+            "feedback",
+            "proposing",
+            "proposed",
+            "failed"
+          ],
+          "description": "playing: everyone plays; feedback: buddies ask; proposing: the Director clusters notes; proposed: tasks wait for approval"
+        },
+        "version": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "playUrl": {
+          "type": "string",
+          "maxLength": 2048,
+          "description": "The frozen version's play link"
+        },
+        "endsAt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Epoch ms: play time ends (then the questions), or the feedback deadline"
+        },
+        "responses": {
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "memberId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+              },
+              "fun": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5
+              },
+              "done": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "memberId",
+              "done"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 1000
+        }
+      },
+      "required": [
+        "stage",
+        "version",
+        "playUrl",
+        "endsAt",
+        "responses"
+      ],
+      "additionalProperties": false
+    },
+    "sprint": {
+      "description": "The next sprint the Director proposed from playtest notes; each task names the notes that caused it (version 3)",
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The version the notes came from"
+        },
+        "clusters": {
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "theme": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "noteIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z0-9_-]+$",
+                  "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                }
+              }
+            },
+            "required": [
+              "theme",
+              "noteIds"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "tasks": {
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "taskId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "laneId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+              },
+              "noteIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z0-9_-]+$",
+                  "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                }
+              }
+            },
+            "required": [
+              "taskId",
+              "title",
+              "laneId",
+              "noteIds"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "notes": {
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+              },
+              "memberId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+              },
+              "fun": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "id",
+              "memberId",
+              "text"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "version",
+        "clusters",
+        "tasks",
+        "notes"
+      ],
+      "additionalProperties": false
+    },
+    "versions": {
+      "description": "Version history, oldest first (version 3)",
+      "maxItems": 100,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "tag": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "buildId": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "playUrl": {
+            "type": "string",
+            "maxLength": 2048
+          },
+          "at": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "avgFun": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "notes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "current": {
+            "type": "boolean",
+            "description": "The game's files are this version now"
+          }
+        },
+        "required": [
+          "n",
+          "tag",
+          "buildId",
+          "playUrl",
+          "at",
+          "notes",
+          "current"
+        ],
+        "additionalProperties": false
+      }
+    },
     "build": {
       "type": "object",
       "properties": {
@@ -1522,9 +1781,13 @@ Client to server
             {
               "type": "number",
               "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
             }
           ],
-          "description": "Protocol version (1 or 2)"
+          "description": "Protocol version (1, 2 or 3)"
         },
         "type": {
           "type": "string",
@@ -1594,9 +1857,13 @@ Client to server
             {
               "type": "number",
               "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
             }
           ],
-          "description": "Protocol version (1 or 2)"
+          "description": "Protocol version (1, 2 or 3)"
         },
         "type": {
           "type": "string",
@@ -1627,9 +1894,13 @@ Client to server
             {
               "type": "number",
               "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
             }
           ],
-          "description": "Protocol version (1 or 2)"
+          "description": "Protocol version (1, 2 or 3)"
         },
         "type": {
           "type": "string",
@@ -1680,9 +1951,13 @@ Client to server
             {
               "type": "number",
               "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
             }
           ],
-          "description": "Protocol version (1 or 2)"
+          "description": "Protocol version (1, 2 or 3)"
         },
         "type": {
           "type": "string",
@@ -1719,9 +1994,13 @@ Client to server
             {
               "type": "number",
               "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
             }
           ],
-          "description": "Protocol version (1 or 2)"
+          "description": "Protocol version (1, 2 or 3)"
         },
         "type": {
           "type": "string",
@@ -1746,9 +2025,13 @@ Client to server
             {
               "type": "number",
               "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
             }
           ],
-          "description": "Protocol version (1 or 2)"
+          "description": "Protocol version (1, 2 or 3)"
         },
         "type": {
           "type": "string",
@@ -1790,9 +2073,13 @@ Client to server
             {
               "type": "number",
               "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
             }
           ],
-          "description": "Protocol version (1 or 2)"
+          "description": "Protocol version (1, 2 or 3)"
         },
         "type": {
           "type": "string",
@@ -1829,9 +2116,13 @@ Client to server
             {
               "type": "number",
               "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
             }
           ],
-          "description": "Protocol version (1 or 2)"
+          "description": "Protocol version (1, 2 or 3)"
         },
         "type": {
           "type": "string",
@@ -1867,9 +2158,13 @@ Client to server
             {
               "type": "number",
               "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
             }
           ],
-          "description": "Protocol version (1 or 2)"
+          "description": "Protocol version (1, 2 or 3)"
         },
         "type": {
           "type": "string",
@@ -1905,9 +2200,13 @@ Client to server
             {
               "type": "number",
               "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
             }
           ],
-          "description": "Protocol version (1 or 2)"
+          "description": "Protocol version (1, 2 or 3)"
         },
         "type": {
           "type": "string",
@@ -1939,9 +2238,13 @@ Client to server
             {
               "type": "number",
               "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
             }
           ],
-          "description": "Protocol version (1 or 2)"
+          "description": "Protocol version (1, 2 or 3)"
         },
         "type": {
           "type": "string",
@@ -1954,6 +2257,121 @@ Client to server
       ],
       "additionalProperties": false,
       "description": "Host (or leader): end the Director's current wait now"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
+            }
+          ],
+          "description": "Protocol version (1, 2 or 3)"
+        },
+        "type": {
+          "type": "string",
+          "const": "playtest-start"
+        },
+        "minutes": {
+          "description": "How long everyone plays before the questions (default 5)",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        }
+      },
+      "required": [
+        "v",
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "Host (or leader): freeze the game as a version and start a playtest (version 3)"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
+            }
+          ],
+          "description": "Protocol version (1, 2 or 3)"
+        },
+        "type": {
+          "type": "string",
+          "const": "playtest-end"
+        }
+      },
+      "required": [
+        "v",
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "Host (or leader): end the play time now; buddies ask their questions (version 3)"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
+            }
+          ],
+          "description": "Protocol version (1, 2 or 3)"
+        },
+        "type": {
+          "type": "string",
+          "const": "rollback"
+        },
+        "version": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The version number to go back to"
+        },
+        "confirm": {
+          "type": "boolean",
+          "const": true,
+          "description": "The host confirmed in the client"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "version",
+        "confirm"
+      ],
+      "additionalProperties": false,
+      "description": "Host only: roll the game back to a version (a new commit that restores it; version 3)"
     }
   ],
   "description": "Client to server"
@@ -1972,7 +2390,7 @@ Server to client
       "properties": {
         "v": {
           "type": "number",
-          "const": 2,
+          "const": 3,
           "description": "Protocol version"
         },
         "type": {
@@ -2527,7 +2945,7 @@ Server to client
       "properties": {
         "v": {
           "type": "number",
-          "const": 2,
+          "const": 3,
           "description": "Protocol version"
         },
         "type": {
@@ -2566,7 +2984,7 @@ Server to client
       "properties": {
         "v": {
           "type": "number",
-          "const": 2,
+          "const": 3,
           "description": "Protocol version"
         },
         "type": {
@@ -2605,7 +3023,7 @@ Server to client
       "properties": {
         "v": {
           "type": "number",
-          "const": 2,
+          "const": 3,
           "description": "Protocol version"
         },
         "type": {
@@ -2654,7 +3072,7 @@ Server to client
       "properties": {
         "v": {
           "type": "number",
-          "const": 2,
+          "const": 3,
           "description": "Protocol version"
         },
         "type": {
@@ -2891,6 +3309,265 @@ Server to client
                 "rule"
               ],
               "additionalProperties": false
+            },
+            "playtest": {
+              "description": "The current playtest (version 3)",
+              "type": "object",
+              "properties": {
+                "stage": {
+                  "type": "string",
+                  "enum": [
+                    "playing",
+                    "feedback",
+                    "proposing",
+                    "proposed",
+                    "failed"
+                  ],
+                  "description": "playing: everyone plays; feedback: buddies ask; proposing: the Director clusters notes; proposed: tasks wait for approval"
+                },
+                "version": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "playUrl": {
+                  "type": "string",
+                  "maxLength": 2048,
+                  "description": "The frozen version's play link"
+                },
+                "endsAt": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Epoch ms: play time ends (then the questions), or the feedback deadline"
+                },
+                "responses": {
+                  "maxItems": 6,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "memberId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "pattern": "^[A-Za-z0-9_-]+$",
+                        "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                      },
+                      "fun": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 5
+                      },
+                      "done": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "memberId",
+                      "done"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "detail": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "required": [
+                "stage",
+                "version",
+                "playUrl",
+                "endsAt",
+                "responses"
+              ],
+              "additionalProperties": false
+            },
+            "sprint": {
+              "description": "The next sprint the Director proposed from playtest notes; each task names the notes that caused it (version 3)",
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "The version the notes came from"
+                },
+                "clusters": {
+                  "maxItems": 12,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "theme": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "noteIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64,
+                          "pattern": "^[A-Za-z0-9_-]+$",
+                          "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                        }
+                      }
+                    },
+                    "required": [
+                      "theme",
+                      "noteIds"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "tasks": {
+                  "maxItems": 6,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "taskId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "pattern": "^[A-Za-z0-9_-]+$",
+                        "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                      },
+                      "title": {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "laneId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "pattern": "^[A-Za-z0-9_-]+$",
+                        "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                      },
+                      "noteIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64,
+                          "pattern": "^[A-Za-z0-9_-]+$",
+                          "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                        }
+                      }
+                    },
+                    "required": [
+                      "taskId",
+                      "title",
+                      "laneId",
+                      "noteIds"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "notes": {
+                  "maxItems": 30,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "pattern": "^[A-Za-z0-9_-]+$",
+                        "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                      },
+                      "memberId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "pattern": "^[A-Za-z0-9_-]+$",
+                        "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                      },
+                      "fun": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 5
+                      },
+                      "text": {
+                        "type": "string",
+                        "maxLength": 500
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "memberId",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "version",
+                "clusters",
+                "tasks",
+                "notes"
+              ],
+              "additionalProperties": false
+            },
+            "versions": {
+              "description": "Version history, oldest first (version 3)",
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "n": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "tag": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "buildId": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "playUrl": {
+                    "type": "string",
+                    "maxLength": 2048
+                  },
+                  "at": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "avgFun": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "notes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "current": {
+                    "type": "boolean",
+                    "description": "The game's files are this version now"
+                  }
+                },
+                "required": [
+                  "n",
+                  "tag",
+                  "buildId",
+                  "playUrl",
+                  "at",
+                  "notes",
+                  "current"
+                ],
+                "additionalProperties": false
+              }
             },
             "build": {
               "type": "object",

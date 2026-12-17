@@ -80,6 +80,8 @@ export class RealizeSession {
   private approvals = new Set<string>();
   private rejections = new Map<string, string>();
   private flowPlan?: BuildPlan;
+  /** T-16: a next-sprint plan is revised by its own author (the Director's notes), not the Producer. */
+  private reviser?: (prev: PartyPlan, reason: string) => Promise<PartyPlan>;
   private art: ArtDirector;
   private producer: Producer;
   private now: () => number;
@@ -462,8 +464,40 @@ export class RealizeSession {
       if (this.board().tasks.find((x) => x.id === id)?.status === "todo") this.o.link.act("setTaskStatus", { taskId: id, status: "failed" });
     }
     this.o.link.act("pushStatus", { agent: "producer", text: `Plan revision ${prev.revision} was sent back; writing revision ${prev.revision + 1}`, pct: 0 });
-    const { plan } = await this.producer.revise(this.planInput(), prev, reason);
+    const plan = this.reviser ? await this.reviser(prev, reason) : (await this.producer.revise(this.planInput(), prev, reason)).plan;
     await this.post(plan);
+  }
+
+  // ---------------------------------------------------------------- next sprint (T-16)
+
+  /**
+   * After a build, the next sprint's plan (the Director's tasks from playtest
+   * notes) goes through the same approval as the first plan: tasks on the
+   * Board, approve by the party's rule or send back, then the harness queue.
+   * `revise` rewrites it when a rejection carries (default: keep the tasks).
+   */
+  async nextSprint(plan: PartyPlan, revise?: (prev: PartyPlan, reason: string) => Promise<PartyPlan>): Promise<void> {
+    if (this.stage !== "built" && !(this.stage === "approved" && !this.adapter)) throw new Error(`no next sprint while ${this.stage}`);
+    if (!this.plan || plan.revision <= this.plan.revision) throw new Error("a next sprint needs a newer plan revision");
+    this.reviser = revise ?? (async (prev) => ({ ...prev, revision: prev.revision + 1 }));
+    await this.post(plan);
+  }
+
+  /**
+   * T-16: drops a next sprint that waits for approval (the host rolled the game
+   * back, so notes on the newer version no longer apply). Its open tasks
+   * retire as failed (the Board has no delete) and the session is built again.
+   */
+  cancelSprint(): boolean {
+    if (this.stage !== "approval" || !this.reviser || !this.plan) return false;
+    for (const t of this.plan.tasks) {
+      const id = boardTaskId(this.plan.revision, t.id);
+      if (this.board().tasks.find((x) => x.id === id)?.status === "todo") this.o.link.act("setTaskStatus", { taskId: id, status: "failed" });
+    }
+    this.approvals.clear();
+    this.rejections.clear();
+    this.stage = "built";
+    return true;
   }
 
   // ---------------------------------------------------------------- build

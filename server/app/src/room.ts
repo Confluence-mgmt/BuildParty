@@ -277,6 +277,9 @@ export class PartyRoom extends Room {
       case "skip-wait":
       case "approve-plan":
       case "claim-lane":
+      case "playtest-start":
+      case "playtest-end":
+      case "rollback":
         if (this.gateway.routes?.(msg) && this.gateway.onClientMessage) {
           void Promise.resolve(this.gateway.onClientMessage(memberId, msg)).catch((e) => {
             console.error(`gateway ${msg.type}`, e);
@@ -287,6 +290,11 @@ export class PartyRoom extends Room {
         if (msg.type === "approve-plan" || msg.type === "claim-lane") return this.boardMessage(client, memberId, msg);
         return this.notice(client, "warn", `${msg.type}: nothing is waiting for that right now`, "not-allowed");
       case "playtest": {
+        // T-16: the agents own playtests; without them the note is only logged.
+        if (this.gateway.routes?.(msg) && this.gateway.onClientMessage) {
+          void Promise.resolve(this.gateway.onClientMessage(memberId, msg)).catch((e) => console.error("gateway playtest", e));
+          return;
+        }
         this.publish(this.party.apply("note", { kind: "playtest", memberId, fun: msg.fun, note: msg.note }));
         return this.notice(client, "info", "playtest note saved", "noted");
       }

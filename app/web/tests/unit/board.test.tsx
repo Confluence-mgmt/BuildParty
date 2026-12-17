@@ -1,3 +1,4 @@
+import { PROTOCOL_VERSION } from "@buildparty/protocol";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
@@ -17,15 +18,15 @@ describe("Board: pitch cards and votes", () => {
     const { send } = renderParty({ me: "raj" });
     const card = screen.getByRole("article", { name: "Robot swarm" });
     await userEvent.click(within(card).getByRole("button", { name: "Vote up Robot swarm" }));
-    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "vote", cardId: "robots", value: 1 });
+    expect(send).toHaveBeenLastCalledWith({ v: PROTOCOL_VERSION, type: "vote", cardId: "robots", value: 1 });
     await userEvent.click(within(card).getByRole("button", { name: "Vote down Robot swarm" }));
-    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "vote", cardId: "robots", value: -1 });
+    expect(send).toHaveBeenLastCalledWith({ v: PROTOCOL_VERSION, type: "vote", cardId: "robots", value: -1 });
 
     const glow = screen.getByRole("article", { name: "Glow garden" });
     const down = within(glow).getByRole("button", { name: "Vote down Glow garden" });
     expect(down).toHaveAttribute("aria-pressed", "true");
     await userEvent.click(down);
-    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "vote", cardId: "glow", value: 0 });
+    expect(send).toHaveBeenLastCalledWith({ v: PROTOCOL_VERSION, type: "vote", cardId: "glow", value: 0 });
   });
 
   it("shows the score", () => {
@@ -61,14 +62,14 @@ describe("Board: lanes and tasks", () => {
     const robots = within(lanes).getByRole("listitem", { name: "Robots" });
     expect(within(robots).getByText("Director")).toBeInTheDocument();
     await userEvent.click(within(robots).getByRole("button", { name: "Claim Robots" }));
-    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "claim-lane", laneId: "robots-lane" });
+    expect(send).toHaveBeenLastCalledWith({ v: PROTOCOL_VERSION, type: "claim-lane", laneId: "robots-lane" });
   });
 
   it("lets the owner give a lane back", async () => {
     const { send } = renderParty({ me: "ana" });
     const world = within(screen.getByRole("region", { name: "Lanes" })).getByRole("listitem", { name: "World" });
     await userEvent.click(within(world).getByRole("button", { name: "Release World" }));
-    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "claim-lane", laneId: "world", release: true });
+    expect(send).toHaveBeenLastCalledWith({ v: PROTOCOL_VERSION, type: "claim-lane", laneId: "world", release: true });
   });
 
   it("groups tasks by lane with gate badges", () => {
