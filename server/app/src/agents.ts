@@ -31,6 +31,7 @@ import {
   type RealizeEvent,
   type StyleFrameProvider,
 } from "../../agents/producer/src/index.ts";
+import { partyScoped } from "../../budget/src/registry.ts";
 import { AssetBudget, AssetRouter, AssetStyleFrames } from "../../assets/src/index.ts";
 import { SafetyStore } from "../../safety/src/store.ts";
 import { ClaudeConsentClassifier, type ConsentClassifier } from "../../agents/buddy/src/index.ts";
@@ -203,6 +204,19 @@ interface Models {
   callout?: CalloutModel;
 }
 
+/** T-32c: model calls made outside any cost scope (the T-16 sprint plan, playtest consent, ...) charge this party. */
+function scopedModels(m: Models, partyId: string): Models {
+  return {
+    director: partyScoped(m.director, partyId, "director"),
+    art: partyScoped(m.art, partyId, "art-director"),
+    producer: partyScoped(m.producer, partyId, "producer"),
+    flow: partyScoped(m.flow, partyId, "buddy"),
+    sprint: partyScoped(m.sprint, partyId, "director"),
+    consent: partyScoped(m.consent, partyId, "buddy"),
+    callout: partyScoped(m.callout, partyId, "callout"),
+  };
+}
+
 export function modelsFor(mode: Config["models"], budgetUsd: number): Models {
   if (mode === "none") return {};
   if (mode === "fake") {
@@ -362,7 +376,7 @@ export class PartyAgents implements BuddyGateway {
   attach(link: PartyLink): void {
     this.link = link;
     this.hub.attach(link);
-    this.models = modelsFor(this.deps.config.models, link.board().party.budgetUsd);
+    this.models = scopedModels(modelsFor(this.deps.config.models, link.board().party.budgetUsd), this.partyId);
     const w = this.deps.config.waits;
     this.director = new Director({
       gamesRoot: this.deps.config.gamesDir,

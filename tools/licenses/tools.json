@@ -1,0 +1,72 @@
+{
+  "$comment": "T-42: engines and build tools that are not npm packages. status 'in use' = pinned in this repo now; 'planned' = chosen in the M5 decision, pinned by its task. A task that pins a planned tool re-checks the licence upstream and sets status to 'in use'.",
+  "tools": [
+    {
+      "name": "Godot Engine",
+      "license": "MIT",
+      "url": "https://godotengine.org/license/",
+      "use": "Game engine: editor, headless server and the runtime inside every exported game. Exported games must carry Godot's licence text and its third-party notices (COPYRIGHT.txt).",
+      "versionFile": "scripts/ci/godot-version",
+      "status": "in use"
+    },
+    {
+      "name": "Godot export templates",
+      "license": "MIT",
+      "url": "https://godotengine.org/license/",
+      "use": "The runtime that Web and desktop exports are built from (same licence and notices as the engine).",
+      "versionFile": "scripts/ci/godot-version",
+      "status": "in use"
+    },
+    {
+      "name": "GUT (Godot Unit Test)",
+      "license": "MIT",
+      "url": "https://github.com/bitwes/Gut",
+      "use": "GDScript unit tests in CI; never shipped in a game export.",
+      "version": "9.6.1",
+      "status": "in use"
+    },
+    {
+      "name": "Rojo",
+      "license": "MPL-2.0",
+      "url": "https://github.com/rojo-rbx/rojo",
+      "use": "Builds Roblox places (.rbxl) from files. Build tool only, run unmodified.",
+      "status": "planned (T-35)"
+    },
+    {
+      "name": "Lune",
+      "license": "MPL-2.0",
+      "url": "https://github.com/lune-org/lune",
+      "use": "Runs Luau tests outside Roblox. Build tool only.",
+      "status": "planned (T-35)"
+    },
+    {
+      "name": "Selene",
+      "license": "MPL-2.0",
+      "url": "https://github.com/Kampfkarren/selene",
+      "use": "Luau linter. Build tool only.",
+      "status": "planned (T-35)"
+    },
+    {
+      "name": "StyLua",
+      "license": "MPL-2.0",
+      "url": "https://github.com/JohnnyMorganz/StyLua",
+      "use": "Luau formatter. Build tool only.",
+      "status": "planned (T-35)"
+    },
+    {
+      "name": "luau-lsp",
+      "license": "MIT",
+      "url": "https://github.com/JohnnyMorganz/luau-lsp",
+      "use": "Luau type analysis. Build tool only.",
+      "status": "planned (T-35)"
+    },
+    {
+      "name": "Roblox platform and Roblox Studio",
+      "license": "Roblox Terms of Use",
+      "url": "https://en.help.roblox.com/hc/en-us/articles/115004647846-Roblox-Terms-of-Use",
+      "use": "Roblox games run on Roblox under Roblox's own terms; groups publish with their own Roblox account. Not a licence we grant or redistribute.",
+      "status": "planned (T-37)",
+      "platform": true
+    }
+  ]
+}

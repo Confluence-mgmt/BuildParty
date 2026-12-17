@@ -1,0 +1,37 @@
+/* T-42 legal pages, footer and cookie notice. Uses the app's variables (party/src/styles.css). */
+.legal { line-height: 1.55; }
+.legal.legal-wide { max-width: 1040px; margin: 0 auto; }
+.legal h1 { margin-top: 4px; }
+.legal h2 { margin: 24px 0 8px; }
+.legal h3 { margin: 16px 0 6px; }
+.legal p, .legal li { overflow-wrap: anywhere; }
+.legal a { color: var(--info); }
+.legal ul, .legal ol { margin: 0 0 12px; padding-left: 22px; }
+.legal ul { list-style: disc; }
+.legal ol { list-style: decimal; }
+.legal li { margin: 0 0 6px; }
+.legal blockquote { margin: 0 0 12px; padding: 8px 12px; border-left: 3px solid var(--line); color: var(--muted); }
+.legal code { font-size: 0.9em; }
+.legal-draft { margin: 8px 0 16px; padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--accent); background: rgba(255, 201, 60, 0.12); }
+.legal-draft strong { color: var(--accent); }
+.legal-table { overflow-x: auto; margin: 0 0 14px; -webkit-overflow-scrolling: touch; }
+.legal-table table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.legal-table th, .legal-table td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); min-width: 90px; }
+.legal-table th { color: var(--muted); font-weight: 600; }
+.legal-index { list-style: none !important; padding: 0 !important; display: grid; gap: 8px; }
+.legal-index a { display: block; padding: 12px 14px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); text-decoration: none; color: var(--text); }
+.legal-find { display: grid; gap: 4px; margin: 0 0 8px; max-width: 360px; font-weight: 600; }
+.legal-files { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.legal-assets { list-style: none !important; padding: 0 !important; }
+.game-licences { margin: 16px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.game-licences summary { cursor: pointer; font-weight: 700; min-height: 32px; }
+.game-licences ul { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; }
+.game-licences a { color: var(--info); }
+.signup-consent a { color: var(--info); }
+
+.site-footer { padding: 20px 16px calc(20px + env(safe-area-inset-bottom, 0)); border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+.site-footer nav { display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: center; }
+.site-footer a { color: var(--muted); display: inline-flex; align-items: center; min-height: 32px; }
+.cookie-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 12px; max-width: 720px; margin: 0 auto 12px; padding: 10px 12px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); color: var(--text); font-size: 14px; }
+.cookie-notice p { margin: 0; flex: 1 1 240px; }
+.cookie-notice a { color: var(--info); }

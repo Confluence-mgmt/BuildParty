@@ -30,7 +30,15 @@ export interface Job {
   what: string;
   laneId?: string;
   taskId?: string;
+  /** T-32c: what the job is expected to cost; default one harness task (taskUsd()). */
+  usd?: number;
 }
+
+/** T-32c: a job's estimate is held against the budget until its cost is recorded or it ends. */
+export type Release = () => void;
+
+/** T-32c: a reservation nobody released (a caller that never ends its job) stops counting after this. */
+export const RESERVATION_TTL_MS = 2 * 60 * 60 * 1000;
 
 export interface CostAsk {
   id: string;
@@ -58,8 +66,10 @@ export interface MeterView {
   perAgent: { agent: CostAgent; usd: number; label: string }[];
   /** The newest costs first, at most 20. */
   recent: { at: number; usd: number; agent: CostAgent; what?: string; laneId?: string; taskId?: string; memberId?: string }[];
-  /** Jobs waiting for budget (100%). */
-  waiting: { what: string; laneId?: string; taskId?: string; since: number }[];
+  /** Jobs waiting for budget (100%, or their estimate does not fit in what is left). */
+  waiting: { what: string; laneId?: string; taskId?: string; since: number; usd: number }[];
+  /** T-32c: estimates of jobs running now, held against the budget until their cost is in. */
+  reservedUsd: number;
   /** Estimates waiting for the host's yes. */
   asks: CostAsk[];
   /** What one harness task costs on average here (estimates use it). */
@@ -83,11 +93,19 @@ const AGENT_LABEL: Record<CostAgent, string> = {
   assets: "Images",
   callout: "Call-outs",
   other: "Other",
+  unscoped: "Not attributed",
 };
 
 interface Waiter extends Job {
   since: number;
-  go: () => void;
+  usd: number;
+  go: (release: Release) => void;
+}
+
+interface Reservation {
+  usd: number;
+  taskId?: string;
+  at: number;
 }
 
 interface AskState extends CostAsk {
@@ -99,6 +117,9 @@ export class PartyBudget {
   private entries?: CostEntry[];
   private spent = 0;
   private waiters: Waiter[] = [];
+  private reservations = new Map<number, Reservation>();
+  private reserveSeq = 0;
+  private expiryTimer?: ReturnType<typeof setTimeout>;
   private asks = new Map<string, AskState>();
   private askSeq = 0;
   /** The budget the 80% warning and the 100% notice were last sent for (once per budget). */
@@ -195,7 +216,11 @@ export class PartyBudget {
     this.load().push(entry);
     this.spent += entry.usd;
     this.store.add(entry);
+    // T-32c: a harness task's real cost replaces its estimate.
+    let freed = false;
+    if (entry.agent === "studio" && entry.taskId) for (const [k, r] of this.reservations) if (r.taskId === entry.taskId) freed = this.reservations.delete(k);
     this.check();
+    if (freed) this.pump();
   }
 
   private check(): void {
@@ -214,18 +239,105 @@ export class PartyBudget {
     this.statusLine();
   }
 
+  /** T-32c: estimates of running jobs still held against the budget. */
+  reservedUsd(): number {
+    const cut = this.now() - RESERVATION_TTL_MS;
+    let sum = 0;
+    let expired = false;
+    for (const [k, r] of this.reservations) {
+      if (r.at < cut) expired = this.reservations.delete(k);
+      else sum += r.usd;
+    }
+    // An expired hold frees room: let waiting jobs try again (after this call, not inside it).
+    if (expired && this.waiters.length) queueMicrotask(() => this.pump());
+    return sum;
+  }
+
+  /** While jobs wait behind holds, look again when the oldest hold expires (nothing else may wake them). */
+  private armExpiry(): void {
+    if (this.expiryTimer || !this.waiters.length || !this.reservations.size) return;
+    const oldest = Math.min(...[...this.reservations.values()].map((r) => r.at));
+    const ms = Math.max(0, oldest + RESERVATION_TTL_MS - this.now()) + 1000;
+    this.expiryTimer = setTimeout(() => {
+      this.expiryTimer = undefined;
+      this.reservedUsd();
+      this.pump();
+      this.armExpiry();
+    }, ms);
+    this.expiryTimer.unref?.();
+  }
+
+  /** The estimate a job is admitted on: its own, else one harness task here. */
+  estimate(job: Partial<Job>): number {
+    const u = Number(job.usd ?? this.taskUsd());
+    return Number.isFinite(u) && u > 0 ? u : 0;
+  }
+
   /**
-   * A new job (a harness task, a call-out fix) asks to start. Under 100% it
-   * starts now; at 100% it waits in line until the host raises the budget.
+   * T-32c admission control: may a job of this estimate start now? Not when
+   * the budget is used up, and not when spent + the estimates of running jobs
+   * + this estimate would pass the budget. Free jobs (dry runs) only wait at 100%.
    */
-  admit(job: Job): Promise<void> {
-    if (this.level() !== "full") return Promise.resolve();
+  fits(estUsd: number): boolean {
+    if (this.level() === "full") return false;
+    if (!(estUsd > 0)) return true;
+    return this.spentUsd() + this.reservedUsd() + estUsd <= this.budgetUsd() + 1e-9;
+  }
+
+  /** Would this job wait if it asked to start now (behind the line, or not fitting)? */
+  wouldWait(job: Partial<Job>): boolean {
+    const est = this.estimate(job);
+    return (this.waiters.length > 0 && est > 0) || !this.fits(est);
+  }
+
+  private reserve(usd: number, taskId?: string): Release {
+    if (!(usd > 0)) return () => undefined;
+    const k = ++this.reserveSeq;
+    this.reservations.set(k, { usd, at: this.now(), ...(taskId ? { taskId } : {}) });
+    return () => {
+      if (this.reservations.delete(k)) this.pump();
+    };
+  }
+
+  /** Starts waiting jobs, oldest first, while each one fits. */
+  private pump(): number {
+    let started = 0;
+    while (this.waiters.length && this.fits(this.waiters[0].usd)) {
+      const w = this.waiters.shift()!;
+      started++;
+      w.go(this.reserve(w.usd, w.taskId));
+    }
+    if (!this.waiters.length) this.blockedSaid = false;
+    if (started) this.statusLine();
+    return started;
+  }
+
+  /**
+   * A new job (a harness task, a call-out fix) asks to start. It starts now
+   * when its estimate fits in what is left (spent + running estimates +
+   * this one <= budget); otherwise it waits in line, the host is asked to
+   * raise the budget, and it starts once it fits. Nothing is dropped. The
+   * returned release ends the job's hold on the budget (its recorded cost
+   * replaces the estimate; a harness task's cost does that by itself).
+   * Spend past the estimate is bounded by the harness's per-task turn and
+   * spend caps (server/harness budget.ts).
+   */
+  admit(job: Job): Promise<Release> {
+    const est = this.estimate(job);
+    if (!this.wouldWait({ usd: est })) return Promise.resolve(this.reserve(est, job.taskId));
     return new Promise((go) => {
-      this.waiters.push({ ...job, since: this.now(), go });
+      this.waiters.push({ ...job, usd: est, since: this.now(), go });
+      this.armExpiry();
       if (!this.blockedSaid) {
         this.blockedSaid = true;
-        this.tellHost(`"${job.what.slice(0, 80)}" is waiting: the budget is used up (${usd(this.spentUsd())} of ${usd(this.budgetUsd())}). Raise it in the Party tab and the studio picks up again.`);
-        this.tellOthers(`The studio is paused: the party's budget is used up. ${this.hostName()} can raise it.`);
+        const b = this.budgetUsd();
+        const left = Math.max(0, b - this.spentUsd() - this.reservedUsd());
+        const why =
+          this.level() === "full"
+            ? `the budget is used up (${usd(this.spentUsd())} of ${usd(b)})`
+            : `it needs about ${usd(est)} and only ${usd(left)} of your ${usd(b)} budget is left`;
+        this.tellHost(`"${job.what.slice(0, 80)}" is waiting: ${why}. Raise the budget in the Party tab and the studio picks up again.`);
+        this.tellOthers(`The studio is paused: the party's budget can't cover the next job. ${this.hostName()} can raise it.`);
       }
       this.statusLine();
     });
@@ -243,13 +355,7 @@ export class PartyBudget {
     const after = this.budgetUsd();
     if (this.level() === "ok") this.warnedFor = undefined;
     if (this.level() !== "full") this.fullFor = undefined;
-    let started = 0;
-    if (this.level() !== "full") {
-      const go = this.waiters.splice(0);
-      started = go.length;
-      this.blockedSaid = false;
-      for (const w of go) w.go();
-    }
+    const started = this.pump();
     if (after !== before) {
       const line = `${this.hostName()} ${after > before ? "raised" : "set"} the budget to ${usd(after)}.${started ? ` ${started} waiting job${started === 1 ? "" : "s"} start${started === 1 ? "s" : ""} now.` : ""}`;
       const b = this.hooks.board?.();
@@ -333,7 +439,8 @@ export class PartyBudget {
         .slice(-20)
         .reverse()
         .map((e) => ({ at: e.at, usd: round(e.usd), agent: e.agent, ...(e.what ? { what: e.what } : {}), ...(e.laneId ? { laneId: e.laneId } : {}), ...(e.taskId ? { taskId: e.taskId } : {}), ...(e.memberId ? { memberId: e.memberId } : {}) })),
-      waiting: this.waiters.map((w) => ({ what: w.what, since: w.since, ...(w.laneId ? { laneId: w.laneId } : {}), ...(w.taskId ? { taskId: w.taskId } : {}) })),
+      waiting: this.waiters.map((w) => ({ what: w.what, since: w.since, usd: round(w.usd), ...(w.laneId ? { laneId: w.laneId } : {}), ...(w.taskId ? { taskId: w.taskId } : {}) })),
+      reservedUsd: round(this.reservedUsd()),
       asks: [...this.asks.values()].map(publicAsk),
       taskUsd: round(this.taskUsd()),
     };

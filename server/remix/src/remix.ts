@@ -9,7 +9,8 @@
  */
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { NotFoundError, type CreditLink, type GameMeta, type GameStore, type RemixOf } from "../../gamestore/src/index.ts";
+import { NotFoundError, publicSnapshot, type CreditLink, type GameMeta, type GameStore, type RemixOf } from "../../gamestore/src/index.ts";
+import { scrubRecipe } from "./snapshot.ts";
 import { blockMessage, remixBlockers, type Blocker } from "./licenses.ts";
 import { readSoul } from "./soul.ts";
 
@@ -21,6 +22,8 @@ export interface Publication {
   title: string;
   pitch?: string;
   visibility: Visibility;
+  /** When this version was published (ms): "start from their world" only takes a save from before it (T-30b). */
+  publishedAt?: number;
 }
 export type PublishedLookup = (gameId: string) => Publication | undefined;
 
@@ -186,9 +189,14 @@ export interface CreateRemixInput {
 }
 
 /**
- * Makes the remix game: a new repo with the published tag's history (code
- * and recipe: GameSoul, style bible, assets manifest, kit attribution and
- * license files), `remixOf` frozen with the original's makers and chain.
+ * Makes the remix game from ONE scrubbed snapshot of the published version
+ * (T-30b): a new repo whose single commit holds only what the public export
+ * of that version holds (project files plus the recipe: GameSoul, style
+ * bible, plan and plan history, assets manifest, kit attribution and license
+ * files), the recipe scrubbed by the same function as the public export. No
+ * history comes along, so nothing deleted before publishing and no private
+ * .buildparty file can reach the remixers. `remixOf` (frozen: the original's
+ * makers, chain, version and snapshotHash) is metadata, not git ancestry.
  */
 export function createRemix(store: GameStore, published: PublishedLookup, input: CreateRemixInput): { gameId: string; meta: GameMeta } {
   const pub = published(input.gameId);
@@ -208,7 +216,7 @@ export function createRemix(store: GameStore, published: PublishedLookup, input:
     chain: chainOf(meta).slice(0, 50),
     base: { pitch: (pub.pitch ?? soul.pitch ?? pub.title).slice(0, 300), ...(soul.genre ? { genre: soul.genre } : {}), mechanics: soul.mechanics },
   };
-  const src = { fromTag: { gameId: input.gameId, version: pub.version } };
+  const src = { fromSnapshot: { gameId: input.gameId, version: pub.version, ...publicSnapshot(scrubRecipe), message: `Remix of "${remixOf.title}" ${pub.version}` } };
   // T-32a: an id picked here can be taken by a remix made at the same moment; createUnique claims a free one atomically.
   const made = input.newId ? store.create(input.newId, src, { remixOf }) : store.createUnique(remixId(store, pub.title), src, { remixOf });
   return { gameId: made.id, meta: made };

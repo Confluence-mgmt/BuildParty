@@ -18,7 +18,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { git, gitRawAsync } from "./git.ts";
-import { MAIN, type CreditLink, type GameStore } from "./store.ts";
+import { MAIN, type CreditLink, type GameStore, type SnapshotSource } from "./store.ts";
 
 /** Files under .buildparty/ that are the recipe (everything else there stays private). */
 export const RECIPE = [
@@ -58,6 +58,20 @@ export function isExported(path: string): boolean {
   if (parts.some(secretName)) return false;
   if (path.toLowerCase().startsWith("addons/buildparty_ci/")) return false;
   return true;
+}
+
+/**
+ * T-30b: what a remix starts from = what the public export of that version
+ * holds. Project files that pass `isExported` as they are, recipe files
+ * (`isRecipe`) rewritten by `scrub`, the same function the export uses for
+ * people outside the party (the gallery's scrubFile), so the two can never
+ * drift apart. Everything else stays behind.
+ */
+export function publicSnapshot(scrub: (path: string, body: Buffer) => Buffer): Pick<SnapshotSource, "select" | "rewrite"> {
+  return {
+    select: (path) => (isRecipe(path) ? "rewrite" : isExported(path) ? "keep" : undefined),
+    rewrite: scrub,
+  };
 }
 
 export interface ExportResult {

@@ -1,4 +1,4 @@
-.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test world-e2e live-world-live
+.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test world-e2e live-world-live licenses-test
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test gallery-test safety-test remix-test budget-test
+test: licenses-test packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test gallery-test safety-test remix-test budget-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
@@ -40,6 +40,15 @@ gamehost-test:
 # export zip contents and README; the harness on a store workspace; the
 # migration of studio games on a fixture monorepo), then the acceptance check:
 # exported smoke and platformer games import headless in Godot 4.6.3 with 0 errors.
+# T-42 third-party licences (tools/licenses): unit tests, then the check that
+# fails when a production npm package, vendored source or tool has a licence
+# that is not allowed (or none). Allowed list and reviewed exceptions:
+# tools/licenses/policy.json. The /legal/licenses page is built from the same
+# report by app/web's Vite plugin. No installs, no network.
+licenses-test:
+	node --test tools/licenses/test/*.test.mjs
+	node tools/licenses/licenses.mjs check
+
 # T-30 remix (server/remix): typecheck, the 3-generation credit chain, unpublished
 # and deleted originals, the license block. The routes are in make app-test, the
 # Director's remix opening in make director-test, the browser flow in make party-e2e.
@@ -186,6 +195,7 @@ safety-live:
 budget-test: app-test-deps
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
+	test -d server/safety/node_modules || (cd server/safety && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/budget && npm ci --no-audit --no-fund --loglevel=error
 	cd server/budget && npm run typecheck && npm test
 

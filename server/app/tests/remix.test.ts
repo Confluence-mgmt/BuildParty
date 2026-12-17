@@ -6,6 +6,7 @@
  */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -17,6 +18,19 @@ import { makeSave } from "../../worlds/src/save.ts";
 import { partyAgents } from "../src/agents.ts";
 import { createPartyServer, type PartyServer } from "../src/server.ts";
 import { Friend, postJson, testConfig, until } from "./helpers.ts";
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const EMAIL = "ana.private@example.com";
+const PARTY_TOKEN = "Zk3pQ9vX2mL7tR4wB8nC1yH6dF5gJ0sAaE3uKq9Wz1x";
+
+/** Every file's text in a zip. */
+function zipText(zip: Buffer): { names: string[]; text: string } {
+  const d = mkdtempSync(join(tmpdir(), "bp-remix-zip-"));
+  writeFileSync(join(d, "x.zip"), zip);
+  const names = spawnSync("unzip", ["-Z1", join(d, "x.zip")], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+  const text = spawnSync("unzip", ["-p", join(d, "x.zip")], { encoding: "latin1", maxBuffer: 64 * 1024 * 1024 }).stdout;
+  return { names, text };
+}
 
 let app: PartyServer;
 let base = "";
@@ -75,12 +89,17 @@ const get = async (path: string) => {
   return { status: r.status, json: (await r.json().catch(() => ({}))) as any };
 };
 
-test("start from their world: a new party on a copy of the game, with the original's newest save", async () => {
-  // The original party played it: two saves, the newest has 7 coins.
+test("start from their world: a new party on a copy of the game, with the save frozen when it was published", async () => {
+  // The original party played it: two saves, the newest has 7 coins; then they published.
   const w = worlds.world("p-crate-quest", "crate-quest");
   worlds.addSave(w.id, makeSave({ coins: 3 }, { savedAt: 1000 }));
   const newest = makeSave({ coins: 7 }, { savedAt: 2000 });
   worlds.addSave(w.id, newest);
+  await sleep(5);
+  pubs.publish("crate-quest", { version: "bp-v1", title: "Crate Quest", visibility: "public" });
+  await sleep(5);
+  // T-30b: after publishing, the makers keep playing in their private party. That newer save is never copied.
+  worlds.addSave(w.id, makeSave({ coins: 99, secretRoom: true }, { savedAt: 3000 }));
 
   const info = await get("/games/crate-quest/remix-info");
   assert.equal(info.status, 200);
@@ -105,7 +124,7 @@ test("start from their world: a new party on a copy of the game, with the origin
   assert.equal(mine[0].latest?.saveId, worldSave);
   assert.equal(worlds.readSave(worldSave), newest);
   // The original's world is untouched.
-  assert.equal(worlds.saves(w.id).length, 2);
+  assert.equal(worlds.saves(w.id).length, 3);
 
   // The party's game is the remix from the start; the remix game belongs to the new party.
   const room = (await app.ensureRoom(partyId))!;
@@ -141,6 +160,35 @@ test("start fresh: no world copied; a game without saves can't start from its wo
   assert.equal(none.status, 409);
   assert.equal(none.json.code, "no-world");
   assert.equal((await get("/games/bare-game/remix-info")).json.hasWorld, false);
+});
+
+test("T-30b: the remix owner's export never holds the original's private files, emails or tokens", async () => {
+  seed("leaky-game", "Leaky Game");
+  const w = games.workspace("leaky-game");
+  put(w, ".buildparty/GameSoul.md", SOUL.replace("Crate Quest", "Leaky Game") + `\nAsk ${EMAIL}.\n`);
+  put(w, ".buildparty/buddy-memory.json", JSON.stringify({ email: EMAIL, hostToken: PARTY_TOKEN }));
+  games.commit("leaky-game", "more recipe");
+  games.tag("leaky-game", "bp-v2");
+  pubs.publish("leaky-game", { version: "bp-v2", title: "Leaky Game", visibility: "public" });
+
+  const r = await postJson(base, "/games/leaky-game/remix", { hostName: "Ivy" });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  const { partyId, hostToken, gameId } = r.json;
+  const exportZip = async () => {
+    const res = await fetch(`${base}/games/${gameId}/export?party=${partyId}`, { headers: { authorization: `Bearer ${hostToken}` } });
+    assert.equal(res.status, 200);
+    return zipText(Buffer.from(await res.arrayBuffer()));
+  };
+  const first = await exportZip();
+  assert.ok(first.names.some((n) => n.endsWith("recipe/GameSoul.md")), "the recipe is there");
+  assert.ok(!first.names.some((n) => /buddy-memory/.test(n)), first.names.join("\n"));
+  for (const s of [EMAIL, PARTY_TOKEN]) assert.ok(!first.text.includes(s), `the owner's export has no ${s}`);
+
+  // The guard: even if a file at one of the original's recipe paths gets private data back, a remix export scrubs it.
+  put(games.workspace(gameId), ".buildparty/GameSoul.md", `# Leaky Game remix\n\nmail ${EMAIL} token ${PARTY_TOKEN}\n`);
+  games.commit(gameId, "edit");
+  const second = await exportZip();
+  for (const s of [EMAIL, PARTY_TOKEN]) assert.ok(!second.text.includes(s), `the guard hides ${s}`);
 });
 
 test("the license block: 409 with the reason, nothing made", async () => {

@@ -44,7 +44,7 @@ import { RateLimiter } from "./ratelimit.ts";
 import { attachPlayProxy, createGameManagerFromEnv, defaultWorldsDir, publicGame, type GameManager } from "./game.ts";
 import { createAccounts } from "./accounts.ts";
 import { mountCallouts } from "./callouts.ts";
-import { mountRemix } from "./remix.ts";
+import { mountPublishFreeze, mountRemix } from "./remix.ts";
 import { linkLive, type PublishedLookup, type WorldsLike } from "../../remix/src/index.ts";
 import type { LiveWorlds } from "./live.ts";
 import { createSafetyFor } from "./safety.ts";
@@ -253,7 +253,18 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       })
     : undefined;
   // T-30: "is this game published" = the gallery's live published version (not unpublished, not hidden).
-  const published: PublishedLookup | undefined = opts.remix?.published ?? (gallery ? (id) => gallery.published(id) : undefined);
+  // T-30b: with the time the live version was published, so "start from their world" never takes a later save.
+  const published: PublishedLookup | undefined =
+    opts.remix?.published ??
+    (gallery
+      ? (id) => {
+          const p = gallery.published(id);
+          if (!p) return undefined;
+          // The first time this version was published: a republish after a gap must not admit saves from the gap.
+          const at = gallery.store.get(id)?.versions.find((v) => v.version === p.version)?.at;
+          return typeof at === "number" ? { ...p, publishedAt: at } : p;
+        }
+      : undefined);
   // T-31: publish safety shares the party database and the accounts.
   // Moderation hides and unpublishes through the gallery (T-29) unless a test brings its own.
   const safety = createSafetyFor({
@@ -359,6 +370,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       app.use("/auth", accounts.router as unknown as express.RequestHandler);
       app.use("/safety", safety.router as unknown as express.RequestHandler);
       mountBudget(app as never, { store, ensureRoom, models: config.models }); // T-32b: the host's budget meter, /parties/:id/budget
+      // T-30b: freeze the published version's world save when a game is published (before the gallery answers the route).
+      if (gallery && opts.gameStore && opts.remix?.worlds && published) mountPublishFreeze(app, { games: opts.gameStore, published, worlds: opts.remix.worlds });
       if (gallery) app.use(gallery.router as unknown as express.RequestHandler);
 
       app.get("/health", (_req, res) => {
