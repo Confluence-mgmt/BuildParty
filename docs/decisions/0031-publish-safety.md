@@ -35,7 +35,9 @@ Status: accepted (T-31, orchestrator call, reversible). Revisit before a public 
   only what the group added. Limits: 48 new images, 80,000 characters, 3.75 MB
   a picture; over a limit blocks with what to do. `publisherId` is required,
   so a ban can't be skipped. Follow-up: pixel data embedded inside a text
-  resource (an `Image` sub-resource) is read as text, not looked at.
+  resource (an `Image` sub-resource) is read as text, not looked at; and a
+  sound or font file is judged by its first bytes only, so data hidden after
+  a real header is not read.
 - **Content levels** everyone / teen / mature per party, per game (falls back to
   the party's) and per viewer (gallery default "everyone"). The party's level
   is the last line of every buddy system prompt and of every image prompt.
