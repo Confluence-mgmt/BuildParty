@@ -51,7 +51,7 @@ export function HomePage({ api, gallery }: { api: PartyApi; gallery?: Pick<Galle
         <p className="lead">Pitch ideas, vote, and watch your buddies build it while you play. 2 to 6 friends, no game dev needed.</p>
         {!open ? (
           <div className="hero-actions">
-            <button type="button" className="big" aria-controls={formId} aria-expanded={false} onClick={() => setOpen(true)}>
+            <button type="button" className="big" onClick={() => setOpen(true)}>
               Start a party
             </button>
             <Link className="button secondary" to="/gallery">

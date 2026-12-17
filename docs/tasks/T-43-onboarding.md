@@ -22,3 +22,13 @@ Files you own: app/web: the landing page, onboarding, empty states, error pages,
 
 - `ci` is green. The PR shows phone screenshots of each new screen.
 - PROGRESS.md marks T-43 done.
+
+## Fold-ins agreed by the orchestrator
+
+The orchestrator's hand-off for T-43 allowed two known UX follow-ups if they
+fit these files:
+
+- T-31b follow-up 2: the gallery's "turn on teen or mature games" gate, with
+  the guest toggle sending `confirm: true`. Done.
+- T-32c follow-up 1: show the global "not attributed" spend bucket. Not done:
+  it needs a server read route, outside this task's files.

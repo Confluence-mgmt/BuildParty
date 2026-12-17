@@ -36,7 +36,7 @@ export function PartyPanel({
   /** T-43: "Go solo" also opens the buddy chat. */
   onChat?: () => void;
 }) {
-  const alone = board.members.length === 1 && me === board.party.hostId;
+  const alone = board.members.length === 1 && me === board.party.hostId && (board.party.phase === "lobby" || board.party.phase === "ideate");
   return (
     <div className="party">
       <p className="phase">

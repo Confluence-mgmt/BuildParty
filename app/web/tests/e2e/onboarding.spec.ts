@@ -106,3 +106,45 @@ test("the app can be added to a phone's home screen (manifest and icons)", async
   // No offline mode: no service worker is registered.
   expect(await page.evaluate(async () => (await navigator.serviceWorker?.getRegistrations())?.length ?? 0)).toBe(0);
 });
+
+test("empty states and the content-level gate on a phone", async ({ browser }) => {
+  mkdirSync(OUT, { recursive: true });
+  const ctx = await browser.newContext({ viewport: PHONE, hasTouch: true, isMobile: true });
+  const page = await ctx.newPage();
+  // The mock party server has no gallery or accounts: answer those in the browser, with the server's shapes.
+  let level: "everyone" | "teen" = "everyone";
+  await page.route(/\/api\/gallery(\?|$)/, (r) => r.fulfill({ json: { games: [], total: 0, genres: ["Arena"], viewerLevel: level } }));
+  await page.route(/\/safety\/me\/level$/, async (r) => {
+    const body = r.request().postDataJSON() as { level: "teen"; confirm?: boolean };
+    expect(body).toEqual({ level: "teen", confirm: true });
+    level = body.level;
+    await r.fulfill({ json: { level } });
+  });
+  await page.route(/\/auth\/me$/, (r) => r.fulfill({ json: { account: { id: "a1", displayName: "Mike" }, csrfToken: "c", providers: [] } }));
+  await page.route(/\/auth\/me\/games$/, (r) => r.fulfill({ json: { games: [] } }));
+
+  await page.goto("/gallery");
+  await expect(page.getByText(/No public games yet/)).toBeVisible();
+  await noHorizontalScroll(page);
+  await page.screenshot({ path: `${OUT}/phone-06-empty-gallery.png` });
+
+  await page.goto("/gallery?genre=Arena&q=zombies");
+  await expect(page.getByText(/No games match "zombies"/)).toBeVisible();
+  await page.screenshot({ path: `${OUT}/phone-07-empty-filter.png` });
+  await page.getByRole("button", { name: "Clear filters" }).click();
+  await expect(page.getByText(/No public games yet/)).toBeVisible();
+
+  await page.getByLabel(/Content/).selectOption("teen");
+  const gate = page.getByRole("region", { name: "Show teen games?" });
+  await expect(gate).toBeVisible();
+  await page.screenshot({ path: `${OUT}/phone-08-level-gate.png` });
+  await gate.getByRole("button", { name: "Yes, show teen games" }).click();
+  await expect(gate).toHaveCount(0);
+  expect(level).toBe("teen");
+
+  await page.goto("/me/games");
+  await expect(page.getByText(/No games yet/)).toBeVisible();
+  await noHorizontalScroll(page);
+  await page.screenshot({ path: `${OUT}/phone-09-my-games-empty.png` });
+  await ctx.close();
+});

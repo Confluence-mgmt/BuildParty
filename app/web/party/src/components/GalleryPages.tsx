@@ -20,6 +20,7 @@ import { Markdown } from "../lib/markdown";
 import { GameLicences } from "../../../legal/LegalPages";
 import type { SafetyApi } from "../net/safety";
 import { ErrorPage } from "./ErrorPage";
+import { isBusy } from "../lib/errors";
 
 /** T-43: what turning a level on means, in one line. */
 const LEVEL_NOTE: Record<Exclude<ContentLevel, "everyone">, string> = {
@@ -493,7 +494,7 @@ export function GamePage({ api, levels }: { api: GalleryApi; levels?: LevelSette
         const err = e as { status?: number; gate?: string; contentLevel?: ContentLevel };
         if (err.status === 404) return setFailure("hidden");
         if (err.status === 403 && err.gate === "level" && err.contentLevel && err.contentLevel !== "everyone") return setGated(err.contentLevel);
-        if (err.status === 429 || err.status === 503) return setFailure("busy");
+        if (isBusy(e)) return setFailure("busy");
         setError(errText(e));
       },
     );

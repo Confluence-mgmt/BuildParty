@@ -215,6 +215,13 @@ describe("lobby first run", () => {
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: "start-phase", phase: "ideate" }));
   });
 
+  it("no lone-host card once building has started", () => {
+    const board = hostOnly();
+    board.party.phase = "implement";
+    renderParty({ board, layout: "desktop" });
+    expect(screen.queryByRole("heading", { name: "Just you so far" })).toBeNull();
+  });
+
   it("no lone-host card once a friend is in", () => {
     renderParty({ layout: "desktop" });
     expect(screen.queryByRole("heading", { name: "Just you so far" })).toBeNull();
@@ -259,6 +266,12 @@ describe("share sheet", () => {
     expect(short.size).toBe(25 + 8); // version 2 at level M, plus 4 modules each side
     const long = qrPath(`https://buildparty.example/join/${"x".repeat(43)}`);
     expect(long.size).toBeGreaterThan(short.size);
+  });
+
+  it("pitch text cannot ping the server or break Discord formatting", () => {
+    const t = inviteText({ url: "u", pitch: { title: "@everyone **win**", oneLine: "ping @here and <@123>" } });
+    expect(t).not.toMatch(/@everyone|@here|<@123>/);
+    expect(t).toContain("\\*\\*win\\*\\*");
   });
 
   it("invite text without a pitch asks for an idea", () => {
@@ -352,3 +365,25 @@ function galleryPage(): Record<string, unknown> {
     visibility: "public",
   };
 }
+
+describe("level API body (T-31b guest confirm)", () => {
+  it("sends confirm only when the viewer said yes to a higher level", async () => {
+    const { httpSafetyApi } = await import("../../party/src/net/safety");
+    const bodies: unknown[] = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith("/auth/me")) return new Response(JSON.stringify({ csrfToken: "c" }));
+      bodies.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ level: "teen" }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const api = httpSafetyApi("http://x");
+      await api.setViewerLevel("teen", true);
+      await api.setViewerLevel("everyone", true);
+      await api.setViewerLevel("mature");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(bodies).toEqual([{ level: "teen", confirm: true }, { level: "everyone" }, { level: "mature" }]);
+  });
+});
