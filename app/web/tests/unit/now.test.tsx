@@ -1,4 +1,5 @@
 // T-15: the phase banner, realize votes, style frames, plan approval, play link, mode at creation.
+import { PROTOCOL_VERSION } from "@buildparty/protocol";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
@@ -48,12 +49,12 @@ describe("realize vote", () => {
     expect(within(vote).getByText("Which look?")).toBeInTheDocument();
     expect(within(vote).getByRole("img", { name: "Style a" })).toHaveAttribute("src", "https://example.com/s1.png");
     await userEvent.click(within(vote).getByRole("button", { name: /Vote c: Ink/ }));
-    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "realize-vote", answer: "s3" });
+    expect(send).toHaveBeenLastCalledWith({ v: PROTOCOL_VERSION, type: "realize-vote", answer: "s3" });
     await userEvent.click(within(vote).getByRole("button", { name: "Lock b: Neon" }));
-    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "realize-vote", answer: "s2", lock: true });
+    expect(send).toHaveBeenLastCalledWith({ v: PROTOCOL_VERSION, type: "realize-vote", answer: "s2", lock: true });
     await userEvent.type(within(vote).getByLabelText("Your own answer"), "watercolor dusk");
     await userEvent.click(within(vote).getByRole("button", { name: "Vote" }));
-    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "realize-vote", answer: "watercolor dusk" });
+    expect(send).toHaveBeenLastCalledWith({ v: PROTOCOL_VERSION, type: "realize-vote", answer: "watercolor dusk" });
     expect(within(vote).getByText(/1 of \d+ voted/)).toBeInTheDocument();
   });
 
@@ -74,11 +75,11 @@ describe("plan approval", () => {
     const panel = screen.getByRole("region", { name: /Approve the plan/ });
     expect(within(panel).getByText(/more caves/)).toBeInTheDocument();
     await userEvent.click(within(panel).getByRole("button", { name: "Approve plan" }));
-    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "approve-plan" });
+    expect(send).toHaveBeenLastCalledWith({ v: PROTOCOL_VERSION, type: "approve-plan" });
     await userEvent.click(within(panel).getByRole("button", { name: "Send it back" }));
     await userEvent.type(within(panel).getByLabelText("What should change?"), "a boss at the end");
     await userEvent.click(within(panel).getByRole("button", { name: "Send back" }));
-    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "reject-plan", reason: "a boss at the end" });
+    expect(send).toHaveBeenLastCalledWith({ v: PROTOCOL_VERSION, type: "reject-plan", reason: "a boss at the end" });
   });
 
   it("shows who approved and disables my second approval", () => {
@@ -103,7 +104,7 @@ describe("phase banner", () => {
     board.party.phase = "ideate";
     const { send } = renderParty({ board, me: board.party.hostId, view: { session: { stage: "ideate", director: { stage: "collect", canSkip: true } } } });
     await userEvent.click(screen.getByRole("button", { name: "Skip the wait" }));
-    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "skip-wait" });
+    expect(send).toHaveBeenLastCalledWith({ v: PROTOCOL_VERSION, type: "skip-wait" });
   });
 
   it("says what to do now in every stage", () => {

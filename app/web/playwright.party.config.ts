@@ -12,7 +12,7 @@ const data = mkdtempSync(join(tmpdir(), "bp-party-e2e-"));
 
 export default defineConfig({
   testDir: "tests/party-e2e",
-  timeout: 240_000,
+  timeout: 480_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,
   workers: 1,

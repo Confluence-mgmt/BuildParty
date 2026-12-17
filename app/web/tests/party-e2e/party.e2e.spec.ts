@@ -4,6 +4,9 @@
 // realize votes with style frames, lanes, plan approval, a dry harness build
 // on a kit, and all three see the play link. Records a video per browser and
 // screenshots of each step on phone and desktop (test-results/party-e2e).
+// T-16 adds the playtest: the Playtest button, the frozen version's link,
+// feedback in chat and in the form, the next sprint with its notes, approval,
+// a second build, version history and the host's rollback.
 import { mkdirSync } from "node:fs";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 
@@ -61,7 +64,7 @@ async function pitch(p: Person, idea: string) {
   }
 }
 
-test("three friends: hello to an approved plan to a play link", async ({ browser }) => {
+test("three friends: hello to an approved plan to a play link, then a playtest and the next sprint", async ({ browser }) => {
   const ana = await person(browser, "Ana", false);
   const ben = await person(browser, "Ben", true);
   const cy = await person(browser, "Cy", true);
@@ -164,6 +167,70 @@ test("three friends: hello to an approved plan to a play link", async ({ browser
   await play.goto(href!);
   await expect(play.getByText(/Dry build/)).toBeVisible();
   await play.screenshot({ path: `${SHOTS}/09-play-cy-phone.png` });
+  await play.close();
+
+  // --- T-16 playtest: the host freezes version 1; everyone plays it; feedback; the next sprint
+  const ptPanel = (p: Person) => p.page.getByRole("region", { name: /^Playtest/ });
+  await ana.page.getByLabel("Play for").selectOption("1");
+  await ana.page.getByRole("button", { name: "Playtest", exact: true }).click();
+  for (const p of all) {
+    await tab(p, "Board");
+    await expect(ptPanel(p).getByRole("link", { name: "Play version 1" })).toBeVisible({ timeout: 20_000 });
+  }
+  expect(await cy.page.getByRole("link", { name: "Play version 1" }).getAttribute("href")).toMatch(/--v1\/$/);
+  await shot(ana, "10-playtest");
+  await shot(ben, "10-playtest");
+  await ana.page.getByRole("button", { name: "End playtest" }).click();
+
+  // Ana answers her buddy in chat; Ben and Cy use the form on their phones.
+  await expect(chatLog(ana).locator("li:not(.end)").last()).toContainText("Fun 1 to 5", { timeout: 15_000 });
+  for (const [say, expectNext] of [["4", "One thing to change"], ["the jump feels too short, make it floatier", "OK to share"], ["yes", "Shared"]] as const) {
+    await ana.page.waitForTimeout(2_100);
+    await ana.page.getByPlaceholder(/^Message /).fill(say);
+    await ana.page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(chatLog(ana).locator("li:not(.end)").last()).toContainText(expectNext, { timeout: 15_000 });
+  }
+  for (const [p, fun, note] of [[ben, 2, "jump is too short on the ledges"], [cy, 5, "more glowing mushrooms in the caves"]] as const) {
+    const form = p.page.getByRole("form", { name: "Your feedback" });
+    await expect(form).toBeVisible({ timeout: 15_000 });
+    await form.getByRole("button", { name: `Fun ${fun} of 5` }).click();
+    await form.getByLabel("One thing to change?").fill(note);
+    if (p === ben) await shot(ben, "11-feedback");
+    await form.getByRole("button", { name: "Send feedback" }).click();
+  }
+
+  // The Director's tasks, each with the notes behind it, through the same plan approval.
+  const because = ana.page.getByRole("list", { name: "Because" }).first();
+  await expect(because).toBeVisible({ timeout: 30_000 });
+  await expect(ana.page.getByRole("list", { name: "Because" }).filter({ hasText: "jump feels too short" }).filter({ hasText: "jump is too short" }).first()).toBeVisible();
+  await shot(ana, "12-next-sprint");
+  for (const p of [ana, ben]) {
+    await tab(p, "Board");
+    await p.page.getByRole("region", { name: /Approve the plan/ }).getByRole("button", { name: "Approve plan" }).click();
+  }
+  await expect(ana.page.getByRole("banner", { name: "Phase" })).toContainText("Your game is built", { timeout: 180_000 });
+
+  // Version history with average fun; the host rolls back after confirming.
+  const versions = ana.page.getByRole("region", { name: "Versions" });
+  await expect(versions.getByText(/fun 3\.7 of 5/)).toBeVisible();
+  await ana.page.getByRole("button", { name: "Playtest", exact: true }).click();
+  await expect(ana.page.getByRole("link", { name: "Play version 2" })).toBeVisible({ timeout: 20_000 });
+  await ana.page.getByRole("button", { name: "End playtest" }).click();
+  for (const p of all) {
+    await tab(p, "Board");
+    const form = p.page.getByRole("form", { name: "Your feedback" });
+    await expect(form).toBeVisible({ timeout: 15_000 });
+    await form.getByRole("button", { name: "Fun 4 of 5" }).click();
+    await form.getByRole("button", { name: "Send feedback" }).click();
+  }
+  await expect(ana.page.getByRole("region", { name: /Approve the plan/ })).toBeVisible({ timeout: 30_000 });
+  await tab(cy, "Board");
+  await expect(cy.page.getByRole("button", { name: /Roll back/ })).toHaveCount(0);
+  await versions.getByRole("button", { name: "Roll back to version 1" }).click();
+  await shot(ana, "13-rollback-confirm");
+  await versions.getByRole("button", { name: "Yes, roll back" }).click();
+  await expect(versions.locator("li.current")).toContainText("Version 1", { timeout: 15_000 });
+  await shot(ana, "14-versions");
 
   for (const p of all) await p.ctx.close();
 });

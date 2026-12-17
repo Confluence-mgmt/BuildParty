@@ -38,6 +38,76 @@ async function pitch(f: F, idea: string, k: number): Promise<void> {
   throw new Error(`no pitch from ${me}: ${f.buddy.map((b) => b.text).join(" | ")}`);
 }
 
+/** The buddy's latest line to this friend. */
+const lastLine = (f: F) => f.buddy.filter((b) => b.memberId === f.welcome!.memberId).at(-1)?.text ?? "";
+
+/** Answers the buddy's playtest questions in chat, one line at a time, waiting for each reply. */
+async function answer(f: F, lines: string[], k: number): Promise<void> {
+  for (const line of lines) {
+    const n = f.buddy.length;
+    f.send({ type: "chat-to-buddy", text: line });
+    await until(() => f.buddy.length > n, `a buddy reply to "${line}"`, 10_000 * k);
+  }
+}
+
+/**
+ * T-16: the host starts a playtest (version 1 frozen with its own link),
+ * ends the play time; Ana and Ben answer their buddies in chat (mixed scores,
+ * two notes about the jump), Cy uses the feedback form. The Director's
+ * next sprint (3 to 6 tasks linked to notes) is approved by a majority and
+ * queued: a second build runs. A friend cannot roll back; the host can.
+ */
+async function playtestRound(friends: [F, F, F], base: string, gamesDir: string, slug: string, k: number): Promise<void> {
+  const [ana, ben, cy] = friends;
+  ben.send({ type: "playtest-start", minutes: 1 });
+  await until(() => ben.notices.some((n) => /host/.test(n.text)), "a friend cannot start a playtest");
+  ana.send({ type: "playtest-start", minutes: 1 });
+  const pt = await until(() => (ana.session?.playtest?.stage === "playing" ? ana.session.playtest : undefined), "the playtest starts", 15_000 * k);
+  assert.equal(pt.version, 1);
+  assert.equal(pt.playUrl, `/play/${slug}--v1/`);
+  const frozen = await fetch(base + pt.playUrl);
+  assert.equal(frozen.status, 200, "the frozen version is served");
+  await until(() => friends.every((f) => f.buddy.some((b) => /Playtest time!/.test(b.text) && b.text.includes(pt.playUrl))), "everyone gets the playtest link");
+  assert.equal(ana.session!.versions?.[0]?.tag, "bp-v1");
+
+  ana.send({ type: "playtest-end" });
+  await until(() => friends.every((f) => /Fun 1 to 5/.test(lastLine(f))), "every buddy asks for a fun score", 10_000 * k);
+  await answer(ana, ["4"], k);
+  assert.match(lastLine(ana), /One thing to change/);
+  await answer(ana, ["the jump feels too short, make it floatier", "yes"], k);
+  await answer(ben, ["meh, a two", "jump is too short on the ledges", "sure"], k);
+  cy.send({ type: "playtest", fun: 5, note: "more glowing mushrooms in the caves" });
+
+  const sprint = await until(() => ana.session?.sprint, "the Director's next sprint", 20_000 * k);
+  assert.ok(sprint.tasks.length >= 3 && sprint.tasks.length <= 6, `3 to 6 tasks, got ${sprint.tasks.length}`);
+  const ids = new Set(sprint.notes.map((n) => n.id));
+  assert.equal(ids.size, 3, "three notes stored for version 1");
+  for (const t of sprint.tasks) assert.ok(t.noteIds.length && t.noteIds.every((n) => ids.has(n)), `task ${t.taskId} links notes`);
+  const jump = sprint.clusters.find((c) => c.noteIds.length === 2);
+  assert.ok(jump, `the two jump notes cluster together: ${JSON.stringify(sprint.clusters)}`);
+  assert.deepEqual(new Set(jump.noteIds), new Set(sprint.notes.filter((n) => /jump/.test(n.text)).map((n) => n.id)));
+  assert.equal(sprint.notes.find((n) => n.memberId === ben.welcome!.memberId)?.fun, 2);
+  const v1 = await until(() => ana.session?.versions?.find((v) => v.n === 1 && v.notes === 3), "version 1 has three notes");
+  assert.equal(v1.avgFun, 3.7, "average fun of 4, 2 and 5");
+
+  // The same approval flow as the first plan: tasks on the Board, then a majority approves.
+  await until(() => ana.session?.stage === "approval", "the next sprint waits for approval", 15_000 * k);
+  for (const t of sprint.tasks) assert.equal(ana.board!.tasks.find((x) => x.id === t.taskId)?.status, "todo", `${t.taskId} on the Board`);
+  ana.send({ type: "approve-plan" });
+  cy.send({ type: "approve-plan" });
+  await until(() => sprint.tasks.every((t) => ana.board!.tasks.find((x) => x.id === t.taskId)?.status !== "todo"), "the sprint's tasks are queued and run", 120_000 * k);
+  const rebuilt = await until(() => (ana.session?.stage === "built" ? ana.session.build : undefined), "the sprint is built", 120_000 * k);
+  assert.equal(rebuilt.playUrl, `/play/${slug}/`);
+
+  // Rollback: host only, and the session's history says which version the files are.
+  ben.send({ type: "rollback", version: 1, confirm: true });
+  await until(() => ben.notices.some((n) => /Only the host can roll/.test(n.text)), "a friend cannot roll back");
+  ana.send({ type: "rollback", version: 1, confirm: true });
+  await until(() => ana.session?.build?.detail === "rolled back to version 1" && ana.session.versions?.find((v) => v.n === 1)?.current, "rolled back to version 1");
+  assert.equal(ana.session!.build!.playUrl, pt.playUrl);
+  assert.ok(existsSync(join(gamesDir, slug, ".git")), "the game is a git repo");
+}
+
 export interface PartyRun {
   models: ModelMode;
   budgetUsd: number;
@@ -152,6 +222,9 @@ export async function runThreeFriends(o: PartyRun): Promise<void> {
 
     const unknown = await fetch(`${base}/play/no-such-game/`);
     assert.equal(unknown.status, 404, "an unknown play link is a 404");
+
+    // --- T-16 playtest: freeze version 1, play, buddies ask, notes become the next sprint
+    await playtestRound(friends as [F, F, F], base, config.gamesDir, slug, k);
 
     // --- a second game in the same party starts a fresh round (no old plan or play link)
     ana.send({ type: "start-phase", phase: "ideate" });

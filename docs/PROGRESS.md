@@ -26,21 +26,13 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-25 | M3 wave 1: asset router in `server/assets/`: one `AssetRouter.generate()` for style frames, sprites, tiles, UI and icons; providers `openai-images` (GPT Image `gpt-image-2.5-flare`), `fal` (FLUX.1 schnell) active only with their key, and a deterministic keyless placeholder (palette-only shapes plus a label); per-party budget with reserve and settle, one retry per provider, fallback to the placeholder; reuse by key; key-out, trim, power-of-two tiles; Godot `.import` (real `godot --import` test); manifest `.buildparty/assets.json`; CLI `server/assets/bin/assets.mjs`; `agents/asset-maker/AGENT.md`; `AssetStyleFrames` fills T-14's `StyleFrameProvider` and the realize step posts 3 Director image cards for the style vote; `make assets-test` (in `make test`), `make assets-live` and harness-live suite `assets`; decision 0025. Needs from Mike (optional): OPENAI_API_KEY or FAL_KEY | T-25 PR |
 | T-24 | M3 wave 2: persistent worlds. `Persist` autoload and helper in `games/_shared/persist/` (copied by `scripts/game/sync_persist.py`): versioned JSON envelope with Godot's typed `from_native` state, `STATE_VERSION` plus `migrate_state()` steps, load the newest save that works and report it (`loaded.json`), autosave while players are in, save on last leave and on a stop request, never before loading. `server/worlds/`: `WorldStore` (SQLite via Drizzle, save files on the data volume, last 10 per world, unchanged state not stored twice, host-only restore that keeps history, thumbnails), `WorldSession` (the hook for T-22's game host: args, collect every 2 s and on exit, stop = save and quit), routes for "Continue a world" mounted on the party server, and the Party panel section in `app/web`. mp-smoke has a WorldState (state 2, with a state-1 migration example). `make worlds-test` (in `make test`): real mp-smoke server round trip, last-leave save, `kill -9` restore within one autosave interval, migration, fallback to the last compatible save, host restore; decision 0024 | T-24 PR |
 | T-15 | **M2 done.** The party server runs the real agents (`server/app/src/agents.ts`, `BUILDPARTY_MODELS` live, fake or none): buddies with memory in SQLite (`buddy_memory`), the Director on Board events, realize together on the Director's whole GameSoul.md (`ideateFromGameDir`: genre, loop, mechanics, tone, scope and Later survive), T-25's three style frames on the style vote (served at `/game-files/<slug>/.buildparty/style-frames/`), lanes, plan approval or send-back, then a dry harness build on a stand-in kit and a play link at `/play/<slug>/` for everyone. Protocol 2 (`welcome`, `session`, `realize-vote`, `reject-plan`, `skip-wait`, typed card links), Board `setGameSlug`, party scope guard, buddy cap from the host's budget. Client: phase banner with play link and host skip, group vote with style frames and lock, plan approval with send-back, mode picked at creation. Tests: `party-flow.test.ts` and `handoff.test.ts` (in `make app-test`), the three-browser e2e (`make party-e2e`, CI job `party-e2e` in `ci`, video plus screenshots on desktop and phone), harness-live suites `buddy`, `director`, `producer`, `party` (manual, never run yet); decision 0015 | PR #26 + T-15 part 2 PR |
+| T-16 | **M2 wave 5: play together.** Part 1 (PR #31): unclear consent replies go to a Haiku classifier (`server/agents/buddy/src/consent.ts`); the regex stays the fast path; a model yes counts only when every word is on a yes/filler allowlist (no hedge, no emoji); unsure re-asks once in simpler words. Part 2: `server/agents/feedback/` (`Playtest`: the host freezes the game as version n, a git commit plus tag `bp-v<n>` in the game's own repo and build id, served at `/play/<slug>--v<n>/`; play time host-set, default 5 min, or End; each buddy asks "Fun 1 to 5?", "One thing to change?" and "OK to share it with the group?" (consent reader), or the client's form; notes per version in `data/playtests/<slug>.json`; the Director (Opus, checked, built-in keyword clustering fallback) clusters the notes into 3 to 6 tasks with lanes, acceptance checks and the notes behind each; `RealizeSession.nextSprint` puts them through T-14's approval, then the harness queue and a new build; version history with play links and average fun; host-only rollback = one new commit reverting everything after the tag, restore fallback), protocol 3 (`playtest-start`, `playtest-end`, `rollback` with `confirm: true`, session `playtest`, `sprint`, `versions`), client Playtest panel, feedback form, next sprint with its notes, Versions with a rollback confirm. Tests: `make feedback-test` (git rollback, clustering, conversation, the sprint through approval into the harness queue), the server flow and the three-browser e2e extended through a playtest, the next sprint, a second build and a rollback; decision 0016 | PR #31 + T-16 part 2 PR |
 
 ## In progress
 
-- T-16 (playtest feedback loop and rollback, [task](tasks/T-16-feedback.md)).
-  Part 1 (this PR): item 5, unclear consent replies go to a Haiku classifier
-  (`server/agents/buddy/src/consent.ts`): the regex stays the fast path for
-  clear replies, a model yes on a hedged reply ("fine, after lunch") is
-  dropped to unsure, questions, change requests and replies over 120
-  characters never reach the model, unsure re-asks once in simpler words.
-  A model yes counts only when every word of the reply is on a yes/filler
-  allowlist, with no hedge and no emoji (decision 0016). Follow-up (T-12
-  fast path, not this PR): `readConsent` strips emoji, so "yes 👎" and
-  "sounds good 🚫" (and "oké") read as a clear yes.
-  Live check added to the `buddy` suite (a few cents). Part 2: playtest,
-  notes, next sprint, versions and rollback, UI and e2e.
+- T-16 part 3 (next): the two hand-off fixes from the PR 27 spot-check
+  (the Director's pitch must not promise a mechanic it parked in Later;
+  `handoff.test.ts` for every mode and all six IdeateResult fields).
 
 - T-08 (end to end). Done so far: the lead's plan fix (PR #10; the first
   live harness runs ended at $0 because the lead's guard denied the Agent
@@ -140,7 +132,15 @@ M2 works end to end without any of these; each is optional or a test run.
 7. Guesses to confirm or change: buddy share 25% of the party budget (floor
    $0.25 each), Director and Producer 10% each (floor $1), assets 5%;
    waits 5 min pitches, 3 min votes, 5 min review, 60 s per realize
-   question.
+   question; T-16: 3 min for playtest answers, the next sprint's Opus share
+   5% (floor $0.50), $0.10 per party for the "OK to share?" reader; a sent
+   back sprint is re-posted unchanged (the group talks it over).
+8. T-16 follow-ups: frozen playtest versions are served by the party server
+   (`/play/<slug>--v<n>/`), not Cloudflare Pages (the server has no Pages
+   credentials; T-22 hosting can add it behind `PreviewDeployer`); builds
+   are still dry, so a frozen version is the dry play page; a rollback
+   restores the game's files but leaves the Board's done tasks as they are;
+   the T-12 regex reads "yes 👎" as a clear yes (strips emoji).
 
 ## Next (M0 and M1)
 

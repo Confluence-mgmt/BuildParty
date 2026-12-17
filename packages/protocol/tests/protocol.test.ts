@@ -93,12 +93,15 @@ test("every client message type parses", () => {
     { type: "realize-vote", answer: "b" },
     { type: "reject-plan", reason: "more caves" },
     { type: "skip-wait" },
+    { type: "playtest-start", minutes: 5 },
+    { type: "playtest-end" },
+    { type: "rollback", version: 1, confirm: true },
   ];
   for (const m of msgs) {
     const r = parseClientMessage({ v: PROTOCOL_VERSION, ...m });
     assert.ok(r.success, `${m.type}: ${r.error?.message}`);
   }
-  assert.equal(ClientMessage.options.length, 11);
+  assert.equal(ClientMessage.options.length, 14);
 });
 
 test("client messages need the current version and a known type", () => {
@@ -147,8 +150,7 @@ test("version 2: client messages of version 1 and 2 parse, others do not", () =>
   for (const v of [1, 2]) {
     assert.equal(parseClientMessage({ v, type: "vote", cardId: "c1", value: 1 }).success, true, `v${v} vote`);
   }
-  assert.equal(PROTOCOL_VERSION, 2);
-  assert.equal(parseClientMessage({ v: 3, type: "vote", cardId: "c1", value: 1 }).success, false);
+  assert.equal(parseClientMessage({ v: 4, type: "vote", cardId: "c1", value: 1 }).success, false);
   assert.equal(parseClientMessage({ v: 2, type: "realize-vote", answer: "b" }).success, true);
   assert.equal(parseClientMessage({ v: 2, type: "realize-vote", answer: "ok", lock: true }).success, true);
   assert.equal(parseClientMessage({ v: 2, type: "realize-vote", answer: "" }).success, false);
@@ -160,11 +162,11 @@ test("version 2: client messages of version 1 and 2 parse, others do not", () =>
 });
 
 test("version 2: welcome and session are server messages", () => {
-  const welcome = { v: 2, type: "welcome", partyId: "p1", memberId: "m1", memberToken: "t", maxMembers: 6 };
+  const welcome = { v: PROTOCOL_VERSION, type: "welcome", partyId: "p1", memberId: "m1", memberToken: "t", maxMembers: 6 };
   assert.equal(parseServerMessage(welcome).success, true);
   assert.equal(parseServerMessage({ ...welcome, v: 1 }).success, false, "server messages carry the current version");
   const session = {
-    v: 2,
+    v: PROTOCOL_VERSION,
     type: "session",
     session: {
       stage: "questions",
@@ -178,5 +180,38 @@ test("version 2: welcome and session are server messages", () => {
   };
   assert.equal(parseServerMessage(session).success, true);
   assert.equal(parseServerMessage({ ...session, session: { stage: "dancing" } }).success, false);
-  assert.equal(parseServerMessage({ v: 2, type: "session", session: { stage: "idle" } }).success, true);
+  assert.equal(parseServerMessage({ v: PROTOCOL_VERSION, type: "session", session: { stage: "idle" } }).success, true);
+});
+
+test("version 3 (T-16): playtest, rollback, sprint and versions; older client messages still parse", () => {
+  assert.equal(PROTOCOL_VERSION, 3);
+  for (const v of [1, 2, 3]) assert.equal(parseClientMessage({ v, type: "vote", cardId: "c1", value: 1 }).success, true, `v${v} vote`);
+  assert.equal(parseClientMessage({ v: 3, type: "playtest-start" }).success, true);
+  assert.equal(parseClientMessage({ v: 3, type: "playtest-start", minutes: 5 }).success, true);
+  assert.equal(parseClientMessage({ v: 3, type: "playtest-start", minutes: 0 }).success, false);
+  assert.equal(parseClientMessage({ v: 3, type: "playtest-start", minutes: 61 }).success, false);
+  assert.equal(parseClientMessage({ v: 3, type: "playtest-end" }).success, true);
+  assert.equal(parseClientMessage({ v: 3, type: "playtest", fun: 4, note: "jump higher" }).success, true);
+  assert.equal(parseClientMessage({ v: 3, type: "playtest", fun: 6 }).success, false);
+  assert.equal(parseClientMessage({ v: 3, type: "rollback", version: 2, confirm: true }).success, true);
+  assert.equal(parseClientMessage({ v: 3, type: "rollback", version: 2 }).success, false, "rollback needs the confirm");
+  assert.equal(parseClientMessage({ v: 3, type: "rollback", version: 2, confirm: false }).success, false);
+  assert.equal(parseClientMessage({ v: 3, type: "rollback", version: 0, confirm: true }).success, false);
+  const session = {
+    v: 3,
+    type: "session",
+    session: {
+      stage: "built",
+      playtest: { stage: "feedback", version: 2, playUrl: "/play/glow--v2/", endsAt: 1, responses: [{ memberId: "m1", fun: 4, done: true }] },
+      sprint: {
+        version: 2,
+        clusters: [{ theme: "jump", noteIds: ["n1"] }],
+        tasks: [{ taskId: "r2-F-01", title: "Floatier jump", laneId: "L1", noteIds: ["n1"] }],
+        notes: [{ id: "n1", memberId: "m1", fun: 4, text: "jump higher" }],
+      },
+      versions: [{ n: 1, tag: "bp-v1", buildId: "b1", playUrl: "/play/glow--v1/", at: 1, avgFun: 3.5, notes: 2, current: true }],
+    },
+  };
+  assert.equal(parseServerMessage(session).success, true);
+  assert.equal(parseServerMessage({ ...session, session: { ...session.session, playtest: { ...session.session.playtest, stage: "dancing" } } }).success, false);
 });

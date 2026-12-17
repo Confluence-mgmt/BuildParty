@@ -22,6 +22,7 @@ import {
   FakeArtDirectorModel,
   FakeProducerModel,
   ideateFromGameDir,
+  boardTaskId,
   RealizeSession,
   SpendMeter as ProducerMeter,
   type ArtDirectorModel,
@@ -31,6 +32,18 @@ import {
   type StyleFrameProvider,
 } from "../../agents/producer/src/index.ts";
 import { AssetBudget, AssetRouter, AssetStyleFrames } from "../../assets/src/index.ts";
+import { ClaudeConsentClassifier, type ConsentClassifier } from "../../agents/buddy/src/index.ts";
+import {
+  ClaudeSprintModel,
+  FileFeedbackStore,
+  LocalPreview,
+  Playtest,
+  sprintPlan,
+  type PreviewDeployer,
+  type Proposal,
+  type SprintModel,
+} from "../../agents/feedback/src/index.ts";
+import { SpendMeter as BuddyMeter } from "../../agents/buddy/src/model.ts";
 import { ClaudeModel } from "../../flow/src/model.ts";
 import type { FlowModel } from "../../flow/src/model.ts";
 import type { BuddyGateway, BuddyGatewayFactory, PartyLink } from "./buddy.ts";
@@ -46,6 +59,10 @@ export const DIRECTOR_SHARE = 0.1;
 export const PRODUCER_SHARE = 0.1;
 /** Share of the party budget for style-frame images [guess], floor $0 (placeholders cost nothing). */
 export const ASSET_SHARE = 0.05;
+/** Share of the party budget for the Director's next-sprint plans (Opus) [guess], floor $0.50. */
+export const FEEDBACK_SHARE = 0.05;
+/** Cap for the playtest's "OK to share?" consent reader (Haiku) per party [guess]. */
+export const PLAYTEST_CONSENT_USD = 0.1;
 
 /** Buddy memory in the party server's SQLite (buddies survive a restart). */
 export class SqliteMemoryStore implements MemoryStore {
@@ -126,6 +143,8 @@ export interface AgentDeps {
   /** The harness; default: `harness run --fake` (the dry run). */
   harness?: HarnessRunner;
   builder?: PlayBuilder;
+  /** Where a frozen playtest version is served; default: a copy under the party server's /play/ (T-16). */
+  preview?: PreviewDeployer;
   /** Absolute base for image URLs on the Board (Card.imageUrl must be absolute). Default: config.publicUrl or http://localhost:<port>. */
   publicUrl?: string;
   log?: (line: string) => void;
@@ -136,6 +155,8 @@ interface Models {
   art?: ArtDirectorModel;
   producer?: ProducerModel;
   flow?: FlowModel;
+  sprint?: SprintModel;
+  consent?: ConsentClassifier;
 }
 
 export function modelsFor(mode: Config["models"], budgetUsd: number): Models {
@@ -154,6 +175,8 @@ export function modelsFor(mode: Config["models"], budgetUsd: number): Models {
     art: new ClaudeArtDirectorModel(pm, client),
     producer: new ClaudeProducerModel(pm, client),
     flow: new ClaudeModel(),
+    sprint: new ClaudeSprintModel(new ProducerMeter(Math.max(0.5, budgetUsd * FEEDBACK_SHARE)), client),
+    consent: new ClaudeConsentClassifier(new BuddyMeter(PLAYTEST_CONSENT_USD)),
   };
 }
 
@@ -174,6 +197,9 @@ export class PartyAgents implements BuddyGateway {
   private plan?: { revision: number; approvals: Map<string, Approval> };
   private build?: NonNullable<Session["build"]>;
   private realizeFailed?: string;
+  /** T-16: the playtest loop of the current game (made after its first build). */
+  playtest?: Playtest;
+  private sprint?: { version: number; revision: number; proposal: Proposal };
   private closed = false;
   private readonly harness: HarnessRunner;
   private readonly builder: PlayBuilder;
@@ -224,6 +250,13 @@ export class PartyAgents implements BuddyGateway {
   }
 
   onChat(memberId: string, text: string): Promise<void> {
+    // While a playtest asks its questions, the friend's buddy reads the answers.
+    if (this.playtest?.wants(memberId)) {
+      return this.playtest
+        .hear(memberId, text)
+        .catch((e) => this.log(`playtest hear: ${e}`))
+        .finally(() => this.changed());
+    }
     return this.hub.onChat(memberId, text);
   }
 
@@ -255,6 +288,10 @@ export class PartyAgents implements BuddyGateway {
       case "skip-wait":
       case "realize-vote":
       case "reject-plan":
+      case "playtest":
+      case "playtest-start":
+      case "playtest-end":
+      case "rollback":
         return true;
       case "approve-plan":
         return this.realize?.stage === "approval" || this.realize?.stage === "revising";
@@ -299,6 +336,35 @@ export class PartyAgents implements BuddyGateway {
         if (!r.ok && r.error.code !== "lane-taken") tell("warn", r.error.message, r.error.code);
         break;
       }
+      case "playtest-start": {
+        if (!this.playtest) return tell("warn", "Build the game first, then playtest it.", "not-allowed");
+        if (this.build?.status === "running" || this.realize?.stage === "approval" || this.realize?.stage === "revising") {
+          return tell("warn", "Finish the current plan and build first.", "not-allowed");
+        }
+        const r = await this.playtest.start(memberId, msg.minutes);
+        if (!r.ok) tell("warn", r.note ?? "The playtest did not start.", "not-allowed");
+        break;
+      }
+      case "playtest-end": {
+        if (!this.playtest) return tell("warn", "No playtest is running.", "not-allowed");
+        const r = await this.playtest.end(memberId);
+        if (!r.ok) tell("warn", r.note ?? "That did not work.", "not-allowed");
+        break;
+      }
+      case "playtest": {
+        if (!this.playtest) return tell("warn", "There is no playtest right now.", "not-allowed");
+        const r = await this.playtest.submit(memberId, msg.fun, msg.note);
+        if (!r.ok) tell("warn", r.note ?? "That did not count.", "not-allowed");
+        break;
+      }
+      case "rollback": {
+        if (!this.playtest) return tell("warn", "There are no versions yet.", "not-allowed");
+        if (this.build?.status === "running") return tell("warn", "Wait for the build to finish before rolling back.", "not-allowed");
+        const r = this.playtest.rollback(memberId, msg.version);
+        if (!r.ok || !r.version) return tell("warn", r.note ?? "The rollback did not work.", "not-allowed");
+        this.build = { status: "done", playUrl: r.version.playUrl, detail: `rolled back to version ${r.version.n}` };
+        break;
+      }
       default:
         return;
     }
@@ -338,11 +404,27 @@ export class PartyAgents implements BuddyGateway {
       };
     }
     if (this.build) s.build = this.build;
+    const pt = this.playtest?.view();
+    if (pt) s.playtest = pt;
+    const versions = this.playtest?.versions();
+    if (versions?.length) s.versions = versions;
+    if (this.sprint) {
+      const { proposal, revision, version } = this.sprint;
+      const notes = this.playtest?.notes() ?? [];
+      s.sprint = {
+        version,
+        clusters: proposal.clusters.slice(0, 12).map((c) => ({ theme: c.theme.slice(0, 200), noteIds: c.noteIds })),
+        tasks: proposal.tasks.slice(0, 6).map((t) => ({ taskId: boardTaskId(revision, t.id), title: t.title.slice(0, 200), laneId: t.laneId, noteIds: t.noteIds })),
+        notes: notes.slice(0, 30).map((n) => ({ id: n.id, memberId: n.memberId, text: n.text.slice(0, 500), ...(n.fun ? { fun: n.fun } : {}) })),
+      };
+    }
     return s;
   }
 
   private stage(st: BoardState): Session["stage"] {
     if (this.realizeFailed) return "failed";
+    // A next-sprint plan waits for approval while the last build's play link stays up.
+    if (this.realize && ["approval", "revising", "approved"].includes(this.realize.stage) && this.build?.status !== "running") return this.realize.stage as Session["stage"];
     if (this.build) return this.build.status === "done" ? "built" : this.build.status === "failed" ? "failed" : "building";
     if (this.realize) return this.realize.stage === "idle" ? "questions" : this.realize.stage;
     return st.party.phase === "ideate" ? "ideate" : "idle";
@@ -367,6 +449,8 @@ export class PartyAgents implements BuddyGateway {
     this.styleOptions = undefined;
     this.style = undefined;
     this.realizeFailed = undefined;
+    this.playtest = undefined;
+    this.sprint = undefined;
   }
 
   private async startRealize(result: DirectorResult): Promise<void> {
@@ -415,6 +499,7 @@ export class PartyAgents implements BuddyGateway {
         .tick()
         .then(() => this.changed())
         .catch((e) => this.log(`realize tick: ${e}`));
+      void this.playtest?.tick().catch((e) => this.log(`playtest tick: ${e}`));
     }, 1000);
     this.ticker.unref?.();
     this.changed();
@@ -447,7 +532,7 @@ export class PartyAgents implements BuddyGateway {
 
   private async runBuild(): Promise<void> {
     const realize = this.realize;
-    if (this.closed || !realize || this.build) return;
+    if (this.closed || !realize || this.build?.status === "running") return;
     const round = this.round;
     const current = () => !this.closed && round === this.round;
     const st = this.link.board();
@@ -465,6 +550,7 @@ export class PartyAgents implements BuddyGateway {
       if (!current()) return;
       const out = await this.builder.publish({ gameDir, slug, board: this.link.board(), playDir: this.deps.config.playDir });
       this.build = { status: out.ok ? "done" : "failed", playUrl: out.path, ...(out.detail ? { detail: out.detail.slice(0, 1000) } : {}) };
+      if (!this.playtest) this.playtest = this.newPlaytest(slug, gameDir);
       const play = this.link.act("startPhase", { actorId: host, phase: "play" });
       if (!play.ok) this.log(`startPhase play refused: ${play.error.code}`);
       for (const m of this.link.board().members) {
@@ -475,6 +561,43 @@ export class PartyAgents implements BuddyGateway {
       this.build = { status: "failed", detail: `the build stopped: ${(e as Error).message}`.slice(0, 1000) };
       this.log(this.build.detail!);
     }
+    this.changed();
+  }
+
+  private newPlaytest(slug: string, gameDir: string): Playtest {
+    const { config } = this.deps;
+    return new Playtest({
+      board: () => this.link.board(),
+      say: (memberId, text) => this.hub.say(memberId, text),
+      gameDir,
+      slug,
+      store: new FileFeedbackStore(join(config.gamesDir, "..", "playtests", `${slug}.json`)),
+      preview: this.deps.preview ?? new LocalPreview(config.playDir),
+      lanes: () => {
+        const focus = new Map((this.realize?.plan?.lanes ?? []).map((l) => [l.id, l.focus]));
+        return this.link.board().lanes.map((l) => ({ id: l.id, name: l.name, focus: focus.get(l.id) }));
+      },
+      pitch: () => this.realize?.soul?.pitch ?? this.link.board().cards.find((c) => c.kind === "merged" || c.kind === "pitch")?.oneLine ?? slug,
+      consent: this.models.consent,
+      sprintModel: this.models.sprint,
+      onProposal: (p, version) => this.onProposal(p, version),
+      onChange: () => this.changed(),
+      log: (l) => this.log(l),
+    });
+  }
+
+  /** The Director's next sprint goes through the same plan approval (T-14), then the harness queue and a new build. */
+  private async onProposal(p: Proposal, version: number): Promise<void> {
+    const realize = this.realize;
+    if (!realize?.plan) throw new Error("no plan to build the next sprint on");
+    const plan = sprintPlan(realize.plan, p);
+    this.sprint = { version, revision: plan.revision, proposal: p };
+    await realize.nextSprint(plan, async (prev) => {
+      // Sent back: same tasks under a new revision, so the group can re-approve after talking it over [guess].
+      const next = { ...prev, revision: prev.revision + 1 };
+      if (this.sprint) this.sprint = { ...this.sprint, revision: next.revision };
+      return next;
+    });
     this.changed();
   }
 }
