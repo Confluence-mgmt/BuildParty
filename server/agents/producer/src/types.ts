@@ -58,4 +58,11 @@ export type RealizeEvent =
   | { type: "plan-approved"; revision: number; by: string }
   | { type: "plan-rejected"; revision: number; reason: string }
   | { type: "queued"; taskIds: string[] }
-  | { type: "run"; taskId: string; status: "doing" | "done" | "failed" | "skipped"; detail?: string };
+  | { type: "run"; taskId: string; status: "doing" | "done" | "failed" | "skipped" | "parked"; detail?: string }
+  /** T-32b: a friend left; their lanes wait for the host (reassign or keep for later). */
+  | { type: "lanes-paused"; laneIds: string[]; memberId: string }
+  | { type: "lanes-resumed"; laneIds: string[]; how: "reassign" | "claimed" | "given" }
+  | { type: "lanes-kept"; laneIds: string[] }
+  /** T-32b: a big job's cost estimate, and the host's answer. */
+  | { type: "cost-estimate"; usd: number; tasks: number; askId: string }
+  | { type: "cost-approved"; askId: string };

@@ -204,3 +204,39 @@ export function foldInHeuristic(base: PitchIn, accepted: PitchIn[]): PitchOut {
     oneLine: clip(`${base.oneLine.replace(/[.!]?$/, ".")} With ${names(extra)}.`, LINE_MAX),
   };
 }
+
+/**
+ * T-32b solo mode: two built-in counter-pitches for a party of one, so the
+ * Director can play the "other friends". Each keeps the friend's genre (so it
+ * fits the same kit) and changes one thing: who you play, or the goal.
+ */
+export function counterPitches(base: PitchIn): PitchOut[] {
+  const line = base.oneLine.replace(/[.!?]+$/, "").trim();
+  // "A cozy game where you grow mushrooms" -> "grow mushrooms": what the player does.
+  const act = /\bwhere you (.+)$/i.exec(line)?.[1] ?? /\byou (.+)$/i.exec(line)?.[1];
+  const short = clip(base.title, 60);
+  const flip = act
+    ? `Flip it: you play the other side, out to stop a rival who tries to ${clip(act, 140)}.`
+    : `Flip it: you play the other side of "${short}", out to stop a rival before they win.`;
+  const race = act
+    ? `Race it: ${clip(act, 140)} in one small map with 3 minutes on the clock, and beat your best score each run.`
+    : `Race it: "${short}" in one small map with 3 minutes on the clock, and beat your best score each run.`;
+  return [
+    { title: clip(`${short}: the other side`, TITLE_MAX), oneLine: clip(flip, LINE_MAX) },
+    { title: clip(`${short}: against the clock`, TITLE_MAX), oneLine: clip(race, LINE_MAX) },
+  ];
+}
+
+/** A model's 2 counter-pitches, checked (original, not the friend's own words); null falls back to counterPitches. */
+export function validateCounters(list: unknown, base: PitchIn): PitchOut[] | null {
+  if (!Array.isArray(list)) return null;
+  const out: PitchOut[] = [];
+  for (const p of list) {
+    const title = cardSafe(p?.title, TITLE_MAX);
+    const line = cardSafe(p?.oneLine, LINE_MAX);
+    if (!title || !line || line.length < 8) continue;
+    if (title.toLowerCase() === base.title.toLowerCase() || line.toLowerCase() === base.oneLine.toLowerCase()) continue;
+    if (!out.some((o) => o.title === title)) out.push({ title, oneLine: line });
+  }
+  return out.length >= 2 ? out.slice(0, 2) : null;
+}

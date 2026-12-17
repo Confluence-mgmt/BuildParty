@@ -46,6 +46,7 @@ import { mountRemix } from "./remix.ts";
 import { linkLive, type PublishedLookup, type WorldsLike } from "../../remix/src/index.ts";
 import type { LiveWorlds } from "./live.ts";
 import { createSafetyFor } from "./safety.ts";
+import { mountBudget } from "../../budget/src/index.ts";
 import type { GalleryControl, GameInfo, Safety } from "../../safety/src/index.ts";
 
 export const ROOM_NAME = "party";
@@ -316,6 +317,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
 
       app.use("/auth", accounts.router as unknown as express.RequestHandler);
       app.use("/safety", safety.router as unknown as express.RequestHandler);
+      mountBudget(app as never, { store, ensureRoom, models: config.models }); // T-32b: the host's budget meter, /parties/:id/budget
       if (gallery) app.use(gallery.router as unknown as express.RequestHandler);
 
       app.get("/health", (_req, res) => {
