@@ -89,6 +89,25 @@ class Budgets {
 
 export const budgets = new Budgets();
 
+/**
+ * T-32c: spend with no party (a solo question flow, a publish safety check)
+ * is still counted, on this bucket: `budgets.party(GLOBAL_PARTY)`.
+ */
+export const GLOBAL_PARTY = "_global";
+
+/** Warnings about spend outside a cost scope: the first few, then one per 100 (logs stay readable). */
+let unscopedWarnings = 0;
+export let warnUnscoped: (msg: string) => void = (msg) => {
+  unscopedWarnings++;
+  if (unscopedWarnings <= 5 || unscopedWarnings % 100 === 0) console.warn(`[budget] ${msg}${unscopedWarnings > 5 ? ` (${unscopedWarnings} so far)` : ""}`);
+};
+/** Tests: catch the warnings. Returns the previous handler. */
+export function setUnscopedWarning(fn: (msg: string) => void): (msg: string) => void {
+  const prev = warnUnscoped;
+  warnUnscoped = fn;
+  return prev;
+}
+
 // ---------------------------------------------------------------- cost scope
 
 export interface CostScope {
@@ -114,16 +133,27 @@ export function currentCost(): CostScope | undefined {
  */
 export function withCost<T>(s: Partial<CostScope> & { agent: CostAgent }, fn: () => T): T {
   const parent = scope.getStore();
-  const partyId = s.partyId ?? parent?.partyId;
-  if (!partyId) return fn();
+  // T-32c: no party (a solo flow, a publish check): still a scope, on the global bucket.
+  const partyId = s.partyId ?? parent?.partyId ?? GLOBAL_PARTY;
   const { harness: _h, ...rest } = parent ?? {};
   return scope.run({ ...rest, ...s, partyId } as CostScope, fn);
 }
 
-/** A model call's spend (SpendMeter.add calls this): charged to the current scope, if any. */
-export function recordSpend(usd: number, what?: string): void {
+/**
+ * A model call's spend (every SpendMeter.add and `meterClient` call this):
+ * charged to the current scope. Never dropped (T-32c): with no scope it goes
+ * to the party's "unscoped" bucket when the caller names the party, else to
+ * the global bucket (GLOBAL_PARTY), with a warning either way.
+ */
+export function recordSpend(usd: number, what?: string, fallback: { partyId?: string } = {}): void {
+  if (!(usd > 0) || !Number.isFinite(usd)) return;
   const s = scope.getStore();
-  if (!s || !(usd > 0)) return;
+  if (!s) {
+    const partyId = fallback.partyId ?? GLOBAL_PARTY;
+    warnUnscoped(`$${usd.toFixed(4)}${what ? ` (${what.slice(0, 60)})` : ""} spent outside a cost scope; charged to ${partyId === GLOBAL_PARTY ? "the global bucket" : `party ${partyId}, unscoped`}`);
+    budgets.party(partyId).record({ usd, agent: "unscoped", ...(what ? { what: what.slice(0, 120) } : {}) });
+    return;
+  }
   budgets.party(s.partyId).record({ usd, agent: s.agent, ...(s.memberId ? { memberId: s.memberId } : {}), ...(s.laneId ? { laneId: s.laneId } : {}), ...(s.taskId ? { taskId: s.taskId } : {}), ...((what ?? s.what) ? { what: (what ?? s.what)!.slice(0, 120) } : {}) });
 }
 
@@ -132,6 +162,8 @@ export interface RunCall {
   laneId?: string;
   taskId?: string;
   task?: string;
+  /** T-32c: the job's estimate, if the caller knows better than one harness task. */
+  estimateUsd?: number;
 }
 export interface RunOut {
   cost?: { usd: number };
@@ -144,8 +176,8 @@ export interface RunOut {
 export function meteredRunner<C extends RunCall, R extends RunOut>(run: (c: C) => Promise<R>, partyId?: string): (c: C) => Promise<R> {
   return (c) => {
     const parent = scope.getStore();
-    const pid = partyId ?? parent?.partyId;
-    if (!pid) return run(c);
+    // T-32c: a run outside any party is still counted, on the global bucket.
+    const pid = partyId ?? parent?.partyId ?? GLOBAL_PARTY;
     const mine: CostScope = {
       ...(parent ?? {}),
       partyId: pid,
@@ -170,13 +202,22 @@ export function meteredRunner<C extends RunCall, R extends RunOut>(run: (c: C) =
   };
 }
 
-/** A runner whose jobs wait in line while the party's budget is used up (100%), until the host raises it. */
+/**
+ * A runner whose jobs start only when their estimate fits in what is left
+ * of the party's budget (T-32c: estimate + spent + running estimates <=
+ * budget); otherwise they wait in line until the host raises it.
+ */
 export function admitted<C extends RunCall, R>(run: (c: C) => Promise<R>, partyId: string, onWait?: (c: C) => void): (c: C) => Promise<R> {
   return async (c) => {
     const b = budgets.party(partyId);
-    if (b.level() === "full") onWait?.(c);
-    await b.admit({ what: c.task ?? c.taskId ?? "a build job", ...(c.laneId ? { laneId: c.laneId } : {}), ...(c.taskId ? { taskId: c.taskId } : {}) });
-    return run(c);
+    const job = { what: c.task ?? c.taskId ?? "a build job", ...(c.laneId ? { laneId: c.laneId } : {}), ...(c.taskId ? { taskId: c.taskId } : {}), ...(c.estimateUsd !== undefined ? { usd: c.estimateUsd } : {}) };
+    if (b.wouldWait(job)) onWait?.(c);
+    const release = await b.admit(job);
+    try {
+      return await run(c);
+    } finally {
+      release();
+    }
   };
 }
 
