@@ -70,6 +70,8 @@ const CLIENTS: Record<string, "spend-meter" | "meter-client" | "harness-result" 
   // harness result's cost, which meteredRunner records once per task.
   "server/harness/src/claude.ts": "harness-result",
   "server/gates/src/reviewer.ts": "harness-result",
+  // T-54c code-first reviewer: its usage.costUsd joins the gate report like reviewer.ts.
+  "server/gates/src/verdict.ts": "harness-result",
 };
 
 function walk(dir: string, out: string[] = []): string[] {
