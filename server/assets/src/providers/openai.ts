@@ -65,10 +65,15 @@ export class OpenAIImages implements AssetProvider {
       output_format: "png",
       background: req.transparent ? "transparent" : "opaque",
     };
-    const res = await this.fetchFn("https://api.openai.com/v1/images/generations", {
+    // References go to the edits endpoint as URLs (JSON `images: [{image_url}]`,
+    // checked against developers.openai.com images/edit on 2026-12-17).
+    const refs = req.references ?? [];
+    const url = refs.length ? "https://api.openai.com/v1/images/edits" : "https://api.openai.com/v1/images/generations";
+    const payload = refs.length ? { ...body, images: refs.slice(0, 16).map((image_url) => ({ image_url })) } : body;
+    const res = await this.fetchFn(url, {
       method: "POST",
       headers: { Authorization: `Bearer ${this.key}`, "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(this.timeoutMs),
     });
     const text = await res.text();

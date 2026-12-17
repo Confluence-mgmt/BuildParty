@@ -16,3 +16,7 @@ and does nothing outside it. Template:
 ```
 
 The `Allowed protected paths:` line is read by `.claude/hooks/guard.py`.
+
+## Index (newer tasks)
+
+- [T-52](T-52-asset-catalog.md): free asset catalog, licence classes, search and import tools
