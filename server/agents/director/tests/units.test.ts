@@ -33,6 +33,21 @@ describe("GameSoul guardrails", () => {
     assert.ok(out.outputs.gameSoul.later.includes("Ride a beetle"));
   });
 
+  it("a party platformer gets the shared-world kit and plays online from the first build (T-19)", async () => {
+    const out = await writeGameSoul({
+      winner: card("c1", "Frog Hop", "A platformer where we jump across lily pads together, online with friends"),
+      addOns: [],
+      gamesRoot: root(),
+    });
+    const s = out.outputs.gameSoul;
+    assert.equal(s.kit.slug, "mp-platformer");
+    assert.equal(out.state.answers.players, "online");
+    assert.deepEqual(s.playerCount, { min: 1, max: 6 });
+    assert.ok(!s.later.some((l) => /together online/i.test(l)), s.later.join(" | "));
+    assert.equal(out.outputs.plan.kit.policy, "multiplayer");
+    assert.match(out.outputs.plan.kit.setup, /games\/_kits\/platformer\//);
+  });
+
   it("scope check: creep is cut to Later and the kit is on the kit list", async () => {
     const out = await writeGameSoul({
       winner: card("c1", "Sky Empire", "An open world MMO racing game with 100 levels, online with friends"),
@@ -50,10 +65,21 @@ describe("GameSoul guardrails", () => {
     assert.ok(s.later.some((l) => /crafting/i.test(l)), "a creep add-on is parked, not a mechanic");
   });
 
-  it("party scope (T-15): a co-op pitch keeps its co-op, online play is noted for M3", async () => {
+  it("party scope (T-15): a co-op pitch keeps its co-op; on a shared-world kit it plays online (T-19)", async () => {
     const out = await writeGameSoul({ winner: card("c1", "Rope Pals", "A co-op cave diving game where we hold the rope for each other"), addOns: [], gamesRoot: root() });
     const s = out.outputs.gameSoul;
     assert.match(s.pitch, /co-op/i, s.pitch);
+    assert.equal(s.kit.slug, "mp-platformer");
+    assert.equal(out.state.answers.players, "online");
+    assert.ok(!s.later.includes("Play it together online (the live world, M3)"), s.later.join(" | "));
+  });
+
+  it("party scope (T-15): a co-op pitch on a solo-only kit keeps its co-op, online play is noted for M3", async () => {
+    const out = await writeGameSoul({ winner: card("c1", "Crate Pals", "A co-op sokoban puzzle where we push crates for each other"), addOns: [], gamesRoot: root() });
+    const s = out.outputs.gameSoul;
+    assert.match(s.pitch, /co-op/i, s.pitch);
+    assert.notEqual(s.kit.slug.slice(0, 3), "mp-");
+    assert.equal(out.state.answers.players, "solo");
     assert.ok(s.later.includes("Play it together online (the live world, M3)"), s.later.join(" | "));
   });
 

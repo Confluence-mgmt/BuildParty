@@ -1,0 +1,32 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://kit/world.gd" id="1_world"]
+[ext_resource type="Script" path="res://kit/level.gd" id="2_level"]
+[ext_resource type="Script" path="res://scripts/camera.gd" id="3_camera"]
+[ext_resource type="Texture2D" path="res://assets/sprites/sky.jpg" id="4_sky"]
+[ext_resource type="PackedScene" path="res://scenes/HUD.tscn" id="5_hud"]
+[ext_resource type="Script" path="res://kit/hud.gd" id="6_hud"]
+[ext_resource type="Script" path="res://kit/world_state.gd" id="7_state"]
+
+[node name="World" type="Node2D"]
+script = ExtResource("1_world")
+
+[node name="Camera" type="Camera2D" parent="."]
+script = ExtResource("3_camera")
+
+[node name="Background" type="Sprite2D" parent="Camera"]
+z_index = -1
+position = Vector2(-534, -300)
+texture = ExtResource("4_sky")
+centered = false
+
+[node name="Level" type="Node2D" parent="."]
+script = ExtResource("2_level")
+
+[node name="Players" type="Node2D" parent="."]
+
+[node name="WorldState" type="Node" parent="."]
+script = ExtResource("7_state")
+
+[node name="HUD" parent="." instance=ExtResource("5_hud")]
+script = ExtResource("6_hud")
