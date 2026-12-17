@@ -76,3 +76,4 @@ Every new task file adds a line here, or `ci` fails (`tests/test_docs.py`).
 - [T-43-onboarding.md](T-43-onboarding.md): T-43: onboarding and first-run polish
 - [T-49-docs-rule.md](T-49-docs-rule.md): T-49: make "document everything" a repo rule
 - [T-52-asset-catalog.md](T-52-asset-catalog.md): T-52: free asset catalog + search and import tools (library first, no keys)
+- [T-52b-licence-enforcement.md](T-52b-licence-enforcement.md): T-52b: licence enforcement at publish and remix + bring your own assets
