@@ -352,3 +352,33 @@ test("T-20b: Fixed only for the tasks in the version that went live; a reload be
   assert.ok(!f.lines("m3").some((l) => l.startsWith("Fixed")));
   assert.match(f.lines("m3").at(-1)!, /couldn't go live in the world yet \(script kit\/enemy\.gd does not load\)\. It's still being worked on\./);
 });
+
+test("T-26 parallelLanes: different lanes' fixes run at the same time, one lane's run one at a time", async () => {
+  for (const parallel of [true, false]) {
+    const spans: { lane: string; start: number; end: number }[] = [];
+    const h = setup({
+      parallelLanes: parallel,
+      run: async (job) => {
+        const start = Date.now();
+        await new Promise((r) => setTimeout(r, 80));
+        spans.push({ lane: job.laneId, start, end: Date.now() });
+        return { ok: true };
+      },
+    });
+    await h.router.submit("m3", req({ chips: ["too-fast"], objectId: "enemy_2", scene: "res://kit/scenes/Enemy.tscn" }));
+    await h.router.hear("m3", "yes");
+    await h.router.submit("m1", req({ chips: ["too-big"], objectId: "coin_1_1", scene: "res://kit/scenes/Coin.tscn", script: "res://kit/coin.gd" }));
+    await h.router.hear("m1", "yes");
+    await h.router.submit("m2", req({ chips: ["too-fast"], objectId: "enemy_3", scene: "res://kit/scenes/Enemy.tscn" }));
+    await h.router.hear("m2", "yes");
+    await h.router.settled();
+    assert.equal(spans.length, 3, `${parallel}: every fix ran (${JSON.stringify(spans)})`);
+    assert.ok(h.router.list().every((c) => c.status === "fixed"), `${parallel}: ${JSON.stringify(h.router.list().map((c) => c.status))}`);
+    const overlap = (a: (typeof spans)[0], b: (typeof spans)[0]) => a.start < b.end && b.start < a.end;
+    const enemies = spans.filter((s) => s.lane === "enemies");
+    const world = spans.find((s) => s.lane === "world")!;
+    assert.equal(enemies.length, 2);
+    assert.equal(overlap(enemies[0]!, enemies[1]!), false, `${parallel}: one lane runs one fix at a time`);
+    assert.equal(enemies.some((e) => overlap(e, world)), parallel, `${parallel}: lanes overlap only with parallelLanes`);
+  }
+});

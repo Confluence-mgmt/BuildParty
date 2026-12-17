@@ -1,0 +1,111 @@
+/**
+ * T-26 review round 1: the per-party web builds at
+ * /party-worlds/:partyId/:key/:base/:file. Only the party's own 128-bit key
+ * opens its build; files outside the export never leak; a failed export is
+ * not retried on every visit and links fall back to the image's build.
+ * LiveReload and the Godot export are stubbed.
+ */
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import express from "express";
+import { LiveWorlds } from "../src/live.ts";
+
+const root = mkdtempSync(join(tmpdir(), "bp-live-web-"));
+const live = new LiveWorlds({ godot: "/nonexistent/godot", gamesDir: join(root, "games"), workDir: join(root, "work"), patchDir: join(root, "patches"), log: () => undefined });
+const lr = live.lr as unknown as Record<string, unknown>;
+const bases: Record<string, string> = { p_a: "v1", p_b: "v1" };
+lr.version = (p: string) => (bases[p] ? { base: bases[p], patches: [] } : undefined);
+/** The bases each party's world has run (LiveReload keeps a build dir for each). */
+const ran: Record<string, Set<string>> = { p_a: new Set(["v1", "v3"]), p_b: new Set(["v1", "v2", "v4"]) };
+lr.buildDir = (p: string, b?: string) => {
+  const v = b ?? bases[p];
+  return v && ran[p]?.has(v) ? join(root, "builds", p, v) : undefined;
+};
+lr.game = () => undefined;
+let exports = 0;
+let failNext = false;
+let hold: Promise<void> | undefined;
+(live as unknown as { exportWeb: (src: string, out: string) => Promise<boolean> }).exportWeb = async (_src, out) => {
+  exports++;
+  await hold;
+  if (failNext) return false;
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, "index.html"), `<p>${out}</p>`);
+  writeFileSync(join(out, "index.wasm"), "wasm");
+  return true;
+};
+const keys = (live as unknown as { webKeys: Map<string, string> }).webKeys;
+keys.set("p_a", "a".repeat(32));
+keys.set("p_b", "b".repeat(32));
+
+let base = "";
+let server: ReturnType<express.Express["listen"]>;
+before(async () => {
+  const app = express();
+  app.use(live.webRouter());
+  server = app.listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+after(() => {
+  server.closeAllConnections();
+  server.close();
+  rmSync(root, { recursive: true, force: true });
+});
+const get = (path: string) => fetch(base + path);
+
+test("only the party's own key opens its build; bad names and unknown bases are 404", async () => {
+  const a = live.webPath("p_a")!;
+  assert.match(a, /^\/party-worlds\/p_a\/a{32}\/v1\/index\.html$/);
+  assert.equal((await get(a)).status, 200);
+  assert.equal(await (await get(a.replace("index.html", "index.wasm"))).text(), "wasm");
+  assert.equal((await get(`/party-worlds/p_a/${"b".repeat(32)}/v1/index.html`)).status, 404, "party B's key does not open party A");
+  assert.equal((await get(`/party-worlds/p_a/${"a".repeat(31)}/v1/index.html`)).status, 404, "a short key");
+  assert.equal((await get(`/party-worlds/p_c/${"a".repeat(32)}/v1/index.html`)).status, 404, "an unknown party");
+  assert.equal((await get(`/party-worlds/p_a/${"a".repeat(32)}/v9/index.html`)).status, 404, "a base the party never ran");
+  assert.equal((await get(`/party-worlds/p_a/${"a".repeat(32)}/v1/.hidden`)).status, 404, "a dot file");
+  assert.equal((await get(`/party-worlds/p_a/${"a".repeat(32)}/v1/..%2F..%2Fsecret`)).status, 404, "a path out of the export");
+  assert.equal((await get(`/party-worlds/p_a/${"a".repeat(32)}/v1/missing.js`)).status, 404, "a file the export lacks");
+});
+
+test("while exporting, index.html is the wait page and other files are 503", async () => {
+  let release!: () => void;
+  hold = new Promise((r) => (release = r));
+  bases.p_b = "v2";
+  const b = live.webPath("p_b")!;
+  const page = await get(b);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /refresh|reload|setTimeout/i, "the wait page retries");
+  assert.equal(page.headers.get("cache-control"), "no-store");
+  release();
+  hold = undefined;
+  await live.webBuild("p_b", "v2");
+  assert.equal((await get(b)).status, 200);
+});
+
+test("a failed export is not retried on every visit, and the link falls back", async () => {
+  failNext = true;
+  bases.p_a = "v3";
+  const before = exports;
+  const a = live.webPath("p_a")!;
+  assert.equal(await live.webBuild("p_a", "v3"), false);
+  const page = await get(a);
+  assert.equal(page.status, 503, "a clear failure page, not an endless wait");
+  await get(a);
+  assert.equal(exports, before + 1, "one export, not one per visit");
+  assert.equal(live.webPath("p_a"), undefined, "Join world falls back to the image's build");
+  failNext = false;
+});
+
+test("only the newest two exported bases stay on disk", async () => {
+  bases.p_b = "v4";
+  assert.equal(await live.webBuild("p_b", "v4"), true);
+  const dir = (b: string) => join(root, "work", "web", "p_b", b);
+  assert.equal(existsSync(dir("v1")), false, "v1 pruned");
+  assert.equal(existsSync(dir("v2")), true);
+  assert.equal(existsSync(dir("v4")), true);
+});

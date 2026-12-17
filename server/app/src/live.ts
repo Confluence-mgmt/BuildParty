@@ -101,6 +101,10 @@ export class LiveWorlds {
   private webKeys = new Map<string, string>();
   /** T-26: web exports by `<party>/<base>`: done, or in progress. */
   private webs = new Map<string, Promise<boolean>>();
+  /** "<party>/<base>" -> when its export failed: no retry for WEB_RETRY_MS, links fall back to the image's build. */
+  private webFailed = new Map<string, number>();
+  /** Per party, the bases exported, oldest first (only the newest two are kept on disk). */
+  private webBases = new Map<string, string[]>();
 
   constructor(private readonly o: LiveWorldsOptions) {
     mkdirSync(o.patchDir, { recursive: true });
@@ -179,6 +183,9 @@ export class LiveWorlds {
     await this.lr.settled(partyId);
     this.lr.forget(partyId);
     this.webKeys.delete(partyId);
+    for (const m of [this.webs, this.webFailed]) for (const id of [...m.keys()]) if (id.startsWith(`${partyId}/`)) m.delete(id);
+    this.webBases.delete(partyId);
+    rmSync(this.webDir(partyId), { recursive: true, force: true });
   }
 
   /** The game folder the studio merges a party's game into. */
@@ -272,7 +279,7 @@ export class LiveWorlds {
   webPath(partyId: string): string | undefined {
     const key = this.webKeys.get(partyId);
     const base = this.lr.version(partyId)?.base;
-    if (this.o.webBuilds === false || !key || !base) return undefined;
+    if (this.o.webBuilds === false || !key || !base || this.webFailed.has(`${partyId}/${base}`)) return undefined;
     return `/party-worlds/${encodeURIComponent(partyId)}/${key}/${encodeURIComponent(base)}/index.html`;
   }
 
@@ -285,18 +292,26 @@ export class LiveWorlds {
     const id = `${partyId}/${base}`;
     const have = this.webs.get(id);
     if (have) return have;
+    const failedAt = this.webFailed.get(id);
+    if (failedAt !== undefined && Date.now() - failedAt < WEB_RETRY_MS) return Promise.resolve(false);
     const src = this.lr.buildDir(partyId, base);
     if (!src) return Promise.resolve(false);
     const out = this.webDir(partyId, base);
+    const failed = () => {
+      this.webs.delete(id);
+      this.webFailed.set(id, Date.now());
+      return false;
+    };
     const run = this.exportWeb(src, out).then(
       (ok) => {
-        if (!ok) this.webs.delete(id);
-        return ok;
+        if (!ok) return failed();
+        this.webFailed.delete(id);
+        this.keepNewestWebs(partyId, base);
+        return true;
       },
       (e) => {
         this.log(`party ${partyId}: web export of ${base} failed: ${(e as Error).message}`);
-        this.webs.delete(id);
-        return false;
+        return failed();
       },
     );
     this.webs.set(id, run);
@@ -317,8 +332,14 @@ export class LiveWorlds {
       if (!want || !safeEqual(key, want) || !/^[\w.+-]{1,64}$/.test(base) || !/^[\w.-]{1,128}$/.test(file) || file.startsWith(".")) return void res.status(404).end();
       if (this.lr.buildDir(partyId, base) === undefined) return void res.status(404).end();
       const ready = this.webs.get(`${partyId}/${base}`) ?? this.webBuild(partyId, base);
-      const done = await Promise.race([ready, new Promise<"wait">((ok) => setTimeout(() => ok("wait"), file === "index.html" ? 1500 : 120_000))]);
+      let timer: NodeJS.Timeout | undefined;
+      const done = await Promise.race([ready, new Promise<"wait">((ok) => (timer = setTimeout(() => ok("wait"), file === "index.html" ? 1500 : 120_000)))]);
+      clearTimeout(timer);
       if (done !== true) {
+        if (done === false && file === "index.html") {
+          res.setHeader("cache-control", "no-store");
+          return void res.status(503).type("html").send(FAILED_PAGE);
+        }
         if (file !== "index.html") return void res.status(503).end();
         res.setHeader("cache-control", "no-store");
         return void res.type("html").send(WAIT_PAGE);
@@ -331,8 +352,20 @@ export class LiveWorlds {
     return r;
   }
 
-  private webDir(partyId: string, base: string): string {
-    return join(this.o.workDir, "web", partyId.replace(/[^\w-]/g, "_"), base.replace(/[^\w.+-]/g, "_"));
+  private webDir(partyId: string, base?: string): string {
+    const party = join(this.o.workDir, "web", partyId.replace(/[^\w-]/g, "_"));
+    return base === undefined ? party : join(party, base.replace(/[^\w.+-]/g, "_"));
+  }
+
+  /** Keeps the newest two exported bases of a party on disk (clients still on the previous one move over). */
+  private keepNewestWebs(partyId: string, base: string): void {
+    const list = (this.webBases.get(partyId) ?? []).filter((b) => b !== base);
+    list.push(base);
+    for (const old of list.splice(0, Math.max(0, list.length - 2))) {
+      this.webs.delete(`${partyId}/${old}`);
+      rmSync(this.webDir(partyId, old), { recursive: true, force: true });
+    }
+    this.webBases.set(partyId, list);
   }
 
   /** godot --export-release Web on a copy of the build (the running world keeps its folder to itself). */
@@ -400,6 +433,13 @@ function about(req: ReloadRequest): { who?: string; task?: string; taskId?: stri
 }
 
 /** index.html while a party's web build is being exported: tries again in 2 s. */
+/** A failed export is not tried again for this long (each try is a Godot export). */
+const WEB_RETRY_MS = 10 * 60_000;
+
+const FAILED_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>World not ready</title></head><body style="font-family:sans-serif;padding:2rem">
+<p>This version of the world could not be built for the browser. Go back to the party and press "Join world" again.</p></body></html>`;
+
 const WAIT_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Getting the world ready</title><style>body{font:16px system-ui,sans-serif;background:#101418;color:#e8eef2;display:grid;place-items:center;height:100vh;margin:0}</style>
 <script>setTimeout(function(){location.reload()},2000)</script></head><body><p>Getting the newest version of the world ready…</p></body></html>

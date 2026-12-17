@@ -118,3 +118,21 @@ test("changeRequest: change requests said to a buddy, not questions or small tal
     assert.equal(changeRequest(no), undefined, no);
   }
 });
+
+
+test("a party's agents made again: the game's queue reports to the new ones, not the closed ones", async () => {
+  const s = setup("recreated");
+  const edit = (from: string, to: string) => async (c: HarnessCall): Promise<HarnessOutcome> => {
+    const f = join(c.gameDir, "scripts/player.gd");
+    writeFileSync(f, readFileSync(f, "utf8").replace(from, to));
+    return { status: "passed" };
+  };
+  assert.equal((await runner(s, edit("-560.0", "-700.0"))(call(s.gameDir, "t-a", "callouts", "make jumps higher"))).status, "passed");
+  const old = { status: s.status.length, merged: s.merged.length, claims: s.claims.length };
+  // The room was disposed and recreated: new Board link, new call-out router.
+  const fresh = { ...s, status: [] as string[], claims: [] as typeof s.claims, merged: [] as string[][] };
+  assert.equal((await runner(fresh, edit("200.0", "260.0"))(call(s.gameDir, "t-b", "callouts", "make the hero run faster"))).status, "passed");
+  assert.deepEqual(fresh.merged.flat(), ["t-b"], "onMerged reaches the new router");
+  assert.ok(fresh.status.length > 0, "status lines reach the new Board link");
+  assert.deepEqual({ status: s.status.length, merged: s.merged.length, claims: s.claims.length }, old, "nothing goes to the closed ones");
+});

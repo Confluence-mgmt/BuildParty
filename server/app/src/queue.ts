@@ -19,8 +19,8 @@
  * call-out router (T-21) learns which lane owns which file from the work
  * itself and routes a call-out on that thing to that lane.
  */
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HarnessCall, HarnessOutcome, HarnessRunner } from "../../agents/producer/src/adapter.ts";
 import type { GateReport, GateRunner } from "../../harness/src/types.ts";
@@ -94,7 +94,8 @@ export function queuedRunner(o: QueuedRunnerOptions): HarnessRunner {
         }
         if (outcome.status === "rework" && rework-- > 0) continue;
         const error = `the change passed its gates but did not merge: ${outcome.reason}`;
-        const wentLive = outcome.status === "rejected" && /live|world|reload/i.test(outcome.reason);
+        // The queue says "could not go live: ..." only when the live step itself failed (not a gate).
+        const wentLive = outcome.status === "rejected" && outcome.reason.startsWith("could not go live:");
         return {
           ...r, status: "failed", error, failureReport: `${r.failureReport ? `${r.failureReport}\n` : ""}${error}`,
           ...(wentLive ? { live: { ok: false, error: outcome.reason } } : {}),
@@ -107,9 +108,21 @@ export function queuedRunner(o: QueuedRunnerOptions): HarnessRunner {
   };
 }
 
+/**
+ * The newest runner options per game. The game's queue lives as long as the
+ * app (T-20b's registry) but a party's agents can be closed and made again
+ * (room disposed and recreated): the queue's callbacks always go to the
+ * newest ones, never to a closed Board link or call-out router.
+ */
+const latest = new WeakMap<object, Map<string, QueuedRunnerOptions>>();
+
 /** The game's one queue (T-20b's registry), made on first use. */
 function queueFor(o: QueuedRunnerOptions, gameDir: string, log: (l: string) => void): MergeQueue {
   const slug = gameDir.replace(/\/+$/, "").split("/").at(-1)!;
+  const mine = latest.get(o.live.queues) ?? new Map<string, QueuedRunnerOptions>();
+  latest.set(o.live.queues, mine);
+  mine.set(slug, { ...o, log });
+  const cur = () => mine.get(slug) ?? o;
   return o.live.queues.get(slug, () => {
     mkdirSync(o.workDir, { recursive: true });
     return {
@@ -117,23 +130,26 @@ function queueFor(o: QueuedRunnerOptions, gameDir: string, log: (l: string) => v
       liveDir: gameDir,
       liveVersion: "v0",
       workDir: join(o.workDir, "queue", slug),
-      gates: rebaseGate(o.godot, gameDir),
-      live: named(o.live.liveTarget(o.partyId), o.who),
-      claims: () => o.claims(),
-      laneOwner: (laneId) => o.owner(laneId),
+      gates: rebaseGate(o.godot, gameDir, () => {
+        const b = cur().live.lr.buildDir(cur().partyId);
+        return b ? join(b, ".godot", "global_script_class_cache.cfg") : undefined;
+      }),
+      live: { apply: (req) => named(cur().live.liveTarget(cur().partyId), cur().who).apply(req) },
+      claims: () => cur().claims(),
+      laneOwner: (laneId) => cur().owner(laneId),
       onView: (v: QueueView) => {
-        for (const l of boardLines(v)) o.status(l.agent, l.text, l.pct);
+        for (const l of boardLines(v)) cur().status(l.agent, l.text, l.pct);
       },
-      onMerged: (_version, changes) => o.onMerged?.(changes.map((c) => c.id)),
+      onMerged: (_version, changes) => cur().onMerged?.(changes.map((c) => c.id)),
       onOutcome: (c, out) => {
         const l = outcomeLine(c, out);
-        o.status(l.agent, l.text, l.pct);
+        cur().status(l.agent, l.text, l.pct);
       },
       versionName: (n) => `m${n}`,
       // A party's lanes are a handful of friends: batch little, keep it moving.
       maxBatch: 3,
       roundEstimateMs: 20_000,
-      log,
+      log: (l) => (cur().log ?? log)(l),
     };
   });
 }
@@ -165,6 +181,18 @@ function diff(base: FileMap, work: FileMap): { files: FileMap; before: FileMap }
   return { files, before };
 }
 
+/** Runs Godot without blocking the party server's event loop; never rejects. */
+function godotRun(godot: string, args: string[], timeoutMs: number): Promise<string> {
+  return new Promise((res) => {
+    execFile(godot, args, { encoding: "utf8", timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+      res(`${stdout ?? ""}${stderr ?? ""}${err && (err as { killed?: boolean }).killed ? "\nParse Error: the Godot check timed out" : ""}`);
+    });
+  });
+}
+
+const CLASS_LINE = /^\s*class_name\s+\w+/m;
+const classNameOf = (d: Buffer | null | undefined) => (d ? (d.toString("utf8").match(CLASS_LINE)?.[0].trim() ?? "") : "");
+
 /**
  * The queue's re-check of a rebased tree. The harness already ran the full
  * gates (build, playtest, reviewer) on the change against its own base; what
@@ -172,21 +200,35 @@ function diff(base: FileMap, work: FileMap): { files: FileMap; before: FileMap }
  * script that differs from the live game with Godot (`--check-only`). Without
  * Godot it accepts (the world's own load is the last check: a patch that
  * fails there is undone).
+ *
+ * `--check-only` needs Godot's global class cache (`class_name` lookups), which
+ * a fresh copy lacks: it comes from the live world's imported build
+ * (`classCache`) when no changed script adds, drops or renames a class_name
+ * (a class_name change takes the restart path anyway); otherwise the copy is
+ * imported first (about 5 s). Godot runs async, so the server keeps serving.
  */
-export function rebaseGate(godot: string | undefined, liveDir: string): GateRunner {
+export function rebaseGate(godot: string | undefined, liveDir: string, classCache?: () => string | undefined): GateRunner {
   return {
     async run(input): Promise<GateReport> {
       mkdirSync(input.outDir, { recursive: true });
       input.onGate?.("build");
       const live = readTree(liveDir);
-      const scripts = [...readTree(input.copyDir)].filter(([f, d]) => f.endsWith(".gd") && !(live.get(f)?.equals(d!) ?? false)).map(([f]) => f);
+      const copy = readTree(input.copyDir);
+      const scripts = [...copy].filter(([f, d]) => f.endsWith(".gd") && !(live.get(f)?.equals(d!) ?? false)).map(([f]) => f);
       const errors: string[] = [];
-      if (godot) {
-        for (const f of scripts) {
-          const r = spawnSync(godot, ["--headless", "--path", input.copyDir, "--check-only", "--script", `res://${f}`], { encoding: "utf8", timeout: 60_000 });
-          // --script mode loads no autoloads, so "Identifier not found: <Autoload>" is noise; a parse error is not.
-          errors.push(...`${r.stdout}${r.stderr}`.split("\n").filter((l) => /Parse Error/.test(l)).map((l) => `${f}: ${l.trim()}`));
+      if (godot && scripts.length) {
+        const classesMoved = scripts.some((f) => classNameOf(copy.get(f)) !== classNameOf(live.get(f)))
+          || [...live.keys()].some((f) => f.endsWith(".gd") && !copy.has(f) && classNameOf(live.get(f)) !== "");
+        const cache = classCache?.();
+        if (!classesMoved && cache && existsSync(cache)) {
+          mkdirSync(join(input.copyDir, ".godot"), { recursive: true });
+          copyFileSync(cache, join(input.copyDir, ".godot", "global_script_class_cache.cfg"));
+        } else {
+          await godotRun(godot, ["--headless", "--path", input.copyDir, "--import"], 180_000);
         }
+        const outs = await Promise.all(scripts.map((f) => godotRun(godot, ["--headless", "--path", input.copyDir, "--check-only", "--script", `res://${f}`], 60_000)));
+        // --script mode loads no autoloads, so "Identifier not found: <Autoload>" (a Compile Error) is noise; a parse error is not.
+        outs.forEach((out, i) => errors.push(...out.split("\n").filter((l) => /Parse Error/.test(l)).map((l) => `${scripts[i]}: ${l.trim()}`)));
       }
       const ok = errors.length === 0;
       const reason = ok ? `${scripts.length} changed script(s) parse on top of the live game${godot ? "" : " (no Godot: not checked)"}` : errors.slice(0, 5).join("\n");
