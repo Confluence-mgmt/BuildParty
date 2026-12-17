@@ -141,6 +141,83 @@ class LargeFileTest(unittest.TestCase):
             self.assertIn("index.wasm.gz", manifest["smoke"])
             self.assertNotIn("index.wasm", manifest["smoke"])
 
+    def test_gzip_over_the_part_size_ships_in_parts(self) -> None:
+        import gzip
+        import json
+        import random
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            web = fake_export(tmp, "kit")
+            rng = random.Random(1)
+            pck = bytes(rng.getrandbits(8) for _ in range(30000))  # barely compressible
+            (web / "index.pck").write_bytes(pck)
+            site = tmp / "site"
+            res = build_site(site, f"kit={web}", env={"BP_PREVIEW_GZIP_OVER_BYTES": "1000", "BP_PREVIEW_PART_BYTES": "12000"})
+            self.assertEqual(res.returncode, 0, res.stderr)
+            game = site / "kit"
+            parts = sorted(game.glob("index.pck.gz.*"), key=lambda p: int(p.suffix[1:]))
+            self.assertEqual(len(parts), 3)
+            self.assertFalse((game / "index.pck.gz").exists())
+            self.assertTrue(all(p.stat().st_size <= 12000 for p in parts))
+            self.assertEqual(gzip.decompress(b"".join(p.read_bytes() for p in parts)), pck)
+            shim = (game / "bp-gzip-shim.js").read_text()
+            self.assertIn('"index.pck": 3', shim)
+            self.assertIn('".gz." + i', shim)
+            manifest = json.loads((site / "manifest.json").read_text())["kit"]
+            self.assertIn("index.pck.gz.2", manifest)
+            self.assertNotIn("index.pck", manifest)
+
+    def test_shim_joins_parts_back_to_the_original_bytes(self) -> None:
+        """Runs the real shim in Node against a local server (shim_check.mjs --browser does Chromium by hand)."""
+        import functools
+        import hashlib
+        import random
+        import shutil
+        import threading
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            web = fake_export(tmp, "kit")
+            rng = random.Random(2)
+            pck = bytes(rng.getrandbits(8) for _ in range(40000))
+            wasm = b"\0asm" + bytes(range(256)) * 200
+            (web / "index.pck").write_bytes(pck)
+            (web / "index.wasm").write_bytes(wasm)
+            site = tmp / "site"
+            res = build_site(site, f"kit={web}", env={"BP_PREVIEW_GZIP_OVER_BYTES": "1000", "BP_PREVIEW_PART_BYTES": "15000"})
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertTrue((site / "kit/index.pck.gz.2").is_file())
+            self.assertTrue((site / "kit/index.wasm.gz").is_file())
+            handler = functools.partial(_Quiet, directory=str(site))
+            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            self.addCleanup(srv.server_close)
+            self.addCleanup(srv.shutdown)
+            base = f"http://127.0.0.1:{srv.server_address[1]}"
+            check = str(SCRIPTS / "shim_check.mjs")
+            for name, data in (("index.pck", pck), ("index.wasm", wasm)):
+                want = hashlib.sha256(data).hexdigest()
+                r = subprocess.run([node, check, base, "kit", name, want], capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(r.stdout.count("OK"), 4, r.stdout)
+            # A missing part makes the shim return the failed response, not wrong bytes.
+            (site / "kit/index.pck.gz.1").unlink()
+            r = subprocess.run([node, check, base, "kit", "index.pck", "0" * 64], capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("HTTP 404", r.stderr)
+
+    def test_bad_part_size_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            web = fake_export(Path(tmp), "kit")
+            (web / "index.pck").write_bytes(b"x" * 5000)
+            for bad in ("0", "-5", str(26 * 1024 * 1024), "20MiB"):
+                res = build_site(Path(tmp) / f"site{bad}", f"kit={web}",
+                                 env={"BP_PREVIEW_GZIP_OVER_BYTES": "1000", "BP_PREVIEW_PART_BYTES": bad})
+                self.assertNotEqual(res.returncode, 0, bad)
+                self.assertIn("BP_PREVIEW_PART_BYTES", res.stderr)
+
     def test_small_files_untouched(self) -> None:
         import json
         with tempfile.TemporaryDirectory() as tmp:

@@ -16,7 +16,9 @@ index.pck (what scripts/ci/export-web.sh writes). The site gets:
 Cloudflare Pages rejects files over 25 MiB, and Godot's index.wasm is about
 36 MiB. So any .wasm or .pck over BP_PREVIEW_GZIP_OVER_BYTES (default 20 MiB)
 ships gzipped as <name>.gz, and bp-gzip-shim.js, loaded before Godot, makes
-fetch("<name>") return the decompressed bytes (DecompressionStream).
+fetch("<name>") return the decompressed bytes (DecompressionStream). A gzip
+still over BP_PREVIEW_PART_BYTES (20 MiB; kits with big assets, T-08b) ships
+as <name>.gz.0, <name>.gz.1, ..., which the shim fetches and joins.
 """
 from __future__ import annotations
 
@@ -33,31 +35,41 @@ from pathlib import Path
 GODOT_FILES = ("index.html", "index.js", "index.wasm", "index.pck")
 PAGES_FILE_LIMIT = 25 * 1024 * 1024
 DEFAULT_GZIP_OVER = 20 * 1024 * 1024
+DEFAULT_PART_BYTES = 20 * 1024 * 1024  # a gzip bigger than this ships in parts
 GZIP_SUFFIXES = (".wasm", ".pck")  # only files Godot loads with fetch()
 SHIM = "bp-gzip-shim.js"
 
 SHIM_JS = """\
 // BuildParty: serve big Godot files gzipped (Cloudflare Pages caps files at 25 MiB).
 // fetch("index.wasm") loads "index.wasm.gz" and returns the decompressed bytes.
+// A gzip still over the cap ships in parts ("index.pck.gz.0", ".1", ...), joined here.
 (function () {
-  var gz = %s;
+  var gz = %s;  // file name -> number of parts (0: one .gz file)
   var types = { wasm: "application/wasm", pck: "application/octet-stream" };
   var orig = window.fetch.bind(window);
   window.fetch = function (input, init) {
     var url = typeof input === "string" ? input : (input && input.url) || String(input);
     var path = url.split(/[?#]/)[0];
     var base = path.substring(path.lastIndexOf("/") + 1);
-    if (gz.indexOf(base) < 0) return orig(input, init);
+    if (!Object.prototype.hasOwnProperty.call(gz, base)) return orig(input, init);
     var query = url.slice(path.length);
-    var target = path + ".gz" + query;
-    var req = typeof input === "string" || !(input instanceof Request) ? target : new Request(target, input);
-    return orig(req, init).then(function (res) {
-      if (!res.ok) return res;
-      return res.arrayBuffer().then(function (buf) {
-        var head = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+    var parts = gz[base];
+    var targets = [];
+    if (parts > 0) for (var i = 0; i < parts; i++) targets.push(path + ".gz." + i + query);
+    else targets.push(path + ".gz" + query);
+    var get = function (target) {
+      var req = typeof input === "string" || !(input instanceof Request) ? target : new Request(target, input);
+      return orig(req, init);
+    };
+    return Promise.all(targets.map(get)).then(function (all) {
+      var bad = all.filter(function (r) { return !r.ok; })[0];
+      if (bad) return bad;
+      return Promise.all(all.map(function (r) { return r.arrayBuffer(); })).then(function (bufs) {
+        var head = new Uint8Array(bufs[0], 0, Math.min(2, bufs[0].byteLength));
         var zipped = head.length === 2 && head[0] === 0x1f && head[1] === 0x8b;
         // If the host already undid the gzip (Content-Encoding), use the bytes as they are.
-        var body = zipped ? new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip")) : buf;
+        var blob = new Blob(bufs);
+        var body = zipped ? blob.stream().pipeThrough(new DecompressionStream("gzip")) : blob;
         var type = types[base.split(".").pop()] || "application/octet-stream";
         return new Response(body, { status: 200, headers: { "Content-Type": type } });
       });
@@ -129,16 +141,27 @@ def fail(msg: str) -> None:
 
 def gzip_big_files(name: str, game: Path, over: int) -> list[str]:
     """Gzip big fetch()-loaded files, inject the shim, return the files to serve."""
-    zipped: list[str] = []
+    zipped: dict[str, int] = {}
+    raw = os.environ.get("BP_PREVIEW_PART_BYTES", str(DEFAULT_PART_BYTES))
+    part_bytes = int(raw) if raw.strip().lstrip("-").isdigit() else 0
+    if not 0 < part_bytes <= PAGES_FILE_LIMIT:
+        fail(f"BP_PREVIEW_PART_BYTES must be a whole number from 1 to {PAGES_FILE_LIMIT}, got {raw!r}")
     for f in sorted(game.iterdir()):
         if f.is_file() and f.suffix in GZIP_SUFFIXES and f.stat().st_size > over:
-            gz = f.with_name(f.name + ".gz")
-            gz.write_bytes(gzip.compress(f.read_bytes(), compresslevel=9, mtime=0))
+            data = gzip.compress(f.read_bytes(), compresslevel=9, mtime=0)
             f.unlink()
-            zipped.append(f.name)
-            print(f"{name}: {f.name} gzipped to {gz.stat().st_size / 2**20:.1f} MiB")
+            if len(data) <= part_bytes:
+                f.with_name(f.name + ".gz").write_bytes(data)
+                zipped[f.name] = 0
+                print(f"{name}: {f.name} gzipped to {len(data) / 2**20:.1f} MiB")
+            else:
+                n = (len(data) + part_bytes - 1) // part_bytes
+                for i in range(n):
+                    f.with_name(f"{f.name}.gz.{i}").write_bytes(data[i * part_bytes:(i + 1) * part_bytes])
+                zipped[f.name] = n
+                print(f"{name}: {f.name} gzipped to {len(data) / 2**20:.1f} MiB in {n} parts")
     if zipped:
-        (game / SHIM).write_text(SHIM_JS % json.dumps(zipped))
+        (game / SHIM).write_text(SHIM_JS % json.dumps(zipped, sort_keys=True))
         page = game / "index.html"
         text = page.read_text()
         tag = f'<script src="{SHIM}"></script>'
