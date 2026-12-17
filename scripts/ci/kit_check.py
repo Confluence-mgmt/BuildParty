@@ -192,8 +192,12 @@ def main(argv: list[str]) -> int:
     for path in expect_nonempty:
         if not lookup(srv, path):
             mp.fail(f"server state {path} is empty, want something there after the scripted run")
-    if names != ["friend-1", "friend-2", "late-friend"]:
-        mp.fail(f"server WorldState players are {names}, want the member ids the clients sent")
+    # T-24d: the clients still claim ids (--member=friend-1 ...); the server
+    # ignores them and names each player itself (a keyless local server: peer-<id>;
+    # a party world: the member of the player's verified ticket).
+    want = sorted(f"peer-{pid}" for pid in srv.get("members", {}))
+    if names != want or len(names) != 3 or srv.get("members") != {pid: f"peer-{pid}" for pid in srv.get("members", {})}:
+        mp.fail(f"server WorldState players are {names}, want the server's own ids {want}, never the ids the clients claimed")
     shown = sorted(p.get("name") for p in world["players"].values())
     if shown != ["Friend 1", "Friend 2", "Late Friend"]:
         mp.fail(f"server WorldState player names are {shown}, want the names the clients sent")

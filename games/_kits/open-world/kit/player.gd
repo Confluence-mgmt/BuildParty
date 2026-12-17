@@ -14,8 +14,9 @@ const KILL_Y := -60.0
 
 ## Synced from the server.
 @export var display_name := "Player"
-## The stable id this hero's save is kept under (T-24b): the party member id
-## or a device id (KitBoot.member_id()). Set once by the server.
+## The stable id this hero's save is kept under (T-24b): the member id from
+## the player's verified world ticket (Net.member_of, T-24d), set by the
+## server at spawn. Clients cannot set it.
 @export var member_id := ""
 @export var color := Color.WHITE
 @export var yaw := 0.0
@@ -63,7 +64,6 @@ func _ready() -> void:
 		var wanted := KitBoot.wanted_name()
 		if not wanted.is_empty():
 			Net.send_to_server(self, &"set_display_name", [wanted])
-		Net.send_to_server(self, &"set_member_id", [KitBoot.member_id()])
 
 
 func is_mine() -> bool:
@@ -159,15 +159,6 @@ func set_display_name(wanted: String) -> void:
 	if Net.is_server() and Net.sender_owns(self):
 		display_name = KitUtil.clean_name(wanted, slot)
 
-
-## Who this hero is, for saves (T-24b). Once only, so nobody switches into
-## another friend's save mid-game; the WorldState then restores their state.
-## "~" is kept for the server (PlayerRoster's extra connections).
-@rpc("any_peer", "call_remote", "reliable")
-func set_member_id(wanted: String) -> void:
-	if Net.is_server() and Net.sender_owns(self) and member_id.is_empty() and KitUtil.is_member_id(wanted) \
-			and not wanted.contains("~"):
-		member_id = wanted
 
 
 func respawn() -> void:

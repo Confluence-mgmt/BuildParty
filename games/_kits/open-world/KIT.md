@@ -37,7 +37,7 @@ terrain is a restart, not a state load.
 The world saves itself on the game server (T-24b): `Persist` autosaves while friends play, on the last leave and on stop, and loads the newest save at start. What persists: the world's seed and size, beacons taken, drone places, and each explorer's place, heading, beacons and bumps. Not saved: velocity, the camera mode, weather and vehicles.
 To make a new feature persist: give its node `get_state()`/`set_state()` with plain values only (numbers, bools, `pos`, `kind`; see `KitUtil.is_plain_entry`), like `kit/beacon.gd`, and keep it where `kit/world_state.gd` already looks, or add a section there (checked with `KitUtil.is_plain_section` before anything changes); a player stat goes in the player's `get_state()`/`set_state()`.
 Changed a saved field's shape or meaning? Bump `STATE_VERSION` in `kit/world_state.gd` and add a `migrate_state(<old>, state)` step that returns the new shape, so old saves still load.
-Players are keyed by member id (`addons/bp_kit/player_roster.gd`), never by display name; don't key anything else by name either.
+Players are keyed by member id (`addons/bp_kit/player_roster.gd`), never by display name; don't key anything else by name either. The member id is the server's: `Net.member_of(peer_id)` from the player's verified world ticket (T-24d); never take one from an RPC argument.
 Check: `scripts/ci/check.sh games/_kits/open-world` (GUT `tests/test_saves.gd`) and `make worlds-test` (real server killed and restored).
 
 ## Live edits

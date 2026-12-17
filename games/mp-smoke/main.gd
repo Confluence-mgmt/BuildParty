@@ -3,6 +3,7 @@ extends Node2D
 ## web), spawns one square per player and hosts the shared counter.
 ##   server: godot --headless --path games/mp-smoke -- --server --port=9080 --token=T
 ##   client: godot --path games/mp-smoke -- --url=ws://127.0.0.1:9080 --token=T
+##           (party worlds: --url=ws://.../?ticket=<world ticket>, T-24d)
 ##   web:    index.html?server=ws://127.0.0.1:9080&token=T
 ##   alone:  no flags (offline, you are the authority)
 
@@ -54,6 +55,12 @@ func _start() -> void:
 func _setup_player(node, peer_id: int, slot: int) -> void:
 	node.position = Vector2(SPAWN_X[slot % SPAWN_X.size()], 120.0 + 40.0 * float(slot / SPAWN_X.size()))
 	node.color = NetUtil.color_for_peer(peer_id)
+	# T-24d: the server says who this is (the verified ticket); a friend who
+	# comes back stands where they left.
+	node.member_id = Net.member_of(peer_id)
+	var place: Variant = $WorldState.place_of(node.member_id)
+	if place is Vector2:
+		node.position = place
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -77,14 +84,17 @@ func player_count() -> int:
 ## What this process sees: for CI checks and the web page (window.bpState).
 func state() -> Dictionary:
 	var players := {}
+	var members := {}
 	for p in get_tree().get_nodes_in_group(&"player"):
 		players[String(p.name)] = [p.position.x, p.position.y]
+		members[String(p.name)] = p.member_id
 	return {
 		"mode": Net.mode(),
 		"me": Net.my_id(),
 		"connected": Net.is_online_client() or Net.is_server(),
 		"players": players.size(),
 		"positions": players,
+		"members": members,
 		"counter": counter.value,
 	}
 
