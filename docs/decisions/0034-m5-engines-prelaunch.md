@@ -51,8 +51,10 @@ adapter was built.
   runHeadless, screenshot, export, kits and liveReload. newGame, check, build,
   export and kits are required; an adapter has the optional members (`test`,
   `runHeadless` + `playtester`, `screenshot`, `liveReload`) exactly when it
-  says it supports them, and the conformance suite checks that. Callers skip
-  what is not supported. `checkChanged` (the merge queue's check of changed
+  says it supports them, and the conformance suite checks that. Callers ask
+  `supports` first; today the gates CLI and the studio stop with a plain
+  error when an engine has no playtester (letting the gates skip the
+  playtest gate for such an engine is T-35's, with the Roblox adapter). `checkChanged` (the merge queue's check of changed
   files on top of the live game) is optional too.
 - **Results keep their shapes:** check, test and build return the harness's
   `CheckResult`; play returns the gates' `PlaytestReport`. T-34 changes who

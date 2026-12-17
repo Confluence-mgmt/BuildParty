@@ -297,6 +297,7 @@ export function parseGameSoul(md: string): GameSoul {
   const later = section(md, "Later").filter((l) => l !== "Nothing parked yet.");
   return {
     // T-34: a GameSoul.md from before the engine line is a Godot game.
+    // An unknown value stays as written, so the schema check names it.
     engine: (field(md, "Engine", true) || DEFAULT_ENGINE) as GameSoul["engine"],
     name: title,
     pitch: field(md, "Pitch"),

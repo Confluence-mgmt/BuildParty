@@ -40,8 +40,8 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 export function conformance(make: () => EngineAdapter, fx: ConformanceFixture): void {
   const engine = make();
   const can = (c: Capability) => engine.supports[c];
-  const runtime = fx.runtime && engine.available();
-  const runtimeSkip = runtime ? false : fx.runtime ? `no ${engine.label} tools on this machine` : "runtime checks off (npm run test:godot runs them)";
+  // Asked for but no tools: fail, never skip (a broken install must not turn the job green).
+  const runtimeSkip = fx.runtime ? false : "runtime checks off (npm run test:godot runs them)";
   let tmp = "";
   const copy = (name: string) => {
     const dir = join(tmp, name);
@@ -131,6 +131,10 @@ export function conformance(make: () => EngineAdapter, fx: ConformanceFixture): 
     });
 
     describe("runtime", { skip: runtimeSkip }, () => {
+      before(() => {
+        if (!engine.available()) assert.fail(`runtime checks asked for, but ${engine.label}'s tools are not on this machine`);
+      });
+
       it("check passes the good game", async () => {
         const r = await engine.check(copy("check-good"), join(tmp, "out-check-good"));
         assert.equal(r.ok, true, r.logTail);

@@ -43,6 +43,8 @@ describe("engine registry", () => {
     assert.equal(gameEngine(game("old-plan", { ".buildparty/plan.json": JSON.stringify({ version: 1 }), ".buildparty/GameSoul.md": "- **Engine:** roblox\n" })), "roblox");
     assert.equal(gameEngine(game("soul", { ".buildparty/GameSoul.md": "# X\n\n## Build\n\n- **Genre:** platformer\n" })), "godot");
     assert.equal(engineFor(game("godot", { "project.godot": "" })).id, "godot");
+    assert.throws(() => gameEngine(game("unknown", { ".buildparty/plan.json": JSON.stringify({ version: 1, engine: "unity" }) })), /unknown engine/);
+    assert.throws(() => gameEngine(game("unknown-soul", { ".buildparty/GameSoul.md": "- **Engine:** unity\n" })), /unknown engine/);
   });
 
   it("old example games from the flow (no engine line) load as Godot", () => {

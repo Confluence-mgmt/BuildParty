@@ -46,12 +46,14 @@ const SOUL_ENGINE = /^- \*\*Engine:\*\* ([a-z0-9-]+)\s*$/m;
 export function gameEngine(gameDir: string): EngineId {
   const plan = join(gameDir, ".buildparty/plan.json");
   if (existsSync(plan)) {
+    let p: { engine?: unknown } | undefined;
     try {
-      const p = JSON.parse(readFileSync(plan, "utf8")) as { engine?: unknown };
-      if (p && typeof p === "object" && "engine" in p) return engineOf(p);
+      p = JSON.parse(readFileSync(plan, "utf8")) as { engine?: unknown };
     } catch {
       /* an unreadable plan says nothing about the engine */
     }
+    // An unknown engine is an error, never a silent Godot.
+    if (p && typeof p === "object" && "engine" in p) return engineOf(p);
   }
   for (const f of [".buildparty/GameSoul.md", "GameSoul.md"]) {
     const p = join(gameDir, f);
