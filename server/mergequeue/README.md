@@ -26,7 +26,8 @@ runHarness({ gameDir, task, taskId, submit: harnessSubmit(queue, { taskId, laneI
 | File | What |
 |---|---|
 | `src/queue.ts` | `MergeQueue`: order, rebase, Director, stacked candidates, gate cache, merge, live, fairness |
-| `src/director.ts` | `DirectorResolver`: merge compatible edits, else ask both owners |
+| `src/director.ts` | `DirectorResolver` (T-51): merge compatible edits, else a conflict card, both owners, then the leader or a vote; timeout applies the Director's pick with one-tap undo |
+| `src/parking.ts` | `ParkingLot`: losing versions are parked, never deleted |
 | `src/merge3.ts` | Line-based three-way merge (separate, non-adjacent hunks only) |
 | `src/board.ts` | Queue state as Board status lines |
 | `src/adapters.ts` | `harnessSubmit` (HarnessOptions.submit) and `liveReloadTarget` (T-20) |
@@ -39,6 +40,10 @@ runHarness({ gameDir, task, taskId, submit: harnessSubmit(queue, { taskId, laneI
   gate cache, a stacked batch with a change that only fails on top of the
   others, call-outs first plus fairness, Director (asks both owners; merges
   compatible edits), same-lane rework, a live step that fails or throws.
+- `tests/disagreements.test.ts` (T-51): owners agree, leader decides,
+  everyone votes (merged third option), tie, timeout and undo, clean merge,
+  parked and recovered, no drop without a decision record, both sides pause.
+  How it works: `docs/features/merge-queue.md`.
 - `tests/lanes.test.ts`: 4 lanes x 3 tasks through the real `runHarness`
   (fake lead and workers), gates with a real "still builds" rule, a fake
   world with 4 clients; a harness rework round.

@@ -56,6 +56,7 @@ const CLIENTS: Record<string, "spend-meter" | "meter-client" | "harness-result" 
   "server/agents/buddy/src/model.ts": "spend-meter",
   "server/agents/buddy/src/consent.ts": "spend-meter",
   "server/agents/director/src/model.ts": "spend-meter",
+  "server/agents/director/src/conflict.ts": "spend-meter",
   "server/agents/producer/src/art-director.ts": "spend-meter",
   "server/agents/producer/src/producer.ts": "spend-meter",
   "server/agents/callout/src/model.ts": "spend-meter",
