@@ -1,0 +1,195 @@
+/**
+ * T-22 acceptance: start, connect, idle stop, crash and restart, two parties
+ * isolated, caps, the /play proxy. Uses a fake game server process
+ * (tests/fixtures/fake-game-server.mjs) with Godot's flags; the real Godot
+ * run is tests/godot/ and deploy/worlds-check.sh.
+ */
+import assert from "node:assert/strict";
+import { after, describe, test } from "node:test";
+import { Player, rig, until, upgradeStatus, type Rig } from "./helpers.ts";
+
+const open: Rig[] = [];
+after(async () => {
+  await Promise.all(open.map((r) => r.close()));
+});
+async function make(...a: Parameters<typeof rig>): Promise<Rig> {
+  const r = await rig(...a);
+  open.push(r);
+  return r;
+}
+
+describe("local game host", () => {
+  test("start, then running, then a player connects through /play/:partyId", async () => {
+    const r = await make();
+    const seen: string[] = [];
+    r.manager.onChange((v) => seen.push(v.status));
+    const { url, token } = await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    assert.equal(url, "/play/p1");
+    assert.ok(token.length >= 20);
+    assert.equal(r.manager.view("p1")?.status, "starting");
+    await until("running", () => r.manager.view("p1")?.status === "running");
+    assert.deepEqual(seen.slice(0, 2), ["starting", "running"]);
+
+    const p = await Player.join(r.port, "p1", token);
+    assert.equal(await p.bump(), 1);
+    await until("player counted", () => r.manager.view("p1")?.players === 1);
+    p.close();
+    await until("player gone", () => r.manager.view("p1")?.players === 0);
+
+    // Same game and version again: same server, same token.
+    const again = await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    assert.equal(again.token, token);
+    assert.equal(r.manager.view("p1")?.restarts, 0);
+  });
+
+  test("the game server refuses a wrong token", async () => {
+    const r = await make();
+    await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await until("running", () => r.manager.view("p1")?.status === "running");
+    const p = new Player(`ws://127.0.0.1:${r.port}/play/p1`);
+    await p.opened();
+    p.ws.send(JSON.stringify({ token: "wrong" }));
+    assert.deepEqual(await p.next(), { ok: false });
+    await until("closed", () => p.closed);
+  });
+
+  test("structured logs keep the server's stdout and stderr per party", async () => {
+    const r = await make();
+    await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await until("running", () => r.manager.view("p1")?.status === "running");
+    await until("stderr line", () => r.manager.logs("p1").some((l) => l.stream === "stderr"));
+    const lines = r.manager.logs("p1");
+    assert.ok(lines.some((l) => l.stream === "stdout" && l.line.includes("party p1")));
+    assert.ok(lines.some((l) => l.stream === "host" && l.line.startsWith("start mp-smoke main")));
+    for (const l of lines) {
+      assert.equal(l.partyId, "p1");
+      assert.equal(typeof l.t, "number");
+    }
+    assert.deepEqual(r.manager.logs("other"), []);
+  });
+
+  test("idle stop: a world with nobody in it stops after the idle time; a player keeps it up", async () => {
+    const r = await make({}, { idleMs: 400 });
+    const { token } = await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await until("running", () => r.manager.view("p1")?.status === "running");
+    const p = await Player.join(r.port, "p1", token);
+    await new Promise((res) => setTimeout(res, 700));
+    assert.equal(r.manager.view("p1")?.status, "running", "stays up with a player in it");
+    p.close();
+    await until("idle stop", () => r.manager.view("p1")?.status === "stopped", 3_000);
+    assert.ok(r.manager.logs("p1").some((l) => l.line.startsWith("stop: idle")));
+    assert.equal(await upgradeStatus(r.port, "/play/p1"), 503);
+    assert.equal(r.notices.length, 0);
+  });
+
+  test("a crash restarts the world, and players can come back", async () => {
+    // Only the first launch crashes.
+    const r = await make({ env: (_id, n) => (n === 1 ? { FAKE_EXIT_AFTER_MS: "500" } : {}) });
+    const { token } = await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await until("running", () => r.manager.view("p1")?.status === "running");
+    const firstPid = r.host.pid("p1");
+    await until("restarted", () => r.manager.view("p1")?.restarts === 1 && r.manager.view("p1")?.status === "running");
+    assert.notEqual(r.host.pid("p1"), firstPid);
+    assert.equal(r.manager.view("p1")?.token, token, "token survives a restart");
+    const p = await Player.join(r.port, "p1", token);
+    assert.equal(await p.bump(), 1);
+    p.close();
+    assert.equal(r.notices.length, 0);
+  });
+
+  test("after 3 restarts the world is crashed, the port is freed and the party gets a notice", async () => {
+    const r = await make({ env: () => ({ FAKE_EXIT_AFTER_MS: "200" }), portCount: 1 });
+    const statuses: string[] = [];
+    r.manager.onChange((v) => statuses.push(`${v.status}:${v.restarts}`));
+    await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await until("crashed", () => r.manager.view("p1")?.status === "crashed", 15_000);
+    const v = r.manager.view("p1")!;
+    assert.equal(v.restarts, 3);
+    assert.match(v.error ?? "", /gave up after 3 restarts/);
+    assert.ok(statuses.includes("starting:3"));
+    assert.equal(r.notices.length, 1);
+    assert.equal(r.notices[0]!.partyId, "p1");
+    assert.match(r.notices[0]!.text, /crashed/);
+    // The one-port pool is free again: a new start works.
+    await r.manager.start({ partyId: "p2", gameSlug: "mp-smoke", version: "main" });
+    await until("p2 starting or running", () => ["starting", "running"].includes(r.manager.view("p2")?.status ?? ""));
+  });
+
+  test("two parties run side by side, isolated: own process, own port, own state, own token", async () => {
+    const r = await make();
+    const a = await r.manager.start({ partyId: "pa", gameSlug: "mp-smoke", version: "main" });
+    const b = await r.manager.start({ partyId: "pb", gameSlug: "mp-smoke", version: "main" });
+    await until("both running", () => r.manager.view("pa")?.status === "running" && r.manager.view("pb")?.status === "running");
+    assert.notEqual(a.token, b.token);
+    assert.notEqual(r.host.pid("pa"), r.host.pid("pb"));
+    assert.notEqual(r.manager.target("pa")!.port, r.manager.target("pb")!.port);
+
+    const pa = await Player.join(r.port, "pa", a.token);
+    const pb = await Player.join(r.port, "pb", b.token);
+    assert.equal(await pa.bump(), 1);
+    assert.equal(await pa.bump(), 2);
+    assert.equal(await pb.bump(), 1, "party B's world does not see party A's changes");
+
+    // Party A's token does not open party B's world.
+    const intruder = new Player(`ws://127.0.0.1:${r.port}/play/pb`);
+    await intruder.opened();
+    intruder.ws.send(JSON.stringify({ token: a.token }));
+    assert.deepEqual(await intruder.next(), { ok: false });
+
+    // Stopping A leaves B running.
+    await r.manager.stop("pa");
+    assert.equal(r.manager.view("pa")?.status, "stopped");
+    assert.equal(r.manager.view("pb")?.status, "running");
+    assert.equal(await pb.bump(), 2);
+    pa.close();
+    pb.close();
+  });
+
+  test("a new version replaces the running world with a new token", async () => {
+    const r = await make();
+    const one = await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "v1" });
+    await until("running", () => r.manager.view("p1")?.status === "running");
+    const two = await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "v2" });
+    assert.notEqual(one.token, two.token);
+    assert.equal(r.manager.view("p1")?.version, "v2");
+    await until("running v2", () => r.manager.view("p1")?.status === "running");
+  });
+
+  test("memory cap: a world over its memory cap is killed and counts as a crash", async () => {
+    const r = await make({ env: () => ({ FAKE_EAT_MB: "200" }), memoryMb: 100, maxRestarts: 0 });
+    await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await until("crashed", () => r.manager.view("p1")?.status === "crashed", 10_000);
+    assert.match(r.manager.view("p1")?.error ?? "", /memory, over the 100 MB cap/);
+  });
+
+  test("CPU cap: a world that burns more CPU than its cap for the window is killed", async () => {
+    const r = await make({ env: () => ({ FAKE_BUSY: "1" }), cpuPercent: 40, cpuWindowMs: 1_000, maxRestarts: 0, memoryMb: 0 });
+    await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await until("crashed", () => r.manager.view("p1")?.status === "crashed", 10_000);
+    assert.match(r.manager.view("p1")?.error ?? "", /CPU .* over the 40% cap/);
+  });
+
+  test("a server that never listens is a crash after the ready timeout", async () => {
+    const r = await make({ env: () => ({ FAKE_NO_LISTEN: "1" }), readyTimeoutMs: 600, maxRestarts: 0 });
+    await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await until("crashed", () => r.manager.view("p1")?.status === "crashed", 5_000);
+    assert.match(r.manager.view("p1")?.error ?? "", /did not accept connections/);
+  });
+
+  test("a game that is not installed, a bad id and a full pool are refused", async () => {
+    const r = await make({ portCount: 1 });
+    await assert.rejects(r.manager.start({ partyId: "p1", gameSlug: "missing", version: "main" }), /not installed/);
+    await assert.rejects(r.manager.start({ partyId: "../x", gameSlug: "mp-smoke", version: "main" }), /bad party id/);
+    await assert.rejects(r.manager.start({ partyId: "p1", gameSlug: "a b", version: "main" }), /bad game/);
+    await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await assert.rejects(r.manager.start({ partyId: "p2", gameSlug: "mp-smoke", version: "main" }), /no free game server slot/);
+    await r.manager.stop("p1");
+    await r.manager.start({ partyId: "p2", gameSlug: "mp-smoke", version: "main" });
+  });
+
+  test("the proxy answers 404 for a bad party id and 503 when no world runs", async () => {
+    const r = await make();
+    assert.equal(await upgradeStatus(r.port, "/play/..%2F..%2Fetc"), 404);
+    assert.equal(await upgradeStatus(r.port, "/play/nobody"), 503);
+  });
+});

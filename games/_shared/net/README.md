@@ -129,5 +129,5 @@ Rules for kit authors:
 ## Limits (for now)
 
 No client-side interpolation or prediction (fine on nearby servers, laggy
-far away); no `wss://` (put TLS in front of the server, T-22); no automatic
+far away); `wss://` comes from the app's `/play/:partyId` proxy behind its TLS (T-22, decision 0022); no automatic
 reconnect; hot reload is T-20, persistence T-24.

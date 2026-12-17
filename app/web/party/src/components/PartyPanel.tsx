@@ -1,11 +1,12 @@
 import { useId, useState } from "react";
-import { PROTOCOL_VERSION, type BoardState, type ClientMessage, type PartyMode } from "@buildparty/protocol";
+import { PROTOCOL_VERSION, type BoardState, type ClientMessage, type PartyGame, type PartyMode } from "@buildparty/protocol";
 import { canSteer, nextPhase } from "../lib/board";
+import { WorldPanel } from "./WorldPanel";
 
 const v = PROTOCOL_VERSION;
 type Send = (msg: ClientMessage) => void;
 
-export function PartyPanel({ board, me, send, inviteUrl }: { board: BoardState; me?: string; send: Send; inviteUrl?: string }) {
+export function PartyPanel({ board, me, send, inviteUrl, game }: { board: BoardState; me?: string; send: Send; inviteUrl?: string; game?: PartyGame }) {
   return (
     <div className="party">
       <p className="phase">
@@ -13,6 +14,7 @@ export function PartyPanel({ board, me, send, inviteUrl }: { board: BoardState; 
       </p>
       {inviteUrl && <Invite url={inviteUrl} />}
       <Members board={board} me={me} />
+      <WorldPanel game={game} send={send} />
       {canSteer(board, me) && <HostControls board={board} me={me!} send={send} />}
       <StatusLines board={board} />
     </div>

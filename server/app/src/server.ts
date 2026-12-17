@@ -26,6 +26,7 @@ import { Party } from "./party.ts";
 import { internalCreateOptions, PartyRoom, setRoomDeps, type RoomDeps } from "./room.ts";
 import { stubBuddyFactory, type BuddyGatewayFactory } from "./buddy.ts";
 import { RateLimiter } from "./ratelimit.ts";
+import { attachPlayProxy, createGameManagerFromEnv, defaultWorldsDir, publicGame, type GameManager } from "./game.ts";
 
 export const ROOM_NAME = "party";
 export const MAX_WS_PAYLOAD = 32 * 1024;
@@ -36,6 +37,13 @@ const CreateBody = z
     budgetUsd: z.number().nonnegative().max(10_000).optional(),
     mode: PartyMode.optional(),
     inviteTtlSeconds: z.number().int().min(60).max(60 * 60 * 24 * 30).optional(),
+  })
+  .strict();
+
+const GameBody = z
+  .object({
+    gameSlug: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/).optional(),
+    version: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9._-]+$/).optional(),
   })
   .strict();
 
@@ -59,10 +67,33 @@ export interface PartyServerOptions {
   joinRate?: RoomDeps["joinRate"];
   /** POST /parties per client IP per minute. */
   createPerMinute?: number;
+  /**
+   * T-22 game worlds. Default: built from the environment (server/gamehost
+   * createGameManagerFromEnv); null turns them off.
+   */
+  games?: GameManager | null;
+  /** Folder of built worlds (<slug>/web is served at /worlds/<slug>/). Default BP_WORLDS_DIR or /app/worlds. */
+  worldsDir?: string;
+  /** World for join-world when the party has no gameSlug yet. Default BP_DEFAULT_WORLD or mp-smoke. */
+  defaultWorld?: string;
 }
 
 export function createPartyServer(config: Config, opts: PartyServerOptions = {}): PartyServer {
   const store = new Store(config.databasePath);
+  let games: GameManager | undefined;
+  if (opts.games !== undefined) games = opts.games ?? undefined;
+  else {
+    const made = createGameManagerFromEnv(process.env);
+    games = made.manager;
+    console.log(`[buildparty] ${made.summary}`);
+  }
+  const worldsDir = opts.worldsDir ?? defaultWorldsDir();
+  const defaultWorld = opts.defaultWorld ?? (process.env.BP_DEFAULT_WORLD || "mp-smoke");
+  // A world that crashed for good tells everyone in the party (Board notice).
+  games?.onNotice(({ partyId, text }) => {
+    const room = matchMaker.getLocalRoomById(partyId) as PartyRoom | undefined;
+    room?.broadcast("notice", { v: PROTOCOL_VERSION, type: "notice", level: "error", text: text.slice(0, 4000), code: "world-crashed" });
+  });
   setRoomDeps({
     store,
     snapshotEvery: config.snapshotEvery,
@@ -71,6 +102,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     rate: opts.rate ?? { perSecond: 10, burst: 20 },
     chatRate: opts.chatRate ?? { perSecond: 0.5, burst: 3 },
     joinRate: opts.joinRate ?? { perSecond: 0.2, burst: 10 },
+    games,
+    defaultWorld,
   });
 
   const pending = new Map<string, Promise<PartyRoom | undefined>>();
@@ -110,9 +143,17 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     return partyId;
   };
 
+  // 4000-character protocol texts can be ~12 KB in UTF-8; the default cap is 4 KB.
+  const transport = new WebSocketTransport({ maxPayload: MAX_WS_PAYLOAD });
+  // T-22: /play/:partyId goes to the party's game server, before Colyseus sees it.
+  const httpServer = (transport as WebSocketTransport & { server?: import("node:http").Server }).server;
+  if (games && httpServer) {
+    const g = games;
+    attachPlayProxy(httpServer, { target: (id) => g.target(id), opened: (id) => g.playerOpened(id), closed: (id) => g.playerClosed(id) });
+  }
+
   const server = new Server({
-    // 4000-character protocol texts can be ~12 KB in UTF-8; the default cap is 4 KB.
-    transport: new WebSocketTransport({ maxPayload: MAX_WS_PAYLOAD }),
+    transport,
     greet: false,
     gracefullyShutdown: false,
     express: (app) => {
@@ -184,6 +225,51 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         res.json({ partyId: s.party.id, roomName: ROOM_NAME, phase: s.party.phase, members: s.members.length, maxMembers: MAX_MEMBERS });
       });
 
+      // T-22: the party's game world. Anyone may read the status (no token);
+      // the host starts, stops and reads logs.
+      app.get("/parties/:id/game", (req, res) => {
+        const partyId = String(req.params.id);
+        if (!store.hasParty(partyId)) return void res.status(404).json({ error: "no such party" });
+        res.json({ partyId, enabled: !!games, ...publicGame(games?.view(partyId)) });
+      });
+
+      app.post("/parties/:id/game", async (req, res) => {
+        const partyId = hostOnly(req, res);
+        if (!partyId) return;
+        if (!games) return void res.status(503).json({ error: "game worlds are off on this server" });
+        const body = GameBody.safeParse(req.body ?? {});
+        if (!body.success) return void res.status(400).json({ error: z.prettifyError(body.error) });
+        const room = await ensureRoom(partyId);
+        const gameSlug = body.data.gameSlug ?? room?.party.state.party.gameSlug ?? defaultWorld;
+        try {
+          const r = await games.start({ partyId, gameSlug, version: body.data.version ?? "main" });
+          res.status(201).json({ partyId, ...r, ...publicGame(games.view(partyId)) });
+        } catch (e) {
+          res.status(409).json({ error: (e as Error).message });
+        }
+      });
+
+      app.delete("/parties/:id/game", async (req, res) => {
+        const partyId = hostOnly(req, res);
+        if (!partyId) return;
+        await games?.stop(partyId, "stopped by the host");
+        res.status(204).end();
+      });
+
+      app.get("/parties/:id/game/logs", (req, res) => {
+        const partyId = hostOnly(req, res);
+        if (!partyId) return;
+        const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 200));
+        res.json({ partyId, lines: games?.logs(partyId, limit) ?? [] });
+      });
+
+      // T-22: each world's Web export, for the "Join world" button.
+      app.use("/worlds/:slug", (req, res) => {
+        const slug = String(req.params.slug);
+        if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(slug)) return void res.status(404).end();
+        express.static(join(worldsDir, slug, "web"))(req, res, () => void res.status(404).end());
+      });
+
       if (config.webDir) {
         const dir = resolve(config.webDir);
         app.use(express.static(dir));
@@ -213,6 +299,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       if (closed) return;
       closed = true;
       await server.gracefullyShutdown(false);
+      await games?.close();
       setRoomDeps(undefined);
       store.close();
     },

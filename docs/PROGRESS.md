@@ -24,6 +24,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-14 | M2 wave 3: realize together in `server/agents/producer/`: the group answers T-06's realize questions as quick votes (default preselected, host or leader lock, timeout takes the default), the Art Director (Sonnet) offers 3 style options and writes `style-bible.md` from the winner (style frames: interface plus stub), the Producer (Opus) splits the brief into 3 to 6 lanes with owners proposed from friends' interests, `plan.json` = T-06's plan plus lanes and `laneId`, approval by mode (majority, leader, host), rejections revised, then `HarnessAdapter` queues one harness run per lane task with Board status and StatusLines; `agents/producer/`, `agents/art-director/`, decision 0014; `make producer-test` (5 scenarios plus a real `harness run --fake` on games/smoke), `make producer-live` | T-14 PR |
 | T-18 | M3 wave 1: game netcode foundation. `Net` autoload in `games/_shared/net/` (Godot WebSocket multiplayer: `start_server`, `join` (the brief's `connect`), `start_offline`, join and leave signals, spawn helper, sync helper, `send_to_server` and `sender_owns` for server authority, party token checked in the auth step, `--server` flag), copied into games by `scripts/game/sync_net.py`; `games/mp-smoke/` (squares that move, a shared counter, phone fit); `make mp-test` in `make test`: headless server plus 2 scripted clients agree 1 s after the last change (wrong token refused, screenshot per client), then 2 browsers (desktop and phone) on the Web export see 2 players; decision 0018 | T-18 PR |
 | T-25 | M3 wave 1: asset router in `server/assets/`: one `AssetRouter.generate()` for style frames, sprites, tiles, UI and icons; providers `openai-images` (GPT Image `gpt-image-2.5-flare`), `fal` (FLUX.1 schnell) active only with their key, and a deterministic keyless placeholder (palette-only shapes plus a label); per-party budget with reserve and settle, one retry per provider, fallback to the placeholder; reuse by key; key-out, trim, power-of-two tiles; Godot `.import` (real `godot --import` test); manifest `.buildparty/assets.json`; CLI `server/assets/bin/assets.mjs`; `agents/asset-maker/AGENT.md`; `AssetStyleFrames` fills T-14's `StyleFrameProvider` and the realize step posts 3 Director image cards for the style vote; `make assets-test` (in `make test`), `make assets-live` and harness-live suite `assets`; decision 0025. Needs from Mike (optional): OPENAI_API_KEY or FAL_KEY | T-25 PR |
+| T-22 | M3 wave 2: game server manager in `server/gamehost/`: `GameHost` (`start` returns `{url, token}`, `stop`, `status`, `logs`) with a `local` adapter (headless Godot `--server` per party, port pool 9100-9199, memory and CPU caps by a /proc watchdog, 3 crash restarts then `crashed` plus a party notice, structured logs) and an `edgegap` adapter (one deployment per party, on only with `EDGEGAP_TOKEN`, mocked-API tests, `bin/edgegap-push.sh`); `GameManager` (player counts from the proxy, idle stop after 10 min); `/play/:partyId` WebSocket proxy on the app's own origin (wss:// behind TLS, phones need no extra port); protocol `game` server message and `join-world` client message; routes `GET/POST/DELETE /parties/:id/game`, `GET /parties/:id/game/logs`; "Join world" in the web client; image builds every Net game into `/app/worlds/<slug>/{project,web}` (`deploy/build-worlds.sh`), served at `/worlds/<slug>/`; compose test `deploy/worlds-check.sh` in the `image` job (2 parties, 2 separate Godot worlds, one party's token refused by the other's world); `make gamehost-test` (real Godot too); decision 0022. Needs from Mike (optional, for scale): EDGEGAP_TOKEN | T-22 PR |
 
 ## In progress
 
@@ -140,6 +141,27 @@ from one sentence.
   <https://pr-6.buildparty.pages.dev/smoke/>).
 
 ## Notes for the next worker
+
+- **Game worlds (T-22).** `server/gamehost/README.md`, decision 0022. The
+  party server owns one `GameManager` (`createPartyServer(config, {games})`,
+  default from the environment). A member sends `join-world`; everyone gets
+  `game` messages (`status`, `url` = `/play/<partyId>`, `token`, `players`).
+  The web build of a world is `/worlds/<slug>/index.html?server=<ws url>&token=<token>`
+  (`app/web/party/src/lib/world.ts`). The world is the party's `gameSlug`,
+  else `BP_DEFAULT_WORLD` (mp-smoke). For T-20 (hot reload): call
+  `manager.start({partyId, gameSlug, version})` with a new version to swap the
+  whole world (new token), or keep the process and send the patch through the
+  game; `/app/worlds/<slug>/project` is where the image keeps the imported
+  game, so a built game from the studio must land there (or set
+  `BP_WORLDS_DIR`). For T-24: worlds do not survive an app restart; restore
+  them on boot from the saved state. For T-19: any `games/<kit>/` with the
+  Net addon is built into the image automatically by `deploy/build-worlds.sh`
+  (import must be error-free). Follow-ups: Edgegap was never run live (no
+  token; app-version field names are from the docs); on Edgegap idle stop
+  does not apply (no proxy, so no player counts); the CPU cap kills rather
+  than throttles; game servers share the app's user (the worker-sandbox
+  security follow-up from 0004 applies to game code too); all caps are
+  guesses (decision 0022).
 
 - **Assets (T-25).** `server/assets/README.md`, decision 0025. For T-15:
   pass `frames: new AssetStyleFrames({ router, gameDir })` to

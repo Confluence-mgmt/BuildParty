@@ -93,12 +93,13 @@ test("every client message type parses", () => {
     { type: "realize-vote", answer: "b" },
     { type: "reject-plan", reason: "more caves" },
     { type: "skip-wait" },
+    { type: "join-world" },
   ];
   for (const m of msgs) {
     const r = parseClientMessage({ v: PROTOCOL_VERSION, ...m });
     assert.ok(r.success, `${m.type}: ${r.error?.message}`);
   }
-  assert.equal(ClientMessage.options.length, 11);
+  assert.equal(ClientMessage.options.length, 12);
 });
 
 test("client messages need the current version and a known type", () => {
@@ -179,4 +180,15 @@ test("version 2: welcome and session are server messages", () => {
   assert.equal(parseServerMessage(session).success, true);
   assert.equal(parseServerMessage({ ...session, session: { stage: "dancing" } }).success, false);
   assert.equal(parseServerMessage({ v: 2, type: "session", session: { stage: "idle" } }).success, true);
+});
+
+test("T-22: join-world and the game message", () => {
+  assert.equal(parseClientMessage({ v: 2, type: "join-world" }).success, true);
+  assert.equal(parseClientMessage({ v: 2, type: "join-world", gameSlug: "mp-smoke" }).success, true);
+  assert.equal(parseClientMessage({ v: 2, type: "join-world", gameSlug: "../etc" }).success, false);
+  const game = { status: "running", url: "/play/p1", version: "main", gameSlug: "mp-smoke", token: "t", players: 1, restarts: 0 };
+  assert.equal(parseServerMessage({ v: 2, type: "game", game }).success, true);
+  assert.equal(parseServerMessage({ v: 2, type: "game", game: null }).success, true);
+  assert.equal(parseServerMessage({ v: 2, type: "game", game: { ...game, status: "exploded" } }).success, false);
+  assert.equal(parseServerMessage({ v: 2, type: "game", game: { ...game, error: "exited (code 1)", status: "crashed" } }).success, true);
 });

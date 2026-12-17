@@ -145,3 +145,8 @@ legend { font-weight: 700; padding: 0 4px; }
 .mic { background: var(--card); color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; padding: 4px 8px; }
 .mic-note { font-size: 9px; font-weight: 400; }
 .loading { padding: 24px 16px; }
+
+/* T-22: game world */
+a.button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 14px; border-radius: var(--radius); background: var(--accent); color: #111; text-decoration: none; font-weight: 700; }
+.world-status { margin: 0 0 8px; }
+.world-error { opacity: .8; }

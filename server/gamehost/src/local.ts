@@ -1,0 +1,335 @@
+/**
+ * Local adapter (T-22): one headless Godot `--server` child process per party,
+ * inside the app's own container. Port pool, CPU and memory caps (a watchdog
+ * on /proc), auto-restart on crash (at most `maxRestarts`, then "crashed"),
+ * structured logs. Idle stop lives in GameManager (it knows the players).
+ */
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { setPriority } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import type { PortPool } from "./ports.ts";
+import type { GameHost, GameInfo, LogLine, ProxyTarget, StartRequest, StartResult } from "./types.ts";
+import { canConnect, checkId, copyInfo, Emitter, LogBook, newGameToken, sleep } from "./util.ts";
+
+export interface LaunchSpec {
+  cmd: string;
+  args: string[];
+  cwd?: string;
+  env?: Record<string, string | undefined>;
+}
+
+export interface LaunchInput {
+  partyId: string;
+  gameSlug: string;
+  version: string;
+  port: number;
+  token: string;
+  maxPlayers: number;
+  /** A private writable folder for this server (Godot's user://). */
+  dataDir: string;
+}
+
+export interface LocalOptions {
+  ports: PortPool;
+  /** The command for one game server; undefined when the game is not installed. */
+  launch: (input: LaunchInput) => LaunchSpec | undefined;
+  /** Root for per-party data folders. */
+  dataRoot: string;
+  maxPlayers?: number;
+  /** Crash restarts allowed per start() before the status is "crashed". */
+  maxRestarts?: number;
+  /** How long a server may take to accept TCP connections. */
+  readyTimeoutMs?: number;
+  restartDelayMs?: number;
+  /** Resident memory cap per game server, MB (0 = off). */
+  memoryMb?: number;
+  /** CPU cap per game server, percent of one core averaged over cpuWindowMs (0 = off). */
+  cpuPercent?: number;
+  cpuWindowMs?: number;
+  /** How often the watchdog samples /proc. */
+  sampleMs?: number;
+  /** Scheduling priority for game servers (higher = nicer to the party server). */
+  niceness?: number;
+  logs?: LogBook;
+  /** Address the game server listens on, for the readiness probe and the proxy. */
+  host?: string;
+}
+
+interface Entry {
+  info: GameInfo;
+  port?: number;
+  child?: ChildProcess;
+  stopping: boolean;
+  exited?: Promise<void>;
+  watchdog?: NodeJS.Timeout;
+  cpu: { t: number; ticks: number }[];
+  /** Bumped on every launch, so callbacks of an old process are ignored. */
+  gen: number;
+}
+
+/** Linux clock ticks per second (USER_HZ); 100 on every mainstream kernel. */
+const CLK_TCK = 100;
+
+export class LocalGameHost implements GameHost {
+  readonly kind = "local" as const;
+  private entries = new Map<string, Entry>();
+  private changes = new Emitter<GameInfo>();
+  private readonly logBook: LogBook;
+  private readonly o: Required<Omit<LocalOptions, "logs">>;
+
+  constructor(opts: LocalOptions) {
+    this.logBook = opts.logs ?? new LogBook();
+    this.o = {
+      maxPlayers: 6,
+      maxRestarts: 3,
+      readyTimeoutMs: 60_000,
+      restartDelayMs: 1_000,
+      memoryMb: 512,
+      cpuPercent: 100,
+      cpuWindowMs: 30_000,
+      sampleMs: 2_000,
+      niceness: 10,
+      host: "127.0.0.1",
+      ...opts,
+    } as Required<Omit<LocalOptions, "logs">>;
+  }
+
+  async start(req: StartRequest): Promise<StartResult> {
+    checkId("party id", req.partyId);
+    checkId("game", req.gameSlug);
+    const cur = this.entries.get(req.partyId);
+    if (cur && !cur.stopping && (cur.info.status === "starting" || cur.info.status === "running")) {
+      if (cur.info.gameSlug === req.gameSlug && cur.info.version === req.version) return { url: cur.info.url, token: cur.info.token };
+      await this.stop(req.partyId, `switching to ${req.gameSlug} ${req.version}`);
+    }
+    const token = newGameToken();
+    const dataDir = join(this.o.dataRoot, req.partyId);
+    const probe = this.o.launch({ ...req, port: 0, token, maxPlayers: this.o.maxPlayers, dataDir });
+    if (!probe) throw new Error(`game ${req.gameSlug} is not installed on this server`);
+    const port = await this.o.ports.take();
+    if (port === undefined) throw new Error("no free game server slot: too many worlds are running");
+    const entry: Entry = {
+      info: {
+        partyId: req.partyId,
+        gameSlug: req.gameSlug,
+        version: req.version,
+        host: "local",
+        status: "starting",
+        url: `/play/${req.partyId}`,
+        token,
+        restarts: 0,
+      },
+      port,
+      stopping: false,
+      cpu: [],
+      gen: 0,
+    };
+    this.entries.set(req.partyId, entry);
+    this.log(req.partyId, "host", `start ${req.gameSlug} ${req.version} on port ${port}`);
+    this.launch(entry);
+    return { url: entry.info.url, token };
+  }
+
+  async stop(partyId: string, reason = "stopped"): Promise<void> {
+    const e = this.entries.get(partyId);
+    if (!e || e.info.status === "stopped" || e.info.status === "crashed") return;
+    e.stopping = true;
+    this.log(partyId, "host", `stop: ${reason}`);
+    const child = e.child;
+    if (child && child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGTERM");
+      const killer = setTimeout(() => child.kill("SIGKILL"), 5_000);
+      await e.exited;
+      clearTimeout(killer);
+    }
+    this.finish(e, "stopped");
+  }
+
+  status(partyId: string): GameInfo | undefined {
+    const e = this.entries.get(partyId);
+    return e ? copyInfo(e.info) : undefined;
+  }
+
+  logs(partyId: string, limit?: number): LogLine[] {
+    return this.logBook.get(partyId, limit);
+  }
+
+  onChange(listener: (info: GameInfo) => void): () => void {
+    return this.changes.on(listener);
+  }
+
+  target(partyId: string): ProxyTarget | undefined {
+    const e = this.entries.get(partyId);
+    if (!e || e.info.status !== "running" || e.port === undefined) return undefined;
+    return { host: this.o.host, port: e.port };
+  }
+
+  /** The OS pid of a party's game server (tests, diagnostics). */
+  pid(partyId: string): number | undefined {
+    return this.entries.get(partyId)?.child?.pid;
+  }
+
+  async close(): Promise<void> {
+    await Promise.all([...this.entries.keys()].map((id) => this.stop(id, "shutting down")));
+  }
+
+  // --- internals -------------------------------------------------------------
+
+  private log(partyId: string, stream: LogLine["stream"], line: string): void {
+    this.logBook.add(partyId, stream, line);
+  }
+
+  private set(e: Entry, patch: Partial<GameInfo>): void {
+    Object.assign(e.info, patch);
+    if (patch.error === undefined && "error" in patch) delete e.info.error;
+    this.changes.emit(copyInfo(e.info));
+  }
+
+  private launch(e: Entry): void {
+    const gen = ++e.gen;
+    const { partyId, gameSlug, version, token } = e.info;
+    const dataDir = join(this.o.dataRoot, partyId);
+    mkdirSync(dataDir, { recursive: true });
+    const spec = this.o.launch({ partyId, gameSlug, version, port: e.port!, token, maxPlayers: this.o.maxPlayers, dataDir });
+    if (!spec) return this.crashed(e, gen, `game ${gameSlug} is not installed`);
+    let child: ChildProcess;
+    try {
+      child = spawn(spec.cmd, spec.args, {
+        cwd: spec.cwd,
+        env: { ...process.env, XDG_DATA_HOME: dataDir, ...spec.env },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+    } catch (err) {
+      return this.crashed(e, gen, `could not start: ${(err as Error).message}`);
+    }
+    e.child = child;
+    e.cpu = [];
+    e.exited = new Promise((resolve) => child.once("close", () => resolve()));
+    for (const [stream, src] of [["stdout", child.stdout], ["stderr", child.stderr]] as const) {
+      if (src) createInterface({ input: src }).on("line", (line) => this.log(partyId, stream, line));
+    }
+    child.once("error", (err) => {
+      this.log(partyId, "host", `spawn error: ${err.message}`);
+    });
+    child.once("close", (code, signal) => {
+      if (gen !== e.gen) return;
+      this.stopWatchdog(e);
+      if (e.stopping) return;
+      this.crashed(e, gen, e.info.error ?? `game server exited (${signal ?? `code ${code}`})`);
+    });
+    if (child.pid !== undefined && this.o.niceness) {
+      try {
+        setPriority(child.pid, this.o.niceness);
+      } catch {
+        /* not allowed here: fine */
+      }
+    }
+    this.set(e, { status: "starting" });
+    void this.waitReady(e, gen);
+  }
+
+  private async waitReady(e: Entry, gen: number): Promise<void> {
+    const end = Date.now() + this.o.readyTimeoutMs;
+    while (Date.now() < end) {
+      if (gen !== e.gen || e.stopping || !e.child || e.child.exitCode !== null || e.child.signalCode !== null) return;
+      if (await canConnect(e.port!, this.o.host, 500)) {
+        if (gen !== e.gen || e.stopping) return;
+        this.log(e.info.partyId, "host", `running on port ${e.port}`);
+        this.set(e, { status: "running", error: undefined });
+        this.startWatchdog(e, gen);
+        return;
+      }
+      await sleep(150);
+    }
+    if (gen !== e.gen || e.stopping) return;
+    e.info.error = `did not accept connections within ${Math.round(this.o.readyTimeoutMs / 1000)} s`;
+    e.child?.kill("SIGKILL");
+  }
+
+  /** An unexpected exit: restart up to maxRestarts times, then give up. */
+  private crashed(e: Entry, gen: number, why: string): void {
+    if (gen !== e.gen || e.stopping) return;
+    this.log(e.info.partyId, "host", `crash: ${why}`);
+    if (e.info.restarts >= this.o.maxRestarts) {
+      e.stopping = true;
+      this.finish(e, "crashed", `${why}; gave up after ${this.o.maxRestarts} restarts`);
+      return;
+    }
+    this.set(e, { status: "starting", restarts: e.info.restarts + 1, error: why });
+    setTimeout(() => {
+      if (gen !== e.gen || e.stopping) return;
+      this.log(e.info.partyId, "host", `restart ${e.info.restarts} of ${this.o.maxRestarts}`);
+      this.launch(e);
+    }, this.o.restartDelayMs).unref();
+  }
+
+  private finish(e: Entry, status: "stopped" | "crashed", error?: string): void {
+    e.gen++;
+    this.stopWatchdog(e);
+    if (e.port !== undefined) this.o.ports.release(e.port);
+    e.port = undefined;
+    e.child = undefined;
+    if (status === "stopped") rmSync(join(this.o.dataRoot, e.info.partyId), { recursive: true, force: true });
+    this.set(e, { status, error });
+  }
+
+  private startWatchdog(e: Entry, gen: number): void {
+    this.stopWatchdog(e);
+    if (process.platform !== "linux" || (!this.o.memoryMb && !this.o.cpuPercent)) return;
+    e.watchdog = setInterval(() => this.sample(e, gen), this.o.sampleMs);
+    e.watchdog.unref();
+  }
+
+  private stopWatchdog(e: Entry): void {
+    if (e.watchdog) clearInterval(e.watchdog);
+    e.watchdog = undefined;
+  }
+
+  /** One watchdog tick: kill the server (a crash, so it restarts) when over a cap. */
+  private sample(e: Entry, gen: number): void {
+    const pid = e.child?.pid;
+    if (gen !== e.gen || e.stopping || pid === undefined) return;
+    const usage = readProcUsage(pid);
+    if (!usage) return;
+    if (this.o.memoryMb && usage.rssKb > this.o.memoryMb * 1024) {
+      return this.capKill(e, `used ${Math.round(usage.rssKb / 1024)} MB of memory, over the ${this.o.memoryMb} MB cap`);
+    }
+    if (this.o.cpuPercent) {
+      const now = Date.now();
+      e.cpu.push({ t: now, ticks: usage.cpuTicks });
+      while (e.cpu.length > 2 && now - e.cpu[1]!.t >= this.o.cpuWindowMs) e.cpu.shift();
+      const first = e.cpu[0]!;
+      const span = now - first.t;
+      if (span >= this.o.cpuWindowMs) {
+        const percent = (((usage.cpuTicks - first.ticks) / CLK_TCK) * 1000 * 100) / span;
+        if (percent > this.o.cpuPercent) {
+          return this.capKill(e, `used ${Math.round(percent)}% CPU for ${Math.round(span / 1000)} s, over the ${this.o.cpuPercent}% cap`);
+        }
+      }
+    }
+  }
+
+  private capKill(e: Entry, why: string): void {
+    this.log(e.info.partyId, "host", `cap: ${why}`);
+    e.info.error = why;
+    e.child?.kill("SIGKILL");
+  }
+}
+
+/** Resident memory (kB) and CPU time (clock ticks) of a process, from /proc. */
+export function readProcUsage(pid: number): { rssKb: number; cpuTicks: number } | undefined {
+  try {
+    const status = readFileSync(`/proc/${pid}/status`, "utf8");
+    const rss = /^VmRSS:\s+(\d+)\s+kB/m.exec(status);
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    // Fields after the ")" that closes the command name: state is field 3, utime 14, stime 15.
+    const rest = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    const utime = Number(rest[11]);
+    const stime = Number(rest[12]);
+    return { rssKb: rss ? Number(rss[1]) : 0, cpuTicks: utime + stime };
+  } catch {
+    return undefined;
+  }
+}

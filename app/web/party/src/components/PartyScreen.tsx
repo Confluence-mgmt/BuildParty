@@ -40,7 +40,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
   const panels: Record<TabKey, ReactNode> = {
     chat: <ChatPanel buddyName={buddyName} chat={view.chat} typing={view.buddyTyping} send={send} />,
     board: <BoardPanel board={board} me={me} send={send} />,
-    party: <PartyPanel board={board} me={me} send={send} inviteUrl={inviteUrl} />,
+    party: <PartyPanel board={board} me={me} send={send} inviteUrl={inviteUrl} game={view.game} />,
   };
 
   if (layout === "desktop") {
