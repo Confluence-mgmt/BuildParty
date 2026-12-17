@@ -358,3 +358,20 @@ button.link { min-height: 44px; min-width: 44px; }
 .catch-up-head h2 { margin: 0; color: var(--text); }
 .catch-up-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .catch-up-actions button { flex: 1 1 140px; }
+
+/* T-39 admin health page */
+.health h2 { margin: 20px 0 8px; font-size: 1.05rem; }
+.health-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.health-tile { height: auto; }
+.health-label { font-size: 0.85rem; opacity: 0.75; }
+.health-value { font-size: 1.8rem; font-weight: 700; margin: 2px 0; }
+.health-warn .health-value { color: #c0392b; }
+.health-disk { height: auto; }
+.health-disk .row, .health-errors .row { display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
+.health-bar { height: 10px; border-radius: 5px; background: var(--line); overflow: hidden; margin-top: 8px; }
+.health-bar span { display: block; height: 100%; background: #2e86de; }
+.health-bar.health-warn span { background: #c0392b; }
+.health-table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+.health-table th, .health-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.health-errors { list-style: none; padding: 0; display: grid; gap: 8px; }
+.health-errors .card { height: auto; }
