@@ -19,7 +19,7 @@
  *      the world can't take is undone and retried one change at a time.
  * One merge at a time per game.
  */
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createWorkerCopy, listFiles, treeHash } from "../../harness/src/workspace.ts";
 import type { GateName, GateReport } from "../../harness/src/types.ts";
@@ -36,6 +36,10 @@ interface Item {
   batch?: string[];
   /** Retry alone (its batch could not go live). */
   alone?: boolean;
+  /** A Director case in progress (the item is not a head meanwhile). */
+  deciding?: Promise<void>;
+  /** The Director's decision, valid while the moved files still have the bytes it saw. */
+  resolved?: { files: FileMap; seen: FileMap };
   resolve: (o: Outcome) => void;
 }
 
@@ -66,8 +70,19 @@ function readOrNull(p: string): Buffer | null {
 
 /** Write a file map onto a folder (null deletes). */
 export function applyFiles(dir: string, files: FileMap): void {
+  // Check every path before writing any, so a bad one leaves the folder untouched.
+  for (const f of files.keys()) {
+    const parts = f.split("/");
+    if (f.startsWith("/") || f.includes("\\") || parts.some((x) => x === "" || x === "." || x === "..")) {
+      throw new Error(`refusing path outside the game or not normalized: ${JSON.stringify(f)}`);
+    }
+    for (let k = 1; k < parts.length; k++) {
+      const parent = join(dir, ...parts.slice(0, k));
+      if (existsSync(parent) && lstatSync(parent).isSymbolicLink()) throw new Error(`refusing to write through a symlinked folder: ${parts.slice(0, k).join("/")}`);
+    }
+    if (existsSync(join(dir, f)) && lstatSync(join(dir, f)).isSymbolicLink()) throw new Error(`refusing to overwrite a symlink: ${f}`);
+  }
   for (const [f, data] of files) {
-    if (f.split("/").includes("..") || f.startsWith("/")) throw new Error(`refusing path outside the game: ${f}`);
     const p = join(dir, f);
     if (data === null) rmSync(p, { force: true });
     else {
@@ -95,6 +110,7 @@ export class MergeQueue {
   private roundsMs: number[] = [];
   private stats = { merged: 0, rejected: 0, conflicts: 0, reworked: 0, rounds: 0, batches: 0, gateRuns: 0, gateCacheHits: 0 };
   private idleWaiters: (() => void)[] = [];
+  private wake?: () => void;
   private readonly o: Required<Pick<MergeQueueOptions, "maxBatch" | "smallFiles" | "maxOvertaken" | "gateConcurrency" | "roundEstimateMs">> & MergeQueueOptions;
 
   constructor(opts: MergeQueueOptions) {
@@ -138,6 +154,7 @@ export class MergeQueue {
     });
     this.log(`enqueue ${change.id} (${change.kind}, lane ${change.laneId}, base ${change.baseVersion}, ${change.files.size} file(s))`);
     this.emit();
+    this.wake?.();
     void this.kick();
     return p;
   }
@@ -176,15 +193,16 @@ export class MergeQueue {
     try {
       while (this.items.length) {
         const t0 = this.now();
+        let worked = true;
         try {
-          await this.round();
+          worked = await this.round();
         } catch (e) {
           // A bug or an I/O error must not wedge the queue: reject the head and go on.
-          const head = this.ordered()[0];
+          const head = this.ordered().find((i) => !i.deciding);
           this.log(`round error: ${(e as Error).stack ?? e}`);
           if (head) this.settle([head], { status: "rejected", reason: `merge queue error: ${(e as Error).message}` });
         }
-        this.roundsMs.push(this.now() - t0);
+        if (worked) this.roundsMs.push(this.now() - t0);
         this.stats.rounds++;
       }
     } finally {
@@ -201,13 +219,24 @@ export class MergeQueue {
     return [...this.items].sort((a, b) => starving(a) - starving(b) || kind(a) - kind(b) || a.seq - b.seq);
   }
 
-  private async round(): Promise<void> {
-    const order = this.ordered();
-    const head = order[0]!;
+  /** One round; false when it only waited (not counted in the ETA average). */
+  private async round(): Promise<boolean> {
+    // Items in a Director case wait aside; the rest of the queue goes on.
+    const order = this.ordered().filter((i) => !i.deciding);
+    const head = order[0];
+    if (!head) {
+      // Everything waits on the Director: sleep until a case ends or a new change arrives.
+      await new Promise<void>((r) => {
+        this.wake = r;
+        void Promise.race(this.items.map((i) => i.deciding)).then(() => r());
+      });
+      this.wake = undefined;
+      return false;
+    }
 
-    // 2. Rebase the head (Director on conflicts).
-    const files = await this.rebase(head);
-    if (!files) return;
+    // 2. Rebase the head (a Director case starts in the background).
+    const files = this.rebase(head);
+    if (!files) return true;
 
     // 3. Stack small, patch-safe, cleanly applying changes behind it.
     const batch: { it: Item; files: FileMap }[] = [{ it: head, files }];
@@ -215,7 +244,7 @@ export class MergeQueue {
     if (!head.alone && small(head.change)) {
       for (const it of order.slice(1)) {
         if (batch.length >= this.o.maxBatch) break;
-        if (it.alone || !small(it.change)) continue;
+        if (it.alone || it.deciding || it.resolved || !small(it.change)) continue;
         if (batch.some((b) => [...b.files.keys()].some((f) => [...it.change.files.keys()].some((g) => pathsOverlap(f, g))))) continue;
         if (this.moved(it.change).length) continue;
         batch.push({ it, files: it.change.files });
@@ -257,13 +286,23 @@ export class MergeQueue {
       while (next < batch.length) {
         const i = next++;
         if (i > failedAt) continue;
-        const r = await this.gate(batch[i]!.it, cands[i]!, i);
+        let r: { report: GateReport; cached: boolean };
+        try {
+          r = await this.gate(batch[i]!.it, cands[i]!, i);
+        } catch (e) {
+          // A gate that throws is a failed gate for that candidate only (not cached).
+          const reason = `the gates could not run: ${(e as Error).message}`;
+          r = { cached: false, report: { accepted: false, reason, gates: [], screenshots: [], usage: { costUsd: 0, turns: 0 } } };
+        }
         reports[i] = r;
         if (!r.report.accepted) failedAt = Math.min(failedAt, i);
       }
     };
-    await Promise.all(Array.from({ length: Math.min(this.o.gateConcurrency, batch.length) }, worker));
-    for (const d of cands) rmSync(d, { recursive: true, force: true });
+    try {
+      await Promise.all(Array.from({ length: Math.min(this.o.gateConcurrency, batch.length) }, worker));
+    } finally {
+      for (const d of cands) rmSync(d, { recursive: true, force: true });
+    }
     const k = reports.findIndex((r) => !r || !r.report.accepted);
     const pass = k === -1 ? batch.length : k;
     for (const b of batch.slice(pass)) {
@@ -274,7 +313,7 @@ export class MergeQueue {
     if (pass === 0) {
       const r = reports[0]!.report;
       this.settle([head], { status: "rejected", reason: r.reason ?? `failed the ${r.failedGate ?? "build"} gate`, gate: r.failedGate, report: r });
-      return;
+      return true;
     }
 
     // 4. Merge the passing prefix as one version, then put it live.
@@ -289,26 +328,35 @@ export class MergeQueue {
       delete b.it.gate;
     }
     this.emit();
-    await this.write(() => applyFiles(this.o.liveDir, merged));
-    const prev = this.version;
-    this.version = version;
-    this.n++;
-    for (const b of accepted) b.it.state = "going-live";
-    this.emit();
     const t0 = this.now();
     const changes = accepted.map((b) => b.it.change);
-    const live = this.o.live
-      ? await this.o.live.apply({
-          gameDir: this.o.liveDir, version, changes,
-          who: [...new Set(changes.map((c) => c.ownerId ?? c.laneId))].join(", "),
-          task: changes.map((c) => c.title).join("; "),
-        }).catch((e: Error) => ({ ok: false, error: e.message, ms: undefined, lagging: undefined }))
-      : { ok: true as const, ms: 0 };
+    // One lock from the write through the live step and any rollback: a worker
+    // copying the live game (copyLive) sees either the old version or the
+    // new one once it is live, never one that is about to be undone.
+    const live = await this.exclusive(async () => {
+      try {
+        applyFiles(this.o.liveDir, merged);
+      } catch (e) {
+        applyFiles(this.o.liveDir, before);
+        throw e;
+      }
+      this.n++;
+      for (const b of accepted) b.it.state = "going-live";
+      this.emit();
+      const r = this.o.live
+        ? await this.o.live.apply({
+            gameDir: this.o.liveDir, version, changes,
+            who: [...new Set(changes.map((c) => c.ownerId ?? c.laneId))].join(", "),
+            task: changes.map((c) => c.title).join("; "),
+          }).catch((e: Error) => ({ ok: false, error: e.message, ms: undefined, lagging: undefined }))
+        : { ok: true as const, ms: 0 };
+      // The world went back to the previous version (T-20 rolls itself back): so does the folder.
+      if (!r.ok) applyFiles(this.o.liveDir, before);
+      else this.version = version;
+      return r;
+    });
     if (!live.ok) {
-      // The world went back to `prev` (T-20 rolls itself back): so does the folder.
-      await this.write(() => applyFiles(this.o.liveDir, before));
-      this.version = prev;
-      this.log(`live update ${version} failed: ${live.error}; folder back on ${prev}`);
+      this.log(`live update ${version} failed: ${live.error}; folder back on ${this.version}`);
       if (accepted.length > 1) {
         for (const b of accepted) {
           b.it.state = "waiting";
@@ -316,10 +364,10 @@ export class MergeQueue {
           delete b.it.batch;
         }
         this.emit();
-        return;
+        return true;
       }
       this.settle([head], { status: "rejected", reason: `could not go live: ${live.error ?? "unknown error"}` });
-      return;
+      return true;
     }
     if (accepted.length > 1) this.stats.batches++;
     for (const b of accepted) {
@@ -338,6 +386,7 @@ export class MergeQueue {
     } catch (e) {
       this.log(`onMerged threw: ${(e as Error).message}`);
     }
+    return true;
   }
 
   /** Files of a change that someone else changed since its base. */
@@ -351,51 +400,90 @@ export class MergeQueue {
     return out;
   }
 
-  /** The files to merge for the head, or undefined when it left the queue. */
-  private async rebase(it: Item): Promise<FileMap | undefined> {
+  /**
+   * The files to merge for the head; undefined when it left the queue or a
+   * Director case started (the item waits aside until it is decided).
+   */
+  private rebase(it: Item): FileMap | undefined {
     const c = it.change;
     const moved = this.moved(c);
     if (!moved.length) return c.files;
-    const claims = this.o.claims?.() ?? [];
-    const writer = moved.map((f) => this.writers.get(f)).find((w) => w && w.laneId !== c.laneId);
-    const claim = claims.find((cl) => cl.laneId !== c.laneId && cl.taskId !== c.id && moved.some((f) => pathsOverlap(cl.path, f)));
-    const other = writer ?? (claim ? { id: claim.taskId, laneId: claim.laneId, title: `task ${claim.taskId}` } : undefined);
+    const live = (f: string) => readOrNull(join(this.o.liveDir, f));
+    // A decision stays good while the moved files still hold what the Director saw.
+    if (it.resolved && moved.every((f) => it.resolved!.seen.has(f) && eq(it.resolved!.seen.get(f), live(f)))) return it.resolved.files;
+    delete it.resolved;
     const newBase = this.version;
-    if (!other || !this.o.director) {
-      // Same lane (its own earlier change moved the file), or nobody to ask: back to the worker.
+    const rework = (reason: string) => {
       this.stats.reworked++;
-      this.settle([it], {
-        status: "rework", newBase, files: moved,
-        reason: other
-          ? `${moved.join(", ")} changed live (by ${other.title}); redo the change on ${newBase}`
-          : `${moved.join(", ")} changed since ${c.baseVersion}; redo the change on ${newBase}`,
-      });
+      this.settle([it], { status: "rework", newBase, files: moved, reason });
       return undefined;
+    };
+    // Who moved each file: the last merged writer, else another lane's Board claim.
+    const claims = this.o.claims?.() ?? [];
+    const movers = new Map<string, { id: string; laneId: string; ownerId?: string; title: string }>();
+    for (const f of moved) {
+      const w = this.writers.get(f);
+      if (w) {
+        // Its own lane moved it: the lane's worker redoes it on the new base.
+        if (w.laneId === c.laneId) return rework(`${moved.join(", ")} changed since ${c.baseVersion} (by this lane's "${w.title}"); redo the change on ${newBase}`);
+        movers.set(w.laneId, w);
+        continue;
+      }
+      const cl = claims.find((x) => x.laneId !== c.laneId && x.taskId !== c.id && pathsOverlap(x.path, f));
+      if (!cl) return rework(`${moved.join(", ")} changed since ${c.baseVersion}; redo the change on ${newBase}`);
+      if (!movers.has(cl.laneId)) movers.set(cl.laneId, { id: cl.taskId, laneId: cl.laneId, ownerId: cl.ownerId ?? this.o.laneOwner?.(cl.laneId), title: `task ${cl.taskId}` });
+    }
+    const [other] = movers.values();
+    if (!this.o.director) return rework(`${moved.join(", ")} changed live (by "${other!.title}"); redo the change on ${newBase}`);
+    if (movers.size > 1) {
+      // Several lanes moved these files: no one pair to ask; redo on top of all of them.
+      return rework(`${moved.join(", ")} changed live in ${movers.size} other lanes; redo the change on ${newBase}`);
     }
     this.stats.conflicts++;
-    it.state = "director";
-    this.emit();
+    const seen: FileMap = new Map(moved.map((f) => [f, live(f)]));
     const kase: ConflictCase = {
       change: { id: c.id, laneId: c.laneId, ownerId: c.ownerId, title: c.title },
-      live: { id: other.id, laneId: other.laneId, ownerId: "ownerId" in other ? other.ownerId : undefined, title: other.title },
-      files: moved.map((f) => ({ path: f, base: c.base.get(f) ?? null, live: readOrNull(join(this.o.liveDir, f)), change: c.files.get(f) ?? null })),
+      live: { id: other!.id, laneId: other!.laneId, ownerId: other!.ownerId, title: other!.title },
+      files: moved.map((f) => ({ path: f, base: c.base.get(f) ?? null, live: seen.get(f) ?? null, change: c.files.get(f) ?? null })),
     };
-    const res = await this.o.director.resolve(kase);
-    it.state = "waiting";
-    if ("merged" in res) {
-      const files = new Map(c.files);
-      for (const [f, d] of res.merged) files.set(f, d);
-      c.resolvedBy = res.reason;
-      this.log(`director merged ${c.id} with ${other.id}: ${res.reason}`);
-      return files;
-    }
-    if (res.winner === "live") {
-      this.settle([it], { status: "conflict-lost", winner: other.id, reason: res.reason });
-      return undefined;
-    }
-    c.resolvedBy = res.reason;
-    this.log(`director: ${c.id} wins over ${other.id}: ${res.reason}`);
-    return c.files;
+    it.state = "director";
+    const timeoutMs = this.o.directorTimeoutMs ?? 15 * 60_000;
+    let timer: NodeJS.Timeout | undefined;
+    const timedOut = new Promise<"timeout">((r) => {
+      // Not unref'd: a pending Director case is real work the process waits for.
+      timer = setTimeout(() => r("timeout"), timeoutMs);
+    });
+    it.deciding = Promise.race([this.o.director.resolve(kase), timedOut])
+      .then((res) => {
+        if (!this.items.includes(it)) return;
+        if (res === "timeout") return void rework(`the Director had no answer in ${Math.round(timeoutMs / 60_000)} min about ${moved.join(", ")}; redo the change on ${this.version}`);
+        if ("merged" in res) {
+          const files = new Map(c.files);
+          for (const [f, d] of res.merged) files.set(f, d);
+          c.resolvedBy = res.reason;
+          it.resolved = { files, seen };
+          this.log(`director merged ${c.id} with ${other!.id}: ${res.reason}`);
+        } else if (res.winner === "live") {
+          this.settle([it], { status: "conflict-lost", winner: other!.id, reason: res.reason });
+        } else {
+          c.resolvedBy = res.reason;
+          // Only the files of this case are taken over; any other file applies cleanly.
+          it.resolved = { files: c.files, seen };
+          this.log(`director: ${c.id} wins over ${other!.id}: ${res.reason}`);
+        }
+      })
+      .catch((e: Error) => {
+        if (this.items.includes(it)) rework(`the Director failed (${e.message}); redo the change on ${this.version}`);
+      })
+      .finally(() => {
+        clearTimeout(timer);
+        delete it.deciding;
+        if (it.state === "director") it.state = "waiting";
+        this.emit();
+        void this.kick();
+      });
+    this.emit();
+    return undefined;
   }
 
   private async gate(it: Item, dir: string, i: number): Promise<{ report: GateReport; cached: boolean }> {
@@ -424,7 +512,8 @@ export class MergeQueue {
         this.emit();
       },
     });
-    this.cache.set(key, report);
+    // Cache passes and build failures; a playtest or reviewer failure may be a one-off (timeouts, API errors).
+    if (report.accepted || report.failedGate === "build") this.cache.set(key, report);
     return { report, cached: false };
   }
 
@@ -432,8 +521,8 @@ export class MergeQueue {
     for (const it of items) {
       if (!this.items.includes(it)) continue;
       this.items = this.items.filter((x) => x !== it);
-      // Fairness: every change that arrived earlier and is still waiting was overtaken once.
-      for (const w of this.items) if (w.seq < it.seq) w.overtaken++;
+      // Fairness: a merge overtakes every change that arrived earlier and is still waiting.
+      if (outcome.status === "merged") for (const w of this.items) if (w.seq < it.seq) w.overtaken++;
       if (outcome.status === "merged") this.stats.merged++;
       else if (outcome.status === "rejected" || outcome.status === "conflict-lost") this.stats.rejected++;
       this.log(`${it.change.id}: ${outcome.status}${"reason" in outcome ? ` (${outcome.reason})` : ""}`);
@@ -447,14 +536,15 @@ export class MergeQueue {
     this.emit();
   }
 
-  private async write(fn: () => void): Promise<void> {
+  /** Runs fn while holding the live-folder lock (copyLive waits for it). */
+  private async exclusive<T>(fn: () => Promise<T>): Promise<T> {
     let done!: () => void;
     const p = new Promise<void>((r) => (done = r));
     const prev = this.writing;
     this.writing = p;
     await prev;
     try {
-      fn();
+      return await fn();
     } finally {
       done();
     }

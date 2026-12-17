@@ -76,6 +76,8 @@ export interface Claim {
   path: string;
   laneId: string;
   taskId: string;
+  /** Who directs the claiming lane (else MergeQueueOptions.laneOwner is asked). */
+  ownerId?: string;
 }
 
 export type ItemState = "waiting" | "gating" | "director" | "merging" | "going-live";
@@ -123,6 +125,10 @@ export interface MergeQueueOptions {
   director?: ConflictResolver;
   /** The Board's path claims (read when a conflict is found). */
   claims?: () => Claim[];
+  /** A lane's owner (member id), for claims that don't carry one. */
+  laneOwner?: (laneId: string) => string | undefined;
+  /** A Director case that takes longer goes back to its worker. Default 15 min. */
+  directorTimeoutMs?: number;
   /** Called on every queue change (Board visibility). */
   onView?: (view: QueueView) => void;
   /** Called once per change when it leaves the queue. */

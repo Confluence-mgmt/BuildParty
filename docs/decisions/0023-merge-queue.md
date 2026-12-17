@@ -13,22 +13,34 @@ reload) and 0021 (call-outs).
   hash it was gated on, the gate report) to the queue.
 - **Rebase by content, not by git.** A change applies cleanly when every file
   it touches still has its base bytes live (or already has the new bytes). A
-  file that moved is a conflict:
-  - last written by another lane, or held by another lane's Board claim: the
-    **Director** (`DirectorResolver`) merges both edits when they touch
-    separate, non-adjacent lines (`merge3`, line LCS); otherwise it asks both
-    lane owners through their buddies (mine / theirs / either). Same pick
-    wins; one owner indifferent: the other's pick; disagreement, nobody
-    minding or no answer in 10 min: the live version stays (players already
-    have it and it passed). The losing change leaves as `conflict-lost`.
-  - moved by its own lane (or no Director configured): `rework`, back to the
-    worker with the new base. In the harness this is another attempt
-    (outcome `queue_rework`) with that feedback.
+  file that moved is a conflict, attributed per file to its last merged
+  writer, or (only for files no merge wrote, e.g. edited outside the queue)
+  to another lane's Board claim:
+  - moved by its own lane, by an unknown hand, or by two or more other
+    lanes (no single pair to ask; "change wins" would overwrite a lane that
+    was never asked): `rework`, back to the worker with the new base. In the
+    harness this is another attempt (outcome `queue_rework`) with that
+    feedback.
+  - moved by exactly one other lane: the **Director** (`DirectorResolver`)
+    merges both edits when they touch separate, non-adjacent lines (`merge3`,
+    line LCS); otherwise it asks both lane owners through their buddies
+    (mine / theirs / either; a claim's owner comes from the claim or
+    `laneOwner`). Same pick wins; one owner indifferent: the other's pick;
+    disagreement, nobody minding or no answer in 10 min: the live version
+    stays (players already have it and it passed). The losing change leaves
+    as `conflict-lost`.
+  - A Director case runs in the background: the item waits aside and the
+    rest of the queue keeps merging. Its decision is reused while the moved
+    files still hold the bytes the Director saw (so a retried batch does not
+    ask again); a case with no decision in `directorTimeoutMs` (15 min) goes
+    back to the worker.
 - **Re-gate on the candidate, with a cache.** Candidate = live + change.
   The full pipeline (build, playtest, reviewer) runs on it, unless the
   candidate's tree hash (`workspace.treeHash`) equals the tree the harness
   gated (the base did not move) or an earlier round gated the same tree for
-  the same task. Gates report progress (`GateInput.onGate`) for the Board.
+  the same task. Only passes and build failures are cached (a playtest or
+  reviewer failure may be a one-off); a gate that throws fails only its own
+  candidate. Gates report progress (`GateInput.onGate`) for the Board.
 - **Stacked batches.** Behind the head, up to `maxBatch` (4) small (6 files
   or fewer), patch-safe (T-20 would live-patch them: no restart),
   non-overlapping, cleanly applying changes stack: candidate i = live + changes
@@ -38,15 +50,18 @@ reload) and 0021 (call-outs).
   the same, the cached failure rejects it at once).
 - **One merge at a time, then live.** The prefix is written to the live
   folder as a new version (`<game>-m<n>`, never reused), then
-  `LiveTarget.apply` (T-20 `LiveReload.apply` via `liveReloadTarget`). If the
+  `LiveTarget.apply` (T-20 `LiveReload.apply` via `liveReloadTarget`), all
+  under one lock that `copyLive` waits for, so a worker never starts from a
+  version that is then undone. Every path is checked (normalized, inside the
+  game, no symlinked folder) before any byte is written. If the
   world can't take it (or apply throws), the folder goes back to the
   previous bytes, so a failed patch is never resent with later changes; a
   single change is rejected ("could not go live: ..."), a batch is retried
   one change at a time.
 - **Priority and fairness.** Order: changes overtaken `maxOvertaken` (3)
   times or more first, then call-out fixes (`kind: "callout"`), then arrival
-  order. Every change that settles bumps the overtaken count of each change
-  that arrived earlier and is still waiting.
+  order. Every merge bumps the overtaken count of each change that arrived
+  earlier and is still waiting (rejections and reworks don't count).
 - **Board visibility as status lines** (`boardLines`, `outcomeLine`): one
   "merge queue" line (live version, queued, merged, not merged) and one
   `queue:<taskId>` line per task (position, state, gate in progress, batch,

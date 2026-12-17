@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { cpSync, rmSync } from "node:fs";
+import { cpSync, existsSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { treeHash } from "../../harness/src/workspace.ts";
-import { MergeQueue } from "../src/queue.ts";
+import { applyFiles, MergeQueue } from "../src/queue.ts";
 import { DirectorResolver } from "../src/director.ts";
 import { merge3 } from "../src/merge3.ts";
 import { boardLines, outcomeLine } from "../src/board.ts";
@@ -221,5 +221,132 @@ test("a live step that throws rejects the change, rolls the folder back, and the
   const b = await q.enqueue(change(s.v0, "v0", "b", "l2", { "scripts/spike.gd": "extends Node\nconst DAMAGE := 9\n" }));
   assert.equal(b.status, "merged");
   assert.match(read(s.live, "scripts/coin.gd"), /VALUE := 1/, "and is not sent again with the next one");
+  s.done();
+});
+
+// ---------------------------------------------------------------- review round 1
+
+test("two other lanes moved the files: no Director pair to ask, back to the worker (no lane's merge is overwritten)", async () => {
+  const s = setup();
+  const asked: string[] = [];
+  const director = new DirectorResolver({ ask: async (o) => (asked.push(o), "mine") });
+  const q = new MergeQueue({ game: "g", liveDir: s.live, liveVersion: "v0", workDir: join(s.root, "w"), gates: s.gates, live: s.world, director, patchSafe: () => true });
+  assert.equal((await q.enqueue(change(s.v0, "v0", "b", "coins", { "scripts/coin.gd": "extends Node\nconst VALUE := 2\n" }, { ownerId: "ben" }))).status, "merged");
+  assert.equal((await q.enqueue(change(s.v0, "v0", "c", "hazards", { "scripts/spike.gd": "extends Node\nconst DAMAGE := 3\n" }, { ownerId: "cy" }))).status, "merged");
+  const a = await q.enqueue(change(s.v0, "v0", "a", "movement", {
+    "scripts/coin.gd": "extends Node\nconst VALUE := 7\n", "scripts/spike.gd": "extends Node\nconst DAMAGE := 7\n",
+  }, { ownerId: "ana" }));
+  assert.equal(a.status, "rework");
+  assert.match((a as Extract<Outcome, { status: "rework" }>).reason, /2 other lanes/);
+  assert.deepEqual(asked, []);
+  assert.match(read(s.live, "scripts/spike.gd"), /DAMAGE := 3/, "Cy's merge stays");
+  assert.match(read(s.live, "scripts/coin.gd"), /VALUE := 2/, "Ben's merge stays");
+  s.done();
+});
+
+test("a Board claim does not hide that the change's own lane moved the file; a claim's owner is asked", async () => {
+  const s = setup();
+  const asked: string[] = [];
+  const director = new DirectorResolver({ ask: async (o) => (asked.push(o), o === "ana" ? "mine" : "theirs") });
+  const claims = [{ path: "scripts/", laneId: "coins", taskId: "b-task" }];
+  const q = new MergeQueue({
+    game: "g", liveDir: s.live, liveVersion: "v0", workDir: join(s.root, "w"), gates: s.gates, live: s.world, director,
+    patchSafe: () => true, claims: () => claims, laneOwner: (l) => (l === "coins" ? "ben" : undefined),
+  });
+  assert.equal((await q.enqueue(change(s.v0, "v0", "a0", "movement", { "scripts/coin.gd": "extends Node\nconst VALUE := 3\n" }, { ownerId: "ana" }))).status, "merged");
+  const a1 = await q.enqueue(change(s.v0, "v0", "a1", "movement", { "scripts/coin.gd": "extends Node\nconst VALUE := 4\n" }, { ownerId: "ana" }));
+  assert.equal(a1.status, "rework", "own lane moved it: rework, not the Director");
+  assert.deepEqual(asked, []);
+  // A file changed outside the queue, held by the coins lane's claim: Ben is asked too.
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(join(s.live, "scripts/hud.gd"), "extends Node\nfunc flash():\n\tprint(1)\n");
+  const v1 = join(s.root, "v1");
+  cpSync(s.v0, v1, { recursive: true });
+  const a2 = await q.enqueue(change(v1, "v0", "a2", "movement", { "scripts/hud.gd": "extends Node\nfunc flash():\n\tprint(2)\n" }, { ownerId: "ana" }));
+  assert.deepEqual(asked.sort(), ["ana", "ben"]);
+  assert.equal(a2.status, "merged", "both picked Ana's version");
+  s.done();
+});
+
+test("copyLive while a merge is going live waits, and never returns a version that is then undone", async () => {
+  const s = setup();
+  let release!: (r: { ok: boolean; error?: string }) => void;
+  const q = new MergeQueue({
+    game: "g", liveDir: s.live, liveVersion: "v0", workDir: join(s.root, "w"), gates: s.gates, patchSafe: () => true,
+    live: { apply: () => new Promise((r) => (release = r)) },
+  });
+  const a = q.enqueue(change(s.v0, "v0", "a", "l1", { "scripts/coin.gd": "extends Node\nconst VALUE := 8\n" }));
+  for (let i = 0; i < 200 && !release; i++) await sleep(5);
+  assert.ok(release, "the live step started");
+  let copied = "";
+  const copy = q.copyLive(join(s.root, "copy")).then((v) => (copied = v));
+  await sleep(30);
+  assert.equal(copied, "", "copyLive waits for the live step");
+  release({ ok: false, error: "nope" });
+  await copy;
+  assert.equal((await a).status, "rejected");
+  assert.equal(copied, "v0");
+  assert.match(read(join(s.root, "copy"), "scripts/coin.gd"), /VALUE := 1/, "the copy holds the bytes that stayed live");
+  s.done();
+});
+
+test("a Director case waits aside: the rest of the queue keeps merging; no answer in time sends it back", async () => {
+  const s = setup();
+  const director = { resolve: () => new Promise<never>(() => {}) };
+  const q = new MergeQueue({ game: "g", liveDir: s.live, liveVersion: "v0", workDir: join(s.root, "w"), gates: s.gates, live: s.world, director, patchSafe: () => true, directorTimeoutMs: 300 });
+  assert.equal((await q.enqueue(change(s.v0, "v0", "a", "l1", { "scripts/coin.gd": "extends Node\nconst VALUE := 2\n" }))).status, "merged");
+  const t0 = Date.now();
+  const b = q.enqueue(change(s.v0, "v0", "b", "l2", { "scripts/coin.gd": "extends Node\nconst VALUE := 3\n" }));
+  await sleep(20);
+  const c = await q.enqueue(change(s.v0, "v0", "c", "l3", { "scripts/spike.gd": "extends Node\nconst DAMAGE := 4\n" }, { kind: "callout" }));
+  assert.equal(c.status, "merged");
+  assert.ok(Date.now() - t0 < 250, "c did not wait for the Director");
+  const ob = await b;
+  assert.equal(ob.status, "rework");
+  assert.match((ob as Extract<Outcome, { status: "rework" }>).reason, /no answer/);
+  s.done();
+});
+
+test("a gate that throws fails only its own candidate; a one-off reviewer failure is not cached", async () => {
+  const s = setup();
+  let throwFor = "b";
+  let reviewerFails = 1;
+  const inner = s.gates;
+  const gates = {
+    async run(i: Parameters<typeof inner.run>[0]) {
+      if (i.taskId === throwFor) {
+        throwFor = "";
+        throw new Error("sandbox died");
+      }
+      if (i.taskId === "d" && reviewerFails-- > 0) {
+        return { accepted: false, failedGate: "reviewer" as const, reason: "API timeout", gates: [], screenshots: [], usage: { costUsd: 0, turns: 0 } };
+      }
+      return inner.run(i);
+    },
+  };
+  let release!: () => void;
+  inner.hold = new Promise((r) => (release = r));
+  const q = new MergeQueue({ game: "g", liveDir: s.live, liveVersion: "v0", workDir: join(s.root, "w"), gates, live: s.world, patchSafe: () => true });
+  const a = q.enqueue(change(s.v0, "v0", "a", "l1", { "x.gd": "extends Node\n" }));
+  await sleep(20);
+  const b = q.enqueue(change(s.v0, "v0", "b", "l2", { "y.gd": "extends Node\n" }));
+  release();
+  inner.hold = undefined;
+  assert.equal((await a).status, "merged", "the head passed; b's throw is b's");
+  assert.equal((await b).status, "rejected");
+  const d1 = await q.enqueue(change(s.live, q.liveVersion, "d", "l3", { "z.gd": "extends Node\n" }));
+  assert.equal(d1.status, "rejected");
+  const d2 = await q.enqueue(change(s.live, q.liveVersion, "d", "l3", { "z.gd": "extends Node\n" }));
+  assert.equal(d2.status, "merged", "the reviewer failure was not cached");
+  s.done();
+});
+
+test("applyFiles checks every path before writing any", () => {
+  const s = setup();
+  assert.throws(() => applyFiles(s.live, new Map([["ok.gd", Buffer.from("x")], ["a/../../evil", Buffer.from("x")]])), /refusing/);
+  assert.throws(() => applyFiles(s.live, new Map([["./a.gd", Buffer.from("x")]])), /refusing/);
+  assert.equal(existsSync(join(s.live, "ok.gd")), false);
+  symlinkSync(tmp(), join(s.live, "linked"));
+  assert.throws(() => applyFiles(s.live, new Map([["linked/x.gd", Buffer.from("x")]])), /symlinked folder/);
   s.done();
 });
