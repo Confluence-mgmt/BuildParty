@@ -18,10 +18,11 @@ and fail fast.
 - `docs/progress/` (new), `docs/PROGRESS.md` (becomes generated),
   `scripts/gen-progress` and `scripts/docs/` (generator, sorter, check)
 - the T-49 docs check (`tests/test_docs.py`), new `tests/test_docs_process.py`
-- `.github/workflows/ci.yml`: one new `docs` job only; the `ci` job is unchanged
+- `.github/workflows/ci.yml`: one new `docs` job; the `ci` gate only gains
+  `docs` in its `needs` (`tests/test_godot_ci.py` requires every job there)
 - `.gitattributes`, `Makefile` (`docs-check`, `docs-fix`)
 - `docs/features/docs-process.md`, CLAUDE.md (docs section only),
-  `.claude/agents/reviewer.md` (docs checklist), `docs/launch.md` "Needs Mike"
+  `.claude/agents/reviewer.md` (docs checklist)
 
 ## Do
 
@@ -35,8 +36,8 @@ and fail fast.
    the generator's output, and prints the fix command (`make docs-fix` runs
    the generator and the sorter).
 3. A `docs` CI job: only the docs check (index links, order, generated
-   PROGRESS) on ubuntu, no Godot or Docker, under 2 minutes. The check also
-   stays inside `ci` (`make test`), so no repo settings change is needed.
+   PROGRESS) on ubuntu, no Godot or Docker, under 2 minutes. It feeds the
+   `ci` gate and stays inside `make test`, so no repo settings change is needed.
 4. `.gitattributes` `merge=union` for the two README indexes (and the
    generated PROGRESS.md); the sorter and generator fix the result.
 5. CLAUDE.md and the reviewer docs checklist: write progress to
@@ -55,6 +56,5 @@ and fail fast.
 
 ## Out of scope
 
-- Restructuring the `ci` job or making `docs` a required check (a ruleset
-  change; parked in `docs/launch.md` "Needs Mike" as optional).
+- Restructuring the `ci` job or the ruleset (`docs` is enforced through `ci`).
 - Splitting other shared files (`docs/README.md` feature list, debug log).
