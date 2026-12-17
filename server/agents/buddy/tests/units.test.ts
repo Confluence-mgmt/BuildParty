@@ -10,7 +10,7 @@ import { BuddyHub } from "../src/hub.ts";
 import { InMemoryStore, addTurn, newRecord } from "../src/memory.ts";
 import { ClaudeBuddyModel, MODELS, SpendMeter, costOf, type BuddyClient } from "../src/model.ts";
 import type { PartyLink } from "../src/types.ts";
-import { guessIntent, isDone, isDrop, isUndo, quickReaction, readConsent, renameOf } from "../src/words.ts";
+import { guessIntent, isDone, isDrop, isUndo, mentionsChange, quickReaction, readConsent, renameOf } from "../src/words.ts";
 import { TestParty, must } from "./helpers.ts";
 
 describe("consent", () => {
@@ -34,6 +34,9 @@ describe("consent", () => {
     assert.equal(quickReaction("love it!"), "up");
     assert.equal(quickReaction("+1"), "up");
     assert.equal(quickReaction("not for me"), "down");
+    assert.equal(quickReaction("I don't like it"), "down");
+    assert.ok(mentionsChange("yes and add dragons") && mentionsChange("love it, but make it about cats"));
+    for (const t of ["change nothing, post it", "don't change anything", "no changes", "yes please"]) assert.ok(!mentionsChange(t), t);
     assert.equal(quickReaction("idk"), "skip");
     assert.equal(quickReaction("hmm not sure"), "skip");
     assert.equal(quickReaction("you nailed it buddy"), "up");

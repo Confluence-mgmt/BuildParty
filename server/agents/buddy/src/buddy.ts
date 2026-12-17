@@ -13,7 +13,7 @@ import { explainEvent, explainNotice } from "./explain.ts";
 import { addTurn, note, type BuddyRecord, type Draft, type Relay, type Stage } from "./memory.ts";
 import type { BuddyModel, ModelContext, RouteIntent, SpendMeter } from "./model.ts";
 import type { BoardEvent, BoardPort, BuddyAction, NoticeInput } from "./types.ts";
-import { changeOf, fit, guessIntent, isDone, isDrop, isKeep, isQuestion, isUndo, quickReaction, readConsent, renameOf, stripLead } from "./words.ts";
+import { changeOf, fit, guessIntent, isDone, isDrop, isKeep, isQuestion, isUndo, mentionsChange, quickReaction, readConsent, renameOf, stripLead } from "./words.ts";
 
 /** The T-06 ideate steps the buddy interviews with (tone, scope and realize come later, as a group). */
 export const IDEATE_STEPS: StepId[] = ["pitch", "vibe", "genre", "coreLoop", "mechanics"];
@@ -254,7 +254,8 @@ export class Buddy {
     if (c === "yes") return this.post(draft);
     if (isUndo(text)) return this.undo(draft, text);
     // A request to change it ("call it Moon Farm", "no, make it about dragons") goes to editing.
-    if (renameOf(text) !== null || changeOf(text) !== null) return this.edit(text);
+    // "yes and add dragons", "love it, but make it about cats": the change is heard, not dropped.
+    if (mentionsChange(text)) return this.edit(text);
     if (c === "no") {
       this.rec.data.proposed = undefined;
       this.set("editing");
@@ -317,7 +318,7 @@ export class Buddy {
     const help = async () =>
       this.say(`Tell me the new line in full (like "A cozy game where a sleepy dragon bakes bread"), or a new name ("call it Moon Farm"). Or say "keep it" or "drop it".`);
     const rename = renameOf(text);
-    const change = rename === null ? changeOf(text) : null;
+    const change = rename === null ? (changeOf(text) ?? (mentionsChange(text) ? text : null)) : null;
     const isPitch = draft.purpose === "pitch" || draft.purpose === "idea";
     let card: { title: string; oneLine: string } | null = null;
     if (rename !== null) {
@@ -453,7 +454,8 @@ export class Buddy {
       return;
     }
     if (intent === "objection" || intent === "addon" || intent === "idea") {
-      const ip = findIp(text) ?? (point ? findIp(point) : null);
+      if (point && findIp(point) && !findIp(text)) point = null; // the router added a name the friend never typed
+      const ip = findIp(text);
       if (ip) {
         await this.say(`I can't put "${ip.name}" on a card: we keep everything original. Could you say it in your own words?`);
         return;
@@ -549,7 +551,8 @@ export class Buddy {
 
   /** An idea or worry in the friend's own words, as a card that waits for consent. */
   private async draftFree(text: string, worry: boolean, point: string | null | undefined, then: "idle" | "collect"): Promise<void> {
-    const ip = findIp(text) ?? (point ? findIp(point) : null);
+    if (point && findIp(point) && !findIp(text)) point = null; // the router added a name the friend never typed
+    const ip = findIp(text);
     if (ip) {
       await this.say(`I can't put "${ip.name}" on a card: we keep everything original. How about: ${ip.take} Say it in your own words and I'll card it.`);
       return;

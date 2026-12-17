@@ -299,6 +299,20 @@ describe("friend says no", () => {
     assert.match(withModel.last("m1"), /reworked: yes, make it about dragons/);
     assert.equal(withModel.posts().length, 0);
 
+    for (const t of ["yes and add dragons", "yes, also make it about dragons", "love it, but add dragons", "yes please, and add dragons"]) {
+      const m = new TestParty([MIKE, ANA], { modelFor: (_id, meter) => new FakeBuddyModel(meter) });
+      await interview(m, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+      await m.chat("m1", t);
+      assert.match(m.last("m1"), /reworked: /, t);
+      const n = new TestParty([MIKE, ANA]);
+      await interview(n, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+      await n.chat("m1", t);
+      assert.match(n.last("m1"), /new line in full/, t);
+      await n.chat("m1", "no", "I already said, make it about dragons");
+      assert.match(n.last("m1"), /new line in full/, t);
+      assert.equal(m.posts().length + n.posts().length, 0, t);
+    }
+
     const noModel = new TestParty([MIKE, ANA]);
     await interview(noModel, "m1", "A cozy game where you grow glowing mushrooms in a cave");
     for (const t of ["ok, make it about dragons", "yeah add a double jump", "yes but shorter"]) {

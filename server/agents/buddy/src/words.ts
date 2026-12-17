@@ -74,6 +74,14 @@ export function isUndo(text: string): boolean {
   return /^(?:(?:no|nope|nah|actually|hmm|wait)[ ,]+)*(?:undo|undo that|go back|put it back|change it back|back to the original|the old one|use the old one|keep the old one|the first one|the original|keep the original|use the original|original)(?: (?:please|pls|thanks|one|version))*$/.test(NORM(text));
 }
 
+/** A change request anywhere in the message ("yes and add dragons", "love it, but make it about cats"). */
+export function mentionsChange(text: string): boolean {
+  if (renameOf(text) !== null || changeOf(text) !== null) return true;
+  // "change nothing", "don't change it", "no changes": not a change.
+  if (/\b(change|changes|changing) nothing\b|\b(no|don't|dont|do not|not|nothing to|never) (change|changes|add|adding|rename|replace|swap|remove)\b/i.test(text)) return false;
+  return /\b(add|adding|make it|make the|change|changing|call it|rename|replace|swap|remove|drop the|instead of|more of|less of)\b/i.test(text);
+}
+
 /** A question to the buddy (not an answer). */
 export function isQuestion(text: string): boolean {
   return text.includes("?") || /^(what|why|how|who|where|when|can|could|is|are|do|does|explain)\b/.test(NORM(text));
@@ -103,7 +111,7 @@ const FILLER = new Set(["it", "that", "this", "idea", "buddy", "you", "players",
 export function quickReaction(text: string): "up" | "down" | "skip" | null {
   const t = NORM(text);
   if (/^(\+1|love it|love that|i love it|like it|i like it|yes|yeah|yep|nice|cool|awesome|great|fun|sounds fun|sounds great|amazing|into it|i'm in|im in|count me in|up|thumbs up)( it)?[ !.]*$/.test(t)) return "up";
-  if (/^(-1|not for me|meh|no|nope|nah|not really|pass on it|boring|don't like it|dont like it|thumbs down|down)[ !.]*$/.test(t)) return "down";
+  if (/^(-1|not for me|meh|no|nope|nah|not really|pass on it|boring|don't like it|dont like it|thumbs down|down|i don't like it|i dont like it|i do not like it|not a fan)[ !.]*$/.test(t)) return "down";
   if (/^(?:hmm )?(skip|later|no opinion|no idea|dunno|idk|whatever|don't care|dont care|either way|not sure|i'm not sure|im not sure|maybe|eh)[ !.]*$/.test(t)) return "skip";
   // Pure praise is a +1 ("you nailed it buddy", "players will love it"): every word must be praise or filler,
   // so "love it, add dragons" or "great if it were shorter" go on to become cards.
