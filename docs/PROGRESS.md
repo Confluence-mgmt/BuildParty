@@ -27,6 +27,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-24 | M3 wave 2: persistent worlds. `Persist` autoload and helper in `games/_shared/persist/` (copied by `scripts/game/sync_persist.py`): versioned JSON envelope with Godot's typed `from_native` state, `STATE_VERSION` plus `migrate_state()` steps, load the newest save that works and report it (`loaded.json`), autosave while players are in, save on last leave and on a stop request, never before loading. `server/worlds/`: `WorldStore` (SQLite via Drizzle, save files on the data volume, last 10 per world, unchanged state not stored twice, host-only restore that keeps history, thumbnails), `WorldSession` (the hook for T-22's game host: args, collect every 2 s and on exit, stop = save and quit), routes for "Continue a world" mounted on the party server, and the Party panel section in `app/web`. mp-smoke has a WorldState (state 2, with a state-1 migration example). `make worlds-test` (in `make test`): real mp-smoke server round trip, last-leave save, `kill -9` restore within one autosave interval, migration, fallback to the last compatible save, host restore; decision 0024 | T-24 PR |
 | T-15 | **M2 done.** The party server runs the real agents (`server/app/src/agents.ts`, `BUILDPARTY_MODELS` live, fake or none): buddies with memory in SQLite (`buddy_memory`), the Director on Board events, realize together on the Director's whole GameSoul.md (`ideateFromGameDir`: genre, loop, mechanics, tone, scope and Later survive), T-25's three style frames on the style vote (served at `/game-files/<slug>/.buildparty/style-frames/`), lanes, plan approval or send-back, then a dry harness build on a stand-in kit and a play link at `/play/<slug>/` for everyone. Protocol 2 (`welcome`, `session`, `realize-vote`, `reject-plan`, `skip-wait`, typed card links), Board `setGameSlug`, party scope guard, buddy cap from the host's budget. Client: phase banner with play link and host skip, group vote with style frames and lock, plan approval with send-back, mode picked at creation. Tests: `party-flow.test.ts` and `handoff.test.ts` (in `make app-test`), the three-browser e2e (`make party-e2e`, CI job `party-e2e` in `ci`, video plus screenshots on desktop and phone), harness-live suites `buddy`, `director`, `producer`, `party` (manual, never run yet); decision 0015 | PR #26 + T-15 part 2 PR |
 | T-19 | M3 wave 2: three multiplayer game kits in `games/_kits/` (platformer from 2d-brario-platformer, arena from 2d-vampire-survivor-roguelike, open-world from 3d-procedural-road-world; MIT, attribution in each `KIT.md`): one hero per connection through `Net`, server-authoritative enemies and pickups, name tags, phone stick and buttons, `WorldState.get_state()`/`set_state()`, `bp_id` on every pointable node. Shared kit helpers in `games/_shared/kit/` (copied by `scripts/game/sync_kit.py`). `scripts/ci/kit_check.py` (server, 2 rendered clients and a late joiner converge; run by `check.sh` and the `check-local` job; screenshots as base64 on CI), `make kits-test`, kits in the CI game matrix (`scripts/ci/game-dir.sh`). The flow and Director recommend `mp-platformer`, `mp-arena`, `mp-open-world` in a party and then play online (playerCount up to 6); decision 0019 | T-19 PR |
+| T-27 | M4 wave 1: accounts with passkeys in `server/auth/` (SimpleWebAuthn 14, mounted at `/auth`, same SQLite): accounts (generated avatar, `isAdmin` only from `ADMIN_ACCOUNT_IDS`), several passkeys per account (Add a device), httpOnly Secure SameSite=Lax session cookie with a fresh id at every sign-in, CSRF (JSON + Origin + Sec-Fetch-Site on every mutating route, `X-CSRF-Token` for signed-in ones); "Save my stuff" makes the account and claims every seat the browser holds (member or host token as proof, one account per member record); My games (`/me/games`: hosted or joined, last played, Continue issues a fresh member token for any device); `AuthProvider` with Discord (on only with `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`). Web: `/account`, `/me/games`, links on the home page and party panel. Tests: `make auth-test` (in `make test`: software passkey, session fixation, CSRF, claim race, isAdmin escalation, Discord on a mocked OAuth server), `server/app/tests/accounts.test.ts`, and the virtual-authenticator browser test in `party-e2e`; screenshots `docs/screenshots/T-27/`; decision 0027 | T-27 PR |
 
 ## In progress
 
@@ -129,6 +130,27 @@ Every PR updates this file. Workers: read this first, then your task file in
 - The game PRs were not opened: the repo setting "Allow GitHub Actions to
   create and approve pull requests" is off (needs Mike; the play links work
   without it).
+
+## M4: what needs Mike
+
+Optional; accounts work without any of these.
+
+1. **Optional from Mike: Discord app credentials to enable Discord login.**
+   Make an app at <https://discord.com/developers/applications>, OAuth2,
+   add the redirect `<PUBLIC_URL>/auth/oauth/discord/callback`, then set
+   `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` on the party server
+   (Fly secrets or the compose env). Until then the Discord button is hidden.
+2. Your admin account (for T-31 moderation): sign up with a passkey, read
+   your id on the account page (`/account`), and set
+   `ADMIN_ACCOUNT_IDS=<id>` on the party server.
+3. Guesses to confirm: sessions last 30 days; "last played" in My games is
+   the newest of the party's world times (T-24) and its last Board activity;
+   300 passkey ceremonies per client address per minute.
+4. Follow-ups (not T-27): passkeys accept sign-in without user verification
+   (`requireUserVerification: false`, for security keys without a PIN); a
+   host who continues on a new device gets a member token but not a new host
+   token (host-only HTTP routes such as new invites still need the first
+   browser); set Express `trust proxy` on Fly so the rate limit is per person.
 
 ## M2: what needs Mike
 

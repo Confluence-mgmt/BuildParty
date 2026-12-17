@@ -85,6 +85,9 @@ export function HomePage({ api }: { api: PartyApi }) {
           Could not start a party: {error}
         </p>
       )}
+      <p className="home-links">
+        <a href="/me/games">My games</a> · <a href="/account">Save my stuff or sign in</a>
+      </p>
     </div>
   );
 }
