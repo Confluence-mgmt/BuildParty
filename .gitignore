@@ -9,6 +9,8 @@ build/
 dist/
 .claude/settings.local.json
 .claude/current-task
+games/*/addons/gut/
+games/*/addons/buildparty_ci/
 # On-demand Summer templates: fetched by scripts/vendor/sync.sh, too big to commit.
 /vendor/summer/templates/*
 !/vendor/summer/templates/3d-city-kit/

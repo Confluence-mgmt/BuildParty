@@ -8,6 +8,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | Task | What | PR |
 |---|---|---|
 | T-01 | Repo scaffold: CLAUDE.md, spec, tasks, hooks, CI `ci` gate, test skeleton | T1 scaffold PR |
+| T-02 | Godot 4.6.3 headless CI: import, GUT tests, Web export, screenshot per game; `games/smoke` canary; `scripts/ci/` | T-02 PR |
 | T-03 | Vendored Summer skills and templates, Genex Godot plugin, OpenGame debug protocol, with pins, licenses and checks | T-03 vendor PR |
 
 ## In progress
@@ -18,8 +19,8 @@ None.
 
 | Wave | Task | Runs | Depends on |
 |---|---|---|---|
-| 2 | [T-02 Godot headless CI](tasks/T-02-godot-ci.md) | in parallel with T-03 | T-01 |
-| 2 | [T-03 Vendor Summer skills, templates and Genex Godot plugin](tasks/T-03-vendor.md) | in parallel with T-02 | T-01 |
+| 2 | [T-02 Godot headless CI](tasks/T-02-godot-ci.md) | done | T-01 |
+| 2 | [T-03 Vendor Summer skills, templates and Genex Godot plugin](tasks/T-03-vendor.md) | done | T-01 |
 | 3 | [T-04 Hosted web preview per merge](tasks/T-04-preview.md) | in parallel with T-05 | T-02 |
 | 3 | [T-05 Agent harness](tasks/T-05-harness.md) | in parallel with T-04 | T-02, T-03 |
 | 4 | [T-06 Solo question flow writing GameSoul.md](tasks/T-06-question-flow.md) | in parallel with T-07 | T-03, T-05 |
@@ -39,6 +40,23 @@ from one sentence.
   It finds your task from `$BP_TASK`, a `T-xx` in the branch name, or
   `.claude/current-task`.
 - Branch protection on main: see "Repo settings" below.
+- Godot (T-02): pinned to 4.6.3 with GUT 9.6.1
+  (`docs/decisions/0002-godot-version.md`). Any `games/<name>/` with a
+  `project.godot` is picked up by CI automatically: it must use the GL
+  Compatibility renderer and have a "Web" export preset with
+  `variant/thread_support=false` (copy `games/smoke/export_presets.cfg`).
+  GUT tests go in `games/<name>/tests/test_*.gd`. Run
+  `scripts/ci/check.sh games/<name>` locally; outputs land in
+  `build/ci/<name>/` (web build, junit.xml, screenshot.png, logs).
+- The screenshot job posts or updates one PR comment per game with a link to
+  the PNG artifact, and prints the PNG as base64 in its log (decode it to
+  look without artifact access). Inline images need hosting (T-04).
+- Keep `games/smoke/`: with no game folders the CI matrix is empty and the
+  Godot jobs error, which turns `ci` red.
+- Follow-ups from T-02 review: GUT 9.6.1 (MIT) row added to
+  `vendor/LICENSES.md` by T-03. Still open: a later task should pin SHA-256
+  checksums for the Godot and GUT downloads (the install scripts already log
+  them).
 - **Vendor (T-03).** Pins: `vendor/sources.json`; licenses:
   `vendor/LICENSES.md`; re-fetch or verify with `scripts/vendor/sync.sh`.
   Big Summer templates are on-demand: `scripts/vendor/sync.sh fetch
@@ -48,11 +66,10 @@ from one sentence.
   `scripts/vendor/build_skills.py`; never hand-edit it. Summer skills name
   `summer_*` MCP tools we don't have: use the Genex tools listed in
   `vendor/genex/README.md` (T-05 wraps them).
-- **Waiting on T-02.** `tests/vendor/test_template_import.py` imports the
-  three committed templates headless. Until T-02's Godot job exists it
-  downloads stock Godot 4.8-stable itself inside the `test` job. T-02: set
-  `GODOT_BIN` to your pinned build in the job that runs `make test` (or move
-  this test into your Godot job) so both use one version.
+- **Template import test (T-03).** `tests/vendor/test_template_import.py`
+  imports, loads and runs the three committed templates headless with T-02's
+  pinned Godot (`scripts/ci/install-godot.sh`, shared cache), or `$GODOT_BIN`.
+  TEMPLATES.md also records 4.8-stable results, in case the pin moves.
 - **Debug protocol (T-03).** `docs/decisions/0003-debug-protocol.md`; the
   debugger agent appends verified fixes to `docs/debug-log.md`.
 

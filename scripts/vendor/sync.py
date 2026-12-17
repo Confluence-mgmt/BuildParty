@@ -21,6 +21,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
@@ -31,6 +32,15 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ROOT / "vendor" / "sources.json"
 MANIFESTS = ROOT / "vendor" / "manifests"
 ALLOWED_LICENSES = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "CC0-1.0", "CC-BY-4.0"}
+# Text every copy of an allowed license contains (case-insensitive, all must match).
+LICENSE_SIGNATURES = {
+    "MIT": [r"permission is hereby granted, free of charge"],
+    "Apache-2.0": [r"apache license", r"version 2\.0"],
+    "BSD-2-Clause": [r"redistribution and use in source and binary forms"],
+    "BSD-3-Clause": [r"redistribution and use in source and binary forms", r"neither the name"],
+    "CC0-1.0": [r"\bcc0\b"],
+    "CC-BY-4.0": [r"cc[- ]by[- ]4\.0|creative commons attribution 4\.0"],
+}
 
 
 def load_sources() -> list[dict]:
@@ -126,6 +136,30 @@ def nested_dests(s: dict) -> list[Path]:
     return out
 
 
+def matches(lid: str, text: str) -> bool:
+    return all(re.search(p, text, re.IGNORECASE) for p in LICENSE_SIGNATURES.get(lid, [r"(?!)"]))
+
+
+def license_text_errors(s: dict, dest: Path) -> list[str]:
+    """The license files must actually say what sources.json declares."""
+    errors: list[str] = []
+    texts = {}
+    for lic in s["license_files"]:
+        f = dest / lic
+        if f.is_file():
+            texts[lic] = f.read_text(errors="ignore")
+    if not texts:
+        return [f"{s['name']}: no license file to read"]
+    ids = license_ids(s)
+    main = texts.get(s["license_files"][0], "")
+    if not matches(ids[0], main):
+        errors.append(f"{s['name']}: {s['license_files'][0]} does not read as {ids[0]}")
+    for lid in ids[1:]:
+        if not any(matches(lid, t) for t in texts.values()):
+            errors.append(f"{s['name']}: no license file reads as {lid}")
+    return errors
+
+
 def check_offline(s: dict) -> list[str]:
     errors: list[str] = []
     dest = ROOT / s["dest"]
@@ -152,6 +186,7 @@ def check_offline(s: dict) -> list[str]:
     for lid in license_ids(s):
         if lid not in ALLOWED_LICENSES:
             errors.append(f"{s['name']}: license {lid} is not allowed")
+    errors += license_text_errors(s, dest)
     return errors
 
 

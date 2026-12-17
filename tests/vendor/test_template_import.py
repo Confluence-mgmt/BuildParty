@@ -1,7 +1,7 @@
 """T-03: vendored Summer templates import, load and run headless on stock Godot.
 
-Downloads the official stock Godot build once (or uses $GODOT_BIN, which
-T-02's Godot job can set). Also proves the checker catches a parse error.
+Uses T-02's pinned stock Godot via scripts/ci/install-godot.sh (shared cache),
+or $GODOT_BIN. Also proves the checker catches a parse error.
 """
 from __future__ import annotations
 

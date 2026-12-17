@@ -49,6 +49,24 @@ class SourcesTest(unittest.TestCase):
                 for lid in sync.license_ids(s):
                     self.assertIn(lid, sync.ALLOWED_LICENSES)
 
+    def test_license_files_read_as_declared(self) -> None:
+        for s in VENDORED:
+            with self.subTest(source=s["name"]):
+                self.assertEqual(sync.license_text_errors(s, ROOT / s["dest"]), [])
+
+    def test_license_text_check_rejects_gpl(self) -> None:
+        import tempfile
+
+        fake = {"name": "fake", "license": "MIT", "license_files": ["LICENSE"]}
+        with tempfile.TemporaryDirectory() as t:
+            (Path(t) / "LICENSE").write_text(
+                "GNU GENERAL PUBLIC LICENSE\nVersion 3, 29 June 2007\n"
+                "Everyone is permitted to copy and distribute verbatim copies\n"
+            )
+            self.assertNotEqual(sync.license_text_errors(fake, Path(t)), [])
+            (Path(t) / "LICENSE").write_text("MIT License\nPermission is hereby granted, free of charge, to any person\n")
+            self.assertEqual(sync.license_text_errors(fake, Path(t)), [])
+
     def test_vendored_folders_have_license_file(self) -> None:
         for s in VENDORED:
             with self.subTest(source=s["name"]):

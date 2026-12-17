@@ -3,8 +3,9 @@
 
   template_check.py <slug|project-dir> [...]
 
-Uses $GODOT_BIN if set (T-02's CI job can point it at its pinned build);
-otherwise downloads the official stock Godot below once into ~/.cache.
+Uses $GODOT_BIN if set; otherwise T-02's pinned stock Godot
+(scripts/ci/godot-version), installed by scripts/ci/install-godot.sh into the
+shared cache.
 Steps, on a scratch copy of vendor/summer/templates/<slug>:
   1. godot --headless --import
   2. Genex's check script (loads every script, scene and resource)
@@ -21,16 +22,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import urllib.request
-import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-GODOT_VERSION = "4.8-stable"
-GODOT_URL = (
-    f"https://github.com/godotengine/godot/releases/download/{GODOT_VERSION}/"
-    f"Godot_v{GODOT_VERSION}_linux.x86_64.zip"
-)
+INSTALL_GODOT = ROOT / "scripts/ci/install-godot.sh"
+GODOT_VERSION = (ROOT / "scripts/ci/godot-version").read_text().strip() + "-stable"
 CHECK_SCRIPT = ROOT / "vendor/genex/src/plugins/godot/scripts/genex_check.gd"
 TEMPLATES = ROOT / "vendor/summer/templates"
 # Script and parse errors mean the template does not work on this engine.
@@ -38,23 +34,21 @@ FATAL = re.compile(r"SCRIPT ERROR|Parse Error|Failed to load script|Identifier .
 
 
 def godot_bin() -> Path:
+    """$GODOT_BIN, else T-02's pinned stock Godot (installed into the shared cache)."""
     if os.environ.get("GODOT_BIN"):
         return Path(os.environ["GODOT_BIN"])
-    cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "buildparty" / "godot"
-    exe = cache / f"Godot_v{GODOT_VERSION}_linux.x86_64"
-    if not exe.is_file():
-        cache.mkdir(parents=True, exist_ok=True)
-        archive = cache / "godot.zip"
-        urllib.request.urlretrieve(GODOT_URL, archive)
-        with zipfile.ZipFile(archive) as z:
-            z.extract(exe.name, cache)
-        archive.unlink()
-        exe.chmod(0o755)
-    return exe
+    out = subprocess.run(
+        ["bash", str(INSTALL_GODOT)], check=True, capture_output=True, text=True
+    ).stdout.strip().splitlines()[-1]
+    return Path(out)
 
 
 def run(cmd: list[str], timeout: int) -> tuple[int, str]:
-    p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as e:
+        partial = (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+        return 124, partial + f"\nTIMEOUT after {timeout}s"
     return p.returncode, p.stdout + p.stderr
 
 
