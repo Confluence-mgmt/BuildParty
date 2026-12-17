@@ -1,0 +1,275 @@
+name: preview
+
+# T-04: hosted web preview on Cloudflare Pages (docs/decisions/0003-preview-hosting.md).
+# PRs deploy to a branch preview (pr-<number>) and get one comment with the links;
+# main deploys to production. Without the CLOUDFLARE_* secrets the deploy job skips
+# with a notice. This workflow is separate from ci.yml on purpose: a failed deploy
+# must never turn the required `ci` check red.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  WRANGLER_VERSION: "4.175.0"
+  PLAYWRIGHT_VERSION: "1.66.0"
+
+jobs:
+  games:
+    name: find games
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.find.outputs.list }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: find
+        run: |
+          list=$(find games -mindepth 2 -maxdepth 2 -name project.godot -printf '%h\n' \
+            | xargs -r -n1 basename | sort | jq -R . | jq -sc .)
+          echo "Games: $list"
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+
+  # Same export as ci.yml's web-export job (same script, same caches), so the
+  # preview is exactly what CI built and tested.
+  build:
+    name: build (${{ matrix.game }})
+    needs: games
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        game: ${{ fromJson(needs.games.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/godot
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-web-templates-${{ hashFiles('scripts/ci/godot-version') }}
+      - env:
+          GAME: ${{ matrix.game }}
+        run: scripts/ci/export-web.sh "games/$GAME"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-web-${{ matrix.game }}
+          path: build/ci/${{ matrix.game }}/web/
+          if-no-files-found: error
+
+  # Builds the site and proves it loads in a browser from a local server. Always
+  # runs, so the site is checked even before the Cloudflare secrets exist.
+  site:
+    name: site (build and browser check)
+    needs: [games, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GAMES: ${{ join(fromJson(needs.games.outputs.list), ' ') }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: preview-web-*
+          path: build/preview/exports
+      - name: Build site
+        env:
+          BP_PREVIEW_FOOTER: Commit ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          specs=()
+          for g in $GAMES; do specs+=("$g=build/preview/exports/preview-web-$g"); done
+          python3 scripts/preview/build_site.py --out build/preview/site "${specs[@]}"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Playwright Chromium
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" "playwright@$PLAYWRIGHT_VERSION"
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Serve locally and check
+        env:
+          PLAYWRIGHT_DIR: ${{ runner.temp }}/pw
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory build/preview/site > /dev/null 2>&1 &
+          sleep 1
+          python3 scripts/preview/check_site.py http://127.0.0.1:8080 $GAMES --attempts 3 --delay 2
+          node scripts/preview/browser_check.mjs http://127.0.0.1:8080 build/preview/shots $GAMES
+      - name: Print browser screenshots as base64 (for agents without artifact access)
+        if: always()
+        run: |
+          for f in build/preview/shots/*.png; do
+            [ -f "$f" ] || continue
+            echo "::group::$(basename "$f") base64"; base64 -w0 "$f"; echo; echo "::endgroup::"
+          done
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-browser-local
+          path: build/preview/shots/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-site
+          path: build/preview/site/
+          include-hidden-files: true
+          if-no-files-found: error
+
+  secrets:
+    name: cloudflare secrets
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "Cloudflare secrets found: deploying."
+          else
+            msg="Preview deploy skipped: repo secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not set"
+            msg="$msg (or this PR is from a fork). See docs/decisions/0003-preview-hosting.md."
+            echo "::notice title=Preview deploy skipped::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    name: deploy (cloudflare pages)
+    needs: [games, site, secrets]
+    if: needs.secrets.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GAMES: ${{ join(fromJson(needs.games.outputs.list), ' ') }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview-site
+          path: build/preview/site
+      - id: target
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          REF: ${{ github.ref }}
+        run: |
+          if [ -n "$PR" ]; then
+            echo "branch=pr-$PR" >> "$GITHUB_OUTPUT"
+          elif [ "$REF" = "refs/heads/main" ]; then
+            echo "branch=main" >> "$GITHUB_OUTPUT"
+          else
+            echo "Unexpected ref $REF" >&2; exit 1
+          fi
+      - name: Create the Pages project on first run
+        run: |
+          if npx --yes "wrangler@$WRANGLER_VERSION" pages project list | grep -qw buildparty; then
+            echo "Pages project buildparty exists."
+          else
+            npx --yes "wrangler@$WRANGLER_VERSION" pages project create buildparty --production-branch=main
+          fi
+      - id: deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: ${{ env.WRANGLER_VERSION }}
+          command: >-
+            pages deploy build/preview/site --project-name=buildparty
+            --branch=${{ steps.target.outputs.branch }}
+            --commit-hash=${{ github.event.pull_request.head.sha || github.sha }} --commit-dirty=true
+      - id: url
+        env:
+          BRANCH: ${{ steps.target.outputs.branch }}
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.deployment-url }}
+          ALIAS_URL: ${{ steps.deploy.outputs.pages-deployment-alias-url }}
+        run: |
+          echo "Deployment: $DEPLOYMENT_URL  Alias: $ALIAS_URL"
+          if [ -z "$DEPLOYMENT_URL" ]; then echo "wrangler printed no deployment URL" >&2; exit 1; fi
+          host=${DEPLOYMENT_URL#https://}; host=${host%%/*}
+          production="https://${host#*.}"     # <hash>.<project>.pages.dev -> <project>.pages.dev
+          if [ "$BRANCH" = "main" ]; then url=$production; else url=${ALIAS_URL:-$DEPLOYMENT_URL}; fi
+          {
+            echo "url=$url"
+            echo "deployment=$DEPLOYMENT_URL"
+            echo "production=$production"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Play links ($BRANCH)"
+            for g in $GAMES; do echo "- [$g]($url/$g/)"; done
+            echo "- Immutable deployment: $DEPLOYMENT_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Preview: $url"
+      - name: Check every file returns 200
+        env:
+          URL: ${{ steps.url.outputs.url }}
+        run: python3 scripts/preview/check_site.py "$URL" $GAMES
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Playwright Chromium
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" "playwright@$PLAYWRIGHT_VERSION"
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Open the live build in a browser (desktop and phone)
+        env:
+          URL: ${{ steps.url.outputs.url }}
+          PLAYWRIGHT_DIR: ${{ runner.temp }}/pw
+        run: node scripts/preview/browser_check.mjs "$URL" build/preview/shots $GAMES
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-browser-live
+          path: build/preview/shots/
+          if-no-files-found: ignore
+      - name: Post or update the preview comment on the PR
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        env:
+          URL: ${{ steps.url.outputs.url }}
+          DEPLOYMENT: ${{ steps.url.outputs.deployment }}
+        with:
+          script: |
+            const marker = '<!-- buildparty-preview -->';
+            const games = process.env.GAMES.split(' ').filter(Boolean);
+            const url = process.env.URL;
+            const head = context.payload.pull_request.head.sha.slice(0, 7);
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = [
+              marker,
+              `### Play preview (commit ${head})`,
+              ``,
+              `Opens on a phone. Checked in headless Chromium, desktop and Pixel 7 viewports.`,
+              ``,
+              `| Game | Link |`,
+              `|---|---|`,
+              ...games.map(g => `| \`games/${g}\` | [${url}/${g}/](${url}/${g}/) |`),
+              ``,
+              `All games: ${url}/ · this exact build: ${process.env.DEPLOYMENT} · [run](${run})`,
+            ].join('\n');
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(
+              github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
+            const mine = comments.find(c => c.body && c.body.includes(marker));
+            if (mine) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
