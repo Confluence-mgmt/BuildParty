@@ -1,0 +1,61 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://main.gd" id="1_main"]
+[ext_resource type="Script" path="res://counter.gd" id="2_counter"]
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1_main")
+
+[node name="Background" type="ColorRect" parent="."]
+offset_right = 640.0
+offset_bottom = 360.0
+color = Color(0.1, 0.12, 0.2, 1)
+
+[node name="Floor" type="ColorRect" parent="."]
+offset_left = 16.0
+offset_top = 56.0
+offset_right = 624.0
+offset_bottom = 344.0
+color = Color(0.15, 0.18, 0.28, 1)
+
+[node name="Counter" type="Node2D" parent="."]
+position = Vector2(320, 200)
+script = ExtResource("2_counter")
+
+[node name="Pad" type="Polygon2D" parent="Counter"]
+color = Color(0.95, 0.8, 0.25, 1)
+polygon = PackedVector2Array(-28, -28, 28, -28, 28, 28, -28, 28)
+
+[node name="Label" type="Label" parent="Counter"]
+offset_left = -28.0
+offset_top = -14.0
+offset_right = 28.0
+offset_bottom = 14.0
+theme_override_colors/font_color = Color(0.1, 0.1, 0.1, 1)
+text = "0"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Players" type="Node2D" parent="."]
+
+[node name="Camera" type="Camera2D" parent="."]
+position = Vector2(320, 180)
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Status" type="Label" parent="HUD"]
+offset_left = 16.0
+offset_top = 10.0
+offset_right = 480.0
+offset_bottom = 46.0
+text = "starting"
+
+[node name="Bump" type="Button" parent="HUD"]
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -132.0
+offset_top = 8.0
+offset_right = -16.0
+offset_bottom = 48.0
+text = "Bump (Space)"

@@ -22,6 +22,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-12 | Buddy agent, one per friend: greets, interviews with the T-06 ideate steps, drafts a pitch card and posts only after a yes to "May I post this?", relays other friends' cards (reaction = vote, worry or add-on = card after consent), leader-mode add-ons and worries addressed to the leader, phase changes and failures in plain words; Haiku for small talk and routing, Sonnet for questions and pitch cards; per-member spend cap; memory behind `MemoryStore`; T-10's `BuddyGateway` (`server/agents/buddy/`, `agents/buddy/AGENT.md`, decision 0012) | T-12 PR |
 | T-13 | Director and group modes: everyone pitches (wait for every connected pitch or a timeout or host skip, overlap and conflict lines as Director idea cards, 2 or 3 merged cards with parentIds, vote, tally, runoff), one leader (leader's pitch is the base, others' pitches, ideas and a fix card per objection are suggestions the leader takes with +1 or passes with -1), inspire us (4 vibe chips, vote, 3 pitch cards, vote); mode switch keeps cards and votes; on a winner writes `games/<slug>/.buildparty/GameSoul.md` with T-06's writer and moves the party to realize; Opus with checks and built-in fallbacks, $1 per party cap (`server/agents/director/`, `agents/director/AGENT.md`, decision 0013) | T-13 PR |
 | T-14 | M2 wave 3: realize together in `server/agents/producer/`: the group answers T-06's realize questions as quick votes (default preselected, host or leader lock, timeout takes the default), the Art Director (Sonnet) offers 3 style options and writes `style-bible.md` from the winner (style frames: interface plus stub), the Producer (Opus) splits the brief into 3 to 6 lanes with owners proposed from friends' interests, `plan.json` = T-06's plan plus lanes and `laneId`, approval by mode (majority, leader, host), rejections revised, then `HarnessAdapter` queues one harness run per lane task with Board status and StatusLines; `agents/producer/`, `agents/art-director/`, decision 0014; `make producer-test` (5 scenarios plus a real `harness run --fake` on games/smoke), `make producer-live` | T-14 PR |
+| T-18 | M3 wave 1: game netcode foundation. `Net` autoload in `games/_shared/net/` (Godot WebSocket multiplayer: `start_server`, `join` (the brief's `connect`), `start_offline`, join and leave signals, spawn helper, sync helper, `send_to_server` and `sender_owns` for server authority, party token checked in the auth step, `--server` flag), copied into games by `scripts/game/sync_net.py`; `games/mp-smoke/` (squares that move, a shared counter, phone fit); `make mp-test` in `make test`: headless server plus 2 scripted clients agree 1 s after the last change (wrong token refused, screenshot per client), then 2 browsers (desktop and phone) on the Web export see 2 players; decision 0018 | T-18 PR |
 
 ## In progress
 
@@ -313,6 +314,31 @@ from one sentence.
   Card refs use plain strings (`card:<id>`, `to:<memberId>`); a typed field in
   the protocol would be cleaner (a protocol change, so its own small PR).
   The per-member cap ($0.50) is a guess; tie it to the host's party budget.
+- **Netcode (T-18).** `games/_shared/net/README.md` is the API for kit
+  authors; decision 0018. To make a kit multiplayer (T-19): run
+  `python3 scripts/game/sync_net.py games/<name>`, add the autoload
+  `Net="*res://addons/bp_net/net.gd"`, call `Net.spawn_players` and
+  `Net.sync` in `_ready` on every side, send input with
+  `Net.send_to_server` and check `Net.sender_owns` in every `any_peer` RPC.
+  Never edit `addons/bp_net/` (a test fails on drift). `make mp-test` runs
+  `scripts/ci/mp_check.py` and `tests/mp/web_check.mjs` against
+  `games/mp-smoke` (about 1 minute; outputs and screenshots in
+  `build/ci/mp-smoke/`, printed as base64 on CI). For T-22: the server is
+  `godot --headless --path <game> -- --server --port=N --token=T
+  --max-players=6`; it prints `Net: server on port N` when listening and
+  sets `Engine.max_fps = 60`. Clients get the token in the URL
+  (`?server=ws://host:N&token=T` for mp-smoke's web page); it goes in the
+  auth message, not the handshake. Godots started together must not share
+  `user://` (shader cache race logs `shader_gles3` errors): mp_check gives
+  each process its own `XDG_DATA_HOME`.
+- **Netcode follow-ups (not done in T-18).** No client interpolation or
+  prediction (fine on nearby servers; add before far-away hosting); `wss://`
+  needs TLS in front of the game server (T-22); no automatic reconnect
+  (T-20's restart fallback needs it); tokens are one shared party token, not
+  per member (T-22 could mint per-member tokens from the party server). The
+  6-player cap matches the party cap. The preview site picks up `mp-smoke`
+  and runs it offline (solo); playing together on a hosted link needs a
+  hosted game server (T-22).
 - **Director (T-13).** `server/agents/director/`, see its README and
   `docs/decisions/0013-director.md`; role and rules in
   `agents/director/AGENT.md` (also the Opus system prompt, with the borrowed

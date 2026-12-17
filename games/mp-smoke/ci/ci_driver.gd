@@ -1,0 +1,149 @@
+extends Node
+## CI driver for the multiplayer check (scripts/ci/mp_check.py). Added by
+## main.gd only when the command line has --ci-out=<dir>; excluded from the
+## web export. The server runs the clock so every process acts on one timeline:
+##   go        (all --ci-players joined) clients start their scripted moves
+##   go+0.0-1.5 s  each client walks in its --ci-dir and bumps the counter 3 times
+##   go+2.0 s  server freezes movement (stop)
+##   go+3.0 s  server tells everyone to snapshot: each process writes
+##             <ci-out>/state.json (+ screenshot.png on clients), then quits.
+## So the snapshot is taken 1 s after the last change: the check asserts all
+## views agree then (converged within 1 s).
+## --ci-expect-reject: a client that should be refused writes rejected=true.
+
+const MOVE_SECONDS := 1.5
+const STOP_AT := 2.0
+const SNAPSHOT_AT := 3.0
+const BUMPS := 3
+const TIMEOUT := 30.0
+
+var _out := ""
+var _players_needed := 2
+var _dir := Vector2.RIGHT
+var _expect_reject := false
+var _go_at := -1.0
+var _clock := 0.0
+var _stopped_at_ms := -1
+var _done := false
+var _quitting := false
+var _bumps_left := BUMPS
+var _next_bump := 0.2
+
+
+func _ready() -> void:
+	var extra: Dictionary = Net.cli.extra
+	_out = extra.get("ci-out", "")
+	_players_needed = int(extra.get("ci-players", "2"))
+	_expect_reject = extra.has("ci-expect-reject")
+	_dir = {"right": Vector2.RIGHT, "left": Vector2.LEFT, "down": Vector2.DOWN, "up": Vector2.UP}.get(
+		extra.get("ci-dir", "right"), Vector2.RIGHT)
+	DirAccess.make_dir_recursive_absolute(_out)
+	Net.connection_failed.connect(_on_failed)
+	Net.connected.connect(_on_connected)
+	print("ci_driver: out=%s players=%d" % [_out, _players_needed])
+
+
+func _physics_process(delta: float) -> void:
+	if _done:
+		return
+	_clock += delta
+	if _clock > TIMEOUT:
+		_write({"error": "timeout", "state": _main().state()})
+		_quit(3)
+		return
+	if Net.mode() == "server":
+		_server_tick()
+	elif _go_at >= 0.0:
+		_client_tick()
+
+
+func _main() -> Node:
+	return get_parent()
+
+
+func _server_tick() -> void:
+	if _go_at < 0.0:
+		if Net.players().size() >= _players_needed and _main().player_count() >= _players_needed:
+			_go_at = _clock
+			print("ci_driver: go with players %s" % [Net.players()])
+			ci_go.rpc()
+		return
+	var t := _clock - _go_at
+	if t >= STOP_AT and _stopped_at_ms < 0:
+		_stopped_at_ms = Time.get_ticks_msec()
+		for p in get_tree().get_nodes_in_group(&"player"):
+			p.frozen = true
+	if t >= SNAPSHOT_AT:
+		ci_snapshot.rpc()
+		var state: Dictionary = _main().state()
+		state["stop_to_snapshot_ms"] = Time.get_ticks_msec() - _stopped_at_ms
+		_write(state)
+		# Give the snapshot RPC time to arrive, then close every connection
+		# cleanly (clients quit when the server goes) before quitting.
+		_done = true
+		await get_tree().create_timer(1.0).timeout
+		Net.leave()
+		await get_tree().create_timer(0.5).timeout
+		_quit(0)
+
+
+func _client_tick() -> void:
+	var me := _main().get_node_or_null("Players/%d" % Net.my_id())
+	if me == null:
+		return
+	var t := _clock - _go_at
+	me.input_override = _dir if t < MOVE_SECONDS else Vector2.ZERO
+	if _bumps_left > 0 and t >= _next_bump:
+		_bumps_left -= 1
+		_next_bump += 0.2
+		_main().counter.request_bump()
+
+
+@rpc("authority", "call_remote", "reliable")
+func ci_go() -> void:
+	_go_at = _clock
+	print("ci_driver: go (me %d)" % Net.my_id())
+
+
+@rpc("authority", "call_remote", "reliable")
+func ci_snapshot() -> void:
+	if _done:
+		return
+	_done = true
+	var state: Dictionary = _main().state()
+	_write(state)
+	# Let the frame with the final positions render before the screenshot.
+	await RenderingServer.frame_post_draw
+	if DisplayServer.get_name() != "headless":
+		var image := get_viewport().get_texture().get_image()
+		image.save_png(_out.path_join("screenshot.png"))
+	# Wait for the server to close the connection (a clean goodbye on both
+	# sides), but never longer than 5 s.
+	get_tree().create_timer(5.0).timeout.connect(_quit.bind(0))
+	Net.disconnected.connect(_quit.bind(0))
+
+
+func _on_connected(_id: int) -> void:
+	if _expect_reject:
+		_write({"rejected": false})
+		_quit(4)
+
+
+func _on_failed(reason: String) -> void:
+	_write({"rejected": true, "reason": reason})
+	_quit(0 if _expect_reject else 5)
+
+
+func _write(data: Dictionary) -> void:
+	var f := FileAccess.open(_out.path_join("state.json"), FileAccess.WRITE)
+	f.store_string(JSON.stringify(data, "  "))
+	f.close()
+
+
+func _quit(code: int) -> void:
+	_done = true
+	if _quitting:
+		return
+	_quitting = true
+	print("ci_driver: quit %d" % code)
+	get_tree().quit(code)

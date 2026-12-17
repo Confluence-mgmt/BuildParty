@@ -1,4 +1,4 @@
-.PHONY: check lint test packages-test web-test app-test app buddy-test buddy-live director-test director-live producer-test producer-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core
+.PHONY: check lint test packages-test web-test app-test app buddy-test buddy-live director-test director-live producer-test producer-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test
 
 check: lint test
 
@@ -6,8 +6,24 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: packages-test web-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test
+test: packages-test web-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test mp-test
 	python3 -m unittest discover -s tests -t . -v
+
+# T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
+# positions and the counter 1 s after the last change (a wrong token is
+# refused; a screenshot per client), then the Web export in 2 browsers
+# (desktop and phone) both see 2 players. Outputs in build/ci/mp-smoke/.
+# On CI the screenshots are also printed as base64 (scripts/ci/mp-shots.sh).
+mp-test:
+	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
+	  sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 >/dev/null; fi
+	scripts/ci/import.sh games/mp-smoke
+	python3 scripts/ci/mp_check.py games/mp-smoke
+	scripts/ci/export-web.sh games/mp-smoke
+	cd tests/mp && npm ci --no-audit --no-fund --loglevel=error
+	@if [ "$$CI" = "true" ]; then cd tests/mp && npx playwright install --with-deps chromium >/dev/null; fi
+	GODOT=$$(scripts/ci/install-godot.sh) node tests/mp/web_check.mjs build/ci/mp-smoke/web games/mp-smoke build/ci/mp-smoke/web-check
+	@if [ "$$CI" = "true" ]; then scripts/ci/mp-shots.sh build/ci/mp-smoke; fi
 
 # T-09 shared packages (root npm workspace): protocol schemas and Board logic.
 # Build, typecheck, tests (protocol doc freshness; Board coverage >= 90%).
