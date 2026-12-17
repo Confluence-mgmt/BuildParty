@@ -12,8 +12,11 @@ extends RefCounted
 ## The server binds each player node once it knows its member id (the node's
 ## `member_id`, sent by the client with set_member_id): a saved entry is
 ## applied with set_state(), and from then on the node's live state is what
-## gets saved. A second connection with an id already in use (the same
-## friend in two tabs) is kept apart as "<id>~2", "<id>~3", ...
+## gets saved. A new connection with an id already in use (a phone that
+## reconnects before the server dropped its old connection, or the same
+## friend in a second tab) takes over: it gets the hero's live state under
+## the id, and the older connection is moved to "<id>~2" ("~3", ...). Those
+## "~N" ids are never saved, so a friend always comes back under their id.
 
 const KitUtil := preload("kit_util.gd")
 ## Most saved players kept; the ones not seen the longest go first.
@@ -26,7 +29,11 @@ var _bound := {}  # member id -> player node holding that entry now
 
 ## Replace everything with a loaded state's sections (already validated).
 func load_from(players: Variant, legacy_players: Variant) -> void:
-	saved = players.duplicate(true) if players is Dictionary else {}
+	saved = {}
+	if players is Dictionary:
+		for id in players:
+			if not _is_extra(String(id)):  # saves made before "~N" was never saved
+				saved[id] = players[id].duplicate(true)
 	legacy = legacy_players.duplicate(true) if legacy_players is Dictionary else {}
 	_bound.clear()
 
@@ -40,10 +47,16 @@ func bind(nodes: Array) -> void:
 		var id := String(node.get("member_id"))
 		if not KitUtil.is_member_id(id):
 			continue  # not identified yet
-		if _bound.has(id):
-			id = _free_id(id)
-			node.set("member_id", id)
+		var older: Node = _bound.get(id)
+		if older != null:
+			if not _is_extra(id):
+				_store(id, older)  # the newest connection carries on from the live hero
+			var alt := _free_id(id)
+			older.set("member_id", alt)
+			_bound[alt] = older
 		_bound[id] = node
+		if _is_extra(id):
+			continue  # extra connections never take or keep a save
 		if saved.get(id) is Dictionary:
 			node.set_state(saved[id])
 		elif legacy.get(String(node.get("display_name"))) is Dictionary:
@@ -56,7 +69,8 @@ func bind(nodes: Array) -> void:
 func release(node: Node) -> void:
 	var id := String(node.get("member_id"))
 	if _bound.get(id) == node:
-		_store(id, node)
+		if not _is_extra(id):
+			_store(id, node)
 		_bound.erase(id)
 
 
@@ -72,8 +86,15 @@ func snapshot(nodes: Array, authority: bool) -> Dictionary:
 		return seen
 	bind(nodes)
 	for id in _bound:
-		_store(id, _bound[id])
+		if not _is_extra(id):
+			_store(id, _bound[id])
 	return saved.duplicate(true)
+
+
+## "<id>~N": an older extra connection of someone online under <id>. "~" is
+## the server's: players refuse a client's id with it (set_member_id).
+static func _is_extra(id: String) -> bool:
+	return id.contains("~")
 
 
 func _store(id: String, node: Node) -> void:
