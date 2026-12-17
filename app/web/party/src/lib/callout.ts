@@ -1,5 +1,5 @@
 import type { CalloutChip, CalloutRequest, PartyGame } from "@buildparty/protocol";
-import { worldSocketUrl } from "./world";
+import { withoutTicket, worldSocketUrl } from "./world";
 
 /**
  * T-21: what the game's call-out picker (games/_shared/callout) sends to the
@@ -71,7 +71,8 @@ export function calloutIsOurs(c: GameCallout, game: GameLike | readonly GameLike
   // T-26b: the party's current world, or one it ran a moment ago (view.game is briefly empty or
   // replaced while a world restarts after a live change, and the friend's tab still names it).
   const games = (Array.isArray(game) ? game : [game]) as readonly GameLike[];
-  return games.some((g) => !!g?.url && c.world === worldSocketUrl(g, page));
+  // T-24e: compared without the ticket: it changes every minute, and the game asks for its own fresh one.
+  return games.some((g) => !!g?.url && withoutTicket(c.world!) === withoutTicket(worldSocketUrl(g, page)));
 }
 
 /** T-26b: call-outs dropped as "not from this party's world", counted (window.__bpCalloutDrops) and logged, never silent. */

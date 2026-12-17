@@ -1,6 +1,6 @@
 # 0023: Live merge queue for many lanes
 
-Status: accepted (T-23). Builds on 0004 (harness), 0007 (gates), 0020 (hot
+Status: accepted (T-23). The owner-disagreement rule is replaced by 0051 (T-51). Builds on 0004 (harness), 0007 (gates), 0020 (hot
 reload) and 0021 (call-outs).
 
 ## Decision
