@@ -6,34 +6,21 @@
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { readManifest } from "../src/manifest.ts";
+import { creditsFromLines, type CreditLine, type CreditsData } from "./credit-lines.ts";
 
-export interface CreditsData {
-  version: 1;
-  /** Must be shown wherever the game is shown (class B). */
-  required: { id: string; line: string }[];
-  /** Thanks for CC0 assets (not required). */
-  thanks: { id: string; line: string }[];
-  /** Source attribution rules, once each. */
-  sources: string[];
-}
+export type { CreditsData, CreditLine } from "./credit-lines.ts";
 
-export function credits(gameDir: string): CreditsData {
-  const lib = readManifest(gameDir).library ?? [];
-  const sorted = [...lib].sort((a, b) => a.id.localeCompare(b.id));
-  return {
-    version: 1,
-    required: sorted.filter((l) => l.licenceClass === "B").map((l) => ({ id: l.id, line: l.credit })),
-    thanks: sorted.filter((l) => l.licenceClass !== "B").map((l) => ({ id: l.id, line: l.credit })),
-    sources: [...new Set(sorted.map((l) => l.attribution).filter((a): a is string => !!a))],
-  };
+/** `inherited`: class B lines a remix was made with (remixOf.assetCredits, T-52b). */
+export function credits(gameDir: string, inherited: CreditLine[] = []): CreditsData {
+  return creditsFromLines(readManifest(gameDir).library ?? [], inherited);
 }
 
 export function creditsPath(gameDir: string): string {
   return join(gameDir, ".buildparty", "credits.json");
 }
 
-export function writeCredits(gameDir: string): CreditsData {
-  const c = credits(gameDir);
+export function writeCredits(gameDir: string, inherited: CreditLine[] = []): CreditsData {
+  const c = credits(gameDir, inherited);
   const p = creditsPath(gameDir);
   mkdirSync(dirname(p), { recursive: true });
   const tmp = `${p}.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`;

@@ -71,6 +71,12 @@ export interface RemixOf extends CreditLink {
   snapshotHash?: string;
   /** The original's pitch and build lines, for the Director's remix opening. */
   base?: { pitch: string; genre?: string; mechanics: string[] };
+  /**
+   * T-52b: the class B (CC-BY) asset credit lines the original had (its own
+   * library lines plus what it inherited), frozen: they stay in the remix's
+   * credits page and export README even if the remix drops the asset line.
+   */
+  assetCredits?: { id: string; line: string }[];
 }
 
 export interface Version {
