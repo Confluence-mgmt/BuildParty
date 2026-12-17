@@ -13,7 +13,7 @@ import { explainEvent, explainNotice } from "./explain.ts";
 import { addTurn, note, type BuddyRecord, type Draft, type Relay, type Stage } from "./memory.ts";
 import type { BuddyModel, ModelContext, RouteIntent, SpendMeter } from "./model.ts";
 import type { BoardEvent, BoardPort, BuddyAction, NoticeInput } from "./types.ts";
-import { changeOf, fit, guessIntent, isDone, isDrop, isKeep, isQuestion, isUndo, looksLikeDescription, quickReaction, readConsent, renameOf } from "./words.ts";
+import { changeOf, fit, guessIntent, isDone, isDrop, isKeep, isQuestion, isUndo, quickReaction, readConsent, renameOf, stripLead } from "./words.ts";
 
 /** The T-06 ideate steps the buddy interviews with (tone, scope and realize come later, as a group). */
 export const IDEATE_STEPS: StepId[] = ["pitch", "vibe", "genre", "coreLoop", "mechanics"];
@@ -253,7 +253,7 @@ export class Buddy {
     if (c === "yes") return this.post(draft);
     if (isUndo(text)) return this.undo(draft, text);
     // A request to change it ("call it Moon Farm", "no, make it about dragons") goes to editing.
-    if (renameOf(text) !== null || changeOf(text) !== null || (c === "unclear" && looksLikeDescription(text))) return this.edit(text);
+    if (renameOf(text) !== null || changeOf(text) !== null) return this.edit(text);
     if (c === "no") {
       this.set("editing");
       await this.say(`No problem, nothing's posted. What should I change? (Or say "drop it".)`);
@@ -269,7 +269,7 @@ export class Buddy {
     }
     // Anything else ("I love it, post it", "keep it"): ask again, showing the whole card. Never post.
     this.rec.data.asks++;
-    await this.say(`Just checking, this card:\n${cardLine(draft)}\nMay I post it to the Board? Yes or no.`);
+    await this.say(`Just checking, this card:\n${cardLine(draft)}\nMay I post it to the Board? Yes, or no to change it.`);
   }
 
   /** Back to the previous version ("undo") or the first one ("the original"), shown for a fresh yes. */
@@ -287,8 +287,8 @@ export class Buddy {
   /**
    * The friend said no, or asked for a change. The draft only changes on a
    * concrete request: a rename to a real name, a model rewrite of a change
-   * ("make it about dragons"), or a new description of the game in their own
-   * words. Without a model the buddy never guesses a rewrite: it asks for the
+   * ("make it about dragons"), or a line in their own words after they confirm
+   * "Use this as the new line?". Without a model the buddy never guesses a rewrite: it asks for the
    * new line in full. A yes, "keep it" or "undo" re-shows a card for a fresh
    * yes; nothing is ever posted from here.
    */
@@ -299,6 +299,12 @@ export class Buddy {
       return this.idle(text);
     }
     this.set("editing");
+    // A line the friend wrote is only used after "Use this as the new line?" gets a yes.
+    const proposed = this.rec.data.proposed;
+    this.rec.data.proposed = undefined;
+    if (proposed !== undefined && readConsent(text) === "yes") {
+      return this.showDraft({ ...draft, oneLine: proposed, prev: { title: draft.title, oneLine: draft.oneLine }, original: draft.original ?? { title: draft.title, oneLine: draft.oneLine } });
+    }
     if (isDrop(text)) return this.drop(draft);
     if (isUndo(text)) return this.undo(draft, text);
     const ip = findIp(text);
@@ -314,7 +320,8 @@ export class Buddy {
     let card: { title: string; oneLine: string } | null = null;
     if (rename !== null) {
       card = { title: fit(rename.charAt(0).toUpperCase() + rename.slice(1), 60), oneLine: draft.oneLine };
-    } else if (readConsent(text) === "yes" || isKeep(text)) {
+    } else if (readConsent(text) === "yes" || isKeep(text) || /\b(original|old one|as is|post it|already|it's fine|its fine|that's ok|thats ok|it's good|its good)\b/i.test(text)) {
+      // A yes or "keep it" (in any words) re-shows the card as it is, for a fresh yes.
       return this.showDraft(draft);
     } else if (change !== null) {
       // A change request: only a model can rewrite the line. Its card is checked like any other.
@@ -324,9 +331,12 @@ export class Buddy {
         : null;
       if (!fromModel) return help();
       card = fromModel;
-    } else if (isPitch ? looksLikeDescription(text) : text.trim().split(/\s+/).length >= 4 && !/\b(post|original|as is|already)\b/i.test(text) && readConsent(text) !== "no") {
-      // The friend wrote the new line themselves.
-      card = { title: draft.title, oneLine: fit(text.charAt(0).toUpperCase() + text.slice(1), 200) };
+    } else if (text.trim().split(/\s+/).length >= 4 && !text.includes("?") && readConsent(text) !== "no") {
+      // Maybe a new line in their own words, maybe chatter: ask before using it.
+      const line = fit(text.charAt(0).toUpperCase() + text.slice(1), 200);
+      this.rec.data.proposed = line;
+      await this.say(`Use this as the new line?\n"${line}"\nYes, or tell me something else.`);
+      return;
     } else {
       return help();
     }
@@ -410,6 +420,10 @@ export class Buddy {
       await this.say(line);
       await this.afterCard();
     };
+    if (isQuestion(text)) {
+      await this.say(`It's ${about.authorName}'s card: "${about.title}": ${about.oneLine}\nNothing is decided yet. Love it, not for you, or a worry?`);
+      return;
+    }
     const quick = quickReaction(text);
     let intent: RouteIntent | "skip";
     let point: string | null | undefined;
@@ -437,7 +451,7 @@ export class Buddy {
         await this.say(`I can't put "${ip.name}" on a card: we keep everything original. Could you say it in your own words?`);
         return;
       }
-      const line = fit(clean(point, text), 200);
+      const line = fit(clean(point, stripLead(text)), 200);
       const leader = this.otherLeader();
       const refs = [`card:${about.cardId}`, ...(leader ? [`to:${leader.id}`] : [])];
       this.rec.data.reactingTo = undefined;
@@ -530,7 +544,7 @@ export class Buddy {
       await this.say(`I can't put "${ip.name}" on a card: we keep everything original. How about: ${ip.take} Say it in your own words and I'll card it.`);
       return;
     }
-    const line = fit(clean(point, text), 200);
+    const line = fit(clean(point, stripLead(text)), 200);
     const leader = this.otherLeader();
     const draft: Draft = {
       kind: worry ? "objection" : "idea",

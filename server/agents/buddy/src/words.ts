@@ -93,7 +93,7 @@ export function isKeep(text: string): boolean {
 
 /** "That's all" in collect mode: the whole message, so "no, the jump should be floatier" is not a done. */
 export function isDone(text: string): boolean {
-  return /^(?:that's all|thats all|that is all|nothing|nothing else|no|nope|nah|done|i'm done|im done|i'm good|im good|all good|no more|that's it|thats it|nothing more)(?: (?:thanks|thank you|for now|please))*$/.test(NORM(text));
+  return /^(?:that's all|thats all|that is all|nothing|nothing else|no|nope|nah|done|i'm done|im done|i'm good|im good|all good|no more|that's it|thats it|nothing more|no worries|all set)(?: (?:thanks|thank you|for now|please))*$/.test(NORM(text));
 }
 
 /** Quick reactions to a relayed card that need no model. */
@@ -128,13 +128,8 @@ export function fit(s: string, max: number): string {
   return `${(sp > max / 2 ? cut.slice(0, sp) : cut).replace(/[,;:.\s]+$/, "")}…`;
 }
 
-/**
- * A new description of the game (to replace a card's line), as opposed to
- * chatter about the card ("just post it already", "the original is better").
- */
-export function looksLikeDescription(text: string): boolean {
-  const t = NORM(text);
-  if (t.split(" ").length < 4) return false;
-  if (/\b(post|posted|original|before|better|worse|old one|first one|as is|already|yes|yeah|okay|ok|fine|whatever|same|keep|undo)\b/.test(t)) return false;
-  return /^(a|an|it's a|its a|it is a|my game|this game|the game|you|players?|we)\b/.test(t) || /\b(game|where you|you play|you have to|you can|players?|level|hero)\b/.test(t);
+/** Drop a conversational lead-in ("no, ", "ok so ") from a point before it goes on a card. */
+export function stripLead(text: string): string {
+  const t = text.trim().replace(/^(?:(?:no|nope|nah|ok|okay|so|well|hmm|um|yeah|yes)[,.!]?\s+)+/i, "");
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : text.trim();
 }

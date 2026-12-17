@@ -48,7 +48,7 @@ describe("keep, drop, undo, rename, done", () => {
   it("whole-message phrases only", () => {
     assert.ok(isDrop("drop it") && isDrop("forget it please") && !isDrop("leave it as is") && !isDrop("nevermind, it's fine"));
     assert.ok(isUndo("undo") && isUndo("no, go back") && isUndo("use the old one") && isUndo("the original") && !isUndo("go back to the cave level"));
-    assert.ok(isDone("that's all") && isDone("no thanks") && !isDone("no, the jump should be floatier") && !isDone("nothing too scary please, kids will play"));
+    assert.ok(isDone("that's all") && isDone("no thanks") && !isDone("no, the jump should be floatier") && !isDone("nothing too scary please, kids will play") && isDone("no worries"));
     assert.equal(renameOf("call it Moon Farm, yes"), "Moon Farm");
     assert.equal(renameOf("change the title to Spore Song"), "Spore Song");
     for (const t of ["call it a day", "rename it to", "name it better", "make the title shorter", "call it something cooler"]) assert.equal(renameOf(t), null, t);

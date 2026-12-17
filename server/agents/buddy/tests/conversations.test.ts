@@ -78,6 +78,9 @@ describe("normal path", () => {
     assert.ok(relay, "relayed once Ana's card is posted");
     assert.match(relay!, /Quick reaction\?/);
 
+    await p.chat("m2", "what is this?");
+    assert.match(p.last("m2"), /It's Mike's card/);
+    assert.equal(p.posts("m2").length, 1, "a question is not an add-on");
     await p.chat("m2", "love it!");
     const mikeCard = p.cardsBy("m1")[0];
     assert.equal(p.board.cards.find((c) => c.id === mikeCard.id)!.votes.m2, 1);
@@ -122,8 +125,11 @@ describe("friend says no", () => {
     await p.chat("m1", "make it about a sleepy dragon who bakes bread at night");
     assert.match(p.last("m1"), /new line in full/, "no model: the buddy does not guess a rewrite");
     await p.chat("m1", "A cozy game where a sleepy dragon bakes bread at night");
+    assert.match(p.last("m1"), /Use this as the new line\?/);
+    await p.chat("m1", "yes");
     assert.match(p.last("m1"), /sleepy dragon/);
     assert.match(p.last("m1"), /May I post this/);
+    assert.equal(p.posts().length, 0, "the yes to the new line is not a yes to post");
     await p.chat("m1", "hmm");
     assert.match(p.last("m1"), /Just checking/);
     await p.chat("m1", "yes but shorter");
@@ -237,11 +243,35 @@ describe("friend says no", () => {
     assert.match(p.last("m1"), /"Moon Farm": A cozy game/);
     await p.chat("m1", "no, the original");
     assert.match(p.last("m1"), /"Cozy game": A cozy game/);
-    await p.chat("m1", "call it Spore Song", "A cozy game where a sleepy dragon bakes bread at night", "go back");
+    await p.chat("m1", "call it Spore Song", "no", "A cozy game where a sleepy dragon bakes bread at night", "yes");
+    assert.match(p.last("m1"), /"Spore Song": A cozy game where a sleepy dragon/);
+    await p.chat("m1", "go back");
     assert.match(p.last("m1"), /"Spore Song": A cozy game where you grow glowing mushrooms/);
     assert.equal(p.posts().length, 0);
     await p.chat("m1", "yes");
     assert.deepEqual([p.cardsBy("m1")[0].title, p.cardsBy("m1")[0].oneLine], ["Spore Song", ORIGINAL]);
+  });
+
+  it("chatter at the consent or editing step never replaces the line", async () => {
+    const ORIGINAL = "A cozy game where you grow glowing mushrooms in a cave";
+    for (const t of ["players will love it", "you nailed it buddy", "we can talk about it later", "the game sounds really fun", "you decide for me", "a little too long maybe"]) {
+      const p = new TestParty([MIKE, ANA]);
+      await interview(p, "m1", ORIGINAL);
+      await p.chat("m1", t);
+      assert.match(p.last("m1"), /Just checking/, t);
+      await p.chat("m1", "yes");
+      assert.equal(p.cardsBy("m1")[0].oneLine, ORIGINAL, t);
+    }
+    for (const t of ["you know what, it's good", "we should wait for Ana first"]) {
+      const p = new TestParty([MIKE, ANA]);
+      await interview(p, "m1", ORIGINAL);
+      await p.chat("m1", "no", t);
+      assert.match(p.last("m1"), /Use this as the new line\?|May I post/, t);
+      if (/Use this/.test(p.last("m1"))) await p.chat("m1", "keep it");
+      assert.match(p.last("m1"), /May I post/, t);
+      await p.chat("m1", "yes");
+      assert.equal(p.cardsBy("m1")[0].oneLine, ORIGINAL, t);
+    }
   });
 
   it("undo at the consent step, then yes, posts the earlier version", async () => {
@@ -254,7 +284,7 @@ describe("friend says no", () => {
   it("an edit then a yes posts the edited card", async () => {
     const p = new TestParty([MIKE, ANA]);
     await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
-    await p.chat("m1", "nope", "A cozy game where a sleepy dragon bakes bread at night", "yes please");
+    await p.chat("m1", "nope", "A cozy game where a sleepy dragon bakes bread at night", "yes", "yes please");
     assert.equal(p.posts().length, 1);
     assert.match(p.cardsBy("m1")[0].oneLine, /sleepy dragon/);
   });

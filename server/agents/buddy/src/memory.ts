@@ -55,6 +55,8 @@ export interface BuddyData {
   reactingTo?: Relay & { then: "idle" | "collect" };
   /** Ids of cards this buddy posted. */
   posted: string[];
+  /** A new line the friend wrote while editing, waiting for "use this as the new line?". */
+  proposed?: string;
   /** The last pitch the friend dropped, so "bring my pitch back" can restore it. */
   dropped?: Draft;
   /** How many times the friend has been asked the current consent question. */
