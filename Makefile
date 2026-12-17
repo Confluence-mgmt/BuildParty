@@ -1,4 +1,4 @@
-.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test gamestore-test
+.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test gamestore-test safety-test safety-live
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test gamestore-test
+test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test gamestore-test safety-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
@@ -134,6 +134,19 @@ web-test: packages-test
 # T-27 accounts (server/auth): passkeys with a software authenticator, cookie
 # sessions, CSRF, guest claim (with a race), isAdmin from config only, Discord
 # against a mocked OAuth server (skipped without its credentials).
+# T-31 publish safety: policy categories, content levels, PublishChecks with a
+# mocked classifier, reports and auto-hide, admin routes, audit log ($0).
+safety-test:
+	test -d server/auth/node_modules || (cd server/auth && npm ci --no-audit --no-fund --loglevel=error)
+	cd server/safety && npm ci --no-audit --no-fund --loglevel=error
+	cd server/safety && npm run typecheck && npm test
+
+# T-31 live: a small labeled set through Haiku 5.5 (well under $1); writes
+# build/safety-live.json with precision and recall. Needs ANTHROPIC_API_KEY.
+safety-live:
+	test -d server/safety/node_modules || (cd server/safety && npm ci --no-audit --no-fund --loglevel=error)
+	cd server/safety && npm run test:live
+
 auth-test:
 	cd server/auth && npm ci --no-audit --no-fund --loglevel=error
 	cd server/auth && npm run typecheck && npm test
@@ -156,6 +169,7 @@ app-test:
 	test -d server/auth/node_modules || (cd server/auth && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/worlds/node_modules || (cd server/worlds && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/gamestore/node_modules || (cd server/gamestore && npm ci --no-audit --no-fund --loglevel=error)
+	test -d server/safety/node_modules || (cd server/safety && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/app && npm ci --no-audit --no-fund --loglevel=error
 	cd server/app && npm run typecheck && npm test
 
@@ -166,7 +180,7 @@ app-test:
 # in app/web/test-results/party-e2e/. CI job `party-e2e`.
 party-e2e:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
-	for d in server/flow server/harness server/assets server/auth server/worlds server/gamestore server/agents/buddy server/agents/director server/agents/producer server/agents/feedback server/agents/callout server/app app/web; do \
+	for d in server/flow server/harness server/assets server/auth server/worlds server/gamestore server/safety server/agents/buddy server/agents/director server/agents/producer server/agents/feedback server/agents/callout server/app app/web; do \
 	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
 	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
 	cd app/web && npx playwright test -c playwright.party.config.ts --trace off

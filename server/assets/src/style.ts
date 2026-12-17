@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import { parseStyleBible } from "../../flow/src/outputs.ts";
 import type { AssetKind, GenerateRequest, Style } from "./types.ts";
+import { imageLevelRule, type ContentLevel } from "../../safety/src/levels.ts";
 
 const HEX = /#[0-9a-f]{6}\b/gi;
 
@@ -43,7 +44,7 @@ const FRAMING: Record<AssetKind, string> = {
 };
 
 /** The prompt every real provider gets: subject, framing, style rules, palette. */
-export function buildPrompt(kind: AssetKind, subject: string, s: Style, transparent: boolean): string {
+export function buildPrompt(kind: AssetKind, subject: string, s: Style, transparent: boolean, level?: ContentLevel): string {
   const lines = [
     `${FRAMING[kind]}`,
     `Subject: ${subject.trim()}`,
@@ -54,6 +55,8 @@ export function buildPrompt(kind: AssetKind, subject: string, s: Style, transpar
     s.dont.length > 0 && `Don't: ${s.dont.join("; ")}.`,
     transparent ? "Transparent background." : kind === "sprite" || kind === "icon" ? "Plain flat background in one colour." : "",
     "Original artwork: no existing characters, logos, brands or text from other games.",
+    // T-31: the party's content level.
+    level ? imageLevelRule(level) : "",
   ];
   return lines.filter(Boolean).join("\n");
 }

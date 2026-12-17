@@ -32,6 +32,7 @@ import {
   type StyleFrameProvider,
 } from "../../agents/producer/src/index.ts";
 import { AssetBudget, AssetRouter, AssetStyleFrames } from "../../assets/src/index.ts";
+import { SafetyStore } from "../../safety/src/store.ts";
 import { ClaudeConsentClassifier, type ConsentClassifier } from "../../agents/buddy/src/index.ts";
 import {
   ClaudeSprintModel,
@@ -223,6 +224,7 @@ export class PartyAgents implements BuddyGateway {
   private closed = false;
   private readonly harness: HarnessRunner;
   private readonly builder: PlayBuilder;
+  private readonly safety: SafetyStore;
 
   constructor(
     readonly partyId: string,
@@ -231,9 +233,13 @@ export class PartyAgents implements BuddyGateway {
     const { config } = deps;
     this.harness = storeCommits(deps.harness ?? cliHarnessRunner({ fake: true }), deps.gameStore, (l) => this.log(l));
     this.builder = deps.builder ?? new DryPlayBuilder();
+    // T-31: buddies and images follow the party's content level (set by the host at /safety/levels/party/:id).
+    this.safety = new SafetyStore(deps.store.sqlite as unknown as ConstructorParameters<typeof SafetyStore>[0]);
+    const contentLevel = () => this.safety.partyLevel(partyId);
     this.hub = new BuddyHub({
       store: new SqliteMemoryStore(deps.store, partyId),
-      modelFor: config.models === "none" ? undefined : (_id, meter) => (config.models === "fake" ? new FakeBuddyModel(meter) : new ClaudeBuddyModel(meter)),
+      modelFor:
+        config.models === "none" ? undefined : (_id, meter) => (config.models === "fake" ? new FakeBuddyModel(meter) : new ClaudeBuddyModel(meter, undefined, { contentLevel })),
     });
   }
 
@@ -555,7 +561,11 @@ export class PartyAgents implements BuddyGateway {
     const models = this.models;
     const base = (this.deps.publicUrl ?? config.publicUrl ?? `http://localhost:${config.port}`).replace(/\/+$/, "");
     const frames: StyleFrameProvider = new AssetStyleFrames({
-      router: new AssetRouter({ gameDir: result.gameDir, budget: new AssetBudget(Math.max(0, st.party.budgetUsd * ASSET_SHARE)) }),
+      router: new AssetRouter({
+        gameDir: result.gameDir,
+        budget: new AssetBudget(Math.max(0, st.party.budgetUsd * ASSET_SHARE)),
+        contentLevel: () => this.safety.partyLevel(this.partyId),
+      }),
       gameDir: result.gameDir,
       urlFor: (f) => `${base}/game-files/${encodeURIComponent(result.slug)}/${f.file.split("/").map(encodeURIComponent).join("/")}`,
     });

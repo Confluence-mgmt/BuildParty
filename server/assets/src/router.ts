@@ -13,6 +13,7 @@ import { postProcess } from "./post.ts";
 import { FalFlux } from "./providers/fal.ts";
 import { OpenAIImages } from "./providers/openai.ts";
 import { PlaceholderProvider } from "./providers/placeholder.ts";
+import type { ContentLevel } from "../../safety/src/levels.ts";
 import { buildPrompt, seedFrom, sha256, slugify, styleHash, toStyle } from "./style.ts";
 import { DEFAULT_SIZE, DEFAULT_TRANSPARENT, KINDS, type AssetKind, type AssetProvider, type AssetRecord, type GenerateRequest, type ProviderImage, type ProviderRequest } from "./types.ts";
 
@@ -43,6 +44,8 @@ export interface RouterOptions {
   only?: string;
   log?: (line: string) => void;
   now?: () => Date;
+  /** T-31: the party's content level, added to every image prompt (read per call). */
+  contentLevel?: () => ContentLevel;
 }
 
 export interface GenerateResult extends AssetRecord {
@@ -89,7 +92,9 @@ export class AssetRouter {
     if (!(size.width >= 8 && size.height >= 8 && size.width <= 4096 && size.height <= 4096)) throw new Error("size must be 8 to 4096 pixels a side");
     const transparent = req.transparent ?? DEFAULT_TRANSPARENT[req.kind];
     const sHash = styleHash(style);
-    const key = sha256(JSON.stringify([req.kind, subject, sHash, size.width, size.height, transparent, req.seed ?? null]));
+    const level = req.contentLevel ?? this.o.contentLevel?.();
+    // The level joins the reuse key only when set, so older manifests keep matching.
+    const key = sha256(JSON.stringify([req.kind, subject, sHash, size.width, size.height, transparent, req.seed ?? null, ...(level ? [level] : [])]));
 
     const old = findReusable(this.o.gameDir, key);
     // A placeholder is only reused while no paid provider could do better (no key yet).
@@ -98,7 +103,7 @@ export class AssetRouter {
       return { ...old, path: join(this.o.gameDir, old.file), reused: true };
     }
 
-    const preq: ProviderRequest = { kind: req.kind, prompt: buildPrompt(req.kind, subject, style, transparent), style, size, transparent, seed: req.seed ?? seedFrom(key), subject };
+    const preq: ProviderRequest = { kind: req.kind, prompt: buildPrompt(req.kind, subject, style, transparent, level), style, size, transparent, seed: req.seed ?? seedFrom(key), subject };
     const notes: string[] = [];
     let img: ProviderImage | undefined;
     const chain = this.chain(req.kind);
