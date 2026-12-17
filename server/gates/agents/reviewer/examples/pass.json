@@ -1,0 +1,8 @@
+{
+  "criteria": [
+    { "criterion": "The player moves faster when Right is held", "pass": true, "reason": "The playtester's probe moved 114 px holding move_right against 30 px with no input." }
+  ],
+  "pass": true,
+  "score": 8,
+  "reasons": ["Matches the task; colours stay on the style bible's palette; the title is readable."]
+}

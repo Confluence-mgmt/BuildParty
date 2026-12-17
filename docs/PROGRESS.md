@@ -12,6 +12,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-03 | Vendored Summer skills and templates, Genex Godot plugin, OpenGame debug protocol, with pins, licenses and checks | T-03 vendor PR |
 | T-04 + T-04b | Cloudflare Pages previews: one site, game per `/<game>/`, PR preview `pr-<n>` with a PR comment, production on main; headless browser check local and live; files over 20 MiB gzipped plus fetch shim (25 MiB Pages limit); decision 0005 | PR #4, T-04b PR |
 | T-05b | CI follow-ups: `.github/workflows/harness-live.yml` active (manual run, skips without the key); SHA-256 pins for Godot, export templates and GUT (`scripts/ci/checksums.sha256`, fail on mismatch); Godot cache in the `test` job; cache keys include the pins; `matrix.game` passed via env; guard reads lettered task files (`T-05b`) exactly | T-05b PR |
+| T-07 | Quality gates in the harness: build check, headless playtest (`godot/playtest.gd`: 10 game seconds, movement probe, seeded random input, screenshots and frame sheet), code-blind reviewer (GameSoul, style bible, playtest images), merge; debugger loop on `docs/debug-log.md` (4 seeded entries); agent folders for reviewer, playtester, debugger (`server/gates/`, `docs/decisions/0007-gates.md`). Live reviewer check (neon pink rejected) runs with `harness-live` | T-07 gates PR |
 | T-05 | Studio harness: `harness run` CLI, lead and workers on the Claude Agent SDK, worker copies, ProcessSandbox, Godot health check, code-blind judge, 3-attempt stuck rule, budgets (`server/harness/`, `docs/decisions/0004-harness.md`). Live acceptance: run `harness-live` by hand (T-05b added the workflow) | T-05 harness PR |
 | T-06 | Solo question flow: one question at a time with a recommended default and why, IP and scope guardrails, writes `.buildparty/GameSoul.md`, `style-bible.md` and `plan.json` (`server/flow/`, `app/flow/`, `docs/decisions/0006-question-flow.md`). Live model test not yet run: needs the API key | T-06 flow PR |
 
@@ -29,7 +30,7 @@ None.
 | 3 | [T-05 Agent harness](tasks/T-05-harness.md) | done (live test: workflow active, first run after T-05b merges) | T-02, T-03 |
 | 3 | [T-05b CI follow-ups](tasks/T-05b-ci-followups.md) | done | T-02, T-05 |
 | 4 | [T-06 Solo question flow writing GameSoul.md](tasks/T-06-question-flow.md) | done (live model test waits on API key) | T-03, T-05 |
-| 4 | [T-07 Reviewer and playtester gates](tasks/T-07-gates.md) | in parallel with T-06 | T-02, T-05 |
+| 4 | [T-07 Reviewer and playtester gates](tasks/T-07-gates.md) | done (live reviewer check waits on the API key) | T-02, T-05 |
 | 5 | [T-08 End to end: idea to hosted playable game](tasks/T-08-e2e.md) | alone | T-04, T-06, T-07 |
 
 M1 is done when Mike opens a hosted link on his phone and plays a game made
@@ -115,10 +116,31 @@ from one sentence.
 - **Guard and lettered tasks (T-05b).** The guard now reads only the task
   file for the exact id (`T-05b` reads `T-05b-*.md`, not `T-05-*.md`), and no
   longer drops the leading dot of `.github/` in "Allowed protected paths".
+- **Gates (T-07).** `server/gates/`, see its README and
+  `docs/decisions/0007-gates.md`. Use `server/gates/bin/gates.mjs run` (the
+  harness with gates) or pass `deps.gates = new GatePipeline(...)` to
+  `runHarness()`; T-08 should do that. `make test` runs `gates-test`: mocked
+  tests plus six real-Godot fixtures (installs Xvfb on CI when missing).
+  `make harness-live` now also runs `gates-live` (real reviewer: neon pink
+  against a muted style bible is rejected). Godot runs that need a display
+  must use `scripts/ci/with-display.sh`, not `xvfb-run`: `xvfb-run` hangs
+  inside the sandbox's pid namespace (this also affected `GodotChecks`' full
+  mode, now fixed). Games: put the player in group `player` (or name it
+  `Player`) and name movement actions `move_*` so the playtester can check
+  that the player moves. Style bibles go in `.buildparty/style-bible.md`
+  with `#rrggbb` palette codes (M2 creates them; the gates already read them).
+- **Gates follow-ups (proposals, not done in T-07).** Flag weakened or
+  deleted tests in the worker diff at the build gate (listed for T-07 above,
+  but the task file does not include it); a model-driven exploratory
+  playtest behind the `Playtester` interface; proof from outside the game
+  process (the gates grab the Xvfb screen and player state themselves, since
+  game code shares the playtester's process; see 0007 item 5); multiplayer playtests and
+  human playtest notes (M2); turn debug-log Rules into executable proactive
+  checks once three entries share an error code.
 - **Harness follow-ups.** Multi-frame screenshots for motion criteria (Genex
   `play with keys`); kernel-enforced network allowlist; give workers a
   sandboxed `check` tool so they can self-verify; flag weakened tests in the
-  worker diff (T-07); build the sandbox root from an allowlist of read-only
+  worker diff (proposed gates follow-up above); build the sandbox root from an allowlist of read-only
   binds so host Unix sockets are blocked by the kernel, not by a scan (gaps
   listed in 0004); run `tests/sandbox.test.ts` in the live workflow too, since
   GitHub's runners skip the namespace tests in the `test` job.
@@ -128,7 +150,7 @@ from one sentence.
   user cannot list (only when the harness runs as non-root), a socket created
   after the scan outside `/run`, sockets under `/usr`, `/boot`, `/snap`, and
   abstract sockets in `allowlist` network mode (details in 0004). Owner:
-  T-07 if it fits its gate work, otherwise a dedicated security task before
+  T-07 did not take it (outside its task file); a dedicated security task before
   any untrusted user code runs on shared hosts (M2). Fix: build the sandbox
   root from an allowlist of read-only binds (see 0004). Not fixed in T-05b.
 

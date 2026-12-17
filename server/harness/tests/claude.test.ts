@@ -31,6 +31,9 @@ test("lead: Opus, read-only tools, structured plan, caller criteria kept", async
   assert.equal(o.maxTurns, 10);
   assert.equal(o.maxBudgetUsd, 0.5);
   assert.equal(o.outputFormat.type, "json_schema");
+  // Claude Code rejects Zod's draft 2020-12 `$schema` tag (first live run failed on it).
+  assert.equal("$schema" in o.outputFormat.schema, false, "no $schema tag in the SDK output schema");
+  assert.equal(o.outputFormat.schema.type, "object");
   assert.deepEqual(o.settingSources, []);
   assert.deepEqual(r.plan.acceptance, ["sprite is red", "x"]);
   const sig = { signal: new AbortController().signal };

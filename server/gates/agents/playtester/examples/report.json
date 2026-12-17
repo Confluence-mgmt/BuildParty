@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "reason": "The game crashed after about 5 s of play (exit code 134, \"Aborted\").",
+  "checks": [
+    { "name": "started", "ok": true, "detail": "Main scene res://main.tscn loaded." },
+    { "name": "no-crash", "ok": false, "detail": "The game crashed after about 5 s of play (exit code 134, \"Aborted\")." },
+    { "name": "no-errors", "ok": true, "detail": "No errors in the log." },
+    { "name": "player-moves", "ok": true, "skipped": true, "detail": "The run ended early; movement not measured." }
+  ],
+  "seconds": 5.02,
+  "frames": 151,
+  "crashedAt": 5.02
+}

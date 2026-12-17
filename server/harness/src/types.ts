@@ -121,8 +121,64 @@ export interface AttemptRecord {
   diffPath?: string;
   checks?: { ok: boolean; steps: CheckStep[]; logPath: string };
   verdict?: Verdict;
-  outcome: "passed" | "no_changes" | "worker_stopped" | "checks_failed" | "judge_failed" | "budget_exceeded";
+  outcome: "passed" | "no_changes" | "worker_stopped" | "checks_failed" | "playtest_failed" | "judge_failed" | "budget_exceeded";
+  /** With gates (T-07): which gate stopped this attempt. */
+  failedGate?: GateName;
+  /** With gates: what each gate decided, in order. */
+  gates?: GateOutcome[];
   feedback?: string;
+}
+
+/**
+ * The gate pipeline (T-07, server/gates): build check, playtest, reviewer,
+ * then merge. The harness only knows this interface; server/gates implements it.
+ */
+export type GateName = "build" | "playtest" | "reviewer" | "merge";
+
+export interface GateOutcome {
+  gate: GateName;
+  ok: boolean;
+  /** Plain words: why it failed, or what it saw. */
+  reason: string;
+  /** Skipped because an earlier gate failed. */
+  skipped?: boolean;
+}
+
+export interface GateInput {
+  task: string;
+  acceptance: string[];
+  /** The untouched game (GameSoul and style bible are read from here). */
+  gameDir: string;
+  /** The worker copy holding the change. Gates run code from here, sandboxed. */
+  copyDir: string;
+  outDir: string;
+}
+
+export interface GateReport {
+  accepted: boolean;
+  /** The first gate that failed (never "merge": the harness merges). */
+  failedGate?: GateName;
+  /** Plain-words reason the change was rejected. */
+  reason?: string;
+  gates: GateOutcome[];
+  /** Feedback for the next worker attempt: reasons plus matching debug-log entries. */
+  feedback?: string;
+  /** Main screenshot of the accepted (or last playable) run. */
+  screenshot?: string;
+  screenshots: string[];
+  verdict?: Verdict;
+  usage: Usage;
+  /** Short log tail of the failing gate. */
+  logTail?: string;
+}
+
+export interface GateRunner {
+  run(input: GateInput): Promise<GateReport>;
+  /**
+   * After a rejected attempt is followed by an accepted one: record the fix in
+   * the debug log (signature, cause, fix). Optional.
+   */
+  recordFix?(failed: GateReport, fixSummary: string, project: string): void;
 }
 
 export type HarnessStatus = "passed" | "failed" | "budget_exceeded" | "error";
@@ -137,6 +193,8 @@ export interface HarnessResult {
   merged: boolean;
   cost: { usd: number; turns: number; caps: BudgetCaps; byRole: Record<string, Usage> };
   artifacts: { dir: string; log: string; diff?: string; screenshot?: string };
+  /** With gates: the gate that stopped the last failed attempt. */
+  failedGate?: GateName;
   /** Set when status is not "passed": what failed, what was tried. */
   failureReport?: string;
   error?: string;

@@ -26,6 +26,12 @@ export interface GodotCheckOptions {
    * enforced; recorded in the log). Default false: refuse to run unconfined.
    */
   allowUnisolated?: boolean;
+  /**
+   * "check" (default): scripts/ci/check.sh, all four CI steps. "import": only
+   * scripts/ci/import.sh plus Genex's whole-project load, a fast build check
+   * (no GUT, no Web export) for the gates' tests.
+   */
+  mode?: "check" | "import";
   log?: (line: string) => void;
 }
 
@@ -33,6 +39,11 @@ export class GodotChecks implements CheckRunner {
   private godot?: string;
   constructor(private opts: GodotCheckOptions = {}) {
     this.godot = opts.godot ?? process.env.GODOT;
+  }
+
+  /** The Godot binary in use (after prepare(), or from GODOT). */
+  get godotBin(): string | undefined {
+    return this.godot;
   }
 
   private get root(): string {
@@ -60,7 +71,7 @@ export class GodotChecks implements CheckRunner {
    * a private HOME inside outDir (Godot's settings and caches), the host's
    * Godot cache and export templates read-only, no network, no host env.
    */
-  private sandbox(copyDir: string, outDir: string, logPath: string) {
+  sandbox(copyDir: string, outDir: string, logPath: string) {
     const home = join(outDir, "home");
     const hostTemplates = join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local/share"), "godot/export_templates");
     const link = join(home, ".local/share/godot/export_templates");
@@ -89,13 +100,19 @@ export class GodotChecks implements CheckRunner {
     const logPath = join(outDir, "checks.log");
     const started = Date.now();
     const box = this.sandbox(copyDir, outDir, logPath);
-    const r = await runSandboxed("bash", [join(this.root, "scripts/ci/check.sh"), copyDir], {
+    const script = this.opts.mode === "import" ? "import.sh" : "check.sh";
+    // screenshot.sh falls back to xvfb-run, which hangs in the sandbox's pid
+    // namespace: give the whole check a display from with-display.sh instead.
+    const display = script === "check.sh" && needsVirtualDisplay() ? [join(this.root, "scripts/ci/with-display.sh"), "bash"] : [];
+    const r = await runSandboxed("bash", [...display, join(this.root, "scripts/ci", script), copyDir], {
       ...box,
       cwd: copyDir,
       timeoutMs: this.opts.timeoutMs ?? 10 * 60_000,
     });
     let out = r.stdout + "\n" + r.stderr;
     const steps = parseSteps(out);
+    // import.sh prints no summary line of its own: its exit code is the step.
+    if (script === "import.sh") steps.push({ name: "import", ok: r.code === 0 && !r.timedOut });
     // Genex's whole-project load (vendor/genex): catches parse errors and broken
     // references in scripts and scenes the main scene does not load.
     if (this.godot && !r.timedOut) {
@@ -120,6 +137,11 @@ export class GodotChecks implements CheckRunner {
       durationMs: Date.now() - started,
     };
   }
+}
+
+/** No DISPLAY, but Xvfb is installed: run under scripts/ci/with-display.sh. */
+export function needsVirtualDisplay(): boolean {
+  return !process.env.DISPLAY && spawnSync("which", ["Xvfb"], { stdio: "ignore" }).status === 0;
 }
 
 /** Read the "PASS import.sh" / "FAIL test.sh" summary lines check.sh prints. */
