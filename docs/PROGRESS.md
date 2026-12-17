@@ -704,6 +704,10 @@ Optional; accounts work without any of these.
 4. Tests that spawn many processes in the jail must stay bounded: in userns
    mode the run shares the test runner's uid and the suite runs files in
    parallel (see the fork-bomb test).
+5. Follow-ups from review (not blocking): a failed sweep is reported only as
+   exit 70 and leaves the unreached links on disk (quarantine or re-sweep if a
+   later reader ignores the exit code); `chownTree`'s chmod in the
+   supervisor's `finish` is unguarded.
 
 ## T-26b: follow-ups
 
