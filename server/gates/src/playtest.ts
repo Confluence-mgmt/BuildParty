@@ -188,7 +188,7 @@ export function evaluate(
   const tampered =
     (exit.truncated && "The game printed so much output that the playtest report could not be read (output cap reached).") ||
     (malformed && `The playtest report was tampered with: ${malformed} malformed playtester line(s).`) ||
-    tamperReason(events, exit);
+    tamperReason(events, exit, o.seconds);
   if (tampered) checks.unshift({ name: "report-intact", ok: false, detail: tampered });
 
   const failed = checks.find((c) => !c.ok);
@@ -216,7 +216,7 @@ export function evaluate(
   };
 }
 
-export function tamperReason(events: Event[], exit: Exit = { code: 0, signal: null, timedOut: false }): string | undefined {
+export function tamperReason(events: Event[], exit: Exit = { code: 0, signal: null, timedOut: false }, seconds?: number): string | undefined {
   for (const kind of ["start", "setup", "end", "sequence", "final"]) {
     const n = events.filter((e) => e.event === kind).length;
     if (n > 1) return `The playtest report was tampered with: ${n} "${kind}" lines (the game printed playtester lines itself).`;
@@ -234,6 +234,10 @@ export function tamperReason(events: Event[], exit: Exit = { code: 0, signal: nu
   const final = events.find((e) => e.event === "final");
   if (end && exit.code === 0 && !exit.timedOut) {
     if (!final) return "The playtest report was tampered with: the engine's final line is missing.";
+    if (final.finished !== true) return "The game quit on its own before the playtest finished (its end line is not the playtester's).";
+    if (seconds !== undefined && Number(end.t) < seconds) {
+      return `The playtest report was tampered with: it ends at ${String(end.t)} s, before the ${seconds} s playtest was over.`;
+    }
     if (Number(final.frame) !== Number(end.frame) || Math.abs(Number(final.t) - Number(end.t)) > 0.001) {
       return `The playtest report was tampered with: it claims frame ${String(end.frame)}, but the game quit at frame ${String(final.frame)}.`;
     }

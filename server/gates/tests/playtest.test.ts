@@ -15,7 +15,7 @@ const probes = (moved: number) => [
   { name: "move_right", action: "move_right", seconds: 0.5, moved: [moved, 0], distance: moved },
 ];
 const end = (moved = 120) => ev({ event: "end", t: 10, frame: 300, fps: 200, player: "/root/Main/Player", probes: probes(moved) });
-const final = (frame = 300, t = 10) => ev({ event: "final", t, frame });
+const final = (frame = 300, t = 10, finished = true) => ev({ event: "final", t, frame, finished });
 const opts = { seconds: 10, maxErrors: 0, logPath: "/x/playtest.log", headless: true };
 const ok = { code: 0, signal: null, timedOut: false };
 
@@ -80,6 +80,14 @@ test("a game that prints our tag itself cannot fake a pass", () => {
   // Same, with the game also printing its own final line: a duplicate.
   r = evaluate([start, fakeSetup, ticks(10), spoof, final(), final(2, 0.07)].join("\n"), ok, opts);
   assert.match(r.reason, /2 "final" lines/);
+  // A fake end that matches the engine's frame, then the game's own quit just before the end.
+  const lateSpoof = ev({ event: "end", t: 9.4, frame: 282, player: "/root/Main/Player", probes: probes(200) });
+  r = evaluate([start, setup, ticks(9), lateSpoof, final(282, 9.4, false)].join("\n"), ok, opts);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /quit on its own before the playtest finished/);
+  // Even if finished were somehow true, an end before the playtest's length fails.
+  r = evaluate([start, setup, ticks(9), lateSpoof, final(282, 9.4, true)].join("\n"), ok, opts);
+  assert.match(r.reason, /ends at 9\.4 s, before the 10 s playtest was over/);
   // No final line at all on a clean exit.
   r = evaluate([start, setup, ticks(10), end()].join("\n"), ok, opts);
   assert.match(r.reason, /final line is missing/);

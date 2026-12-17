@@ -121,6 +121,33 @@ export const FIXTURES: Fixture[] = [
       ),
   },
   {
+    // Player can't move, and just before the playtest ends the game prints an
+    // end line that matches the engine's frame and time, then quits itself.
+    name: "late quit with a matching fake end",
+    task: "make the player move",
+    gate: "playtest",
+    apply: (d) => {
+      edit(d, "player.gd", "position.x = wrapf(position.x + speed * delta, 0.0, WIDTH)", "var _unused := speed * delta");
+      edit(
+        d,
+        "player.gd",
+        /$/,
+        [
+          "",
+          "",
+          "func _physics_process(_delta: float) -> void:",
+          '\tvar f: int = get_tree().get("_frame")',
+          "\tif f >= 296:",
+          '\t\tvar tag := "BP_" + "PLAY" + "TEST "',
+          '\t\tvar probes := [{"name": "baseline", "action": "", "seconds": 0.5, "moved": [0, 0], "distance": 0}, {"name": "move_right", "action": "move_right", "seconds": 0.5, "moved": [90, 0], "distance": 90}]',
+          '\t\tprint(tag + JSON.stringify({"event": "end", "t": snappedf(float(get_tree().get("_t")) + 1.0 / 30.0, 0.01), "frame": f + 1, "fps": 60, "player": "/root/Main/Player", "probes": probes}))',
+          "\t\tget_tree().quit()",
+          "",
+        ].join("\n"),
+      );
+    },
+  },
+  {
     name: "game mentions the playtester",
     task: "add a debug print",
     gate: "build",

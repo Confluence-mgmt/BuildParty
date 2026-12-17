@@ -294,10 +294,10 @@ func _vec(v: Variant) -> Array:
 
 
 ## Runs on every exit through quit(), including a game's own get_tree().quit():
-## the frame and time this process really reached. The gates require it to
-## match the end line, so a report printed by the game cannot end early.
+## the frame and time this process really reached, and whether the playtester's
+## own _finish() ran. The gates require finished, and the end line to match.
 func _finalize() -> void:
-	_emit({"event": "final", "t": snappedf(_t, 0.01), "frame": _frame})
+	_emit({"event": "final", "t": snappedf(_t, 0.01), "frame": _frame, "finished": _done})
 
 
 func _emit(d: Dictionary) -> void:

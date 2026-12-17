@@ -39,9 +39,11 @@ with a playtester and a debugger loop.
    (checked on 4.6.3). Instead: a change whose game files mention the
    report tag or script is rejected at build; any malformed tag line, a
    duplicate start, setup, end or final line, out-of-order heartbeats, or
-   output past the sandbox cap fails the playtest; and the end line must
-   match the `final` line `_finalize()` prints with the frame the engine
-   really reached on quit. **Limit:** this raises the bar, it is not a
+   output past the sandbox cap fails the playtest. On a clean exit the
+   `final` line that `_finalize()` prints must say the playtester's own
+   `_finish()` ran, the end line must match its frame and time, and the end
+   must come at or after the playtest's length. A game that quits itself,
+   early or late, fails. **Limit:** this raises the bar, it is not a
    guarantee. Game code can still reach the playtester's variables through
    `get_tree()`. The real fix is proof from outside the process (the gates
    grabbing the Xvfb screen and player state themselves); that is a
