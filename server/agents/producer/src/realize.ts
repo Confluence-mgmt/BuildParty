@@ -17,7 +17,7 @@ import { OUTPUT_DIR, renderGameSoul, renderStyleBible } from "../../../flow/src/
 import { nearestStyle, stylesFor } from "../../../flow/src/style.ts";
 import type { BuildPlan, GameSoul, StyleBible } from "../../../flow/src/types.ts";
 import { boardTaskId, HarnessAdapter, type HarnessRunner } from "./adapter.ts";
-import { ArtDirector, presetOption, type ArtDirectorModel, type StyleFrameProvider, type StyleOption } from "./art-director.ts";
+import { ArtDirector, presetOption, type ArtDirectorModel, type StyleFrame, type StyleFrameProvider, type StyleOption } from "./art-director.ts";
 import { Producer, type MemberInterest, type PartyPlan, type ProducerModel } from "./producer.ts";
 import type { ActionResult, IdeateResult, RealizeEvent, RealizeLink, Settled } from "./types.ts";
 
@@ -132,7 +132,7 @@ export class RealizeSession {
     if (q.step === "artStyle") {
       const kit = kitBySlug(String(this.flow.state.answers.kit));
       const dim = kit?.dim ?? "2d";
-      const { options: opts } = await this.art.options(
+      const { options: opts, frames } = await this.art.options(
         { pitch: String(this.flow.state.answers.pitch ?? ""), tone: String(this.flow.state.answers.tone ?? ""), kitLabel: kit?.label ?? "", dim, presets: stylesFor(dim) },
         q.recommended,
       );
@@ -140,6 +140,7 @@ export class RealizeSession {
       options = opts.map((s) => ({ id: s.id, label: s.label }));
       recommended = "s1";
       this.emit({ type: "style-options", options });
+      this.postStyleFrames(opts, frames);
     }
     const deadline = this.now() + (this.o.timeoutMs ?? 60_000);
     this.open = { question: { ...q, options, recommended }, options, deadline, votes: new Map() };
@@ -235,6 +236,31 @@ export class RealizeSession {
       o.look = text;
     }
     return o;
+  }
+
+  /** One image card per style frame on the Board, so friends see the looks they vote on. */
+  private postStyleFrames(opts: StyleOption[], frames: StyleFrame[]): void {
+    const posted: { optionId: string; cardId: string; url: string }[] = [];
+    for (const f of frames) {
+      const i = opts.findIndex((o) => o.id === f.optionId);
+      if (i < 0) continue;
+      const letter = String.fromCharCode(97 + i);
+      const used = new Set(this.board().cards.map((c) => c.id));
+      let cardId = `style-${f.optionId}`;
+      for (let n = 2; used.has(cardId); n++) cardId = `style-${f.optionId}-${n}`;
+      const r = this.o.link.act("addCard", {
+        id: cardId,
+        authorId: DIRECTOR,
+        kind: "idea",
+        title: oneLine(`Style ${letter}: ${opts[i].label}`).slice(0, 200),
+        oneLine: oneLine(`${opts[i].look}. Vote "${letter}" in chat.`).slice(0, 280),
+        refs: [f.url],
+        imageUrl: f.url,
+      });
+      if (r.ok) posted.push({ optionId: f.optionId, cardId, url: f.url });
+      else process.stderr.write(`[realize] style frame card refused: ${r.error.code} ${r.error.message}\n`);
+    }
+    if (posted.length) this.emit({ type: "style-frames", frames: posted });
   }
 
   // ---------------------------------------------------------------- brief, style bible, plan

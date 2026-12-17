@@ -3,7 +3,8 @@
 // set; without one (or past the spend cap) the options are T-06's presets for
 // the kit's dimension. Every model option is re-checked (no named IP, palette
 // shape, list sizes) and a bad one is replaced by an unused preset.
-// Image style frames are an extension point (StyleFrameProvider); M3 adds real ones.
+// Image style frames come from a StyleFrameProvider: server/assets (T-25)
+// draws one per option (placeholder images without image keys).
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { findIp, oneLine } from "../../../flow/src/guard.ts";
@@ -40,18 +41,28 @@ export interface ArtDirectorModel {
   styleOptions(req: StyleRequest): Promise<Omit<StyleOption, "id">[] | null>;
 }
 
-/** A picture of a style option. Real images arrive in M3. */
+/** A picture of a style option, shown on the Board as an image card. */
 export interface StyleFrame {
   optionId: string;
   url: string;
   alt: string;
+  /** Path in the game folder (T-25 fills it). */
+  file?: string;
+  provider?: string;
+}
+
+/** What the frames should show: the picked idea, so the frames look like this game. */
+export interface StyleFrameContext {
+  pitch: string;
+  tone: string;
+  dim: Dim;
 }
 
 export interface StyleFrameProvider {
-  frames(options: StyleOption[]): Promise<StyleFrame[]>;
+  frames(options: StyleOption[], ctx?: StyleFrameContext): Promise<StyleFrame[]>;
 }
 
-/** M2 stub: no pictures yet, the options are text only. */
+/** No pictures: the options are text only (the default when nothing is wired). */
 export class NoStyleFrames implements StyleFrameProvider {
   async frames(): Promise<StyleFrame[]> {
     return [];
@@ -109,7 +120,14 @@ export class ArtDirector {
       if (!used.has(p.label.toLowerCase())) drafts.push(presetOption(p, ""));
     }
     const options = drafts.slice(0, 3).map((d, i) => ({ ...d, label: oneLine(d.label), look: oneLine(d.look), id: `s${i + 1}` }));
-    return { options, frames: await this.framesProvider.frames(options) };
+    let frames: StyleFrame[] = [];
+    try {
+      frames = await this.framesProvider.frames(options, { pitch: req.pitch, tone: req.tone, dim: req.dim });
+    } catch (e) {
+      // Pictures help the vote but never block it.
+      process.stderr.write(`[art-director] style frames failed, voting on text only: ${(e as Error).message}\n`);
+    }
+    return { options, frames };
   }
 
   /**
