@@ -1,4 +1,4 @@
-.PHONY: check lint test packages-test harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core
+.PHONY: check lint test packages-test web-test harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: packages-test harness-test gates-test flow-test e2e-test
+test: packages-test web-test harness-test gates-test flow-test e2e-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-09 shared packages (root npm workspace): protocol schemas and Board logic.
@@ -16,6 +16,15 @@ packages-test:
 	npm run build
 	npm run typecheck --workspaces
 	npm test
+
+# T-11 web client (app/web): typecheck, Vitest component tests, production
+# build, and Playwright (2 browsers against the mock party server). Needs the
+# shared packages built first. On CI, installs Playwright's Chromium.
+web-test: packages-test
+	cd app/web && npm ci --no-audit --no-fund --loglevel=error
+	cd app/web && npm run typecheck && npm test && npm run build
+	@if [ "$$CI" = "true" ]; then cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
+	cd app/web && npx playwright test
 
 # T-05 studio harness: typecheck, mocked tests (no API key), and the real-Godot
 # health check (installs the pinned Godot when CI=true or BP_GODOT_TESTS=1).

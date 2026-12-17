@@ -16,6 +16,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-05 | Studio harness: `harness run` CLI, lead and workers on the Claude Agent SDK, worker copies, ProcessSandbox, Godot health check, code-blind judge, 3-attempt stuck rule, budgets (`server/harness/`, `docs/decisions/0004-harness.md`). Live acceptance: run `harness-live` by hand (T-05b added the workflow) | T-05 harness PR |
 | T-06 | Solo question flow: one question at a time with a recommended default and why, IP and scope guardrails, writes `.buildparty/GameSoul.md`, `style-bible.md` and `plan.json` (`server/flow/`, `app/flow/`, `docs/decisions/0006-question-flow.md`). Live model test not yet run: needs the API key | T-06 flow PR |
 | T-09 | M2 wave 1: shared protocol (`packages/protocol`: zod schemas, types, client and server messages, version 1, generated `docs/protocol.md`) and Board logic (`packages/board`: pure actions for cards, votes, tie-breaks per mode, lanes, plan, tasks, path claims, status; 100% line coverage); root npm workspace; decision 0009 (M2 app server) | T-09 PR |
+| T-11 | M2 wave 2: web client in `app/web/` (React + Vite + TS): `/` start a party, `/join/:token` name entry, `/party/:id` lobby with Board (cards, votes, merged parents, lanes and claim, tasks by lane with gate badges, live status), host controls (mode, leader, next phase, approve plan), buddy chat (typing, mic "voice later"); phone tabs and desktop three columns; mock Colyseus server on `packages/board` (`app/web/mock/`); Vitest + Playwright (2 browsers on the mock) in `make web-test`; decision 0010 | T-11 PR |
 
 ## In progress
 
@@ -230,6 +231,24 @@ from one sentence.
   results. A claimed path without a trailing `/` also covers anything under it. `applyClientMessage` routes
   vote, claim-lane, approve-plan, set-mode and start-phase; join,
   chat-to-buddy and playtest belong to the server (T-10, T-12).
+
+- **Web client (T-11).** `app/web/README.md` and decision 0010. Server
+  switch: `VITE_PARTY_SERVER` (build time; empty = same origin, which is what
+  the T-17 image serves). Wire convention with T-10 lives in
+  `app/web/party/src/net/connection.ts` (`welcome` message, exactly one of
+  memberToken, hostToken, inviteToken; seat in localStorage). `make
+  web-test` runs typecheck, Vitest, `vite build` and Playwright (installs
+  Chromium on CI). `app/web/index.html` is still the T-08 studio page; the
+  preview site copies only that file from `app/web` (`build_site.py`
+  `APP_IGNORE`). Follow-ups: (1) T-15: point `playwright.config.ts` (or a
+  copy of `tests/e2e/party.spec.ts`) at the real server; the mock's test
+  routes `/mock/parties/:id/cards|seed` have no T-10 twin, so a real-server
+  e2e posts cards through the buddy instead. (2) Add `welcome` to
+  `packages/protocol` (T-10 follow-up), then validate it with zod in
+  `connection.ts`. (3) The preview site does not host the client yet (it
+  needs a party server); T-17/T-15 serve `app/web/dist`. (4) Bundle is about
+  560 kB minified (zod plus Colyseus); split later if phones load slowly.
+  (5) The mic button is a disabled placeholder (voice is M3+).
 
 ## Repo settings
 

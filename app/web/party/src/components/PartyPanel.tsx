@@ -1,0 +1,188 @@
+import { useId, useState } from "react";
+import { PROTOCOL_VERSION, type BoardState, type ClientMessage, type PartyMode } from "@buildparty/protocol";
+import { canSteer, nextPhase } from "../lib/board";
+
+const v = PROTOCOL_VERSION;
+type Send = (msg: ClientMessage) => void;
+
+export function PartyPanel({ board, me, send, inviteUrl }: { board: BoardState; me?: string; send: Send; inviteUrl?: string }) {
+  return (
+    <div className="party">
+      <p className="phase">
+        Phase: <strong>{board.party.phase}</strong> · Mode: <strong>{MODE_LABEL[board.party.mode]}</strong>
+      </p>
+      {inviteUrl && <Invite url={inviteUrl} />}
+      <Members board={board} me={me} />
+      {canSteer(board, me) && <HostControls board={board} me={me!} send={send} />}
+      <StatusLines board={board} />
+    </div>
+  );
+}
+
+function Invite({ url }: { url: string }) {
+  const id = useId();
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="invite">
+      <label htmlFor={id}>Invite link</label>
+      <div className="row">
+        <input id={id} readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            void navigator.clipboard?.writeText(url).then(() => setCopied(true), () => setCopied(false));
+          }}
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Members({ board, me }: { board: BoardState; me?: string }) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="section">
+      <h2 id={id}>Members</h2>
+      <ul className="members">
+        {board.members.map((m) => {
+          const tags = [m.role === "host" ? "host" : undefined, board.party.leaderId === m.id && board.party.mode === "leader" ? "leader" : undefined, m.id === me ? "you" : undefined].filter(Boolean);
+          return (
+            <li key={m.id} aria-label={`${m.name}${tags.length ? ` (${tags.join(", ")})` : ""}`} className="member">
+              <span className={`dot ${m.connected ? "on" : "off"}`} aria-hidden="true" />
+              <span className="name">{m.name}</span>
+              {tags.map((t) => (
+                <span key={t} className="tag">
+                  {t}
+                </span>
+              ))}
+              <span className="buddy">with {m.buddy.name}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+const MODE_LABEL: Record<PartyMode, string> = {
+  everyone: "Everyone pitches",
+  leader: "One leader",
+  inspire: "Inspire us",
+};
+const MODE_HINT: Record<PartyMode, string> = {
+  everyone: "all pitch, the Director merges, the group votes",
+  leader: "one person leads and breaks ties",
+  inspire: "the Director offers pitches to pick from",
+};
+
+function HostControls({ board, me, send }: { board: BoardState; me: string; send: Send }) {
+  const id = useId();
+  const isHost = me === board.party.hostId;
+  const [picked, setPicked] = useState<PartyMode | undefined>(undefined);
+  const mode = picked ?? board.party.mode;
+  const friends = board.members;
+  const [leader, setLeader] = useState<string>(board.party.leaderId ?? board.party.hostId);
+  const modeLocked = board.party.phase !== "lobby" && board.party.phase !== "ideate";
+  const next = nextPhase(board.party.phase);
+  const openTasks = board.tasks.some((t) => t.status === "todo" || t.status === "doing" || t.status === "review");
+  const needsApproval = next === "implement" && !board.party.planApproved;
+
+  const choose = (m: PartyMode) => {
+    if (m === "leader") {
+      setPicked("leader");
+      return;
+    }
+    setPicked(undefined);
+    send({ v, type: "set-mode", mode: m });
+  };
+
+  return (
+    <fieldset className="section host" aria-labelledby={id}>
+      <legend id={id}>Host controls</legend>
+      {isHost && (
+        <div className="modes" role="radiogroup" aria-label="Mode">
+          {(Object.keys(MODE_LABEL) as PartyMode[]).map((m) => (
+            <label key={m} className="mode">
+              <input type="radio" name={`${id}-mode`} value={m} checked={mode === m} disabled={modeLocked} onChange={() => choose(m)} />
+              <span>
+                <strong>{MODE_LABEL[m]}</strong> <small>{MODE_HINT[m]}</small>
+              </span>
+            </label>
+          ))}
+          {modeLocked && <p className="hint">The mode is set in the lobby or while ideating.</p>}
+          {mode === "leader" && (
+            <div className="row">
+              <label htmlFor={`${id}-leader`}>Leader</label>
+              <select id={`${id}-leader`} value={leader} onChange={(e) => setLeader(e.target.value)} disabled={modeLocked}>
+                {friends.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={modeLocked}
+                onClick={() => {
+                  setPicked(undefined);
+                  send({ v, type: "set-mode", mode: "leader", leaderId: leader });
+                }}
+              >
+                Set leader
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      <div className="row actions">
+        <button type="button" disabled={needsApproval} onClick={() => send({ v, type: "start-phase", phase: next })}>
+          Start {next}
+        </button>
+        {board.party.planApproved ? (
+          <button type="button" disabled>
+            Plan approved
+          </button>
+        ) : (
+          <button type="button" disabled={!openTasks} onClick={() => send({ v, type: "approve-plan" })}>
+            Approve plan
+          </button>
+        )}
+      </div>
+      {needsApproval && <p className="hint">Approve the plan before building starts.</p>}
+    </fieldset>
+  );
+}
+
+function StatusLines({ board }: { board: BoardState }) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="section">
+      <h2 id={id}>Live status</h2>
+      {board.status.length === 0 ? (
+        <p className="empty">Agents report here once work starts.</p>
+      ) : (
+        <ul className="status-lines">
+          {board.status.map((s) => (
+            <li key={s.agent} aria-label={s.agent} className="status-line">
+              <span className="agent">{s.agent}</span>
+              <span className="text">{s.text}</span>
+              <span
+                className="bar"
+                role="progressbar"
+                aria-label={`${s.agent} progress`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={s.pct}
+              >
+                <span style={{ width: `${s.pct}%` }} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

@@ -176,6 +176,11 @@ def gzip_big_files(name: str, game: Path, over: int) -> list[str]:
     return files
 
 
+APP_IGNORE = shutil.ignore_patterns(
+    "node_modules", "dist", "party", "mock", "tests", "test-results", "playwright-report",
+    "screenshots", "*.ts", "package.json", "package-lock.json", "tsconfig.json", ".gitignore", "README.md")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True, type=Path)
@@ -212,7 +217,9 @@ def main() -> None:
 
     studio = ""
     if args.app is not None:
-        shutil.copytree(args.app, out / "studio")
+        # app/web is also the T-11 React client's project folder: ship only the
+        # static studio page, not its sources, installs or build outputs.
+        shutil.copytree(args.app, out / "studio", ignore=APP_IGNORE)
         studio = '<p><a href="./studio/">Make a game from one sentence</a></p>\n'
     items = "\n".join(
         f'  <li><a href="./{n}/">{html.escape(n)}</a></li>' for n, _ in sorted(games))
