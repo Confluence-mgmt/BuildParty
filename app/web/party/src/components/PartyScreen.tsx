@@ -49,7 +49,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
         <BoardPanel board={board} me={me} send={send} />
       </>
     ),
-    party: <PartyPanel board={board} me={me} send={send} inviteUrl={inviteUrl} worlds={worlds} />,
+    party: <PartyPanel board={board} me={me} send={send} inviteUrl={inviteUrl} game={view.game} worlds={worlds} />,
   };
 
   if (layout === "desktop") {

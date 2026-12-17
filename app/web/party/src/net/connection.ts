@@ -11,7 +11,7 @@ import { partyServerUrl } from "./config";
  * - after every join the server sends "welcome" {memberId, memberToken}, then
  *   a full "state", then patches with seq + 1;
  * - client to server: room.send(msg.type, msg) with the whole protocol message;
- * - server to client: "state", "buddy-say", "notice", "session", whole protocol messages;
+ * - server to client: "state", "buddy-say", "notice", "session", "game", whole protocol messages;
  * - a short drop reconnects with room.reconnectionToken (60 s), otherwise the
  *   memberToken joins again.
  */
@@ -69,7 +69,7 @@ function wire(room: Room, handlers: Handlers): PartyLink {
     if (w) handlers.onWelcome(w);
     else console.warn("dropped a bad welcome message", payload);
   });
-  for (const type of ["state", "buddy-say", "notice", "session"] as const) {
+  for (const type of ["state", "buddy-say", "notice", "session", "game"] as const) {
     room.onMessage(type, (payload: unknown) => {
       const parsed = parseServerMessage(payload);
       if (parsed.success) handlers.onMessage(parsed.data);

@@ -23,6 +23,7 @@ receive `ServerMessage`s. Board actions are pure functions in `packages/board`.
 - [Callout](#callout)
 - [BoardState](#boardstate)
 - [Session](#session)
+- [PartyGame](#partygame)
 - [ClientMessage](#clientmessage)
 - [ServerMessage](#servermessage)
 
@@ -1762,6 +1763,75 @@ Agent state outside the Board (not saved; rebuilt by the server)
 }
 ```
 
+## PartyGame
+
+The party's live game world (T-22)
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "starting",
+        "running",
+        "stopped",
+        "crashed"
+      ]
+    },
+    "url": {
+      "type": "string",
+      "maxLength": 2048,
+      "description": "WebSocket for the game: a path on this origin (\"/play/<partyId>\", use ws:// or wss:// like the page) or a full ws(s):// URL; \"\" until known"
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "gameSlug": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+    },
+    "token": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Party game token the game server checks (party members only)"
+    },
+    "players": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Players connected right now"
+    },
+    "restarts": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "error": {
+      "description": "Plain words for the last crash",
+      "type": "string",
+      "maxLength": 2000
+    }
+  },
+  "required": [
+    "status",
+    "url",
+    "version",
+    "gameSlug",
+    "token",
+    "players",
+    "restarts"
+  ],
+  "additionalProperties": false,
+  "description": "The party's live game world (T-22)"
+}
+```
+
 ## ClientMessage
 
 Client to server
@@ -2257,6 +2327,45 @@ Client to server
       ],
       "additionalProperties": false,
       "description": "Host (or leader): end the Director's current wait now"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
+            }
+          ],
+          "description": "Protocol version (1, 2 or 3)"
+        },
+        "type": {
+          "type": "string",
+          "const": "join-world"
+        },
+        "gameSlug": {
+          "description": "Game folder; default: the party's gameSlug, else the server's default world",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": [
+        "v",
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "Start the party's game world if it is not running; the answer is a `game` message"
     },
     {
       "type": "object",
@@ -3611,6 +3720,96 @@ Server to client
       ],
       "additionalProperties": false,
       "description": "The whole session, on join and on every change"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 3,
+          "description": "Protocol version"
+        },
+        "type": {
+          "type": "string",
+          "const": "game"
+        },
+        "game": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "starting",
+                    "running",
+                    "stopped",
+                    "crashed"
+                  ]
+                },
+                "url": {
+                  "type": "string",
+                  "maxLength": 2048,
+                  "description": "WebSocket for the game: a path on this origin (\"/play/<partyId>\", use ws:// or wss:// like the page) or a full ws(s):// URL; \"\" until known"
+                },
+                "version": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "gameSlug": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z0-9_-]+$",
+                  "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                },
+                "token": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "Party game token the game server checks (party members only)"
+                },
+                "players": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Players connected right now"
+                },
+                "restarts": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "error": {
+                  "description": "Plain words for the last crash",
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "status",
+                "url",
+                "version",
+                "gameSlug",
+                "token",
+                "players",
+                "restarts"
+              ],
+              "additionalProperties": false,
+              "description": "The party's live game world (T-22)"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "game"
+      ],
+      "additionalProperties": false,
+      "description": "The party's game world: on join (when one exists), on join-world, and on every change"
     }
   ],
   "description": "Server to client"

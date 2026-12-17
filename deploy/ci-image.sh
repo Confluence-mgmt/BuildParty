@@ -35,6 +35,9 @@ dc top app | awk 'NR>1' | grep -q node || { echo "FAIL: no node process found" >
 echo "== Godot headless and Web templates inside the image"
 dc exec -T -u node app sh -c '"$GODOT" --headless --version && ls "$HOME"/.local/share/godot/export_templates/*/web_nothreads_release.zip'
 
+echo "== game worlds: 2 parties, 2 separate worlds (T-22)"
+deploy/worlds-check.sh
+
 echo "== restart keeps the data volume"
 dc restart app
 dc up -d --no-build --wait --wait-timeout 120

@@ -1,4 +1,4 @@
-import type { BoardState, ServerMessage, Session } from "@buildparty/protocol";
+import type { BoardState, PartyGame, ServerMessage, Session } from "@buildparty/protocol";
 import { applyPatch } from "./patch";
 
 export interface ChatEntry {
@@ -22,6 +22,8 @@ export interface PartyView {
   board?: BoardState;
   /** The agents' state outside the Board: realize vote, styles, plan approval, build and play link. */
   session?: Session;
+  /** T-22: the party's live game world, when one was started. */
+  game?: PartyGame;
   seq: number;
   chat: ChatEntry[];
   buddyTyping: boolean;
@@ -88,6 +90,8 @@ function onServer(view: PartyView, msg: ServerMessage): PartyView {
       };
     case "session":
       return { ...view, session: msg.session };
+    case "game":
+      return { ...view, game: msg.game ?? undefined };
     case "welcome":
       // Handled by the connection (who am I, the rejoin token).
       return view;

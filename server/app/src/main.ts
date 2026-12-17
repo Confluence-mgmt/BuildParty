@@ -3,16 +3,20 @@ import { dirname, join } from "node:path";
 import { WorldStore, worldsRouter } from "../../worlds/src/index.ts";
 import { loadConfig } from "./config.ts";
 import { createPartyServer } from "./server.ts";
+import { createGameManagerFromEnv, worldLauncher } from "./game.ts";
 import { partyAgents } from "./agents.ts";
 
 const config = loadConfig();
 // The real agents (T-15): buddies, Director, realize together, the dry build to a play link.
 // T-24: game worlds (saves on the data volume next to the party database).
-// The game host (T-22) passes `worlds` to its local adapter and adds the
-// launcher that starts a game server on "Continue".
+// T-22: one game server per party; its local adapter saves through `worlds`,
+// and the launcher starts a server on "Continue" and restarts it on "Restore".
 const worldsDir = process.env.WORLDS_DIR || join(dirname(config.databasePath), "worlds");
 const worlds = new WorldStore({ dataDir: worldsDir });
+const { manager: games, summary } = createGameManagerFromEnv(process.env, { worlds });
+console.log(`[buildparty] ${summary}`);
 const app = createPartyServer(config, {
+  games,
   agents: (store) => partyAgents({ config, store }),
   // T-27 My games: last played = the newest world of the party (T-24).
   lastPlayed: (partyId) => worlds.listWorlds(partyId)[0]?.lastPlayedAt,
@@ -21,6 +25,7 @@ const app = createPartyServer(config, {
       worldsRouter({
         store: worlds,
         auth: { isHost: (p, t) => store.isHostToken(p, t), isMember: (p, t) => store.memberForToken(p, t) !== undefined },
+        launcher: worldLauncher(games),
       }),
     ),
 });

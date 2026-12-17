@@ -26,6 +26,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-25 | M3 wave 1: asset router in `server/assets/`: one `AssetRouter.generate()` for style frames, sprites, tiles, UI and icons; providers `openai-images` (GPT Image `gpt-image-2.5-flare`), `fal` (FLUX.1 schnell) active only with their key, and a deterministic keyless placeholder (palette-only shapes plus a label); per-party budget with reserve and settle, one retry per provider, fallback to the placeholder; reuse by key; key-out, trim, power-of-two tiles; Godot `.import` (real `godot --import` test); manifest `.buildparty/assets.json`; CLI `server/assets/bin/assets.mjs`; `agents/asset-maker/AGENT.md`; `AssetStyleFrames` fills T-14's `StyleFrameProvider` and the realize step posts 3 Director image cards for the style vote; `make assets-test` (in `make test`), `make assets-live` and harness-live suite `assets`; decision 0025. Needs from Mike (optional): OPENAI_API_KEY or FAL_KEY | T-25 PR |
 | T-24 | M3 wave 2: persistent worlds. `Persist` autoload and helper in `games/_shared/persist/` (copied by `scripts/game/sync_persist.py`): versioned JSON envelope with Godot's typed `from_native` state, `STATE_VERSION` plus `migrate_state()` steps, load the newest save that works and report it (`loaded.json`), autosave while players are in, save on last leave and on a stop request, never before loading. `server/worlds/`: `WorldStore` (SQLite via Drizzle, save files on the data volume, last 10 per world, unchanged state not stored twice, host-only restore that keeps history, thumbnails), `WorldSession` (the hook for T-22's game host: args, collect every 2 s and on exit, stop = save and quit), routes for "Continue a world" mounted on the party server, and the Party panel section in `app/web`. mp-smoke has a WorldState (state 2, with a state-1 migration example). `make worlds-test` (in `make test`): real mp-smoke server round trip, last-leave save, `kill -9` restore within one autosave interval, migration, fallback to the last compatible save, host restore; decision 0024 | T-24 PR |
 | T-15 | **M2 done.** The party server runs the real agents (`server/app/src/agents.ts`, `BUILDPARTY_MODELS` live, fake or none): buddies with memory in SQLite (`buddy_memory`), the Director on Board events, realize together on the Director's whole GameSoul.md (`ideateFromGameDir`: genre, loop, mechanics, tone, scope and Later survive), T-25's three style frames on the style vote (served at `/game-files/<slug>/.buildparty/style-frames/`), lanes, plan approval or send-back, then a dry harness build on a stand-in kit and a play link at `/play/<slug>/` for everyone. Protocol 2 (`welcome`, `session`, `realize-vote`, `reject-plan`, `skip-wait`, typed card links), Board `setGameSlug`, party scope guard, buddy cap from the host's budget. Client: phase banner with play link and host skip, group vote with style frames and lock, plan approval with send-back, mode picked at creation. Tests: `party-flow.test.ts` and `handoff.test.ts` (in `make app-test`), the three-browser e2e (`make party-e2e`, CI job `party-e2e` in `ci`, video plus screenshots on desktop and phone), harness-live suites `buddy`, `director`, `producer`, `party` (manual, never run yet); decision 0015 | PR #26 + T-15 part 2 PR |
+| T-22 | M3 wave 2: game server manager in `server/gamehost/`: `GameHost` (`start` returns `{url, token}`, `stop`, `status`, `logs`) with a `local` adapter (headless Godot `--server` per party, port pool 9100-9199, memory and CPU caps by a /proc watchdog, 3 crash restarts then `crashed` plus a party notice, structured logs) and an `edgegap` adapter (one deployment per party, on only with `EDGEGAP_TOKEN`, mocked-API tests, `bin/edgegap-push.sh`); `GameManager` (player counts from the proxy, idle stop after 10 min); `/play/:partyId` WebSocket proxy on the app's own origin (wss:// behind TLS, phones need no extra port); protocol `game` server message and `join-world` client message; routes `GET/POST/DELETE /parties/:id/game`, `GET /parties/:id/game/logs`; "Join world" in the web client; image builds every Net game into `/app/worlds/<slug>/{project,web}` (`deploy/build-worlds.sh`), served at `/worlds/<slug>/`; compose test `deploy/worlds-check.sh` in the `image` job (2 parties, 2 separate Godot worlds, one party's token refused by the other's world); `make gamehost-test` (real Godot too); decision 0022. Needs from Mike (optional, for scale): EDGEGAP_TOKEN | T-22 PR |
 | T-16 | **M2 wave 5: play together.** Part 1 (PR #31): unclear consent replies go to a Haiku classifier (`server/agents/buddy/src/consent.ts`); the regex stays the fast path; a model yes counts only when every word is on a yes/filler allowlist (no hedge, no emoji); unsure re-asks once in simpler words. Part 2: `server/agents/feedback/` (`Playtest`: the host freezes the game as version n, a git commit plus tag `bp-v<n>` in the game's own repo and build id, served at `/play/<slug>--v<n>/`; play time host-set, default 5 min, or End; each buddy asks "Fun 1 to 5?", "One thing to change?" and "OK to share it with the group?" (consent reader), or the client's form; notes per version in `data/playtests/<slug>.json`; the Director (Opus, checked, built-in keyword clustering fallback) clusters the notes into 3 to 6 tasks with lanes, acceptance checks and the notes behind each; `RealizeSession.nextSprint` puts them through T-14's approval, then the harness queue and a new build; version history with play links and average fun; host-only rollback = one new commit reverting everything after the tag, restore fallback), protocol 3 (`playtest-start`, `playtest-end`, `rollback` with `confirm: true`, session `playtest`, `sprint`, `versions`), client Playtest panel, feedback form, next sprint with its notes, Versions with a rollback confirm. Tests: `make feedback-test` (git rollback, clustering, conversation, the sprint through approval into the harness queue), the server flow and the three-browser e2e extended through a playtest, the next sprint, a second build and a rollback; decision 0016 | PR #31 + T-16 part 2 PR |
 | T-19 | M3 wave 2: three multiplayer game kits in `games/_kits/` (platformer from 2d-brario-platformer, arena from 2d-vampire-survivor-roguelike, open-world from 3d-procedural-road-world; MIT, attribution in each `KIT.md`): one hero per connection through `Net`, server-authoritative enemies and pickups, name tags, phone stick and buttons, `WorldState.get_state()`/`set_state()`, `bp_id` on every pointable node. Shared kit helpers in `games/_shared/kit/` (copied by `scripts/game/sync_kit.py`). `scripts/ci/kit_check.py` (server, 2 rendered clients and a late joiner converge; run by `check.sh` and the `check-local` job; screenshots as base64 on CI), `make kits-test`, kits in the CI game matrix (`scripts/ci/game-dir.sh`). The flow and Director recommend `mp-platformer`, `mp-arena`, `mp-open-world` in a party and then play online (playerCount up to 6); decision 0019 | T-19 PR |
 | T-15b | Director hand-off fixes: the pitch (GameSoul.md, the Board's winning card, Opus's fold-in) never promises an add-on parked in Later (`splitAddOns`, `promisesParked` in `server/agents/director/src/soul.ts`); realize keeps the Director's win condition, and its "Not this" line when the solo or online mode still matches (`carryDirectorLines` in `server/agents/producer/src/handoff.ts`; the plan's win-screen task follows); `handoff.test.ts` covers everyone, inspire and leader modes and every IdeateResult field ([task](tasks/T-15b-director-handoff.md)) | T-15b PR |
@@ -235,6 +236,39 @@ from one sentence.
 
 ## Notes for the next worker
 
+- **Game worlds (T-22).** `server/gamehost/README.md`, decision 0022. The
+  party server owns one `GameManager` (`createPartyServer(config, {games})`,
+  default from the environment). A member sends `join-world`; everyone gets
+  `game` messages (`status`, `url` = `/play/<partyId>`, `token`, `players`).
+  The web build of a world is `/worlds/<slug>/index.html?server=<ws url>&token=<token>`
+  (`app/web/party/src/lib/world.ts`). The world is the party's `gameSlug`,
+  else `BP_DEFAULT_WORLD` (mp-smoke). For T-20 (hot reload): call
+  `manager.start({partyId, gameSlug, version})` with a new version to swap the
+  whole world (new token), or keep the process and send the patch through the
+  game; `/app/worlds/<slug>/project` is where the image keeps the imported
+  game, so a built game from the studio must land there (or set
+  `BP_WORLDS_DIR`). T-24 is wired: `main.ts` passes the `WorldStore` to the
+  local host (each launch runs in a world session: save args, collect, save
+  and quit on stop, notices to the Board) and `worldLauncher` (in
+  `server/app/src/game.ts`) to `worldsRouter`: Continue starts the world's
+  game unless another game is running (only the host switches, via Join
+  world; `GameManager.startIfIdle`); Restore restarts a running world of that
+  game (`restart(..., onlyGame)`, queued with starts so a game switch can't be
+  undone), and a failed restart warns the party. Games without the save addon
+  get SIGTERM 3 s after the quit request (`saveGraceMs`; follow-up: skip the
+  early SIGTERM for games whose session shows the save addon). A Stop during a
+  restore restart wins. Any `games/<slug>/` with the Net addon is
+  built into the image by `deploy/build-worlds.sh` (import must be
+  error-free); T-19's kits live in `games/_kits/` and are not built in yet
+  (follow-up: build a party's game from its kit, T-20/T-26). Follow-ups: Edgegap was never run live (no
+  token; app-version field names are from the docs); on Edgegap idle stop
+  does not apply (no proxy, so no player counts); the CPU cap kills rather
+  than throttles; the local token is on the Godot command line (let Net read
+  `BP_GAME_TOKEN` from the environment instead); game servers share the app's user (the worker-sandbox
+  security follow-up from 0004 applies to game code too); all caps are
+  guesses (decision 0022). Note: `/play/` is shared with T-15's play links:
+  plain HTTP GETs under `/play/<slug>/` are T-15's static builds, WebSocket
+  upgrades under `/play/<partyId>` go to the party's world.
 - **Origin behind a proxy (T-27b).** Anything that builds an absolute URL or
   checks an Origin should use `PUBLIC_URL` (required in production) and, for
   client addresses, `clientAddress(req, trustedProxy)` from
@@ -262,7 +296,7 @@ from one sentence.
   thumbnail yet (T-20 or T-26: upload a canvas snapshot when a player leaves);
   the list shows the game's first letter until then. Autosave 30 s, keep 10
   and the 512 KiB thumbnail cap are guesses. Saves are not tied to a party
-  member, so a restore can't say who was there. When T-22 wires the launcher: if a restart after a restore fails, warn the host (the running world's saves are dropped until it restarts). `worlds.db` has no column migrations yet (fine while no deployed data exists).
+  member, so a restore can't say who was there. (Done in T-22: a failed restart after a restore raises a party notice.) `worlds.db` has no column migrations yet (fine while no deployed data exists).
 - **M2 wiring (T-15).** `server/app/src/agents.ts` is the one place the
   agents meet the room: `PartyAgents` implements `BuddyGateway` (Board
   events in a serial chain after each action, `routes()` decides which

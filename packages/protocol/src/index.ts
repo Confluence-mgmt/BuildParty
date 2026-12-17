@@ -276,6 +276,14 @@ export const PlaytestMsg = z.object({
   note: LongText.optional().describe("What to change"),
 });
 
+export const JoinWorldMsg = z
+  .object({
+    v: cv,
+    type: z.literal("join-world"),
+    gameSlug: Id.optional().describe("Game folder; default: the party's gameSlug, else the server's default world"),
+  })
+  .describe("Start the party's game world if it is not running; the answer is a `game` message");
+
 export const PlaytestStartMsg = z
   .object({
     v: cv,
@@ -308,6 +316,7 @@ export const ClientMessage = z
     RealizeVoteMsg,
     RejectPlanMsg,
     SkipWaitMsg,
+    JoinWorldMsg,
     PlaytestStartMsg,
     PlaytestEndMsg,
     RollbackMsg,
@@ -449,8 +458,30 @@ export type Session = z.infer<typeof Session>;
 export const SessionMsg = z.object({ v, type: z.literal("session"), session: Session }).describe("The whole session, on join and on every change");
 export type SessionMsg = z.infer<typeof SessionMsg>;
 
+export const GameStatus = z.enum(["starting", "running", "stopped", "crashed"]);
+export type GameStatus = z.infer<typeof GameStatus>;
+
+export const PartyGame = z
+  .object({
+    status: GameStatus,
+    url: z.string().max(2048).describe('WebSocket for the game: a path on this origin ("/play/<partyId>", use ws:// or wss:// like the page) or a full ws(s):// URL; "" until known'),
+    version: z.string().max(64),
+    gameSlug: Id,
+    token: z.string().max(200).describe("Party game token the game server checks (party members only)"),
+    players: z.number().int().min(0).describe("Players connected right now"),
+    restarts: z.number().int().min(0),
+    error: z.string().max(2000).optional().describe("Plain words for the last crash"),
+  })
+  .describe("The party's live game world (T-22)");
+export type PartyGame = z.infer<typeof PartyGame>;
+
+export const GameMsg = z
+  .object({ v, type: z.literal("game"), game: PartyGame.nullable() })
+  .describe("The party's game world: on join (when one exists), on join-world, and on every change");
+export type GameMsg = z.infer<typeof GameMsg>;
+
 export const ServerMessage = z
-  .union([StateMsg, BuddySayMsg, NoticeMsg, WelcomeMsg, SessionMsg])
+  .union([StateMsg, BuddySayMsg, NoticeMsg, WelcomeMsg, SessionMsg, GameMsg])
   .describe("Server to client");
 export type ServerMessage = z.infer<typeof ServerMessage>;
 
@@ -469,6 +500,7 @@ export const SCHEMAS = {
   Callout,
   BoardState,
   Session,
+  PartyGame,
   ClientMessage,
   ServerMessage,
 } as const;
