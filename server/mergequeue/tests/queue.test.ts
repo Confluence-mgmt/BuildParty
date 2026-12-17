@@ -206,3 +206,20 @@ test("copyLive never sees a half-written merge and returns the version it copied
   assert.equal(treeHash(join(s.root, "copy")), treeHash(s.v0));
   s.done();
 });
+
+test("a live step that throws rejects the change, rolls the folder back, and the queue keeps going", async () => {
+  const s = setup();
+  let calls = 0;
+  const q = new MergeQueue({
+    game: "g", liveDir: s.live, liveVersion: "v0", workDir: join(s.root, "w3"), gates: s.gates, patchSafe: () => true,
+    live: { apply: async () => (calls++ === 0 ? Promise.reject(new Error("party not tracked")) : { ok: true }) },
+  });
+  const a = await q.enqueue(change(s.v0, "v0", "a", "l1", { "scripts/coin.gd": "extends Node\nconst VALUE := 9\n" }));
+  assert.equal(a.status, "rejected");
+  assert.match((a as Extract<Outcome, { status: "rejected" }>).reason, /party not tracked/);
+  assert.match(read(s.live, "scripts/coin.gd"), /VALUE := 1/, "the failed change is not left in the live folder");
+  const b = await q.enqueue(change(s.v0, "v0", "b", "l2", { "scripts/spike.gd": "extends Node\nconst DAMAGE := 9\n" }));
+  assert.equal(b.status, "merged");
+  assert.match(read(s.live, "scripts/coin.gd"), /VALUE := 1/, "and is not sent again with the next one");
+  s.done();
+});
