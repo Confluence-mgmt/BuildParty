@@ -17,6 +17,7 @@ import {
 } from "../net/gallery";
 import { loadSeat } from "../lib/seat";
 import { Markdown } from "../lib/markdown";
+import { GameLicences } from "../../../legal/LegalPages";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const LEVELS: { level: ContentLevel; label: string }[] = [
@@ -529,6 +530,7 @@ export function GamePage({ api }: { api: GalleryApi }) {
               ))}
             </ul>
           </section>
+          <GameLicences key={slug} load={() => api.recipe(slug, { k, seat }).then((r) => r.assets)} />
         </div>
       ) : (
         <div role="tabpanel" aria-label="Recipe">

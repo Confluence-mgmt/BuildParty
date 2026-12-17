@@ -177,7 +177,7 @@ def gzip_big_files(name: str, game: Path, over: int) -> list[str]:
 
 
 APP_IGNORE = shutil.ignore_patterns(
-    "node_modules", "dist", "party", "mock", "tests", "test-results", "playwright-report",
+    "node_modules", "dist", "party", "legal", "mock", "tests", "test-results", "playwright-report",
     "screenshots", "*.ts", "package.json", "package-lock.json", "tsconfig.json", ".gitignore", "README.md")
 
 

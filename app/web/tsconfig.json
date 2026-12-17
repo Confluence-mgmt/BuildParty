@@ -13,5 +13,5 @@
     "allowImportingTsExtensions": true,
     "types": ["node", "vite/client", "@testing-library/jest-dom/vitest"]
   },
-  "include": ["party/src", "mock", "tests", "vite.config.ts", "playwright.config.ts"]
+  "include": ["party/src", "legal", "mock", "tests", "vite.config.ts", "playwright.config.ts"]
 }
