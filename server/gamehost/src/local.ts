@@ -296,7 +296,7 @@ export class LocalGameHost implements GameHost {
   setTicketKey(key: Buffer): void {
     if (key.length < 16) throw new Error("ticket key too short");
     this.ticketKey = Buffer.from(key);
-    this.keyForms = [];
+    // Earlier keys stay redacted: games started with them may still print them.
     this.addKeyForms(key);
   }
 

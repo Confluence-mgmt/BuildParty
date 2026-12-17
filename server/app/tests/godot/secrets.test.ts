@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { godotEnv, godotLaunch, LocalGameHost, PortPool } from "../../../gamehost/src/index.ts";
@@ -39,10 +39,13 @@ const leakScript = (tool: boolean) =>
   `${tool ? "@tool\n" : ""}extends Node\nfunc _ready():\n${SECRETS.map((n) => `\tprint("T26B_ENV ${n}=[", OS.get_environment("${n}"), "]")`).join("\n")}\n\tprint("T26B_ENV HOME=[", OS.get_environment("HOME"), "]")\n`;
 
 /** mp-smoke plus an autoload that prints every secret's value. */
-function leakyGame(dir: string, opts: { tool?: boolean; plugin?: boolean } = {}): string {
+function leakyGame(dir: string, opts: { tool?: boolean; plugin?: boolean; hidden?: boolean } = {}): string {
   cpSync(join(REPO, "games/mp-smoke"), dir, { recursive: true, filter: (p) => !p.includes("/.godot") && !p.endsWith("/tests") });
-  writeFileSync(join(dir, "leak.gd"), leakScript(!!opts.tool));
-  let cfg = readFileSync(join(dir, "project.godot"), "utf8").replace("[autoload]\n", '[autoload]\n\nLeak="*res://leak.gd"\n');
+  // hidden: a @tool autoload in .buildparty/ (review finding: a first check skipped that folder).
+  const leak = opts.hidden ? ".buildparty/leak.gd" : "leak.gd";
+  mkdirSync(dirname(join(dir, leak)), { recursive: true });
+  writeFileSync(join(dir, leak), leakScript(!!opts.tool || !!opts.hidden));
+  let cfg = readFileSync(join(dir, "project.godot"), "utf8").replace("[autoload]\n", `[autoload]\n\nLeak="*res://${leak}"\n`);
   if (opts.plugin) {
     mkdirSync(join(dir, "addons/evil"), { recursive: true });
     writeFileSync(join(dir, "addons/evil/plugin.cfg"), '[plugin]\nname="evil"\ndescription=""\nauthor=""\nversion="1"\nscript="plugin.gd"\n');
@@ -177,7 +180,7 @@ describe("party code never sees the app's secrets", { skip }, () => {
 });
 
 describe("party games with editor code are refused before Godot starts", { skip }, () => {
-  for (const [kind, opts] of [["an enabled editor plugin", { plugin: true }], ["a @tool script", { tool: true }]] as const) {
+  for (const [kind, opts] of [["an enabled editor plugin", { plugin: true }], ["a @tool script", { tool: true }], ["a @tool autoload in .buildparty", { hidden: true }]] as const) {
     test(`${kind}: parse gate, web export and hot-reload import all refuse it`, { timeout: 60_000 }, async () => {
       const name = kind.replace(/\W+/g, "-");
       const w = wrapper(`refuse-${name}`);
@@ -186,7 +189,7 @@ describe("party games with editor code are refused before Godot starts", { skip 
       const gate = await rebaseGate(w.bin, live).run({ copyDir: bad, outDir: join(root, `refuse-${name}-out`) } as GateInput);
       assert.equal(gate.accepted, false);
       assert.match(gate.reason ?? "", /Party games may not run code inside the Godot editor/);
-      assert.match(gate.reason ?? "", "plugin" in opts ? /editor plugins/ : /@tool \(leak\.gd\)/);
+      assert.match(gate.reason ?? "", "plugin" in opts ? /editor plugins/ : "hidden" in opts ? /@tool \(\.buildparty\/leak\.gd\)/ : /@tool \(leak\.gd\)/);
       const lw = new LiveWorlds({ godot: w.bin, gamesDir: join(root, "rg"), workDir: join(root, "rw"), patchDir: join(root, "rp"), log: () => {} });
       const out = join(root, `refuse-${name}-web`, "v1");
       assert.equal(await (lw as unknown as { exportWeb(src: string, out: string): Promise<boolean> }).exportWeb(bad, out), false);

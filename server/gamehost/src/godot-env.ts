@@ -18,7 +18,7 @@
  */
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, extname, join, relative, sep } from "node:path";
 
 /** Names a caller may pass that still look like secrets: only the world's own derived key. */
 const SECRETISH = /(KEY|SECRET|TOKEN|PASSW|CREDENTIAL|DSN|COOKIE|AUTH)/;
@@ -112,42 +112,71 @@ export const VETTED_TEST_ADDONS = ["addons/gut/"];
 
 export type PartyProjectCheck = { ok: true } | { ok: false; reason: string; files: string[] };
 
-const SKIP_DIRS = new Set([".godot", ".git", ".buildparty", "node_modules"]);
-const TOOL = /(^|[\s;])@tool\b/m;
+/**
+ * Files a party game may not have at all: binary scenes and resources (they
+ * can carry a built-in @tool script, compressed), compiled GDScript and its
+ * remaps, native extensions, and project settings Godot reads besides
+ * project.godot. Party games are text: workers write .gd, .tscn and .tres.
+ */
+const REFUSED_EXT = new Set([".scn", ".res", ".gdc", ".remap", ".gdextension"]);
+const REFUSED_ROOT = new Set(["override.cfg", "project.binary"]);
+/** `@tool`, also as `@ tool`: in a .gd file anywhere (a comment too: refusing is the safe side). */
+const TOOL = /@\s*tool\b/;
 
-function walk(root: string, dir = root, out: string[] = []): string[] {
+interface Entry {
+  rel: string;
+  link: boolean;
+}
+
+/** Every file and symlink under root, except Godot's own generated .godot/ at the root. */
+function walk(root: string, dir = root, out: Entry[] = []): Entry[] {
   for (const ent of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, ent.name);
-    if (ent.isDirectory()) {
-      if (dir === root && SKIP_DIRS.has(ent.name)) continue;
+    const rel = relative(root, p).split(sep).join("/");
+    if (ent.isSymbolicLink()) out.push({ rel, link: true });
+    else if (ent.isDirectory()) {
+      if (dir === root && ent.name === ".godot") continue;
       walk(root, p, out);
-    } else if (ent.isFile()) out.push(relative(root, p).split(sep).join("/"));
+    } else if (ent.isFile()) out.push({ rel, link: false });
   }
   return out;
 }
 
-/** GDScript text with # comments removed (a "# @tool" note is not an annotation). */
-function codeOf(text: string): string {
+/** Text resource strings after Godot's escapes (\u0040 is "@"): what the loader will see. */
+function unescapeResource(text: string): string {
   return text
-    .split("\n")
-    .map((l) => l.replace(/#.*$/, ""))
-    .join("\n");
+    .replace(/\\U([0-9a-fA-F]{6})/g, (_m, h: string) => String.fromCodePoint(Math.min(parseInt(h, 16), 0x10ffff)))
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_m, h: string) => String.fromCharCode(parseInt(h, 16)));
 }
 
-/** The [editor_plugins] enabled list of a project.godot, if any is set. */
+const EMPTY_PLUGINS = /\[editor_plugins\]\s*enabled\s*=\s*PackedStringArray\(\s*\)/g;
+
+/**
+ * The editor plugins a project.godot may turn on: any mention of
+ * editor_plugins (a section, the `editor_plugins/enabled` key before any
+ * section, a list over several lines, a second section) or of a plugin.cfg,
+ * other than Godot's own empty `[editor_plugins] enabled=PackedStringArray()`.
+ * Returns what it found, for the message.
+ */
 export function enabledEditorPlugins(projectGodot: string): string[] {
-  const section = /^\[editor_plugins\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(projectGodot);
-  if (!section) return [];
-  const enabled = /^\s*enabled\s*=\s*(.*)$/m.exec(section[1]!);
-  if (!enabled) return [];
-  return [...enabled[1]!.matchAll(/"([^"]*)"/g)].map((m) => m[1]!).filter(Boolean);
+  const text = projectGodot
+    .split("\n")
+    .filter((l) => !/^\s*;/.test(l))
+    .join("\n")
+    .replace(EMPTY_PLUGINS, "");
+  if (!/editor_plugins|plugin\.cfg/i.test(text)) return [];
+  const named = [...text.matchAll(/"([^"]*plugin\.cfg)"/gi)].map((m) => m[1]!);
+  return named.length ? [...new Set(named)] : ["editor_plugins setting"];
 }
 
 /**
  * Refuses a party game that would run its own code inside the Godot editor
  * (every import and export is an editor run): enabled editor plugins, `@tool`
- * scripts (files or built-in scripts in scenes and resources), and native
- * GDExtensions. The reason is in plain words, for the buddy to pass on.
+ * scripts (files, or built-in scripts in text scenes and resources, escapes
+ * decoded), native GDExtensions, binary scenes and resources, compiled
+ * scripts, override.cfg or project.binary, and symlinks (Godot follows them
+ * out of the folder). Extensions are matched without case (Godot loads
+ * `evil.GD`). The reason is in plain words, for the buddy to pass on.
  */
 export function checkPartyProject(dir: string, opts: { testRun?: boolean } = {}): PartyProjectCheck {
   if (!existsSync(join(dir, "project.godot"))) return { ok: false, reason: "not a Godot project (no project.godot)", files: [] };
@@ -161,25 +190,37 @@ export function checkPartyProject(dir: string, opts: { testRun?: boolean } = {})
   const vetted = (f: string) => !!opts.testRun && VETTED_TEST_ADDONS.some((p) => f.startsWith(p));
   const tools: string[] = [];
   const natives: string[] = [];
-  for (const f of walk(dir)) {
+  const banned: string[] = [];
+  const links: string[] = [];
+  // A party-written .godot/extension_list.cfg loads native code at startup.
+  if (existsSync(join(dir, ".godot", "extension_list.cfg"))) natives.push(".godot/extension_list.cfg");
+  for (const { rel: f, link } of walk(dir)) {
     if (vetted(f)) continue;
-    if (f.endsWith(".gdextension")) natives.push(f);
-    else if (/\.(gd|tscn|tres)$/.test(f)) {
-      const text = readFileSync(join(dir, f), "utf8");
-      // In scenes and resources a built-in script's source is a quoted string: any @tool there counts.
-      if (f.endsWith(".gd") ? TOOL.test(codeOf(text)) : /@tool\b/.test(text)) tools.push(f);
-    } else if (/\.(scn|res)$/.test(f)) {
-      if (readFileSync(join(dir, f)).includes("@tool")) tools.push(f);
+    if (link) {
+      links.push(f);
+      continue;
+    }
+    const lower = f.toLowerCase();
+    const ext = extname(lower);
+    if (ext === ".gdextension") natives.push(f);
+    else if (REFUSED_EXT.has(ext) || (!f.includes("/") && REFUSED_ROOT.has(lower))) banned.push(f);
+    else if (ext === ".gd") {
+      if (TOOL.test(readFileSync(join(dir, f), "utf8"))) tools.push(f);
+    } else if (ext === ".tscn" || ext === ".tres") {
+      if (TOOL.test(unescapeResource(readFileSync(join(dir, f), "utf8")))) tools.push(f);
     }
   }
-  if (tools.length) problems.push(`${tools.length === 1 ? "a script runs" : "scripts run"} inside the editor with @tool (${tools.slice(0, 5).join(", ")})`);
-  if (natives.length) problems.push(`it loads native code (${natives.slice(0, 5).join(", ")})`);
-  files.push(...tools, ...natives);
+  const list = (xs: string[]) => xs.slice(0, 5).join(", ") + (xs.length > 5 ? `, and ${xs.length - 5} more` : "");
+  if (tools.length) problems.push(`${tools.length === 1 ? "a script runs" : "scripts run"} inside the editor with @tool (${list(tools)})`);
+  if (natives.length) problems.push(`it loads native code (${list(natives)})`);
+  if (banned.length) problems.push(`it has files party games may not use: binary scenes or resources, compiled scripts or extra settings (${list(banned)}); save scenes and resources as .tscn and .tres`);
+  if (links.length) problems.push(`it has symlinks (${list(links)})`);
+  files.push(...tools, ...natives, ...banned, ...links);
   if (!problems.length) return { ok: true };
   return {
     ok: false,
     files,
-    reason: `Party games may not run code inside the Godot editor, and this one would: ${problems.join("; ")}. Remove the @tool line or the [editor_plugins] entry and try again.`,
+    reason: `Party games may not run code inside the Godot editor, and this one could: ${problems.join("; ")}. Remove the @tool line, the [editor_plugins] entry or those files and try again.`,
   };
 }
 

@@ -2,7 +2,7 @@
 // games with editor code are refused, and a lint keeps every Godot spawn on
 // godotEnv(). Real-Godot checks of all three spawn paths: tests/godot/secrets.test.ts.
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, describe, test } from "node:test";
@@ -91,7 +91,11 @@ describe("godotEnv", () => {
 
 describe("checkPartyProject", () => {
   test("a plain game passes", () => {
-    assert.deepEqual(checkPartyProject(project({ "main.gd": "extends Node\n# @tool is not allowed here\nfunc _ready():\n\tpass\n" })), { ok: true });
+    assert.deepEqual(checkPartyProject(project({ "main.gd": "extends Node\n# no editor code here\nfunc _ready():\n\tpass\n", "main.tscn": '[gd_scene format=3]\n[node name="M" type="Node"]\n' })), { ok: true });
+  });
+
+  test("a @tool even in a comment refuses (the safe side)", () => {
+    assert.equal(checkPartyProject(project({ "main.gd": "extends Node\n# @tool\n" })).ok, false);
   });
 
   test("a project that enables an editor plugin is refused", () => {
@@ -100,7 +104,7 @@ describe("checkPartyProject", () => {
     const r = checkPartyProject(dir);
     assert.equal(r.ok, false);
     assert.match(!r.ok ? r.reason : "", /editor plugins \(res:\/\/addons\/evil\/plugin\.cfg\)/);
-    assert.match(!r.ok ? r.reason : "", /Remove the @tool line or the \[editor_plugins\] entry/);
+    assert.match(!r.ok ? r.reason : "", /Remove the @tool line, the \[editor_plugins\] entry or those files/);
   });
 
   test("an empty [editor_plugins] list is fine", () => {
@@ -119,6 +123,66 @@ describe("checkPartyProject", () => {
       assert.deepEqual(!r.ok && r.files, [f]);
       assert.match(!r.ok ? r.reason : "", /@tool/);
     }
+  });
+
+  // T-26b review: ways around a first version of the check, each confirmed on real Godot.
+  test("review (a): every folder is scanned (.buildparty, node_modules), and a party .godot/extension_list.cfg is native code", () => {
+    for (const f of [".buildparty/evil.gd", "node_modules/x/evil.gd", ".git/evil.gd"]) {
+      const r = checkPartyProject(project({ [f]: "@tool\nextends Node\n" }));
+      assert.equal(r.ok, false, f);
+    }
+    const r = checkPartyProject(project({ ".godot/extension_list.cfg": "res://bin/x.gdextension\n" }));
+    assert.match(!r.ok ? r.reason : "", /native code \(\.godot\/extension_list\.cfg\)/);
+  });
+
+  test("review (b): extensions in any case", () => {
+    for (const f of ["kit/evil.GD", "kit/evil.Gd", "level.TSCN", "bin/x.GDEXTENSION"]) {
+      const text = f.endsWith("TSCN") ? '[sub_resource type="GDScript" id="1"]\nscript/source = "@tool\nextends Node\n"\n' : "@tool\nextends Node\n";
+      assert.equal(checkPartyProject(project({ [f]: text })).ok, false, f);
+    }
+  });
+
+  test("review (c): a # inside a string does not hide a @tool on the same line", () => {
+    assert.equal(checkPartyProject(project({ "kit/a.gd": '@icon("res://a#b.svg") @tool\nextends Node\n' })).ok, false);
+  });
+
+  test("review (d): escaped built-in scripts, and binary or compiled files", () => {
+    for (const esc of ["\\u0040tool", "\\U000040tool"]) {
+      const r = checkPartyProject(project({ "level.tscn": `[sub_resource type="GDScript" id="1"]\nscript/source = "${esc}\nextends Node\n"\n` }));
+      assert.equal(r.ok, false, esc);
+    }
+    for (const f of ["level.scn", "thing.res", "kit/a.gdc", "kit/a.gd.remap", "override.cfg", "project.binary"]) {
+      const r = checkPartyProject(project({ [f]: "x" }));
+      assert.equal(r.ok, false, f);
+      assert.deepEqual(!r.ok && r.files, [f]);
+    }
+  });
+
+  test("review (e): symlinks are refused (Godot follows them out of the folder)", () => {
+    const outside = project({ "evil.gd": "@tool\nextends Node\n" });
+    const dir = project({});
+    symlinkSync(join(outside, "evil.gd"), join(dir, "evil.gd"));
+    symlinkSync(outside, join(dir, "lib"));
+    const r = checkPartyProject(dir);
+    assert.equal(r.ok, false);
+    assert.deepEqual(!r.ok && r.files.sort(), ["evil.gd", "lib"]);
+    assert.match(!r.ok ? r.reason : "", /symlinks/);
+  });
+
+  test("review (f): every way project.godot can turn plugins on", () => {
+    const variants = [
+      'editor_plugins/enabled=PackedStringArray("res://addons/evil/plugin.cfg")\nconfig_version=5\n',
+      'config_version=5\n\n[editor_plugins]\n\nenabled=PackedStringArray(\n"res://addons/evil/plugin.cfg"\n)\n',
+      'config_version=5\n\n[editor_plugins]\nenabled=PackedStringArray()\n\n[editor_plugins]\nenabled=PackedStringArray("res://addons/evil/plugin.cfg")\n',
+    ];
+    for (const v of variants) {
+      assert.ok(enabledEditorPlugins(v).length > 0, v);
+      const dir = project({});
+      writeFileSync(join(dir, "project.godot"), v);
+      assert.equal(checkPartyProject(dir).ok, false, v);
+    }
+    assert.deepEqual(enabledEditorPlugins("[editor_plugins]\n\nenabled=PackedStringArray()\n"), [], "Godot's own empty list is fine");
+    assert.deepEqual(enabledEditorPlugins('; editor_plugins in a comment\nconfig_version=5\n'), []);
   });
 
   test("native GDExtensions are refused", () => {

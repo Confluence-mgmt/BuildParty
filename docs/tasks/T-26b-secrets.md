@@ -55,5 +55,9 @@ BP_TICKET_KEY, Cloudflare and R2 keys) or mint tickets.
 
 ## Out of scope
 
+- Process isolation (own OS user or namespaces) for game servers and editor
+  runs: without it a game can still read the party server's `/proc` environ
+  or its SQLite file (found in review). Proposed as T-26c.
+
 - Rotating the /party-worlds key on member removal (follow-up).
 - T-33's M4 e2e files.

@@ -29,8 +29,14 @@ tickets for any party. Imports and exports are editor runs: we checked that a
    (`server/gamehost/tests/godot-env.test.ts`) scans every server source file
    and fails on a Godot spawn or execFile that passes `process.env` or no env.
 2. **No editor code in party games.** `checkPartyProject()` refuses a game
-   that enables `[editor_plugins]`, has a `@tool` script (files, or built-in
-   scripts in scenes and resources), or a `.gdextension`. The parse gate
+   that turns on editor plugins (any `editor_plugins` setting or `plugin.cfg`
+   in project.godot except Godot's own empty list), has `@tool` in a `.gd`
+   file or in a text scene or resource (escapes decoded), a `.gdextension` or
+   `.godot/extension_list.cfg`, binary `.scn`/`.res`, compiled `.gdc` or
+   `.remap` files, `override.cfg` or `project.binary`, or any symlink. Every
+   folder is scanned except Godot's generated root `.godot/`, extensions in
+   any case. (The first version could be bypassed six ways; the review
+   confirmed each on real Godot, and each now has a test.) The parse gate
    returns it as a build-gate failure in plain words (the buddy passes it
    on); the web export and hot reload's import and pack export refuse it too.
    GUT (`addons/gut`) is vetted only for the harness's own sandboxed test runs
@@ -48,10 +54,20 @@ Godot can verify RSA but not Ed25519; RSA tickets would be long for a
 WebSocket URL, and the subkey gives the same containment (one party, world
 seats only) with the HMAC verifier the worlds already have.
 
-## Not covered
+## Not covered (open, HIGH: proposed T-26c)
 
-- Game servers still run as the app's OS user, in the app's container, with
-  network access (T-22 follow-up). The env and editor checks remove the
-  secrets, not the process's other powers.
+- **Game code can still read the secrets another way.** Game servers and
+  editor runs are the app's OS user in the app's container, so a party
+  game's script can run `OS.execute("sh", ...)` and read
+  `/proc/<party server pid>/environ` (the party server's own environment,
+  with every key) or the SQLite file holding the ticket key. Confirmed by
+  the PR 68 review. `godotEnv()` stops the direct `OS.get_environment` read
+  and editor-run code; it does not stop a game that reads the parent's
+  files. The fix is isolation: run worlds and editor runs under their own OS
+  user, or in pid and mount namespaces that hide the party server's /proc
+  and data folder (the harness's ProcessSandbox does this for its own
+  runs), and stop keeping secrets in the party server's environment where
+  possible.
+- Game servers also keep network access (they serve players).
 - The harness's own runs were already sandboxed (ProcessSandbox: clean env,
   no network); unchanged.
