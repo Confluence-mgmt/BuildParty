@@ -14,7 +14,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 
 | Task | State |
 |---|---|
-| T-04 Hosted web preview | Code merged with PR #4: site build and headless browser check run on every PR; deploy skips with a notice. **Blocked on Mike's Cloudflare secrets** for the last two checks (PR preview comment, production link). Follow-up T-04b: once secrets exist, re-run `preview` on any PR, confirm the `buildparty-preview` comment and live link, write the production URL under "Play links", move T-04 to Done. |
+| T-04 Hosted web preview | Code in PR #4: site build and headless browser check run on every PR; deploy skips with a notice. **Blocked on Mike's Cloudflare secrets** for the last two checks (PR preview comment, production link). Follow-up [T-04b](tasks/T-04b-preview-deploy-proof.md) owns finishing it: once secrets exist, re-run `preview` on any PR, confirm the `buildparty-preview` comment and live link, write the production URL under "Play links", move T-04 and T-04b to Done. |
 
 ## Next (M0 and M1)
 
@@ -22,7 +22,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 |---|---|---|---|
 | 2 | [T-02 Godot headless CI](tasks/T-02-godot-ci.md) | done | T-01 |
 | 2 | [T-03 Vendor Summer skills, templates and Genex Godot plugin](tasks/T-03-vendor.md) | in parallel with T-02 | T-01 |
-| 3 | [T-04 Hosted web preview per merge](tasks/T-04-preview.md) | merged, deploy proof waits on secrets (T-04b) | T-02 |
+| 3 | [T-04 Hosted web preview per merge](tasks/T-04-preview.md) | deploy proof waits on secrets ([T-04b](tasks/T-04b-preview-deploy-proof.md)) | T-02 |
 | 3 | [T-05 Agent harness](tasks/T-05-harness.md) | in parallel with T-04 | T-02, T-03 |
 | 4 | [T-06 Solo question flow writing GameSoul.md](tasks/T-06-question-flow.md) | in parallel with T-07 | T-03, T-05 |
 | 4 | [T-07 Reviewer and playtester gates](tasks/T-07-gates.md) | in parallel with T-06 | T-02, T-05 |

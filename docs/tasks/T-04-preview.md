@@ -23,6 +23,14 @@ link Mike can open on his phone; PRs get their own preview link.
 - Godot web export headers (COOP/COEP for threads) are set or a
   single-threaded export is used; the decision is recorded.
 - PRs get a preview URL posted on the PR.
+- Without the Cloudflare secrets the deploy job skips with a notice and the
+  `ci` check stays green.
+
+Scope change (review of PR #4): the deploy needs Mike's Cloudflare secrets,
+which did not exist yet. The two checks that need a real deploy ("publishes
+and prints the URL", "preview URL posted on the PR") moved to
+[T-04b](T-04b-preview-deploy-proof.md). T-04 delivers the workflow, the
+site build, the local headless browser check and the clean skip.
 
 ## Out of scope
 
