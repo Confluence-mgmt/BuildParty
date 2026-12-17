@@ -60,13 +60,13 @@ Files you own:
   of them against the code).
 - PROGRESS.md marks T-49 done.
 
-## Amendment (worker, pending the orchestrator's OK)
+## Amendment (approved by the orchestrator, 22:19 UTC)
 
 The brief also asked for a docs-check line in the in-product reviewer prompt
 (`server/gates/agents/reviewer/AGENT.md`). That gate is code-blind (decision
 0007) and never sees files, so it cannot check docs, and the line would only
-fail more party tasks. Decision 0049 records this; the orchestrator was asked
-to confirm. If it says no, a follow-up adds the line.
+fail more party tasks. Decision 0049 records this; the orchestrator
+approved it.
 
 ## Out of scope
 
