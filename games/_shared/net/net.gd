@@ -13,6 +13,8 @@ extends Node
 ## API docs: README.md next to this file.
 
 const NetUtil := preload("net_util.gd")
+## Seconds a new connection has to send its party token (T-26: Godot's 3 s default dropped slow web clients).
+const AUTH_TIMEOUT_S := 15.0
 
 ## A player is in the game (server: authenticated peer; offline: you, id 1).
 ## Emitted on the server and in offline mode, where spawning happens.
@@ -84,6 +86,9 @@ func start_server(port: int = NetUtil.DEFAULT_PORT, token: String = "",
 	_expected_token = token
 	_max_players = clampi(max_players, 1, NetUtil.MAX_PLAYERS_LIMIT)
 	multiplayer.auth_callback = _server_auth
+	# A phone (or a busy browser) can take more than Godot's default 3 s to send
+	# its token after connecting; dropped peers never retry, so give them time.
+	multiplayer.auth_timeout = AUTH_TIMEOUT_S
 	# Clients talk only to the server: no client-to-client RPCs through it,
 	# and clients do not learn each other's peer ids from it. Godot only
 	# allows the change while no peer is active.

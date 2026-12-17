@@ -70,6 +70,12 @@ export interface RouterOptions {
   run?: CalloutRunner;
   /** False while the lane's agent cannot start (no game yet, a build running): the task waits for kick(). */
   ready?(): boolean;
+  /**
+   * T-26: run different lanes' call-outs at the same time (one at a time per
+   * lane). Only when every run goes through the game's merge queue, the one
+   * writer of the game folder. Default: one at a time for the whole party.
+   */
+  parallelLanes?: boolean;
   /** True once T-20 calls worldUpdated() after a live reload; false: a done task is "Fixed" at once. */
   waitForWorld?: boolean;
   pitch?(): string | undefined;
@@ -110,6 +116,8 @@ export class CalloutRouter {
   private chain: Promise<unknown> = Promise.resolve();
   /** Lane agents run one task at a time, outside the chain. */
   private runs: Promise<unknown> = Promise.resolve();
+  /** The last run queued per lane (one key, "", unless parallelLanes). */
+  private laneRuns = new Map<string, Promise<unknown>>();
 
   constructor(private o: RouterOptions) {
     this.load();
@@ -349,7 +357,11 @@ export class CalloutRouter {
   private queueRun(rec: Rec): void {
     const run = this.o.run;
     if (!run) return;
-    this.runs = this.runs
+    // T-26: with the merge queue as the game's only writer, each lane's agent runs on its own;
+    // otherwise (one shared folder) call-outs run one at a time.
+    const key = this.o.parallelLanes ? (this.o.board().tasks.find((t) => t.id === rec.callout.taskId)?.laneId ?? "") : "";
+    const prev = this.laneRuns.get(key) ?? Promise.resolve();
+    const next = prev
       .catch(() => undefined)
       .then(async () => {
         const c = rec.callout;
@@ -403,6 +415,9 @@ export class CalloutRouter {
         const now = this.o.board().tasks.find((t) => t.id === task.id)?.status;
         if (now) await this.serial(async () => (this.taskMoved(rec, now) ? this.changed() : undefined));
       });
+    this.laneRuns.set(key, next);
+    const all = this.runs;
+    this.runs = Promise.all([all.catch(() => undefined), next.catch(() => undefined)]);
   }
 
   /** The harness task text: what the caller asked, the thing, its files and the screenshot. */

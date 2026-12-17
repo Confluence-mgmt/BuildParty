@@ -248,6 +248,17 @@ export class LiveReload {
     return p ? { base: p.base, patches: p.patches.map((x) => x.id) } : undefined;
   }
 
+  /** T-26: the imported build folder of one of a party's versions (default: its base), for its web export. */
+  buildDir(partyId: string, version?: string): string | undefined {
+    const p = this.parties.get(partyId);
+    return p ? p.dirs.get(version ?? p.base) : undefined;
+  }
+
+  /** T-26: the party's base builds in the order they were made (a failed restart's build stays listed: see version() for the one the world runs). */
+  bases(partyId: string): string[] {
+    return [...(this.parties.get(partyId)?.dirs.keys() ?? [])];
+  }
+
   /** One label for what a party's world runs: "v3", or "v3+2" with two live patches. */
   label(partyId: string): string | undefined {
     const p = this.parties.get(partyId);
@@ -274,6 +285,17 @@ export class LiveReload {
     });
   }
 
+  /** T-26: resolves once the party's running and queued reloads are done (call before forget()). */
+  async settled(partyId: string): Promise<void> {
+    for (;;) {
+      const q = this.parties.get(partyId)?.queue;
+      if (!q) return;
+      await q.catch(() => undefined);
+      if (this.parties.get(partyId)?.queue === q) return;
+    }
+  }
+
+  /** Drops a party's builds and patches. Wait for settled() first: a reload still running uses them. */
   forget(partyId: string): void {
     this.parties.delete(partyId);
     rmSync(join(this.o.workDir, partyId), { recursive: true, force: true });

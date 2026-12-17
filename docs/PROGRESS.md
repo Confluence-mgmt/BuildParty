@@ -39,6 +39,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-21 | M3 wave 3: call-outs in the live world. In-game picker `games/_shared/callout/` (copied to each kit as `addons/bp_callout` by `scripts/game/sync_callout.py`): C key or long-press (0.6 s), physics pick then nearest `bp_id` node, JPEG screenshot with marker, sent to the web shell by same-origin `postMessage`/BroadcastChannel (desktop: `--callout-out` file or `--callout-ws`). Protocol (additive, still v3): `CalloutRequest`, chips, status, `Session.callouts`. Board `addTask` (keeps the approved plan; unknown owner lands in a Director-owned "Call-outs" lane). Router `server/agents/callout/` (`CalloutRouter`: object to scene file to lane by Board path claims, then history, then object id, else Director; Sonnet 5.5 vision drafts title, acceptance and a one-line confirm with a built-in fallback; caller buddy confirms yes/no; task assigned to `lane:<id>`; owner's buddy notified; runs through the harness when the plan is approved and no build is running; "Fixed, take a look!" when the task merges). Server route `POST /parties/:id/callouts` (1.5 MB, member or host token, 1 per 3 s burst 3) and `/callout-shots/`. Web: "Play here" world overlay, call-out sheet (screenshot + marker, chips, text), Call-outs panel linked to Board tasks. Tests: kit GUT pick tests (2D and 3D), `server/agents/callout` router tests plus a real-Godot scripted call-out (`make callout-test`), `server/app/tests/callouts*.test.ts`, web unit + Playwright `callout.spec.ts`; screenshots `docs/screenshots/T-21/`; decision 0021 | T-21 PR |
 | T-23 | M3 wave 4: live merge queue for many lanes. `server/mergequeue/` (`MergeQueue`, one per game, the only writer of the live folder): harness hook `HarnessOptions.submit` (each attempt starts from `queue.copyLive`, a frozen base and its version; an accepted change goes to the queue, not into the folder; base moved in its own lane = another attempt, outcome `queue_rework`); content rebase on the live version; conflicts with another lane's live change or Board claim go to the Director (`DirectorResolver`: line three-way merge when the edits are apart, else asks both owners mine/theirs/either; disagreement keeps the live version); re-gating on live + change with a cache (harness tree hash, `workspace.treeHash`); stacked batches of small patch-safe changes gated in parallel, the passing prefix merges as one version and one live patch; live via T-20 (`liveReloadTarget`), a failed or throwing live step puts the folder back and rejects (batches retry one by one); call-outs first, no change overtaken more than 3 times; Board status lines per task (position, gate in progress via `GateInput.onGate`, ETA). `make mergequeue-test` (in `make test`): unit tests, the 4-lane / 12-change sim through the real harness, and the same on real Godot (platformer kit, real game host and LiveReload, 2 headless friends, Godot parse check as build gate, every merge converged, Ana's speed measured in the running world); screenshot `docs/screenshots/T-23/`; decision 0023 | T-23 PR |
 | T-20b | M3 wave 4b: hot reload wired into the party server ([task](tasks/T-20b-live-wiring.md)). `server/app/src/live.ts` (`LiveWorlds`, one per app, `npm start` turns it on with the local game host; `BP_HOT_RELOAD=off`): every world start goes through `GameManager` `beforeStart`, so a party whose game folder has the Reload addon runs it as a tracked build (`v1`, `v2`, ...); every passed harness run of the party (plan tasks and call-outs) puts the merge into the running world (live or restart), a change that cannot go live is taken back out of the folder and fails the run; no world = queued, no error. Protocol `world` message (additive): `world.reloading`, `world.reloaded`, `world.reload_failed`; web toast (`WorldToast`), Board `World` status line and notices. Call-outs: "Fixed, take a look!" only after `world.reloaded` of the version with the fix (`worldUpdated(taskIds)`), "still being worked on" when the fix could not go live. Members-only `GET /patches/:party/:file` (game token or member/host token, 403 otherwise; 128-bit names). Required fixes: failed reload undoes the merge (`runHarness` `onMerged` and `revertOnFailure`), `onMerged` that throws is logged (merge stands), undo of a patch that adds a broken script (`rolled_back: true`), `class_name` use by an autoload takes the restart path, T-16 rollback test; plus the merge queue's live step that throws synchronously still rolls back, one queue per game (`GameQueues`), and a T-20 bug found by the new test: a restarted server listed its live patches but ran the old code (now mapped in `Reload._init`). Tests: `make live-world-test` (in `make test`: real Godot, platformer kit as the party's game, 2 friends through `/play` and `/patches`, real agents and call-out router: live change without disconnect, Fixed after reloaded, broken fix rolled back and folder put back, late joiner, restart path, world off), `server/app/tests/live.test.ts`, harness, router, queue, classify and web unit tests, 2 more real-Godot tests in `make livereload-test`; decision 0020b | T-20b PR |
+| T-26 | **M3 done.** M3 integration, three friends build live end to end ([task](tasks/T-26-world-e2e.md)). Closes T-20b's three open items: the kits register the `Reload` autoload (right after `Net`); the app's harness runs go through the game's merge queue (`server/app/src/queue.ts` `queuedRunner`: each run works on `copyLive`, its diff is enqueued, a Godot parse check on the rebased files is the queue's gate, merged files are claimed for the lane, on whenever hot reload is on; `mergeQueue: false` keeps T-20b's direct path); per-party web builds (`/party-worlds/<party>/<key>/<base>/index.html`, exported per tracked build, 128-bit key per party, wait page while exporting; protocol `PartyGame.web`, web `worldLink`), so web clients on the restart path load the party's own build. Also: buddy requests ("make jumps higher") become Director-lane call-outs (`changeRequest`), call-out runs in different lanes run in parallel (`parallelLanes`), kit runs start from the party's kit (`PlayBuilder.prepare({kit})`), app wiring moved to `src/boot.ts` (`startApp`). PR 50 spot-check gaps: member-token patch route test, `forget()` waits for the party's reloads (`LiveReload.settled`, tests in `live-forget.test.ts`). Review round 1 fixes: the queue's parse gate gets Godot's class cache (from the live build, or an import when a class_name moves; valid edits of scripts that use a `class_name` were rejected) and runs Godot async (no event-loop stalls); a failed web export is not retried for 10 min, shows a failure page and Join world falls back to the image build; old web exports are pruned (newest two per party) and dropped on forget; a recreated party's agents get the game queue's callbacks; route, restart-JS and parallel-lane tests. Two integration bugs fixed (debug log D-005 `.uid` diff forced restarts, D-006 platformer web export had no level). `make world-e2e` (CI job `world-e2e` in `ci`, about 4 min locally): real Godot worlds, 3 Playwright browsers (Ana desktop host, Ben phone, Cy desktop), fake models plus a scripted lane agent: party to approved plan on `mp-platformer`, Join world, Ben's request goes live as a patch for all three without leaving, Cy's critter call-out routes to Cy's lane and says "Fixed", two lanes at once both land, a playtest round becomes next-sprint tasks, app restart brings the world back with every change and everyone within 4 px of where they stood; screenshots, video and timings uploaded, PR comment. Manual `make live-world-live` (harness-live suite `world`, under $10, never run). Timings below; decision 0026 | T-26 PR |
 | T-24c | Flaky arena save test fixed and call-out guards made tests: `kits.test.ts`'s kill -9 test failed now and then with "m-sam-a sees m-sam-b's xp as saved, 1 !== 0" because the restored arena keeps playing (unseeded spawns, saws kill, xp rises before the first look). The restored arena server now gets the test-only `--ci-freeze` flag (`games/_kits/arena/kit/world.gd`: heroes frozen from spawn, enemies, gems, saws and the spawner every frame); no assertion changed (xp, kills and the exact enemy list still checked); 20 of 20 local runs pass (log in the PR). Call-outs: a screenshot that is not a real image is now refused with 400 `bad-screenshot` and no call-out (was: dropped, call-out accepted); `imageInfo()` in `server/agents/callout/src/shots.ts` checks the magic bytes and decodes the header (PNG IHDR size, depth and colour type; JPEG SOFn found by walking the markers; 1 to 16384 px). WebP is still refused by the protocol's `ScreenshotData` (JPEG or PNG only; the game sends JPEG). New `server/app/tests/callouts-guard.test.ts`: party B's member and host tokens get 403 on party A, a 1.6 MB body gets 413, three fake screenshots get 400; router tests for the header decoder and the refusal ([task](tasks/T-24c-arena-flake.md)) | T-24c PR |
 | T-28 | M4 wave 1: game store in `server/gamestore/`: every user game is a bare git repo `<gamesDir>/<id>.git` with its workspace (a git worktree on `main`) at the same `<gamesDir>/<slug>/` folder the party server already used, so the Director, realize, harness, merge queue, live reload and T-16 playtest tags work unchanged and land in the store; `GameStore` create (kit or another game's tag), adopt (in place, T-16 history and `bp-v` tags kept), workspace (re-made or repaired after a volume move), commit, tag (never moved), listVersions, read, checkout of a version, soft delete to `.trash/`; safe git wrapper (no shell, no user/system config or hooks, checked ids, versions and paths); `ObjectStore` local or R2 (SigV4 over fetch, on only with the R2 keys) with web builds per version; export `GET /games/:id/export?version=&party=` (party host or member token; `git archive` of the tag without `.buildparty/`, `.godot/`, `.env`, keys; `recipe/` with `.gdignore`; README with kit attribution, credits, licenses and the asset list); harness worker copies skip `.git`; game host `projects` resolver (store game before the worlds folder); party server adopts game folders at boot, every passing harness run is a commit, games record their party and credits; `gamestore migrate` moves the studio games (on `studio/*` branches, never on main) with their history: all 8 moved in a local run and `crate-doors-4` exported and imported in Godot 4.6.3 with 0 errors. Tests: `make gamestore-test` (in `make test`: 27 unit tests, smoke and platformer exports imported headless with 0 errors), `server/app/tests/export.test.ts`, `server/gamehost/tests/projects.test.ts`; decision 0028 ([task](tasks/T-28-game-store.md)) | T-28 PR |
 | T-30 | M4 wave 2: remix a published game. `server/remix/`: `createRemix` makes a new store game from the **published** tag only (`GameStore.create(fromTag)` with `remixOf {gameId, version, title, authors, chain, commit, base}`, written once, never changed: the credit chain is frozen at remix time); code, kit attribution, license files and the recipe (GameSoul, style bible, assets manifest) carry over; the remix's own credits start empty and its export README lists the chain under "Remix of" and credits only commits after the remix point. `creditChain` shows each ancestor "ok" while the same game (frozen `createdAt`) exists and is public, else "original removed" (no title, no link, makers still credited), also in the export README; remixes keep working. Only public games can be remixed (friends-only ids are guessable); the party limit is taken before the repo is made and failed requests leave no copy. License block: an asset in `assets.json` whose license forbids derivatives (CC ND, no derivatives, all rights reserved, proprietary) stops the remix with the file and reason. `remixesOf` (count of all remixes, list of public ones). `copyWorld` ("start from their world": the original's newest T-24 save into the remix party's world). "Is it published" comes through `PublishedLookup`, which is the gallery's live published version (T-29); its game page's Remix button opens the remix page (public games only). Party server (`server/app/src/remix.ts`): `GET /games/:id/remix-info`, `POST /games/:id/remix` (same limit and answer as `POST /parties`, party `gameSlug` = the remix from the start; 404 unpublished or unknown, 400 wrong version, 409 `license` or `no-world`), `GET /parties/:id/remix`. Director: `remix` option; ideate opens with the original as a Director pitch card (game link) and "Here's what this game is ... What do you want to change?"; everyone mode keeps a change when its votes (author counts yes) are above zero, tie to the host; leader mode: the leader's own changes plus the ones the leader +1s; inspire: three twists on the original; the GameSoul keeps the original's genre and mechanics after the changes and is written into the remix's folder. Web: `/remix/:gameId` (pitch, makers, credit chain, Remixes tab with the count, Remix with start fresh or from their world and the group mode, license message), lobby banner "Remixing X", remix phase line. Tests: `make remix-test` (3 generations, unpublish and delete, license block), `server/app/tests/remix.test.ts`, `server/agents/director/tests/remix.test.ts` (3 modes), `app/web/tests/unit/remix.test.tsx`, `server/app/tests/remix-gallery.test.ts` (the gallery hookup), Playwright `tests/party-e2e/remix.e2e.spec.ts` (gallery, Remix, lobby, ideate; screens 29 to 32); decision 0030 ([task](tasks/T-30-remix.md)) | T-30 PR |
@@ -229,6 +230,81 @@ Every PR updates this file. Workers: read this first, then your task file in
 - The game PRs were not opened: the repo setting "Allow GitHub Actions to
   create and approve pull requests" is off (needs Mike; the play links work
   without it).
+
+## M3: done (T-26)
+
+The world e2e (`make world-e2e`, CI job `world-e2e`) proves the M3 promise
+with real Godot worlds and three browsers. Models are mocked, so CI spends $0.
+
+Request to visible change, measured from the friend's "yes" in chat until
+each world shows it (server and all 3 clients, local run, Dec 17 2026):
+
+| Change | Asked by | Server | Slowest client |
+|---|---|---|---|
+| "make jumps higher" (buddy request) | Ben | 18.6 s | 19.4 s |
+| critter too fast (call-out) | Cy | 17.9 s | 19.0 s |
+| run faster + critter slower again (two lanes at once) | Ana, Cy | 27.6 s | 27.9 s |
+
+Median 19.2 s, worst 27.9 s over 9 client samples (final code after review; earlier runs: 19.4 to 22.4 s median, 29.8 to 32.4 s worst). About 8 s of each is
+the scripted worker, about 9 s is the live patch
+(export pack, download, reload on 3 clients); the rest is chat, routing and
+the merge queue's parse gate. Real workers add their own minutes.
+
+Costs: CI $0 (fake models, scripted lane agent). The live variant
+`make live-world-live` (real workers for the 4 asked changes, $1.50 cap
+each, 2 attempts) is under $10 and has never run: Mike-funded follow-up.
+
+### Needs from Mike (M3)
+
+1. OK to spend under $10 on one `harness-live` run, suite `world`
+   (live validation of the M3 loop with real workers).
+2. FLY_API_TOKEN: real hosting of the party server (docs/deploy.md).
+3. EDGEGAP_TOKEN (optional): game worlds off the app machine (scale).
+4. OPENAI_API_KEY or FAL_KEY (optional): real images instead of placeholders.
+
+### M3 follow-ups (from T-26)
+
+1. Buddy requests are spotted by a verb-first regex (`changeRequest`); a
+   Haiku classifier (like T-16's consent check) would catch more.
+2. The app keeps realize and playtest state in memory: after a restart the
+   world and Board come back, an unfinished realize or playtest does not.
+3. A live step carries one merged version (up to 3 small changes batched by
+   the queue), so a failed batch is retried one by one; a whole-folder diff
+   (PR 50 gap 1) can still add another lane's merged files to the same
+   patch while both are in the folder. LiveReload should build from
+   `req.files`.
+4. "started" still announces every waiting call-out without a version check
+   (PR 50 gap 3); with the queue, a done call-out is always in the folder a
+   new world runs, so it is right today but unchecked.
+5. A lane copies the live game only between live steps (T-23 `copyLive`),
+   so a run that starts during a live patch waits up to about 9 s.
+6. The world e2e does not use docker compose (decision 0026): it runs the
+   same `startApp` as the image; the compose test stays `deploy/worlds-check.sh`.
+7. Web exports run per tracked build (about 4-5 s); the image still builds
+   `/app/worlds/<slug>` for non-party games. The kits are not built into
+   the image yet (T-22 follow-up).
+8. `server/app/tests/crash.test.ts` "SIGKILL then restart restores the
+   Board" failed once locally (a Director status line changed between the
+   snapshot and the kill), then passed 3 of 3; likely a race in the test
+   already on main: compare the Board without status lines.
+9. A game's merge queue serves one party at a time: another party's runs
+   on that game fail ("being changed by another party") while the first
+   party has a run in flight; then it may take over (T-32 still owns the
+   "two parties name the same game" race: both worlds run one folder).
+10. Godot runs are capped at 4 per parse-gate run only; web exports and
+    other games' gates are not capped together (one app-wide semaphore).
+11. CI found a web client dropped after an app restart: Godot's default
+    3 s auth window ran out on a busy runner ("did not authenticate") and
+    the client never retried. Net now gives 15 s (`AUTH_TIMEOUT_S`); an
+    unauthenticated connection holds a /play slot that long (T-32 proxy
+    follow-up), and a dropped client still has no auto-reconnect.
+12. The sticky notice bar now shows the newest 2 notices (was 5): on a
+    phone, live-update notices covered the playtest feedback form.
+13. One local run of 4 after merging main: Cy's second call-out opened no
+    sheet (the click or its message was lost; not seen in CI). The e2e now
+    retries like a person (up to 6 tries) and logs the picker's state and
+    Reload's overlay for each miss (`call-out try N: no sheet`), so the next
+    miss says which side dropped it.
 
 ## T-43: onboarding follow-ups
 
@@ -559,7 +635,7 @@ M2 works end to end without any of these; each is optional or a test run.
    `server/flow` (T-06) could still write a parked add-on into the pitch; a
    guard there needs a flow task.
 
-**Next up: M3 live world** (briefs from the orchestrator).
+**M3 live world: done** (T-26, see "M3: done" below).
 
 ## Next (M0 and M1)
 
@@ -598,7 +674,9 @@ from one sentence.
 - **Hot reload in the party (T-20b).** Decision 0020b. `LiveWorlds` in
   `server/app/src/live.ts`; `createPartyServer(config, { live })` and
   `partyAgents({ live })` take the same instance, and the local game host
-  gets `reload: live.hook()` (see `main.ts`). For T-26 and later:
+  gets `reload: live.hook()` (see `boot.ts`). T-26 closed (1) to (3)
+  below (kits register Reload, the app's runs use the merge queue, per-party
+  web builds at `/party-worlds/`); the rest still stands. For T-26 and later:
   (1) register the Reload addon in the kits (`sync_reload.py --register`)
   so every studio game hot reloads; (2) run the app's harness with the merge
   queue (`queues.get(slug, ...)` with `live: live.liveTarget(partyId)`)

@@ -118,7 +118,17 @@ class M2LiveSuitesTest(unittest.TestCase):
             self.assertRegex(makefile, rf"(?m)^{suite}-live:$")
 
     def test_only_godot_suites_install_godot(self) -> None:
-        self.assertIn("""NEEDS_GODOT: ${{ contains(fromJSON('["gates", "harness", "all"]'), inputs.suite) }}""", self.text)
+        # T-26: the world suite runs real Godot worlds too.
+        self.assertIn("""NEEDS_GODOT: ${{ contains(fromJSON('["gates", "harness", "all", "world"]'), inputs.suite) }}""", self.text)
+
+    def test_world_suite_is_manual_and_capped(self) -> None:
+        """T-26: `world` runs make live-world-live (under $10), only by hand, never in ci."""
+        makefile = (ROOT / "Makefile").read_text()
+        self.assertRegex(triggers(self.text), r"options: \[[^\]]*\bworld\b")
+        self.assertIn('world) targets="live-world-live"; cost="under \\$10"', self.text)
+        self.assertRegex(makefile, r"(?m)^live-world-live:$")
+        self.assertIn("BP_WORLD_LIVE=1 $(MAKE) world-e2e", makefile)
+        self.assertNotIn("live-world-live", (ROOT / ".github/workflows/ci.yml").read_text())
 
 
 class PartyE2eJobTest(unittest.TestCase):
@@ -172,3 +182,18 @@ class DecisionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WorldE2eJobTest(unittest.TestCase):
+    """T-26: the three-friends live-world e2e is a CI job inside the `ci` gate, with videos and timings."""
+
+    def test_world_e2e_job_feeds_ci(self) -> None:
+        ci = (WF / "ci.yml").read_text()
+        self.assertRegex(ci, r"(?m)^  world-e2e:$")
+        self.assertIn("run: make world-e2e", ci)
+        self.assertRegex(ci, r"needs: \[[^\]]*\bworld-e2e\b[^\]]*\]")
+        self.assertIn("app/web/test-results/world-e2e/videos/", ci)
+        self.assertIn("app/web/test-results/world-e2e/timings.json", ci)
+        makefile = (ROOT / "Makefile").read_text()
+        self.assertIn("playwright.world.config.ts", makefile)
+        self.assertIn("install-godot.sh --templates", makefile)

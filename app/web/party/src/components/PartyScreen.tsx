@@ -183,6 +183,9 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
   );
 }
 
+/** Notices shown at once in the sticky bar. */
+const NOTICES_SHOWN = 2;
+
 function Notices({ view, onDismiss, onRetry }: { view: PartyView; onDismiss?: (id: number) => void; onRetry?: () => void }) {
   const banner =
     view.status === "stale"
@@ -202,7 +205,8 @@ function Notices({ view, onDismiss, onRetry }: { view: PartyView; onDismiss?: (i
           )}
         </p>
       )}
-      {view.notices.map((n) => (
+      {/* T-26: the bar is sticky, so only the newest two (a phone screen would otherwise be covered by live updates). */}
+      {view.notices.slice(-NOTICES_SHOWN).map((n) => (
         <p key={n.id} className={`notice notice-${n.level}`}>
           <span>{n.text}</span>
           {onDismiss && (

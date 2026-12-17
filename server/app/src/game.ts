@@ -10,8 +10,9 @@ import type { GameManager, GameView } from "../../gamehost/src/index.ts";
 export type { GameManager, GameView };
 export { attachPlayProxy, createGameManagerFromEnv, defaultWorldsDir } from "../../gamehost/src/index.ts";
 
-export function partyGame(v: GameView): PartyGame {
+export function partyGame(v: GameView, web?: string): PartyGame {
   return {
+    ...(web ? { web: web.slice(0, 2048) } : {}),
     status: v.status,
     url: v.url,
     version: v.version.slice(0, 64),
@@ -23,8 +24,8 @@ export function partyGame(v: GameView): PartyGame {
   };
 }
 
-export function gameMessage(v: GameView): GameMsg {
-  return { v: PROTOCOL_VERSION, type: "game", game: partyGame(v) };
+export function gameMessage(v: GameView, web?: string): GameMsg {
+  return { v: PROTOCOL_VERSION, type: "game", game: partyGame(v, web) };
 }
 
 /** What anyone may see about a party's world over HTTP: no token. */

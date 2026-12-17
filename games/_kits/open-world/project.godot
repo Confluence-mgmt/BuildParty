@@ -27,6 +27,7 @@ run/quit_on_go_back=false
 [autoload]
 
 Net="*res://addons/bp_net/net.gd"
+Reload="*res://addons/bp_reload/reload.gd"
 Persist="*res://addons/bp_persist/world_saver.gd"
 
 [display]

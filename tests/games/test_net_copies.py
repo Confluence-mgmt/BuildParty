@@ -58,5 +58,15 @@ class NetCopies(unittest.TestCase):
         self.assertRegex(presets, r'exclude_filter="[^"]*\bci/\*')
 
 
+class NetAuthTimeoutTest(unittest.TestCase):
+    """T-26: a slow web client (a phone, a busy browser) gets 15 s to send its token, not Godot's 3 s."""
+
+    def test_server_sets_a_long_auth_timeout(self) -> None:
+        text = (ROOT / "games/_shared/net/net.gd").read_text()
+        self.assertIn("const AUTH_TIMEOUT_S := 15.0", text)
+        self.assertIn("multiplayer.auth_timeout = AUTH_TIMEOUT_S", text)
+
+
 if __name__ == "__main__":
     unittest.main()
+
