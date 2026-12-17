@@ -82,8 +82,15 @@ export class GameManager {
     }
   }
 
+  /** Bumped by every stop, so a restart in flight knows not to bring the world back. */
+  private stops = new Map<string, number>();
+  private bumpStops(partyId: string): void {
+    this.stops.set(partyId, (this.stops.get(partyId) ?? 0) + 1);
+  }
+
   stop(partyId: string, reason?: string): Promise<void> {
     this.clearIdle(partyId);
+    this.bumpStops(partyId);
     return this.host.stop(partyId, reason);
   }
 
@@ -105,7 +112,10 @@ export class GameManager {
         if (!cur || (cur.status !== "running" && cur.status !== "starting")) return undefined;
         if (onlyGame !== undefined && cur.gameSlug !== onlyGame) return undefined;
         this.clearIdle(partyId);
+        const stopsBefore = this.stops.get(partyId) ?? 0;
         await this.host.stop(partyId, reason);
+        // Someone stopped the world meanwhile (host's Stop, idle): it stays off.
+        if ((this.stops.get(partyId) ?? 0) !== stopsBefore) return undefined;
         return this.host.start({ partyId, gameSlug: cur.gameSlug, version: cur.version });
       });
     this.starting.set(partyId, run);
@@ -191,6 +201,7 @@ export class GameManager {
       this.idle.delete(partyId);
       const s = this.host.status(partyId)?.status;
       if ((this.players.get(partyId) ?? 0) === 0 && (s === "running" || s === "starting")) {
+        this.bumpStops(partyId);
         void this.host.stop(partyId, `idle: no players for ${Math.round(this.idleMs / 1000)} s`);
       }
     }, this.idleMs);

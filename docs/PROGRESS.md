@@ -199,7 +199,9 @@ from one sentence.
   world; `GameManager.startIfIdle`); Restore restarts a running world of that
   game (`restart(..., onlyGame)`, queued with starts so a game switch can't be
   undone), and a failed restart warns the party. Games without the save addon
-  get SIGTERM 3 s after the quit request (`saveGraceMs`). For T-19: any `games/<kit>/` with the
+  get SIGTERM 3 s after the quit request (`saveGraceMs`; follow-up: skip the
+  early SIGTERM for games whose session shows the save addon). A Stop during a
+  restore restart wins. For T-19: any `games/<kit>/` with the
   Net addon is built into the image automatically by `deploy/build-worlds.sh`
   (import must be error-free). Follow-ups: Edgegap was never run live (no
   token; app-version field names are from the docs); on Edgegap idle stop

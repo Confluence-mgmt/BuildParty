@@ -173,4 +173,15 @@ describe("world saves on the local host", () => {
     const same = await r.manager.startIfIdle({ partyId: "p1", gameSlug: "other", version: "main" });
     assert.equal(same?.gameSlug, "other");
   });
+
+  test("a Stop during a restore restart wins: the world stays off", async () => {
+    const r = await rig();
+    open.push(r);
+    await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await until("running", () => r.manager.view("p1")?.status === "running");
+    const restart = r.manager.restart("p1", "restore", "mp-smoke");
+    await new Promise((res) => setImmediate(res));
+    await Promise.all([restart, r.manager.stop("p1", "host stop")]);
+    assert.equal(r.manager.view("p1")?.status, "stopped");
+  });
 });
