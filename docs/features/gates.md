@@ -1,0 +1,150 @@
+# Gates: the code-first reviewer (T-54c)
+
+The gates (`server/gates/`, overview in its README and decision 0007)
+decide whether a worker's change reaches a friend's game. T-54c adds a
+**code-first verdict**: code decides every hard fact before the reviewer
+model is asked anything, and the reviewer judges only what code can't see.
+
+Status: **part 1 merged as standalone modules, not wired yet.** The live
+gates still use the T-07 reviewer (`src/reviewer.ts`). Part 2 adds the one
+call site in `src/pipeline.ts` after T-34 merges, then calibrates on T-54's
+stored bundles.
+
+## What it does
+
+1. **Hard facts (code, before the model).** Any failed *must* rejects here
+   and the reviewer is never called ($0, same answer every time):
+   - error lines from the run;
+   - blank frames (one colour bucket covers 99.5% of a frame, or under 2
+     visible colours; fails when more than half the frames are blank);
+   - every input demo expectation (T-08c);
+   - the mutant check and the hands-off replay, when T-47 supplies them
+     (`mutant: {baseAllPass, handsOffSame}`);
+   - a criterion mapped to evidence that does not exist (a `demo:` label the
+     worker never wrote);
+   - **palette distance**: the share-weighted mean CIEDE2000 distance of
+     the frame's dominant colours (4-bit buckets covering 90% of the frame)
+     to the nearest style bible colour. Under 12 is on palette. 12 to 30 is
+     a *should* note. Over 30 is a gross violation, a *must* failure. The
+     neon-pink-on-a-muted-bible case measures about 39.
+2. **Rubric tiers (RS-3).** Every check is `must` or `should`
+   (`src/rubric.ts`). Acceptance criteria are must unless the plan marks them
+   (`{text, tier: "should"}` or a `(should)` prefix). Palette drift, font
+   class and a low look score are should. A missed should becomes a note
+   for the next worker, never a reject.
+3. **The reviewer judges only what code can't** (`agents/judge/AGENT.md`,
+   Opus 5.5). It gets numbered evidence: `F1..` frames, `D1..` demo
+   expectations with measured values, `P1..` probes, `T1..` findings, `M1`
+   the mutant check, plus what code already checked. For each criterion it
+   returns `met`, the evidence ids that show it and a reason. Code then
+   checks the answer: a `met` that cites no valid id, or none of the
+   criterion's mapped ids, counts as not met. A missing criterion verdict
+   fails closed.
+4. **The look is a score from 0 to 1.** Under 0.25, or marked `gross` by
+   the reviewer, it rejects. Under 0.5 it is a note. Fonts are judged by
+   class (pixel, serif, sans, monospace, handwritten, from the style
+   bible's words: "Press Start 2P" is pixel), never by exact face, and a
+   mismatch is only a note.
+
+The output is a harness `Verdict` with one criterion per acceptance item, so
+`verdictPasses` and the merge path work unchanged. It also carries `notes`,
+`checks`, `decidedBy` (`code` or `reviewer`), `look` and the palette facts.
+
+## How to use it
+
+```ts
+import { ClaudeJudge, decide } from "./src/verdict.ts";
+const v = await decide({ task, acceptance, styleBible, gameSoul, frames, demo, mutant, errors }, new ClaudeJudge());
+```
+
+## Evidence bundles (format agreed for T-54)
+
+A bundle is a folder. `make reviewer-rejudge` (T-54) calls
+`rejudge(findBundles(dir), () => new ClaudeJudge())` from `src/rejudge.ts`.
+
+- `bundle.json` (`BundleSchema`): `version: 1`, `id`, `task`,
+  `acceptance` (strings or `{text, tier?, evidence?}` with T-47's evidence
+  refs `demo:<label>`, `shot:<label>`, `probe:<action>`, `test:<name>`,
+  `visible:<fact>`), `gameSoul?`, `styleBible?`, `frames` (`{file, label,
+  source: demo|play|sheet|first-screen}`, files inside the folder), `demo?`
+  (`{results: [{label, ok, detail}]}`), `mutant?`, `probes?`, `findings?`,
+  `errors`, and `label: {verifier, why?}`, the hidden verifier's result.
+- `judge.json` (optional): a recorded reviewer reply, replayed by
+  `RecordedJudge` for dry runs.
+
+`rejudge` reports precision (of the changes the gate passed, the share the
+verifier passed) and recall (of the changes the verifier passed, the share
+the gate passed), and the cost.
+
+## How to test it
+
+`cd server/gates && npm test` (all dry, mocked reviewer, in `make gates-test`):
+
+- `tests/color.test.ts`: CIEDE2000 against the Sharma (2005) reference
+  pairs; near colours pass, neon pink is gross; dominant colours; blank.
+- `tests/verdict.test.ts`: rubric tiers and evidence mapping, font classes,
+  every hard fact short-circuits with no reviewer call, per-criterion
+  verdicts tied to evidence ids, unsupported claims, should misses, look
+  floor, font notes, and the prompt only asks what code can't decide.
+- `tests/rejudge.test.ts`: 12 stored bundles in `tests/fixtures/bundles/`
+  (made by `tests/fixtures/make-bundles.ts`), modelled on the batch 6
+  causes, each with a known label, give the expected verdict, precision 1
+  and recall 1. The 6 code-decided ones never reach the reviewer.
+
+## Batch 6 rejections: would a person agree?
+
+The per-task reviewer replies are in the studio-run artifacts of runs
+50149207286 and 50149213885, which this worker's sandbox could not
+download. From the recorded causes (docs/PROGRESS.md, T-08b batch 6):
+
+| Cause | Tasks | A person would agree? | New verdict |
+|---|---|---|---|
+| Criteria the reviewer can't see (log lines, GUT results) | many | yes, unprovable as written | fixed upstream (PR 70); unmatched evidence fails by code |
+| Demo expectation off by a cell or frame (crate P-05, P-07) | 2 | yes | must, code, no reviewer call |
+| Mechanic detected from wording (fox P-01) | 1 | no | fixed upstream (`mechanic` flag) |
+| Exact palette colours | several | no, when shades are close | palette by CIEDE2000, drift is a note |
+| Pixel-art font face | several | no | font by class, a note |
+| Worker hit max_turns (crate P-01) | 1 | n/a, never reached the reviewer | unchanged |
+
+Part 2 replaces this table with the per-task list from T-54's bundles and
+records each calibration round in `docs/worker-eval-results.md`.
+
+## Limits
+
+- Not wired yet (part 2). Thresholds (12, 30, 0.25, 0.5) are first guesses
+  from the fixtures until calibration on real bundles.
+- Dominant colours ignore the smallest 10% of the frame, so a small neon
+  accent never counts. That is on purpose.
+- Contact sheets (`source: "sheet"`) are not pixel-checked.
+
+## Borrowed from
+
+- **PlayProof (AWS builder post)**, "agents create, code decides": hard
+  gates in code before any model opinion, and the two-run controls versus
+  hands-off test. Kept: code-first order and the hands-off check (run by
+  T-47). Changed: our hard facts are the Godot gates we already have.
+  <https://builder.aws.com/content/3K9SDVqPllv4HmlKgVVupkP2x8N/the-lighthouse-that-wouldnt-turn-building-an-ai-game-studio-that-plays-its-own-games>
+- **GameLogicBench**, mutant validation: a check must fail when the
+  capability is removed. Kept as a must fact; the replay itself is T-47's.
+  <https://arxiv.org/abs/2609.21562>
+- **Anthropic, "Harness design for long-running apps"**: a separate
+  evaluator with hard per-criterion thresholds, tuned by reading its logs
+  against human judgment. Kept: per-criterion verdicts, thresholds in code,
+  calibration against labels (part 2).
+  <https://www.anthropic.com/engineering/harness-design-long-running-apps>
+- **GameCraft-Bench**: rubric-guided multimodal judge over replayed
+  traces, and its finding that judges run mildly permissive. Kept: rubric
+  per criterion and evidence-tied answers; a `met` without evidence counts
+  as not met. <https://arxiv.org/abs/2606.17861v1>
+- **CIEDE2000** (CIE 142-2001; Sharma, Wu, Dalal 2005, "The CIEDE2000
+  Color-Difference Formula"), the standard perceptual colour distance,
+  implemented from the paper and checked against its reference pairs.
+- **godot-mcp-runtime** (MIT): its `likelyBlank` screenshot flag. Kept the
+  idea, written as our own one-bucket check.
+  <https://github.com/Erodenn/godot-mcp-runtime>
+- **CodeMonkeys**: selection is the bottleneck, so a deterministic selector
+  is worth most. Kept: code decides wherever it can.
+  <https://arxiv.org/html/2501.14723v1>
+- Own (no source): must/should tiers come from the art-and-roles research
+  (RS-3), a plain rubric convention; the dominant-colour buckets are the
+  simplest histogram method, chosen for no dependencies.

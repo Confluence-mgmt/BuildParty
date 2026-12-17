@@ -61,6 +61,21 @@ Every PR updates this file. Workers: read this first, then your task file in
 
 ## In progress
 
+- **T-54c (code-first reviewer), part 1 merged as modules, not wired.**
+  `server/gates/src/{color,rubric,verdict,rejudge}.ts` and the prompt
+  `server/gates/agents/judge/AGENT.md`: hard facts in code first (errors,
+  blank frames, demo expectations, mutant and hands-off when T-47 passes
+  them, palette by CIEDE2000 with a gross floor), must/should tiers, fonts by
+  class, per-criterion verdicts tied to evidence ids, look as a 0 to 1 score.
+  12 stored fixture bundles with labels give precision and recall 1 (mocked
+  reviewer). Docs: `docs/features/gates.md` (bundle format for T-54),
+  decision 0054c. **Next (part 2):** after T-34 merges, swap the
+  `this.gates.reviewer.review` call in `server/gates/src/pipeline.ts` for
+  `decide()` (pass demo results, frames with sources, errors, and T-47's
+  mutant result), then calibrate with T-54's `make reviewer-rejudge` until
+  precision and recall are at least 0.85 (under about $15), recorded in
+  `docs/worker-eval-results.md`.
+
 - T-08 (end to end). Done so far: the lead's plan fix (PR #10; the first
   live harness runs ended at $0 because the lead's guard denied the Agent
   SDK's `StructuredOutput` tool), and the pipeline PR: `server/e2e/`
