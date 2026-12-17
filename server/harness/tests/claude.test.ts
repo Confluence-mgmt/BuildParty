@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ClaudeJudge, ClaudeLead, ClaudeWorker, type JudgeClient, type QueryFn } from "../src/claude.ts";
+import { ClaudeJudge, ClaudeLead, ClaudeWorker, lastJsonObject, leadPlan, OUTPUT_TOOL, PLAN_TAIL_CHARS, type JudgeClient, type QueryFn } from "../src/claude.ts";
 import { PNG_1PX } from "../src/fake.ts";
 
 type Captured = { prompt: string; options: Record<string, any> };
@@ -43,6 +43,63 @@ test("lead: Opus, read-only tools, structured plan, caller criteria kept", async
   const h = await o.hooks.PreToolUse[0].hooks[0]({ hook_event_name: "PreToolUse", tool_name: "Grep", tool_input: { pattern: "KEY", path: "/home" } }, "id", sig);
   assert.equal(h.hookSpecificOutput.permissionDecision, "deny");
   assert.deepEqual(r.usage, { costUsd: 0.12, turns: 4 });
+});
+
+test("lead: the SDK's StructuredOutput tool is allowed (first live run: success with no plan)", async () => {
+  const seen: Captured[] = [];
+  const lead = new ClaudeLead(10, 0.5, fakeQuery({ subtype: "success", result: "", structured_output: plan }, seen));
+  await lead.plan({ task: "t", gameDir: "/g" });
+  const o = seen[0].options;
+  const sig = { signal: new AbortController().signal };
+  assert.equal(OUTPUT_TOOL, "StructuredOutput");
+  assert.equal((await o.canUseTool(OUTPUT_TOOL, plan, sig)).behavior, "allow");
+  const h = await o.hooks.PreToolUse[0].hooks[0]({ hook_event_name: "PreToolUse", tool_name: OUTPUT_TOOL, tool_input: plan }, "id", sig);
+  assert.notEqual(h.hookSpecificOutput?.permissionDecision, "deny");
+  assert.match(seen[0].prompt, /JSON object/);
+  // Every other tool is still denied, by canUseTool and by the hook.
+  for (const tool of ["Write", "Edit", "Bash", "WebFetch", "StructuredOutputX", "mcp__x__StructuredOutput"]) {
+    assert.equal((await o.canUseTool(tool, { file_path: "/g/a.gd", command: "ls" }, sig)).behavior, "deny", tool);
+    const d = await o.hooks.PreToolUse[0].hooks[0]({ hook_event_name: "PreToolUse", tool_name: tool, tool_input: { file_path: "/g/a.gd" } }, "id", sig);
+    assert.equal(d.hookSpecificOutput.permissionDecision, "deny", tool);
+  }
+});
+
+test("lead: no structured output falls back to the JSON in its reply", async () => {
+  const text = "I read the project.\n\n```json\n" + JSON.stringify(plan) + "\n```";
+  const lead = new ClaudeLead(10, 0.5, fakeQuery({ subtype: "success", result: text }, []));
+  const r = await lead.plan({ task: "t", gameDir: "/g" });
+  assert.deepEqual(r.plan, plan);
+  // Bare JSON with braces inside strings, after other braces.
+  const bare = `Notes {not json}. Plan: {"summary": "a {b} c", "steps": ["x \\"}\\" y"], "acceptance": ["z"]}`;
+  assert.deepEqual(lastJsonObject(bare), { summary: "a {b} c", steps: ['x "}" y'], acceptance: ["z"] });
+  assert.deepEqual(leadPlan(undefined, bare).acceptance, ["z"]);
+  assert.throws(() => leadPlan(undefined, "I could not decide."), /lead returned no plan/);
+  assert.throws(() => leadPlan(undefined, '{"summary": 1}'));
+  assert.equal(lastJsonObject("{"), undefined);
+  // Plan in an earlier fenced block, then a quoted file: the plan wins.
+  const quoted = "```json\n" + JSON.stringify(plan) + "\n```\nThe project file:\n```json\n{\"name\": \"x\"}\n```";
+  assert.deepEqual(leadPlan(undefined, quoted), plan);
+  // Bare plan, then a fenced non-plan object: the bare pass still runs.
+  const mixed = `Plan: ${JSON.stringify(plan)}\nConfig seen:\n\`\`\`json\n{"a": 1}\n\`\`\``;
+  assert.deepEqual(leadPlan(undefined, mixed), plan);
+  // A stray "{" in prose before the plan.
+  assert.deepEqual(leadPlan(undefined, `Use { carefully. ${JSON.stringify(plan)}`), plan);
+  // A stray "{" and an odd quote in prose before the plan.
+  assert.deepEqual(leadPlan(undefined, `Use { and "x\n${JSON.stringify(plan)}`), plan);
+  // Prose with an odd double quote before the plan.
+  assert.deepEqual(leadPlan(undefined, `The "main scene\n${JSON.stringify(plan)}`), plan);
+});
+
+test("lead: the reply scan is linear and only reads the tail", () => {
+  const t0 = Date.now();
+  assert.equal(lastJsonObject("{".repeat(200_000)), undefined);
+  assert.equal(lastJsonObject('{"'.repeat(100_000)), undefined);
+  assert.equal(lastJsonObject("{}".repeat(100_000)), undefined);
+  assert.equal(lastJsonObject("{".repeat(15_000) + "}".repeat(15_000)), undefined);
+  assert.ok(Date.now() - t0 < 2000, `took ${Date.now() - t0} ms`);
+  // A plan before the last PLAN_TAIL_CHARS characters is not searched.
+  assert.equal(lastJsonObject(JSON.stringify(plan) + " ".repeat(PLAN_TAIL_CHARS)), undefined);
+  assert.deepEqual(lastJsonObject(" ".repeat(PLAN_TAIL_CHARS) + JSON.stringify(plan)), plan);
 });
 
 test("worker: Sonnet, caps passed to the SDK, no shell, guard denies writes outside the copy", async () => {
