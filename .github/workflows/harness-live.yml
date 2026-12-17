@@ -12,6 +12,7 @@
 #   producer make producer-live      realize together: Art Director and Producer    under $1
 #   party    make party-live         3 scripted friends, every agent real, dry build  under $5
 #   world    make live-world-live    3 friends in a live world, real workers (T-26)   under $10
+#   remix    make remix-live         2 groups publish and remix, real worker + Haiku (T-33)   under $10
 #
 # Not a required check. Each suite skips with a notice when the
 # ANTHROPIC_API_KEY repo secret is missing. The assets suite also skips (and
@@ -26,7 +27,7 @@ on:
         description: "Which live suite (flow is cheapest)"
         type: choice
         default: flow
-        options: [flow, gates, harness, assets, all, buddy, director, producer, party, world]
+        options: [flow, gates, harness, assets, all, buddy, director, producer, party, world, remix]
 
 permissions:
   contents: read
@@ -45,7 +46,7 @@ jobs:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       FAL_KEY: ${{ secrets.FAL_KEY }}
       SUITE: ${{ inputs.suite }}
-      NEEDS_GODOT: ${{ contains(fromJSON('["gates", "harness", "all", "world"]'), inputs.suite) }}
+      NEEDS_GODOT: ${{ contains(fromJSON('["gates", "harness", "all", "world", "remix"]'), inputs.suite) }}
     steps:
       - name: Plan the run
         if: env.ANTHROPIC_API_KEY != ''
@@ -61,6 +62,7 @@ jobs:
             producer) targets="producer-live"; cost="under \$1" ;;
             party) targets="party-live"; cost="under \$5" ;;
             world) targets="live-world-live"; cost="under \$10" ;;
+            remix) targets="remix-live"; cost="under \$10" ;;
             *) echo "unknown suite: $SUITE" >&2; exit 1 ;;
           esac
           echo "TARGETS=$targets" >> "$GITHUB_ENV"
@@ -79,6 +81,7 @@ jobs:
             echo "| producer | \`make producer-live\` | under \$1 |"
             echo "| party | \`make party-live\` | under \$5 |"
             echo "| world | \`make live-world-live\` (T-26: 3 friends, real workers for 4 live changes) | under \$10 |"
+            echo "| remix | \`make remix-live\` (T-33: 2 groups, a real worker, Haiku checks) | under \$10 |"
             echo ""
             echo "This run: \`make $targets\`, $cost."
           } >> "$GITHUB_STEP_SUMMARY"
@@ -139,6 +142,13 @@ jobs:
         with:
           name: world-live
           path: app/web/test-results/world-e2e/
+          if-no-files-found: ignore
+      - name: Upload the remix e2e videos and screenshots
+        if: always() && env.ANTHROPIC_API_KEY != '' && env.SUITE == 'remix'
+        uses: actions/upload-artifact@v4
+        with:
+          name: remix-live
+          path: app/web/test-results/remix-e2e/
           if-no-files-found: ignore
       - name: Spend seen in the logs
         if: always() && env.ANTHROPIC_API_KEY != ''

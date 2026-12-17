@@ -8,7 +8,9 @@
  * the client messages that belong to agents (realize votes, plan approval
  * and rejection, lane claims during realize, the host's skip).
  */
-import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import type { BoardEvent } from "@buildparty/board";
 import type { BoardState, CalloutRequest, ClientMessage, Session } from "@buildparty/protocol";
@@ -870,7 +872,14 @@ export class PartyAgents implements BuddyGateway {
       gameDir,
       slug,
       store: new FileFeedbackStore(join(config.gamesDir, "..", "playtests", `${slug}.json`)),
-      preview: storedPreview(this.deps.preview ?? new LocalPreview(config.playDir), this.deps.gameStore, config.playDir, (l) => this.log(l)),
+      // T-33: the frozen version's page is built from the frozen game (changes since the build, such as
+      // requests and call-outs that went live, are in it), then stored for the gallery.
+      preview: storedPreview(
+        this.deps.preview ?? rebuiltPreview(new LocalPreview(config.playDir), (i) => this.builder.publish({ gameDir: i.gameDir, slug: i.slug, board: this.link.board(), playDir: config.playDir }), (l) => this.log(l)),
+        this.deps.gameStore,
+        config.playDir,
+        (l) => this.log(l),
+      ),
       lanes: () => {
         const focus = new Map((this.realize?.plan?.lanes ?? []).map((l) => [l.id, l.focus]));
         return this.link.board().lanes.map((l) => ({ id: l.id, name: l.name, focus: focus.get(l.id) }));
@@ -935,6 +944,45 @@ export function storeCommits(run: HarnessRunner, games: GameStore | undefined, l
 
 export function partyAgents(deps: AgentDeps): BuddyGatewayFactory {
   return (partyId) => new PartyAgents(partyId, deps);
+}
+
+/**
+ * T-33: builds the game again (the party's builder: the web export, or the
+ * dry page) on the frozen tag's files before the version's page is copied,
+ * so a frozen version plays what was frozen, not the game as it was at the
+ * last plan build. A failed
+ * rebuild only logs: the last build's page is frozen instead, as before.
+ */
+export function rebuiltPreview(inner: PreviewDeployer, rebuild: (i: { gameDir: string; slug: string }) => Promise<{ ok: boolean; detail?: string }>, log: (l: string) => void = () => undefined): PreviewDeployer {
+  return {
+    async deploy(i) {
+      // The frozen tag's files, not the live folder: a merge that lands after the freeze is not in this version.
+      const frozen = checkoutTag(i.gameDir, tagFor(i.version));
+      try {
+        const r = await rebuild({ ...i, gameDir: frozen ?? i.gameDir });
+        if (!r.ok) log(`rebuild of ${i.slug} for v${i.version}: ${r.detail ?? "not ok"}`);
+      } catch (e) {
+        log(`could not rebuild ${i.slug} for v${i.version}: ${(e as Error).message}`);
+      } finally {
+        if (frozen) rmSync(frozen, { recursive: true, force: true });
+      }
+      return inner.deploy(i);
+    },
+    restore: inner.restore ? (x) => inner.restore!(x) : undefined,
+  };
+}
+
+/** `git archive <tag>` of a game's repo into a temp folder; undefined when the folder has no such tag. */
+function checkoutTag(gameDir: string, tag: string): string | undefined {
+  if (!existsSync(join(gameDir, ".git"))) return undefined;
+  const dir = mkdtempSync(join(tmpdir(), "bp-frozen-"));
+  const tar = spawnSync("git", ["-C", gameDir, "-c", "core.fsmonitor=false", "archive", "--format=tar", `refs/tags/${tag}`], { maxBuffer: 1024 ** 3 });
+  const x = tar.status === 0 ? spawnSync("tar", ["-x", "-C", dir], { input: tar.stdout }) : undefined;
+  if (!x || x.status !== 0) {
+    rmSync(dir, { recursive: true, force: true });
+    return undefined;
+  }
+  return dir;
 }
 
 /**

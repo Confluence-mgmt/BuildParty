@@ -11,6 +11,7 @@ import { createGameManagerFromEnv, worldLauncher } from "./game.ts";
 import { partyAgents } from "./agents.ts";
 import { assetCover, worldScreenshot } from "./gallery.ts";
 import { LiveWorlds } from "./live.ts";
+import { playBuilderFromEnv } from "./webbuild.ts";
 import { adoptFolders, GameStore, objectStoreFromEnv, storeProjects } from "../../gamestore/src/index.ts";
 import { pathsFromEnv, restoreOnBoot, startBackupsFromEnv } from "../../backup/src/index.ts";
 import type { AgentDeps } from "./agents.ts";
@@ -18,7 +19,7 @@ import type { AgentDeps } from "./agents.ts";
 export interface AppOverrides {
   /** The harness the party's agents run (default: `harness run`, fake with BUILDPARTY_MODELS=fake). */
   harness?: AgentDeps["harness"];
-  /** Prepares and publishes a party's build (default: the kit plus a dry play page). */
+  /** Prepares and publishes a party's build (default: the kit, exported for the web when GODOT is set, else a dry play page; T-33). */
   builder?: AgentDeps["builder"];
 }
 
@@ -61,10 +62,12 @@ export async function startApp(overrides: AppOverrides = {}): Promise<{ port: nu
   });
   const live = games?.kind === "local" ? liveWorlds : undefined;
   console.log(`[buildparty] ${summary}${live ? ", hot reload on" : ""}`);
+  // T-33: party builds (and so playtest versions and published games) are the real web export when there is Godot.
+  const builder = overrides.builder ?? playBuilderFromEnv(process.env, (l) => console.log(`[buildparty] ${l}`));
   const app = createPartyServer(config, {
     games,
     gameStore,
-    agents: (store) => partyAgents({ config, store, gameStore, live, ...overrides }),
+    agents: (store) => partyAgents({ config, store, gameStore, live, ...overrides, builder }),
     live,
     // T-30 remix: "is it published" comes from the gallery (T-29); a save is copied for "start from their world".
     remix: { worlds },

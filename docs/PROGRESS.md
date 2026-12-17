@@ -56,6 +56,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-41 | M5 wave 2: one limiter in front of every route ([task](tasks/T-41-rate-limits.md), decision 0041). `RequestGuard` (`server/app/src/limits.ts`) wraps the HTTP server's `request` and `upgrade` events, so it runs before Express, Colyseus's `/matchmake` and the `/play` proxy: route classes `auth`, `write`, `read`, `static`, `upload`, `admin`, `ws`, each a token bucket per client (trusted-proxy address, IPv6 per /64) and per account or member (session account or Bearer token hash), 429 with `Retry-After`; body caps per route from `Content-Length` before a byte is read (413; no length = 411); a whole-body deadline per class (408) plus server `headersTimeout` 20 s, `requestTimeout` 120 s; loopback (dev, tests, e2e) not rate-limited unless `limitLoopback`. Party creation and remix also per IPv6 /48 (30/min) and for the whole server (120/min) (`PartyCreateLimiter`, T-32a follow-up); every limiter map bounded at 10,000 keys. WebSocket: party room limit per connection too, a connection that keeps flooding is closed 4429 with no reconnection window, 32 KB `maxPayload`; the `/play` proxy reads frame headers as bytes pass (`server/gamehost/src/wsframes.ts`): client message over 64 KB closes 1009, over 120 frames/s (burst 240) 1008. Route inventory `docs/ops/routes.md` generated from `ROUTES` (`npm run routes` in `server/app`): every HTTP route, WebSocket endpoint and party room message with class, auth, body cap and owner. `/metrics`: `bp_http_refused_total{class,status}`. Tests: `server/app/tests/routes-inventory.test.ts` (scans every `server/*/src` file: a route without an entry, a stale or shadowed entry, a stale doc, or a missing message type fails), `server/app/tests/limits.test.ts` (429 per class and per token, ws upgrades, 413/411, every protected write route 401/403 without a token, slow body 408, /48 and global, bounded maps, room flood 4429 and oversize close), `server/app/tests/limits-express.test.ts` (thousands of path spellings sent to a real Express with every route: the guard is never looser than the route that runs; paths classified by every reading: Express's own `parseurl`, WHATWG, raw), `server/gamehost/tests/proxy-messages.test.ts` | T-41 PR |
 | T-24d | Game servers take who a player is from the world ticket, never from the client ([task](tasks/T-24d-ticket-identity.md), decision 0024d). Net protocol 2: the client sends its `/play` URL's signed world ticket (or the party token when it has none) and no member field; a world started by the party server's game host (env `BP_TICKET_KEY` from `ticketKey(store.sqlite)`, never an argument; `--party=<id>`) verifies the T-32a ticket itself (exact signature, kind `world`, expiry, party, member id shape) before `complete_auth`, so nothing spawns for a forged, expired, other-party, play-link or token-only join; `Net.member_of(peer_id)` / `peer_of(member)` (keyless local server `peer-<id>`, offline `local`); one connection per member (a second join drops the older peer, state carries over). Kits set `member_id` at spawn from `Net.member_of` (the `set_member_id` RPC, `--member`, `?member=` and device ids are gone; `worldLink` no longer adds `member`); mp-smoke saves each member's place (optional `places` in state 2). Game host: `setTicketKey` (local adapter only; Edgegap gets no key), the key redacted from every world log line in base64url, base64, hex and raw form, the app's `TICKET_SECRET` not inherited. Tests: `server/worlds/tests/godot/identity.test.ts` (real Godot, 3 kits + mp-smoke: bad tickets refused before spawn, two "Sam"s each claiming the other keep separate saves, a returning Sam gets their own save and leaves the other's alone, same member twice), `server/gamehost/tests/godot/tickets.test.ts` (the world refuses bad joins with no proxy check; the key is in no Web export file even when the build ran with it in the env), `local.test.ts` (env, command line, logs), GUT `test_tickets.gd`, `kit_check.py` (client claims ignored), `deploy/worlds-check.sh` (A's ticket straight to B's world: `wrong-party`); `kits.test.ts` joins with tickets | T-24d PR |
 | T-43 | M5 wave 2: onboarding and first-run polish in `app/web` ([task](tasks/T-43-onboarding.md)). Landing page (`party/src/components/Landing.tsx`): "Make games with your friends and your AI buddies", **Start a party in 2 taps** (tap 1 opens the start sheet with the name prefilled from the last name used or a suggestion like "Pixel Fox", tap 2 "Open my lobby"; mode behind a fold), Browse games, How it works, 3 examples from the gallery (most played, topped up with built-in starters on a new server). Lobby first run: the buddy's two-sentence greeting with the three steps (client-side until the real buddy speaks), a 3-card inline tour (never a dialog; Skip or Let's go, remembered per browser in `buildparty.tourDone`), share sheet (`ShareSheet.tsx`: link + Copy, "Copy for Discord" text with the best pitch, the phone's Share menu, QR code via `qrcode-generator` 2.0.4, MIT), lone host card ("Just you so far", Go solo = start ideate + open chat). Empty states: Board with no pitches ("Tell my buddy an idea"), gallery filter with no match (Clear filters), empty gallery, My games. Error pages (`ErrorPage.tsx`, also at `/oops/<kind>`): not found (every unknown path), invite expired (404/410 invite), party full (invite `full` or the room's "party is full"), game hidden (gallery 404), server busy (429/5xx or unreachable, Try again). T-31b follow-up 2 done: the gallery and a game page ask "Show teen/mature games?" when the server caps the viewer's level (`viewerLevel` in the list, 403 `gate: "level"`), and `setViewerLevel(level, true)` sends `confirm: true` for guests. PWA: `party/public/manifest.webmanifest`, icons 192/512/maskable/apple-touch, no service worker. Tests: `tests/unit/onboarding.test.tsx` (34; also the Discord text cannot ping `@everyone`), `tests/e2e/onboarding.spec.ts` (phone and desktop: landing to a lobby with an invite link in exactly 2 counted taps; error pages and real 404/bad-invite paths; empty gallery, empty filter, the level gate and empty My games; manifest and icons; also fixed the gallery search row scrolling sideways at 360 px), existing specs moved to the 2-tap start; screenshots `docs/screenshots/T-43/` | T-43 PR |
+| T-33 | **M4 done.** M4 integration, two friend groups keep and remix end to end ([task](tasks/T-33-m4-e2e.md)). `make remix-e2e` (CI job `remix-e2e` in `ci`, about 3 min locally): the party server as `npm start` wires it (fake models, a scripted lane agent, `server/app/tests/remix-e2e/server.ts`), real Godot, 5 browsers. Mo (admin) makes an account and the server restarts with `ADMIN_ACCOUNT_IDS`; group A (Ana, Ben, desktop) save their stuff with passkeys, build on the platformer kit, playtest v1, publish publicly (checks pass); group B: Gus (phone, logged out) finds it in the gallery, plays the real Godot build in the sandboxed frame, reads the recipe, taps Remix as a guest, saves his stuff, lands in the remix party with the original's pitch; Hal joins; they keep the base, build, and Gus's "make jumps higher" goes live in the remix's world (live patch); playtest v1, Gus publishes. Asserts: B's credit chain is "Remix of <A> by Ana" with a link; B's gallery build has the change; the original counts 1 remix; B's export zip (no chat file) imports headless with 0 errors; A unpublished: B still plays, credit "original removed"; Ana, Ben and Hal (separate networks, as behind Fly's proxy) report B: hidden for a logged-out visitor and gone from the list; Mo restores it from /admin. Integration fixes (debug log D-007, D-008): party builds were T-15's dry status page, so every published game's Play opened a task list, not the game: `WebPlayBuilder` (`server/app/src/webbuild.ts`) exports the game for the web with Godot when the server has it (`GODOT`, set in the image; `BP_PLAY_BUILD` dry or web), own user and PID namespace (the server's process and its secrets out of sight), minimal environment, `prlimit` caps, process group killed at 5 min, one export at a time, log outside `/play`, a failed export keeps the last good build and reports not ok; a playtest freeze copied the page of the last plan build, so changes that went live since (requests, call-outs) were missing from the frozen and published version: `rebuiltPreview` rebuilds from the frozen tag first. `SAFETY_MODELS` picks the publish classifier's models apart from the chat's. Live variant `make remix-live` / harness-live suite `remix` (real worker for Gus's change, Haiku publish checks, under $10, manual, **never run**). Tests: `server/app/tests/webbuild.test.ts`, `tests/test_e2e.py` (job and suite); screenshots `docs/screenshots/T-33/`; decision 0033 | T-33 PR |
 
 ## In progress
 
@@ -266,6 +267,52 @@ Every PR updates this file. Workers: read this first, then your task file in
 - The game PRs were not opened: the repo setting "Allow GitHub Actions to
   create and approve pull requests" is off (needs Mike; the play links work
   without it).
+
+## M4: done (T-33)
+
+`make remix-e2e` (CI job `remix-e2e`) proves the M4 promise with real Godot
+builds and five browsers: a group publishes, another group finds it logged
+out, plays it, reads the recipe, remixes it, changes it live, publishes with a
+credit link back; the export imports headless; unpublish, reports and an admin
+restore work. Models are mocked: CI spends $0. Local run Dec 17 2026: 2.9 min.
+
+### Needs from Mike before going public
+
+1. **Hosting token(s)**: `FLY_API_TOKEN` for the party server
+   (docs/deploy.md); `EDGEGAP_TOKEN` optional for game worlds at scale; R2
+   keys optional for builds off the app disk.
+2. **An admin account**: sign up with a passkey on the hosted site, read the
+   id on `/account`, set `ADMIN_ACCOUNT_IDS=<id>` and redeploy (the e2e does
+   exactly this for its admin).
+3. **Discord login credentials (optional)**: `DISCORD_CLIENT_ID` and
+   `DISCORD_CLIENT_SECRET` (see "M4: what needs Mike" below).
+4. **Terms of service and privacy text**: a human or legal review of the
+   T-42 drafts in `docs/legal/` (a legal task, not code).
+5. Before going public: a file-system sandbox for the server's Godot web
+   export (see M4 follow-ups); a task for the planner, not Mike's hands.
+6. OK to spend under $10 on one `harness-live` run, suite `remix` (real
+   worker for the live change, real Haiku publish checks), and under $0.10
+   on suite `safety` if wanted on its own.
+
+### M4 follow-ups (from T-33)
+
+- The Director's merged pitch can read "coins togetherwith 3 simple moves"
+  (a missing space where two sentences join) and titles are cut at 34
+  characters mid-word ("Moonlit Garden Run Plus Moonlit Ga"): seen on the
+  gallery page.
+- `SAFETY_REPORTER_MIN_AGE_HOURS=0` means 24 (`Number(x) || 24`); the e2e
+  uses 0.0001. Same pattern for `SAFETY_REPORT_THRESHOLD`.
+- A playtest freeze now waits for a web export (about 6 s for the platformer
+  kit locally); a big game will take longer and the host sees no progress line.
+- The web export runs agent-written code in its own PID namespace but with
+  the server user's file access (the data folder is readable) and no memory
+  cap: put it in a file-system sandbox (T-05's ProcessSandbox or bwrap)
+  before going public. Hosts that refuse user namespaces log a WARNING and
+  export without the PID namespace. World-e2e's
+  Makefile line still turns a failed Godot install into a skip (remix-e2e
+  now fails).
+- Gallery builds cannot keep Godot `user://` saves (sandboxed frame, no
+  storage): known since T-29, the kits still start and play alone.
 
 ## T-41: rate limits, notes for the next worker
 
