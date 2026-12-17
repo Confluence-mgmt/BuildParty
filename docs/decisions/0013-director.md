@@ -24,7 +24,7 @@ writes the group's GameSoul.md and moves the party on. The Board rules
    to realize on the host's behalf (`actorId` = host), since the Board only
    lets the host or leader steer.
 3. **Notes are cards.** Overlap and conflict lines are `idea` cards by
-   `director` with `card:<id>` refs, so the web client shows them and buddies
+   `director` with `card` links (`card:<id>` refs before protocol 2), so the web client shows them and buddies
    relay them. They are not vote candidates.
 4. **Leader mode uses votes for decisions.** The leader's +1 takes a
    suggestion, -1 passes, whatever the others vote. Objections cannot be voted
@@ -32,7 +32,7 @@ writes the group's GameSoul.md and moves the party on. The Board rules
    worry") the leader votes on. The review waits until every other connected
    member has had a say (a card, or a vote on the base) [guess], or the wait
    runs out, or the host or leader skips.
-5. **Vibe chips are `idea` cards** (refs `vibe:<id>`), counted with the
+5. **Vibe chips are `idea` cards** (a `vibe` link; `vibe:<id>` refs before protocol 2), counted with the
    Board's `score` and the same tie rule as a round-2 tally (host's +1, then
    board order), because `tally` only counts pitch and merged cards. The four
    vibes are T-06's stuck-player vibes.

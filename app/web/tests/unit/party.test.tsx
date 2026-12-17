@@ -31,18 +31,18 @@ describe("Party panel and host controls", () => {
     const controls = screen.getByRole("group", { name: "Host controls" });
     expect(within(controls).getByRole("radio", { name: /Everyone pitches/ })).toBeChecked();
     await userEvent.click(within(controls).getByRole("radio", { name: /Inspire us/ }));
-    expect(send).toHaveBeenLastCalledWith({ v: 1, type: "set-mode", mode: "inspire" });
+    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "set-mode", mode: "inspire" });
     await userEvent.click(within(controls).getByRole("radio", { name: /One leader/ }));
     const pick = within(controls).getByLabelText("Leader");
     await userEvent.selectOptions(pick, "ana");
     await userEvent.click(within(controls).getByRole("button", { name: "Set leader" }));
-    expect(send).toHaveBeenLastCalledWith({ v: 1, type: "set-mode", mode: "leader", leaderId: "ana" });
+    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "set-mode", mode: "leader", leaderId: "ana" });
   });
 
   it("host starts the next phase", async () => {
     const { send } = renderParty({ board: hostOnly() });
     await userEvent.click(screen.getByRole("button", { name: "Start ideate" }));
-    expect(send).toHaveBeenLastCalledWith({ v: 1, type: "start-phase", phase: "ideate" });
+    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "start-phase", phase: "ideate" });
   });
 
   it("host approves the plan once there is one", async () => {
@@ -50,7 +50,7 @@ describe("Party panel and host controls", () => {
     board.party.planApproved = false;
     const { send } = renderParty({ board });
     await userEvent.click(screen.getByRole("button", { name: "Approve plan" }));
-    expect(send).toHaveBeenLastCalledWith({ v: 1, type: "approve-plan" });
+    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "approve-plan" });
   });
 
   it("approve is off when already approved or there are no tasks", () => {
@@ -74,7 +74,7 @@ describe("Buddy chat", () => {
     const { send } = renderParty();
     const box = screen.getByLabelText("Message your buddy");
     await userEvent.type(box, "a cozy mushroom game{Enter}");
-    expect(send).toHaveBeenLastCalledWith({ v: 1, type: "chat-to-buddy", text: "a cozy mushroom game" });
+    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "chat-to-buddy", text: "a cozy mushroom game" });
     expect(box).toHaveValue("");
   });
 

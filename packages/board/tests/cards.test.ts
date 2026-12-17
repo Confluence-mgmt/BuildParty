@@ -147,3 +147,37 @@ test("tally: no votes, no candidates, bad cardIds", () => {
   const only = ok(tally(s, { cardIds: ["c2"] }));
   assert.deepEqual(only.events[0], { type: "tally", round: 1, outcome: { kind: "winner", cardId: "c2", score: -1, reason: "most-votes" } });
 });
+
+test("typed links (protocol 2): addCard keeps them, mergeCards joins the parents' links without duplicates", () => {
+  let s = party();
+  s = ok(addCard(s, { authorId: "m1", kind: "pitch", title: "A", oneLine: "a", links: [{ kind: "game", value: "cozy farm" }, { kind: "member", value: "m2" }] })).state;
+  s = ok(addCard(s, { authorId: "m2", kind: "pitch", title: "B", oneLine: "b", links: [{ kind: "game", value: "cozy farm" }, { kind: "url", value: "https://example.com" }] })).state;
+  s = ok(addCard(s, { authorId: "m2", kind: "pitch", title: "C", oneLine: "c" })).state;
+  assert.deepEqual(s.cards[0].links, [{ kind: "game", value: "cozy farm" }, { kind: "member", value: "m2" }]);
+  assert.equal("links" in s.cards[2], false, "no links given: none stored (version 1 shape)");
+  err(addCard(s, { authorId: "m1", kind: "idea", title: "x", oneLine: "y", links: [{ kind: "file" as never, value: "x" }] }), "invalid-input");
+  const m = ok(mergeCards(s, { cardIds: ["c1", "c2"], title: "AB", oneLine: "ab" })).state.cards.at(-1)!;
+  assert.deepEqual(m.links, [{ kind: "game", value: "cozy farm" }, { kind: "member", value: "m2" }, { kind: "url", value: "https://example.com" }]);
+  const given = ok(mergeCards(s, { cardIds: ["c1", "c2"], title: "AB", oneLine: "ab", links: [{ kind: "card", value: "c1" }] })).state.cards.at(-1)!;
+  assert.deepEqual(given.links, [{ kind: "card", value: "c1" }]);
+  const one = ok(mergeCards(s, { cardIds: ["c1", "c3"], title: "x", oneLine: "y" })).state.cards.at(-1)!;
+  assert.equal(one.links?.length, 2, "links from the one parent that has them");
+  const none = ok(mergeCards(ok(addCard(s, { authorId: "m1", kind: "pitch", title: "D", oneLine: "d" })).state, { cardIds: ["c3", "c4"], title: "x", oneLine: "y" })).state.cards.at(-1)!;
+  assert.equal("links" in none, false, "no parent links: none stored");
+});
+
+test("cardLinks: typed links as stored; version 1 refs read as typed links", async () => {
+  const { cardLinks, linkValues } = await import("../src/index.ts");
+  const base = { id: "c1", authorId: "m1", kind: "idea" as const, title: "t", oneLine: "o", votes: {} };
+  const v1 = { ...base, refs: ["card:c0", "to:m2", "vibe:cozy", "https://example.com/x", "a cozy farm game"] };
+  assert.deepEqual(cardLinks(v1), [
+    { kind: "card", value: "c0" },
+    { kind: "member", value: "m2" },
+    { kind: "vibe", value: "cozy" },
+    { kind: "url", value: "https://example.com/x" },
+    { kind: "game", value: "a cozy farm game" },
+  ]);
+  const v2 = { ...base, refs: ["ignored"], links: [{ kind: "card" as const, value: "c9" }] };
+  assert.deepEqual(cardLinks(v2), [{ kind: "card", value: "c9" }], "typed links win over old refs");
+  assert.deepEqual(linkValues(v1, "member"), ["m2"]);
+});

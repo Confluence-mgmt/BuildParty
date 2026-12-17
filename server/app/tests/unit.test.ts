@@ -7,7 +7,7 @@ import { loadConfig } from "../src/config.ts";
 import { Store, hashToken, newToken, events } from "../src/db.ts";
 import { Party, isServerAction, SERVER_ACTIONS } from "../src/party.ts";
 import { StubBuddyGateway } from "../src/buddy.ts";
-import { BoardState, ServerMessage } from "@buildparty/protocol";
+import { BoardState, PROTOCOL_VERSION, ServerMessage } from "@buildparty/protocol";
 import { tmpDb } from "./helpers.ts";
 
 // ------------------------------------------------------------------ patch
@@ -253,7 +253,7 @@ test("stub buddy greets and echoes through the link; messages fit the protocol",
   assert.equal(said.length, 2);
   assert.match(said[0].text, /Ana/);
   assert.match(said[1].text, /a cozy farm/);
-  const msg = { v: 1, type: "buddy-say", memberId: hostMemberId, buddyName: "Ana's buddy", text: said[1].text };
+  const msg = { v: PROTOCOL_VERSION, type: "buddy-say", memberId: hostMemberId, buddyName: "Ana's buddy", text: said[1].text };
   assert.ok(ServerMessage.safeParse(msg).success);
   store.close();
 });

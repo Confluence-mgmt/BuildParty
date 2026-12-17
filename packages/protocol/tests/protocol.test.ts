@@ -90,12 +90,15 @@ test("every client message type parses", () => {
     { type: "set-mode", mode: "leader", leaderId: "m2" },
     { type: "start-phase", phase: "ideate" },
     { type: "playtest", fun: 4, note: "more goo" },
+    { type: "realize-vote", answer: "b" },
+    { type: "reject-plan", reason: "more caves" },
+    { type: "skip-wait" },
   ];
   for (const m of msgs) {
     const r = parseClientMessage({ v: PROTOCOL_VERSION, ...m });
     assert.ok(r.success, `${m.type}: ${r.error?.message}`);
   }
-  assert.equal(ClientMessage.options.length, 8);
+  assert.equal(ClientMessage.options.length, 11);
 });
 
 test("client messages need the current version and a known type", () => {
@@ -124,4 +127,56 @@ test("server messages: state (full xor patch), buddy-say, notice", () => {
     false,
   );
   assert.equal(ServerMessage.safeParse({ v: PROTOCOL_VERSION, type: "notice", level: "fatal", text: "x" }).success, false);
+});
+
+// ------------------------------------------------------------ version 2 (T-15)
+
+test("version 2: cards take typed links; version 1 cards with free-text refs still parse", () => {
+  const base = { id: "c1", authorId: "m1", kind: "pitch", title: "Glow", oneLine: "Grow mushrooms", refs: [], votes: {} } as const;
+  const typed = { ...base, links: [{ kind: "game", value: "a cozy farm game" }, { kind: "card", value: "c0" }, { kind: "member", value: "m2" }] };
+  assert.deepEqual(Card.parse(typed).links, typed.links);
+  assert.equal(Card.safeParse({ ...base, links: [{ kind: "file", value: "x" }] }).success, false, "unknown link kinds are refused");
+  assert.equal(Card.safeParse({ ...base, links: [{ kind: "url", value: "" }] }).success, false, "empty values are refused");
+  assert.equal(Card.safeParse({ ...base, links: Array.from({ length: 21 }, () => ({ kind: "vibe", value: "v" })) }).success, false);
+  const v1 = { ...base, refs: ["card:c0", "to:m2", "Stardew-like"] };
+  assert.deepEqual(Card.parse(v1).refs, v1.refs, "version 1 refs still load");
+  assert.equal(Card.parse(v1).links, undefined);
+});
+
+test("version 2: client messages of version 1 and 2 parse, others do not", () => {
+  for (const v of [1, 2]) {
+    assert.equal(parseClientMessage({ v, type: "vote", cardId: "c1", value: 1 }).success, true, `v${v} vote`);
+  }
+  assert.equal(PROTOCOL_VERSION, 2);
+  assert.equal(parseClientMessage({ v: 3, type: "vote", cardId: "c1", value: 1 }).success, false);
+  assert.equal(parseClientMessage({ v: 2, type: "realize-vote", answer: "b" }).success, true);
+  assert.equal(parseClientMessage({ v: 2, type: "realize-vote", answer: "ok", lock: true }).success, true);
+  assert.equal(parseClientMessage({ v: 2, type: "realize-vote", answer: "" }).success, false);
+  assert.equal(parseClientMessage({ v: 2, type: "reject-plan", reason: "more caves" }).success, true);
+  assert.equal(parseClientMessage({ v: 2, type: "reject-plan", reason: " " }).success, false);
+  assert.equal(parseClientMessage({ v: 2, type: "skip-wait" }).success, true);
+  const join = parseClientMessage({ v: 2, type: "join", name: "Ana", memberToken: "tok" });
+  assert.equal(join.success && join.data.type === "join" && join.data.memberToken, "tok");
+});
+
+test("version 2: welcome and session are server messages", () => {
+  const welcome = { v: 2, type: "welcome", partyId: "p1", memberId: "m1", memberToken: "t", maxMembers: 6 };
+  assert.equal(parseServerMessage(welcome).success, true);
+  assert.equal(parseServerMessage({ ...welcome, v: 1 }).success, false, "server messages carry the current version");
+  const session = {
+    v: 2,
+    type: "session",
+    session: {
+      stage: "questions",
+      director: { stage: "done", canSkip: false },
+      question: { step: "kit", text: "Which kit?", options: [{ id: "a", label: "Platformer" }], recommended: "a", deadline: 1, votes: { m1: "a" } },
+      styleOptions: [{ id: "s1", label: "Soft pastel" }],
+      answers: [{ step: "kit", label: "Platformer", how: "votes" }],
+      plan: { revision: 1, approvals: ["m1"], rejections: [{ memberId: "m2", reason: "more caves" }], rule: "majority" },
+      build: { status: "done", playUrl: "/play/glow/" },
+    },
+  };
+  assert.equal(parseServerMessage(session).success, true);
+  assert.equal(parseServerMessage({ ...session, session: { stage: "dancing" } }).success, false);
+  assert.equal(parseServerMessage({ v: 2, type: "session", session: { stage: "idle" } }).success, true);
 });

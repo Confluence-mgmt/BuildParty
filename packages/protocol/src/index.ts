@@ -9,8 +9,16 @@
  */
 import { z } from "zod";
 
-/** Bump on any breaking change to a record or message shape. */
-export const PROTOCOL_VERSION = 1 as const;
+/**
+ * Bump on any change to a record or message shape. Version 2 (T-15) is
+ * additive over version 1: typed card links, `welcome`, `session`, realize
+ * votes, plan rejection and the host's skip. Every version 1 client message
+ * is still a valid message (saved parties replay), see CLIENT_VERSIONS.
+ */
+export const PROTOCOL_VERSION = 2 as const;
+
+/** Client message versions the server accepts: every change since 1 is additive. */
+export const CLIENT_VERSIONS = [1, 2] as const;
 
 // ---------------------------------------------------------------- primitives
 
@@ -86,6 +94,16 @@ export type VoteValue = z.infer<typeof VoteValue>;
 export const CardKind = z.enum(["pitch", "idea", "objection", "merged"]);
 export type CardKind = z.infer<typeof CardKind>;
 
+export const CardLinkKind = z
+  .enum(["game", "url", "image", "card", "member", "vibe"])
+  .describe("game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id");
+export type CardLinkKind = z.infer<typeof CardLinkKind>;
+
+export const CardLink = z
+  .object({ kind: CardLinkKind, value: z.string().trim().min(1).max(512) })
+  .describe("A typed reference on a card (version 2; replaces the free-text refs)");
+export type CardLink = z.infer<typeof CardLink>;
+
 export const Card = z
   .object({
     id: Id,
@@ -93,7 +111,8 @@ export const Card = z
     kind: CardKind,
     title: ShortText,
     oneLine: z.string().trim().min(1).max(280),
-    refs: z.array(z.string().max(512)).max(20).describe("Games, images or links the card points to"),
+    refs: z.array(z.string().max(512)).max(20).describe("Version 1 free-text references, kept so saved parties load; new cards use links"),
+    links: z.array(CardLink).max(20).optional().describe("Typed references: games, links, images, other cards, members, vibes"),
     imageUrl: Url.optional(),
     votes: z.record(Id, VoteValue).describe("memberId to +1 or -1; a member has at most one vote per card"),
     parentIds: z.array(Id).optional().describe("For merged cards: the cards it merges"),
@@ -188,48 +207,68 @@ export type BoardState = z.infer<typeof BoardState>;
 // ----------------------------------------------------------------- messages
 
 const v = z.literal(PROTOCOL_VERSION).describe("Protocol version");
+/** Client messages: any supported version (all changes since 1 are additive). */
+const cv = z.union([z.literal(1), z.literal(2)]).describe("Protocol version (1 or 2)");
+const Token = z.string().min(1).max(256);
 
 export const JoinMsg = z.object({
-  v,
+  v: cv,
   type: z.literal("join"),
   name: ShortText,
-  inviteToken: z.string().min(1).max(256).optional().describe("Absent only for the host creating the party"),
+  inviteToken: Token.optional().describe("A new guest joins with an invite"),
+  hostToken: Token.optional().describe("The host joins (from POST /parties)"),
+  memberToken: Token.optional().describe("Rejoin as the same member (from welcome)"),
   buddy: Buddy.optional().describe("Buddy name and voice; server picks a default when absent"),
 });
 
 export const ChatToBuddyMsg = z.object({
-  v,
+  v: cv,
   type: z.literal("chat-to-buddy"),
   text: LongText,
 });
 
 export const VoteMsg = z.object({
-  v,
+  v: cv,
   type: z.literal("vote"),
   cardId: Id,
   value: z.union([z.literal(1), z.literal(-1), z.literal(0)]).describe("0 takes the vote back"),
 });
 
 export const ClaimLaneMsg = z.object({
-  v,
+  v: cv,
   type: z.literal("claim-lane"),
   laneId: Id,
   release: z.boolean().optional().describe("True gives the lane back to the Director"),
 });
 
-export const ApprovePlanMsg = z.object({ v, type: z.literal("approve-plan") });
+export const ApprovePlanMsg = z.object({ v: cv, type: z.literal("approve-plan") });
 
 export const SetModeMsg = z.object({
-  v,
+  v: cv,
   type: z.literal("set-mode"),
   mode: PartyMode,
   leaderId: Id.optional().describe("Required in leader mode"),
 });
 
-export const StartPhaseMsg = z.object({ v, type: z.literal("start-phase"), phase: Phase });
+export const StartPhaseMsg = z.object({ v: cv, type: z.literal("start-phase"), phase: Phase });
+
+export const RealizeVoteMsg = z.object({
+  v: cv,
+  type: z.literal("realize-vote"),
+  answer: ShortText.describe("An option id or letter, the member's own words, or \"ok\" for the recommended answer"),
+  lock: z.boolean().optional().describe("Host (or leader) only: settle the question with this answer now"),
+});
+
+export const RejectPlanMsg = z.object({
+  v: cv,
+  type: z.literal("reject-plan"),
+  reason: LongText.describe("What to change; the Producer revises when the rejection carries"),
+});
+
+export const SkipWaitMsg = z.object({ v: cv, type: z.literal("skip-wait") }).describe("Host (or leader): end the Director's current wait now");
 
 export const PlaytestMsg = z.object({
-  v,
+  v: cv,
   type: z.literal("playtest"),
   fun: z.number().int().min(1).max(5).optional(),
   note: LongText.optional().describe("What to change"),
@@ -245,6 +284,9 @@ export const ClientMessage = z
     SetModeMsg,
     StartPhaseMsg,
     PlaytestMsg,
+    RealizeVoteMsg,
+    RejectPlanMsg,
+    SkipWaitMsg,
   ])
   .describe("Client to server");
 export type ClientMessage = z.infer<typeof ClientMessage>;
@@ -282,8 +324,73 @@ export const NoticeMsg = z.object({
   text: LongText,
 });
 
+export const WelcomeMsg = z
+  .object({
+    v,
+    type: z.literal("welcome"),
+    partyId: Id,
+    memberId: Id.describe("Who this connection is in the party"),
+    memberToken: Token.describe("Join again as this member later (keep it private)"),
+    maxMembers: z.number().int().positive(),
+  })
+  .describe("Sent once per join, before the first state");
+export type WelcomeMsg = z.infer<typeof WelcomeMsg>;
+
+export const RealizeOption = z.object({ id: z.string().min(1).max(64), label: z.string().trim().min(1).max(280) });
+
+export const SessionStage = z
+  .enum(["idle", "ideate", "questions", "approval", "revising", "approved", "building", "built", "failed"])
+  .describe("Where the party's agents are: the Director ideating, realize questions, plan approval, the build");
+
+export const Session = z
+  .object({
+    stage: SessionStage,
+    director: z
+      .object({ stage: z.string().max(32), canSkip: z.boolean() })
+      .optional()
+      .describe("The Director's ideate stage; canSkip when the host (or leader) may end the wait"),
+    question: z
+      .object({
+        step: z.string().max(32),
+        text: LongText,
+        options: z.array(RealizeOption).max(12),
+        recommended: z.string().max(64),
+        deadline: z.number().int().nonnegative().describe("Epoch ms: after it, non-voters take the recommended answer"),
+        votes: z.record(Id, z.string().max(200)).describe("memberId to the option id (or own words) they voted"),
+      })
+      .optional()
+      .describe("The open realize vote"),
+    styleOptions: z.array(RealizeOption).max(6).optional().describe("The Art Director's looks for this game"),
+    style: z.string().max(280).optional().describe("The look the group picked"),
+    answers: z
+      .array(z.object({ step: z.string().max(32), label: z.string().max(280), how: z.enum(["votes", "lock", "timeout"]) }))
+      .max(12)
+      .optional()
+      .describe("Realize answers so far"),
+    plan: z
+      .object({
+        revision: z.number().int().positive(),
+        approvals: z.array(Id),
+        rejections: z.array(z.object({ memberId: Id, reason: z.string().max(4000) })),
+        rule: z.enum(["majority", "leader", "host"]).describe("Who approves: a majority, the leader, or the host"),
+      })
+      .optional(),
+    build: z
+      .object({
+        status: z.enum(["queued", "running", "done", "failed"]),
+        detail: z.string().max(1000).optional(),
+        playUrl: z.string().max(2048).optional().describe("Where everyone plays the build (absolute, or a path on the party server)"),
+      })
+      .optional(),
+  })
+  .describe("Agent state outside the Board (not saved; rebuilt by the server)");
+export type Session = z.infer<typeof Session>;
+
+export const SessionMsg = z.object({ v, type: z.literal("session"), session: Session }).describe("The whole session, on join and on every change");
+export type SessionMsg = z.infer<typeof SessionMsg>;
+
 export const ServerMessage = z
-  .union([StateMsg, BuddySayMsg, NoticeMsg])
+  .union([StateMsg, BuddySayMsg, NoticeMsg, WelcomeMsg, SessionMsg])
   .describe("Server to client");
 export type ServerMessage = z.infer<typeof ServerMessage>;
 
@@ -293,6 +400,7 @@ export const SCHEMAS = {
   Member,
   Buddy,
   Card,
+  CardLink,
   Lane,
   Task,
   Gate,
@@ -300,6 +408,7 @@ export const SCHEMAS = {
   StatusLine,
   Callout,
   BoardState,
+  Session,
   ClientMessage,
   ServerMessage,
 } as const;

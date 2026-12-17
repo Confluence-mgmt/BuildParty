@@ -89,6 +89,8 @@ export interface FlowState {
   /** The question as last shown (so the default used is the one the player saw). */
   question?: Question;
   pending?: Pending;
+  /** A party flow (T-15): co-op and multiplayer pitches are expected, not parked. Absent: solo. */
+  party?: boolean;
 }
 
 export interface AnswerReply {
@@ -399,10 +401,10 @@ async function refine(model: FlowModel, st: FlowState, base: Question): Promise<
   // The model may personalise free-text defaults, never option ids, and never with IP or scope creep.
   if (base.step === "coreLoop") {
     const rec = clean(r.recommended, 300);
-    if (rec && rec.length >= 8 && !findCreep(rec).length) q.recommended = rec;
+    if (rec && rec.length >= 8 && !findCreep(rec, st).length) q.recommended = rec;
   }
   if (base.step === "mechanics" && Array.isArray(r.mechanics)) {
-    const list = r.mechanics.map((m) => clean(m, 160)).filter((m): m is string => !!m && m.length >= 3 && !findCreep(m).length);
+    const list = r.mechanics.map((m) => clean(m, 160)).filter((m): m is string => !!m && m.length >= 3 && !findCreep(m, st).length);
     if (list.length >= 1 && list.length <= 3 && list.length === r.mechanics.length && list.every((m) => !m.includes(";"))) {
       q.recommendedList = list;
       q.recommended = list.join("; ");
@@ -453,7 +455,7 @@ function handle(st: FlowState, q: Question, raw: string, useDefault: boolean): R
   }
   // Free-text fields obey the same scope rules as the pitch: creep is parked, the default kept.
   if (!useDefault && FREE_TEXT.includes(step) && !(q.options && matchOption(raw, q.options))) {
-    const creep = findCreep(raw);
+    const creep = findCreep(raw, st);
     if (creep.length) {
       return dflt({ cut: laterOf(creep), note: `That adds more than one sitting can hold, so I kept the recommended answer and parked for later: ${laterOf(creep).join("; ")}.` });
     }
@@ -506,11 +508,11 @@ function handle(st: FlowState, q: Question, raw: string, useDefault: boolean): R
     case "mechanics": {
       if (useDefault) return dflt();
       const items = splitList(raw).map((m) => cap(m.slice(0, 160))).filter((m) => m.length >= 3);
-      const fits = items.filter((m) => !findCreep(m).length);
-      const creep = items.filter((m) => findCreep(m).length);
+      const fits = items.filter((m) => !findCreep(m, st).length);
+      const creep = items.filter((m) => findCreep(m, st).length);
       const kept = fits.slice(0, 3);
       // Parked: scope-creep items under their Later label, extra mechanics in the player's words.
-      const parked = [...new Set([...creep.map((m) => laterOf(findCreep(m))[0]), ...fits.slice(3)])];
+      const parked = [...new Set([...creep.map((m) => laterOf(findCreep(m, st))[0]), ...fits.slice(3)])];
       if (!kept.length) {
         return dflt(parked.length
           ? { cut: parked, note: "None of those fit one sitting, so I kept the recommended three and parked yours for later." }
@@ -525,7 +527,7 @@ function handle(st: FlowState, q: Question, raw: string, useDefault: boolean): R
     case "scope": {
       if (useDefault) return dflt();
       const o = matchOption(raw, SCOPES);
-      const creep = findCreep(raw);
+      const creep = findCreep(raw, st);
       const big = o?.id === "bigger" || creep.length > 0 || /\b(hours?|levels|full|big|long|huge|epic)\b/i.test(raw);
       if (big) {
         a.scope = "one-sitting";
@@ -565,10 +567,15 @@ function handle(st: FlowState, q: Question, raw: string, useDefault: boolean): R
     case "players": {
       if (useDefault) return dflt();
       const o = matchOption(raw, PLAYERS);
+      // Solo rules on purpose: this step asks exactly whether the game is multiplayer.
       const multi = (o && o.id !== "solo") || (!o && findCreep(raw).some((c) => c.later.startsWith("Multiplayer"))) || /\b([2-9]|two|three|four) players?\b/i.test(raw);
       a.players = "solo";
       if (multi) {
         const what = o?.id === "local" || /screen|couch|local/i.test(raw) ? "Local multiplayer on one screen" : "Online play with friends";
+        if (st.party) {
+          // A party game is meant to be played together: keep the wish as the next step, not a scope cut.
+          return { step, value: "solo", usedDefault: false, cut: [`${what} (the live world, M3)`], note: "Playing together online comes with the live world; the first build plays solo so everyone can try it right away." };
+        }
         return { step, value: "solo", usedDefault: false, cut: [`${what} (comes with the party layer in M2)`], note: "Playing together comes with the party layer; this first version is 1 player." };
       }
       return { step, value: "solo", usedDefault: false };
@@ -584,13 +591,13 @@ function handle(st: FlowState, q: Question, raw: string, useDefault: boolean): R
 
 function acceptPitch(st: FlowState, q: Question, raw: string): Reply {
   const step = q.step;
-  const creep = findCreep(raw);
+  const creep = findCreep(raw, st);
   if (creep.length) {
-    const t = trimCreep(raw);
+    const t = trimCreep(raw, st);
     const fallback = VIBES.find((v) => v.genre === (detectGenre(raw)?.id ?? DEFAULT_GENRE))?.pitch ?? VIBES[1].pitch;
     const trimmed = `${t.kept.slice(0, 250).trim()} you can finish in one sitting.`;
     // Fall back to a stock pitch when trimming left too little, or anything that still reads as creep.
-    const kept = t.kept.length >= 8 && t.cut.length && !findCreep(trimmed).length && !findIp(trimmed) ? trimmed : fallback;
+    const kept = t.kept.length >= 8 && t.cut.length && !findCreep(trimmed, st).length && !findIp(trimmed) ? trimmed : fallback;
     const message =
       `That's several games in one. For a version you can play in about 10 minutes I'd keep: "${kept}" ` +
       `and park for later: ${t.cut.join("; ")}. Say "ok" to go with that, or write a smaller pitch.`;

@@ -30,7 +30,7 @@ await director.skip(memberId);
 |---|---|
 | everyone | wait for every connected member's pitch, post overlap and conflict lines (`idea` cards by `director`), 2 or 3 `merged` cards, vote, `tally`, runoff on a tie |
 | leader | the leader's pitch is the base; other members' pitches and ideas, and a fix card per objection, are suggestions; the leader's +1 takes, -1 passes; one merged card |
-| inspire | 4 vibe chips (`idea` cards, refs `vibe:<id>`), vote, 3 `pitch` cards, vote with runoff |
+| inspire | 4 vibe chips (`idea` cards with a `vibe` link), vote, 3 `pitch` cards, vote with runoff |
 
 ## Files
 

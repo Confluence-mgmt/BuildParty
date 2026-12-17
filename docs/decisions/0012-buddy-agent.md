@@ -22,10 +22,10 @@ buddy cards), T-15 (wires the hub into the PartyRoom).
 3. **Reactions are votes, words are cards.** A quick reaction to someone
    else's card ("love it", "not for me") is the friend's own vote and is cast
    directly. A worry or an add-on becomes an objection or idea card with
-   `refs: ["card:<id>"]`, and goes through "May I post this?".
+   a `card` link (protocol 2; `card:<id>` in v1 refs), and goes through "May I post this?".
 4. **Leader mode.** A non-leader's buddy skips the pitch interview and
    collects add-ons (idea cards) and worries (objection cards) with
-   `refs: ["to:<leaderId>"]`. The leader's buddy runs the normal interview.
+   a `member` link to the leader (`to:<leaderId>` in v1 refs). The leader's buddy runs the normal interview.
    [guess: worries as objection cards rather than idea cards, so the
    Director can tell them apart; objections are not votable in T-09.]
 5. **Interview = T-06 ideate steps.** `FlowSession` from `server/flow` runs

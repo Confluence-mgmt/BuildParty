@@ -2,7 +2,7 @@
 
 # BuildParty protocol
 
-Protocol version: **1**. Every message carries `v: 1`.
+Protocol version: **2**. Every message carries `v: 2`.
 The party server rejects other versions with a `notice` of level `error`.
 
 Records live on the shared Board (`BoardState`). Clients send `ClientMessage`s and
@@ -14,6 +14,7 @@ receive `ServerMessage`s. Board actions are pure functions in `packages/board`.
 - [Member](#member)
 - [Buddy](#buddy)
 - [Card](#card)
+- [CardLink](#cardlink)
 - [Lane](#lane)
 - [Task](#task)
 - [Gate](#gate)
@@ -21,6 +22,7 @@ receive `ServerMessage`s. Board actions are pure functions in `packages/board`.
 - [StatusLine](#statusline)
 - [Callout](#callout)
 - [BoardState](#boardstate)
+- [Session](#session)
 - [ClientMessage](#clientmessage)
 - [ServerMessage](#servermessage)
 
@@ -257,7 +259,40 @@ A pitch, idea, objection or Director-merged pitch on the Board
         "type": "string",
         "maxLength": 512
       },
-      "description": "Games, images or links the card points to"
+      "description": "Version 1 free-text references, kept so saved parties load; new cards use links"
+    },
+    "links": {
+      "description": "Typed references: games, links, images, other cards, members, vibes",
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "game",
+              "url",
+              "image",
+              "card",
+              "member",
+              "vibe"
+            ],
+            "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id"
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "required": [
+          "kind",
+          "value"
+        ],
+        "additionalProperties": false,
+        "description": "A typed reference on a card (version 2; replaces the free-text refs)"
+      }
     },
     "imageUrl": {
       "type": "string",
@@ -310,6 +345,41 @@ A pitch, idea, objection or Director-merged pitch on the Board
   ],
   "additionalProperties": false,
   "description": "A pitch, idea, objection or Director-merged pitch on the Board"
+}
+```
+
+## CardLink
+
+A typed reference on a card (version 2; replaces the free-text refs)
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string",
+      "enum": [
+        "game",
+        "url",
+        "image",
+        "card",
+        "member",
+        "vibe"
+      ],
+      "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id"
+    },
+    "value": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    }
+  },
+  "required": [
+    "kind",
+    "value"
+  ],
+  "additionalProperties": false,
+  "description": "A typed reference on a card (version 2; replaces the free-text refs)"
 }
 ```
 
@@ -852,7 +922,40 @@ Everything on the shared Board; the party server holds one per party
               "type": "string",
               "maxLength": 512
             },
-            "description": "Games, images or links the card points to"
+            "description": "Version 1 free-text references, kept so saved parties load; new cards use links"
+          },
+          "links": {
+            "description": "Typed references: games, links, images, other cards, members, vibes",
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "game",
+                    "url",
+                    "image",
+                    "card",
+                    "member",
+                    "vibe"
+                  ],
+                  "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id"
+                },
+                "value": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "additionalProperties": false,
+              "description": "A typed reference on a card (version 2; replaces the free-text refs)"
+            }
           },
           "imageUrl": {
             "type": "string",
@@ -1128,6 +1231,278 @@ Everything on the shared Board; the party server holds one per party
 }
 ```
 
+## Session
+
+Agent state outside the Board (not saved; rebuilt by the server)
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "stage": {
+      "type": "string",
+      "enum": [
+        "idle",
+        "ideate",
+        "questions",
+        "approval",
+        "revising",
+        "approved",
+        "building",
+        "built",
+        "failed"
+      ],
+      "description": "Where the party's agents are: the Director ideating, realize questions, plan approval, the build"
+    },
+    "director": {
+      "description": "The Director's ideate stage; canSkip when the host (or leader) may end the wait",
+      "type": "object",
+      "properties": {
+        "stage": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "canSkip": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "stage",
+        "canSkip"
+      ],
+      "additionalProperties": false
+    },
+    "question": {
+      "description": "The open realize vote",
+      "type": "object",
+      "properties": {
+        "step": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "options": {
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 280
+              }
+            },
+            "required": [
+              "id",
+              "label"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "recommended": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "deadline": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Epoch ms: after it, non-voters take the recommended answer"
+        },
+        "votes": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "description": "memberId to the option id (or own words) they voted"
+        }
+      },
+      "required": [
+        "step",
+        "text",
+        "options",
+        "recommended",
+        "deadline",
+        "votes"
+      ],
+      "additionalProperties": false
+    },
+    "styleOptions": {
+      "description": "The Art Director's looks for this game",
+      "maxItems": 6,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 280
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "style": {
+      "description": "The look the group picked",
+      "type": "string",
+      "maxLength": 280
+    },
+    "answers": {
+      "description": "Realize answers so far",
+      "maxItems": 12,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "step": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 280
+          },
+          "how": {
+            "type": "string",
+            "enum": [
+              "votes",
+              "lock",
+              "timeout"
+            ]
+          }
+        },
+        "required": [
+          "step",
+          "label",
+          "how"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "plan": {
+      "type": "object",
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "approvals": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+          }
+        },
+        "rejections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "memberId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "memberId",
+              "reason"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "rule": {
+          "type": "string",
+          "enum": [
+            "majority",
+            "leader",
+            "host"
+          ],
+          "description": "Who approves: a majority, the leader, or the host"
+        }
+      },
+      "required": [
+        "revision",
+        "approvals",
+        "rejections",
+        "rule"
+      ],
+      "additionalProperties": false
+    },
+    "build": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "queued",
+            "running",
+            "done",
+            "failed"
+          ]
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "playUrl": {
+          "description": "Where everyone plays the build (absolute, or a path on the party server)",
+          "type": "string",
+          "maxLength": 2048
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "stage"
+  ],
+  "additionalProperties": false,
+  "description": "Agent state outside the Board (not saved; rebuilt by the server)"
+}
+```
+
 ## ClientMessage
 
 Client to server
@@ -1139,9 +1514,17 @@ Client to server
       "type": "object",
       "properties": {
         "v": {
-          "type": "number",
-          "const": 1,
-          "description": "Protocol version"
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            }
+          ],
+          "description": "Protocol version (1 or 2)"
         },
         "type": {
           "type": "string",
@@ -1153,7 +1536,19 @@ Client to server
           "maxLength": 200
         },
         "inviteToken": {
-          "description": "Absent only for the host creating the party",
+          "description": "A new guest joins with an invite",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "hostToken": {
+          "description": "The host joins (from POST /parties)",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "memberToken": {
+          "description": "Rejoin as the same member (from welcome)",
           "type": "string",
           "minLength": 1,
           "maxLength": 256
@@ -1191,9 +1586,17 @@ Client to server
       "type": "object",
       "properties": {
         "v": {
-          "type": "number",
-          "const": 1,
-          "description": "Protocol version"
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            }
+          ],
+          "description": "Protocol version (1 or 2)"
         },
         "type": {
           "type": "string",
@@ -1216,9 +1619,17 @@ Client to server
       "type": "object",
       "properties": {
         "v": {
-          "type": "number",
-          "const": 1,
-          "description": "Protocol version"
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            }
+          ],
+          "description": "Protocol version (1 or 2)"
         },
         "type": {
           "type": "string",
@@ -1261,9 +1672,17 @@ Client to server
       "type": "object",
       "properties": {
         "v": {
-          "type": "number",
-          "const": 1,
-          "description": "Protocol version"
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            }
+          ],
+          "description": "Protocol version (1 or 2)"
         },
         "type": {
           "type": "string",
@@ -1292,9 +1711,17 @@ Client to server
       "type": "object",
       "properties": {
         "v": {
-          "type": "number",
-          "const": 1,
-          "description": "Protocol version"
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            }
+          ],
+          "description": "Protocol version (1 or 2)"
         },
         "type": {
           "type": "string",
@@ -1311,9 +1738,17 @@ Client to server
       "type": "object",
       "properties": {
         "v": {
-          "type": "number",
-          "const": 1,
-          "description": "Protocol version"
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            }
+          ],
+          "description": "Protocol version (1 or 2)"
         },
         "type": {
           "type": "string",
@@ -1347,9 +1782,17 @@ Client to server
       "type": "object",
       "properties": {
         "v": {
-          "type": "number",
-          "const": 1,
-          "description": "Protocol version"
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            }
+          ],
+          "description": "Protocol version (1 or 2)"
         },
         "type": {
           "type": "string",
@@ -1378,9 +1821,17 @@ Client to server
       "type": "object",
       "properties": {
         "v": {
-          "type": "number",
-          "const": 1,
-          "description": "Protocol version"
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            }
+          ],
+          "description": "Protocol version (1 or 2)"
         },
         "type": {
           "type": "string",
@@ -1403,6 +1854,106 @@ Client to server
         "type"
       ],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            }
+          ],
+          "description": "Protocol version (1 or 2)"
+        },
+        "type": {
+          "type": "string",
+          "const": "realize-vote"
+        },
+        "answer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "An option id or letter, the member's own words, or \"ok\" for the recommended answer"
+        },
+        "lock": {
+          "description": "Host (or leader) only: settle the question with this answer now",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "answer"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            }
+          ],
+          "description": "Protocol version (1 or 2)"
+        },
+        "type": {
+          "type": "string",
+          "const": "reject-plan"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "What to change; the Producer revises when the rejection carries"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            }
+          ],
+          "description": "Protocol version (1 or 2)"
+        },
+        "type": {
+          "type": "string",
+          "const": "skip-wait"
+        }
+      },
+      "required": [
+        "v",
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "Host (or leader): end the Director's current wait now"
     }
   ],
   "description": "Client to server"
@@ -1421,7 +1972,7 @@ Server to client
       "properties": {
         "v": {
           "type": "number",
-          "const": 1,
+          "const": 2,
           "description": "Protocol version"
         },
         "type": {
@@ -1630,7 +2181,40 @@ Server to client
                       "type": "string",
                       "maxLength": 512
                     },
-                    "description": "Games, images or links the card points to"
+                    "description": "Version 1 free-text references, kept so saved parties load; new cards use links"
+                  },
+                  "links": {
+                    "description": "Typed references: games, links, images, other cards, members, vibes",
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "game",
+                            "url",
+                            "image",
+                            "card",
+                            "member",
+                            "vibe"
+                          ],
+                          "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id"
+                        },
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 512
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "value"
+                      ],
+                      "additionalProperties": false,
+                      "description": "A typed reference on a card (version 2; replaces the free-text refs)"
+                    }
                   },
                   "imageUrl": {
                     "type": "string",
@@ -1943,7 +2527,7 @@ Server to client
       "properties": {
         "v": {
           "type": "number",
-          "const": 1,
+          "const": 2,
           "description": "Protocol version"
         },
         "type": {
@@ -1982,7 +2566,7 @@ Server to client
       "properties": {
         "v": {
           "type": "number",
-          "const": 1,
+          "const": 2,
           "description": "Protocol version"
         },
         "type": {
@@ -2015,6 +2599,341 @@ Server to client
         "text"
       ],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 2,
+          "description": "Protocol version"
+        },
+        "type": {
+          "type": "string",
+          "const": "welcome"
+        },
+        "partyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+        },
+        "memberId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Who this connection is in the party"
+        },
+        "memberToken": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "Join again as this member later (keep it private)"
+        },
+        "maxMembers": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "partyId",
+        "memberId",
+        "memberToken",
+        "maxMembers"
+      ],
+      "additionalProperties": false,
+      "description": "Sent once per join, before the first state"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 2,
+          "description": "Protocol version"
+        },
+        "type": {
+          "type": "string",
+          "const": "session"
+        },
+        "session": {
+          "type": "object",
+          "properties": {
+            "stage": {
+              "type": "string",
+              "enum": [
+                "idle",
+                "ideate",
+                "questions",
+                "approval",
+                "revising",
+                "approved",
+                "building",
+                "built",
+                "failed"
+              ],
+              "description": "Where the party's agents are: the Director ideating, realize questions, plan approval, the build"
+            },
+            "director": {
+              "description": "The Director's ideate stage; canSkip when the host (or leader) may end the wait",
+              "type": "object",
+              "properties": {
+                "stage": {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                "canSkip": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "stage",
+                "canSkip"
+              ],
+              "additionalProperties": false
+            },
+            "question": {
+              "description": "The open realize vote",
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "maxLength": 32
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4000
+                },
+                "options": {
+                  "maxItems": 12,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64
+                      },
+                      "label": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 280
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "recommended": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "deadline": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Epoch ms: after it, non-voters take the recommended answer"
+                },
+                "votes": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_-]+$",
+                    "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "description": "memberId to the option id (or own words) they voted"
+                }
+              },
+              "required": [
+                "step",
+                "text",
+                "options",
+                "recommended",
+                "deadline",
+                "votes"
+              ],
+              "additionalProperties": false
+            },
+            "styleOptions": {
+              "description": "The Art Director's looks for this game",
+              "maxItems": 6,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 280
+                  }
+                },
+                "required": [
+                  "id",
+                  "label"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "style": {
+              "description": "The look the group picked",
+              "type": "string",
+              "maxLength": 280
+            },
+            "answers": {
+              "description": "Realize answers so far",
+              "maxItems": 12,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "maxLength": 32
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 280
+                  },
+                  "how": {
+                    "type": "string",
+                    "enum": [
+                      "votes",
+                      "lock",
+                      "timeout"
+                    ]
+                  }
+                },
+                "required": [
+                  "step",
+                  "label",
+                  "how"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "plan": {
+              "type": "object",
+              "properties": {
+                "revision": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "approvals": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_-]+$",
+                    "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                  }
+                },
+                "rejections": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "memberId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "pattern": "^[A-Za-z0-9_-]+$",
+                        "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "maxLength": 4000
+                      }
+                    },
+                    "required": [
+                      "memberId",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "rule": {
+                  "type": "string",
+                  "enum": [
+                    "majority",
+                    "leader",
+                    "host"
+                  ],
+                  "description": "Who approves: a majority, the leader, or the host"
+                }
+              },
+              "required": [
+                "revision",
+                "approvals",
+                "rejections",
+                "rule"
+              ],
+              "additionalProperties": false
+            },
+            "build": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "queued",
+                    "running",
+                    "done",
+                    "failed"
+                  ]
+                },
+                "detail": {
+                  "type": "string",
+                  "maxLength": 1000
+                },
+                "playUrl": {
+                  "description": "Where everyone plays the build (absolute, or a path on the party server)",
+                  "type": "string",
+                  "maxLength": 2048
+                }
+              },
+              "required": [
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "stage"
+          ],
+          "additionalProperties": false,
+          "description": "Agent state outside the Board (not saved; rebuilt by the server)"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "session"
+      ],
+      "additionalProperties": false,
+      "description": "The whole session, on join and on every change"
     }
   ],
   "description": "Server to client"

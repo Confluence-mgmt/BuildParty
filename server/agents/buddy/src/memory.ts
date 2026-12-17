@@ -2,6 +2,7 @@
 // conversation state, kept per member behind a storage interface. The party
 // server (T-10/T-15) gives it a SQLite-backed store; tests and dev use memory.
 import type { FlowState } from "../../../flow/src/engine.ts";
+import type { CardLink } from "@buildparty/protocol";
 import type { BuddyCardKind } from "./types.ts";
 
 export interface Turn {
@@ -24,7 +25,8 @@ export interface Draft {
   kind: BuddyCardKind;
   title: string;
   oneLine: string;
-  refs: string[];
+  /** Typed links (protocol 2). Optional: drafts saved before T-15 have none. */
+  links?: CardLink[];
   /** What happens after it is posted or dropped. */
   then: "idle" | "collect";
   /** Why we draft it: shapes the wording of the ask. */

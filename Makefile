@@ -27,10 +27,13 @@ web-test: packages-test
 	cd app/web && npx playwright test
 
 # T-10 party server (server/app): typecheck, unit tests, 3-client integration
-# test with a server restart, and a SIGKILL crash-restart test. Needs the
-# shared packages built (packages-test, or the line below when run alone).
+# test with a server restart, and a SIGKILL crash-restart test; T-15 adds the
+# real buddy in a real room (imports server/agents/buddy and server/flow). Needs
+# the shared packages built (packages-test, or the line below when run alone).
 app-test:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
+	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
+	test -d server/agents/buddy/node_modules || (cd server/agents/buddy && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/app && npm ci --no-audit --no-fund --loglevel=error
 	cd server/app && npm run typecheck && npm test
 

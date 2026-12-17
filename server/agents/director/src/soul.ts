@@ -92,7 +92,7 @@ export function mechanicsFor(addOns: Card[], genre: Genre): { mechanics: string[
     if (c.kind !== "idea" || c.authorId === "director") continue;
     const text = oneLine(c.oneLine);
     if (findIp(text)) continue;
-    if (findCreep(text).length) {
+    if (findCreep(text, { party: true }).length) {
       later.push(clip(text, 160));
       continue;
     }
@@ -117,8 +117,11 @@ export function flowStateFor(input: SoulInput, slug: string): FlowState {
   if (ip) pitch = ip.take;
 
   // Scope check: cut what won't fit one sitting; park it in Later.
-  const trimmed = trimCreep(pitch);
+  // Inside a party co-op and multiplayer are expected (T-15): the pitch keeps them,
+  // and online play is noted as the next step because the first build plays solo.
+  const trimmed = trimCreep(pitch, { party: true });
   for (const c of trimmed.cut) later.push(PARTY_LATER[c] ?? c);
+  if (findCreep(pitch).some((c) => PARTY_LATER[c.later])) later.push(PARTY_LATER["Multiplayer (comes with the party layer in M2)"]);
   if (trimmed.kept.length >= 8) pitch = trimmed.kept;
   else if (trimmed.cut.length) pitch = `${clip(winner.title, 120)}: a small game for one sitting.`;
   pitch = clip(pitch, 300);
@@ -161,6 +164,7 @@ export function flowStateFor(input: SoulInput, slug: string): FlowState {
     later: [...new Set(later.filter((l) => l && !findIp(l)))],
     redirects: [],
     history: [],
+    party: true,
   };
 }
 

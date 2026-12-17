@@ -99,6 +99,8 @@ export class RealizeSession {
   async start(): Promise<void> {
     if (this.stage !== "idle") throw new Error("realize already started");
     this.flow = new FlowSession(this.o.game, this.o.flowModel);
+    // A party flow: co-op and multiplayer answers are expected, not parked (T-15).
+    this.flow.state.party = true;
     const given: Partial<Record<StepId, string | undefined>> = {
       pitch: this.o.ideate.pitch,
       genre: this.o.ideate.genre,

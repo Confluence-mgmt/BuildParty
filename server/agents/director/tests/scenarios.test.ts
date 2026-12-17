@@ -5,6 +5,7 @@ import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import { findIp } from "../../../flow/src/guard.ts";
 import { KITS } from "../../../flow/src/kits.ts";
+import { linkValues } from "@buildparty/board";
 import { FakeDirectorModel } from "../src/fake.ts";
 import { TestParty } from "./helpers.ts";
 
@@ -187,9 +188,9 @@ describe("one leader", () => {
     const base = await p.pitch("m2", COZY[0], COZY[1]);
     assert.equal(p.director.stage, "review");
     assert.equal(p.director.baseId, base);
-    const fix = p.byDirector("idea").find((c) => c.refs.includes(`card:${worry}`));
+    const fix = p.byDirector("idea").find((c) => linkValues(c, "card").includes(worry));
     assert.ok(fix, "the worry gets a fix card the leader can vote on");
-    assert.ok(fix!.refs.includes("to:m2"));
+    assert.ok(linkValues(fix!, "member").includes("m2"));
     assert.match(p.statusText(), /Ana: \+1 a suggestion/);
 
     await p.vote("m1", addOn);
@@ -242,14 +243,14 @@ describe("inspire us", () => {
     await p.startIdeate();
     const vibes = p.byDirector("idea");
     assert.equal(vibes.length, 4, "4 vibe chips");
-    const cozy = vibes.find((v) => v.refs.includes("vibe:cozy"))!;
-    const silly = vibes.find((v) => v.refs.includes("vibe:silly"))!;
+    const cozy = vibes.find((v) => linkValues(v, "vibe").includes("cozy"))!;
+    const silly = vibes.find((v) => linkValues(v, "vibe").includes("silly"))!;
     await p.vote("m1", cozy.id);
     await p.vote("m2", cozy.id);
     await p.vote("m3", silly.id);
     const pitches = p.byDirector("pitch");
     assert.equal(pitches.length, 3, "3 pitch cards for the vibe");
-    assert.ok(pitches.every((c) => c.refs.includes("vibe:cozy")));
+    assert.ok(pitches.every((c) => linkValues(c, "vibe").includes("cozy")));
     for (const m of ["m1", "m2", "m3"]) await p.vote(m, pitches[1].id);
     const g = assertDone(p);
     assert.equal(g.soul.tone, "Calm and cozy");
@@ -265,7 +266,7 @@ describe("inspire us", () => {
     });
     const p = new TestParty(undefined, { mode: "inspire", model });
     await p.startIdeate();
-    const v = (id: string) => p.byDirector("idea").find((c) => c.refs.includes(`vibe:${id}`))!.id;
+    const v = (id: string) => p.byDirector("idea").find((c) => linkValues(c, "vibe").includes(id))!.id;
     await p.vote("m1", v("skill"));
     await p.vote("m2", v("silly"));
     await p.vote("m3", v("story"));
@@ -313,7 +314,7 @@ describe("mode switch mid-phase", () => {
     await p.settle();
     assert.ok(p.state.cards.some((c) => c.id === mine));
     assert.equal(p.director.stage, "vibes");
-    const story = p.byDirector("idea").find((c) => c.refs.includes("vibe:story"))!;
+    const story = p.byDirector("idea").find((c) => linkValues(c, "vibe").includes("story"))!;
     for (const m of ["m1", "m2", "m3"]) await p.vote(m, story.id);
     await p.timeout(); // nobody votes on the pitches: the first one wins
     assertDone(p);

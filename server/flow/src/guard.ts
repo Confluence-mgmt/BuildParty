@@ -69,10 +69,23 @@ const CREEP: [RegExp, string | null][] = [
   [/\b(level editor|mod support|user-generated)\b/, "Level editor"],
 ];
 
-export function findCreep(text: string): CreepHit[] {
+/** The multiplayer rule: kept for a solo flow, lifted inside a party (group games are expected to be multiplayer). */
+const MULTIPLAYER = CREEP.find(([, later]) => later?.startsWith("Multiplayer"))![0];
+
+/** Where a scope check runs: a solo flow (default) or a party (T-15). */
+export interface ScopeContext {
+  party?: boolean;
+}
+
+function rulesFor(ctx?: ScopeContext): [RegExp, string | null][] {
+  return ctx?.party ? CREEP.filter(([re]) => re !== MULTIPLAYER) : CREEP;
+}
+
+/** Scope creep in a text. Inside a party, co-op and multiplayer are not creep (an MMO still is). */
+export function findCreep(text: string, ctx?: ScopeContext): CreepHit[] {
   const t = text.toLowerCase();
   const hits: CreepHit[] = [];
-  for (const [re, later] of CREEP) {
+  for (const [re, later] of rulesFor(ctx)) {
     const m = re.exec(t);
     if (m) hits.push({ text: text.substr(m.index, m[0].length), later: later ?? cap(text.substr(m.index, m[0].length)) });
   }
@@ -88,7 +101,8 @@ export function laterOf(hits: CreepHit[]): string[] {
  * Cut the clauses and phrases of a pitch that won't fit one sitting.
  * "An open world MMO platformer with 100 levels, online co-op" -> "A platformer".
  */
-export function trimCreep(text: string): { kept: string; cut: string[] } {
+export function trimCreep(text: string, ctx?: ScopeContext): { kept: string; cut: string[] } {
+  const rules = rulesFor(ctx);
   // Split keeping the separators, so the clauses we keep read naturally.
   const parts = text.split(/(,|;|\band\b|\bwith\b|\bplus\b)/i);
   const hits: CreepHit[] = [];
@@ -96,7 +110,7 @@ export function trimCreep(text: string): { kept: string; cut: string[] } {
   for (let i = 0; i < parts.length; i += 2) {
     const c = parts[i];
     const sep = i > 0 ? parts[i - 1] : "";
-    const h = findCreep(c);
+    const h = findCreep(c, ctx);
     hits.push(...h);
     if (!h.length) {
       if (c.trim() && !/^(a|an|the)$/i.test(c.trim())) out += (out ? sep : "") + c;
@@ -104,13 +118,13 @@ export function trimCreep(text: string): { kept: string; cut: string[] } {
     }
     if (i > 0) continue; // a whole extra clause of scope: drop it
     let s = c;
-    for (const [re] of CREEP) s = s.replace(new RegExp(re.source, "gi"), " ");
+    for (const [re] of rules) s = s.replace(new RegExp(re.source, "gi"), " ");
     if (s.trim() && !/^(a|an|the)$/i.test(s.trim())) out += s;
   }
   // Creep phrases that straddle a separator ("play with friends") survive the
   // clause split: strip them from what is left, and judge the cut on the whole text.
-  for (const [re] of CREEP) out = out.replace(new RegExp(re.source, "gi"), " ");
-  hits.push(...findCreep(text));
+  for (const [re] of rules) out = out.replace(new RegExp(re.source, "gi"), " ");
+  hits.push(...findCreep(text, ctx));
   out = out.replace(/\s+/g, " ").replace(/\s+([,;])/g, "$1").replace(/\b(with|and|plus|to play)\s*$/i, "").replace(/^[,;\s]+|[,;\s]+$/g, "").trim();
   out = out.replace(/^(a|an)\s+(\S)/i, (_m, art: string, ch: string) => {
     const an = /[aeiou]/i.test(ch);

@@ -5,7 +5,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { AUDIO, genreOf, kitOf, SCOPES, TARGETS, TONES, type FlowState } from "./engine.ts";
-import { cap, findCreep, findIp, oneLine } from "./guard.ts";
+import { cap, findCreep, findIp, oneLine, type ScopeContext } from "./guard.ts";
 import type { BriefRewrite, FlowModel } from "./model.ts";
 import { validate } from "./schema.ts";
 import { nearestStyle, styleById } from "./style.ts";
@@ -98,24 +98,24 @@ const SOUL_TEXT: { key: keyof GameSoul; min: number; max: number; scope?: boolea
   { key: "notThis", min: 5, max: 200 },
 ];
 
-const okText = (v: unknown, min: number, max: number, scope = false): v is string =>
-  typeof v === "string" && oneLine(v).length >= min && oneLine(v).length <= max && !findIp(v) && !(scope && findCreep(v).length);
+const okText = (v: unknown, min: number, max: number, scope = false, ctx?: ScopeContext): v is string =>
+  typeof v === "string" && oneLine(v).length >= min && oneLine(v).length <= max && !findIp(v) && !(scope && findCreep(v, ctx).length);
 
 /**
  * Take what Opus rewrote, field by field, only where it still obeys the
  * guardrails: no IP, no scope creep, at most 3 mechanics, schema lengths.
  * Kit, scope, players, platforms and Later always come from the flow.
  */
-export function mergeBrief(soul: GameSoul, style: StyleBible, r: BriefRewrite | null): { soul: GameSoul; style: StyleBible } {
+export function mergeBrief(soul: GameSoul, style: StyleBible, r: BriefRewrite | null, ctx?: ScopeContext): { soul: GameSoul; style: StyleBible } {
   if (!r) return { soul, style };
   const s: GameSoul = structuredClone(soul);
   const gs = r.gameSoul ?? {};
   for (const f of SOUL_TEXT) {
     const v = gs[f.key];
-    if (okText(v, f.min, f.max, f.scope)) (s as unknown as Record<string, unknown>)[f.key] = oneLine(v);
+    if (okText(v, f.min, f.max, f.scope, ctx)) (s as unknown as Record<string, unknown>)[f.key] = oneLine(v);
   }
   const m = gs.mechanics;
-  if (Array.isArray(m) && m.length >= 1 && m.length <= 3 && m.every((x) => okText(x, 3, 160, true))) s.mechanics = m.map(oneLine);
+  if (Array.isArray(m) && m.length >= 1 && m.length <= 3 && m.every((x) => okText(x, 3, 160, true, ctx))) s.mechanics = m.map(oneLine);
   const b: StyleBible = structuredClone(style);
   b.name = s.name;
   const st = r.style ?? {};
@@ -337,7 +337,7 @@ export async function buildOutputs(st: FlowState, model?: FlowModel): Promise<Fl
       process.stderr.write(`[flow] brief model failed, using the flow's own brief: ${(e as Error).message}\n`);
     }
   }
-  let { soul, style } = mergeBrief(soul0, style0, rewrite);
+  let { soul, style } = mergeBrief(soul0, style0, rewrite, st);
   // Belt and braces: anything that fails the schema after the merge falls back to the draft.
   if (validate("gamesoul", soul).length) soul = soul0;
   if (validate("style-bible", style).length) style = { ...style0, name: soul.name };

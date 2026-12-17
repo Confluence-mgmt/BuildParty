@@ -4,28 +4,28 @@ import { describe, expect, it } from "vitest";
 import { demoBoard, renderParty } from "./fixtures";
 
 describe("Board: pitch cards and votes", () => {
-  it("shows author, title, one line and refs on each card", () => {
+  it("shows author, title, one line and typed links on each card", () => {
     renderParty();
     const card = screen.getByRole("article", { name: "Glow garden" });
     expect(within(card).getByText("Ana")).toBeInTheDocument();
     expect(within(card).getByText(/glowing mushrooms at night/)).toBeInTheDocument();
     expect(within(card).getByText("Stardew Valley")).toBeInTheDocument();
-    expect(within(card).getByText("night palette")).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: /night-palette\.png/ })).toHaveAttribute("href", "https://example.com/night-palette.png");
   });
 
   it("votes up and down with a tap and shows my current vote", async () => {
     const { send } = renderParty({ me: "raj" });
     const card = screen.getByRole("article", { name: "Robot swarm" });
     await userEvent.click(within(card).getByRole("button", { name: "Vote up Robot swarm" }));
-    expect(send).toHaveBeenLastCalledWith({ v: 1, type: "vote", cardId: "robots", value: 1 });
+    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "vote", cardId: "robots", value: 1 });
     await userEvent.click(within(card).getByRole("button", { name: "Vote down Robot swarm" }));
-    expect(send).toHaveBeenLastCalledWith({ v: 1, type: "vote", cardId: "robots", value: -1 });
+    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "vote", cardId: "robots", value: -1 });
 
     const glow = screen.getByRole("article", { name: "Glow garden" });
     const down = within(glow).getByRole("button", { name: "Vote down Glow garden" });
     expect(down).toHaveAttribute("aria-pressed", "true");
     await userEvent.click(down);
-    expect(send).toHaveBeenLastCalledWith({ v: 1, type: "vote", cardId: "glow", value: 0 });
+    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "vote", cardId: "glow", value: 0 });
   });
 
   it("shows the score", () => {
@@ -61,14 +61,14 @@ describe("Board: lanes and tasks", () => {
     const robots = within(lanes).getByRole("listitem", { name: "Robots" });
     expect(within(robots).getByText("Director")).toBeInTheDocument();
     await userEvent.click(within(robots).getByRole("button", { name: "Claim Robots" }));
-    expect(send).toHaveBeenLastCalledWith({ v: 1, type: "claim-lane", laneId: "robots-lane" });
+    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "claim-lane", laneId: "robots-lane" });
   });
 
   it("lets the owner give a lane back", async () => {
     const { send } = renderParty({ me: "ana" });
     const world = within(screen.getByRole("region", { name: "Lanes" })).getByRole("listitem", { name: "World" });
     await userEvent.click(within(world).getByRole("button", { name: "Release World" }));
-    expect(send).toHaveBeenLastCalledWith({ v: 1, type: "claim-lane", laneId: "world", release: true });
+    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "claim-lane", laneId: "world", release: true });
   });
 
   it("groups tasks by lane with gate badges", () => {
@@ -100,5 +100,17 @@ describe("Board: lanes and tasks", () => {
     const worker = within(status).getByRole("listitem", { name: "worker-1" });
     expect(within(worker).getByText("Painting the garden tiles")).toBeInTheDocument();
     expect(within(worker).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "60");
+  });
+});
+
+describe("Board: links on version 1 cards (T-15)", () => {
+  it("shows a version 1 card's free-text refs, hiding internal tags", async () => {
+    const { shownLinks } = await import("../../party/src/lib/board");
+    const card = { id: "c", authorId: "a", kind: "idea" as const, title: "t", oneLine: "o", votes: {}, refs: ["card:c1", "to:m2", "vibe:cozy", "Stardew", "https://x.dev/a"] };
+    expect(shownLinks(card)).toEqual([
+      { kind: "game", value: "Stardew" },
+      { kind: "url", value: "https://x.dev/a" },
+    ]);
+    expect(shownLinks({ ...card, links: [{ kind: "member", value: "m2" }, { kind: "image", value: "https://x.dev/i.png" }] })).toEqual([{ kind: "image", value: "https://x.dev/i.png" }]);
   });
 });

@@ -42,3 +42,23 @@ describe("scope guard", () => {
     assert.deepEqual(splitList("1. jump\n2. dash"), ["jump", "dash"]);
   });
 });
+
+describe("party scope (T-15): co-op and multiplayer are expected inside a party", () => {
+  it("a solo check parks co-op and multiplayer; a party check does not", () => {
+    for (const t of ["online co-op cave diving", "a multiplayer kart race", "play with friends", "4 players on one screen"]) {
+      assert.ok(findCreep(t).length, `solo: ${t}`);
+      assert.equal(findCreep(t, { party: true }).length, 0, `party: ${t}`);
+    }
+  });
+  it("inside a party, everything else is still creep (MMO, open world, 100 levels)", () => {
+    for (const t of ["a massively multiplayer world", "an MMO", "open world", "100 levels"]) {
+      assert.ok(findCreep(t, { party: true }).length, t);
+    }
+  });
+  it("trimCreep keeps the co-op clause inside a party and cuts the rest", () => {
+    const t = trimCreep("A co-op platformer with 100 levels", { party: true });
+    assert.match(t.kept, /co-op platformer/i);
+    assert.ok(t.cut.length >= 1);
+    assert.doesNotMatch(trimCreep("A co-op platformer with 100 levels").kept, /co-op/i);
+  });
+});

@@ -5,7 +5,10 @@
 #   flow     make flow-live          question flow: Sonnet questions, Opus brief   under $1
 #   gates    make gates-live         code-blind reviewer (neon pink rejected)        about $0.50
 #   harness  make harness-live-core  lead, workers, judge on a scratch game          up to about $20
-#   all      all three                                                               up to about $21
+#   all      flow, gates and harness                                                 up to about $21
+#   buddy    make buddy-live         two friends' buddies: Haiku and Sonnet         under $1
+#   director make director-live      Director merges, inspire pitches, GameSoul     under $2
+#   producer make producer-live      realize together: Art Director and Producer    under $1
 #
 # Not a required check. Each suite skips with a notice when the
 # ANTHROPIC_API_KEY repo secret is missing.
@@ -18,7 +21,7 @@ on:
         description: "Which live suite (flow is cheapest)"
         type: choice
         default: flow
-        options: [flow, gates, harness, all]
+        options: [flow, gates, harness, all, buddy, director, producer]
 
 permissions:
   contents: read
@@ -35,7 +38,7 @@ jobs:
     env:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       SUITE: ${{ inputs.suite }}
-      NEEDS_GODOT: ${{ inputs.suite != 'flow' }}
+      NEEDS_GODOT: ${{ contains(fromJSON('["gates", "harness", "all"]'), inputs.suite) }}
     steps:
       - name: Plan the run
         if: env.ANTHROPIC_API_KEY != ''
@@ -45,6 +48,9 @@ jobs:
             gates) targets="gates-live"; cost="about \$0.50" ;;
             harness) targets="harness-live-core"; cost="up to about \$20" ;;
             all) targets="flow-live harness-live"; cost="up to about \$21" ;;
+            buddy) targets="buddy-live"; cost="under \$1" ;;
+            director) targets="director-live"; cost="under \$2" ;;
+            producer) targets="producer-live"; cost="under \$1" ;;
             *) echo "unknown suite: $SUITE" >&2; exit 1 ;;
           esac
           echo "TARGETS=$targets" >> "$GITHUB_ENV"
@@ -57,6 +63,9 @@ jobs:
             echo "| gates | \`make gates-live\` | about \$0.50 |"
             echo "| harness | \`make harness-live-core\` | up to about \$20 |"
             echo "| all | \`make flow-live harness-live\` (all three) | up to about \$21 |"
+            echo "| buddy | \`make buddy-live\` | under \$1 |"
+            echo "| director | \`make director-live\` | under \$2 |"
+            echo "| producer | \`make producer-live\` | under \$1 |"
             echo ""
             echo "This run: \`make $targets\`, $cost."
           } >> "$GITHUB_STEP_SUMMARY"

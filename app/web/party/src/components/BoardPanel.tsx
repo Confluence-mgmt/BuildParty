@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { PROTOCOL_VERSION, type BoardState, type Card, type ClientMessage, type Task } from "@buildparty/protocol";
-import { memberName, score } from "../lib/board";
+import { memberName, score, shownLinks } from "../lib/board";
 
 const v = PROTOCOL_VERSION;
 type Send = (msg: ClientMessage) => void;
@@ -44,6 +44,7 @@ function CardView({ board, card, me, send }: { board: BoardState; card: Card; me
   const mine = me ? card.votes[me] ?? 0 : 0;
   const votable = card.kind !== "objection";
   const parents = (card.parentIds ?? []).map((pid) => board.cards.find((c) => c.id === pid)?.title ?? pid);
+  const links = shownLinks(card);
   const cast = (value: 1 | -1) => send({ v, type: "vote", cardId: card.id, value: mine === value ? 0 : value });
   return (
     <article aria-labelledby={titleId} className={`card card-${card.kind}`} data-card-id={card.id}>
@@ -63,10 +64,20 @@ function CardView({ board, card, me, send }: { board: BoardState; card: Card; me
           </ul>
         </div>
       )}
-      {card.refs.length > 0 && (
+      {links.length > 0 && (
         <ul className="refs" aria-label="References">
-          {card.refs.map((r, i) => (
-            <li key={i}>{r}</li>
+          {links.map((l, i) => (
+            <li key={i} className={`ref ref-${l.kind}`}>
+              {l.kind === "game" ? (
+                l.value
+              ) : /^https?:\/\//i.test(l.value) ? (
+                <a href={l.value} target="_blank" rel="noopener noreferrer">
+                  {l.kind === "image" ? "Image" : "Link"}: {l.value.replace(/^https?:\/\//i, "").slice(0, 60)}
+                </a>
+              ) : (
+                l.value
+              )}
+            </li>
           ))}
         </ul>
       )}

@@ -143,3 +143,14 @@ test("validateState catches cross-record problems", () => {
   assert.equal(r.ok, false);
   if (!r.ok) assert.equal((r.error.details?.problems as string[]).length, 5);
 });
+
+test("setGameSlug: the server names the game once; same slug is a no-op; bad ids refused", async () => {
+  const { setGameSlug } = await import("../src/index.ts");
+  const { ok: okR, err: errR, party: p } = await import("./helpers.ts");
+  const s = p();
+  const r = okR(setGameSlug(s, { slug: "glow-caves" }));
+  assert.equal(r.state.party.gameSlug, "glow-caves");
+  assert.deepEqual(r.events, [{ type: "game-set", slug: "glow-caves" }]);
+  assert.deepEqual(okR(setGameSlug(r.state, { slug: "glow-caves" })).events, []);
+  errR(setGameSlug(s, { slug: "../etc" }), "invalid-input");
+});

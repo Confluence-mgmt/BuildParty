@@ -5,14 +5,14 @@
  * - client to server: `room.send(msg.type, msg)` with a protocol ClientMessage.
  * - server to client: `client.send(msg.type, msg)` for protocol `state`
  *   (full on join or reconnect, then JSON patches with seq), `buddy-say` and
- *   `notice`, plus one `welcome` per join (see WelcomeMsg below).
- * - join options: a protocol JoinMsg plus exactly one credential: `inviteToken`
+ *   `notice`, plus one `welcome` per join (protocol WelcomeMsg).
+ * - join options: a protocol JoinMsg with exactly one credential: `inviteToken`
  *   (a new guest), `hostToken`, or `memberToken` (rejoin as the same member,
  *   also after a server restart). A short drop reconnects with Colyseus's own
  *   reconnection token (`client.reconnect`) and keeps the same session.
  */
 import { matchMaker, Room, ServerError, type Client } from "@colyseus/core";
-import { ClientMessage, JoinMsg, PROTOCOL_VERSION, type BoardState } from "@buildparty/protocol";
+import { ClientMessage, JoinMsg, PROTOCOL_VERSION, type BoardState, type WelcomeMsg } from "@buildparty/protocol";
 import { MAX_MEMBERS, type ActionResult, type BoardError } from "@buildparty/board";
 import type { Store } from "./db.ts";
 import { newToken } from "./db.ts";
@@ -20,20 +20,6 @@ import { Party, randomId, type ApplyOutcome, type ServerActionName } from "./par
 import { diff } from "./patch.ts";
 import { RateLimiter } from "./ratelimit.ts";
 import type { BuddyGateway, BuddyGatewayFactory } from "./buddy.ts";
-
-/**
- * Sent once to a client after it joins: who it is in the party and the token
- * to rejoin as that member later. Not in packages/protocol yet [follow-up:
- * add it there in a small protocol PR].
- */
-export interface WelcomeMsg {
-  v: typeof PROTOCOL_VERSION;
-  type: "welcome";
-  partyId: string;
-  memberId: string;
-  memberToken: string;
-  maxMembers: number;
-}
 
 export interface RoomDeps {
   store: Store;

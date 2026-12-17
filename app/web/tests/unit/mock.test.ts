@@ -56,7 +56,9 @@ describe("joinAttempts and parseWelcome", () => {
     expect(joinAttempts({ partyId: "p", name: "A" })).toEqual([{ v, type: "join", name: "A" }]);
   });
   it("accepts only well-formed welcomes", () => {
-    expect(parseWelcome({ type: "welcome", memberId: "m1", memberToken: "t" })).toEqual({ memberId: "m1", memberToken: "t" });
+    const full = { v: 2, type: "welcome", partyId: "p1", memberId: "m1", memberToken: "t", maxMembers: 6 };
+    expect(parseWelcome(full)).toEqual({ memberId: "m1", memberToken: "t" });
+    expect(parseWelcome({ type: "welcome", memberId: "m1", memberToken: "t" })).toBeUndefined();
     expect(parseWelcome({ type: "welcome", memberId: 3 })).toBeUndefined();
     expect(parseWelcome(null)).toBeUndefined();
   });
