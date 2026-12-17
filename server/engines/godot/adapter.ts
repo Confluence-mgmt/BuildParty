@@ -27,6 +27,12 @@ export interface GodotAdapterOptions {
   /** An empty godot means "no Godot here" (the parse gate accepts, unchecked) instead of reading the environment. */
   optional?: boolean;
   repoRoot?: string;
+  /**
+   * Default for checks and play: run Godot even where Linux namespaces are
+   * unavailable (network and filesystem then not enforced). Default false
+   * (refuse); the real-Godot tests set it, as the harness's and gates' do.
+   */
+  allowUnisolated?: boolean;
 }
 
 const SUPPORTS: Record<Capability, boolean> = {
@@ -113,7 +119,7 @@ export class GodotAdapter implements EngineAdapter {
 
   checks(opts: { quick?: boolean; allowUnisolated?: boolean; mode?: "check" | "import" | "test" } = {}): GodotChecks {
     return new GodotChecks({
-      allowUnisolated: opts.allowUnisolated,
+      allowUnisolated: opts.allowUnisolated ?? this.o.allowUnisolated,
       mode: opts.mode ?? (opts.quick ? "import" : "check"),
       ...(this.o.godot ? { godot: this.o.godot } : {}),
       ...(this.o.repoRoot ? { repoRoot: this.o.repoRoot } : {}),
@@ -142,7 +148,7 @@ export class GodotAdapter implements EngineAdapter {
   }
 
   private player(opts: PlayOptions = {}): GodotPlaytester {
-    const checks = new GodotChecks({ godot: this.need(), ...(this.o.repoRoot ? { repoRoot: this.o.repoRoot } : {}) });
+    const checks = new GodotChecks({ godot: this.need(), allowUnisolated: this.o.allowUnisolated, ...(this.o.repoRoot ? { repoRoot: this.o.repoRoot } : {}) });
     return new GodotPlaytester(checks, opts);
   }
 

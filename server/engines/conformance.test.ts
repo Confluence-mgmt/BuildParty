@@ -9,7 +9,8 @@ import { godotEngine } from "./godot/adapter.ts";
 
 const runtime = process.env.BP_ENGINE_RUNTIME === "1";
 
-conformance(() => godotEngine(), {
+// Like the harness's and gates' real-Godot tests: GitHub runners have no unprivileged namespaces.
+conformance(() => godotEngine({ allowUnisolated: true }), {
   goodGame: join(REPO_ROOT, "games/smoke"),
   breakGame: (dir) => writeFileSync(join(dir, "broken.gd"), "extends Node\n\nfunc _ready(:\n\tpass\n"),
   touchGame: (dir) => {
