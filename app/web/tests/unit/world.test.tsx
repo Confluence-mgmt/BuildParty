@@ -46,13 +46,13 @@ describe("T-22 game world", () => {
     expect(worldSocketUrl(running, { protocol: "https:", host: "party.example" })).toBe("wss://party.example/play/p1");
     expect(worldSocketUrl({ url: "wss://x.edgegap.net:31555" }, { protocol: "https:", host: "party.example" })).toBe("wss://x.edgegap.net:31555");
     expect(worldLink(running, { protocol: "https:", host: "party.example" })).toBe("/worlds/mp-smoke/index.html?server=wss%3A%2F%2Fparty.example%2Fplay%2Fp1&token=tok");
-    expect(worldLink(running, { protocol: "https:", host: "party.example" }, { id: "m-2", name: "Sam & co" }))
+    expect(worldLink(running, { protocol: "https:", host: "party.example" }, { id: "m-2", name: "Sam & co" } as { name?: string }))
       .toBe("/worlds/mp-smoke/index.html?server=wss%3A%2F%2Fparty.example%2Fplay%2Fp1&token=tok&name=Sam+%26+co");
   });
 
   it("T-26: a party's own game opens its own web build at the world's base", () => {
     const own = { ...running, version: "v2", web: "/party-worlds/p1/0123abcd/v2/index.html" };
-    expect(worldLink(own, { protocol: "https:", host: "party.example" }, { id: "m-2", name: "Ben" }))
+    expect(worldLink(own, { protocol: "https:", host: "party.example" }, { name: "Ben" }))
       .toBe("/party-worlds/p1/0123abcd/v2/index.html?server=wss%3A%2F%2Fparty.example%2Fplay%2Fp1&token=tok&name=Ben&base=v2");
     // Anything that is not a party build path falls back to the image's build.
     expect(worldLink({ ...running, web: "https://evil.example/x.html" }, { protocol: "https:", host: "party.example" })).toMatch(/^\/worlds\/mp-smoke\/index\.html\?/);
