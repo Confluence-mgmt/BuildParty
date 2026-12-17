@@ -31,6 +31,8 @@ export interface Config {
   models: ModelMode;
   /** T-15: Director waits (pitches, votes, review) and each realize question, in ms. */
   waits: { pitchMs: number; voteMs: number; reviewMs: number; questionMs: number };
+  /** T-27: account ids that are admins (ADMIN_ACCOUNT_IDS, comma separated). Nothing else makes an admin. */
+  adminIds: string[];
 }
 
 function int(name: string, raw: string | undefined, fallback: number): number {
@@ -68,5 +70,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       reviewMs: int("REVIEW_WAIT_MS", env.REVIEW_WAIT_MS, 5 * 60_000),
       questionMs: int("QUESTION_WAIT_MS", env.QUESTION_WAIT_MS, 60_000),
     },
+    adminIds: (env.ADMIN_ACCOUNT_IDS ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
   };
 }

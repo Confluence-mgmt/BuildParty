@@ -25,6 +25,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-18 | M3 wave 1: game netcode foundation. `Net` autoload in `games/_shared/net/` (Godot WebSocket multiplayer: `start_server`, `join` (the brief's `connect`), `start_offline`, join and leave signals, spawn helper, sync helper, `send_to_server` and `sender_owns` for server authority, party token checked in the auth step, `--server` flag), copied into games by `scripts/game/sync_net.py`; `games/mp-smoke/` (squares that move, a shared counter, phone fit); `make mp-test` in `make test`: headless server plus 2 scripted clients agree 1 s after the last change (wrong token refused, screenshot per client), then 2 browsers (desktop and phone) on the Web export see 2 players; decision 0018 | T-18 PR |
 | T-25 | M3 wave 1: asset router in `server/assets/`: one `AssetRouter.generate()` for style frames, sprites, tiles, UI and icons; providers `openai-images` (GPT Image `gpt-image-2.5-flare`), `fal` (FLUX.1 schnell) active only with their key, and a deterministic keyless placeholder (palette-only shapes plus a label); per-party budget with reserve and settle, one retry per provider, fallback to the placeholder; reuse by key; key-out, trim, power-of-two tiles; Godot `.import` (real `godot --import` test); manifest `.buildparty/assets.json`; CLI `server/assets/bin/assets.mjs`; `agents/asset-maker/AGENT.md`; `AssetStyleFrames` fills T-14's `StyleFrameProvider` and the realize step posts 3 Director image cards for the style vote; `make assets-test` (in `make test`), `make assets-live` and harness-live suite `assets`; decision 0025. Needs from Mike (optional): OPENAI_API_KEY or FAL_KEY | T-25 PR |
 | T-15 | **M2 done.** The party server runs the real agents (`server/app/src/agents.ts`, `BUILDPARTY_MODELS` live, fake or none): buddies with memory in SQLite (`buddy_memory`), the Director on Board events, realize together on the Director's whole GameSoul.md (`ideateFromGameDir`: genre, loop, mechanics, tone, scope and Later survive), T-25's three style frames on the style vote (served at `/game-files/<slug>/.buildparty/style-frames/`), lanes, plan approval or send-back, then a dry harness build on a stand-in kit and a play link at `/play/<slug>/` for everyone. Protocol 2 (`welcome`, `session`, `realize-vote`, `reject-plan`, `skip-wait`, typed card links), Board `setGameSlug`, party scope guard, buddy cap from the host's budget. Client: phase banner with play link and host skip, group vote with style frames and lock, plan approval with send-back, mode picked at creation. Tests: `party-flow.test.ts` and `handoff.test.ts` (in `make app-test`), the three-browser e2e (`make party-e2e`, CI job `party-e2e` in `ci`, video plus screenshots on desktop and phone), harness-live suites `buddy`, `director`, `producer`, `party` (manual, never run yet); decision 0015 | PR #26 + T-15 part 2 PR |
+| T-27 | M4 wave 1: accounts with passkeys in `server/auth/` (SimpleWebAuthn 14, mounted at `/auth`, same SQLite): accounts (generated avatar, `isAdmin` only from `ADMIN_ACCOUNT_IDS`), several passkeys per account (Add a device), httpOnly Secure SameSite=Lax session cookie with a fresh id at every sign-in, CSRF (JSON + Origin + Sec-Fetch-Site on every mutating route, `X-CSRF-Token` for signed-in ones); "Save my stuff" makes the account and claims every seat the browser holds (member or host token as proof, one account per member record); My games (`/me/games`: hosted or joined, last played, Continue issues a fresh member token for any device); `AuthProvider` with Discord (on only with `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`). Web: `/account`, `/me/games`, links on the home page and party panel. Tests: `make auth-test` (in `make test`: software passkey, session fixation, CSRF, claim race, isAdmin escalation, Discord on a mocked OAuth server), `server/app/tests/accounts.test.ts`, and the virtual-authenticator browser test in `party-e2e`; screenshots `docs/screenshots/T-27/`; decision 0027 | T-27 PR |
 
 ## In progress
 
@@ -104,6 +105,22 @@ Every PR updates this file. Workers: read this first, then your task file in
   `server/gates/src/playtest.ts` now skips it with the same exact rule. The game PRs were not opened: the
   repo setting "Allow GitHub Actions to create and approve pull requests" is
   off (needs Mike; the play links work without it).
+
+## M4: what needs Mike
+
+Optional; accounts work without any of these.
+
+1. **Optional from Mike: Discord app credentials to enable Discord login.**
+   Make an app at <https://discord.com/developers/applications>, OAuth2,
+   add the redirect `<PUBLIC_URL>/auth/oauth/discord/callback`, then set
+   `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` on the party server
+   (Fly secrets or the compose env). Until then the Discord button is hidden.
+2. Your admin account (for T-31 moderation): sign up with a passkey, read
+   your id on the account page (`/account`), and set
+   `ADMIN_ACCOUNT_IDS=<id>` on the party server.
+3. Guesses to confirm: sessions last 30 days; "last played" in My games is
+   the last Board activity until T-24's world times are wired into
+   `server/app/src/accounts.ts` (`lastPlayed` hook).
 
 ## M2: what needs Mike
 
