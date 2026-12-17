@@ -431,6 +431,9 @@ test("builds, style frames and covers follow visibility, hiding and unpublishing
     const r = await anon(`/play/${folder}/index.html`);
     assert.equal(r.status, 200);
     assert.match(r.headers.get("content-security-policy") ?? "", /^sandbox allow-scripts/, folder);
+    // Sandboxed means an opaque origin: the build's own .wasm/.pck fetches need CORS.
+    assert.equal(r.headers.get("access-control-allow-origin"), "*", folder);
+    assert.equal(r.headers.get("cross-origin-resource-policy"), "cross-origin", folder);
   }
 
   // Narrowing to private: the old build and frame URLs stop working, the cover needs a maker.

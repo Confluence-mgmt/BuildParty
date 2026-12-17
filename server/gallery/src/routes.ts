@@ -103,7 +103,8 @@ export interface GalleryControl {
 export interface Gallery {
   router: express.Router;
   /** The CSP every user-made build is served with (the party server adds it to /play builds of gallery games). */
-  buildCsp: string;
+  /** Headers for a sandboxed build (CSP sandbox, CORS and CORP for its own fetches). */
+  buildHeaders: Readonly<Record<string, string>>;
   store: GalleryStore;
   control: GalleryControl;
   /** T-30 `published(gameId)`: the live published version, for remixing. */
@@ -156,6 +157,15 @@ const TYPES: Record<string, string> = {
  * .pck) then come from an opaque origin, hence the CORS header.
  */
 const BUILD_CSP = "sandbox allow-scripts allow-pointer-lock allow-popups; frame-ancestors 'self'";
+/**
+ * Headers for any user-made build: sandboxed (opaque origin), so its own fetches of
+ * .wasm and .pck are cross-origin and need CORS and CORP to load.
+ */
+export const BUILD_HEADERS: Readonly<Record<string, string>> = {
+  "content-security-policy": BUILD_CSP,
+  "access-control-allow-origin": "*",
+  "cross-origin-resource-policy": "cross-origin",
+};
 
 function sameKey(a: string, b: string): boolean {
   const x = Buffer.from(a);
@@ -624,9 +634,7 @@ export function createGallery(d: GalleryDeps): Gallery {
     const ext = file!.split(".").pop()!.toLowerCase();
     res.set({
       "content-type": TYPES[ext] ?? "application/octet-stream",
-      "content-security-policy": BUILD_CSP,
-      "access-control-allow-origin": "*",
-      "cross-origin-resource-policy": "cross-origin",
+      ...BUILD_HEADERS,
       "x-content-type-options": "nosniff",
       "cache-control": "public, max-age=300",
     });
@@ -673,7 +681,7 @@ export function createGallery(d: GalleryDeps): Gallery {
 
   return {
     router,
-    buildCsp: BUILD_CSP,
+    buildHeaders: BUILD_HEADERS,
     store,
     control: {
       setHidden: (slug, hidden) => store.setHidden(slug, hidden),

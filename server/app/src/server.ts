@@ -381,7 +381,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       if (gallery) {
         app.use("/play/:folder", (req, res, next) => {
           const slug = String(req.params.folder).replace(/--v\d+$/, "");
-          if (gallery.store.get(slug)) res.set("content-security-policy", gallery.buildCsp);
+          if (gallery.store.get(slug)) res.set(gallery.buildHeaders);
           next();
         });
       }
