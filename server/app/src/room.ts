@@ -349,7 +349,9 @@ export class PartyRoom extends Room {
       return this.notice(client, "warn", "only the host can switch the party to another world", "not-allowed");
     }
     try {
-      if (!keep) await games.start({ partyId: this.party.id, gameSlug, version: "main" });
+      // Always ask the host: a running world comes back as it is, and a world
+      // that is being stopped right now is started again after the stop.
+      await games.start({ partyId: this.party.id, gameSlug, version: keep ? cur.version : "main" });
     } catch (e) {
       return this.notice(client, "error", `could not start the world: ${(e as Error).message}`, "world-failed");
     }
