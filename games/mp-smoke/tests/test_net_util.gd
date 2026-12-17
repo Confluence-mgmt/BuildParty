@@ -188,3 +188,17 @@ func test_ticket_member_and_play_party() -> void:
 	assert_eq(U.play_party("ws://127.0.0.1:2567/play/p1/"), "p1")
 	assert_eq(U.play_party("ws://h:9080/"), "")
 	assert_eq(U.play_party("ws://h/play/a/b"), "")
+
+
+# T-24e (review): a fresh ticket is asked for only when the game joins this page's own /play.
+func test_is_play_url_on() -> void:
+	assert_true(U.is_play_url_on("wss://party.example/play/p1?ticket=x", "party.example", true))
+	assert_true(U.is_play_url_on("ws://127.0.0.1:2567/play/p1", "127.0.0.1:2567", false))
+	assert_false(U.is_play_url_on("wss://evil.example/play/p1", "party.example", true))
+	assert_false(U.is_play_url_on("wss://party.example.evil.example/play/p1", "party.example", true))
+	assert_false(U.is_play_url_on("wss://party.example@evil.example/play/p1", "party.example", true))
+	assert_false(U.is_play_url_on("ws://party.example/play/p1", "party.example", true), "https page: wss only")
+	assert_false(U.is_play_url_on("wss://party.example:444/play/p1", "party.example", true))
+	assert_false(U.is_play_url_on("wss://party.example/other/p1", "party.example", true))
+	assert_false(U.is_play_url_on("wss://party.example/play/", "party.example", true))
+	assert_false(U.is_play_url_on("wss://party.example", "party.example", true))

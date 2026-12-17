@@ -348,7 +348,15 @@ restore work. Models are mocked: CI spends $0. Local run Dec 17 2026: 2.9 min.
    no longer reaches the party page from a game **tab**; frames keep working
    (`postMessage` to the parent). The tab path then needs `window.opener`
    (drop `rel="noopener"` on Join world) or a relay.
-4. **Cy flake:** not seen since the fix. Local `make world-e2e` passed
+4. A game tab whose party page was closed cannot rejoin after two minutes
+   (a live patch catch-up or world restart falls back to the link's ticket,
+   which has expired, and stops with "could not get a new ticket"). By
+   design: reopen the world from the party page. Keep the party page open.
+5. Same-origin scripts can see the broker's BroadcastChannel answers and the
+   game's `window.__bpTicketAnswer` callback. Today same-origin code can read
+   seat tokens anyway; revisit when worlds move to their own origin (answer
+   frames by `postMessage` only, keep the callback out of `window`).
+6. **Cy flake:** not seen since the fix. Local `make world-e2e` passed
    (3.6 min, past the 2-minute ticket life, through the server restart); its
    `/play` close log shows only `peer closed` x3 and `world closed` x3 (the
    tabs closing at the restart): no auth timeout, no retry, no fall-back to a

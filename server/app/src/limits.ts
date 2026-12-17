@@ -411,8 +411,11 @@ export class RequestGuard {
   readonly limits: Record<RouteClass, ClassLimit>;
   private buckets: Record<RouteClass, ClassBuckets>;
   private readonly limitLoopback: boolean;
+  /** T-24e: the production default keeps the image healthcheck exempt; an explicit limitLoopback does not. */
+  private readonly exemptProbes: boolean;
   constructor(private o: GuardOptions) {
     this.limitLoopback = o.limitLoopback ?? (o.env ?? process.env).NODE_ENV === "production";
+    this.exemptProbes = o.limitLoopback === undefined;
     const now = o.now ?? Date.now;
     const maxKeys = o.maxKeys ?? 10_000;
     this.limits = Object.fromEntries(ROUTE_CLASSES.map((c) => [c, { ...DEFAULT_LIMITS[c], ...o.limits?.[c] }])) as Record<RouteClass, ClassLimit>;
@@ -437,7 +440,7 @@ export class RequestGuard {
     const b = this.buckets[cls];
     const per = (perMinute: number) => Math.max(1, Math.ceil(60 / perMinute));
     const address = this.o.clientAddress(req);
-    if (!this.limitLoopback && isLoopback(address)) return undefined;
+    if (isLoopback(address) && (!this.limitLoopback || (this.exemptProbes && isHealthProbe(req)))) return undefined;
     if (!b.byAddress.take(`${cls}:${addressKey(address)}`)) {
       return this.refuse(cls, { status: 429, error: "too many requests, slow down", retryAfter: per(limit.perMinute) });
     }
@@ -571,6 +574,16 @@ function writeRaw(socket: Duplex, r: Refusal): void {
     );
   }
   socket.destroy();
+}
+
+/**
+ * T-24e: the image's own healthcheck (GET /health or Colyseus's
+ * /__healthcheck from 127.0.0.1) stays exempt in production, so party game
+ * code on the same machine cannot drain the loopback bucket and get the
+ * container marked unhealthy. Exact paths only (no query, no spellings).
+ */
+function isHealthProbe(req: IncomingMessage): boolean {
+  return (req.method === "GET" || req.method === "HEAD") && (req.url === "/health" || req.url === "/__healthcheck");
 }
 
 /**

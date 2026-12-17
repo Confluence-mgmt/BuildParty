@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PREFIX48_FACTOR, RequestGuard } from "../src/limits.ts";
 
-const get = { method: "GET", url: "/health", headers: {} } as never;
+const get = { method: "GET", url: "/parties/p1/game", headers: {} } as never;
 
 test("in production, loopback requests are limited like any client", () => {
   for (const ip of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) {
@@ -67,4 +67,17 @@ test("one /64 still has its own smaller per-client limit inside the /48", () => 
   const g = new RequestGuard({ clientAddress: () => "2001:db8:cc:1::5", limits: { read: { perMinute: 1, burst: 3 } } });
   const codes = Array.from({ length: 5 }, () => g.check(get)?.status);
   assert.deepEqual(codes, [undefined, undefined, undefined, 429, 429]);
+});
+
+test("in production the image healthcheck on loopback still passes after game code drains the loopback bucket", () => {
+  const g = new RequestGuard({ clientAddress: () => "127.0.0.1", env: { NODE_ENV: "production" }, limits: { read: { perMinute: 1, burst: 2 } } });
+  const other = { method: "GET", url: "/parties/p1/game", headers: {} } as never;
+  g.check(other);
+  g.check(other);
+  assert.equal(g.check(other)?.status, 429, "drained");
+  assert.equal(g.check({ method: "GET", url: "/health", headers: {} } as never), undefined);
+  assert.equal(g.check({ method: "GET", url: "/__healthcheck", headers: {} } as never), undefined);
+  // Only the exact probe paths: anything else on loopback is still limited.
+  assert.equal(g.check({ method: "GET", url: "/health?x=1", headers: {} } as never)?.status, 429);
+  assert.equal(g.check({ method: "GET", url: "/Health", headers: {} } as never)?.status, 429);
 });

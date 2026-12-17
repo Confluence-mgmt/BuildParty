@@ -248,8 +248,21 @@ func _has_ticket_source() -> bool:
 	if ticket_source.is_valid():
 		return true
 	if OS.has_feature("web"):
-		return _page_param("fresh") == "1"
+		return _page_param("fresh") == "1" and _is_own_play_url(_join_url)
 	return not String(cli.get("extra", {}).get("ticket-from", "")).is_empty()
+
+
+## T-24e: a fresh ticket goes only to this page's own party server: a
+## ws(s)://<this page's host>/play/<party> URL. A crafted link pointing the
+## game at another host gets no ticket request (it would leak a live ticket).
+func _is_own_play_url(url: String) -> bool:
+	if not OS.has_feature("web"):
+		return false
+	var host: Variant = JavaScriptBridge.eval("window.location.host")
+	var secure: Variant = JavaScriptBridge.eval("window.location.protocol === 'https:'")
+	if host == null or String(host).is_empty():
+		return false
+	return NetUtil.is_play_url_on(url, String(host), bool(secure))
 
 
 ## A fresh world ticket, or "" when none came in TICKET_WAIT_S.

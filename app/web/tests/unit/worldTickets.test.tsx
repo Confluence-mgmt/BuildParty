@@ -57,7 +57,7 @@ describe("T-24e fresh world tickets", () => {
     expect(fetchTicket).toHaveBeenCalledTimes(2);
   });
 
-  it("answers only for this party and this member, once per request", async () => {
+  it("answers only for this party and this member (named), once per request", async () => {
     const fetchTicket = vi.fn(async () => "bpt1.t.sig");
     serveWorldTickets({ partyId: "p1", memberId: () => "m1", fetchTicket, Channel: FakeChannel as unknown as typeof BroadcastChannel });
     const game = new FakeChannel(TICKET_CHANNEL);
@@ -68,8 +68,13 @@ describe("T-24e fresh world tickets", () => {
     game.postMessage({ type: "something-else", nonce: "z", party: "p1" });
     await flush();
     expect(got).toEqual([]);
-    game.postMessage({ type: "bp-ticket-request", nonce: "n", party: "p1", member: "" });
-    game.postMessage({ type: "bp-ticket-request", nonce: "n", party: "p1", member: "" });
+    // A request that names no member (a crafted link without a ticket) gets nothing.
+    game.postMessage({ type: "bp-ticket-request", nonce: "e", party: "p1", member: "" });
+    await flush();
+    expect(got).toEqual([]);
+    expect(fetchTicket).not.toHaveBeenCalled();
+    game.postMessage({ type: "bp-ticket-request", nonce: "n", party: "p1", member: "m1" });
+    game.postMessage({ type: "bp-ticket-request", nonce: "n", party: "p1", member: "m1" });
     await flush();
     expect(got).toEqual([{ type: "bp-ticket", nonce: "n", ticket: "bpt1.t.sig" }]);
     expect(readTicketRequest({ type: "bp-ticket-request", nonce: "" })).toBeUndefined();

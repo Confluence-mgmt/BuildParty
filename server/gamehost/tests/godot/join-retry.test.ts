@@ -148,8 +148,10 @@ test("a stalled auth recovers on one retry with a freshly fetched ticket", { tim
   closes.length = 0;
   plan.push("stall", "pass");
   const ana = client("m-ana", out, "--ci-hold");
-  await until("Ana joined on the retry", () => state(out)?.joined === true, 60_000);
-  assert.equal(handed.length, 2, "a fresh ticket before the first try and another before the retry");
+  await until("Ana joined on the retry", () => state(out)?.joined === true, 60_000).catch((e) => {
+    throw new Error(`${(e as Error).message}\nclient log:\n${ana.log()}\ncloses: ${JSON.stringify(closes)}\nworld: ${manager.logs("pk", 40).map((l) => l.line).join("\n")}`);
+  });
+  assert.equal(handed.length, 2, `a fresh ticket before the first try and another before the retry\n${ana.log()}`);
   assert.notEqual(handed[0], handed[1], "the retry's ticket is a new one");
   assert.match(ana.log(), /Net: join failed \(\w+\); trying once more on a fresh ticket/);
   await until("Ana counted", () => manager.view("pk")?.players === 1, 10_000);
@@ -168,7 +170,9 @@ test("a second failure stops with a clear error, and no ticket is used twice", {
   closes.length = 0;
   plan.push("stall", "stall");
   const ben = client("m-ben", out, "--ci-expect-reject");
-  await until("Ben gave up", () => ben.proc.exitCode !== null, 60_000);
+  await until("Ben gave up", () => ben.proc.exitCode !== null, 60_000).catch((e) => {
+    throw new Error(`${(e as Error).message}\nclient log:\n${ben.log()}\ncloses: ${JSON.stringify(closes)}`);
+  });
   assert.equal(ben.proc.exitCode, 0, ben.log());
   const s = state(out);
   assert.equal(s?.rejected, true);
@@ -178,7 +182,7 @@ test("a second failure stops with a clear error, and no ticket is used twice", {
   assert.equal((ben.log().match(/trying once more/g) ?? []).length, 1, "exactly one retry");
   assert.match(ben.log(), /Net: could not join/);
   await until("both stalled tries logged", () => closes.length >= 2, 10_000);
-  assert.deepEqual(closes.map((c) => c.reason), ["auth timeout", "auth timeout"]);
+  assert.deepEqual(closes.map((c) => c.reason), ["auth timeout", "auth timeout"], `${JSON.stringify(closes)}\n${ben.log()}`);
   assert.equal(manager.view("pk")?.players, 0);
 });
 

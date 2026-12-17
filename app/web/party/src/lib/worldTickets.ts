@@ -10,8 +10,8 @@
  * through window.parent.postMessage (a "Play here" frame) and the
  * BroadcastChannel "bp-ticket" (a game tab of this site); the answer is
  * {type: "bp-ticket", nonce, ticket}, sent back the way the request came.
- * Same origin only. Only a request for this party and this member (or one that
- * names no member) is answered.
+ * Same origin only. Only a request for this party that names this tab's own
+ * member is answered; the game asks only when it joins this page's own /play.
  */
 export const TICKET_CHANNEL = "bp-ticket";
 
@@ -44,7 +44,8 @@ export interface ServeOptions {
 export function serveWorldTickets(o: ServeOptions): () => void {
   const win = o.win ?? window;
   const seen = new Set<string>();
-  const ours = (r: TicketRequest) => r.party === o.partyId && (!r.member || r.member === o.memberId());
+  // Only a request that names this party and this tab's own member (from the link's ticket) is answered.
+  const ours = (r: TicketRequest) => r.party === o.partyId && !!r.member && r.member === o.memberId();
   const answer = async (r: TicketRequest, reply: (m: unknown) => void) => {
     // One request reaches this page twice when a frame uses both ways: answer it once.
     if (seen.has(r.nonce)) return;

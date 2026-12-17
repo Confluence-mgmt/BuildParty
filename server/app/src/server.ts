@@ -353,8 +353,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       // T-32a: only a member's signed ticket for this party gets a slot; failures are limited per client.
       // The member it seats: connections are capped per member, however many tickets they hold.
       // T-24e: a new connection needs an unexpired ticket (two minutes); the revoke recheck
-      // (no request) looks past expiry, so only a revoked token closes a seat already in.
-      authorize: (partyId, ticket, req) => store.worldSeat(partyId, ticket, { ignoreExpiry: !req }) ?? false,
+      // (ctx.recheck) looks past expiry, so only a revoked token closes a seat already in.
+      authorize: (partyId, ticket, _req, ctx) => store.worldSeat(partyId, ticket, { ignoreExpiry: ctx?.recheck === true }) ?? false,
       clientKey: (req) => addressKey(clientAddress(expressLike(req), trustedProxy)),
       // T-41: per-connection message size and rate caps (client to game server).
       messages: { maxBytes: WS_LIMITS.playMaxMessage, perSecond: WS_LIMITS.playPerSecond, burst: WS_LIMITS.playBurst, ...opts.playMessages },

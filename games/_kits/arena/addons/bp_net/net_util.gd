@@ -168,6 +168,23 @@ static func ticket_member(ticket: String) -> String:
 	return String(m) if typeof(m) == TYPE_STRING and is_member_id(String(m)) else ""
 
 
+## T-24e: true when url is exactly ws(s)://<host>/play/<party>[?...] on the
+## given host (wss:// when the page is https). Ports and case must match;
+## userinfo, backslashes and other paths are refused.
+static func is_play_url_on(url: String, host: String, secure: bool) -> bool:
+	var scheme := "wss://" if secure else "ws://"
+	if not url.begins_with(scheme) or host.is_empty():
+		return false
+	var rest := url.substr(scheme.length())
+	var slash := rest.find("/")
+	if slash < 0 or rest.substr(0, slash) != host:
+		return false
+	var path := rest.substr(slash).get_slice("?", 0).get_slice("#", 0)
+	if path.find("\\") >= 0 or not path.begins_with("/play/"):
+		return false
+	return not play_party(url).is_empty()
+
+
 ## T-24e: the party id of a /play URL (ws[s]://host/play/<party>[?...]), or "".
 static func play_party(url: String) -> String:
 	var path := url.get_slice("?", 0).get_slice("#", 0)

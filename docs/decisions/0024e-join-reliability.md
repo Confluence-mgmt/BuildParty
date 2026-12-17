@@ -16,7 +16,10 @@ Evidence: the PR 65/66 spot-check (world-e2e "Cy" flake, stolen tickets, limiter
   game (link has `?fresh=1`): the game asks over `window.parent.postMessage` (a "Play here" frame) and
   BroadcastChannel `bp-ticket` (a game tab), and the page (`serveWorldTickets`, `app/web/party/src/lib/worldTickets.ts`)
   mints one through `POST /parties/<id>/ticket` with its own member or host token, which never goes in a URL;
-  natively, `--ticket-from=<url>` with `--ticket-token=<bearer>`. With no fresh ticket, the first try may use the
+  natively, `--ticket-from=<url>` with `--ticket-token=<bearer>`. Review fix: the game asks only when it joins this
+  page's own party server (`ws(s)://<page host>/play/<party>`, `NetUtil.is_play_url_on`), and the page answers only a
+  request that names this party and its own member, so a crafted link pointing the game at another host cannot pull a
+  live ticket out of an open party tab. With no fresh ticket, the first try may use the
   link's ticket; a retry never does (it stops with "no ticket").
 - **Two-minute world tickets.** `WORLD_TICKET_TTL_SECONDS = 120` for world seats from the ticket route and the
   party's `game` message (renewed once under a minute is left, so updates share one URL). A copy of a ticket
@@ -31,7 +34,8 @@ Evidence: the PR 65/66 spot-check (world-e2e "Cy" flake, stolen tickets, limiter
   peer closed, world closed, too big, flood, protocol error, revoked. "Auth timeout" is a guess from the bytes: the
   connection ended at least 2.5 s after it opened while the world had sent at most 256 bytes past its handshake.
 - **Limiter gaps.** Loopback is exempt only outside production (`NODE_ENV !== "production"`): party game servers run
-  party-written code on the same machine. The general guard has a per-IPv6-/48 bucket per class at 8x the per-client
+  party-written code on the same machine. The image healthcheck (exactly `GET /health` or `/__healthcheck` from
+  loopback) stays exempt, so game code cannot drain the shared loopback bucket and get the container marked unhealthy. The general guard has a per-IPv6-/48 bucket per class at 8x the per-client
   rate and burst, next to the per-client (/64) one, as party creation already had.
 
 ## Why

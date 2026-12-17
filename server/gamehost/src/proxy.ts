@@ -32,7 +32,7 @@ export interface PlayProxyOptions {
    * parameter. Without it every request goes through (the game server's token
    * check only), as in T-22. `recheck` calls it again without `req`.
    */
-  authorize?(partyId: string, ticket: string, req?: IncomingMessage): boolean | string;
+  authorize?(partyId: string, ticket: string, req?: IncomingMessage, ctx?: { recheck?: boolean }): boolean | string;
   /** T-32a: the client a failed attempt counts against (default: the socket address). */
   clientKey?(req: IncomingMessage): string;
   /**
@@ -193,7 +193,10 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): PlayPro
     } catch {
       return refused(404, "no such party", "bad request");
     }
-    if (!SAFE_ID.test(partyId)) return refused(404, "no such party", "bad request");
+    if (!SAFE_ID.test(partyId)) {
+      partyId = ""; // never log a party id that failed the check (it could carry a newline)
+      return refused(404, "no such party", "bad request");
+    }
     if ((req.headers.upgrade ?? "").toLowerCase() !== "websocket") return refused(400, "WebSocket only", "bad request");
     let query = m?.[2] ?? "";
     let ticket = "";
@@ -390,7 +393,8 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): PlayPro
       for (const c of [...(live.get(partyId) ?? [])]) {
         let ok = false;
         try {
-          ok = !!opts.authorize?.(partyId, c.ticket);
+          // T-24e: says it is the recheck of a seat already in (the party server then looks past ticket expiry).
+          ok = !!opts.authorize?.(partyId, c.ticket, undefined, { recheck: true });
         } catch {
           ok = false;
         }
