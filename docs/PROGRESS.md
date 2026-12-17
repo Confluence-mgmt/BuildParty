@@ -416,6 +416,10 @@ restore work. Models are mocked: CI spends $0. Local run Dec 17 2026: 2.9 min.
   queue; a worker's change to `.buildparty/assets.json` landing at the same
   moment can drop a line (same race as `recordAsset`). The licence check
   still sees the file under `assets/uploads/`.
+- Reviewer round 1 should-fixes left as follow-ups: refuse upload blobs by
+  sha256 anywhere in the game (kept outside the repo), check library lines
+  against the catalog pins, carry `remixOf.assetCredits` into `fromTag`
+  copies of a remix.
 - Upload caps are guesses (GLB 20 MB, PNG 8 MB, OGG 10 MB; 40 files, 100 MB
   per game); tune with real Mixamo and Fab files.
 

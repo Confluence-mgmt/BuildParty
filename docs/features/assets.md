@@ -148,10 +148,22 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   the merge queue) and the manifest write is read-modify-write, like the
   router's `recordAsset`: two writes at the same moment can drop a line.
   The licence check still refuses the file itself (`assets/uploads/` is
-  class C listed or not).
+  class C listed or not, even under a relabelled line), and the per-game
+  caps and `privateOnly` count the files on disk.
 - T-31's content check still blocks binary models (`.glb`) it can't read,
   even from the CC0 catalog; library files would need known-safe hashes
   from the catalog index (follow-up).
+- The licence check knows uploads and library assets by folder
+  (`assets/uploads/`, `assets/library/`, any case) and by manifest line.
+  A file moved to another folder with its line dropped is not caught, and a
+  library line is trusted for the files it lists (it is not yet checked
+  against the catalog's sha256 pins). Follow-ups: keep each upload's
+  sha256 outside the game repo and refuse matching blobs anywhere; check
+  library lines against the catalog card.
+- A game made "from a version" (`fromTag`) of a remix gets no `remixOf`,
+  so the remix's frozen CC-BY lines do not carry into that copy; its own
+  manifest lines still do.
+- Uploads accept Ogg Vorbis only (Godot's Ogg importer), not Opus.
 - Upload size caps are guesses: GLB 20 MB, PNG 8 MB, OGG 10 MB, 40 files
   and 100 MB per game, one upload per 5 s per member (burst 4).
 

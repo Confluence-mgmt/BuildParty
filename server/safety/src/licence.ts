@@ -45,6 +45,9 @@ interface Line {
   source?: unknown;
 }
 
+/** Folder tests ignore case: "Assets/Uploads/x.glb" is still an upload (case-insensitive file systems). */
+const under = (f: string, dir: string) => f.toLowerCase().startsWith(dir);
+
 const str = (v: unknown, n = 160) => (typeof v === "string" ? v.replace(/[\r\n]+/g, " ").trim().slice(0, n) : "");
 
 /** A short name people recognise: the asset's name, else its file. */
@@ -107,8 +110,10 @@ export function licenceIssues(files: string[], read: (path: string) => Buffer | 
     const cls = l.licenceClass;
     const spdx = str(l.spdx, 80);
     const source = str(l.source, 40);
-    if (cls === "C" || source === "upload") {
-      add({ field: where, kind: "C", message: `"${name}" is ${privateWhy(spdx, source)} (licence ${spdx || "private"}), so it is private only: it can't go in the gallery or into remixes.`, fix: PRIVATE });
+    // A line whose files sit in assets/uploads/ is an upload, whatever class it claims.
+    const isUpload = own.some((f) => under(f, UPLOADS_DIR));
+    if (cls === "C" || source === "upload" || isUpload) {
+      add({ field: where, kind: "C", message: `"${name}" is ${privateWhy(spdx, isUpload ? "upload" : source)} (licence ${spdx || "private"}), so it is private only: it can't go in the gallery or into remixes.`, fix: PRIVATE });
       continue;
     }
     if (cls !== "A" && cls !== "B") {
@@ -128,12 +133,12 @@ export function licenceIssues(files: string[], read: (path: string) => Buffer | 
   }
 
   for (const f of files) {
-    if (f.startsWith(UPLOADS_DIR) && !f.endsWith(".import")) {
-      // A listed upload already has its issue (from its line).
-      if (!covered.has(f)) {
+    if (under(f, UPLOADS_DIR) && !f.toLowerCase().endsWith(".import")) {
+      // Every upload file is class C, listed or not (a line that covers it already raised it, unless relabelled).
+      if (!issues.some((i) => i.field === f && i.kind === "C")) {
         add({ field: f, kind: "C", message: `"${f.slice(UPLOADS_DIR.length)}" is an asset a friend uploaded, so it is private only: it can't go in the gallery or into remixes.`, fix: PRIVATE });
       }
-    } else if (f.startsWith(LIBRARY_DIR) && !covered.has(f)) {
+    } else if (under(f, LIBRARY_DIR) && !covered.has(f)) {
       add({ field: f, kind: "X", message: `"${f}" is in the asset library folder but not in the game's asset list, so its licence is unknown.`, fix: "Import it again with the asset tools, or delete it." });
     }
   }

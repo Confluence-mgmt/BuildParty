@@ -6,7 +6,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { GAME_UPLOAD_LIMITS, PRIVATE_NOTICE, safeName, sniff, storeUpload, UPLOAD_LIMITS, UploadError, uploadsOf } from "../index.ts";
@@ -31,6 +31,7 @@ export function glbBytes(size = 64): Buffer {
 export function oggBytes(size = 64): Buffer {
   const b = Buffer.alloc(size);
   b.write("OggS", 0, "latin1");
+  b.write("\x01vorbis", 28, "latin1");
   return b;
 }
 
@@ -122,5 +123,33 @@ test("the same bytes are reused, another file with the same name gets a new name
   assert.throws(
     () => storeUpload({ gameDir: dir, name: "one-more.png", bytes: pngBytes(999), by: "Ana", owned: true }),
     (e: unknown) => e instanceof UploadError && e.code === "game-full" && /already has 40 uploads/.test(e.message),
+  );
+});
+
+test("review fixes: Opus-in-Ogg refused, symlinked uploads folder refused, unlisted upload files count for caps and privateOnly", () => {
+  const opus = Buffer.alloc(64);
+  opus.write("OggS", 0, "latin1");
+  opus.write("OpusHead", 28, "latin1");
+  assert.equal(sniff(opus), undefined, "only Ogg Vorbis");
+
+  const dir = game();
+  const outside = mkdtempSync(join(tmpdir(), "bp-outside-"));
+  mkdirSync(join(dir, "assets"), { recursive: true });
+  symlinkSync(outside, join(dir, "assets", "uploads"));
+  assert.throws(() => storeUpload({ gameDir: dir, name: "x.png", bytes: pngBytes(), by: "Ana", owned: true }), (e: unknown) => e instanceof UploadError && /is a link/.test(e.message));
+  assert.deepEqual(readdirSync(outside), [], "nothing written outside the game");
+
+  const d2 = game();
+  const r = storeUpload({ gameDir: d2, name: "a.png", bytes: pngBytes(1), by: "Ana", owned: true });
+  // The manifest line is lost (a race, or a worker): the file still makes the game private only.
+  writeFileSync(join(d2, ".buildparty/assets.json"), JSON.stringify({ version: 1, assets: [], library: [] }));
+  assert.equal(uploadsOf(d2).privateOnly, true);
+  assert.ok(existsSync(join(d2, r.record.file)));
+  for (let n = 2; n <= GAME_UPLOAD_LIMITS.files; n++) writeFileSync(join(d2, `assets/uploads/u${n}.png`), pngBytes(n));
+  unlinkSync(join(d2, "assets/uploads/a.png.import"));
+  assert.throws(
+    () => storeUpload({ gameDir: d2, name: "more.png", bytes: pngBytes(999), by: "Ana", owned: true }),
+    (e: unknown) => e instanceof UploadError && e.code === "game-full",
+    "unlisted files count toward the cap",
   );
 });

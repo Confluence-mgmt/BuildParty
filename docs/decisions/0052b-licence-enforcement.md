@@ -16,7 +16,9 @@ Status: accepted (T-52b, building on [0052](0052-asset-licences.md)).
 3. **Classes are re-read, not trusted.** A manifest line's `spdx` is run
    through the T-52 classifier again: a line hand-edited from C to A, or a
    CC-BY line marked A (which would drop a required credit), is refused.
-   Files under `assets/uploads/` are class C whether listed or not; files
+   Files under `assets/uploads/` (any case) are class C whether listed or
+   not, and a line whose files sit there is class C whatever class it
+   claims; files
    under `assets/library/` that no line covers have an unknown licence and
    are refused.
 4. **Private only is derived, not a flag.** A game is private only while

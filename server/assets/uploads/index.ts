@@ -7,8 +7,8 @@
 // is swapped for a library asset. The type is read from the bytes, never
 // from the name; sizes are capped per type and per game.
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, sep } from "node:path";
 import { readManifest, writeManifest } from "../src/manifest.ts";
 import { writeCredits } from "../tools/credits.ts";
 import { libraryImport } from "../tools/godot-import.ts";
@@ -46,7 +46,8 @@ export class UploadError extends Error {
 export function sniff(b: Buffer): UploadType | undefined {
   if (b.length >= 20 && b.subarray(0, 4).toString("latin1") === "glTF" && b.readUInt32LE(4) === 2 && b.readUInt32LE(8) === b.length) return "glb";
   if (b.length >= 24 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) && b.subarray(12, 16).toString("latin1") === "IHDR") return "png";
-  if (b.length >= 28 && b.subarray(0, 4).toString("latin1") === "OggS") return "ogg";
+  // Ogg Vorbis only (what Godot's Ogg importer reads): the first page carries the "\x01vorbis" identification header.
+  if (b.length >= 35 && b.subarray(0, 4).toString("latin1") === "OggS" && b.subarray(0, 128).includes(Buffer.from("\x01vorbis", "latin1"))) return "ogg";
   return undefined;
 }
 
@@ -103,10 +104,38 @@ function atomicWrite(abs: string, body: Buffer | string): void {
 
 const mb = (n: number) => `${Math.round(n / MB)} MB`;
 
+/** Files under assets/uploads/ on disk (not .import), with sizes: what the caps and privateOnly count, listed or not. */
+export function uploadFiles(gameDir: string): { file: string; bytes: number }[] {
+  const root = join(gameDir, UPLOADS_DIR);
+  if (!existsSync(root)) return [];
+  const out: { file: string; bytes: number }[] = [];
+  for (const e of readdirSync(root, { withFileTypes: true, recursive: true })) {
+    if (!e.isFile() || e.name.endsWith(".import") || e.name.includes(".tmp-")) continue;
+    const abs = join(e.parentPath, e.name);
+    out.push({ file: abs.slice(gameDir.length + 1).split(sep).join("/"), bytes: statSync(abs).size });
+  }
+  return out;
+}
+
+/** Refuses a write when the uploads folder (or anything on the way) leaves the game folder through a symlink. */
+function insideGame(gameDir: string): string {
+  const game = realpathSync(gameDir);
+  let p = gameDir;
+  for (const part of UPLOADS_DIR.split("/")) {
+    p = join(p, part);
+    if (existsSync(p) && lstatSync(p).isSymbolicLink()) throw new UploadError("bad-name", "The game's uploads folder is a link; it can't take uploads.");
+  }
+  mkdirSync(p, { recursive: true });
+  const real = realpathSync(p);
+  if (!real.startsWith(game + sep)) throw new UploadError("bad-name", "The game's uploads folder is outside the game; it can't take uploads.");
+  return real;
+}
+
 export function uploadsOf(gameDir: string): UploadsState {
   const lib = readManifest(gameDir).library ?? [];
   const uploads = lib.filter((l) => l.source === "upload");
-  const privateOnly = lib.some((l) => l.licenceClass === "C" || l.source === "upload");
+  // From the files too: an upload whose manifest line was lost still makes the game private only.
+  const privateOnly = lib.some((l) => l.licenceClass === "C" || l.source === "upload") || uploadFiles(gameDir).length > 0;
   return { uploads, privateOnly, ...(privateOnly ? { notice: PRIVATE_NOTICE } : {}), limits: { perType: UPLOAD_LIMITS, perGame: GAME_UPLOAD_LIMITS } };
 }
 
@@ -124,14 +153,10 @@ export function storeUpload(i: UploadInput): UploadResult {
   const same = lib.find((l) => l.source === "upload" && l.sha256 === sha256 && existsSync(join(i.gameDir, l.file)));
   if (same) return { record: same, notice: PRIVATE_NOTICE, reused: true };
 
-  const uploads = lib.filter((l) => l.source === "upload");
-  const used = uploads.reduce((n, l) => {
-    try {
-      return n + statSync(join(i.gameDir, l.file)).size;
-    } catch {
-      return n;
-    }
-  }, 0);
+  // Counted from the folder on disk, listed or not.
+  const onDisk = uploadFiles(i.gameDir);
+  const uploads = onDisk;
+  const used = onDisk.reduce((n, f) => n + f.bytes, 0);
   if (uploads.length >= GAME_UPLOAD_LIMITS.files) throw new UploadError("game-full", `This game already has ${uploads.length} uploads, the most it can hold. Remove one first.`);
   if (used + i.bytes.length > GAME_UPLOAD_LIMITS.bytes) throw new UploadError("game-full", `This game's uploads would pass ${mb(GAME_UPLOAD_LIMITS.bytes)}. Remove one first.`);
 
@@ -139,9 +164,10 @@ export function storeUpload(i: UploadInput): UploadResult {
   let name = `${base}.${type}`;
   for (let n = 2; existsSync(join(i.gameDir, UPLOADS_DIR, name)) || lib.some((l) => l.id === `upload/${name}`); n++) name = `${base}-${n}.${type}`;
   const file = `${UPLOADS_DIR}/${name}`;
-  atomicWrite(join(i.gameDir, file), i.bytes);
+  const dir = insideGame(i.gameDir);
+  atomicWrite(join(dir, name), i.bytes);
   const imp = libraryImport(`res://${file}`, KIND[type]);
-  if (imp) atomicWrite(join(i.gameDir, `${file}.import`), imp);
+  if (imp) atomicWrite(join(dir, `${name}.import`), imp);
 
   const by = i.by.replace(/[\r\n]+/g, " ").trim().slice(0, 60) || "a friend";
   const record: LibraryRecord = {

@@ -130,3 +130,12 @@ test("class B needs its credit line; class A and B with credits pass the licence
   // A game with no asset list at all has nothing to refuse.
   assert.deepEqual(licenceIssues(...files(game({ "art/hero.png": png() }, undefined))), []);
 });
+
+test("review fix: an upload's line relabelled as CC0 is still class C, and folder case doesn't hide uploads or library files", () => {
+  const relabelled = { ...knight, licenceClass: "A", spdx: "CC0-1.0", source: "kenney" };
+  const r = licenceIssues(...files(game({ "assets/uploads/knight.glb": GLB }, [relabelled])));
+  assert.deepEqual(r.map((i) => [i.field, i.kind]), [["assets/uploads/knight.glb", "C"]]);
+  // Only the file, relabelled line gone: still C. Odd case: still C.
+  assert.equal(licenceIssues(...files(game({ "Assets/Uploads/knight.glb": GLB }, []))).at(0)?.kind, "C");
+  assert.equal(licenceIssues(...files(game({ "ASSETS/library/x/y.png": png() }, []))).at(0)?.kind, "X");
+});
