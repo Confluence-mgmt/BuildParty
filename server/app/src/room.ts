@@ -15,12 +15,13 @@ import { matchMaker, Room, ServerError, type Client } from "@colyseus/core";
 import { ClientMessage, JoinMsg, PROTOCOL_VERSION, type BoardState, type CalloutRequest, type SessionMsg, type WelcomeMsg } from "@buildparty/protocol";
 import { MAX_MEMBERS, type ActionResult, type BoardError, type BoardEvent } from "@buildparty/board";
 import type { Store } from "./db.ts";
-import { newToken } from "./db.ts";
+import { hashToken, newToken } from "./db.ts";
 import { Party, randomId, type ApplyOutcome, type ServerActionName } from "./party.ts";
 import { diff } from "./patch.ts";
+import { signShotUrl } from "./shots.ts";
 import { RateLimiter } from "./ratelimit.ts";
 import type { BuddyGateway, BuddyGatewayFactory, CalloutResult } from "./buddy.ts";
-import { gameMessage, type GameManager } from "./game.ts";
+import { gameMessage, type GameManager, type GameView } from "./game.ts";
 
 export interface RoomDeps {
   store: Store;
@@ -90,6 +91,13 @@ export class PartyRoom extends Room {
   private flushScheduled = false;
   private eventChain: Promise<unknown> = Promise.resolve();
   private offGame?: () => void;
+  /** T-32a: the member token each connection holds (marked active in the store, so it is never evicted). */
+  private tokenOf = new Map<string, string>();
+  /** T-32a: the /play ticket per token, kept until under an hour is left (the world frame keeps its URL). */
+  private ticketOf = new Map<string, { ticket: string; expiresAt: number }>();
+  /** T-32a: sessions whose token was revoked: never given a reconnection window. */
+  private revokedSessions = new Set<string>();
+  private offRevoke?: () => void;
 
   onCreate(options: { partyId?: unknown; internal?: unknown }): void {
     if (!deps) throw new Error("PartyRoom deps are not set");
@@ -118,8 +126,21 @@ export class PartyRoom extends Room {
       sessionChanged: () => this.broadcastSession(),
     });
     this.onMessage("*", (client: Client, type: string | number, message: unknown) => this.handle(client, type, message));
+    // T-32a: a device revoked in "My devices" (or evicted) drops its live connections.
+    this.offRevoke = this.d.store.onRevoke((partyId, hashes) => {
+      if (partyId !== this.party.id) return;
+      const gone = new Set(hashes);
+      for (const [sid, t] of this.tokenOf) {
+        if (!gone.has(hashToken(t))) continue;
+        this.ticketOf.delete(t);
+        this.revokedSessions.add(sid);
+        // A dropped session waiting to reconnect loses that chance.
+        this.dropped.get(sid)?.reject();
+      }
+      for (const c of this.clients) if (this.revokedSessions.has(c.sessionId)) c.leave(4401, "signed out on this device");
+    });
     this.offGame = this.d.games?.onChange((v) => {
-      if (v.partyId === this.party.id) this.broadcast("game", gameMessage(v));
+      if (v.partyId === this.party.id) for (const c of this.clients) this.sendGameView(c, v);
     });
   }
 
@@ -167,6 +188,8 @@ export class PartyRoom extends Room {
       memberToken = newToken();
       this.d.store.createMemberToken(this.party.id, memberId, memberToken);
     }
+    this.tokenOf.set(client.sessionId, memberToken);
+    this.d.store.markActive(memberToken, true);
     const welcome: WelcomeMsg = { v: PROTOCOL_VERSION, type: "welcome", partyId: this.party.id, memberId, memberToken, maxMembers: MAX_MEMBERS };
     client.send("welcome", welcome);
     this.publish(this.party.setConnected(memberId, true));
@@ -179,6 +202,8 @@ export class PartyRoom extends Room {
   async onDrop(client: Client): Promise<void> {
     const memberId = this.memberOf.get(client.sessionId);
     if (memberId && !this.otherConnection(client.sessionId, memberId)) this.publish(this.party.setConnected(memberId, false));
+    // T-32a: a revoked token gets no reconnection window (a 4401 kick is not consented, so it lands here).
+    if (!this.tokenStillValid(client.sessionId)) return;
     const wait = this.allowReconnection(client, this.d.reconnectSeconds);
     // A plain rejected Promise (room closing, join never finished) has no .reject: nothing to evict.
     if (typeof (wait as { reject?: unknown }).reject === "function") {
@@ -193,6 +218,11 @@ export class PartyRoom extends Room {
 
   onReconnect(client: Client): void {
     this.dropped.delete(client.sessionId);
+    // T-32a: reconnecting skips onAuth, so check the session's token is still live.
+    if (!this.tokenStillValid(client.sessionId)) {
+      client.leave(4401, "signed out on this device");
+      return;
+    }
     const memberId = this.memberOf.get(client.sessionId);
     if (memberId) this.publish(this.party.setConnected(memberId, true));
     this.sendFull(client);
@@ -201,9 +231,16 @@ export class PartyRoom extends Room {
   }
 
   onLeave(client: Client): void {
+    const token = this.tokenOf.get(client.sessionId);
+    if (token !== undefined) {
+      this.tokenOf.delete(client.sessionId);
+      this.d.store.markActive(token, false);
+      if (![...this.tokenOf.values()].includes(token)) this.ticketOf.delete(token);
+    }
     const memberId = this.memberOf.get(client.sessionId);
     this.memberOf.delete(client.sessionId);
     this.dropped.delete(client.sessionId);
+    this.revokedSessions.delete(client.sessionId);
     if (!memberId) return;
     if (!this.otherConnection(client.sessionId, memberId)) this.publish(this.party.setConnected(memberId, false));
   }
@@ -211,6 +248,10 @@ export class PartyRoom extends Room {
   async onDispose(): Promise<void> {
     await this.eventChain.catch(() => undefined);
     this.offGame?.();
+    this.offRevoke?.();
+    for (const t of this.tokenOf.values()) this.d.store.markActive(t, false);
+    this.tokenOf.clear();
+    this.ticketOf.clear();
     await this.gateway?.close?.();
   }
 
@@ -342,7 +383,42 @@ export class PartyRoom extends Room {
   /** T-22: sends the party's world to one client, when one was ever started. */
   private sendGame(client: Client): void {
     const v = this.d.games?.view(this.party.id);
-    if (v) client.send("game", gameMessage(v));
+    if (v) this.sendGameView(client, v);
+  }
+
+  /**
+   * T-32a: each member's `game` message carries their own signed ticket in a
+   * same-origin /play URL (`/play/<partyId>?ticket=...`), which the /play proxy
+   * checks before it gives out a slot. Clients use the URL as it is. The
+   * ticket is bound to the connection's token (revoking it voids the ticket)
+   * and reused while more than an hour is left, so status updates do not
+   * change the URL and reload the world frame.
+   */
+  private sendGameView(client: Client, v: GameView): void {
+    const msg = gameMessage(v);
+    const memberId = this.memberOf.get(client.sessionId);
+    const token = this.tokenOf.get(client.sessionId);
+    if (memberId && token && msg.game?.url.startsWith("/play/")) {
+      const ticket = this.ticketFor(memberId, token);
+      msg.game = { ...msg.game, url: `${msg.game.url}${msg.game.url.includes("?") ? "&" : "?"}ticket=${encodeURIComponent(ticket)}` };
+    }
+    client.send("game", msg);
+  }
+
+  /** T-32a: the session's member token was not revoked (still stored, not kicked). */
+  private tokenStillValid(sessionId: string): boolean {
+    if (this.revokedSessions.has(sessionId)) return false;
+    const t = this.tokenOf.get(sessionId);
+    return t === undefined || this.d.store.memberForToken(this.party.id, t) !== undefined;
+  }
+
+  private ticketFor(memberId: string, token: string): string {
+    const nowS = Math.floor(Date.now() / 1000);
+    const had = this.ticketOf.get(token);
+    if (had && had.expiresAt - nowS > 3600) return had.ticket;
+    const t = this.d.store.issueTicket(this.party.id, memberId, token);
+    this.ticketOf.set(token, t);
+    return t.ticket;
   }
 
   /**
@@ -370,7 +446,7 @@ export class PartyRoom extends Room {
       return this.notice(client, "error", `could not start the world: ${(e as Error).message}`, "world-failed");
     }
     const v = games.view(this.party.id);
-    if (v) client.send("game", gameMessage(v));
+    if (v) this.sendGameView(client, v);
   }
 
   /**
@@ -396,7 +472,11 @@ export class PartyRoom extends Room {
   }
 
   private sessionMsg(): SessionMsg | undefined {
-    const session = this.gateway?.session?.();
+    let session = this.gateway?.session?.();
+    // T-32a: call-out screenshots are members only; the session carries signed links (24 h, renewed on every send).
+    if (session?.callouts?.some((c) => c.screenshotUrl)) {
+      session = { ...session, callouts: session.callouts.map((c) => (c.screenshotUrl ? { ...c, screenshotUrl: signShotUrl(this.d.store, c.screenshotUrl) } : c)) };
+    }
     return session ? { v: PROTOCOL_VERSION, type: "session", session } : undefined;
   }
 

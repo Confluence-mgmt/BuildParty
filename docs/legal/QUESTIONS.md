@@ -62,8 +62,10 @@ checked. Answer in place or mark the page to change.
 ## Cookies and storage
 
 - **Q21.** We use only first-party cookies and local storage: `bp_session`
-  (sign-in, 30 days), `bp_oauth` (Discord sign-in, 10 minutes), `bp_viewer`
-  (a random id that counts gallery plays once per viewer per day, 400 days),
+  (sign-in, 30 days), `bp_oauth` (Discord sign-in, 10 minutes), `bp_device`
+  (one seat per device, 400 days), `bp_viewer` (a random id that counts
+  gallery plays once per viewer per day and limits reports, 400 days),
+  `bp_level` (a guest's gallery content level, browser session),
   plus local storage for party seats, the device id and the cookie notice.
   Confirm no consent banner is required in the EU and UK for these, and in
   particular whether `bp_viewer` counts as strictly necessary or should be

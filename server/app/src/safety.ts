@@ -5,7 +5,7 @@
  * none: every model check fails closed). Decision 0031.
  */
 import type { Auth } from "../../auth/src/index.ts";
-import { ClaudeSafetyClassifier, createSafety, FakeSafetyClassifier, NoModelClassifier, type GalleryControl, type GameInfo, type Safety, type SafetyClassifier } from "../../safety/src/index.ts";
+import { ClaudeSafetyClassifier, createSafety, FakeSafetyClassifier, NoModelClassifier, type GalleryControl, type GameInfo, type Safety, type SafetyClassifier, type SafetyOptions } from "../../safety/src/index.ts";
 import type { Config } from "./config.ts";
 import type { Store } from "./db.ts";
 
@@ -22,6 +22,10 @@ export interface SafetyDeps {
   gallery?: GalleryControl;
   describe?: (gameId: string) => GameInfo | undefined;
   classifier?: SafetyClassifier | (() => SafetyClassifier);
+  /** T-31b: the client's address (trusted proxy aware) and account facts for counting reporters. */
+  clientAddress?: SafetyOptions["clientAddress"];
+  reporter?: SafetyOptions["reporter"];
+  canSee?: SafetyOptions["canSee"];
 }
 
 export function createSafetyFor(d: SafetyDeps): Safety {
@@ -32,5 +36,8 @@ export function createSafetyFor(d: SafetyDeps): Safety {
     gallery: d.gallery,
     describe: d.describe,
     isPartyHost: (partyId, token) => d.store.hasParty(partyId) && d.store.isHostToken(partyId, token),
+    clientAddress: d.clientAddress,
+    reporter: d.reporter,
+    canSee: d.canSee,
   });
 }

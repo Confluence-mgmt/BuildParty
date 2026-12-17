@@ -1,7 +1,7 @@
 // Guardrails and building blocks: IP guard, 3-mechanic cap, scope check
 // against the kit list, slugs, plan validation, spend metering.
 import { strict as assert } from "node:assert";
-import { mkdirSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
@@ -96,6 +96,22 @@ describe("GameSoul guardrails", () => {
     assert.equal(slugFor("Glow Garden", r), "glow-garden-2");
     assert.match(slugFor("A".repeat(90), r), /^[a-z0-9][a-z0-9-]{0,40}$/);
     assert.equal(slugFor("!!!", r), "party-game");
+  });
+
+  it("a failed brief gives back the game folder it reserved (T-32a)", async () => {
+    const gamesRoot = root();
+    // A rewrite that blows up when the flow reads it: buildOutputs throws.
+    const bad = {
+      get gameSoul(): never {
+        throw new Error("broken rewrite");
+      },
+    };
+    const briefModel = { refineQuestion: async () => null, writeBrief: async () => bad as never };
+    await assert.rejects(writeGameSoul({ winner: card("c1", "Jungle Hop", "A platformer through a jungle canopy."), addOns: [], gamesRoot, briefModel }));
+    assert.deepEqual(readdirSync(gamesRoot), []);
+    const ok = await writeGameSoul({ winner: card("c1", "Jungle Hop", "A platformer through a jungle canopy."), addOns: [], gamesRoot });
+    assert.equal(ok.slug, "jungle-hop");
+    assert.ok(existsSync(ok.gameDir) && ok.files.length > 0);
   });
 });
 

@@ -71,7 +71,11 @@ test("a call-out from the sheet: confirm, yes, a task on the Board with the scre
   assert.equal(c.memberId, bo.welcome!.memberId);
   assert.equal(c.routedTo, "director", "no lane holds the coin yet");
   assert.match(c.screenshotUrl, new RegExp(`^${base}/callout-shots/${partyId}/co_[a-z0-9]+\\.jpg$`));
-  const shot = await fetch(c.screenshotUrl);
+  // T-32a: members only: no credential is a 403, the caller's token works.
+  const noAuth = await fetch(c.screenshotUrl);
+  assert.equal(noAuth.status, 403);
+  await noAuth.arrayBuffer();
+  const shot = await fetch(c.screenshotUrl, { headers: { authorization: `Bearer ${boToken}` } });
   assert.equal(shot.status, 200);
   assert.equal(shot.headers.get("content-type"), "image/jpeg");
   assert.ok((await shot.arrayBuffer()).byteLength > 0);
@@ -90,7 +94,11 @@ test("a call-out from the sheet: confirm, yes, a task on the Board with the scre
   assert.equal(bo.board!.lanes.find((l) => l.id === "callouts")?.ownerId, "director");
   const listed = await until(() => (session?.callouts?.[0]?.status === "open" ? session.callouts[0] : undefined), "open in the session");
   assert.equal(listed.taskId, task.id);
-  assert.equal(listed.screenshotUrl, c.screenshotUrl);
+  // T-32a: the session carries a signed link (members only, 24 h), which an <img> loads without a header.
+  assert.match(listed.screenshotUrl!, new RegExp(`^${c.screenshotUrl.replace(/[.?]/g, "\\$&")}\\?exp=\\d+&sig=[A-Za-z0-9_-]+$`));
+  const signed = await fetch(listed.screenshotUrl!);
+  assert.equal(signed.status, 200);
+  await signed.arrayBuffer();
   assert.ok(bo.buddy.some((b) => /^Got it: .*The Director is on it/.test(b.text)));
   // No game yet: the task waits on the Board for its lane's agent.
   assert.equal(task.status, "todo");

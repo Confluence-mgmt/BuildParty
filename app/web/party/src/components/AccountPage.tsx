@@ -78,6 +78,9 @@ export function AccountPage({ api }: { api: AccountApi }) {
             <Link className="button" to="/me/games">
               My games
             </Link>
+            <Link className="button secondary" to="/account/devices">
+              My devices
+            </Link>
             <button
               type="button"
               className="secondary"

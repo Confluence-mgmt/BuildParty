@@ -60,9 +60,11 @@ test("a guest saves their stuff: hosted and joined parties show in My games and 
   await stranger.register("Stranger");
   const steal = await stranger.req("POST", "/auth/claim", { seats: [{ partyId: hanas.partyId, memberToken: "x".repeat(43) }] });
   assert.equal(steal.status, 400);
-  // Nor with Gil's real (leaked) token, once Gil owns the seat.
+  // Nor with Gil's real (leaked) guest token, once Gil owns the seat: T-32a
+  // revoked it when Gil claimed, so it is not even a valid token any more.
   const taken = await stranger.req("POST", "/auth/claim", { seats: [{ partyId: hanas.partyId, memberToken: gilAsGuest.welcome!.memberToken }] });
-  assert.equal(taken.status, 409);
+  assert.equal(taken.status, 400);
+  assert.deepEqual(taken.json.refused, [{ partyId: hanas.partyId, reason: "bad-token" }]);
 
   for (const f of [gilAsHost, gilAsGuest, again]) await f.room.leave();
 });
