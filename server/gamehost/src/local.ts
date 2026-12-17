@@ -40,6 +40,8 @@ export interface WorldSessionLike {
   args(): string[];
   attach(proc: ChildProcess): void;
   stop(proc: ChildProcess, timeoutMs?: number): Promise<void>;
+  /** Stop collecting (also when the process never really started). */
+  detach(): void;
   on(event: "notice", listener: (text: string) => void): unknown;
 }
 export interface WorldsHook {
@@ -69,6 +71,8 @@ export interface LocalOptions {
   sampleMs?: number;
   /** Scheduling priority for game servers (higher = nicer to the party server). */
   niceness?: number;
+  /** With world saves: ms a game gets to save and quit before SIGTERM (games without the save addon never quit on request). */
+  saveGraceMs?: number;
   logs?: LogBook;
   /** Plain-words notices for a party (a save fallback or migration from the world's session). */
   onNotice?: (partyId: string, text: string) => void;
@@ -121,6 +125,7 @@ export class LocalGameHost implements GameHost {
       cpuWindowMs: 30_000,
       sampleMs: 2_000,
       niceness: 10,
+      saveGraceMs: 3_000,
       host: "127.0.0.1",
       ...opts,
     } as Required<Omit<LocalOptions, "logs" | "worlds" | "onNotice">>;
@@ -190,7 +195,12 @@ export class LocalGameHost implements GameHost {
     this.log(partyId, "host", `stop: ${reason}`);
     const child = e.child;
     if (child && e.session) {
-      // Ask the game to save and quit (it is killed after 5 s); then collect the saves.
+      // Ask the game to save and quit; then collect the saves. A game without
+      // the save addon never answers, so it gets SIGTERM after a short grace
+      // (and the session's SIGKILL after 5 s).
+      const term = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
+      }, this.o.saveGraceMs);
       try {
         await e.session.stop(child);
       } catch (err) {
@@ -198,6 +208,7 @@ export class LocalGameHost implements GameHost {
         if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
       }
       await e.exited;
+      clearTimeout(term);
     } else if (child && child.exitCode === null && child.signalCode === null) {
       child.kill("SIGTERM");
       const killer = setTimeout(() => child.kill("SIGKILL"), 5_000);
@@ -279,11 +290,16 @@ export class LocalGameHost implements GameHost {
         stdio: ["ignore", "pipe", "pipe"],
       });
     } catch (err) {
+      e.session?.detach();
       return this.crashed(e, gen, `could not start: ${(err as Error).message}`);
     }
     e.child = child;
     e.cpu = [];
-    e.session?.attach(child);
+    const session = e.session;
+    session?.attach(child);
+    // A failed spawn (missing binary) emits "close" but never "exit", which is
+    // what the session waits for: release its timer on close too.
+    if (session) child.once("close", () => session.detach());
     e.exited = new Promise((resolve) => child.once("close", () => resolve()));
     for (const [stream, src] of [["stdout", child.stdout], ["stderr", child.stderr]] as const) {
       if (src) createInterface({ input: src }).on("line", (line) => this.log(partyId, stream, line));

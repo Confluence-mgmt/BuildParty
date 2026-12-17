@@ -54,19 +54,18 @@ export function worldLauncher(games: GameManager | null | undefined) {
     const cur = games.view(world.partyId);
     if (opts.restart) {
       if (!live(cur) || cur?.gameSlug !== world.gameSlug) throw new Error("this world is not running");
+      let v: GameView | undefined;
       try {
-        const v = await games.restart(world.partyId, "restore");
-        return { url: v?.url, status: v?.status };
+        v = await games.restart(world.partyId, "restore", world.gameSlug);
       } catch (e) {
         games.notice(world.partyId, `The world did not restart on the restored save (${(e as Error).message}). Join world to start it again.`);
         throw e;
       }
+      // The host may have switched games meanwhile; then nothing restarted.
+      if (!live(v) || v?.gameSlug !== world.gameSlug) throw new Error("this world is not running");
+      return { url: v?.url, status: v?.status };
     }
-    if (live(cur)) {
-      if (cur?.gameSlug !== world.gameSlug) throw new Error(`another game (${cur?.gameSlug}) is running; the host can switch it from the lobby`);
-      return { url: cur.url, status: cur.status };
-    }
-    const r = await games.start({ partyId: world.partyId, gameSlug: world.gameSlug, version: "main" });
-    return { url: r.url, status: games.view(world.partyId)?.status };
+    const v = await games.startIfIdle({ partyId: world.partyId, gameSlug: world.gameSlug, version: "main" });
+    return { url: v?.url, status: v?.status };
   };
 }

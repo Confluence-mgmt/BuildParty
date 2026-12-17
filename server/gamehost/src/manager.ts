@@ -39,7 +39,7 @@ export class GameManager {
     return this.host.kind;
   }
 
-  private starting = new Map<string, Promise<StartResult>>();
+  private starting = new Map<string, Promise<StartResult | undefined>>();
 
   /** Starts a party's world; concurrent starts for one party share one call (any host). */
   async start(req: StartRequest): Promise<StartResult> {
@@ -55,6 +55,33 @@ export class GameManager {
     }
   }
 
+  /**
+   * T-24 "Continue a world" (any member): starts the game when the party's
+   * world is off; the same game already up is left as it is; another game up
+   * is never replaced (throws). Queued with start(), so it can't override a
+   * host's game switch that lands first.
+   */
+  async startIfIdle(req: StartRequest): Promise<GameView | undefined> {
+    const prev = this.starting.get(req.partyId) ?? Promise.resolve(undefined);
+    const run = prev
+      .catch(() => undefined)
+      .then(async () => {
+        const cur = this.view(req.partyId);
+        if (cur && (cur.status === "running" || cur.status === "starting")) {
+          if (cur.gameSlug !== req.gameSlug) throw new Error(`another game (${cur.gameSlug}) is running; the host can switch it from the lobby`);
+          return undefined;
+        }
+        return this.host.start(req);
+      });
+    this.starting.set(req.partyId, run);
+    try {
+      if (await run) this.armIdle(req.partyId);
+      return this.view(req.partyId);
+    } finally {
+      if (this.starting.get(req.partyId) === run) this.starting.delete(req.partyId);
+    }
+  }
+
   stop(partyId: string, reason?: string): Promise<void> {
     this.clearIdle(partyId);
     return this.host.stop(partyId, reason);
@@ -63,14 +90,31 @@ export class GameManager {
   /**
    * T-24 restore: a running world restarts on the restored save (stop saves
    * and quits, the next start loads the newest save); a world that is not
-   * running stays off. Returns the world's view afterwards.
+   * running stays off, and so does one of another game than `onlyGame`.
+   * Returns the world's view afterwards.
    */
-  async restart(partyId: string, reason = "restart"): Promise<GameView | undefined> {
-    const cur = this.view(partyId);
-    if (!cur || (cur.status !== "running" && cur.status !== "starting")) return cur;
-    await this.stop(partyId, reason);
-    await this.start({ partyId, gameSlug: cur.gameSlug, version: cur.version });
-    return this.view(partyId);
+  async restart(partyId: string, reason = "restart", onlyGame?: string): Promise<GameView | undefined> {
+    // Runs in the party's start queue, so a Join world that comes in
+    // meanwhile happens before or after it, never in the middle (a restart
+    // must not bring back a game the host just switched away from).
+    const prev = this.starting.get(partyId) ?? Promise.resolve(undefined);
+    const run = prev
+      .catch(() => undefined)
+      .then(async () => {
+        const cur = this.view(partyId);
+        if (!cur || (cur.status !== "running" && cur.status !== "starting")) return undefined;
+        if (onlyGame !== undefined && cur.gameSlug !== onlyGame) return undefined;
+        this.clearIdle(partyId);
+        await this.host.stop(partyId, reason);
+        return this.host.start({ partyId, gameSlug: cur.gameSlug, version: cur.version });
+      });
+    this.starting.set(partyId, run);
+    try {
+      if (await run) this.armIdle(partyId);
+      return this.view(partyId);
+    } finally {
+      if (this.starting.get(partyId) === run) this.starting.delete(partyId);
+    }
   }
 
   view(partyId: string): GameView | undefined {

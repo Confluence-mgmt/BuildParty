@@ -196,8 +196,10 @@ from one sentence.
   and quit on stop, notices to the Board) and `worldLauncher` (in
   `server/app/src/game.ts`) to `worldsRouter`: Continue starts the world's
   game unless another game is running (only the host switches, via Join
-  world); Restore restarts a running world of that game, and a failed restart
-  warns the party. For T-19: any `games/<kit>/` with the
+  world; `GameManager.startIfIdle`); Restore restarts a running world of that
+  game (`restart(..., onlyGame)`, queued with starts so a game switch can't be
+  undone), and a failed restart warns the party. Games without the save addon
+  get SIGTERM 3 s after the quit request (`saveGraceMs`). For T-19: any `games/<kit>/` with the
   Net addon is built into the image automatically by `deploy/build-worlds.sh`
   (import must be error-free). Follow-ups: Edgegap was never run live (no
   token; app-version field names are from the docs); on Edgegap idle stop

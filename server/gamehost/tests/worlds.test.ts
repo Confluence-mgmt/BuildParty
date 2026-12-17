@@ -21,10 +21,12 @@ interface FakeSession extends WorldSessionLike {
   gameVersion?: string;
   attached: ChildProcess[];
   stops: number;
+  detaches: number;
   emit(text: string): void;
 }
 
-function fakeWorlds(opts: { failSession?: boolean } = {}) {
+/** `deafToQuit`: like a game without the save addon, the quit request is never answered (real sessions SIGKILL after 5 s). */
+function fakeWorlds(opts: { failSession?: boolean; deafToQuit?: boolean } = {}) {
   const sessions: FakeSession[] = [];
   const hook: WorldsHook = {
     session(partyId, gameSlug, o) {
@@ -36,13 +38,26 @@ function fakeWorlds(opts: { failSession?: boolean } = {}) {
         gameVersion: o.gameVersion,
         attached: [],
         stops: 0,
+        detaches: 0,
         args: () => [`--world-dir=/tmp/w-${partyId}`],
         attach(proc) {
           s.attached.push(proc);
         },
         async stop(proc) {
           s.stops++;
-          proc.kill("SIGTERM");
+          if (proc.exitCode !== null || proc.signalCode) return;
+          const exited = new Promise<void>((r) => proc.once("exit", () => r()));
+          if (opts.deafToQuit) {
+            const t = setTimeout(() => proc.kill("SIGKILL"), 5_000);
+            await exited;
+            clearTimeout(t);
+          } else {
+            proc.kill("SIGTERM");
+            await exited;
+          }
+        },
+        detach() {
+          s.detaches++;
         },
         on(_e, l) {
           listeners.push(l);
@@ -106,5 +121,56 @@ describe("world saves on the local host", () => {
     await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
     await until("running", () => r.manager.view("p1")?.status === "running");
     assert.ok(r.manager.logs("p1").some((l) => l.line.includes("world saves unavailable")));
+  });
+
+  test("a launch that never spawns (missing binary) releases its session", async () => {
+    const { hook, sessions } = fakeWorlds();
+    const r = await rig({ worlds: hook, maxRestarts: 1, launch: (i) => ({ cmd: "/nonexistent/godot-" + i.partyId, args: [] }) });
+    open.push(r);
+    await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await until("crashed", () => r.manager.view("p1")?.status === "crashed");
+    assert.equal(sessions.length, 2, "first launch plus one restart");
+    for (const s of sessions) assert.ok(s.detaches >= 1, "every session's collector is released");
+  });
+
+  test("a game without the save addon gets SIGTERM after the grace time, not a 5 s SIGKILL", async () => {
+    const { hook } = fakeWorlds({ deafToQuit: true });
+    const r = await rig({ worlds: hook, saveGraceMs: 200 });
+    open.push(r);
+    await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await until("running", () => r.manager.view("p1")?.status === "running");
+    const t0 = Date.now();
+    await r.manager.stop("p1");
+    assert.ok(Date.now() - t0 < 2_000, `stopped in ${Date.now() - t0} ms`);
+  });
+
+  test("a restore restart racing the host's game switch never brings the old game back", async () => {
+    const r = await rig();
+    open.push(r);
+    await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await until("running", () => r.manager.view("p1")?.status === "running");
+    const restart = r.manager.restart("p1", "restore", "mp-smoke");
+    await new Promise((res) => setImmediate(res));
+    const sw = r.manager.start({ partyId: "p1", gameSlug: "other", version: "main" });
+    await Promise.all([restart, sw]);
+    assert.equal(r.manager.view("p1")?.gameSlug, "other");
+    // The other order: the switch lands first, the restore of the old game does nothing.
+    const sw2 = r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    const v = await r.manager.restart("p1", "restore", "other");
+    await sw2;
+    assert.equal(r.manager.view("p1")?.gameSlug, "mp-smoke");
+    assert.equal(v?.gameSlug, "mp-smoke");
+  });
+
+  test("continue (startIfIdle) never replaces a running game, even racing", async () => {
+    const r = await rig();
+    open.push(r);
+    const sw = r.manager.start({ partyId: "p1", gameSlug: "other", version: "main" });
+    const cont = r.manager.startIfIdle({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await sw;
+    await assert.rejects(cont, /another game \(other\)/);
+    assert.equal(r.manager.view("p1")?.gameSlug, "other");
+    const same = await r.manager.startIfIdle({ partyId: "p1", gameSlug: "other", version: "main" });
+    assert.equal(same?.gameSlug, "other");
   });
 });
