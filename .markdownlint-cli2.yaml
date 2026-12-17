@@ -11,4 +11,4 @@ globs:
 ignores:
   - "vendor/**"
   - ".claude/skills/*/**"   # generated from vendor/, upstream text
-  - "node_modules/**"
+  - "**/node_modules/**"

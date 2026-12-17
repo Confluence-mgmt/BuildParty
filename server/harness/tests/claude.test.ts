@@ -1,0 +1,86 @@
+// The model-backed roles with the SDKs replaced by recorders: checks what we
+// send (models, caps, tools, no code to the judge) without an API key.
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { ClaudeJudge, ClaudeLead, ClaudeWorker, type JudgeClient, type QueryFn } from "../src/claude.ts";
+import { PNG_1PX } from "../src/fake.ts";
+
+type Captured = { prompt: string; options: Record<string, any> };
+
+function fakeQuery(result: Record<string, unknown>, seen: Captured[]): QueryFn {
+  return ((params: Captured) => {
+    seen.push(params);
+    return (async function* () {
+      yield { type: "result", num_turns: 4, total_cost_usd: 0.12, ...result };
+    })();
+  }) as unknown as QueryFn;
+}
+
+const plan = { summary: "s", steps: ["a"], acceptance: ["sprite is red"] };
+
+test("lead: Opus, read-only tools, structured plan, caller criteria kept", async () => {
+  const seen: Captured[] = [];
+  const lead = new ClaudeLead(10, 0.5, fakeQuery({ subtype: "success", result: "", structured_output: { ...plan, acceptance: ["x"] } }, seen));
+  const r = await lead.plan({ task: "t", gameDir: "/g", acceptance: ["sprite is red"] });
+  const o = seen[0].options;
+  assert.equal(o.model, "claude-opus-5-5");
+  assert.deepEqual(o.tools, ["Read", "Glob", "Grep"]);
+  assert.equal(o.maxTurns, 10);
+  assert.equal(o.maxBudgetUsd, 0.5);
+  assert.equal(o.outputFormat.type, "json_schema");
+  assert.deepEqual(o.settingSources, []);
+  assert.deepEqual(r.plan.acceptance, ["sprite is red", "x"]);
+  assert.deepEqual(r.usage, { costUsd: 0.12, turns: 4 });
+});
+
+test("worker: Sonnet, caps passed to the SDK, no shell, guard denies writes outside the copy", async () => {
+  const seen: Captured[] = [];
+  const logs: string[] = [];
+  const copy = mkdtempSync(join(tmpdir(), "bp-copy-"));
+  const w = new ClaudeWorker(fakeQuery({ subtype: "error_max_turns" }, seen));
+  const out = await w.run({ task: "t", plan, copyDir: copy, attempt: 2, feedback: "checks failed", caps: { maxTurns: 7, maxUsd: 0.3 }, log: (l) => logs.push(l) });
+  const o = seen[0].options;
+  assert.equal(o.model, "claude-sonnet-5-5");
+  assert.equal(o.cwd, copy);
+  assert.equal(o.maxTurns, 7);
+  assert.equal(o.maxBudgetUsd, 0.3);
+  assert.ok(!o.tools.includes("Bash"));
+  assert.match(seen[0].prompt, /checks failed/);
+  assert.equal(out.stop, "max_turns");
+  const sig = { signal: new AbortController().signal };
+  assert.equal((await o.canUseTool("Write", { file_path: "/etc/x" }, sig)).behavior, "deny");
+  assert.equal((await o.canUseTool("Write", { file_path: join(copy, "a.gd") }, sig)).behavior, "allow");
+  assert.equal((await o.canUseTool("Bash", { command: "ls" }, sig)).behavior, "deny");
+  const hook = o.hooks.PreToolUse[0].hooks[0];
+  const h = await hook({ hook_event_name: "PreToolUse", tool_name: "Edit", tool_input: { file_path: "/tmp/elsewhere.gd" } }, "id", sig);
+  assert.equal(h.hookSpecificOutput.permissionDecision, "deny");
+  assert.ok(logs.some((l) => l.includes("[guard] DENY")));
+});
+
+test("judge: Opus, screenshots as images, structured verdict, refusal fails closed", async () => {
+  const shot = join(mkdtempSync(join(tmpdir(), "bp-shot-")), "s.png");
+  writeFileSync(shot, Buffer.from(PNG_1PX, "base64"));
+  const calls: any[] = [];
+  const parsed = { criteria: [{ criterion: "sprite is red", pass: true, reason: "red" }], pass: true, score: 12, reasons: ["ok"] };
+  const client = {
+    parse: async (req: any) => {
+      calls.push(req);
+      return { stop_reason: "end_turn", parsed_output: parsed, usage: { input_tokens: 1000, output_tokens: 100 } };
+    },
+  } as unknown as JudgeClient;
+  const r = await new ClaudeJudge(client).judge({ task: "t", acceptance: ["sprite is red"], screenshots: [shot], runLog: "PASS import.sh" });
+  const req = calls[0];
+  assert.equal(req.model, "claude-opus-5-5");
+  assert.equal(req.messages[0].content[0].type, "image");
+  assert.equal(req.output_config.format.type, "json_schema");
+  assert.equal(r.verdict.pass, true);
+  assert.equal(r.verdict.score, 10, "score clamped to 0..10");
+  assert.ok(r.usage.costUsd > 0);
+
+  const refusing = { parse: async () => ({ stop_reason: "refusal", parsed_output: null, usage: { input_tokens: 1, output_tokens: 1 } }) } as unknown as JudgeClient;
+  const v = await new ClaudeJudge(refusing).judge({ task: "t", acceptance: ["a"], screenshots: [shot], runLog: "" });
+  assert.equal(v.verdict.pass, false);
+});

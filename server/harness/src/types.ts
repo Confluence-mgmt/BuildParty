@@ -1,0 +1,143 @@
+// Shared types for the studio harness. Every model-backed role sits behind an
+// interface so tests can swap in fakes (src/fake.ts) and CI needs no API key.
+
+/** Token-free accounting the harness can enforce on every role. */
+export interface Usage {
+  costUsd: number;
+  turns: number;
+}
+
+export interface Plan {
+  summary: string;
+  steps: string[];
+  /** Observable acceptance criteria. The judge scores against these. */
+  acceptance: string[];
+}
+
+export interface LeadInput {
+  task: string;
+  gameDir: string;
+  /** Acceptance criteria given by the caller. The lead may add, never drop. */
+  acceptance?: string[];
+}
+
+export interface LeadAgent {
+  plan(input: LeadInput): Promise<{ plan: Plan; usage: Usage }>;
+}
+
+export interface WorkerCaps {
+  maxTurns: number;
+  maxUsd: number;
+}
+
+export interface WorkerInput {
+  task: string;
+  plan: Plan;
+  /** The worker's own copy of the game. It may write here and nowhere else. */
+  copyDir: string;
+  attempt: number;
+  /** Why the previous attempt failed (checks or judge), if any. */
+  feedback?: string;
+  caps: WorkerCaps;
+  log: (line: string) => void;
+}
+
+export type WorkerStop = "done" | "max_turns" | "max_budget" | "error";
+
+export interface WorkerOutput {
+  usage: Usage;
+  stop: WorkerStop;
+  summary: string;
+}
+
+export interface WorkerAgent {
+  run(input: WorkerInput): Promise<WorkerOutput>;
+}
+
+/**
+ * Everything the judge may see. There is deliberately no diff and no source
+ * code here: the judge is code-blind and scores only what a player would see.
+ */
+export interface JudgeInput {
+  task: string;
+  acceptance: string[];
+  gameSoul?: string;
+  /** Absolute paths to PNG screenshots from the headless run. */
+  screenshots: string[];
+  /** Tail of the check run log (Godot output), not the code. */
+  runLog: string;
+}
+
+export interface CriterionVerdict {
+  criterion: string;
+  pass: boolean;
+  reason: string;
+}
+
+export interface Verdict {
+  pass: boolean;
+  /** 0 to 10. */
+  score: number;
+  reasons: string[];
+  criteria: CriterionVerdict[];
+}
+
+export interface JudgeAgent {
+  judge(input: JudgeInput): Promise<{ verdict: Verdict; usage: Usage }>;
+}
+
+export interface CheckStep {
+  name: string;
+  ok: boolean;
+}
+
+export interface CheckResult {
+  ok: boolean;
+  steps: CheckStep[];
+  screenshot?: string;
+  logPath: string;
+  logTail: string;
+  durationMs: number;
+}
+
+export interface CheckRunner {
+  /** Run the health checks on a worker copy; write outputs under outDir. */
+  run(copyDir: string, outDir: string): Promise<CheckResult>;
+}
+
+export interface BudgetCaps {
+  /** Whole task (lead + every worker attempt + judge). */
+  taskUsd: number;
+  taskTurns: number;
+  /** One worker attempt. */
+  workerUsd: number;
+  workerTurns: number;
+}
+
+export interface AttemptRecord {
+  attempt: number;
+  worker: { stop: WorkerStop; summary: string; usage: Usage; caps: WorkerCaps };
+  changedFiles: string[];
+  diffPath?: string;
+  checks?: { ok: boolean; steps: CheckStep[]; logPath: string };
+  verdict?: Verdict;
+  outcome: "passed" | "no_changes" | "worker_stopped" | "checks_failed" | "judge_failed" | "budget_exceeded";
+  feedback?: string;
+}
+
+export type HarnessStatus = "passed" | "failed" | "budget_exceeded" | "error";
+
+export interface HarnessResult {
+  status: HarnessStatus;
+  task: string;
+  game: string;
+  plan?: Plan;
+  attempts: AttemptRecord[];
+  verdict?: Verdict;
+  merged: boolean;
+  cost: { usd: number; turns: number; caps: BudgetCaps; byRole: Record<string, Usage> };
+  artifacts: { dir: string; log: string; diff?: string; screenshot?: string };
+  /** Set when status is not "passed": what failed, what was tried. */
+  failureReport?: string;
+  error?: string;
+}

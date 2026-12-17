@@ -1,0 +1,197 @@
+// The Loop: lead plans, each worker attempt edits its own copy, health checks
+// run in the sandbox, the code-blind judge scores screenshots, and only a
+// passing copy is merged back. At most maxAttempts workers per task.
+import { randomUUID } from "node:crypto";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { Budget, overCaps } from "./budget.ts";
+import { readGameSoul, REPO_ROOT, tail } from "./checks.ts";
+import { log as logLine } from "./sandbox.ts";
+import { allChanged, changedFiles, createWorkerCopy, diffText, isGameDir, mergeBack } from "./workspace.ts";
+import type {
+  AttemptRecord, BudgetCaps, CheckRunner, HarnessResult, JudgeAgent, LeadAgent, Plan, Verdict, WorkerAgent,
+} from "./types.ts";
+
+export interface HarnessOptions {
+  gameDir: string;
+  task: string;
+  acceptance?: string[];
+  maxAttempts?: number;
+  caps?: Partial<BudgetCaps>;
+  /** Where results, diffs, logs and screenshots go. Default build/harness/<runId>. */
+  artifactsDir?: string;
+  /** Where worker copies are made. Default: a temp folder. */
+  workRoot?: string;
+  /** Merge a passing copy back into gameDir. Default true. */
+  merge?: boolean;
+  keepCopies?: boolean;
+}
+
+export interface HarnessDeps {
+  lead: LeadAgent;
+  worker: WorkerAgent;
+  judge: JudgeAgent;
+  checks: CheckRunner;
+}
+
+export const MAX_ATTEMPTS = 3;
+
+export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promise<HarnessResult> {
+  const gameDir = resolve(opts.gameDir);
+  const runId = `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID().slice(0, 8)}`;
+  const artifactsDir = resolve(opts.artifactsDir ?? join(REPO_ROOT, "build/harness", runId));
+  const workRoot = resolve(opts.workRoot ?? join(tmpdir(), "bp-harness", runId));
+  const maxAttempts = Math.min(opts.maxAttempts ?? MAX_ATTEMPTS, MAX_ATTEMPTS);
+  const logPath = join(artifactsDir, "harness.log");
+  mkdirSync(artifactsDir, { recursive: true });
+  const log = (l: string) => logLine(logPath, l);
+  const budget = new Budget(opts.caps);
+  const attempts: AttemptRecord[] = [];
+  let plan: Plan | undefined;
+  let verdict: Verdict | undefined;
+  let merged = false;
+  let status: HarnessResult["status"] = "failed";
+  let error: string | undefined;
+  let lastDiff: string | undefined;
+  let lastShot: string | undefined;
+
+  const finish = (): HarnessResult => {
+    const result: HarnessResult = {
+      status,
+      task: opts.task,
+      game: gameDir,
+      plan,
+      attempts,
+      verdict,
+      merged,
+      cost: { usd: budget.spentUsd, turns: budget.turns, caps: budget.caps, byRole: budget.byRole },
+      artifacts: { dir: artifactsDir, log: logPath, diff: lastDiff, screenshot: lastShot },
+      failureReport: status === "passed" ? undefined : failureReport(status, attempts, error),
+      error,
+    };
+    writeFileSync(join(artifactsDir, "result.json"), JSON.stringify(result, null, 2) + "\n");
+    if (!opts.keepCopies) rmSync(workRoot, { recursive: true, force: true });
+    return result;
+  };
+
+  try {
+    if (!isGameDir(gameDir)) throw new Error(`${gameDir} is not a Godot game folder (no project.godot)`);
+    log(`[harness] run ${runId} game=${gameDir} task=${JSON.stringify(opts.task)}`);
+
+    const lead = await deps.lead.plan({ task: opts.task, gameDir, acceptance: opts.acceptance });
+    budget.add("lead", lead.usage);
+    plan = lead.plan;
+    log(`[lead] ${plan.summary} | acceptance: ${plan.acceptance.join(" / ")}`);
+    if (plan.acceptance.length === 0) throw new Error("lead returned no acceptance criteria");
+
+    let feedback: string | undefined;
+    for (let n = 1; n <= maxAttempts; n++) {
+      if (budget.exhausted()) {
+        status = "budget_exceeded";
+        log(`[harness] task budget used up before attempt ${n}`);
+        break;
+      }
+      const caps = budget.workerCaps();
+      const copyDir = createWorkerCopy(gameDir, join(workRoot, `attempt-${n}`, basename(gameDir)));
+      const attemptDir = join(artifactsDir, `attempt-${n}`);
+      mkdirSync(attemptDir, { recursive: true });
+      log(`[harness] attempt ${n}/${maxAttempts} copy=${copyDir} caps=${JSON.stringify(caps)}`);
+
+      const out = await deps.worker.run({ task: opts.task, plan, copyDir, attempt: n, feedback, caps, log });
+      budget.add("worker", out.usage);
+      const over = overCaps(out.usage, caps);
+      const stop = over ?? out.stop;
+      const rec: AttemptRecord = {
+        attempt: n,
+        worker: { stop, summary: out.summary, usage: out.usage, caps },
+        changedFiles: [],
+        outcome: "worker_stopped",
+      };
+      attempts.push(rec);
+
+      const changes = changedFiles(gameDir, copyDir);
+      rec.changedFiles = allChanged(changes);
+      if (rec.changedFiles.length) {
+        const diff = diffText(gameDir, copyDir, changes);
+        rec.diffPath = lastDiff = join(attemptDir, "changes.diff");
+        writeFileSync(rec.diffPath, diff);
+      }
+
+      if (stop !== "done") {
+        rec.outcome = over || budget.exhausted() ? "budget_exceeded" : "worker_stopped";
+        rec.feedback = feedback = `The worker stopped early (${stop}) before finishing. Make the change in fewer steps.`;
+        log(`[harness] attempt ${n}: worker stopped (${stop}); copy discarded`);
+        if (budget.exhausted()) {
+          status = "budget_exceeded";
+          break;
+        }
+        continue;
+      }
+      if (!rec.changedFiles.length) {
+        rec.outcome = "no_changes";
+        rec.feedback = feedback = "The previous attempt changed no files.";
+        log(`[harness] attempt ${n}: no changes`);
+        continue;
+      }
+
+      const checks = await deps.checks.run(copyDir, join(attemptDir, "checks"));
+      rec.checks = { ok: checks.ok, steps: checks.steps, logPath: checks.logPath };
+      if (checks.screenshot) lastShot = checks.screenshot;
+      log(`[checks] attempt ${n}: ${checks.steps.map((s) => `${s.ok ? "PASS" : "FAIL"} ${s.name}`).join(", ") || "no steps"}`);
+      if (!checks.ok) {
+        rec.outcome = "checks_failed";
+        const failed = checks.steps.filter((s) => !s.ok).map((s) => s.name).join(", ") || "unknown";
+        rec.feedback = feedback = `Health checks failed (${failed}). Log tail:\n${tail(checks.logTail, 3000)}`;
+        continue;
+      }
+      if (!checks.screenshot) {
+        rec.outcome = "checks_failed";
+        rec.feedback = feedback = "Checks passed but produced no screenshot.";
+        continue;
+      }
+
+      // Code-blind: the judge gets criteria, screenshots and the run log. Never the diff.
+      const j = await deps.judge.judge({
+        task: opts.task,
+        acceptance: plan.acceptance,
+        gameSoul: readGameSoul(gameDir),
+        screenshots: [checks.screenshot],
+        runLog: checks.logTail,
+      });
+      budget.add("judge", j.usage);
+      rec.verdict = verdict = j.verdict;
+      log(`[judge] attempt ${n}: pass=${j.verdict.pass} score=${j.verdict.score} ${j.verdict.reasons.join(" ")}`);
+      if (j.verdict.pass) {
+        rec.outcome = "passed";
+        if (opts.merge !== false) {
+          mergeBack(copyDir, gameDir, changes);
+          merged = true;
+          log(`[harness] merged ${rec.changedFiles.length} file(s) into ${gameDir}`);
+        }
+        status = "passed";
+        break;
+      }
+      rec.outcome = "judge_failed";
+      rec.feedback = feedback = `The judge rejected the result (score ${j.verdict.score}/10):\n- ${[
+        ...j.verdict.criteria.filter((c) => !c.pass).map((c) => `${c.criterion}: ${c.reason}`),
+        ...j.verdict.reasons,
+      ].join("\n- ")}`;
+    }
+  } catch (e) {
+    status = "error";
+    error = e instanceof Error ? e.message : String(e);
+    log(`[harness] error: ${error}`);
+  }
+  return finish();
+}
+
+function failureReport(status: string, attempts: AttemptRecord[], error?: string): string {
+  const lines = [`Status: ${status} after ${attempts.length} attempt(s).`];
+  if (error) lines.push(`Error: ${error}`);
+  for (const a of attempts) {
+    lines.push(`Attempt ${a.attempt}: ${a.outcome}${a.changedFiles.length ? ` (${a.changedFiles.join(", ")})` : ""}.`);
+    if (a.feedback) lines.push(`  ${a.feedback.split("\n")[0]}`);
+  }
+  return lines.join("\n");
+}
