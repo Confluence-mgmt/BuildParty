@@ -16,23 +16,72 @@ export function finalSize(kind: AssetKind, size: { width: number; height: number
 }
 
 /**
- * Simple alpha key: the average of the four corner pixels is the background;
- * pixels within `tolerance` (0..441, RGB distance) become transparent, and a
- * band just above it is feathered so edges stay soft.
+ * Background removal by flood fill from the four corners (Rosebud's fix):
+ * starting at each corner, neighbours within `tolerance` (0..441, RGB
+ * distance) of that corner's colour become transparent and the fill goes on
+ * through them; a band just above it at the fill's edge is feathered so
+ * edges stay soft. Colours like the background inside the figure (a white
+ * eye on a white backdrop) are not reached, so they stay opaque.
  */
 export async function keyOutBackground(bytes: Buffer, tolerance = 48): Promise<Buffer> {
   const { data, info } = await sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const { width: w, height: h, channels } = info;
-  const at = (x: number, y: number) => (y * w + x) * channels;
-  const corners = [at(0, 0), at(w - 1, 0), at(0, h - 1), at(w - 1, h - 1)];
-  const bg = [0, 1, 2].map((c) => corners.reduce((s, i) => s + data[i + c], 0) / 4);
   const feather = tolerance * 1.5;
-  for (let i = 0; i < data.length; i += channels) {
-    const d = Math.hypot(data[i] - bg[0], data[i + 1] - bg[1], data[i + 2] - bg[2]);
-    if (d <= tolerance) data[i + 3] = 0;
-    else if (d < feather) data[i + 3] = Math.min(data[i + 3], Math.round((255 * (d - tolerance)) / (feather - tolerance)));
+  const seen = new Uint8Array(w * h);
+  for (const [cx, cy] of [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]]) {
+    const c0 = (cy * w + cx) * channels;
+    const bg = [data[c0], data[c0 + 1], data[c0 + 2]];
+    if (seen[cy * w + cx]) continue;
+    const stack = [cy * w + cx];
+    while (stack.length) {
+      const p = stack.pop()!;
+      if (seen[p]) continue;
+      const i = p * channels;
+      const d = Math.hypot(data[i] - bg[0], data[i + 1] - bg[1], data[i + 2] - bg[2]);
+      if (d >= feather) continue;
+      seen[p] = 1;
+      if (d > tolerance) {
+        // Edge band: soften, but do not fill through it.
+        data[i + 3] = Math.min(data[i + 3], Math.round((255 * (d - tolerance)) / (feather - tolerance)));
+        continue;
+      }
+      data[i + 3] = 0;
+      const x = p % w;
+      const y = (p - x) / w;
+      if (x > 0) stack.push(p - 1);
+      if (x < w - 1) stack.push(p + 1);
+      if (y > 0) stack.push(p - w);
+      if (y < h - 1) stack.push(p + w);
+    }
   }
   return sharp(data, { raw: { width: w, height: h, channels } }).png().toBuffer();
+}
+
+/** A reference image with transparency, flattened onto white (models misread alpha as black). */
+export async function flattenToWhite(bytes: Buffer): Promise<Buffer> {
+  return sharp(bytes).flatten({ background: "#ffffff" }).png().toBuffer();
+}
+
+/**
+ * A provider answer that is blank (Rosebud's fix): one flat colour, or, when
+ * transparency was asked, almost nothing visible (under 0.5% of pixels with
+ * alpha above 16, so a small coin on a big transparent canvas still counts).
+ * Rosebud also requires 5 KB; flat-colour pixel art compresses below that, so
+ * we test the pixels instead of the byte count.
+ */
+export async function isBlank(bytes: Buffer, transparent: boolean): Promise<string | undefined> {
+  const { data, info } = await sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const n = info.width * info.height;
+  let visible = 0;
+  const first = [data[0], data[1], data[2], data[3]];
+  let flat = true;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] > 16) visible++;
+    if (flat && (Math.abs(data[i] - first[0]) > 2 || Math.abs(data[i + 1] - first[1]) > 2 || Math.abs(data[i + 2] - first[2]) > 2 || (transparent && Math.abs(data[i + 3] - first[3]) > 2))) flat = false;
+  }
+  if (transparent && visible / n < 0.005) return `blank output: only ${((100 * visible) / n).toFixed(2)}% of pixels are visible`;
+  if (flat) return "blank output: the image is one flat colour";
+  return undefined;
 }
 
 export interface PostOptions {

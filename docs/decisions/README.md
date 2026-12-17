@@ -51,3 +51,4 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0048-usage-not-budget.md](0048-usage-not-budget.md): 0048: usage, not budget (T-48)
 - [0049-docs-rule.md](0049-docs-rule.md): 0049: Documentation is a repo rule
 - [0054-worker-eval.md](0054-worker-eval.md): 0054: measure workers with hidden verifiers before fixing them
+- [0052-asset-licences.md](0052-asset-licences.md): 0052: asset licence classes and the library-first catalog
