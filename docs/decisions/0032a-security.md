@@ -98,8 +98,10 @@ public launch.
   checks only the key) kept serving the new version on old public links.
 - **Limits (n, o).** `addressKey` counts IPv6 per /64 (IPv4 per address) for
   party creation and failed `/play` attempts; `RateLimiter` drops refilled
-  buckets past 10,000 keys, then the oldest half. One ticket holds at most 4
-  world connections.
+  buckets past 10,000 keys, then the oldest half. One member holds at most 4
+  world connections, whichever of their tickets they use (`Store.worldSeat`
+  tells the proxy the member). Signatures must be spelt exactly (base64url
+  decoding forgives extra characters), and a ticket without `u` is refused.
 
 ## Why
 
@@ -120,6 +122,8 @@ that closes the gap without new services or new client flows.
 - Play-link tickets reach a member only in session messages; a tab with no
   session change for 11 hours or more keeps a link that soon expires (reload).
   Buddy chat lines keep the plain link (404 for guests on private games).
+- Party creation is limited per IPv6 /64; a home with a /56 or /48 has many.
+  A looser per-/48 or global limit is a follow-up.
 - Board image cards made before follow-up l have unsigned style-frame URLs:
   they now 404 for the party's private and unpublished games.
 - `recheck` uses the full ticket check, so a revoke in a party also closes

@@ -31,10 +31,14 @@ export interface PlayProxyOptions {
    * parameter. Without it every request goes through (the game server's token
    * check only), as in T-22. `recheck` calls it again without `req`.
    */
-  authorize?(partyId: string, ticket: string, req?: IncomingMessage): boolean;
+  authorize?(partyId: string, ticket: string, req?: IncomingMessage): boolean | string;
   /** T-32a: the client a failed attempt counts against (default: the socket address). */
   clientKey?(req: IncomingMessage): string;
-  /** T-32a: open connections one ticket may hold at once (a member's tabs and reconnects). Default 4. */
+  /**
+   * T-32a: open connections one seat may hold at once (a member's tabs and
+   * reconnects). The seat is what `authorize` returns when it returns a string
+   * (the member), else the ticket itself. Default 4.
+   */
   perTicket?: number;
   /** T-32a: failed attempts per client: `burst` at once, refilled at `perMinute`. Default 10 and 10. */
   failures?: { perMinute: number; burst: number };
@@ -109,13 +113,16 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): PlayPro
     if ((req.headers.upgrade ?? "").toLowerCase() !== "websocket") return refuse(client, 400, "WebSocket only");
     let query = m?.[2] ?? "";
     let ticket = "";
+    let seat = "";
     if (opts.authorize) {
       const q = withoutTicket(query);
       query = q.query;
       ticket = q.ticket;
       let ok = false;
       try {
-        ok = !!q.ticket && opts.authorize(partyId, q.ticket, req);
+        const r = q.ticket ? opts.authorize(partyId, q.ticket, req) : false;
+        ok = !!r;
+        seat = typeof r === "string" && r ? r : q.ticket;
       } catch {
         ok = false;
       }
@@ -127,9 +134,9 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): PlayPro
     }
     const target = opts.target(partyId);
     if (!target) return refuse(client, 503, "the world is not running; press Join world");
+    const ticketKey = seat ? `${partyId}\0${seat}` : "";
+    if (ticketKey && (perTicket.get(ticketKey) ?? 0) >= maxPerTicket) return refuse(client, 429, "too many connections for this player");
     if ((open.get(partyId) ?? 0) >= max) return refuse(client, 503, "too many connections to this world");
-    const ticketKey = ticket ? `${partyId}\0${ticket}` : "";
-    if (ticketKey && (perTicket.get(ticketKey) ?? 0) >= maxPerTicket) return refuse(client, 429, "too many connections with this ticket");
     if (ticketKey) perTicket.set(ticketKey, (perTicket.get(ticketKey) ?? 0) + 1);
 
     // The slot is taken now, so a burst cannot get past the cap while connecting.

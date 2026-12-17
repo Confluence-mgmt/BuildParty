@@ -92,6 +92,9 @@ test("T-32a rate-limit keys: IPv6 per /64, IPv4 per address", () => {
   assert.equal(addressKey("fe80::1%eth0"), "fe80:0:0:0::/64");
   assert.equal(addressKey("203.0.113.7"), "203.0.113.7");
   assert.equal(addressKey("::ffff:203.0.113.7"), "203.0.113.7");
+  assert.equal(addressKey("::ffff:cb00:7107"), "203.0.113.7", "hex-mapped IPv4");
+  assert.equal(addressKey("[2001:db8::1]"), "[2001:db8::1]", "not an address: unchanged");
+  assert.equal(addressKey("garbage"), "garbage");
 });
 
 test("T-32a rate limiter: the key map stays bounded under a flood of new keys", () => {

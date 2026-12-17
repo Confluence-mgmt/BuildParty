@@ -330,7 +330,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       opened: (id) => g.playerOpened(id),
       closed: (id) => g.playerClosed(id),
       // T-32a: only a member's signed ticket for this party gets a slot; failures are limited per client.
-      authorize: (partyId, ticket) => store.playTicket(partyId, ticket),
+      // The member it seats: connections are capped per member, however many tickets they hold.
+      authorize: (partyId, ticket) => store.worldSeat(partyId, ticket) ?? false,
       clientKey: (req) => addressKey(clientAddress(expressLike(req), trustedProxy)),
     });
     // T-32a: a revoked token (device signed out, evicted, claimed) closes the world connections its tickets opened.

@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 /** Past this many keys a limiter drops the ones that are full again (idle clients). */
 const PRUNE_AT = 10_000;
 
@@ -59,9 +61,17 @@ export class RateLimiter {
  */
 export function addressKey(ip: string): string {
   const a = ip.trim().toLowerCase().replace(/%.*$/, "");
+  const kind = isIP(a);
+  if (kind === 0) return ip;
   const mapped = /^(?:::ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/.exec(a);
   if (mapped) return mapped[1]!;
-  if (!a.includes(":")) return a;
+  const hexMapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(a);
+  if (hexMapped) {
+    const hi = parseInt(hexMapped[1]!, 16);
+    const lo = parseInt(hexMapped[2]!, 16);
+    return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+  }
+  if (kind === 4) return a;
   const [head, tail] = a.split("::");
   const h = head ? head.split(":") : [];
   const tl = tail !== undefined && tail !== "" ? tail.split(":") : [];

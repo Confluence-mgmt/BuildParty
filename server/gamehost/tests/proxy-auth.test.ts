@@ -90,3 +90,26 @@ test("one ticket holds at most perTicket connections; others still get in and a 
     game.close();
   }
 });
+
+test("the cap is per seat when authorize names one: a member's other tickets share it", async () => {
+  const game = createServer();
+  game.on("upgrade", (_req: IncomingMessage, sock) => sock.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n"));
+  await new Promise<void>((r) => game.listen(0, "127.0.0.1", () => r()));
+  const gamePort = (game.address() as { port: number }).port;
+  const http = createServer((_q, r) => r.writeHead(404).end());
+  // Tickets "m1-..." all seat member m1.
+  attachPlayProxy(http, { target: () => ({ host: "127.0.0.1", port: gamePort }), maxPerParty: 16, perTicket: 2, authorize: (_p, t) => (t.startsWith("m1-") ? "m1" : t.startsWith("m2-") ? "m2" : false) });
+  await new Promise<void>((r) => http.listen(0, "127.0.0.1", () => r()));
+  const port = (http.address() as { port: number }).port;
+  try {
+    const c = [];
+    for (const t of ["m1-a", "m1-b", "m1-c", "m1-a=", "m2-a"]) c.push(await upgradeHold(port, `/play/p1?ticket=${encodeURIComponent(t)}`));
+    assert.deepEqual(c.map((x) => x.status), [101, 101, 429, 429, 101]);
+    for (const x of c) x.sock.destroy();
+  } finally {
+    http.closeAllConnections();
+    http.close();
+    game.closeAllConnections();
+    game.close();
+  }
+});

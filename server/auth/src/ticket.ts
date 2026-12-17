@@ -55,7 +55,9 @@ function sameMac(a: Buffer, b: string): boolean {
   } catch {
     return false;
   }
-  return other.length === a.length && timingSafeEqual(a, other);
+  // Only the exact spelling: base64url decoding forgives extra or odd characters,
+  // and callers count tickets by their text (T-32a per-seat caps).
+  return other.length === a.length && other.toString("base64url") === b && timingSafeEqual(a, other);
 }
 
 /** The signing key: TICKET_SECRET, else one random key stored in the database. */
@@ -102,10 +104,11 @@ export class Tickets {
     } catch {
       return { ok: false, reason: "malformed" };
     }
-    if (typeof body.p !== "string" || typeof body.m !== "string" || typeof body.e !== "number") return { ok: false, reason: "malformed" };
+    // A ticket must say what it opens (tickets from before kinds existed are refused).
+    if (typeof body.p !== "string" || typeof body.m !== "string" || typeof body.e !== "number" || (body.u !== "world" && body.u !== "build")) return { ok: false, reason: "malformed" };
     if (body.e <= this.nowSeconds()) return { ok: false, reason: "expired" };
     if (partyId !== undefined && body.p !== partyId) return { ok: false, reason: "wrong-party" };
-    return { ok: true, ticket: { partyId: body.p, memberId: body.m, expiresAt: body.e, source: typeof body.s === "string" ? body.s : "", use: body.u === "build" ? "build" : "world" } };
+    return { ok: true, ticket: { partyId: body.p, memberId: body.m, expiresAt: body.e, source: typeof body.s === "string" ? body.s : "", use: body.u } };
   }
 
   /**

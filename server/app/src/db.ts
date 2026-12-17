@@ -232,6 +232,13 @@ export class Store {
     return t.ok && this.hasParty(t.ticket.partyId) && this.playTicket(t.ticket.partyId, ticket, "build") ? t.ticket.partyId : undefined;
   }
 
+  /** T-32a: the member a live world ticket seats (the /play proxy caps connections per member), else undefined. */
+  worldSeat(partyId: string, ticket: string): string | undefined {
+    if (!this.playTicket(partyId, ticket, "world")) return undefined;
+    const t = this.tickets.verify(ticket, partyId);
+    return t.ok ? t.ticket.memberId : undefined;
+  }
+
   playTicket(partyId: string, ticket: string, use: TicketUse = "world"): boolean {
     const t = this.tickets.verify(ticket, partyId);
     if (!t.ok || !t.ticket.source || t.ticket.use !== use) return false;
