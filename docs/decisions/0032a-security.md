@@ -90,3 +90,7 @@ that closes the gap without new services or new client flows.
   more than 12 hours without a `game` update keeps ticket links that expire;
   reconnects after that need a page reload.
 - The host token is not device-bound and cannot be revoked from My devices.
+- `recheck` uses the full ticket check, so a revoke in a party also closes
+  that party's world connections opened from tickets that have since
+  expired (worlds open over 24 hours). The client reconnects with a fresh
+  ticket after a page reload.
