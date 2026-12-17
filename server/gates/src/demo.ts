@@ -7,8 +7,8 @@
 // File: games/<slug>/.buildparty/demos/<taskId>.json. Format: DemoSchema below;
 // the committed JSON schema (games/_shared/demo/demo.schema.json) is generated
 // from it and a test keeps the two equal.
-import { existsSync, lstatSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
@@ -135,7 +135,11 @@ export function validTaskId(id: string): boolean {
 export type LoadedDemo = { ok: true; demo: Demo; file: string } | { ok: false; error: string; file: string };
 
 /** Read and validate a demo. Errors are plain words for the worker. */
-export function loadDemo(file: string): LoadedDemo {
+export function loadDemo(file: string, within?: string): LoadedDemo {
+  if (within) {
+    const root = realpathSync(within);
+    if (!realpathSync(file).startsWith(root + sep)) return { ok: false, file, error: "the demo lies outside the game folder (a symlinked folder)" };
+  }
   const st = lstatSync(file);
   if (!st.isFile()) return { ok: false, file, error: "the demo is not a regular file" };
   if (st.size > 256 * 1024) return { ok: false, file, error: "the demo file is over 256 KiB" };
@@ -209,7 +213,7 @@ export function describeInputs(d: Demo): string {
 
 /** Strip worker-written text down to plain words for the reviewer's prompt. */
 export function plainLabel(s: string): string {
-  return s.replace(/[^\p{L}\p{N} !?'.,:;()%+=<>/-]/gu, "").slice(0, 120);
+  return s.replace(/[^\p{L}\p{N} !?'.,:;()%+=-]/gu, "").slice(0, 120);
 }
 
 /** The demo evidence in plain words for the reviewer. */

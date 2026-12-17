@@ -148,7 +148,7 @@ export class GatePipeline implements GateRunner {
       const required = input.mechanic ?? isMechanicTask(input.task);
       return required ? { reason: missingDemoMessage(id), feedback: DEMO_HOW_TO, screenshots: [] } : {};
     }
-    const loaded = loadDemo(file);
+    const loaded = loadDemo(file, input.copyDir);
     if (!loaded.ok) {
       return { reason: `The input demo ${rel} is invalid: ${loaded.error}.`, feedback: DEMO_HOW_TO, screenshots: [] };
     }

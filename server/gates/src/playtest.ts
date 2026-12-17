@@ -321,7 +321,17 @@ export function evaluateDemo(
   });
   // Only files the replayer names in our output folder, in its naming scheme.
   const own = (p: unknown, re: RegExp) => typeof p === "string" && dirname(p) === o.outDir && re.test(p) && existsSync(p);
-  const shots = events.filter((e) => e.event === "demo_shot").map((e) => e.path).filter((p) => own(p, /\/demo-shot-\d\.png$/)) as string[];
+  // At most one shot per marked time, named demo-shot-1..n in order (a game
+  // writing extra files into the out folder can't add frames).
+  const marked = (demo.shots ?? []).length;
+  const shots = [
+    ...new Set(
+      events
+        .filter((e) => e.event === "demo_shot")
+        .map((e) => e.path)
+        .filter((p) => own(p, /\/demo-shot-\d\.png$/) && Number(String(p).match(/demo-shot-(\d)\.png$/)![1]) <= marked) as string[],
+    ),
+  ].slice(0, marked);
   const sequence = own(res.sequence, /\/demo-sequence\.png$/) ? String(res.sequence) : undefined;
   const passed = results.filter((r) => r.ok).length;
   const result: DemoResult = {

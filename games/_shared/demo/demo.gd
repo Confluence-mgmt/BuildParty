@@ -263,8 +263,8 @@ func _judge(i: int, actual: Variant, when: String) -> void:
 			"ge": ok = a >= w - tol
 			"eq": ok = absf(a - w) <= tol
 			"ne": ok = absf(a - w) > tol
-	elif op == "eq" or op == "ne":
-		ok = (typeof(a) == typeof(want) and a == want) == (op == "eq")
+	elif (op == "eq" or op == "ne") and typeof(a) == typeof(want):
+		ok = (a == want) == (op == "eq")
 	else:
 		_fail(i, "%s: cannot compare %s with %s using %s" % [when, _show(a), _show(want), op])
 		return

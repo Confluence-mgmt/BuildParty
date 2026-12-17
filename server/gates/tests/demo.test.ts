@@ -3,7 +3,7 @@
 // expectation, passing demo) and what the reviewer receives, checked against a
 // committed snapshot of the request payload.
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { FakeChecks, PNG_1PX } from "../../harness/src/fake.ts";
@@ -325,3 +325,26 @@ test("loadDemo refuses a file over 256 KiB", () => {
 });
 
 export type { ReviewerInput };
+
+test("a demo reached through a symlinked folder is refused", () => {
+  const g = baseGame();
+  const outside = join(g.root, "outside");
+  mkdirSync(outside, { recursive: true });
+  writeFileSync(join(outside, "P-03.json"), JSON.stringify(DOUBLE_JUMP));
+  mkdirSync(join(g.game, ".buildparty"), { recursive: true });
+  symlinkSync(outside, join(g.game, ".buildparty/demos"));
+  const r = loadDemo(join(g.game, ".buildparty/demos/P-03.json"), g.game);
+  assert.equal(r.ok, false);
+  assert.match((r as { error: string }).error, /outside the game folder/);
+});
+
+test("evaluateDemo keeps one frame per marked shot, never extra files", () => {
+  const out = join(baseGame().out, "demo");
+  const seq = png(out, "demo-sequence.png");
+  const extra = [1, 2, 3, 4].map((n) => png(out, `demo-shot-${n}.png`));
+  const results = DOUBLE_JUMP.expect.map((e, i) => ({ index: i, label: e.label, ok: true, detail: "ok" }));
+  const r = evaluateDemo(replayerOutput(out, DOUBLE_JUMP, results, [...extra, extra[0]], seq), { code: 0, signal: null, timedOut: false }, DOUBLE_JUMP, {
+    file: "d.json", maxErrors: 0, logPath: join(out, "demo.log"), headless: false, outDir: out,
+  });
+  assert.deepEqual(r.screenshots.map((p) => p.split("/").pop()), ["demo-shot-1.png", "demo-shot-2.png"]);
+});
