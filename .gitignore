@@ -20,3 +20,7 @@ coverage/
 games/_kits/*/addons/gut/
 games/_kits/*/addons/buildparty_ci/
 *.tsbuildinfo
+
+# T-52 asset catalog mirror (npm run catalog -- build)
+/data/asset-catalog/
+/data/asset-cache/
