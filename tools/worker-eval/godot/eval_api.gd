@@ -131,6 +131,16 @@ func player() -> Node:
 	return ps[0] if ps.size() > 0 else null
 
 
+## Wait (up to `max_s` game seconds) until a node in group "player" exists:
+## the open-world kit builds its terrain first.
+func wait_player(max_s: float = 15.0) -> Node:
+	var n := 0
+	while player() == null and n < int(max_s * fps):
+		await frames(1)
+		n += 1
+	return player()
+
+
 func node(path: String) -> Node:
 	if path.begins_with("/root/"):
 		return tree.root.get_node_or_null(NodePath(path))

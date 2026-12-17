@@ -1,0 +1,50 @@
+diff --git a/kit/player.gd b/kit/player.gd
+index 2699d53..cfdfcfe 100644
+--- a/kit/player.gd
++++ b/kit/player.gd
+@@ -33,6 +33,11 @@ var frozen := false
+ 
+ var _input := Vector2.ZERO
+ var _sent := Vector2(INF, INF)
++## Dash (Space): a short burst in the walking direction.
++const DASH_SPEED := 650.0
++const DASH_TIME := 0.2
++var _dash_time := 0.0
++var _space_was_down := false
+ 
+ 
+ func _ready() -> void:
+@@ -57,6 +62,10 @@ func is_mine() -> bool:
+ 
+ func _physics_process(delta: float) -> void:
+ 	if is_mine():
++		var space := Input.is_key_pressed(KEY_SPACE)
++		if space and not _space_was_down:
++			Net.send_to_server(self, &"dash", [])
++		_space_was_down = space
+ 		var dir: Vector2 = input_override if input_override != null else _read_input()
+ 		if dir != _sent:
+ 			_sent = dir
+@@ -71,6 +80,9 @@ func _physics_process(delta: float) -> void:
+ func server_step(_delta: float) -> void:
+ 	move_dir = Vector2.ZERO if frozen else _input
+ 	velocity = move_dir * speed
++	if _dash_time > 0.0:
++		_dash_time -= _delta
++		velocity = move_dir.normalized() * DASH_SPEED
+ 	move_and_slide()
+ 	var limit := world_half_size - body_radius
+ 	global_position = global_position.clamp(Vector2(-limit, -limit), Vector2(limit, limit))
+@@ -107,6 +119,12 @@ func set_input(dir: Vector2) -> void:
+ 	_input = dir.limit_length(1.0)
+ 
+ 
++@rpc("any_peer", "call_remote", "reliable")
++func dash() -> void:
++	if Net.is_server() and Net.sender_owns(self) and _dash_time <= 0.0:
++		_dash_time = DASH_TIME
++
++
+ @rpc("any_peer", "call_remote", "reliable")
+ func set_display_name(wanted: String) -> void:
+ 	if Net.is_server() and Net.sender_owns(self):

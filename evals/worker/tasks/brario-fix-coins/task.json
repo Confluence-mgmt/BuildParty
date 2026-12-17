@@ -1,0 +1,12 @@
+{
+  "id": "brario-fix-coins",
+  "base": "brario",
+  "kind": "bugfix",
+  "mechanic": true,
+  "request": "coins disappear when I grab them but the counter stays at 0, pls fix",
+  "acceptance": [
+    { "text": "Grabbing a coin raises the coin counter by 1", "evidence": "demo" },
+    { "text": "The HUD shows the new coin total", "evidence": "shot" }
+  ],
+  "origin": "T-08c fixture P-02 (coin raises the score), as a bug fix"
+}
