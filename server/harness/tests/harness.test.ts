@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { join } from "node:path";
 import { test } from "node:test";
 import { FakeChecks, FakeJudge, FakeLead, FakeWorker } from "../src/fake.ts";
-import { runHarness, type HarnessOptions } from "../src/harness.ts";
+import { runHarness, workerTask, type HarnessOptions } from "../src/harness.ts";
 import { FPS_TEMPLATE, scratchGame, SMOKE } from "./helpers.ts";
 
 function opts(g: ReturnType<typeof scratchGame>, extra: Partial<HarnessOptions> = {}): HarnessOptions {
@@ -333,4 +333,23 @@ test("T-20b: undoing a merge leaves a file another change wrote since", async ()
   assert.match(readFileSync(join(g.game, script), "utf8"), /walk_speed: float = 12\.0/, "the newer write stays");
   assert.equal(existsSync(join(g.game, "added.gd")), false, "this change's own untouched file goes");
   assert.equal(existsSync(join(g.game, "extra.txt")), true);
+});
+
+test("workerTask: the plan's mechanic flag decides whether the worker is told to write a demo", () => {
+  const task = "Add a double jump";
+  assert.equal(workerTask({ task }), task, "no task id: plain task");
+  assert.equal(workerTask({ task, taskId: "P-03", mechanic: false }), task, "not a mechanic task: no demo asked");
+  assert.match(workerTask({ task, taskId: "P-03", mechanic: true }), /This task adds or changes a mechanic: also write the input demo \.buildparty\/demos\/P-03\.json/);
+  assert.match(workerTask({ task, taskId: "P-03" }), /If this task adds or changes a mechanic, also write the input demo \.buildparty\/demos\/P-03\.json/, "unknown: the old hint");
+});
+
+test("the mechanic flag reaches the gates", async () => {
+  const g = scratchGame(SMOKE);
+  const seen: (boolean | undefined)[] = [];
+  const gates = { run: async (i: { mechanic?: boolean }) => { seen.push(i.mechanic); return { accepted: false, failedGate: "build" as const, reason: "stop here", gates: [], screenshots: [] }; } };
+  await runHarness(
+    opts(g, { task: "Add a double jump", taskId: "P-03", mechanic: true, maxAttempts: 1 }),
+    { lead: new FakeLead(), worker: new FakeWorker([(t) => t.write("jump.txt", "x")]), judge: new FakeJudge(), checks: new FakeChecks(), gates } as never,
+  );
+  assert.deepEqual(seen, [true]);
 });

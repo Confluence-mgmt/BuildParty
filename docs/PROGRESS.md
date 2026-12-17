@@ -236,13 +236,31 @@ Every PR updates this file. Workers: read this first, then your task file in
   - After an exit 70 setup failure, the Genex load is skipped, so its
     missing-import errors no longer bury the reason. The log's last line
     names the confine.sh or with-display.sh reason.
+- **Planner fix after batch 6 ($0).** Fixes causes 1 and 3 above:
+  - `buildPlan` (server/flow) writes only criteria the reviewer can see:
+    screenshots, the input demo's shots and checks, and errors. No log
+    lines, GUT results or code checks. The audio task no longer prints
+    "music started".
+  - Every plan task has `mechanic` (true for the core loop, mechanics and
+    win screen; false for kit, art and audio). The studio and harness pass
+    it to the gates as `GateInput.mechanic`, so the word check in
+    `isMechanicTask` only runs when a plan has no flag. The worker is told
+    to write a demo only on mechanic tasks.
+  - Tests: `server/flow/tests/outputs.test.ts` (no unseeable criteria, the
+    flags), `server/e2e/tests/studio.test.ts` (flag reaches the harness),
+    `server/harness/tests/harness.test.ts` (worker prompt, flag reaches
+    the gates). Example plans regenerated.
+  - Not changed (follow-up): the party Producer's own plans
+    (server/agents/producer) still have a "music started" log criterion,
+    and the party server's harness calls (server/app/src/agents.ts,
+    server/agents/producer/src/adapter.ts) pass no `mechanic`, so party
+    builds still use the word check.
 - **T-08c done (dry), see the Done table.** Its live check ran as T-08b
   batch 6 with demos on and missed the bar (at least 2 of 3 genres approved):
   crate 1 of 8 tasks, fox 0 of 8, robots stopped at the $0 baseline. See
   "Why tasks still fail" under batch 6. T-08c follow-ups: (1) the `2d-rpg` kit is still
-  broken headless; (2) the planner should mark mechanic tasks explicitly
-  (`mechanic` on plan tasks, passed as `GateInput.mechanic`) instead of the
-  word check in `isMechanicTask`; (3) the fake studio and the party
+  broken headless; (2) done after batch 6: the planner marks mechanic
+  tasks explicitly (`mechanic` on plan tasks, passed as `GateInput.mechanic`); (3) the fake studio and the party
   server's dry builds pass no task id, so they never exercise demos; (4)
   same in-process trust limit as T-07: a determined game could print fake
   `demo_*` events (duplicates and early quits are caught).

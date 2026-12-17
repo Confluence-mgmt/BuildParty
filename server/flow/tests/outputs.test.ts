@@ -53,6 +53,29 @@ describe("outputs", () => {
       }
     }
   });
+
+  it("acceptance checks are only things the reviewer can see or the playtester measures, and mechanic tasks are marked", async () => {
+    // The reviewer sees screenshots, the playtester's findings and error lines:
+    // never the full log, test results or code (live batch 6: tasks failed on
+    // "the run log shows ...", "GUT test ... passing").
+    const unseeable = /\b(run log shows|log contains|print(s|ed)? |GUT|unit tests?|test_\w+|in the code|script contains)\b/i;
+    for (const n of ["normal", "frozen", "ip", "creep"]) {
+      const plan = (await runScript(script(n), {})).outputs.plan;
+      for (const t of plan.tasks) {
+        assert.equal(typeof t.mechanic, "boolean", `${n} ${t.id} says whether it is a mechanic task`);
+        for (const a of t.acceptance) assert.doesNotMatch(a, unseeable, `${n} ${t.id}: ${a}`);
+        assert.doesNotMatch(t.task, /print "?music started|to the log/i, `${n} ${t.id} asks for no log line`);
+        if (t.mechanic) assert.ok(t.acceptance.some((a) => /input demo/.test(a)), `${n} ${t.id}: a mechanic task is judged from its demo`);
+      }
+      const by = Object.fromEntries(plan.tasks.map((t) => [t.title, t.mechanic]));
+      assert.equal(by["Make the kit yours"], false, n);
+      assert.equal(by["Art pass"], false, n);
+      assert.equal(by["Audio"], false, n);
+      assert.equal(by["Core loop"], true, n);
+      assert.equal(by["Win screen and length"], true, n);
+      assert.ok(plan.tasks.filter((t) => t.title.startsWith("Mechanic ")).every((t) => t.mechanic), n);
+    }
+  });
 });
 
 describe("plan.json is accepted by `harness run` (dry run)", () => {
