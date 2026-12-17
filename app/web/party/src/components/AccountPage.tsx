@@ -243,9 +243,16 @@ export function MyGamesPage({ api }: { api: AccountApi }) {
       )}
       {!games && !error && <p>Loading…</p>}
       {games?.length === 0 && (
-        <p className="lead">
-          No games yet. <Link to="/">Start a party</Link> or open a friend's invite link.
-        </p>
+        <div className="empty-state">
+          <p className="empty-icon" aria-hidden="true">
+            🕹️
+          </p>
+          <p className="lead">No games yet. Games you build with friends show up here, ready to continue on any device.</p>
+          <Link className="button" to="/">
+            Start a party
+          </Link>
+          <p className="hint">Got an invite? Open the link your friend sent you.</p>
+        </div>
       )}
       <p className="home-links">
         <Link to="/gallery">Browse games friends made</Link>

@@ -101,7 +101,8 @@ test("a host publishes; a logged-out friend finds it, plays it and reads its rec
   await ana.getByRole("button", { name: "Unpublish" }).click();
   await expect(ana.getByRole("button", { name: "Unpublish" })).toHaveCount(0);
   await phone.goto(`/gallery/${seed.slug}`);
-  await expect(phone.getByRole("alert")).toContainText("isn't here");
+  // T-43: the friendly "game hidden" page.
+  await expect(phone.getByRole("heading", { name: "This game is hidden" })).toBeVisible();
 
   await anaCtx.close();
   await phoneCtx.close();
