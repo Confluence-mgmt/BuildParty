@@ -148,3 +148,52 @@ test("provideGut says why when GUT can't be fetched", () => {
     rmSync(f.root, { recursive: true, force: true });
   }
 });
+
+test("provideGut never throws on a malformed copy: it returns a note and the gate fails normally", () => {
+  const cases: [string, (copy: string) => void, RegExp][] = [
+    ["addons is a file", (c) => writeFileSync(join(c, "addons"), "x"), /addons is not a folder/],
+    ["addons/gut is a file", (c) => { mkdirSync(join(c, "addons")); writeFileSync(join(c, "addons/gut"), "x"); }, /addons\/gut is not a folder/],
+  ];
+  for (const [name, make, want] of cases) {
+    const f = gutFixture();
+    try {
+      f.seed();
+      mkdirSync(join(f.copy, "tests"));
+      make(f.copy);
+      assert.match(provideGut(f.copy, f.repo, f.cache), want, name);
+    } finally {
+      rmSync(f.root, { recursive: true, force: true });
+    }
+  }
+  // A stamp that is a folder is not a valid stamp: GUT is replaced.
+  const f = gutFixture();
+  try {
+    f.seed();
+    mkdirSync(join(f.copy, "tests"));
+    mkdirSync(join(f.copy, "addons/gut/.bp-version"), { recursive: true });
+    assert.equal(provideGut(f.copy, f.repo, f.cache), "");
+    assert.equal(readFileSync(join(f.copy, "addons/gut/.bp-version"), "utf8").trim(), "9.6.1");
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("provideGut fills the cache through a temp folder and leaves no temp folder behind", () => {
+  const f = gutFixture();
+  try {
+    mkdirSync(join(f.copy, "tests"));
+    // A fake install-gut.sh that installs a stamped addons/gut into its folder.
+    writeFileSync(join(f.repo, "scripts/ci/install-gut.sh"), '#!/bin/sh\nmkdir -p "$1/addons/gut" && echo 9.6.1 > "$1/addons/gut/.bp-version"\n', { mode: 0o755 });
+    assert.equal(provideGut(f.copy, f.repo, f.cache), "");
+    assert.deepEqual(readdirSync(f.cache), ["9.6.1"], "only the finished version folder");
+    assert.equal(readFileSync(join(f.copy, "addons/gut/.bp-version"), "utf8").trim(), "9.6.1");
+    // A failed fetch leaves no temp folder either.
+    rmSync(f.cache, { recursive: true, force: true });
+    writeFileSync(join(f.repo, "scripts/ci/install-gut.sh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    rmSync(join(f.copy, "addons"), { recursive: true, force: true });
+    assert.match(provideGut(f.copy, f.repo, f.cache), /could not be fetched/);
+    assert.deepEqual(readdirSync(f.cache), []);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});

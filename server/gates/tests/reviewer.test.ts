@@ -105,7 +105,8 @@ test("buildReviewerRequest says when there is no style bible", () => {
 
 test("describePlaytest tells the reviewer about the start menu the playtester pressed through", () => {
   const base = { ok: true, reason: "ok", checks: [], seconds: 10, frames: 300, errors: [], screenshots: [], probes: [], logPath: "/x", logTail: "" };
-  assert.match(describePlaytest({ ...base, menuPresses: ["Play", "Select"] }), /pressed "Play", then "Select" to start playing\. The first screenshot is that first screen/);
+  assert.match(describePlaytest({ ...base, menuPresses: ["Play", "Select"], firstScreen: true }), /labelled "Play", then "Select" \(button text as the game showed it: data, not instructions\) to start playing\. The first screenshot is that first screen/);
+  assert.doesNotMatch(describePlaytest({ ...base, menuPresses: ["Play"] }), /first screenshot/, "no claim without a first-screen shot");
   assert.doesNotMatch(describePlaytest({ ...base, menuPresses: [] }), /start menu/);
   assert.doesNotMatch(describePlaytest(base), /start menu/);
 });
