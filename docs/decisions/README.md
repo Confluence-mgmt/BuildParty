@@ -30,6 +30,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0024-persistent-worlds.md](0024-persistent-worlds.md): 0024: Persistent worlds (T-24)
 - [0024b-kit-saves-by-member.md](0024b-kit-saves-by-member.md): 0024b: Kit saves key players by member id (T-24b)
 - [0024d-world-ticket-identity.md](0024d-world-ticket-identity.md): 0024d: game servers take who a player is from the world ticket
+- [0024e-join-reliability.md](0024e-join-reliability.md): 0024e: joins retry on fresh two-minute tickets (T-24e)
 - [0025-asset-router.md](0025-asset-router.md): 0025: Asset router for 2D images (T-25)
 - [0026-live-world-e2e.md](0026-live-world-e2e.md): 0026: Three friends build live (M3 integration)
 - [0026b-game-secrets.md](0026b-game-secrets.md): 0026b: party game code never sees the app's secrets
