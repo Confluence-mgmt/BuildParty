@@ -39,6 +39,7 @@ export type Stage =
   | "review" // leader: the leader accepts or rejects suggestions
   | "vibes" // inspire: voting on the 4 vibe chips
   | "vote" // a group vote on 2 or 3 cards (merged or inspire pitches)
+  | "failed" // writing GameSoul.md failed; the host's skip retries
   | "done"; // a winner, GameSoul.md written, party moved to realize
 
 /** What the Director produced when the group picked a game. */

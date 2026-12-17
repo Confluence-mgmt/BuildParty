@@ -49,8 +49,6 @@ export class Director {
   /** Cards in the open vote (everyone and inspire). */
   voteIds: string[] = [];
   round = 1;
-  /** A tie in leader mode: the leader's +1 settles it. */
-  leaderDecides = false;
   /** Leader mode: the leader's base pitch. */
   baseId?: string;
   /** Inspire mode: the vibe the group picked. */
@@ -64,6 +62,8 @@ export class Director {
   private timeouts: typeof DEFAULT_TIMEOUTS;
   private timer?: unknown;
   private timedOut = false;
+  /** Bumped on every new wait: a timer or skip from an older wait does nothing. */
+  private epoch = 0;
   private chain: Promise<unknown> = Promise.resolve();
 
   constructor(private o: DirectorOptions) {
@@ -96,11 +96,20 @@ export class Director {
 
   /** The host (or the leader, in leader mode) ends the current wait now. False if not allowed or nothing to skip. */
   skip(actorId: string): Promise<boolean> {
+    // The skip is for the wait the host sees now, not a later one (a model call may be in flight).
+    const epoch = this.epoch;
     return this.serial(async () => {
       const s = this.board();
       const allowed = actorId === s.party.hostId || (s.party.mode === "leader" && actorId === s.party.leaderId);
       if (!allowed || this.stage === "idle" || this.stage === "done") return false;
-      return this.expire();
+      if (this.stage === "failed") {
+        // Retry writing the GameSoul for the same winner.
+        const id = this.voteIds[0];
+        this.stage = "vote";
+        await this.finish(id);
+        return true;
+      }
+      return this.expire(epoch);
     });
   }
 
@@ -147,7 +156,7 @@ export class Director {
     const line = clip(text, 280);
     if (line === this.lastStatus) return;
     this.lastStatus = line;
-    const p = pct ?? ({ idle: 0, collect: 10, review: 40, vibes: 30, vote: 60, done: 100 } as Record<Stage, number>)[this.stage];
+    const p = pct ?? ({ idle: 0, collect: 10, review: 40, vibes: 30, vote: 60, failed: 90, done: 100 } as Record<Stage, number>)[this.stage];
     this.act("pushStatus", { agent: DIRECTOR, text: line, pct: p });
   }
 
@@ -168,14 +177,16 @@ export class Director {
   private arm(ms: number): void {
     this.clearTimer();
     this.timedOut = false;
+    const epoch = ++this.epoch;
     this.timer = this.timers.set(() => {
-      void this.serial(() => this.expire());
+      void this.serial(() => this.expire(epoch));
     }, ms);
   }
 
   private clearTimer(): void {
     if (this.timer !== undefined) this.timers.clear(this.timer);
     this.timer = undefined;
+    this.epoch++;
   }
 
   private stop(stage: Stage): void {
@@ -184,8 +195,8 @@ export class Director {
   }
 
   /** A wait ran out (or the host skipped it): move on with what is on the Board. */
-  private async expire(): Promise<boolean> {
-    if (this.stage === "idle" || this.stage === "done") return false;
+  private async expire(epoch: number): Promise<boolean> {
+    if (epoch !== this.epoch || this.stage === "idle" || this.stage === "done" || this.stage === "failed") return false;
     this.timedOut = true;
     this.clearTimer();
     await this.advance();
@@ -218,7 +229,6 @@ export class Director {
     this.mode = s.party.mode;
     this.voteIds = [];
     this.round = 1;
-    this.leaderDecides = false;
     this.baseId = undefined;
     if (this.mode === "everyone") {
       // Director merges still on the Board (e.g. switching back) are reused as the vote.
@@ -309,7 +319,6 @@ export class Director {
 
   private openVote(ids: string[], round = 1): void {
     this.stage = "vote";
-    this.leaderDecides = false;
     this.voteIds = ids;
     this.round = round;
     this.arm(this.timeouts.voteMs);
@@ -324,15 +333,8 @@ export class Director {
 
   private async groupVote(): Promise<void> {
     const s = this.board();
-    if (this.leaderDecides) {
-      // Waiting on the leader's +1 among the tied cards (tally gives the leader's pick).
-      const leaderId = this.leaderId(s);
-      const picked = this.voteIds.some((id) => this.card(id, s)?.votes[leaderId] === 1);
-      if (!picked && !this.timedOut) return;
-      if (!picked) return this.finish(this.voteIds[0]);
-    } else if (!this.votedAll(this.voteIds, this.connectedIds(s), s) && !this.timedOut) return;
+    if (!this.votedAll(this.voteIds, this.connectedIds(s), s) && !this.timedOut) return;
     this.timedOut = false;
-    this.leaderDecides = false;
     const r = this.act("tally", { cardIds: this.voteIds, round: this.round });
     if (!r.ok) return this.finish(this.voteIds[0]);
     const e = r.events.find((x) => x.type === "tally");
@@ -344,12 +346,8 @@ export class Director {
       case "runoff":
         return this.openVote(outcome.cardIds, this.round + 1);
       case "leader-decides":
-        // Only after a switch to leader mode mid-vote: the leader's +1 settles it.
-        this.voteIds = outcome.cardIds;
-        this.leaderDecides = true;
-        this.arm(this.timeouts.voteMs);
-        this.status(`Tie: ${this.name(outcome.leaderId)} decides. +1 the one you want.`);
-        return;
+        // Group votes only run in everyone and inspire mode (a switch to leader mode restarts in collect).
+        return this.finish(outcome.cardIds[0]);
       case "no-votes":
         // Nobody voted before the wait ran out: the first card on the Board wins [guess, so a vote always ends].
         return this.finish(outcome.cardIds[0]);
@@ -501,9 +499,9 @@ export class Director {
     } catch (e) {
       // Should not happen (the flow's own draft always validates); stay in ideate so the host can retry.
       this.error = (e as Error).message;
-      this.stage = "vote";
+      this.stage = "failed";
       this.voteIds = [winnerId];
-      this.status(`Could not write the game's soul: ${clip(this.error, 120)}`, 90);
+      this.status(`Could not write the game's soul: ${clip(this.error, 120)}. The host can skip to retry.`, 90);
       return;
     }
     const host = this.board().party.hostId;

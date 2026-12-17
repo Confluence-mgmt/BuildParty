@@ -116,6 +116,32 @@ describe("everyone pitches", () => {
     assert.equal(p.director.result!.winnerId, cards[0].id);
   });
 
+  it("a timeout or skip that lands while Opus is merging does not close the next vote", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const model = new FakeDirectorModel();
+    const slowMerge = model.merge.bind(model);
+    model.merge = async (req) => {
+      await gate;
+      return slowMerge(req);
+    };
+    const p = new TestParty(undefined, { model });
+    await p.startIdeate();
+    await p.pitch("m1", COZY[0], COZY[1]);
+    await p.pitch("m2", PVP[0], PVP[1]);
+    p.member("addCard", { authorId: "m3", kind: "pitch", title: JUMP[0], oneLine: JUMP[1], refs: [] });
+    await new Promise((r) => setImmediate(r)); // the Director starts merging and waits on the model
+    p.timers.fireAll(); // the pitch wait runs out mid-merge
+    const skipped = p.director.skip("m1"); // and the host presses skip
+    release();
+    await skipped;
+    await p.settle();
+    assert.equal(p.director.stage, "vote", "the vote stays open");
+    assert.ok(!p.log.some((l) => l.action === "tally"), "no tally ran");
+    for (const m of ["m1", "m2", "m3"]) await p.vote(m, p.voteCards()[0].id);
+    assertDone(p);
+  });
+
   it("uses the Opus merge plan when it passes the checks", async () => {
     const model = new FakeDirectorModel({
       merge: [
