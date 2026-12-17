@@ -1,15 +1,17 @@
 extends RefCounted
 ## Starts a kit world in the right mode, the same way on every kit:
 ##   server:  godot --headless --path <kit> -- --server --port=9080 --token=T
-##   client:  godot --path <kit> -- --url=ws://127.0.0.1:9080 --token=T --name=Ana --member=m1
-##   web:     index.html?server=ws://127.0.0.1:9080&token=T&name=Ana&member=m1
+##            (the game host adds --party=<id> and BP_WORLD_KEY: tickets only)
+##   client:  godot --path <kit> -- --url=ws://127.0.0.1:9080/?ticket=bpt1... --name=Ana
+##   web:     index.html?server=wss://host/play/<party>?ticket=bpt1...&name=Ana
+## Who a player is comes from their signed world ticket, checked by the
+## server (T-24d); there is no member flag. A keyless local server takes
+## --token=T and names players by peer.
 ##   alone:   no flags (offline: you are the authority, peer 1)
 ## Returns a short status line for the HUD. A world re-instanced while the
 ## connection is up (a hot reload, T-20) keeps it: only Net.mode() "none" starts.
 
 const KitUtil := preload("kit_util.gd")
-## Where a client keeps its device id (no --member / ?member=).
-const DEVICE_FILE := "user://bp_device_id.txt"
 
 
 static func start() -> String:
@@ -41,29 +43,6 @@ static func wanted_name() -> String:
 		return page_param("name")
 	return String(Net.cli.extra.get("name", ""))
 
-
-## The stable id this player's saved state is kept under (T-24b): the party
-## member id from --member=m1 or ?member=m1 (the party's "Join world" link
-## adds it), else a random device id kept in user:// so the same browser or
-## machine comes back as the same player. "" when neither is usable.
-static func member_id() -> String:
-	var wanted := page_param("member") if OS.has_feature("web") else String(Net.cli.extra.get("member", ""))
-	if KitUtil.is_member_id(wanted) and not wanted.contains("~"):
-		return wanted
-	return device_id()
-
-
-static func device_id() -> String:
-	var saved := FileAccess.get_file_as_string(DEVICE_FILE).strip_edges() if FileAccess.file_exists(DEVICE_FILE) else ""
-	if KitUtil.is_member_id(saved):
-		return saved
-	var id := "dev-" + Crypto.new().generate_random_bytes(8).hex_encode()
-	var f := FileAccess.open(DEVICE_FILE, FileAccess.WRITE)
-	if f == null:
-		return id  # no writable user:// (rare): still unique for this run
-	f.store_string(id)
-	f.close()
-	return id
 
 
 ## True when on-screen touch controls should show: a touch screen, or

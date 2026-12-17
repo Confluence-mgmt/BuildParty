@@ -3,7 +3,7 @@ extends RefCounted
 ## call-outs, player names, and state comparison for tests and CI.
 
 const MAX_NAME := 16
-## Longest member id (party member id, --member / ?member=, or a device id).
+## Longest member id (the member id of a verified world ticket, T-24d).
 const MAX_MEMBER_ID := 64
 
 
@@ -118,7 +118,7 @@ static func is_player_section(section: Variant) -> bool:
 
 ## A stable player id: 1 to 64 characters, letters, digits and _ - . : ~
 ## only, starting with a letter or digit. The party's member id fits, and so
-## does a device id from KitBoot.member_id().
+## do Net's "peer-<id>" (keyless local server) and "local" (offline).
 static func is_member_id(id: String) -> bool:
 	if id.is_empty() or id.length() > MAX_MEMBER_ID:
 		return false

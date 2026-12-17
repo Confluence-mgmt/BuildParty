@@ -6,7 +6,10 @@ extends RefCounted
 ## (scripts/game/sync_net.py); never edit the copy.
 
 ## Bumped when the Net wire format changes; the server refuses other versions.
-const PROTOCOL := 1
+## 2 (T-24d): the client sends its signed world ticket (or, on a server with no
+## ticket key, the party token); there is no member field: the server derives
+## who a player is from the verified ticket.
+const PROTOCOL := 2
 const DEFAULT_PORT := 9080
 const DEFAULT_MAX_PLAYERS := 6
 ## Upper bound for --max-players (the party cap is 6; leave room for spectators).
@@ -14,6 +17,19 @@ const MAX_PLAYERS_LIMIT := 16
 const MAX_AUTH_BYTES := 4096
 ## check_auth's only success value.
 const AUTH_OK := "ok"
+## T-32a world tickets (server/auth/src/ticket.ts, never changed here):
+## `bpt1.<payload>.<mac>`, both base64url; payload JSON {p: party id,
+## m: member id, e: expiry epoch s, s: source, u: "world" | "build"}; mac =
+## HMAC-SHA256(key, "ticket" + NUL + payload).
+const TICKET_PREFIX := "bpt1."
+const TICKET_MAX_BYTES := 1024
+## The only kind a game server takes (a "build" ticket opens play links, not seats).
+const TICKET_USE := "world"
+## Longest member id a ticket may carry (same rule as the kits' saves).
+const MAX_MEMBER_ID := 64
+## Env var the game host puts the verifying key in (base64url). Never on the
+## command line (other processes can read it) and never in an export.
+const TICKET_KEY_ENV := "BP_WORLD_KEY"
 
 
 ## Parses command-line user args (after `--`). Known flags:
@@ -23,6 +39,7 @@ const AUTH_OK := "ok"
 ##   --url=ws://...      server URL for a client
 ##   --token=T           party token (server: expected; client: sent)
 ##   --max-players=N     server cap (default DEFAULT_MAX_PLAYERS, at most MAX_PLAYERS_LIMIT)
+##   --party=ID          server: the party whose world tickets it takes (T-24d)
 ## Any other --key=value or --flag lands in "extra" (value "" for a bare flag).
 ## T-32a: game servers listen on loopback only; the party server's /play proxy
 ## is the way in. Hosts that are reached directly (Edgegap) pass --bind=*.
@@ -37,6 +54,7 @@ static func parse_args(args: PackedStringArray) -> Dictionary:
 		"token": "",
 		"max_players": DEFAULT_MAX_PLAYERS,
 		"bind": DEFAULT_BIND,
+		"party": "",
 		"extra": {},
 	}
 	for arg in args:
@@ -64,6 +82,8 @@ static func parse_args(args: PackedStringArray) -> Dictionary:
 				# T-32a: "127.0.0.1" (default), "*" for every interface (the Edgegap image), or one address.
 				if not value.is_empty():
 					out.bind = value
+			"party":
+				out.party = value
 			"max-players":
 				if value.is_valid_int() and int(value) > 0:
 					out.max_players = mini(int(value), MAX_PLAYERS_LIMIT)
@@ -76,6 +96,18 @@ static func parse_args(args: PackedStringArray) -> Dictionary:
 
 ## The `token` query parameter of a URL, URL-decoded, or "".
 static func token_from_url(url: String) -> String:
+	return query_param(url, "token")
+
+
+## The `ticket` query parameter of a URL (the party's /play link carries the
+## member's signed world ticket there; the /play proxy checks it and strips it
+## before the game server, so the client also sends it in the auth message).
+static func ticket_from_url(url: String) -> String:
+	return query_param(url, "ticket")
+
+
+## A query parameter of a URL, URL-decoded, or "".
+static func query_param(url: String, name: String) -> String:
 	var q := url.find("?")
 	if q < 0:
 		return ""
@@ -86,7 +118,7 @@ static func token_from_url(url: String) -> String:
 	for pair in query.split("&", false):
 		var eq := pair.find("=")
 		var key := pair if eq < 0 else pair.substr(0, eq)
-		if key == "token":
+		if key == name:
 			return "" if eq < 0 else pair.substr(eq + 1).uri_decode()
 	return ""
 
@@ -126,32 +158,163 @@ static func tokens_equal(a: String, b: String) -> bool:
 	return diff == 0
 
 
-## What a client sends the server right after connecting.
-static func auth_payload(token: String) -> PackedByteArray:
-	return JSON.stringify({"v": PROTOCOL, "token": token}).to_utf8_buffer()
+## What a client sends the server right after connecting: its world ticket
+## when it has one, else the party token. Never a member id (T-24d).
+static func auth_payload(token: String, ticket: String = "") -> PackedByteArray:
+	var data := {"v": PROTOCOL}
+	if not ticket.is_empty():
+		data["ticket"] = ticket
+	else:
+		data["token"] = token
+	return JSON.stringify(data).to_utf8_buffer()
 
 
-## Server side: AUTH_OK when the auth payload is acceptable, else a short
-## reason. Fails closed: anything unexpected is a refusal, never AUTH_OK.
-## An empty expected token means an open server (local play and tests only).
+## Server side, token only (T-18): AUTH_OK when the auth payload is
+## acceptable, else a short reason. Same as check_join(...).reason with no key.
 static func check_auth(expected: String, payload: PackedByteArray) -> String:
+	return String(check_join(expected, payload).reason)
+
+
+## Server side: checks an auth payload. Returns {"ok": bool, "reason": String,
+## "member": String}. Fails closed: anything unexpected is a refusal.
+## - With a ticket key (the party server's game host always passes one): the
+##   payload must carry a world ticket signed with that key, not expired, for
+##   `party`; "member" is the ticket's member id, the only identity the server
+##   uses. Any other field (a token, a member id) is ignored.
+## - Without a key: the party token check of T-18 ("" expected = open server,
+##   local play and tests only); "member" is "" (Net names the player).
+## now: epoch seconds (tests pass a fixed time).
+static func check_join(expected: String, payload: PackedByteArray, key: PackedByteArray = PackedByteArray(),
+		party: String = "", now: int = -1) -> Dictionary:
 	if payload.size() > MAX_AUTH_BYTES:
-		return "auth too large"
+		return _auth_fail("auth too large")
 	var json := JSON.new()
 	if json.parse(payload.get_string_from_utf8()) != OK:  # no engine error log
-		return "auth not JSON"
+		return _auth_fail("auth not JSON")
 	var data = json.data
 	if typeof(data) != TYPE_DICTIONARY:
-		return "auth not JSON"
+		return _auth_fail("auth not JSON")
 	var v = data.get("v")
 	if not (typeof(v) == TYPE_INT or typeof(v) == TYPE_FLOAT) or v != PROTOCOL:
-		return "protocol mismatch"
+		return _auth_fail("protocol mismatch")
+	if not key.is_empty():
+		var ticket = data.get("ticket")
+		if typeof(ticket) != TYPE_STRING or String(ticket).is_empty():
+			return _auth_fail("no ticket")
+		var t := verify_ticket(key, ticket, party, now)
+		if not t.ok:
+			return _auth_fail(t.reason)
+		return {"ok": true, "reason": AUTH_OK, "member": t.member}
 	var token = data.get("token")
 	if typeof(token) != TYPE_STRING:
-		return "bad token"
+		return _auth_fail("bad token")
 	if not expected.is_empty() and not tokens_equal(expected, token):
-		return "bad token"
-	return AUTH_OK
+		return _auth_fail("bad token")
+	return {"ok": true, "reason": AUTH_OK, "member": ""}
+
+
+static func _auth_fail(reason: String) -> Dictionary:
+	return {"ok": false, "reason": reason, "member": ""}
+
+
+## Verifies a T-32a world ticket with the party server's key: the exact
+## signature spelling, then kind "world", expiry and party. Returns {"ok",
+## "reason" (malformed, bad-signature, not-a-world-ticket, expired,
+## wrong-party, bad-member, no-party), "member", "expires"}. The payload is
+## decoded only after its signature checks out.
+static func verify_ticket(key: PackedByteArray, ticket: String, party: String, now: int = -1) -> Dictionary:
+	var fail := func(reason: String) -> Dictionary:
+		return {"ok": false, "reason": reason, "member": "", "expires": 0}
+	if key.size() < 16:
+		return fail.call("no key")
+	if party.is_empty():
+		return fail.call("no-party")  # a server with a key but no --party takes nobody
+	if not ticket.begins_with(TICKET_PREFIX) or ticket.to_utf8_buffer().size() > TICKET_MAX_BYTES:
+		return fail.call("malformed")
+	var parts := ticket.substr(TICKET_PREFIX.length()).split(".")
+	if parts.size() != 2 or parts[0].is_empty() or parts[1].is_empty():
+		return fail.call("malformed")
+	if not is_base64url(parts[0]) or not is_base64url(parts[1]):
+		return fail.call("malformed")
+	if not tokens_equal(ticket_mac(key, parts[0]), parts[1]):
+		return fail.call("bad-signature")
+	var json := JSON.new()
+	if json.parse(base64url_decode(parts[0]).get_string_from_utf8()) != OK or typeof(json.data) != TYPE_DICTIONARY:
+		return fail.call("malformed")
+	var body: Dictionary = json.data
+	var p = body.get("p")
+	var m = body.get("m")
+	var e = body.get("e")
+	if typeof(p) != TYPE_STRING or typeof(m) != TYPE_STRING or not (typeof(e) == TYPE_INT or typeof(e) == TYPE_FLOAT):
+		return fail.call("malformed")
+	if body.get("u") != TICKET_USE:
+		return fail.call("not-a-world-ticket")
+	var t := now if now >= 0 else int(Time.get_unix_time_from_system())
+	if float(e) <= float(t):
+		return fail.call("expired")
+	if not tokens_equal(String(p), party):
+		return fail.call("wrong-party")
+	if not is_member_id(String(m)):
+		return fail.call("bad-member")
+	return {"ok": true, "reason": AUTH_OK, "member": String(m), "expires": int(e)}
+
+
+## base64url (no padding) of HMAC-SHA256(key, "ticket" + NUL + payload), as
+## server/auth/src/ticket.ts signs world tickets.
+static func ticket_mac(key: PackedByteArray, payload: String) -> String:
+	var ctx := HMACContext.new()
+	ctx.start(HashingContext.HASH_SHA256, key)
+	ctx.update("ticket".to_utf8_buffer())
+	ctx.update(PackedByteArray([0]))
+	ctx.update(payload.to_utf8_buffer())
+	return base64url_encode(ctx.finish())
+
+
+static func base64url_encode(raw: PackedByteArray) -> String:
+	return Marshalls.raw_to_base64(raw).replace("+", "-").replace("/", "_").replace("=", "")
+
+
+## Decodes base64url (padding optional). Check is_base64url first: Godot logs
+## an error for bad input.
+static func base64url_decode(text: String) -> PackedByteArray:
+	var s := text.replace("-", "+").replace("_", "/")
+	while s.length() % 4 != 0:
+		s += "="
+	return Marshalls.base64_to_raw(s)
+
+
+static func is_base64url(text: String) -> bool:
+	if text.is_empty() or text.length() % 4 == 1:
+		return false
+	for i in text.length():
+		var c := text.unicode_at(i)
+		var ok := (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or c == 45 or c == 95
+		if not ok:
+			return false
+	return true
+
+
+## The verifying key from the game host's env var (base64url), or empty.
+static func ticket_key_from_env(value: String) -> PackedByteArray:
+	var v := value.strip_edges()
+	if not is_base64url(v):
+		return PackedByteArray()
+	var key := base64url_decode(v)
+	return key if key.size() >= 16 else PackedByteArray()
+
+
+## A member id the server can key saves by: 1 to 64 letters, digits and
+## _ - . : (starting with a letter or digit). "~" is the kits' own (extra
+## connections) and "/" or spaces could reach a path: neither is allowed.
+static func is_member_id(id: String) -> bool:
+	if id.is_empty() or id.length() > MAX_MEMBER_ID:
+		return false
+	for i in id.length():
+		var c := id.unicode_at(i)
+		var alnum := (c >= 48 and c <= 57) or (c >= 65 and c <= 90) or (c >= 97 and c <= 122)
+		if not alnum and (i == 0 or not char(c) in ["_", "-", ".", ":"]):
+			return false
+	return true
 
 
 ## A SceneReplicationConfig for a synchronizer whose root is the node itself.

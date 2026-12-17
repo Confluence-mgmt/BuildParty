@@ -6,10 +6,15 @@ extends Node
 ##
 ## One export runs as either side:
 ##   server: godot --headless --path <game> -- --server --port=9080 --token=T
-##   client: Net.join("ws://host:9080/?token=T")   (or -- --url=... --token=...)
+##           (party server's game host: also --party=<id> and the env var
+##           BP_WORLD_KEY: then only signed world tickets get in, T-24d)
+##   client: Net.join("wss://host/play/<party>?ticket=...")  (or ?token=T, or -- --url=...)
 ##   alone:  Net.start_offline()  (no server; you are peer 1 and the authority)
 ## The server is the authority: it owns every synced property, clients send
 ## requests with send_to_server() and the server checks sender_owns().
+## Who a player is: member_of(peer_id), from the verified ticket on the server
+## (T-24d). A client never says who it is; key saves by member_of, never by
+## an RPC argument or a display name.
 ## API docs: README.md next to this file.
 
 const NetUtil := preload("net_util.gd")
@@ -36,6 +41,15 @@ var _mode := "none"  # none, server, client, offline
 var _expected_token := ""
 var _max_players := NetUtil.DEFAULT_MAX_PLAYERS
 var _token := ""
+## Client: the signed world ticket from the URL (?ticket=), sent in the auth message.
+var _ticket := ""
+## Server: the party server's verifying key (from BP_WORLD_KEY: this party's world key, never the ticket key) and the party
+## this world belongs to (--party). With a key, tickets are required.
+var _ticket_key := PackedByteArray()
+var _party_id := ""
+## Server and offline: peer id -> member id (verified ticket, else "peer-<id>"
+## on a keyless local server, "local" offline). Never from the client.
+var _members: Dictionary = {}
 var _players: Array[int] = []
 ## Server: peers whose auth the server accepted but who have not finished
 ## connecting yet. They count toward the cap, so a client that delays its own
@@ -68,7 +82,9 @@ func wants_server() -> bool:
 
 
 ## Start the game server. token: the party token clients must send ("" = open,
-## local play only). Caps players at max_players. Listens on bind_address:
+## local play only). With BP_WORLD_KEY in the environment (the game host
+## puts it there) the server takes signed world tickets for --party only, and
+## the token is not used for joining. Caps players at max_players. Listens on bind_address:
 ## "" means --bind= from the command line, else 127.0.0.1 (T-32a: only the
 ## party server's /play proxy reaches it; pass "*" for every interface).
 ## Returns a Godot Error.
@@ -84,6 +100,21 @@ func start_server(port: int = NetUtil.DEFAULT_PORT, token: String = "",
 		push_warning("Net: cannot listen on %s port %d (error %d)" % [bind, port, err])
 		return err
 	_expected_token = token
+	# T-24d: read the verifying key once and take it out of the environment, so
+	# game code and anything it starts cannot read it there.
+	# A key seen once is kept for this process (leave() does not drop it), so a
+	# second start_server cannot fall back to token-only joins.
+	if OS.has_environment(NetUtil.TICKET_KEY_ENV):
+		_ticket_key = NetUtil.ticket_key_from_env(OS.get_environment(NetUtil.TICKET_KEY_ENV))
+		if _ticket_key.is_empty():
+			push_error("Net: %s is set but is not a usable key: nobody can join" % NetUtil.TICKET_KEY_ENV)
+			_ticket_key = PackedByteArray([0])  # fail closed: verify_ticket refuses short keys
+		OS.unset_environment(NetUtil.TICKET_KEY_ENV)
+	var party := String(cli.get("party", ""))
+	if _party_id.is_empty() or _ticket_key.is_empty():
+		_party_id = party
+	if not _ticket_key.is_empty() and _party_id.is_empty():
+		push_error("Net: a ticket key but no --party: nobody can join")
 	_max_players = clampi(max_players, 1, NetUtil.MAX_PLAYERS_LIMIT)
 	multiplayer.auth_callback = _server_auth
 	# A phone (or a busy browser) can take more than Godot's default 3 s to send
@@ -98,7 +129,9 @@ func start_server(port: int = NetUtil.DEFAULT_PORT, token: String = "",
 	_mode = "server"
 	if DisplayServer.get_name() == "headless":
 		Engine.max_fps = 60  # a headless server would otherwise spin a core
-	if token.is_empty():
+	if not _ticket_key.is_empty():
+		print("Net: server on %s port %d, world tickets for party %s required" % [bind, port, _party_id])
+	elif token.is_empty():
 		print("Net: server on %s port %d WITHOUT a party token (open to anyone)" % [bind, port])
 	else:
 		print("Net: server on %s port %d" % [bind, port])
@@ -106,11 +139,14 @@ func start_server(port: int = NetUtil.DEFAULT_PORT, token: String = "",
 
 
 ## Connect to a game server. The token comes from the argument or the URL's
-## ?token= and is sent in the auth message, never in the handshake URL.
+## ?token= and is sent in the auth message, never in the handshake URL. A
+## ?ticket= (the party's /play link) stays in the URL for the /play proxy and
+## is also sent in the auth message; the game server checks it again.
 ## Named join because Object.connect is taken.
 func join(url: String, token: String = "") -> Error:
 	leave()
 	_token = token if not token.is_empty() else NetUtil.token_from_url(url)
+	_ticket = NetUtil.ticket_from_url(url)
 	var peer := WebSocketMultiplayerPeer.new()
 	var err := peer.create_client(NetUtil.url_without_token(url))
 	if err != OK:
@@ -129,6 +165,7 @@ func start_offline() -> void:
 	leave()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	_mode = "offline"
+	_members[1] = "local"
 	_add_player.call_deferred(1)
 
 
@@ -147,6 +184,8 @@ func leave() -> void:
 	_approved.clear()
 	_refused.clear()
 	_slots.clear()
+	_members.clear()
+	_ticket = ""
 	_was_connected = false
 
 
@@ -173,6 +212,22 @@ func my_id() -> int:
 ## Players currently in the game (authority only; clients see spawned nodes).
 func players() -> Array[int]:
 	return _players.duplicate()
+
+
+## Who a player is (server and offline only): the member id from the
+## player's verified world ticket; "peer-<id>" on a server with no ticket key
+## (local play); "local" when playing offline; "" for an unknown peer or on a
+## client. Key saves and per-player state by this, never by RPC arguments.
+func member_of(peer_id: int) -> String:
+	return String(_members.get(peer_id, ""))
+
+
+## The peer playing as `member` now, or 0 (server and offline only).
+func peer_of(member: String) -> int:
+	for peer_id in _members:
+		if _members[peer_id] == member:
+			return peer_id
+	return 0
 
 
 ## The peer that sent the RPC being handled now (0 when called locally).
@@ -263,14 +318,30 @@ func sync(node: Node, props: Array, on_change: bool = false) -> MultiplayerSynch
 func _server_auth(peer_id: int, data: PackedByteArray) -> void:
 	if _approved.has(peer_id) or _refused.has(peer_id):
 		return  # one auth message per peer
-	var result := NetUtil.check_auth(_expected_token, data)
-	if result == NetUtil.AUTH_OK and _seats_taken() >= _max_players:
-		result = "party full"
-	if result != NetUtil.AUTH_OK:  # fail closed
-		_refuse(peer_id, result)
+	var result := NetUtil.check_join(_expected_token, data, _ticket_key, _party_id)
+	if not result.ok:  # fail closed
+		_refuse(peer_id, result.reason)
 		return
+	var member: String = result.member if not String(result.member).is_empty() else "peer-%d" % peer_id
+	# One connection per member per world: a second join is a reconnect (a
+	# phone that came back, or another tab), so the old peer goes first and
+	# the member's hero carries on with the new one.
+	var old := peer_of(member)
+	if old != 0 and old != peer_id:
+		_replace(old, peer_id, member)
+	if _seats_taken() >= _max_players:
+		_refuse(peer_id, "party full")
+		return
+	_members[peer_id] = member
 	_approved[peer_id] = true
 	multiplayer.complete_auth(peer_id)
+
+
+func _replace(old: int, by: int, member: String) -> void:
+	print("Net: member %s joined again as peer %d; peer %d dropped" % [member, by, old])
+	if _players.has(old):
+		_remove_player(old)
+	_refuse(old, "replaced by a new connection")
 
 
 func _seats_taken() -> int:
@@ -280,6 +351,7 @@ func _seats_taken() -> int:
 func _refuse(peer_id: int, reason: String) -> void:
 	print("Net: refused peer %d: %s" % [peer_id, reason])
 	_approved.erase(peer_id)
+	_members.erase(peer_id)
 	_refused[peer_id] = true
 	if multiplayer.multiplayer_peer != null:
 		multiplayer.multiplayer_peer.disconnect_peer(peer_id)
@@ -291,7 +363,7 @@ func _client_auth(_peer_id: int, _data: PackedByteArray) -> void:
 
 func _on_peer_authenticating(peer_id: int) -> void:
 	if _mode == "client" and peer_id == 1:
-		multiplayer.send_auth(1, NetUtil.auth_payload(_token))
+		multiplayer.send_auth(1, NetUtil.auth_payload(_token, _ticket))
 		multiplayer.complete_auth(1)
 
 
@@ -301,6 +373,7 @@ func _on_peer_authentication_failed(peer_id: int) -> void:
 	else:
 		_approved.erase(peer_id)
 		_refused.erase(peer_id)
+		_members.erase(peer_id)
 		print("Net: peer %d did not authenticate" % peer_id)
 
 
@@ -324,6 +397,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	_refused.erase(peer_id)
 	if _mode == "server" and _players.has(peer_id):
 		_remove_player(peer_id)
+	_members.erase(peer_id)
 
 
 func _remove_player(peer_id: int) -> void:
@@ -332,6 +406,8 @@ func _remove_player(peer_id: int) -> void:
 	if _mode == "server":
 		print("Net: player %d left" % peer_id)
 	player_left.emit(peer_id)
+	if _mode == "server":
+		_members.erase(peer_id)  # after the signal: leave handlers may still ask who it was
 
 
 func _add_player(peer_id: int) -> void:
