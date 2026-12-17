@@ -18,14 +18,21 @@ fail() { echo "confine.sh: $*" >&2; exit 70; }
 priv_tmp=$1
 shift
 writable=()
+# Each writable dir must resolve to one absolute path with no newline (a
+# newline would let one argument act as two binds). The "x" keeps $(...)
+# from silently dropping a trailing newline before the check sees it.
 while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do
   case "$1" in *$'\n'*) fail "writable path with a newline" ;; esac
-  writable+=("$(realpath -m "$1")"); shift
+  case "$1" in /*) ;; *) fail "writable path must be absolute: $1" ;; esac
+  p=$(realpath -m -- "$1"; echo x); p=${p%x}; p=${p%$'\n'}
+  case "$p" in /*) ;; *) fail "writable path is not absolute after resolving" ;; esac
+  case "$p" in *$'\n'*) fail "writable path resolves to a name with a newline" ;; esac
+  writable+=("$p"); shift
 done
 [ "$#" -gt 0 ] && shift
 [ "$#" -gt 0 ] || { echo "confine.sh: no command" >&2; exit 64; }
 
-priv_tmp=$(realpath -m "$priv_tmp")
+priv_tmp=$(realpath -m -- "$priv_tmp")
 target_of() { case "$1" in /tmp/*) echo "$priv_tmp${1#/tmp}" ;; *) echo "$1" ;; esac; }
 # Make every mount point we need while the file systems are still writable.
 stage=$priv_tmp/.bp-dev

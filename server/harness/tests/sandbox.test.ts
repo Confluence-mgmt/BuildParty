@@ -207,40 +207,52 @@ test("host Unix sockets are unreachable from confined code", { skip: !netnsAvail
 test("a /tmp copy stays visible when the out dir (and the private tmp) live outside /tmp", { skip: !netnsAvailable() && "no unprivileged namespaces here" }, async () => {
   // The harness layout: worker copy under /tmp, gate output in the repo's build/ folder,
   // private tmp inside the output. Binding the output after the copy used to hide the copy.
-  const copy = join(mkdtempSync(join(tmpdir(), "bp-order-")), "game");
+  const copyRoot = mkdtempSync(join(tmpdir(), "bp-order-"));
+  const copy = join(copyRoot, "game");
   mkdirSync(copy);
   writeFileSync(join(copy, "project.godot"), "; test\n");
-  const buildDir = fileURLToPath(new URL("../../../build/", import.meta.url));
-  mkdirSync(buildDir, { recursive: true });
-  const out = mkdtempSync(join(buildDir, "bp-order-out-"));
-  const r = await runSandboxed("bash", ["-c", `cat ${copy}/project.godot && echo x > ${copy}/w && echo y > ${out}/w && echo BOTH_WRITABLE`], {
-    ...base,
-    filesystem: { writable: [copy, out], tmpDir: join(out, "tmp") },
-    requireIsolation: true,
-  });
-  rmSync(out, { recursive: true, force: true });
-  assert.match(r.stdout, /; test/, r.stderr.split("\n").filter((l) => !l.startsWith("find:")).join("\n"));
-  assert.match(r.stdout, /BOTH_WRITABLE/);
-  assert.ok(existsSync(join(copy, "w")));
-  rmSync(dirname(copy), { recursive: true, force: true });
+  const out = mkdtempSync(join(buildDir(), "bp-order-out-"));
+  try {
+    const r = await runSandboxed("bash", ["-c", `cat ${copy}/project.godot && echo x > ${copy}/w && echo y > ${out}/w && echo BOTH_WRITABLE`], {
+      ...base,
+      filesystem: { writable: [copy, out], tmpDir: join(out, "tmp") },
+      requireIsolation: true,
+    });
+    assert.match(r.stdout, /; test/, r.stderr.split("\n").filter((l) => !l.startsWith("find:")).join("\n"));
+    assert.match(r.stdout, /BOTH_WRITABLE/);
+    assert.ok(existsSync(join(copy, "w")));
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+    rmSync(copyRoot, { recursive: true, force: true });
+  }
 });
 
 test("a writable path with a newline is refused, never split into two binds", { skip: !netnsAvailable() && "no unprivileged namespaces here" }, async () => {
-  const root = mkdtempSync(join(tmpdir(), "bp-nl-"));
+  // Outside /tmp, so a split would bind the second half for real (the case that failed open).
+  const root = mkdtempSync(join(buildDir(), "bp-nl-"));
   const victim = join(root, "victim");
   mkdirSync(victim);
   mkdirSync(join(root, "a"));
-  const r = await runSandboxed("bash", ["-c", `echo pwned > ${victim}/f && echo WROTE`], {
-    ...base,
-    filesystem: { writable: [`${join(root, "a")}\n${victim}`], tmpDir: join(root, "tmp") },
-    requireIsolation: true,
-  });
-  const wrote = existsSync(join(victim, "f"));
-  rmSync(root, { recursive: true, force: true });
-  assert.doesNotMatch(r.stdout, /WROTE/);
-  assert.equal(wrote, false);
-  assert.equal(r.code, 70);
+  try {
+    const r = await runSandboxed("bash", ["-c", `echo pwned > ${victim}/f && echo WROTE`], {
+      ...base,
+      filesystem: { writable: [`${join(root, "a")}\n${victim}`], tmpDir: join(root, "tmp") },
+      requireIsolation: true,
+    });
+    assert.doesNotMatch(r.stdout, /WROTE/);
+    assert.equal(existsSync(join(victim, "f")), false);
+    assert.equal(r.code, 70);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
+
+/** A folder outside /tmp for sandbox layouts that need one: the repo's build/. */
+function buildDir(): string {
+  const d = fileURLToPath(new URL("../../../build/", import.meta.url));
+  mkdirSync(d, { recursive: true });
+  return d;
+}
 
 test("confinement works when /etc/fstab names the root by UUID (GitHub runners)", { skip: !netnsAvailable() && "no unprivileged namespaces here" }, () => {
   // mount(8) used to look "/" up in fstab on remount and fail: "can't find UUID=...".
