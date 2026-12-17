@@ -1,4 +1,4 @@
-.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test world-e2e live-world-live licenses-test obs-test backup-test remix-e2e remix-live
+.PHONY: check lint test voice-test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test world-e2e live-world-live licenses-test obs-test backup-test remix-e2e remix-live
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: licenses-test packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test gallery-test safety-test remix-test budget-test obs-test backup-test
+test: licenses-test packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test gallery-test safety-test remix-test budget-test obs-test backup-test voice-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
@@ -207,6 +207,13 @@ safety-live:
 # request and party ids; the ErrorReporter against a mock Sentry; disk use;
 # admin-only /metrics and /api/admin/health on Express), then a scripted party
 # run through the real party server (no models, $0) whose metrics are checked.
+# T-50 hosted voice (server/voice): typecheck, the adapter tests against a
+# mocked Deepgram and ElevenLabs (selection by keys, limits, a voice per
+# buddy). No keys, no network. The browser side is in make web-test.
+voice-test:
+	cd server/voice && npm ci --no-audit --no-fund --loglevel=error
+	cd server/voice && npm run typecheck && npm test
+
 obs-test: app-test-deps
 	test -d server/app/node_modules || (cd server/app && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/obs && npm ci --no-audit --no-fund --loglevel=error

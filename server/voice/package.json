@@ -1,0 +1,20 @@
+{
+  "name": "@buildparty/voice",
+  "version": "0.1.0",
+  "description": "BuildParty voice (T-50): hosted speech-to-text and text-to-speech adapters (Deepgram, ElevenLabs), off until their keys exist; the browser's Web Speech API is the default",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test --test-concurrency=1 tests/*.test.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2"
+  }
+}
