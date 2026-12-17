@@ -126,7 +126,7 @@ export function RemixPanel({ info, api, version }: { info: RemixInfo; api: Remix
                   <label className="mode">
                     <input type="radio" name={`${id}-start`} disabled={!info.hasWorld} checked={start === "world"} onChange={() => setStart("world")} />
                     <span>
-                      <strong>Start from their world</strong> <small>{info.hasWorld ? "everything they built and saved" : "no saved world yet"}</small>
+                      <strong>Start from their world</strong> <small>{info.hasWorld ? "their world as it was when they published" : "no world was saved with this version: start fresh only"}</small>
                     </span>
                   </label>
                 </fieldset>
