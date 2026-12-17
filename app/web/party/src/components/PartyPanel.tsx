@@ -6,6 +6,8 @@ import type { WorldsApi } from "../net/worlds";
 import { ContinueWorlds } from "./ContinueWorlds";
 import { ContentLevelPicker } from "./Safety";
 import type { PartyLevelApi } from "../net/safety";
+import type { BudgetApi } from "../lib/budget";
+import { BudgetMeter } from "./BudgetMeter";
 
 const v = PROTOCOL_VERSION;
 type Send = (msg: ClientMessage) => void;
@@ -18,6 +20,7 @@ export function PartyPanel({
   game,
   worlds,
   level,
+  budget,
 }: {
   board: BoardState;
   me?: string;
@@ -26,6 +29,8 @@ export function PartyPanel({
   game?: PartyGame;
   worlds?: WorldsApi;
   level?: PartyLevelApi;
+  /** T-32b: the host's budget meter (host token). */
+  budget?: BudgetApi;
 }) {
   return (
     <div className="party">
@@ -38,6 +43,7 @@ export function PartyPanel({
       </p>
       <Members board={board} me={me} />
       <WorldPanel game={game} send={send} who={me ? { id: me, name: board.members.find((m) => m.id === me)?.name } : undefined} />
+      {budget && me === board.party.hostId && <BudgetMeter api={budget} />}
       {canSteer(board, me) && <HostControls board={board} me={me!} send={send} />}
       {level && me === board.party.hostId && <ContentLevelPicker api={level} />}
       {worlds && <ContinueWorlds api={worlds} isHost={me === board.party.hostId} />}

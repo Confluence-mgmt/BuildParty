@@ -20,6 +20,7 @@ import { decideConsent, type ConsentClassifier } from "../../buddy/src/consent.t
 import { draftCallout, MODEL_TIMEOUT_MS, within, type CalloutModel, type Draft } from "./model.ts";
 import { DIRECTOR_LANE, gamePath, OwnershipMemory, routeCallout, thingName, type Route } from "./route.ts";
 import { screenshotProblem, type ShotStore } from "./shots.ts";
+import { budgets, withCost } from "../../../budget/src/registry.ts";
 
 /** At most this many call-outs per person wait for a yes at once. */
 export const MAX_WAITING_PER_MEMBER = 3;
@@ -118,6 +119,11 @@ export class CalloutRouter {
 
   /** A call-out from the sheet: saved, routed, drafted, and the caller's buddy asks to confirm. */
   submit(memberId: string, req: CalloutRequest): Promise<SubmitResult> {
+    // T-32b: the draft's model call (Sonnet with the screenshot) goes on the party's meter.
+    return withCost({ partyId: this.o.board().party.id, agent: "callout", memberId }, () => this.submitNow(memberId, req));
+  }
+
+  private submitNow(memberId: string, req: CalloutRequest): Promise<SubmitResult> {
     return this.serial(() => this.doSubmit(memberId, req));
   }
 
@@ -354,11 +360,16 @@ export class CalloutRouter {
           this.log(`call-out ${c.id}: the lane's agent can't start yet; the task waits on the Board`);
           return;
         }
+        // T-32b: at 100% of the party's budget the fix waits in line until the host raises it.
+        const meter = budgets.party(st.party.id);
+        if (meter.level() === "full") this.o.act("pushStatus", { agent: `lane:${task.laneId}`, text: `${task.title.slice(0, 200)}: waiting for budget (the host can raise it)`, pct: 0 });
+        await meter.admit({ what: task.title, laneId: task.laneId, taskId: task.id });
         const doing = this.o.act("setTaskStatus", { taskId: task.id, status: "doing" });
         if (!doing.ok) return this.log(`call-out ${c.id}: could not start: ${doing.error.code}`);
         let out: Awaited<ReturnType<CalloutRunner>>;
         try {
-          out = await run({
+          // T-32b: the fix's harness cost is stored for its task and lane.
+          out = await withCost({ partyId: st.party.id, agent: "studio", laneId: task.laneId, taskId: task.id, what: task.title }, () => run({
             calloutId: c.id,
             taskId: task.id,
             laneId: task.laneId,
@@ -366,7 +377,7 @@ export class CalloutRouter {
             task: this.taskText(rec),
             acceptance: task.acceptance,
             ...(rec.shotPath ? { screenshotPath: rec.shotPath } : {}),
-          });
+          }));
         } catch (e) {
           out = { ok: false, detail: (e as Error).message };
         }

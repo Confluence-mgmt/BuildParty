@@ -1,6 +1,6 @@
 // A party on the real packages/board logic, with a fake port that records
 // every Board action the buddies emit and every line they say.
-import { addCard, applyClientMessage, createBoard, join, vote, type ActionResult, type BoardEvent } from "@buildparty/board";
+import { addCard, applyClientMessage, claimLane, createBoard, join, vote, type ActionResult, type BoardEvent } from "@buildparty/board";
 import type { BoardState } from "@buildparty/protocol";
 import { BuddyHub, type HubOptions } from "../src/hub.ts";
 import type { BoardPort, BuddyAction } from "../src/types.ts";
@@ -32,7 +32,7 @@ export class TestParty implements BoardPort {
   }
 
   apply(action: BuddyAction): ActionResult {
-    const r = action.type === "addCard" ? addCard(this.board, action.input) : vote(this.board, action.input);
+    const r = action.type === "addCard" ? addCard(this.board, action.input) : action.type === "claimLane" ? claimLane(this.board, action.input) : vote(this.board, action.input);
     this.actions.push({ action, ok: r.ok });
     if (r.ok) this.commit(r.state, r.events);
     return r;
