@@ -19,7 +19,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { randomBytes } from "node:crypto";
 import { attachPlayProxy, LocalGameHost, PortPool } from "../../../gamehost/src/index.ts";
+import { worldTicket } from "../../../gamehost/tests/world-ticket.ts";
 import { portIsFree } from "../../../gamehost/src/util.ts";
 import { LiveReload, type ReloadResult } from "../../src/index.ts";
 
@@ -28,6 +30,8 @@ const REPO = resolve(fileURLToPath(new URL("../../../../", import.meta.url)));
 const KIT = join(REPO, "games/_kits/platformer");
 const DRIVER = fileURLToPath(new URL("./fixtures/test_driver.gd", import.meta.url));
 const PARTY = "p-reload";
+/** T-24d: the world takes signed world tickets (as the party server runs it); each friend has their own. */
+const TICKET_KEY = randomBytes(32);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface Seen {
@@ -196,7 +200,7 @@ function startClient(name: string, base = "v1"): void {
   const render = name === "Cy" && process.env.DISPLAY;
   godot(
     [...(render ? ["--rendering-method", "gl_compatibility", "--rendering-driver", "opengl3", "--audio-driver", "Dummy", "--resolution", "960x540"] : ["--headless"]),
-      "--path", join(root, `bases/${base}`), "--", `--url=ws://127.0.0.1:${httpPort}/play/${PARTY}`, `--token=${startedToken}`, `--name=${name}`,
+      "--path", join(root, `bases/${base}`), "--", `--url=ws://127.0.0.1:${httpPort}/play/${PARTY}?ticket=${worldTicket(TICKET_KEY, PARTY, `m-${n}`, 6 * 3600)}`, `--token=${startedToken}`, `--name=${name}`,
       `--reload-base=${base}`, `--reload-http=http://127.0.0.1:${httpPort}`, `--reload-bases=${join(root, "bases")}`,
       `--test-cmd=${join(root, `cmd-${n}.json`)}`, `--test-out=${join(root, `out-${n}.json`)}`,
       ...(render ? [`--test-shots=${join(out, "shots")}`] : [])],
@@ -255,6 +259,7 @@ before(async () => {
     ports: new PortPool(from, from + 1),
     dataRoot: join(root, "data"),
     reload: lr.hook(),
+    ticketKey: TICKET_KEY,
     readyTimeoutMs: 60_000,
     maxRestarts: 1,
     restartDelayMs: 200,

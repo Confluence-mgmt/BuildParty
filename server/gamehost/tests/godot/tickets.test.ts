@@ -8,7 +8,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
-import { createHmac, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -17,6 +17,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { attachPlayProxy, GameManager, godotLaunch, LocalGameHost, PortPool } from "../../src/index.ts";
 import { freeRange, until } from "../helpers.ts";
+import { worldTicket } from "../world-ticket.ts";
 
 const ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../../..");
 const godot = process.env.GODOT || execFileSync(join(ROOT, "scripts/ci/install-godot.sh"), { encoding: "utf8" }).trim();
@@ -29,11 +30,7 @@ let manager: GameManager;
 let proxyPort = 0;
 const http = createServer((_q, r) => r.writeHead(404).end());
 
-/** A world ticket as server/auth/src/ticket.ts signs it (T-32a format, PR 63 kinds). */
-function ticket(party: string, member: string, k = key): string {
-  const payload = Buffer.from(JSON.stringify({ p: party, m: member, e: Math.floor(Date.now() / 1000) + 600, s: "t", u: "world" })).toString("base64url");
-  return `bpt1.${payload}.${createHmac("sha256", k).update("ticket").update("\0").update(payload).digest().toString("base64url")}`;
-}
+const ticket = (party: string, member: string, k = key) => worldTicket(k, party, member, 600);
 
 before(async () => {
   // Templates for the Web export (cached; CI's gamehost job installs Godot without them).
