@@ -14,6 +14,9 @@ export function PartyPanel({ board, me, send, inviteUrl, worlds }: { board: Boar
         Phase: <strong>{board.party.phase}</strong> · Mode: <strong>{MODE_LABEL[board.party.mode]}</strong>
       </p>
       {inviteUrl && <Invite url={inviteUrl} />}
+      <p className="save-stuff">
+        <a href="/account">Save my stuff</a> to keep this party on any device.
+      </p>
       <Members board={board} me={me} />
       {canSteer(board, me) && <HostControls board={board} me={me!} send={send} />}
       {worlds && <ContinueWorlds api={worlds} isHost={me === board.party.hostId} />}

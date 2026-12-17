@@ -14,6 +14,8 @@ const worldsDir = process.env.WORLDS_DIR || join(dirname(config.databasePath), "
 const worlds = new WorldStore({ dataDir: worldsDir });
 const app = createPartyServer(config, {
   agents: (store) => partyAgents({ config, store }),
+  // T-27 My games: last played = the newest world of the party (T-24).
+  lastPlayed: (partyId) => worlds.listWorlds(partyId)[0]?.lastPlayedAt,
   routes: (express, store) =>
     express.use(
       worldsRouter({

@@ -42,6 +42,14 @@ Behind a TLS-intercepting proxy without access to the Debian mirrors, build
 with `--build-arg RUNTIME_IMAGE=node:22-bookworm` (the full image already has
 git, so no apt step runs).
 
+## Accounts (T-27)
+
+Passkeys are bound to the site's hostname, so set `PUBLIC_URL` to the real
+origin (fly.toml does). Optional: `ADMIN_ACCOUNT_IDS` (your account id from
+`GET /auth/me`, then restart) and `DISCORD_CLIENT_ID` plus
+`DISCORD_CLIENT_SECRET` for "Continue with Discord". Details:
+`server/auth/README.md`.
+
 ## Fly.io (automatic, needs one secret)
 
 `.github/workflows/deploy-app.yml` runs on every push to `main`. Without the
