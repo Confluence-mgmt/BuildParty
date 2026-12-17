@@ -19,6 +19,7 @@ export interface MyGame {
   phase: string;
   gameSlug?: string;
   role: "host" | "member";
+  memberId: string;
   memberName: string;
   members: number;
   lastPlayedAt: number;

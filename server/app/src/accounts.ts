@@ -48,16 +48,15 @@ export function partyDirectory(d: AccountsDeps): PartyDirectory {
     memberForToken(partyId, token) {
       const memberId = d.store.memberForToken(partyId, token);
       if (!memberId) return undefined;
-      // Member tokens are only ever issued to seated members; with the room open, also check they are still in it.
-      const room = d.loadedRoom(partyId);
-      return !room || room.party.state.members.some((m) => m.id === memberId) ? memberId : undefined;
+      // Still in the party (as the room checks on join): the live room, or the Board restored from storage.
+      return boardOf(partyId)?.members.some((m) => m.id === memberId) ? memberId : undefined;
     },
     hostForToken(partyId, token) {
       if (!token || !d.store.hasParty(partyId) || !d.store.isHostToken(partyId, token)) return undefined;
       return hostOf(partyId);
     },
     hostOf,
-    async summary(partyId, memberId): Promise<Omit<GameSummary, "role"> | undefined> {
+    async summary(partyId, memberId): Promise<Omit<GameSummary, "role" | "memberId"> | undefined> {
       const s = boardOf(partyId);
       if (!s) return undefined;
       const host = s.members.find((m) => m.id === s.party.hostId);

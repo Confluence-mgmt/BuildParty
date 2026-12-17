@@ -207,9 +207,8 @@ export function MyGamesPage({ api }: { api: AccountApi }) {
         if (live) setSignedOut(true);
         return;
       }
-      // Parties joined on this browser since the account was made join the list quietly.
-      const { seats } = localSeats();
-      if (seats.length) await api.claim(seats).catch(() => undefined);
+      // No quiet claim here: on a shared computer that would take someone else's guest seats.
+      // Saving this browser's parties is an explicit button on the account page.
       const g = await api.games();
       if (live) setGames(g);
     })().catch((e: unknown) => live && setError(message(e)));
@@ -265,7 +264,8 @@ export function MyGamesPage({ api }: { api: AccountApi }) {
                 onClick={async () => {
                   setBusy(g.partyId);
                   // This browser is already seated there: go straight in (a new token would push out another device's).
-                  if (loadSeat(g.partyId)?.memberToken) return navigate(`/party/${encodeURIComponent(g.partyId)}`);
+                  const here = loadSeat(g.partyId);
+                  if (here?.memberToken && here.memberId === g.memberId) return navigate(`/party/${encodeURIComponent(g.partyId)}`);
                   try {
                     const c = await api.continueGame(g.partyId);
                     const { reconnectionToken: _old, ...kept } = loadSeat(g.partyId) ?? { name: g.memberName };

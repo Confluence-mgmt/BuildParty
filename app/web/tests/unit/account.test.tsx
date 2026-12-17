@@ -92,8 +92,8 @@ describe("Save my stuff", () => {
 describe("My games: continue here", () => {
   beforeEach(() => localStorage.clear());
   it("a browser already seated in the party goes straight in without a new token", async () => {
-    saveSeat("p1", { name: "Gil", memberToken: "mine" });
-    const a = api({ games: vi.fn(async () => [{ partyId: "p1", title: "Hana's party", phase: "ideate", role: "member" as const, memberName: "Gil", members: 2, lastPlayedAt: Date.now() }]) }, true);
+    saveSeat("p1", { name: "Gil", memberToken: "mine", memberId: "m_1" });
+    const a = api({ games: vi.fn(async () => [{ partyId: "p1", title: "Hana's party", phase: "ideate", role: "member" as const, memberId: "m_1", memberName: "Gil", members: 2, lastPlayedAt: Date.now() }]) }, true);
     at("/me/games", a);
     await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
     expect(await screen.findByText("in the party")).toBeInTheDocument();
@@ -102,11 +102,24 @@ describe("My games: continue here", () => {
   });
 });
 
+describe("My games: stale seat", () => {
+  beforeEach(() => localStorage.clear());
+  it("a seat for another member gets a fresh token instead of going in as the wrong person", async () => {
+    saveSeat("p1", { name: "Old", memberToken: "someone-else", memberId: "m_other" });
+    const a = api({ games: vi.fn(async () => [{ partyId: "p1", title: "T", phase: "ideate", role: "member" as const, memberId: "m_9", memberName: "Gil", members: 2, lastPlayedAt: Date.now() }]) }, true);
+    at("/me/games", a);
+    await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("in the party")).toBeInTheDocument();
+    expect(a.continueGame).toHaveBeenCalledWith("p1");
+    expect(loadSeat("p1")?.memberToken).toBe("fresh-token");
+  });
+});
+
 describe("My games", () => {
   beforeEach(() => localStorage.clear());
   const games: MyGame[] = [
-    { partyId: "p2", title: "Glow garden", phase: "implement", role: "host", memberName: "Gil", members: 3, lastPlayedAt: Date.now() - 3 * 3600_000, gameSlug: "glow-garden", playUrl: "/play/glow-garden/" },
-    { partyId: "p1", title: "Hana's party", phase: "ideate", role: "member", memberName: "Gil", members: 2, lastPlayedAt: Date.now() - 2 * 86400_000 },
+    { partyId: "p2", title: "Glow garden", phase: "implement", role: "host", memberId: "m_1", memberName: "Gil", members: 3, lastPlayedAt: Date.now() - 3 * 3600_000, gameSlug: "glow-garden", playUrl: "/play/glow-garden/" },
+    { partyId: "p1", title: "Hana's party", phase: "ideate", role: "member", memberId: "m_9", memberName: "Gil", members: 2, lastPlayedAt: Date.now() - 2 * 86400_000 },
   ];
 
   it("asks a signed-out person to save their stuff", async () => {
@@ -114,7 +127,7 @@ describe("My games", () => {
     expect(await screen.findByRole("link", { name: "Save my stuff or sign in" })).toBeInTheDocument();
   });
 
-  it("lists hosted and joined games with last played, quietly claiming new local seats", async () => {
+  it("lists hosted and joined games with last played, and never claims local seats by itself", async () => {
     saveSeat("p9", { name: "Gil", memberToken: "m9" });
     const a = api({ games: vi.fn(async () => games) }, true);
     at("/me/games", a);
@@ -125,7 +138,7 @@ describe("My games", () => {
     expect(rows[1]).toHaveTextContent("Joined as Gil");
     expect(rows[1]).toHaveTextContent("2 days ago");
     expect(screen.getByRole("link", { name: "Play" })).toHaveAttribute("href", "/play/glow-garden/");
-    expect(a.claim).toHaveBeenCalledWith([{ partyId: "p9", memberToken: "m9" }]);
+    expect(a.claim).not.toHaveBeenCalled();
   });
 
   it("Continue saves a fresh seat and opens the party", async () => {

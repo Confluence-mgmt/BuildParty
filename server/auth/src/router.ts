@@ -62,6 +62,8 @@ export interface GameSummary {
   phase: string;
   gameSlug?: string;
   role: "host" | "member";
+  /** This account's member id in the party. */
+  memberId: string;
   memberName: string;
   members: number;
   /** ms since epoch; the party's last activity (T-24's world lastPlayedAt when it has one). */
@@ -78,7 +80,7 @@ export interface PartyDirectory {
   /** The party's host member id, when the party exists. */
   hostOf(partyId: string): string | undefined;
   /** My games row for one member, or undefined when the party is gone. */
-  summary(partyId: string, memberId: string): Promise<Omit<GameSummary, "role"> | undefined>;
+  summary(partyId: string, memberId: string): Promise<Omit<GameSummary, "role" | "memberId"> | undefined>;
   /** A new member token so a signed-in person can continue on any device. */
   issueMemberToken(partyId: string, memberId: string): string;
 }
@@ -445,7 +447,7 @@ export function createAuth(o: AuthOptions): Auth {
     const games: GameSummary[] = [];
     for (const r of rows) {
       const sum = await o.parties.summary(r.partyId, r.memberId);
-      if (sum) games.push({ ...sum, role: r.role });
+      if (sum) games.push({ ...sum, role: r.role, memberId: r.memberId });
     }
     games.sort((a, b) => b.lastPlayedAt - a.lastPlayedAt);
     res.set("cache-control", "no-store");
