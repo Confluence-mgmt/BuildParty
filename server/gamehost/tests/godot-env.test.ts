@@ -264,6 +264,14 @@ describe("godot spawn lint", () => {
     assert.match(lintSource("x.ts", bad[0]!)[0]!.problem, /process\.env/);
   });
 
+  test("a wrapper variable in a file that runs Godot counts as a Godot spawn (T-33's export)", () => {
+    const src = `const capped = ["prlimit", "--", godot, ...args];\nconst [cmd, ...argv] = [...UNSHARE, ...capped];\nspawn(cmd!, argv, { env: exportEnv(scratch) });\nspawnSync("git", ["status"], { env: { ...process.env } });\n`;
+    const found = lintSource("x.ts", src);
+    assert.equal(found.length, 1);
+    assert.match(found[0]!.call, /cmd!/);
+    assert.equal(lintSource("y.ts", "spawn(cmd, argv, { env: { ...process.env } });\n").length, 0, "files with no Godot are left alone");
+  });
+
   test("passes godotEnv spawns and ignores non-Godot commands", () => {
     const good = [
       `spawn(this.o.godot, ["--headless"], { stdio: "pipe", env: genv.env });`,
