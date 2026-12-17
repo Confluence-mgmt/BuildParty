@@ -19,10 +19,14 @@
  *   for the whole server (T-32a follow-up).
  */
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import { isIP } from "node:net";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import { addressKey, RateLimiter } from "./ratelimit.ts";
+
+/** Express's URL parser (MIT, already Express's own dependency); no types shipped. */
+const parseurl = createRequire(import.meta.url)("parseurl") as (req: IncomingMessage) => { pathname: string | null } | undefined;
 
 export const ROUTE_CLASSES = ["auth", "write", "read", "static", "upload", "admin", "ws"] as const;
 export type RouteClass = (typeof ROUTE_CLASSES)[number];
@@ -255,15 +259,19 @@ export function pathRegex(path: string): RegExp {
 const compiled = ROUTES.map((r) => ({ r, re: pathRegex(r.path) }));
 
 /**
- * The path Express routes on (parseurl): origin form up to `?` or `#`,
- * absolute form (`GET http://h/x`) its path; dot segments are NOT resolved
- * (Express treats `..` as text, e.g. a `:param` value).
+ * The path Express routes on, from Express's own parser (parseurl): the
+ * absolute form's path, backslashes turned to `/` when the URL also has a
+ * `#` or whitespace, dot segments kept (Express treats `..` as text, e.g. a
+ * `:param` value). Calling parseurl itself keeps the guard in step with its
+ * quirks.
  */
 export function expressPath(url: string | undefined): string {
-  const u = url ?? "/";
-  const abs = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*([^?#]*)/i.exec(u);
-  const p = abs ? abs[1]! : u.split(/[?#]/)[0]!;
-  return p.startsWith("/") ? p : "/" + p;
+  try {
+    const p = parseurl({ url: url ?? "/" } as IncomingMessage)?.pathname ?? "/";
+    return p.startsWith("/") ? p : "/" + p;
+  } catch {
+    return "/";
+  }
 }
 
 /** The path WHATWG URL parsing gives (dot segments resolved): what Colyseus's /matchmake router sees. */
@@ -275,11 +283,14 @@ export function whatwgPath(url: string | undefined): string {
   }
 }
 
-/** Both readings of a request's path (one when they agree): the guard applies the stricter. */
+/**
+ * Every reading of a request's path: Express's (parseurl), WHATWG's (what
+ * Colyseus's handler re-matches on) and the raw text before `?` (what
+ * Colyseus's dispatch matches on). The guard applies the strictest.
+ */
 export function requestPaths(url: string | undefined): string[] {
-  const a = expressPath(url);
-  const b = whatwgPath(url);
-  return a === b ? [a] : [a, b];
+  const raw = (url ?? "/").split("?")[0]!;
+  return [...new Set([expressPath(url), whatwgPath(url), raw.startsWith("/") ? raw : "/" + raw])];
 }
 
 /** The inventory entry a request falls under (first match), or undefined (no such route). */
@@ -298,6 +309,12 @@ export function classify(method: string, path: string): RouteClass {
   if (r) return r.class;
   const m = method.toUpperCase();
   return m === "GET" || m === "HEAD" || m === "OPTIONS" ? "static" : "write";
+}
+
+/** True when `a` is stricter than `b`: a lower per-client rate, then a lower per-account rate. */
+export function stricter(a: ClassLimit, b: ClassLimit): boolean {
+  if (a.perMinute !== b.perMinute) return a.perMinute < b.perMinute;
+  return (a.perAccount?.perMinute ?? Infinity) < (b.perAccount?.perMinute ?? Infinity);
 }
 
 function hashKey(prefix: string, v: string): string {
@@ -435,7 +452,7 @@ export class RequestGuard {
       const cap = route?.bodyBytes ?? this.limits[cls].bodyBytes;
       if (!best) best = { cls, cap };
       else {
-        if (this.limits[cls].perMinute < this.limits[best.cls].perMinute) best.cls = cls;
+        if (stricter(this.limits[cls], this.limits[best.cls])) best.cls = cls;
         best.cap = Math.min(best.cap, cap);
       }
     }

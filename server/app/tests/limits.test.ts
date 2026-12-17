@@ -159,6 +159,10 @@ test("upper-case paths and absolute-form request lines get their route's class (
   assert.equal(cls("POST", "/parties/../callouts").cls, "upload");
   assert.equal(cls("POST", "/safety/admin/accounts/%2e/ban").cls, "admin");
   assert.equal(cls("POST", "http://h/parties/../ticket").cls, "auth", "absolute form keeps dots too");
+  // Backslashes plus a fragment: Express's parser turns them into slashes and keeps the dots.
+  assert.equal(cls("POST", "/parties\\..\\ticket#f").cls, "auth");
+  assert.equal(cls("PUT", "/parties\\p\\worlds\\..\\thumbnail#f").cls, "upload");
+  assert.equal(cls("POST", "/parties/%2e%2e/ticket\\#f").cls, "auth");
   // The stricter reading wins the body cap as well.
   assert.equal(cls("POST", "/parties/p/worlds/../restore").cap, 1024);
   // Route body caps hold for any spelling.
