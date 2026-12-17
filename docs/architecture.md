@@ -48,11 +48,13 @@ later swap (Colyseus or ENet) touches one module. Recorded in
 
 When two lanes change the same file, the merge queue's `DirectorResolver`
 (`server/mergequeue/src/director.ts`) first tries a line three-way merge
-when the edits are apart, else asks both lane owners (mine, theirs or
-either). Today, if the owners disagree, the live version wins
-([decision 0023](decisions/0023-merge-queue.md)). The spec's rule is
-stricter: owners first, then the leader (leader mode) or a group vote. T-51 is
-changing the code to that rule; update this section when it merges.
+when the edits are apart. Otherwise it posts a conflict card and asks both
+lane owners; if they disagree, the leader decides (leader mode) or the group
+votes (everyone mode). If nobody decides before the host's timeout, the
+Director's pick applies and one tap undoes it. The losing version is parked,
+never dropped ([decision 0051](decisions/0051-lane-disagreements.md),
+[feature page](features/merge-queue.md)). Not yet wired into the live party
+server (T-47).
 
 ## Where things run
 
