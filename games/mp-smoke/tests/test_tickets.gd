@@ -1,9 +1,9 @@
 extends GutTest
 ## T-24d: the game server's world ticket check (NetUtil.verify_ticket and
 ## check_join). The fixtures were signed the way server/auth/src/ticket.ts
-## signs (HMAC-SHA256 over "ticket" NUL payload, base64url); the real-Godot
-## tests in server/worlds/tests/godot/identity.test.ts use tickets from that
-## class itself.
+## signs (HMAC-SHA256 over "ticket" NUL payload, base64url). Tickets from
+## that class itself are checked by server/app/tests/godot/ticket-parity.test.ts
+## (and reach real worlds in make live-world-test and the T-26 world e2e).
 
 const U := preload("res://addons/bp_net/net_util.gd")
 const KEY_B64 := "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY"

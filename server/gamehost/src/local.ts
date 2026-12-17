@@ -292,7 +292,7 @@ export class LocalGameHost implements GameHost {
   setTicketKey(key: Buffer): void {
     if (key.length < 16) throw new Error("ticket key too short");
     this.ticketKey = Buffer.from(key);
-    const forms = [key.toString("base64url"), key.toString("base64"), key.toString("base64").replace(/=+$/, ""), key.toString("hex")];
+    const forms = [key.toString("base64url"), key.toString("base64"), key.toString("base64").replace(/=+$/, ""), key.toString("hex"), key.toString("hex").toUpperCase()];
     const text = key.toString("utf8");
     if (Buffer.from(text, "utf8").equals(key)) forms.push(text);
     this.keyForms = [...new Set(forms.filter((f) => f.length >= 16))].sort((a, b) => b.length - a.length);
@@ -339,7 +339,9 @@ export class LocalGameHost implements GameHost {
     if (this.reload) args.push(...this.reload.args({ partyId, gameSlug, version, dataDir }));
     // T-24d: with the party server's key, the world takes signed tickets for this party only.
     const keyEnv: Record<string, string> = {};
-    if (this.ticketKey && args.includes("--")) {
+    if (this.ticketKey) {
+      // Fail closed: a world started with the key always gets its party (Godot's user args follow `--`).
+      if (!args.includes("--")) args.push("--");
       args.push(`--party=${partyId}`);
       keyEnv[TICKET_KEY_ENV] = this.ticketKey.toString("base64url");
     }

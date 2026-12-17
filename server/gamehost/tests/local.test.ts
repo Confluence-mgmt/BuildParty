@@ -320,3 +320,12 @@ describe("T-24d: the world ticket key", () => {
     assert.throws(() => new LocalGameHost({ ports: new PortPool(1, 2), launch: () => undefined, dataRoot: "/tmp", ticketKey: Buffer.alloc(8) }), /too short/);
   });
 });
+
+test("T-24d: a launch spec without `--` still gets --party with the key (fail closed)", async () => {
+  const key = Buffer.alloc(32, 7);
+  const r = await make({ ticketKey: key, launch: (i) => ({ cmd: process.execPath, args: [FAKE, `--server`, `--port=${i.port}`, `--token=${i.token}`] }) });
+  await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+  await until("args logged", () => r.manager.logs("p1").some((l) => l.line.startsWith("fake server: args ")));
+  const args = r.manager.logs("p1").find((l) => l.line.startsWith("fake server: args "))!.line;
+  assert.match(args, / -- --party=p1$/);
+});

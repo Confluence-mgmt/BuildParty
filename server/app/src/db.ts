@@ -183,6 +183,8 @@ export class Store {
   readonly db: BetterSQLite3Database;
   /** T-32a: signed member tickets (key from TICKET_SECRET or this database). */
   readonly tickets: Tickets;
+  /** T-24d: the key `tickets` signs with, handed to the game host so worlds verify the same tickets. */
+  readonly ticketKey: Buffer;
 
   constructor(path: string, private now: () => number = () => Date.now()) {
     if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
@@ -197,7 +199,8 @@ export class Store {
     }
     this.sqlite.exec("CREATE INDEX IF NOT EXISTS member_tokens_member ON member_tokens (party_id, member_id)");
     this.db = drizzle(this.sqlite);
-    this.tickets = new Tickets(ticketKey(this.sqlite), now);
+    this.ticketKey = ticketKey(this.sqlite);
+    this.tickets = new Tickets(this.ticketKey, now);
   }
 
   /**

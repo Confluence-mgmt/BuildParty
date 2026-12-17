@@ -27,7 +27,7 @@
 import type { GameStore } from "../../gamestore/src/index.ts";
 import { mountExport } from "./export.ts";
 import { createGallery, scrubFile, type Gallery, type GalleryDeps } from "../../gallery/src/index.ts";
-import { clientAddress, isTicket, parseTrustedProxy, ticketKey } from "../../auth/src/index.ts";
+import { clientAddress, isTicket, parseTrustedProxy } from "../../auth/src/index.ts";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import express, { type Request, type Response } from "express";
@@ -162,7 +162,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
   }
   // T-24d: worlds check each player's signed world ticket themselves (the same
   // key the /play proxy checks with) and take the member id from it.
-  games?.setTicketKey(ticketKey(store.sqlite));
+  games?.setTicketKey(store.ticketKey);
   const worldsDir = opts.worldsDir ?? defaultWorldsDir();
   const defaultWorld = opts.defaultWorld ?? (process.env.BP_DEFAULT_WORLD || "mp-smoke");
   // A world that crashed for good tells everyone in the party (Board notice).
