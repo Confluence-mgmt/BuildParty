@@ -26,7 +26,7 @@ import { checkPartyProject, godotEnv, type GodotEnv } from "../../gamehost/src/i
 import type { HarnessCall, HarnessOutcome, HarnessRunner } from "../../agents/producer/src/adapter.ts";
 import type { GateReport, GateRunner } from "../../harness/src/types.ts";
 import { createWorkerCopy } from "../../harness/src/workspace.ts";
-import { boardLines, outcomeLine, readTree, type Change, type FileMap, type LiveTarget, type MergeQueue, type Outcome, type QueueView } from "../../mergequeue/src/index.ts";
+import { boardLines, outcomeLine, readTree, type Change, type ConflictResolver, type FileMap, type LiveTarget, type MergeQueue, type Outcome, type QueueView } from "../../mergequeue/src/index.ts";
 import type { LiveWorlds } from "./live.ts";
 
 export interface QueuedRunnerOptions {
@@ -52,6 +52,11 @@ export interface QueuedRunnerOptions {
   claim: (laneId: string, taskId: string, path: string) => void;
   /** After a version with these tasks' changes is live in the world (call-outs' "Fixed"). */
   onMerged?: (taskIds: string[]) => void;
+  /**
+   * T-51b: the party's Director for lane disagreements (src/conflicts.ts).
+   * Without one, a clash goes back to its worker (T-23's rework).
+   */
+  director?: ConflictResolver;
   /** Re-runs after a "rework" (the live game moved under the change). Default 1. */
   reworks?: number;
   log?: (line: string) => void;
@@ -181,6 +186,10 @@ function queueFor(o: QueuedRunnerOptions, gameDir: string, log: (l: string) => v
       }),
       live: { apply: (req) => named(cur().live.liveTarget(cur().partyId), cur().who).apply(req) },
       claims: () => cur().claims(),
+      // T-51b: the newest owner party's Director decides (the queue outlives a party's agents).
+      ...(o.director
+        ? { director: { resolve: (c) => (cur().director ?? o.director!).resolve(c), maxDecisionMs: () => (cur().director ?? o.director!).maxDecisionMs?.() ?? 0 } satisfies ConflictResolver }
+        : {}),
       laneOwner: (laneId) => cur().owner(laneId),
       onView: (v: QueueView) => {
         for (const l of boardLines(v)) cur().status(l.agent, l.text, l.pct);

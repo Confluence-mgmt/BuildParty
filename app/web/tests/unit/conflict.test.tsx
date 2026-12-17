@@ -2,6 +2,8 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { canPick, ConflictCard, countdown, safeFrame, type ConflictCardData } from "../../party/src/components/ConflictCard";
+import { ConflictsPanel } from "../../party/src/components/ConflictsPanel";
+import type { BoardState, ConflictCard as ConflictCardMsg } from "@buildparty/protocol";
 
 // T-51: the Board's conflict card (one component; the server side is server/mergequeue/src/director.ts).
 const FRAME = "data:image/png;base64,iVBORw0KGgo=";
@@ -84,5 +86,35 @@ describe("T-51 conflict card", () => {
     expect(countdown(61_000)).toBe("1:01");
     expect(safeFrame("https://x/y.png")).toBe("https://x/y.png");
     expect(safeFrame("data:image/svg+xml;base64,AAAA")).toBeUndefined();
+  });
+
+  it("T-51b: each side's lines as before/after, and the server's waitingFor decides who picks", () => {
+    const c = card({
+      sides: card().sides.map((x) => ({ ...x, frame: undefined, lines: x.pick === "change" ? "const SPEED := 120.0" : "const SPEED := 300.0" })),
+      before: "const SPEED := 200.0",
+      waitingFor: ["ana"],
+      answered: ["ben"],
+    });
+    expect(canPick(c, "ben", undefined)).toBe(false);
+    expect(canPick(c, "ana", undefined)).toBe(true);
+    expect(canPick({ ...c, stage: "vote", waitingFor: ["cy"], answered: ["ben"] }, "ben", undefined)).toBe(true);
+    render(<ConflictCard card={c} me="ben" onPick={vi.fn()} onUndo={vi.fn()} now={1_000_000} />);
+    expect(screen.getByLabelText("Ben's version")).toHaveTextContent("const SPEED := 120.0");
+    expect(screen.getByLabelText("Ana's version")).toHaveTextContent("const SPEED := 300.0");
+    expect(screen.getByText("const SPEED := 200.0")).toBeInTheDocument();
+    expect(screen.getByText("1 answered.")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("T-51b: the panel sends conflict-pick and conflict-undo", async () => {
+    const send = vi.fn();
+    const board = { party: { mode: "everyone" } } as unknown as BoardState;
+    const open = { ...card({ waitingFor: ["ben"], answered: [] }), sides: card().sides.map((x) => ({ ...x, frame: undefined })) } as ConflictCardMsg;
+    const done = { ...open, id: "conflict-0", stage: "timed-out", waitingFor: [], decided: { pick: "live", by: "timeout", why: "time ran out", decisionId: "decision-9", undoable: true } } as ConflictCardMsg;
+    render(<ConflictsPanel board={board} me="ben" conflicts={[done, open]} send={send} />);
+    await userEvent.click(screen.getByRole("button", { name: "Keep mine" }));
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: "conflict-pick", cardId: "conflict-1", pick: "change" }));
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ type: "conflict-undo", decisionId: "decision-9" }));
   });
 });

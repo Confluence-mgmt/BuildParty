@@ -10,6 +10,9 @@ import { useId } from "react";
  * is parked.
  *
  * The view mirrors ConflictCardView in server/mergequeue/src/director.ts.
+ * T-51b: the live party sends it as the session's `conflicts` (protocol
+ * ConflictCard) with each side's changed lines (the before/after when there
+ * are no demo frames) and who may pick now; ConflictsPanel mounts it.
  */
 export type ConflictPick = "change" | "live" | "merged";
 export type ConflictStage = "asking-owners" | "leader" | "vote" | "decided" | "timed-out" | "undone";
@@ -18,13 +21,18 @@ export interface ConflictCardData {
   id: string;
   text: string;
   files: string[];
-  sides: { pick: "change" | "live"; ownerId?: string; name: string; title: string; taskId: string; frame?: string }[];
+  sides: { pick: "change" | "live"; ownerId?: string; name: string; title: string; taskId: string; frame?: string; lines?: string }[];
+  /** The lines both sides started from (T-51b). */
+  before?: string;
   options: { pick: ConflictPick; label: string }[];
   recommended: ConflictPick;
   recommendedWhy: string;
   stage: ConflictStage;
   deadlineAt: number;
   decided?: { pick: ConflictPick; by: string; why: string; decisionId: string; undoable: boolean };
+  /** T-51b: who may pick right now (from the server), and who already has (picks stay hidden). */
+  waitingFor?: string[];
+  answered?: string[];
 }
 
 export interface ConflictCardProps {
@@ -57,6 +65,8 @@ export function countdown(ms: number): string {
 /** Who may pick on this card right now. */
 export function canPick(card: ConflictCardData, me: string | undefined, leaderId: string | undefined): boolean {
   if (!me) return false;
+  // The live party says who may pick (a voter may change their vote until it closes).
+  if (card.waitingFor) return card.waitingFor.includes(me) || (card.stage === "vote" && !!card.answered?.includes(me));
   if (card.stage === "asking-owners") return card.sides.some((s) => s.ownerId === me);
   if (card.stage === "leader") return me === leaderId;
   return card.stage === "vote";
@@ -93,15 +103,29 @@ export function ConflictCard({ card, me, leaderId, myPick, onPick, onUndo, now =
           const src = safeFrame(s.frame);
           return (
             <figure key={s.pick} className="conflict-side" data-side={s.pick}>
-              {src ? <img src={src} alt={`${s.name}'s version: ${s.title}`} width={160} height={90} /> : <div className="conflict-noframe" aria-hidden="true" />}
+              {src ? (
+                <img src={src} alt={`${s.name}'s version: ${s.title}`} width={160} height={90} />
+              ) : s.lines ? null : (
+                <div className="conflict-noframe" aria-hidden="true" />
+              )}
               <figcaption>
                 <strong>{s.name}</strong>: {s.title}
                 {s.pick === "live" && <span className="hint"> (in the game now)</span>}
               </figcaption>
+              {s.lines && (
+                <pre className="conflict-lines" aria-label={`${s.name}'s version`}>
+                  {s.lines}
+                </pre>
+              )}
             </figure>
           );
         })}
       </div>
+      {card.before && (
+        <p className="hint conflict-before">
+          Before: <code>{card.before}</code>
+        </p>
+      )}
       <p className="hint">Files: {card.files.join(", ")}</p>
       {open && (
         <>
@@ -111,6 +135,11 @@ export function ConflictCard({ card, me, leaderId, myPick, onPick, onUndo, now =
             {card.stage === "vote" && "The owners disagree: quick vote, everyone."}{" "}
             The Director's pick applies in <span className="conflict-countdown">{countdown(card.deadlineAt - now)}</span>.
           </p>
+          {card.answered && card.answered.length > 0 && (
+            <p className="hint conflict-answered">
+              {card.stage === "vote" ? `${card.answered.length} voted so far (hidden until the end).` : `${card.answered.length} answered.`}
+            </p>
+          )}
           <ul className="conflict-options" aria-label="Versions">
             {card.options.map((o) => (
               <li key={o.pick}>

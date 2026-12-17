@@ -61,6 +61,7 @@ import type { BuddyGateway, BuddyGatewayFactory, CalloutResult, PartyLink } from
 import { calloutDir } from "./callouts.ts";
 import type { LiveEvent, LiveWorlds, MergedOutcome } from "./live.ts";
 import { queuedRunner } from "./queue.ts";
+import { partyConflicts, type PartyConflicts } from "./conflicts.ts";
 import type { Config } from "./config.ts";
 import type { Store } from "./db.ts";
 
@@ -193,6 +194,8 @@ export interface AgentDeps {
   mergeQueue?: boolean;
   /** Godot for the merge queue's parse check (default GODOT or BP_GODOT). */
   godot?: string;
+  /** T-51b: lane disagreements: host timeout (default BP_CONFLICT_TIMEOUT_MS, else 3 min) and the quick vote's length. */
+  conflicts?: { timeoutMs?: number; voteMs?: number };
   log?: (line: string) => void;
 }
 
@@ -267,6 +270,8 @@ export class PartyAgents implements BuddyGateway {
   private sprint?: { version: number; revision: number; proposal: Proposal };
   /** T-21: call-outs from the live world. */
   callouts!: CalloutRouter;
+  /** T-51b: lane disagreements (the merge queue's Director, the Board's conflict cards). */
+  readonly conflicts: PartyConflicts;
   private closed = false;
   private offLive?: () => void;
   private readonly harness: HarnessRunner;
@@ -279,6 +284,12 @@ export class PartyAgents implements BuddyGateway {
   ) {
     const { config } = deps;
     const inner = deps.harness ?? cliHarnessRunner({ fake: true });
+    this.conflicts = partyConflicts({
+      partyId, models: config.models, board: () => this.link?.board(), say: (m, t) => this.hub.say(m, t),
+      notice: (m, level, text, code) => this.link?.notice?.(m, level, text, code), changed: () => this.changed(),
+      ...(deps.live ? { queues: deps.live.queues } : {}), callout: (m, req) => this.callouts.submit(m, req),
+      dir: join(config.gamesDir, "..", "conflicts", partyId), ...deps.conflicts, log: (l) => this.log(l),
+    });
     // T-26: with hot reload, every run goes through the game's merge queue (T-23), which puts it live.
     const run = deps.live && deps.mergeQueue !== false ? this.withQueue(inner, deps.live) : this.withLive(inner);
     this.harness = storeCommits(run, deps.gameStore, (l) => this.log(l));
@@ -329,6 +340,7 @@ export class PartyAgents implements BuddyGateway {
       partyId: this.partyId,
       live,
       inner,
+      director: this.conflicts.resolver,
       workDir: join(this.deps.config.gamesDir, "..", "queue", this.partyId),
       ...(godot ? { godot } : {}),
       kind: (call) => (this.callouts?.list().some((c) => c.taskId === call.taskId) ? "callout" : "feature"),
@@ -444,6 +456,8 @@ export class PartyAgents implements BuddyGateway {
         .catch((e) => this.log(`playtest hear: ${e}`))
         .finally(() => this.changed());
     }
+    // T-51b: an owner's (or the leader's) answer to their buddy's conflict question.
+    if (this.conflicts.wants(memberId) && this.conflicts.hear(memberId, text)) return Promise.resolve();
     // T-21: the caller's answer to "Make the slime slower?".
     if (this.callouts?.wants(memberId)) {
       // A line that finds nothing waiting by its turn (a second quick line) still reaches the buddy.
@@ -533,6 +547,7 @@ export class PartyAgents implements BuddyGateway {
     if (events.some((e) => e.type === "phase-started" && e.phase === "ideate")) this.resetRound();
     await this.director.onBoardEvents(events);
     for (const e of events) {
+      if (e.type === "member-left") this.conflicts.memberLeft(e.memberId);
       if (e.type === "member-left" && this.realize) await this.realize.onMemberLeft(e.memberId, e.lanesToDirector);
     }
     if (events.some((e) => e.type !== "status")) this.changed();
@@ -546,6 +561,8 @@ export class PartyAgents implements BuddyGateway {
       case "playtest-start":
       case "playtest-end":
       case "rollback":
+      case "conflict-pick":
+      case "conflict-undo":
         return true;
       case "playtest":
         // Without a built game the room keeps the protocol 1/2 behaviour (a logged Board note).
@@ -631,6 +648,16 @@ export class PartyAgents implements BuddyGateway {
         this.build = { status: "done", playUrl: r.version.playUrl, detail: `rolled back to version ${r.version.n}` };
         break;
       }
+      case "conflict-pick": {
+        const r = this.conflicts.pick(memberId, msg.cardId, msg.pick);
+        if (!r.ok) tell("warn", r.note ?? "That pick did not count.", "not-allowed");
+        break;
+      }
+      case "conflict-undo": {
+        const r = await this.conflicts.undo(memberId, msg.decisionId);
+        if (!r.ok) tell("warn", r.note ?? "That did not undo.", "not-allowed");
+        break;
+      }
       default:
         return;
     }
@@ -672,6 +699,8 @@ export class PartyAgents implements BuddyGateway {
     if (this.build) s.build = this.build;
     const callouts = this.callouts?.list() ?? [];
     if (callouts.length) s.callouts = callouts;
+    const conflicts = this.conflicts.session();
+    if (conflicts.length) s.conflicts = conflicts;
     const pt = this.playtest?.view();
     if (pt) s.playtest = pt;
     const versions = this.playtest?.versions();

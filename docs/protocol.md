@@ -22,6 +22,7 @@ receive `ServerMessage`s. Board actions are pure functions in `packages/board`.
 - [StatusLine](#statusline)
 - [Callout](#callout)
 - [CalloutRequest](#calloutrequest)
+- [ConflictCard](#conflictcard)
 - [BoardState](#boardstate)
 - [Session](#session)
 - [PartyGame](#partygame)
@@ -918,6 +919,246 @@ POST /parties/:id/callouts body (member token as Bearer): one call-out from the 
   ],
   "additionalProperties": false,
   "description": "POST /parties/:id/callouts body (member token as Bearer): one call-out from the call-out sheet (T-21)"
+}
+```
+
+## ConflictCard
+
+T-51b: a lane disagreement on the Board (server/mergequeue ConflictCardView)
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "\"Ana wants X, Ben wants Y. Both change scripts/player.gd.\""
+    },
+    "files": {
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 512,
+        "description": "Path relative to the game folder; a trailing / claims a whole folder"
+      }
+    },
+    "sides": {
+      "minItems": 2,
+      "maxItems": 2,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "pick": {
+            "type": "string",
+            "enum": [
+              "change",
+              "live"
+            ]
+          },
+          "ownerId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+              },
+              {
+                "type": "string",
+                "const": "director"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "taskId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+          },
+          "frame": {
+            "description": "A demo frame (https or a small data URL), when there is one",
+            "type": "string",
+            "maxLength": 2048
+          },
+          "lines": {
+            "description": "What this side's version says (its changed lines)",
+            "type": "string",
+            "maxLength": 600
+          }
+        },
+        "required": [
+          "pick",
+          "name",
+          "title",
+          "taskId"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "before": {
+      "description": "The lines both sides started from",
+      "type": "string",
+      "maxLength": 600
+    },
+    "options": {
+      "minItems": 2,
+      "maxItems": 3,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "pick": {
+            "type": "string",
+            "enum": [
+              "change",
+              "live",
+              "merged"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 400
+          }
+        },
+        "required": [
+          "pick",
+          "label"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "recommended": {
+      "type": "string",
+      "enum": [
+        "change",
+        "live",
+        "merged"
+      ]
+    },
+    "recommendedWhy": {
+      "type": "string",
+      "maxLength": 400
+    },
+    "stage": {
+      "type": "string",
+      "enum": [
+        "asking-owners",
+        "leader",
+        "vote",
+        "decided",
+        "timed-out",
+        "undone"
+      ]
+    },
+    "deadlineAt": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Epoch ms: the Director's pick applies then"
+    },
+    "waitingFor": {
+      "maxItems": 6,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+      },
+      "description": "Who may pick right now (owners, the leader, or voters who have not voted)"
+    },
+    "answered": {
+      "maxItems": 6,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+      },
+      "description": "Who has picked at this stage (what they picked stays hidden until the decision)"
+    },
+    "decided": {
+      "type": "object",
+      "properties": {
+        "pick": {
+          "type": "string",
+          "enum": [
+            "change",
+            "live",
+            "merged"
+          ]
+        },
+        "by": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "why": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "decisionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+        },
+        "undoable": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "pick",
+        "by",
+        "why",
+        "decisionId",
+        "undoable"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "id",
+    "text",
+    "files",
+    "sides",
+    "options",
+    "recommended",
+    "recommendedWhy",
+    "stage",
+    "deadlineAt",
+    "waitingFor",
+    "answered"
+  ],
+  "additionalProperties": false,
+  "description": "T-51b: a lane disagreement on the Board (server/mergequeue ConflictCardView)"
 }
 ```
 
@@ -2087,6 +2328,244 @@ Agent state outside the Board (not saved; rebuilt by the server)
         "description": "\"That's not how I imagined it\": a pointer at the live world (T-21)"
       }
     },
+    "conflicts": {
+      "description": "T-51b: lane disagreements on the Board, newest last (open ones and the last decided)",
+      "maxItems": 6,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "\"Ana wants X, Ben wants Y. Both change scripts/player.gd.\""
+          },
+          "files": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512,
+              "description": "Path relative to the game folder; a trailing / claims a whole folder"
+            }
+          },
+          "sides": {
+            "minItems": 2,
+            "maxItems": 2,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pick": {
+                  "type": "string",
+                  "enum": [
+                    "change",
+                    "live"
+                  ]
+                },
+                "ownerId": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^[A-Za-z0-9_-]+$",
+                      "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                    },
+                    {
+                      "type": "string",
+                      "const": "director"
+                    }
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "taskId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z0-9_-]+$",
+                  "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                },
+                "frame": {
+                  "description": "A demo frame (https or a small data URL), when there is one",
+                  "type": "string",
+                  "maxLength": 2048
+                },
+                "lines": {
+                  "description": "What this side's version says (its changed lines)",
+                  "type": "string",
+                  "maxLength": 600
+                }
+              },
+              "required": [
+                "pick",
+                "name",
+                "title",
+                "taskId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "before": {
+            "description": "The lines both sides started from",
+            "type": "string",
+            "maxLength": 600
+          },
+          "options": {
+            "minItems": 2,
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "pick": {
+                  "type": "string",
+                  "enum": [
+                    "change",
+                    "live",
+                    "merged"
+                  ]
+                },
+                "label": {
+                  "type": "string",
+                  "maxLength": 400
+                }
+              },
+              "required": [
+                "pick",
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "recommended": {
+            "type": "string",
+            "enum": [
+              "change",
+              "live",
+              "merged"
+            ]
+          },
+          "recommendedWhy": {
+            "type": "string",
+            "maxLength": 400
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "asking-owners",
+              "leader",
+              "vote",
+              "decided",
+              "timed-out",
+              "undone"
+            ]
+          },
+          "deadlineAt": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "description": "Epoch ms: the Director's pick applies then"
+          },
+          "waitingFor": {
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+            },
+            "description": "Who may pick right now (owners, the leader, or voters who have not voted)"
+          },
+          "answered": {
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+            },
+            "description": "Who has picked at this stage (what they picked stays hidden until the decision)"
+          },
+          "decided": {
+            "type": "object",
+            "properties": {
+              "pick": {
+                "type": "string",
+                "enum": [
+                  "change",
+                  "live",
+                  "merged"
+                ]
+              },
+              "by": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "why": {
+                "type": "string",
+                "maxLength": 600
+              },
+              "decisionId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+              },
+              "undoable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "pick",
+              "by",
+              "why",
+              "decisionId",
+              "undoable"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "files",
+          "sides",
+          "options",
+          "recommended",
+          "recommendedWhy",
+          "stage",
+          "deadlineAt",
+          "waitingFor",
+          "answered"
+        ],
+        "additionalProperties": false,
+        "description": "T-51b: a lane disagreement on the Board (server/mergequeue ConflictCardView)"
+      }
+    },
     "build": {
       "type": "object",
       "properties": {
@@ -3023,6 +3502,97 @@ Client to server
       ],
       "additionalProperties": false,
       "description": "Host only: roll the game back to a version (a new commit that restores it; version 3)"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
+            }
+          ],
+          "description": "Protocol version (1, 2 or 3)"
+        },
+        "type": {
+          "type": "string",
+          "const": "conflict-pick"
+        },
+        "cardId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+        },
+        "pick": {
+          "type": "string",
+          "enum": [
+            "change",
+            "live",
+            "merged",
+            "either"
+          ],
+          "description": "A version by side (change = the waiting one, live = in the game now); either: an owner doesn't mind"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "cardId",
+        "pick"
+      ],
+      "additionalProperties": false,
+      "description": "T-51b: an answer on a conflict card: an owner first, then the leader (leader mode) or a voter (everyone mode)"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
+            }
+          ],
+          "description": "Protocol version (1, 2 or 3)"
+        },
+        "type": {
+          "type": "string",
+          "const": "conflict-undo"
+        },
+        "decisionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "decisionId"
+      ],
+      "additionalProperties": false,
+      "description": "T-51b: one-tap Undo of the Director's pick (either owner, the host or the leader)"
     }
   ],
   "description": "Client to server"
@@ -4380,6 +4950,244 @@ Server to client
                 ],
                 "additionalProperties": false,
                 "description": "\"That's not how I imagined it\": a pointer at the live world (T-21)"
+              }
+            },
+            "conflicts": {
+              "description": "T-51b: lane disagreements on the Board, newest last (open ones and the last decided)",
+              "maxItems": 6,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_-]+$",
+                    "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000,
+                    "description": "\"Ana wants X, Ben wants Y. Both change scripts/player.gd.\""
+                  },
+                  "files": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 512,
+                      "description": "Path relative to the game folder; a trailing / claims a whole folder"
+                    }
+                  },
+                  "sides": {
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "pick": {
+                          "type": "string",
+                          "enum": [
+                            "change",
+                            "live"
+                          ]
+                        },
+                        "ownerId": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 64,
+                              "pattern": "^[A-Za-z0-9_-]+$",
+                              "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                            },
+                            {
+                              "type": "string",
+                              "const": "director"
+                            }
+                          ]
+                        },
+                        "name": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "title": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "taskId": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64,
+                          "pattern": "^[A-Za-z0-9_-]+$",
+                          "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                        },
+                        "frame": {
+                          "description": "A demo frame (https or a small data URL), when there is one",
+                          "type": "string",
+                          "maxLength": 2048
+                        },
+                        "lines": {
+                          "description": "What this side's version says (its changed lines)",
+                          "type": "string",
+                          "maxLength": 600
+                        }
+                      },
+                      "required": [
+                        "pick",
+                        "name",
+                        "title",
+                        "taskId"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "before": {
+                    "description": "The lines both sides started from",
+                    "type": "string",
+                    "maxLength": 600
+                  },
+                  "options": {
+                    "minItems": 2,
+                    "maxItems": 3,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "pick": {
+                          "type": "string",
+                          "enum": [
+                            "change",
+                            "live",
+                            "merged"
+                          ]
+                        },
+                        "label": {
+                          "type": "string",
+                          "maxLength": 400
+                        }
+                      },
+                      "required": [
+                        "pick",
+                        "label"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "recommended": {
+                    "type": "string",
+                    "enum": [
+                      "change",
+                      "live",
+                      "merged"
+                    ]
+                  },
+                  "recommendedWhy": {
+                    "type": "string",
+                    "maxLength": 400
+                  },
+                  "stage": {
+                    "type": "string",
+                    "enum": [
+                      "asking-owners",
+                      "leader",
+                      "vote",
+                      "decided",
+                      "timed-out",
+                      "undone"
+                    ]
+                  },
+                  "deadlineAt": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "Epoch ms: the Director's pick applies then"
+                  },
+                  "waitingFor": {
+                    "maxItems": 6,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^[A-Za-z0-9_-]+$",
+                      "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                    },
+                    "description": "Who may pick right now (owners, the leader, or voters who have not voted)"
+                  },
+                  "answered": {
+                    "maxItems": 6,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^[A-Za-z0-9_-]+$",
+                      "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                    },
+                    "description": "Who has picked at this stage (what they picked stays hidden until the decision)"
+                  },
+                  "decided": {
+                    "type": "object",
+                    "properties": {
+                      "pick": {
+                        "type": "string",
+                        "enum": [
+                          "change",
+                          "live",
+                          "merged"
+                        ]
+                      },
+                      "by": {
+                        "type": "string",
+                        "maxLength": 32
+                      },
+                      "why": {
+                        "type": "string",
+                        "maxLength": 600
+                      },
+                      "decisionId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "pattern": "^[A-Za-z0-9_-]+$",
+                        "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                      },
+                      "undoable": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "pick",
+                      "by",
+                      "why",
+                      "decisionId",
+                      "undoable"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "id",
+                  "text",
+                  "files",
+                  "sides",
+                  "options",
+                  "recommended",
+                  "recommendedWhy",
+                  "stage",
+                  "deadlineAt",
+                  "waitingFor",
+                  "answered"
+                ],
+                "additionalProperties": false,
+                "description": "T-51b: a lane disagreement on the Board (server/mergequeue ConflictCardView)"
               }
             },
             "build": {
