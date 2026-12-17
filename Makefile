@@ -1,4 +1,4 @@
-.PHONY: check lint test packages-test web-test harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core
+.PHONY: check lint test packages-test web-test app-test app harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: packages-test web-test harness-test gates-test flow-test e2e-test
+test: packages-test web-test app-test harness-test gates-test flow-test e2e-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-09 shared packages (root npm workspace): protocol schemas and Board logic.
@@ -25,6 +25,19 @@ web-test: packages-test
 	cd app/web && npm run typecheck && npm test && npm run build
 	@if [ "$$CI" = "true" ]; then cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
 	cd app/web && npx playwright test
+
+# T-10 party server (server/app): typecheck, unit tests, 3-client integration
+# test with a server restart, and a SIGKILL crash-restart test. Needs the
+# shared packages built (packages-test, or the line below when run alone).
+app-test:
+	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
+	cd server/app && npm ci --no-audit --no-fund --loglevel=error
+	cd server/app && npm run typecheck && npm test
+
+# Run the party server locally on :2567 (SQLite in server/app/data/).
+app:
+	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
+	cd server/app && npm ci --no-audit --no-fund --loglevel=error && npm start
 
 # T-05 studio harness: typecheck, mocked tests (no API key), and the real-Godot
 # health check (installs the pinned Godot when CI=true or BP_GODOT_TESTS=1).

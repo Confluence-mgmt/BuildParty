@@ -1,0 +1,60 @@
+/**
+ * Buddy hook (T-10). Each party room has one BuddyGateway. The room calls
+ * `onMemberJoined` and `onChat`; the gateway answers through `say`, which the
+ * room delivers as a `buddy-say` message to that member's connections only
+ * (a buddy talks to its own person). T-12 provides the real gateway (Claude
+ * models) and T-15 wires it in; until then the stub below answers.
+ */
+import type { BoardState } from "@buildparty/protocol";
+import type { ActionResult } from "@buildparty/board";
+import type { ServerActionName } from "./party.ts";
+
+/** What a gateway can do in its party. Given once, before any other call. */
+export interface PartyLink {
+  readonly partyId: string;
+  /** The current Board (a fresh copy each call). */
+  board(): BoardState;
+  /** Sends `buddy-say` from `memberId`'s buddy to that member. */
+  say(memberId: string, text: string): void;
+  /** Runs a Board action as an agent (e.g. addCard for a pitch); accepted ones are saved and broadcast. */
+  act(action: ServerActionName, input: unknown): ActionResult;
+}
+
+export interface BuddyGateway {
+  attach(link: PartyLink): void;
+  onMemberJoined(memberId: string): void | Promise<void>;
+  onChat(memberId: string, text: string): void | Promise<void>;
+  say(memberId: string, text: string): void;
+  /** Called when the room closes. */
+  close?(): void | Promise<void>;
+}
+
+export type BuddyGatewayFactory = (partyId: string) => BuddyGateway;
+
+/** No model: greets once per join and echoes chat. Lets the client and tests run end to end. */
+export class StubBuddyGateway implements BuddyGateway {
+  private link?: PartyLink;
+
+  attach(link: PartyLink): void {
+    this.link = link;
+  }
+
+  private buddyOf(memberId: string) {
+    return this.link?.board().members.find((m) => m.id === memberId);
+  }
+
+  onMemberJoined(memberId: string): void {
+    const m = this.buddyOf(memberId);
+    if (m) this.say(memberId, `Hi ${m.name}, I'm ${m.buddy.name}. Tell me your game ideas and I'll put them on the Board.`);
+  }
+
+  onChat(memberId: string, text: string): void {
+    this.say(memberId, `(stub buddy) I heard: ${text.slice(0, 200)}`);
+  }
+
+  say(memberId: string, text: string): void {
+    this.link?.say(memberId, text);
+  }
+}
+
+export const stubBuddyFactory: BuddyGatewayFactory = () => new StubBuddyGateway();

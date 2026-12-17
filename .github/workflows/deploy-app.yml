@@ -1,0 +1,60 @@
+# T-17: deploy the app image to Fly.io on every push to main, only when the
+# FLY_API_TOKEN secret exists. Without it the job prints a notice and passes.
+# Not part of the `ci` gate: a deploy problem never blocks a merge.
+#
+# The token: put it in the `production` environment (Settings, Environments),
+# limited to the main branch, so no other branch's workflow can read it (see
+# docs/deploy.md). The job also refuses to run off main, and only the Deploy
+# step gets the token in its env.
+name: deploy-app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-app
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: deploy-app
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Is FLY_API_TOKEN set?
+        id: token
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          if [ -n "$FLY_API_TOKEN" ]; then echo "has_token=true" >> "$GITHUB_OUTPUT"; else deploy/fly-deploy.sh; fi
+      # Fly's documented installer action, unpinned (@master). It has no token
+      # in its env, but it installs the flyctl that gets one: see docs/deploy.md.
+      - name: Install flyctl
+        if: steps.token.outputs.has_token == 'true'
+        uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Deploy
+        if: steps.token.outputs.has_token == 'true'
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: deploy/fly-deploy.sh
+      - name: Check the live health endpoint
+        if: steps.token.outputs.has_token == 'true'
+        env:
+          BP_SKIP_PARTY: "1"
+        run: |
+          app=$(awk -F'"' '/^app *=/ {print $2; exit}' deploy/fly.toml)
+          for i in 1 2 3 4 5 6; do
+            if deploy/smoke.sh "https://$app.fly.dev"; then exit 0; fi
+            sleep 10
+          done
+          exit 1

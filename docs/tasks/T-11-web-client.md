@@ -15,7 +15,7 @@ a shared Board and a private chat with their buddy.
   `app/web/index.html` stays the T-08 studio page
 - `Makefile` target `web-test`; `scripts/preview/build_site.py` skips the
   client's build folders when it copies `app/web`
-- `docs/decisions/0010-web-client.md`, `docs/PROGRESS.md`
+- `docs/decisions/0011-web-client.md`, `docs/PROGRESS.md`
 
 Uses `packages/protocol` and `packages/board`; does not change them.
 

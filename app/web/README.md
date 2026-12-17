@@ -6,7 +6,7 @@ Two things live here:
   site (only this file is shipped there).
 - The T-11 web client: React + Vite + TypeScript. Friends open an invite
   link, pick a name, and land in the lobby with the Board, their buddy chat
-  and the party panel. Decision: `docs/decisions/0010-web-client.md`.
+  and the party panel. Decision: `docs/decisions/0011-web-client.md`.
 
 ## Run it
 
