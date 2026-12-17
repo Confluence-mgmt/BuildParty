@@ -27,8 +27,9 @@ test("a guest saves their stuff with a passkey, signs in elsewhere and continues
   const anaCtx = await browser.newContext({ viewport: DESKTOP });
   const ana = await anaCtx.newPage();
   await ana.goto("/");
-  await ana.getByLabel("Your name").fill("Ana");
   await ana.getByRole("button", { name: "Start a party" }).click();
+  await ana.getByLabel("Your name").fill("Ana");
+  await ana.getByRole("button", { name: "Open my lobby" }).click();
   await expect(ana).toHaveURL(/\/party\/p_\w+$/);
   const partyUrl = new URL(ana.url()).pathname;
   const invite = await ana.getByLabel("Invite link").inputValue();

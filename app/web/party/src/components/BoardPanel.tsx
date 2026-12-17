@@ -5,17 +5,17 @@ import { memberName, score, shownLinks } from "../lib/board";
 const v = PROTOCOL_VERSION;
 type Send = (msg: ClientMessage) => void;
 
-export function BoardPanel({ board, me, send }: { board: BoardState; me?: string; send: Send }) {
+export function BoardPanel({ board, me, send, onChat }: { board: BoardState; me?: string; send: Send; onChat?: () => void }) {
   return (
     <div className="board">
-      <Cards board={board} me={me} send={send} />
+      <Cards board={board} me={me} send={send} onChat={onChat} />
       <Lanes board={board} me={me} send={send} />
       <Tasks board={board} />
     </div>
   );
 }
 
-function Cards({ board, me, send }: { board: BoardState; me?: string; send: Send }) {
+function Cards({ board, me, send, onChat }: { board: BoardState; me?: string; send: Send; onChat?: () => void }) {
   const id = useId();
   // Newest first, so a fresh pitch shows at the top on a phone.
   const cards = [...board.cards].reverse();
@@ -23,7 +23,17 @@ function Cards({ board, me, send }: { board: BoardState; me?: string; send: Send
     <section aria-labelledby={id} className="section">
       <h2 id={id}>Pitches</h2>
       {cards.length === 0 ? (
-        <p className="empty">No pitches yet. Tell your buddy your idea and it will post one.</p>
+        <div className="empty-state">
+          <p className="empty-icon" aria-hidden="true">
+            💡
+          </p>
+          <p className="empty">No pitches yet. Tell your buddy your idea and it will post one.</p>
+          {onChat && (
+            <button type="button" className="secondary" onClick={onChat}>
+              Tell my buddy an idea
+            </button>
+          )}
+        </div>
       ) : (
         <ul className="cards">
           {cards.map((c) => (

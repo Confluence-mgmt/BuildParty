@@ -98,7 +98,8 @@ export interface ListQuery {
 }
 
 export interface GalleryApi {
-  list(q: ListQuery): Promise<{ games: GameCard[]; total: number; genres: string[] }>;
+  /** `viewerLevel`: the highest level the server will show this viewer (T-31b); the list is capped at it. */
+  list(q: ListQuery): Promise<{ games: GameCard[]; total: number; genres: string[]; viewerLevel?: ContentLevel }>;
   /** `k` is a friends-link key; `seat` a party seat this browser holds (guests of the making party). */
   game(slug: string, o?: { k?: string; seat?: { partyId: string; token: string } }): Promise<GamePage>;
   recipe(slug: string, o?: { k?: string; seat?: { partyId: string; token: string } }): Promise<Recipe>;
@@ -112,15 +113,18 @@ export interface GalleryApi {
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
-    let body: { error?: string; issues?: PublishIssue[] } = {};
+    let body: { error?: string; issues?: PublishIssue[]; gate?: string; contentLevel?: ContentLevel } = {};
     try {
       body = (await res.json()) as typeof body;
     } catch {
       /* not JSON */
     }
     if (res.status === 422 && body.issues) throw new PublishBlocked(body.issues);
-    const e = new Error(body.error ?? `${res.status} ${res.statusText}`) as Error & { status?: number };
+    const e = new Error(body.error ?? `${res.status} ${res.statusText}`) as Error & { status?: number; gate?: string; contentLevel?: ContentLevel };
     e.status = res.status;
+    // T-31b: 403 {gate: "level"} = the game is above the viewer's content level.
+    if (body.gate) e.gate = body.gate;
+    if (body.contentLevel) e.contentLevel = body.contentLevel;
     throw e;
   }
   return (res.status === 204 ? undefined : await res.json()) as T;

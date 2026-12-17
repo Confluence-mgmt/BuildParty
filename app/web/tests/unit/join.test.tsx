@@ -53,6 +53,9 @@ describe("Join page", () => {
 
   it("says so when the invite is not valid", async () => {
     renderJoin(api({ resolveInvite: vi.fn(async () => { throw new Error("invite expired"); }) }));
-    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("invite expired"));
+    // T-43: the friendly "invite expired" page, with the server's reason and one next step.
+    expect(await screen.findByRole("heading", { name: "This invite has expired" })).toBeInTheDocument();
+    expect(screen.getByText(/invite expired/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Start your own party" })).toHaveAttribute("href", "/");
   });
 });

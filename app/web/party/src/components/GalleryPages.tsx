@@ -18,6 +18,58 @@ import {
 import { loadSeat } from "../lib/seat";
 import { Markdown } from "../lib/markdown";
 import { GameLicences } from "../../../legal/LegalPages";
+import type { SafetyApi } from "../net/safety";
+import { ErrorPage } from "./ErrorPage";
+import { isBusy } from "../lib/errors";
+
+/** T-43: what turning a level on means, in one line. */
+const LEVEL_NOTE: Record<Exclude<ContentLevel, "everyone">, string> = {
+  teen: "Teen games can have cartoon violence, mild scares or crude jokes.",
+  mature: "Mature games can have realistic violence, horror or strong language.",
+};
+const rank = (l: ContentLevel) => LEVELS.findIndex((x) => x.level === l);
+type LevelSetter = Pick<SafetyApi, "setViewerLevel">;
+
+/** T-43 (T-31b follow-up): ask before showing teen or mature games; the server keeps the choice. */
+function LevelGate({ level, api, onDone, onCancel }: { level: Exclude<ContentLevel, "everyone">; api?: LevelSetter; onDone: () => void; onCancel?: () => void }) {
+  const id = useId();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  return (
+    <section className="notice level-gate" role="region" aria-labelledby={id}>
+      <div>
+        <h2 id={id}>Show {level} games?</h2>
+        <p>{LEVEL_NOTE[level]} You can switch back any time.</p>
+        {error && <p role="alert">{error}</p>}
+        <div className="row">
+          <button
+            type="button"
+            disabled={busy || !api}
+            onClick={async () => {
+              setBusy(true);
+              setError(undefined);
+              try {
+                await api!.setViewerLevel(level, true);
+                setViewerLevel(level);
+                onDone();
+              } catch (e) {
+                setError(errText(e));
+                setBusy(false);
+              }
+            }}
+          >
+            Yes, show {level} games
+          </button>
+          {onCancel && (
+            <button type="button" className="secondary" onClick={onCancel}>
+              Not now
+            </button>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const LEVELS: { level: ContentLevel; label: string }[] = [
@@ -47,15 +99,16 @@ function Stats({ g }: { g: GameCard }) {
 }
 
 /** /gallery: public games, phone first. Sort, genre, content level, search. */
-export function GalleryPage({ api }: { api: GalleryApi }) {
+export function GalleryPage({ api, levels }: { api: GalleryApi; levels?: LevelSetter }) {
   const [params, setParams] = useSearchParams();
   const sort = (["new", "plays", "remixes"].includes(params.get("sort") ?? "") ? params.get("sort") : "new") as Sort;
   const genre = params.get("genre") ?? "";
   const q = params.get("q") ?? "";
   const [level, setLevel] = useState<ContentLevel>(() => viewerLevel());
   const [text, setText] = useState(q);
-  const [data, setData] = useState<{ games: GameCard[]; total: number; genres: string[] }>();
+  const [data, setData] = useState<{ games: GameCard[]; total: number; genres: string[]; viewerLevel?: ContentLevel }>();
   const [error, setError] = useState<string>();
+  const [reload, setReload] = useState(0);
   const searchId = useId();
 
   useEffect(() => {
@@ -68,7 +121,11 @@ export function GalleryPage({ api }: { api: GalleryApi }) {
     return () => {
       live = false;
     };
-  }, [api, sort, genre, level, q]);
+  }, [api, sort, genre, level, q, reload]);
+
+  // T-43: the server caps the list at the viewer's own level; ask before going above it.
+  const capped = data?.viewerLevel !== undefined && level !== "everyone" && rank(data.viewerLevel) < rank(level) ? level : undefined;
+  const filtered = !!(q || genre);
 
   const set = (k: string, v: string) => {
     const next = new URLSearchParams(params);
@@ -144,7 +201,46 @@ export function GalleryPage({ api }: { api: GalleryApi }) {
         </p>
       )}
       {!data && !error && <p>Loading…</p>}
-      {data && data.games.length === 0 && <p className="lead">{q || genre ? "No games match. Try another search." : "No public games yet. Publish yours from My games."}</p>}
+      {capped && (
+        <LevelGate
+          level={capped}
+          api={levels}
+          onDone={() => setReload((n) => n + 1)}
+          onCancel={() => {
+            setLevel("everyone");
+            setViewerLevel("everyone");
+          }}
+        />
+      )}
+      {data && data.games.length === 0 && (
+        <div className="empty-state">
+          <p className="empty-icon" aria-hidden="true">
+            {filtered ? "🔍" : "🎮"}
+          </p>
+          {filtered ? (
+            <>
+              <p className="lead">No games match {q ? `"${q}"` : "this filter"}{genre && q ? ` in ${genre}` : genre ? ` (${genre})` : ""}.</p>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setText("");
+                  setParams(new URLSearchParams(sort === "new" ? {} : { sort }), { replace: true });
+                }}
+              >
+                Clear filters
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="lead">No public games yet. Be the first: start a party and publish what you make.</p>
+              <Link className="button" to="/">
+                Start a party
+              </Link>
+            </>
+          )}
+        </div>
+      )}
       {data && data.games.length > 0 && (
         <ul className="game-grid" aria-label="Games">
           {data.games.map((g) => (
@@ -361,7 +457,7 @@ function ReportForm({ api, slug, onDone }: { api: GalleryApi; slug: string; onDo
 }
 
 /** /gallery/:slug: Play in place, credits, versions, Remix, Download, Report, and the Recipe tab. */
-export function GamePage({ api }: { api: GalleryApi }) {
+export function GamePage({ api, levels }: { api: GalleryApi; levels?: LevelSetter }) {
   const { slug = "" } = useParams();
   const [params] = useSearchParams();
   const k = params.get("k") ?? undefined;
@@ -378,27 +474,51 @@ export function GamePage({ api }: { api: GalleryApi }) {
   const [playing, setPlaying] = useState<string>();
   const [reporting, setReporting] = useState(false);
   const [note, setNote] = useState<string>();
+  // T-43: friendly pages for a hidden game, a busy server, or a level gate.
+  const [failure, setFailure] = useState<"hidden" | "busy">();
+  const [gated, setGated] = useState<Exclude<ContentLevel, "everyone">>();
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
+    setFailure(undefined);
+    setGated(undefined);
     api.game(slug, { k, seat }).then(
       (p) => {
         if (!live) return;
         setPage(p);
         document.title = `${p.title} on BuildParty`;
       },
-      (e: unknown) => live && setError((e as { status?: number }).status === 404 ? "This game isn't here. It may be private, or the link is missing its key." : errText(e)),
+      (e: unknown) => {
+        if (!live) return;
+        const err = e as { status?: number; gate?: string; contentLevel?: ContentLevel };
+        if (err.status === 404) return setFailure("hidden");
+        if (err.status === 403 && err.gate === "level" && err.contentLevel && err.contentLevel !== "everyone") return setGated(err.contentLevel);
+        if (isBusy(e)) return setFailure("busy");
+        setError(errText(e));
+      },
     );
     return () => {
       live = false;
     };
-  }, [api, slug, k, seat]);
+  }, [api, slug, k, seat, attempt]);
 
   useEffect(() => {
     if (tab !== "recipe" || recipe) return;
     api.recipe(slug, { k, seat }).then(setRecipe, (e: unknown) => setError(errText(e)));
   }, [api, tab, recipe, slug, k, seat]);
 
+  if (failure === "hidden" && !page) return <ErrorPage kind="game-hidden" />;
+  if (failure === "busy" && !page) return <ErrorPage kind="server-busy" onRetry={() => setAttempt((n) => n + 1)} />;
+  if (gated && !page)
+    return (
+      <div className="page narrow">
+        <p className="crumbs">
+          <Link to="/gallery">← Gallery</Link>
+        </p>
+        <LevelGate level={gated} api={levels} onDone={() => setAttempt((n) => n + 1)} />
+      </div>
+    );
   if (error && !page)
     return (
       <div className="page narrow">
