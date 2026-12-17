@@ -1,0 +1,185 @@
+import { mkdirSync, readFileSync } from "node:fs";
+import { expect, test, type Browser, type Page } from "@playwright/test";
+import { friendJoins, MOCK, noHorizontalScroll, PHONE } from "./helpers";
+
+// T-32b, spec "Edge cases": Mobile only (call-out, chat and the Board usable
+// one-handed at 360 px), Friend joins mid-session (the catch-up card) and
+// Cost runaway (the host's budget meter on a phone). The built client runs
+// against the mock party server; the budget routes are answered in the
+// browser with the shapes server/budget returns (its own tests cover the
+// server side).
+const OUT = process.env.BP_SCREENSHOT_DIR ?? "screenshots";
+const SHOT = `data:image/jpeg;base64,${readFileSync(new URL("./fixtures/callout-coin.jpg", import.meta.url)).toString("base64")}`;
+
+/** The host starts a party on a phone. */
+async function hostOnPhone(browser: Browser) {
+  const ctx = await browser.newContext({ viewport: PHONE, hasTouch: true, isMobile: true });
+  const page = await ctx.newPage();
+  await page.goto("/");
+  await page.getByLabel("Your name").fill("Mike");
+  await page.getByRole("button", { name: "Start a party" }).click();
+  await expect(page).toHaveURL(/\/party\/p[0-9a-f]+$/);
+  const partyId = new URL(page.url()).pathname.split("/").at(-1)!;
+  await page.getByRole("tab", { name: "Party" }).click();
+  const invite = await page.getByLabel("Invite link").inputValue();
+  return { page, partyId, invite };
+}
+
+/** Every visible button, tab, link-button and text box is a 44 px tap target, and nothing scrolls sideways. */
+async function oneHanded(page: Page, where: string) {
+  await noHorizontalScroll(page);
+  const small = await page.evaluate(() => {
+    const out: string[] = [];
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>("button, [role=tab], input:not([type=radio]):not([type=checkbox]), select, textarea, a.button, summary"))) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0 || getComputedStyle(el).visibility === "hidden") continue;
+      if (r.height < 43.5) out.push(`${el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") ?? el.textContent ?? "").trim().slice(0, 30)}" ${Math.round(r.height)} px`);
+    }
+    return out;
+  });
+  expect(small, `tap targets under 44 px on ${where}`).toEqual([]);
+}
+
+/** The tab bar sits at the bottom of the screen, under the thumb. */
+async function tabsAtBottom(page: Page) {
+  const bar = await page.getByRole("tablist", { name: "Party views" }).boundingBox();
+  expect(bar!.y + bar!.height).toBeGreaterThan(PHONE.height - 4);
+  expect(bar!.y).toBeGreaterThan(PHONE.height / 2);
+}
+
+test("Mobile only: chat, the Board and the party are usable one-handed at 360 px", async ({ browser }) => {
+  mkdirSync(OUT, { recursive: true });
+  const host = await hostOnPhone(browser);
+  await host.page.request.post(`${MOCK}/mock/parties/${host.partyId}/seed`);
+  const sam = await friendJoins(browser, host.invite, "Sam");
+
+  await tabsAtBottom(sam);
+  // Chat: the message box is in the thumb's half of the screen, just above the tabs.
+  await expect(sam.getByRole("tab", { name: "Buddy chat" })).toHaveAttribute("aria-selected", "true");
+  const box = await sam.getByLabel("Message your buddy").boundingBox();
+  const bar = await sam.getByRole("tablist", { name: "Party views" }).boundingBox();
+  expect(box!.y).toBeGreaterThan(PHONE.height / 2);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(bar!.y + 1);
+  await sam.getByLabel("Message your buddy").fill("hi there");
+  await sam.getByRole("button", { name: "Send" }).click();
+  await expect(sam.getByRole("log").getByText("hi there")).toBeVisible();
+  await oneHanded(sam, "the chat");
+  await sam.screenshot({ path: `${OUT}/phone-chat-360.png` });
+
+  for (const tab of ["Board", "Party"]) {
+    await sam.getByRole("tab", { name: tab }).click();
+    await tabsAtBottom(sam);
+    await oneHanded(sam, `the ${tab} tab`);
+  }
+  await sam.getByRole("tab", { name: "Board" }).click();
+  await sam.screenshot({ path: `${OUT}/phone-board-360.png` });
+  // The host's party tab too (budget meter, host controls).
+  await host.page.route(/\/parties\/[^/]+\/budget$/, (route) => route.fulfill({ json: meterJson({}) }));
+  await host.page.reload();
+  await host.page.getByRole("tab", { name: "Party" }).click();
+  await expect(host.page.getByRole("region", { name: "Budget" })).toBeVisible();
+  await oneHanded(host.page, "the host's party tab");
+});
+
+test("Friend joins mid-session: the catch-up card offers open lanes and the playtester role on a phone", async ({ browser }) => {
+  mkdirSync(OUT, { recursive: true });
+  const host = await hostOnPhone(browser);
+  await host.page.request.post(`${MOCK}/mock/parties/${host.partyId}/seed`);
+  const sam = await friendJoins(browser, host.invite, "Sam");
+  await sam.getByRole("tab", { name: "Board" }).click();
+  const card = sam.getByRole("region", { name: "Jump in" });
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("Ana has World");
+  await expect(card.getByRole("button", { name: "Be the playtester" })).toBeVisible();
+  await sam.screenshot({ path: `${OUT}/phone-catch-up-360.png` });
+  await card.getByRole("button", { name: "Take Robots" }).click();
+  // Sam owns a lane now: the card goes away and the lane shows Sam.
+  await expect(card).toHaveCount(0);
+  await expect(sam.getByRole("region", { name: "Lanes" })).toContainText("Sam");
+});
+
+test("Cost runaway: the host's budget meter on a phone warns, holds jobs at 100% and raises the budget", async ({ browser }) => {
+  mkdirSync(OUT, { recursive: true });
+  const host = await hostOnPhone(browser);
+  const page = host.page;
+  let state = meterJson({ spentUsd: 20, remainingUsd: 0, used: 1, level: "full", waiting: [{ what: "Robot wander AI", since: Date.now() }] });
+  const raised: number[] = [];
+  const answers: unknown[] = [];
+  await page.route(/\/parties\/[^/]+\/budget(\/asks\/[^/]+)?$/, async (route) => {
+    const req = route.request();
+    if (!(req.headers()["authorization"] ?? "").startsWith("Bearer ")) return route.fulfill({ status: 403, json: { error: "host token required" } });
+    if (req.method() === "POST" && /\/asks\//.test(req.url())) {
+      answers.push(req.postDataJSON());
+      state = { ...state, asks: [] };
+    } else if (req.method() === "POST") {
+      const n = (req.postDataJSON() as { budgetUsd: number }).budgetUsd;
+      raised.push(n);
+      state = meterJson({ budgetUsd: n, spentUsd: 20, remainingUsd: n - 20, used: 20 / n, level: 20 / n >= 0.8 ? "warn" : "ok", asks: [{ id: "a1", memberId: "m1", what: "Build the plan (6 tasks)", usd: 6, jobs: 6, at: Date.now(), held: false }] });
+    }
+    return route.fulfill({ json: state });
+  });
+  await page.reload();
+  await page.getByRole("tab", { name: "Party" }).click();
+  const meter = page.getByRole("region", { name: "Budget" });
+  await expect(meter.getByRole("alert")).toContainText("Budget used up: $20.00 of $20.00. New jobs wait until you raise it.");
+  await expect(meter).toContainText("1 job waiting for budget:");
+  await noHorizontalScroll(page);
+  await page.screenshot({ path: `${OUT}/phone-budget-full-360.png` });
+  await meter.getByRole("button", { name: /^Raise to \$/ }).click();
+  expect(raised).toHaveLength(1);
+  expect(raised[0]).toBeGreaterThan(20);
+  // The next big job asks first: an estimate that waits for a yes.
+  const ask = meter.getByRole("listitem", { name: "Build the plan (6 tasks)" });
+  await expect(ask).toContainText("costs about $6.00 (6 jobs). Start it?");
+  await page.screenshot({ path: `${OUT}/phone-budget-estimate-360.png` });
+  await ask.getByRole("button", { name: "Yes, start it" }).click();
+  expect(answers).toEqual([{ yes: true }]);
+  await expect(ask).toHaveCount(0);
+});
+
+test("Mobile only: the call-out sheet keeps Send within thumb reach at 360 px", async ({ browser }) => {
+  mkdirSync(OUT, { recursive: true });
+  const host = await hostOnPhone(browser);
+  const ana = await friendJoins(browser, host.invite, "Ana");
+  await ana.evaluate(
+    (shot) =>
+      window.postMessage(
+        { type: "bp-callout", v: 1, game: "BuildParty kit: platformer", objectId: "coin_5_7", label: "coin_5_7", scene: "res://kit/scenes/Coin.tscn", pos: { x: 1, y: 2, z: 0 }, marker: { x: 0.2, y: 0.7 }, screenshot: shot },
+        window.location.origin,
+      ),
+    SHOT,
+  );
+  const sheet = ana.getByRole("dialog", { name: "What's wrong with the coin?" });
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole("button", { name: "Too big" }).click();
+  await sheet.getByLabel("Say it your way").fill("it hides the ledge");
+  const send = await sheet.getByRole("button", { name: "Send call-out" }).boundingBox();
+  expect(send!.y + send!.height).toBeLessThanOrEqual(PHONE.height);
+  expect(send!.y).toBeGreaterThan(PHONE.height / 2);
+  await oneHanded(ana, "the call-out sheet");
+  await ana.screenshot({ path: `${OUT}/phone-callout-360.png` });
+  await sheet.getByRole("button", { name: "Send call-out" }).click();
+  await expect(sheet).toHaveCount(0);
+});
+
+function meterJson(over: Record<string, unknown>) {
+  return {
+    partyId: "p",
+    budgetUsd: 20,
+    spentUsd: 6.5,
+    remainingUsd: 13.5,
+    used: 0.325,
+    level: "ok",
+    warnAt: 0.8,
+    perLane: [{ laneId: "world", name: "World", usd: 4, tasks: 3 }],
+    perAgent: [
+      { agent: "studio", usd: 4, label: "Studio (builds)" },
+      { agent: "buddy", usd: 2.5, label: "Buddies" },
+    ],
+    recent: [],
+    waiting: [],
+    asks: [],
+    taskUsd: 1,
+    ...over,
+  };
+}

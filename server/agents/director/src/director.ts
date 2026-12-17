@@ -7,7 +7,10 @@
 // a restart (T-15) or a member leaving just re-runs the same checks.
 import { candidates, linkValues, score } from "@buildparty/board";
 import { DIRECTOR, type BoardState, type Card, type CardLink, type PartyMode } from "@buildparty/protocol";
+import { withCost } from "../../../budget/src/registry.ts";
 import {
+  counterPitches,
+  validateCounters,
   foldInHeuristic,
   inspirePitches,
   mergeHeuristic,
@@ -149,7 +152,9 @@ export class Director {
   // ------------------------------------------------------------ plumbing
 
   private serial<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.chain.catch(() => undefined).then(fn);
+    // T-32b: the Director's model calls go on the party's budget meter.
+    const partyId = this.link?.partyId;
+    const next = this.chain.catch(() => undefined).then(() => withCost({ partyId, agent: "director" }, fn));
     this.chain = next;
     return next;
   }
@@ -316,6 +321,8 @@ export class Director {
       this.status("No pitches yet. Tell your buddy one sentence about a game you'd like.");
       return;
     }
+    // T-32b solo mode: a party of one gets the Director's counter-pitches to vote against.
+    if (s.members.length === 1) return this.soloCounter(pitches[pitches.length - 1]);
     if (pitches.length === 1) return this.finish(pitches[0].id);
 
     const ins = pitches.map((c) => this.pitchIn(c));
@@ -335,6 +342,43 @@ export class Director {
     if (ids.length === 0) return this.finish(pitches[0].id);
     if (ids.length === 1) return this.finish(ids[0]);
     return this.openVote(ids);
+  }
+
+  // ------------------------------------------------------------ solo (T-32b)
+
+  /** The Director's counter-pitches to a solo friend's pitch (on the Board, so a restart reuses them). */
+  private counters(baseId: string, kind: "pitch" | "idea", s = this.board()): Card[] {
+    return s.cards.filter((c) => c.authorId === DIRECTOR && c.kind === kind && linkValues(c, "card").includes(baseId) && (kind === "pitch" || c.title.startsWith("Counter-pitch")));
+  }
+
+  /** Two counter-pitches: the model's when it gives two good ones, else the built-in twists. */
+  private async counterOuts(base: Card): Promise<PitchOut[]> {
+    let outs: PitchOut[] | null = null;
+    if (this.o.model?.counter) {
+      try {
+        outs = validateCounters(await this.o.model.counter({ pitch: this.pitchIn(base) }), this.pitchIn(base));
+      } catch (e) {
+        this.o.log?.(`[director] counter model failed, using built-in counter-pitches: ${(e as Error).message}`);
+      }
+    }
+    return outs ?? counterPitches(this.pitchIn(base));
+  }
+
+  /** Everyone mode, party of one: the friend's pitch against 2 counter-pitches, in a vote. */
+  private async soloCounter(base: Card): Promise<void> {
+    const soloId = base.authorId;
+    let ids = this.counters(base.id, "pitch").map((c) => c.id);
+    if (ids.length < 2) {
+      const outs = await this.counterOuts(base);
+      for (const p of outs.slice(0, 2 - ids.length)) {
+        const id = this.addCard("pitch", p.title, p.oneLine, [{ kind: "card", value: base.id }, { kind: "member", value: soloId }]);
+        if (id) ids.push(id);
+      }
+    }
+    if (!ids.length) return this.finish(base.id);
+    this.openVote([base.id, ...ids]);
+    const titles = [base.id, ...ids].map((id) => this.card(id)?.title ?? id);
+    this.status(`Building solo, so I'm playing the other friends: 2 counter-pitches. +1 the game you want (${titles.join(" / ")}).`);
   }
 
   // ------------------------------------------------------------ group vote (everyone, inspire)
@@ -437,6 +481,13 @@ export class Director {
     }
     // The leader's +1 picks among their own pitches; otherwise their latest.
     this.baseId = (own.find((c) => c.votes[leaderId] === 1) ?? own[own.length - 1]).id;
+    // T-32b solo mode: a leader on their own gets 2 counter-pitches to take a twist from (+1) or pass (-1).
+    if (s.members.length === 1 && this.counters(this.baseId, "idea").length < 2) {
+      const base = this.card(this.baseId)!;
+      for (const p of (await this.counterOuts(base)).slice(0, 2 - this.counters(this.baseId, "idea").length)) {
+        this.addCard("idea", `Counter-pitch: ${p.title}`, p.oneLine, [{ kind: "card", value: base.id }, { kind: "member", value: leaderId }]);
+      }
+    }
     this.stage = "review";
     this.arm(this.timeouts.reviewMs);
     await this.leaderReview();
@@ -452,6 +503,8 @@ export class Director {
       if (c.id === this.baseId) continue;
       if (c.authorId === DIRECTOR) {
         if (c.kind === "idea" && c.title.startsWith("Answer ")) out.push(c);
+        // T-32b: the Director's counter-pitches to a solo leader's base.
+        else if (this.baseId && c.kind === "idea" && c.title.startsWith("Counter-pitch") && linkValues(c, "card").includes(this.baseId)) out.push(c);
         continue;
       }
       if (c.authorId === leaderId || !members.has(c.authorId)) continue;

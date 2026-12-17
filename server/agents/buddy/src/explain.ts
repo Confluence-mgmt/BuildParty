@@ -37,7 +37,7 @@ export function explainEvent(e: BoardEvent, taskTitle?: (id: string) => string |
   if (e.type === "phase-started") return PHASES[e.phase] ?? null;
   if (e.type === "task-status" && e.status === "failed") {
     const t = taskTitle?.(e.taskId);
-    return `Heads up: a build step${t ? ` ("${t}")` : ""} didn't pass its checks. The studio is fixing it; nothing for you to do.`;
+    return `Heads up: a build step${t ? ` ("${t}")` : ""} didn't pass its checks, so it never reached the live world. The studio is fixing it; if that keeps failing, the host can roll back to the last version that worked (Versions).`;
   }
   if (e.type === "plan-approved") return "The plan is approved. Building starts now.";
   return null;

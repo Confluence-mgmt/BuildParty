@@ -11,6 +11,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { ClaudeModel, type FlowModel, type ParseClient } from "../../../flow/src/model.ts";
 import type { MergePlan, PitchIn, PitchOut } from "./merge.ts";
+import { recordSpend } from "../../../budget/src/registry.ts";
 
 export const MODEL = "claude-opus-5-5" as const;
 
@@ -38,7 +39,11 @@ export class SpendMeter {
     return this.spentUsd < this.capUsd;
   }
   add(u: Usage | null | undefined): void {
-    if (u) this.spentUsd += costOf(u);
+    if (!u) return;
+    const c = costOf(u);
+    this.spentUsd += c;
+    // T-32b: the party's budget meter (charged to the scope the call runs in).
+    recordSpend(c);
   }
 }
 
@@ -74,6 +79,11 @@ export interface FoldInRequest {
   accepted: PitchIn[];
 }
 
+/** T-32b solo mode: the one friend's pitch, to answer with 2 counter-pitches as the "other friends". */
+export interface CounterRequest {
+  pitch: PitchIn;
+}
+
 export interface DirectorModel {
   /** Cluster pitches, one line per overlap or conflict, 2 or 3 merged cards. Null uses the built-in merge. */
   merge(req: MergeRequest): Promise<unknown | null>;
@@ -81,6 +91,8 @@ export interface DirectorModel {
   inspire(req: InspireRequest): Promise<unknown | null>;
   /** One merged card: the leader's pitch with the accepted suggestions. Null uses the built-in wording. */
   foldIn(req: FoldInRequest): Promise<unknown | null>;
+  /** T-32b: two counter-pitches for a party of one. Optional; null (or absent) uses the built-in ones. */
+  counter?(req: CounterRequest): Promise<unknown | null>;
   /** T-06's brief model for GameSoul.md, if any. */
   brief?: FlowModel;
 }
@@ -107,7 +119,7 @@ const CardSchema = z.object({ title: z.string(), oneLine: z.string() });
 const cards = (ps: PitchIn[]) => ps.map((p) => `<card id="${p.id}" author="${p.author}">${p.title}: ${p.oneLine}</card>`).join("\n");
 
 export class ClaudeDirectorModel implements DirectorModel {
-  calls = { merge: 0, inspire: 0, foldIn: 0 };
+  calls = { merge: 0, inspire: 0, foldIn: 0, counter: 0 };
   brief: FlowModel;
   private client: ParseClient;
   private system = buildSystemPrompt();
@@ -143,6 +155,16 @@ export class ClaudeDirectorModel implements DirectorModel {
       PitchesSchema,
       "inspire. Write 3 different, original, one-sitting game pitches in this vibe.",
       `<vibe>${req.vibe.label}</vibe>\n<friend_ideas>\n${req.ideas.map((i) => `${i.title}: ${i.oneLine}`).join("\n")}\n</friend_ideas>`,
+    );
+    return r?.pitches ?? null;
+  }
+
+  async counter(req: CounterRequest): Promise<unknown | null> {
+    this.calls.counter++;
+    const r = await this.ask(
+      PitchesSchema,
+      "counter. This friend is building solo, so play the other friends: write 2 counter-pitches that take their idea somewhere different (a twist on the goal, the setting or who you play), each original and one-sitting. Do not repeat their pitch.",
+      `<pitch>\n${cards([req.pitch])}\n</pitch>`,
     );
     return r?.pitches ?? null;
   }
