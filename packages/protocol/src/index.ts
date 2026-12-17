@@ -180,6 +180,19 @@ export type StatusLine = z.infer<typeof StatusLine>;
 
 export const Vec3 = z.object({ x: z.number(), y: z.number(), z: z.number() });
 
+export const CalloutChip = z
+  .enum(["too-fast", "wrong-color", "too-big", "broken"])
+  .describe("Quick chips on the call-out sheet: too fast, wrong color, too big, broken");
+export type CalloutChip = z.infer<typeof CalloutChip>;
+
+export const CalloutStatus = z
+  .enum(["confirming", "open", "fixed", "dropped", "failed"])
+  .describe("confirming: the caller's buddy asked to confirm. open: a task exists. fixed: the task is done and the world updated. dropped: the caller said no. failed: the task failed its gates");
+export type CalloutStatus = z.infer<typeof CalloutStatus>;
+
+/** A point on a screenshot, as fractions of its width and height (0 to 1). */
+export const ScreenMark = z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) });
+
 export const Callout = z
   .object({
     id: Id,
@@ -189,9 +202,43 @@ export const Callout = z
     pos: Vec3.optional().describe("World position the member pointed at"),
     objectId: z.string().max(256).optional(),
     routedTo: ShortText.optional().describe("Lane id or agent the call-out went to"),
+    // T-21 (all optional, additive):
+    chips: z.array(CalloutChip).max(4).optional().describe("Quick chips the caller picked"),
+    label: ShortText.optional().describe("The thing's node name in the game"),
+    scene: RepoPath.optional().describe("Scene file of the thing, relative to the game folder"),
+    script: RepoPath.optional().describe("Script file of the thing, relative to the game folder"),
+    marker: ScreenMark.optional().describe("Where on the screenshot the caller pointed"),
+    status: CalloutStatus.optional(),
+    confirm: z.string().max(280).optional().describe("The one-line question the caller's buddy asked"),
+    laneId: Id.optional().describe("The lane whose agent got the task"),
+    taskId: Id.optional().describe("The Board task made from it"),
+    at: z.number().int().nonnegative().optional().describe("Epoch ms when it was made"),
   })
-  .describe("\"That's not how I imagined it\": a pointer at the live world (used in M3)");
+  .describe("\"That's not how I imagined it\": a pointer at the live world (T-21)");
 export type Callout = z.infer<typeof Callout>;
+
+/** A data: URL of a JPEG or PNG screenshot, at most about 1 MB of base64. */
+export const ScreenshotData = z
+  .string()
+  .max(1_400_000)
+  .regex(/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/, "a data:image/jpeg or data:image/png base64 URL");
+
+export const CalloutRequest = z
+  .object({
+    text: z.string().trim().max(4000).default("").describe("What's wrong, in the caller's words (may be empty when a chip says it)"),
+    chips: z.array(CalloutChip).max(4).default([]),
+    objectId: z.string().max(256).optional().describe("The picked node's bp_id; absent when nothing was hit"),
+    label: ShortText.optional(),
+    scene: RepoPath.optional(),
+    script: RepoPath.optional(),
+    pos: Vec3.optional(),
+    marker: ScreenMark.optional(),
+    screenshot: ScreenshotData.optional(),
+  })
+  .strict()
+  .refine((r) => r.text.length > 0 || r.chips.length > 0, "say what's wrong: some text or a chip")
+  .describe("POST /parties/:id/callouts body (member token as Bearer): one call-out from the call-out sheet (T-21)");
+export type CalloutRequest = z.infer<typeof CalloutRequest>;
 
 export const BoardState = z
   .object({
@@ -276,6 +323,14 @@ export const PlaytestMsg = z.object({
   note: LongText.optional().describe("What to change"),
 });
 
+export const JoinWorldMsg = z
+  .object({
+    v: cv,
+    type: z.literal("join-world"),
+    gameSlug: Id.optional().describe("Game folder; default: the party's gameSlug, else the server's default world"),
+  })
+  .describe("Start the party's game world if it is not running; the answer is a `game` message");
+
 export const PlaytestStartMsg = z
   .object({
     v: cv,
@@ -308,6 +363,7 @@ export const ClientMessage = z
     RealizeVoteMsg,
     RejectPlanMsg,
     SkipWaitMsg,
+    JoinWorldMsg,
     PlaytestStartMsg,
     PlaytestEndMsg,
     RollbackMsg,
@@ -435,6 +491,7 @@ export const Session = z
       .max(100)
       .optional()
       .describe("Version history, oldest first (version 3)"),
+    callouts: z.array(Callout).max(50).optional().describe("Call-outs in the live world, newest last (T-21)"),
     build: z
       .object({
         status: z.enum(["queued", "running", "done", "failed"]),
@@ -449,8 +506,30 @@ export type Session = z.infer<typeof Session>;
 export const SessionMsg = z.object({ v, type: z.literal("session"), session: Session }).describe("The whole session, on join and on every change");
 export type SessionMsg = z.infer<typeof SessionMsg>;
 
+export const GameStatus = z.enum(["starting", "running", "stopped", "crashed"]);
+export type GameStatus = z.infer<typeof GameStatus>;
+
+export const PartyGame = z
+  .object({
+    status: GameStatus,
+    url: z.string().max(2048).describe('WebSocket for the game: a path on this origin ("/play/<partyId>", use ws:// or wss:// like the page) or a full ws(s):// URL; "" until known'),
+    version: z.string().max(64),
+    gameSlug: Id,
+    token: z.string().max(200).describe("Party game token the game server checks (party members only)"),
+    players: z.number().int().min(0).describe("Players connected right now"),
+    restarts: z.number().int().min(0),
+    error: z.string().max(2000).optional().describe("Plain words for the last crash"),
+  })
+  .describe("The party's live game world (T-22)");
+export type PartyGame = z.infer<typeof PartyGame>;
+
+export const GameMsg = z
+  .object({ v, type: z.literal("game"), game: PartyGame.nullable() })
+  .describe("The party's game world: on join (when one exists), on join-world, and on every change");
+export type GameMsg = z.infer<typeof GameMsg>;
+
 export const ServerMessage = z
-  .union([StateMsg, BuddySayMsg, NoticeMsg, WelcomeMsg, SessionMsg])
+  .union([StateMsg, BuddySayMsg, NoticeMsg, WelcomeMsg, SessionMsg, GameMsg])
   .describe("Server to client");
 export type ServerMessage = z.infer<typeof ServerMessage>;
 
@@ -467,8 +546,10 @@ export const SCHEMAS = {
   Claim,
   StatusLine,
   Callout,
+  CalloutRequest,
   BoardState,
   Session,
+  PartyGame,
   ClientMessage,
   ServerMessage,
 } as const;

@@ -29,6 +29,12 @@ after the root `npm ci && npm run build`.
 | `POST /parties/:id/invites` | `Authorization: Bearer <hostToken>`, `{ttlSeconds?}` | 201 `{inviteToken, inviteUrl, expiresAt}` |
 | `DELETE /parties/:id/invites/:token` | host token | 204; 404 when not a live invite of this party |
 | `GET /parties/:id` | | 200 `{partyId, roomName, phase, members, maxMembers}` (loads the room) |
+| `GET /parties/:id/game` | | 200 `{partyId, enabled, status, gameSlug?, version?, players, restarts?, host?, error?}` (T-22, no token) |
+| `POST /parties/:id/game` | host token, `{gameSlug?, version?}` | 201 `{url, token, status, ...}`: starts the party's world |
+| `DELETE /parties/:id/game` | host token | 204: stops it |
+| `GET /parties/:id/game/logs` | host token, `?limit=` | 200 `{lines: [{t, partyId, stream, line}]}` |
+| `GET /worlds/<slug>/...` | | the world's Web export (T-22) |
+| WebSocket `/play/:partyId` | game token (in the game) | proxied to the party's game server (T-22, `server/gamehost`) |
 
 ## Room `party` (roomId = partyId)
 
@@ -41,6 +47,10 @@ after the root `npm ci && npm run build`.
 - Client messages: `room.send(msg.type, msg)` with a protocol `ClientMessage`.
   Rejected ones come back as `notice` (`level: "warn"`, `code` = Board error
   code, or `rate-limited`, `invalid-input`, `not-allowed`).
+- T-22: `join-world` starts (or keeps) the party's game world; every member
+  gets `game` messages (on join, on join-world, on every change). Only the
+  host can switch a running world to another game. A world that gives up
+  after 3 crash restarts is a `notice` with code `world-crashed`.
 - Short drops: `client.reconnect(room.reconnectionToken)` within
   `RECONNECT_SECONDS` keeps the session.
 - Limits: 6 people (protocol `MAX_MEMBERS`), 2 tabs per person (12

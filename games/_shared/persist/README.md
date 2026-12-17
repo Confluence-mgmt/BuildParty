@@ -48,7 +48,10 @@ func migrate_state(from_version: int, state: Dictionary) -> Variant:
     return null
 ```
 
-Players are not part of the state: they come back as new connections.
+In mp-smoke players are not part of the state: they come back as new
+connections. The T-19 kits do save players, keyed by member id (T-24b,
+`games/_kits/README.md`). A `set_state()` that returns `false` counts as a
+failed load: Persist tries the next older save.
 
 ## The save file
 

@@ -9,13 +9,16 @@
  *
  * Test-only routes (not in T-10): POST /mock/parties/:id/cards adds a card,
  * POST /mock/parties/:id/seed fills the Board with demo content.
+ * T-21: POST /parties/:id/callouts (member or host token) lists the call-out
+ * in the session and the buddy asks to confirm; a "yes" in chat makes a task
+ * in a Director "Call-outs" lane. Screenshots at GET /mock-shots/:id.
  */
 import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { matchMaker, Room, Server, type Client } from "colyseus";
 import { WebSocketTransport } from "@colyseus/ws-transport";
-import { addCard, applyClientMessage, join, setConnected, type ActionResult } from "@buildparty/board";
-import { PROTOCOL_VERSION, parseClientMessage, type BoardState, type JsonPatchOp } from "@buildparty/protocol";
+import { addCard, addTask, applyClientMessage, join, setConnected, type ActionResult } from "@buildparty/board";
+import { CalloutRequest, PROTOCOL_VERSION, parseClientMessage, type BoardState, type Callout, type JsonPatchOp } from "@buildparty/protocol";
 import { hostOnly, seedDemo } from "./demo";
 
 const v = PROTOCOL_VERSION;
@@ -30,6 +33,7 @@ interface Party {
 }
 
 const parties = new Map<string, Party>();
+const shots = new Map<string, Buffer>(); // call-out id -> JPEG or PNG bytes
 const invites = new Map<string, string>(); // inviteToken -> partyId
 
 /** Top-level diff: one replace per changed BoardState key (valid JSON Patch). */
@@ -52,6 +56,7 @@ export class MockPartyRoom extends Room {
   hostToken = "";
   inviteToken = "";
   memberTokens = new Map<string, string>(); // memberToken -> memberId
+  callouts: Callout[] = [];
   autoDispose = false;
   maxClients = 32; // several tabs per member are fine; the Board caps people at 6
 
@@ -148,7 +153,11 @@ export class MockPartyRoom extends Room {
       return;
     }
     const msg = parsed.data;
-    if (msg.type === "chat-to-buddy") return this.buddy(memberId, msg.text);
+    if (msg.type === "chat-to-buddy") {
+      const waiting = this.callouts.find((c) => c.memberId === memberId && c.status === "confirming");
+      if (waiting) return this.answerCallout(waiting, msg.text);
+      return this.buddy(memberId, msg.text);
+    }
     if (msg.type === "playtest") {
       client.send("notice", { v, type: "notice", level: "info", code: "noted", text: "Thanks, noted for the next build." });
       return;
@@ -180,6 +189,55 @@ export class MockPartyRoom extends Room {
       );
       say(r.ok ? `Posted "${title}" to the Board. Your friends can vote on it now.` : `I could not post that: ${r.error.message}`);
     }, 300);
+  }
+
+  /** T-21 stand-in router: list it, ask to confirm (the real one is server/agents/callout). */
+  callout(memberId: string, req: CalloutRequest, screenshotUrl?: string): Callout {
+    const id = `co_${randomBytes(6).toString("hex")}`;
+    const thing = (req.objectId ?? "that").split("_")[0];
+    const words = { "too-fast": "slower", "wrong-color": "a better color", "too-big": "smaller", broken: "work again" } as const;
+    const confirm = req.chips[0] ? `Make the ${thing} ${words[req.chips[0]]}?` : `Change the ${thing}?`;
+    const c: Callout = {
+      id,
+      memberId,
+      text: [req.text, ...req.chips.map((x) => x.replace("-", " "))].filter(Boolean).join("; "),
+      ...(screenshotUrl ? { screenshotUrl } : {}),
+      ...(req.objectId ? { objectId: req.objectId } : {}),
+      ...(req.marker ? { marker: req.marker } : {}),
+      ...(req.chips.length ? { chips: req.chips } : {}),
+      routedTo: "director",
+      status: "confirming",
+      confirm,
+      at: Date.now(),
+    };
+    this.callouts.push(c);
+    this.sendSession();
+    this.clock.setTimeout(() => this.say(memberId, confirm), 200);
+    return c;
+  }
+
+  answerCallout(c: Callout, text: string) {
+    if (/^\s*(y|yes|yep|yeah|sure|ok)\b/i.test(text)) {
+      const taskId = `t-${c.id}`;
+      const lane = this.board.lanes.some((l) => l.id === "callouts") ? undefined : { id: "callouts", name: "Call-outs" };
+      const title = (c.confirm ?? "Fix it").replace(/\?$/, "");
+      const r = this.commit(addTask(this.board, { task: { id: taskId, laneId: "callouts", title, acceptance: [`${title}, seen in a playtest`], agent: "lane:callouts" }, ...(lane ? { lane } : {}) }));
+      if (r.ok) Object.assign(c, { status: "open", taskId, laneId: "callouts" });
+      this.say(c.memberId, `Got it: "${title}". The Director is on it; I'll tell you when it's fixed.`);
+    } else {
+      c.status = "dropped";
+      this.say(c.memberId, "OK, I dropped that call-out.");
+    }
+    this.sendSession();
+  }
+
+  say(memberId: string, text: string) {
+    const buddyName = this.board.members.find((m) => m.id === memberId)?.buddy.name ?? "Buddy";
+    this.sendTo(memberId, "buddy-say", { v, type: "buddy-say", memberId, buddyName, text });
+  }
+
+  sendSession() {
+    this.broadcast("session", { v, type: "session", session: { stage: "idle", callouts: this.callouts } });
   }
 
   /** Test hook: add a card as if a buddy had posted it. */
@@ -220,7 +278,7 @@ export async function startMockServer(port = 2567): Promise<MockServer> {
     express: (app) => {
       app.use((req, res, next) => {
         res.setHeader("Access-Control-Allow-Origin", "*");
-        res.setHeader("Access-Control-Allow-Headers", "content-type");
+        res.setHeader("Access-Control-Allow-Headers", "content-type, authorization");
         res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
         if (req.method === "OPTIONS") return void res.sendStatus(204);
         next();
@@ -273,6 +331,31 @@ export async function startMockServer(port = 2567): Promise<MockServer> {
           maxMembers: MAX_MEMBERS,
           full: b.members.length >= MAX_MEMBERS,
         });
+      });
+      app.post("/parties/:id/callouts", (req, res) => {
+        const party = parties.get(req.params.id!);
+        if (!party) return void res.status(404).json({ error: "no such party" });
+        const auth = (req.get("authorization") ?? "").replace(/^Bearer /, "");
+        const memberId = auth === party.room.hostToken ? party.room.hostMemberId : party.room.memberTokens.get(auth);
+        if (!memberId) return void res.status(403).json({ error: "member token required" });
+        const body = CalloutRequest.safeParse((req as unknown as { body: unknown }).body);
+        if (!body.success) return void res.status(400).json({ error: body.error.message });
+        const origin = `${req.protocol}://${req.get("host")}`;
+        let url: string | undefined;
+        const m = body.data.screenshot ? /^data:image\/(?:jpeg|png);base64,(.+)$/.exec(body.data.screenshot) : null;
+        const c = party.room.callout(memberId, body.data);
+        if (m) {
+          shots.set(c.id, Buffer.from(m[1]!, "base64"));
+          url = `${origin}/mock-shots/${c.id}`;
+          c.screenshotUrl = url;
+          party.room.sendSession();
+        }
+        res.status(202).json({ callout: c });
+      });
+      app.get("/mock-shots/:id", (req, res) => {
+        const b = shots.get(req.params.id!);
+        if (!b) return void res.status(404).end();
+        res.type(b[0] === 0x89 ? "image/png" : "image/jpeg").send(b);
       });
       app.post("/mock/parties/:id/cards", (req, res) => {
         const party = parties.get(req.params.id!);

@@ -11,7 +11,7 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { BoardEvent } from "@buildparty/board";
-import type { BoardState, ClientMessage, Session } from "@buildparty/protocol";
+import type { BoardState, CalloutRequest, ClientMessage, Session } from "@buildparty/protocol";
 import { BuddyHub, ClaudeBuddyModel, FakeBuddyModel, type BuddyRecord, type MemoryStore } from "../../agents/buddy/src/index.ts";
 import { ClaudeDirectorModel, Director, FakeDirectorModel, SpendMeter as DirectorMeter, type DirectorModel, type DirectorResult } from "../../agents/director/src/index.ts";
 import {
@@ -44,9 +44,12 @@ import {
   type SprintModel,
 } from "../../agents/feedback/src/index.ts";
 import { SpendMeter as BuddyMeter } from "../../agents/buddy/src/model.ts";
+import { CalloutRouter, ClaudeCalloutModel, FakeCalloutModel, FileShotStore, type CalloutJob, type CalloutModel } from "../../agents/callout/src/index.ts";
+import { gateOf } from "../../agents/producer/src/adapter.ts";
 import { ClaudeModel } from "../../flow/src/model.ts";
 import type { FlowModel } from "../../flow/src/model.ts";
-import type { BuddyGateway, BuddyGatewayFactory, PartyLink } from "./buddy.ts";
+import type { BuddyGateway, BuddyGatewayFactory, CalloutResult, PartyLink } from "./buddy.ts";
+import { calloutDir } from "./callouts.ts";
 import type { Config } from "./config.ts";
 import type { Store } from "./db.ts";
 
@@ -61,6 +64,8 @@ export const PRODUCER_SHARE = 0.1;
 export const ASSET_SHARE = 0.05;
 /** Share of the party budget for the Director's next-sprint plans (Opus) [guess], floor $0.50. */
 export const FEEDBACK_SHARE = 0.05;
+/** Share of the party budget for call-out drafts (Sonnet with the screenshot) [guess], floor $0.50. */
+export const CALLOUT_SHARE = 0.05;
 /** Cap for the playtest's "OK to share?" consent reader (Haiku) per party [guess]. */
 export const PLAYTEST_CONSENT_USD = 0.1;
 
@@ -157,6 +162,7 @@ interface Models {
   flow?: FlowModel;
   sprint?: SprintModel;
   consent?: ConsentClassifier;
+  callout?: CalloutModel;
 }
 
 export function modelsFor(mode: Config["models"], budgetUsd: number): Models {
@@ -166,6 +172,8 @@ export function modelsFor(mode: Config["models"], budgetUsd: number): Models {
       director: new FakeDirectorModel(),
       art: new FakeArtDirectorModel(null),
       producer: new FakeProducerModel([null]),
+      // No draft: the router's built-in wording ($0, deterministic).
+      callout: new FakeCalloutModel(),
     };
   }
   const client = claudeClient();
@@ -177,6 +185,7 @@ export function modelsFor(mode: Config["models"], budgetUsd: number): Models {
     flow: new ClaudeModel(),
     sprint: new ClaudeSprintModel(new ProducerMeter(Math.max(0.5, budgetUsd * FEEDBACK_SHARE)), client),
     consent: new ClaudeConsentClassifier(new BuddyMeter(PLAYTEST_CONSENT_USD)),
+    callout: new ClaudeCalloutModel(new ProducerMeter(Math.max(0.5, budgetUsd * CALLOUT_SHARE)), client),
   };
 }
 
@@ -196,10 +205,14 @@ export class PartyAgents implements BuddyGateway {
   private style?: string;
   private plan?: { revision: number; approvals: Map<string, Approval> };
   private build?: NonNullable<Session["build"]>;
+  /** T-21: the call-out run editing the game right now; a build or rollback waits for it (one writer per game folder). */
+  private calloutRun?: Promise<unknown>;
   private realizeFailed?: string;
   /** T-16: the playtest loop of the current game (made after its first build). */
   playtest?: Playtest;
   private sprint?: { version: number; revision: number; proposal: Proposal };
+  /** T-21: call-outs from the live world. */
+  callouts!: CalloutRouter;
   private closed = false;
   private readonly harness: HarnessRunner;
   private readonly builder: PlayBuilder;
@@ -237,6 +250,22 @@ export class PartyAgents implements BuddyGateway {
       log: (l) => this.log(l),
     });
     this.director.attach(link);
+    const base = (this.deps.publicUrl ?? this.deps.config.publicUrl ?? `http://localhost:${this.deps.config.port}`).replace(/\/+$/, "");
+    const dir = calloutDir(this.deps.config.gamesDir, this.partyId);
+    this.callouts = new CalloutRouter({
+      board: () => link.board(),
+      act: (action, input) => link.act(action, input),
+      say: (memberId, text) => this.hub.say(memberId, text),
+      model: this.models.callout,
+      consent: this.models.consent,
+      shots: new FileShotStore(join(dir, "shots"), `${base}/callout-shots/${encodeURIComponent(this.partyId)}`),
+      run: (job) => this.runCallout(job),
+      ready: () => !!link.board().party.gameSlug && this.build?.status !== "running" && this.realize?.stage !== "building",
+      pitch: () => this.realize?.soul?.pitch,
+      file: join(dir, "callouts.json"),
+      onChange: () => this.changed(),
+      log: (l) => this.log(l),
+    });
     // A party restored mid-ideate picks up from the Board.
     if (link.board().party.phase === "ideate") {
       void this.director.onBoardEvents([{ type: "phase-started", phase: "ideate", previous: "lobby" }]).catch((e) => this.log(`director restart failed: ${e}`));
@@ -257,7 +286,46 @@ export class PartyAgents implements BuddyGateway {
         .catch((e) => this.log(`playtest hear: ${e}`))
         .finally(() => this.changed());
     }
+    // T-21: the caller's answer to "Make the slime slower?".
+    if (this.callouts?.wants(memberId)) {
+      // A line that finds nothing waiting by its turn (a second quick line) still reaches the buddy.
+      return this.callouts.hear(memberId, text).then(
+        (heard) =>
+          heard || !this.link.board().members.some((m) => m.id === memberId)
+            ? undefined
+            : this.hub.onChat(memberId, text).catch((e) => this.log(`buddy chat: ${e}`)),
+        (e) => this.log(`call-out hear: ${e}`),
+      );
+    }
     return this.hub.onChat(memberId, text);
+  }
+
+  /** T-21: a call-out from a member's call-out sheet. */
+  async onCallout(memberId: string, req: CalloutRequest): Promise<CalloutResult> {
+    return this.callouts.submit(memberId, req);
+  }
+
+  /**
+   * T-21: the lane's agent fixes one call-out: the same harness as the plan's
+   * tasks, on the party's game. T-20 (live reload) then calls
+   * \`callouts.worldUpdated()\`; until it does, a done task counts as fixed.
+   */
+  private async runCallout(job: CalloutJob): Promise<{ ok: boolean; gate?: import("@buildparty/protocol").Gate; detail?: string }> {
+    const slug = this.link.board().party.gameSlug;
+    if (!slug) return { ok: false, detail: "there is no game yet" };
+    const out = join(this.deps.config.gamesDir, "..", "builds", slug, job.taskId);
+    mkdirSync(out, { recursive: true });
+    // The router checked ready() in this same tick, so no build is running; a build that starts
+    // later waits for this run (calloutRun) before it touches the game folder.
+    const run = this.harness({ gameDir: join(this.deps.config.gamesDir, slug), task: job.task, acceptance: job.acceptance, out, taskId: job.taskId, laneId: job.laneId });
+    this.calloutRun = run;
+    let r: Awaited<typeof run>;
+    try {
+      r = await run;
+    } finally {
+      if (this.calloutRun === run) this.calloutRun = undefined;
+    }
+    return { ok: r.status === "passed", gate: gateOf(r), detail: r.failureReport ?? r.error };
   }
 
   say(memberId: string, text: string): Promise<void> {
@@ -274,6 +342,7 @@ export class PartyAgents implements BuddyGateway {
   async onBoardEvents(events: BoardEvent[]): Promise<void> {
     // Buddies talk at their own pace (model calls): never hold the Director up.
     void this.hub.onBoardEvents(events).catch((e) => this.log(`buddies: ${e}`));
+    void this.callouts?.onBoardEvents(events).catch((e) => this.log(`call-outs: ${e}`));
     // A new ideate (a second game in the same party) starts a fresh round.
     if (events.some((e) => e.type === "phase-started" && e.phase === "ideate")) this.resetRound();
     await this.director.onBoardEvents(events);
@@ -362,7 +431,7 @@ export class PartyAgents implements BuddyGateway {
       case "rollback": {
         if (!this.playtest) return tell("warn", "There are no versions yet.", "not-allowed");
         const stage = this.realize?.stage;
-        if (this.build?.status === "running" || stage === "approved" || stage === "building" || stage === "revising") {
+        if (this.build?.status === "running" || this.calloutRun || stage === "approved" || stage === "building" || stage === "revising") {
           return tell("warn", "Wait for the build to finish before rolling back.", "not-allowed");
         }
         if (memberId !== this.link.board().party.hostId) return tell("warn", "Only the host can roll the game back.", "not-allowed");
@@ -415,6 +484,8 @@ export class PartyAgents implements BuddyGateway {
       };
     }
     if (this.build) s.build = this.build;
+    const callouts = this.callouts?.list() ?? [];
+    if (callouts.length) s.callouts = callouts;
     const pt = this.playtest?.view();
     if (pt) s.playtest = pt;
     const versions = this.playtest?.versions();
@@ -553,6 +624,9 @@ export class PartyAgents implements BuddyGateway {
     const gameDir = join(this.deps.config.gamesDir, slug);
     this.build = { status: "running", detail: "the studio is building, lane by lane" };
     this.changed();
+    // T-21: a call-out fix already editing the game finishes first (ready() keeps new ones out now).
+    await this.calloutRun?.catch(() => undefined);
+    if (!current()) return;
     const phase = this.link.act("startPhase", { actorId: host, phase: "implement" });
     if (!phase.ok) this.log(`startPhase implement refused: ${phase.error.code}`);
     try {
@@ -564,6 +638,8 @@ export class PartyAgents implements BuddyGateway {
       if (!this.playtest) this.playtest = this.newPlaytest(slug, gameDir);
       const play = this.link.act("startPhase", { actorId: host, phase: "play" });
       if (!play.ok) this.log(`startPhase play refused: ${play.error.code}`);
+      // T-21: call-out tasks that waited for this build go to their lanes' agents now.
+      this.callouts?.kick();
       for (const m of this.link.board().members) {
         this.link.say(m.id, out.ok ? `It's built! Open the play link to try it together: ${out.path}` : `The build finished with problems (${out.detail ?? "see the Board"}). You can still open it: ${out.path}`);
       }

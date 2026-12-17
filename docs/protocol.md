@@ -21,8 +21,10 @@ receive `ServerMessage`s. Board actions are pure functions in `packages/board`.
 - [Claim](#claim)
 - [StatusLine](#statusline)
 - [Callout](#callout)
+- [CalloutRequest](#calloutrequest)
 - [BoardState](#boardstate)
 - [Session](#session)
+- [PartyGame](#partygame)
 - [ClientMessage](#clientmessage)
 - [ServerMessage](#servermessage)
 
@@ -650,7 +652,7 @@ Live status line for one agent (latest per agent is kept)
 
 ## Callout
 
-"That's not how I imagined it": a pointer at the live world (used in M3)
+"That's not how I imagined it": a pointer at the live world (T-21)
 
 ```json
 {
@@ -710,6 +712,96 @@ Live status line for one agent (latest per agent is kept)
       "type": "string",
       "minLength": 1,
       "maxLength": 200
+    },
+    "chips": {
+      "description": "Quick chips the caller picked",
+      "maxItems": 4,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "too-fast",
+          "wrong-color",
+          "too-big",
+          "broken"
+        ],
+        "description": "Quick chips on the call-out sheet: too fast, wrong color, too big, broken"
+      }
+    },
+    "label": {
+      "description": "The thing's node name in the game",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "scene": {
+      "description": "Scene file of the thing, relative to the game folder",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "script": {
+      "description": "Script file of the thing, relative to the game folder",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "marker": {
+      "description": "Where on the screenshot the caller pointed",
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "additionalProperties": false
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "confirming",
+        "open",
+        "fixed",
+        "dropped",
+        "failed"
+      ],
+      "description": "confirming: the caller's buddy asked to confirm. open: a task exists. fixed: the task is done and the world updated. dropped: the caller said no. failed: the task failed its gates"
+    },
+    "confirm": {
+      "description": "The one-line question the caller's buddy asked",
+      "type": "string",
+      "maxLength": 280
+    },
+    "laneId": {
+      "description": "The lane whose agent got the task",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "taskId": {
+      "description": "The Board task made from it",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "at": {
+      "description": "Epoch ms when it was made",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
     }
   },
   "required": [
@@ -718,7 +810,113 @@ Live status line for one agent (latest per agent is kept)
     "text"
   ],
   "additionalProperties": false,
-  "description": "\"That's not how I imagined it\": a pointer at the live world (used in M3)"
+  "description": "\"That's not how I imagined it\": a pointer at the live world (T-21)"
+}
+```
+
+## CalloutRequest
+
+POST /parties/:id/callouts body (member token as Bearer): one call-out from the call-out sheet (T-21)
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "text": {
+      "default": "",
+      "description": "What's wrong, in the caller's words (may be empty when a chip says it)",
+      "type": "string",
+      "maxLength": 4000
+    },
+    "chips": {
+      "default": [],
+      "maxItems": 4,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "too-fast",
+          "wrong-color",
+          "too-big",
+          "broken"
+        ],
+        "description": "Quick chips on the call-out sheet: too fast, wrong color, too big, broken"
+      }
+    },
+    "objectId": {
+      "description": "The picked node's bp_id; absent when nothing was hit",
+      "type": "string",
+      "maxLength": 256
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "scene": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "description": "Path relative to the game folder; a trailing / claims a whole folder"
+    },
+    "script": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512,
+      "description": "Path relative to the game folder; a trailing / claims a whole folder"
+    },
+    "pos": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "z"
+      ],
+      "additionalProperties": false
+    },
+    "marker": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "y": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "additionalProperties": false
+    },
+    "screenshot": {
+      "type": "string",
+      "maxLength": 1400000,
+      "pattern": "^data:image\\/(jpeg|png);base64,[A-Za-z0-9+/=]+$"
+    }
+  },
+  "required": [
+    "text",
+    "chips"
+  ],
+  "additionalProperties": false,
+  "description": "POST /parties/:id/callouts body (member token as Bearer): one call-out from the call-out sheet (T-21)"
 }
 ```
 
@@ -1726,6 +1924,168 @@ Agent state outside the Board (not saved; rebuilt by the server)
         "additionalProperties": false
       }
     },
+    "callouts": {
+      "description": "Call-outs in the live world, newest last (T-21)",
+      "maxItems": 50,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+          },
+          "memberId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "screenshotUrl": {
+            "type": "string",
+            "maxLength": 2048,
+            "format": "uri"
+          },
+          "pos": {
+            "description": "World position the member pointed at",
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "z": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "x",
+              "y",
+              "z"
+            ],
+            "additionalProperties": false
+          },
+          "objectId": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "routedTo": {
+            "description": "Lane id or agent the call-out went to",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "chips": {
+            "description": "Quick chips the caller picked",
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "too-fast",
+                "wrong-color",
+                "too-big",
+                "broken"
+              ],
+              "description": "Quick chips on the call-out sheet: too fast, wrong color, too big, broken"
+            }
+          },
+          "label": {
+            "description": "The thing's node name in the game",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "scene": {
+            "description": "Scene file of the thing, relative to the game folder",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "script": {
+            "description": "Script file of the thing, relative to the game folder",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "marker": {
+            "description": "Where on the screenshot the caller pointed",
+            "type": "object",
+            "properties": {
+              "x": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "y": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ],
+            "additionalProperties": false
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "confirming",
+              "open",
+              "fixed",
+              "dropped",
+              "failed"
+            ],
+            "description": "confirming: the caller's buddy asked to confirm. open: a task exists. fixed: the task is done and the world updated. dropped: the caller said no. failed: the task failed its gates"
+          },
+          "confirm": {
+            "description": "The one-line question the caller's buddy asked",
+            "type": "string",
+            "maxLength": 280
+          },
+          "laneId": {
+            "description": "The lane whose agent got the task",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "taskId": {
+            "description": "The Board task made from it",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "at": {
+            "description": "Epoch ms when it was made",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "memberId",
+          "text"
+        ],
+        "additionalProperties": false,
+        "description": "\"That's not how I imagined it\": a pointer at the live world (T-21)"
+      }
+    },
     "build": {
       "type": "object",
       "properties": {
@@ -1759,6 +2119,75 @@ Agent state outside the Board (not saved; rebuilt by the server)
   ],
   "additionalProperties": false,
   "description": "Agent state outside the Board (not saved; rebuilt by the server)"
+}
+```
+
+## PartyGame
+
+The party's live game world (T-22)
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "status": {
+      "type": "string",
+      "enum": [
+        "starting",
+        "running",
+        "stopped",
+        "crashed"
+      ]
+    },
+    "url": {
+      "type": "string",
+      "maxLength": 2048,
+      "description": "WebSocket for the game: a path on this origin (\"/play/<partyId>\", use ws:// or wss:// like the page) or a full ws(s):// URL; \"\" until known"
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 64
+    },
+    "gameSlug": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+    },
+    "token": {
+      "type": "string",
+      "maxLength": 200,
+      "description": "Party game token the game server checks (party members only)"
+    },
+    "players": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Players connected right now"
+    },
+    "restarts": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "error": {
+      "description": "Plain words for the last crash",
+      "type": "string",
+      "maxLength": 2000
+    }
+  },
+  "required": [
+    "status",
+    "url",
+    "version",
+    "gameSlug",
+    "token",
+    "players",
+    "restarts"
+  ],
+  "additionalProperties": false,
+  "description": "The party's live game world (T-22)"
 }
 ```
 
@@ -2257,6 +2686,45 @@ Client to server
       ],
       "additionalProperties": false,
       "description": "Host (or leader): end the Director's current wait now"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
+            }
+          ],
+          "description": "Protocol version (1, 2 or 3)"
+        },
+        "type": {
+          "type": "string",
+          "const": "join-world"
+        },
+        "gameSlug": {
+          "description": "Game folder; default: the party's gameSlug, else the server's default world",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "required": [
+        "v",
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "Start the party's game world if it is not running; the answer is a `game` message"
     },
     {
       "type": "object",
@@ -3569,6 +4037,168 @@ Server to client
                 "additionalProperties": false
               }
             },
+            "callouts": {
+              "description": "Call-outs in the live world, newest last (T-21)",
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_-]+$",
+                    "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                  },
+                  "memberId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_-]+$",
+                    "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                  },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "screenshotUrl": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "format": "uri"
+                  },
+                  "pos": {
+                    "description": "World position the member pointed at",
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      },
+                      "z": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y",
+                      "z"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "objectId": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "routedTo": {
+                    "description": "Lane id or agent the call-out went to",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "chips": {
+                    "description": "Quick chips the caller picked",
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "too-fast",
+                        "wrong-color",
+                        "too-big",
+                        "broken"
+                      ],
+                      "description": "Quick chips on the call-out sheet: too fast, wrong color, too big, broken"
+                    }
+                  },
+                  "label": {
+                    "description": "The thing's node name in the game",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "scene": {
+                    "description": "Scene file of the thing, relative to the game folder",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  },
+                  "script": {
+                    "description": "Script file of the thing, relative to the game folder",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  },
+                  "marker": {
+                    "description": "Where on the screenshot the caller pointed",
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "y": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "confirming",
+                      "open",
+                      "fixed",
+                      "dropped",
+                      "failed"
+                    ],
+                    "description": "confirming: the caller's buddy asked to confirm. open: a task exists. fixed: the task is done and the world updated. dropped: the caller said no. failed: the task failed its gates"
+                  },
+                  "confirm": {
+                    "description": "The one-line question the caller's buddy asked",
+                    "type": "string",
+                    "maxLength": 280
+                  },
+                  "laneId": {
+                    "description": "The lane whose agent got the task",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_-]+$"
+                  },
+                  "taskId": {
+                    "description": "The Board task made from it",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_-]+$"
+                  },
+                  "at": {
+                    "description": "Epoch ms when it was made",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "id",
+                  "memberId",
+                  "text"
+                ],
+                "additionalProperties": false,
+                "description": "\"That's not how I imagined it\": a pointer at the live world (T-21)"
+              }
+            },
             "build": {
               "type": "object",
               "properties": {
@@ -3611,6 +4241,96 @@ Server to client
       ],
       "additionalProperties": false,
       "description": "The whole session, on join and on every change"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 3,
+          "description": "Protocol version"
+        },
+        "type": {
+          "type": "string",
+          "const": "game"
+        },
+        "game": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "starting",
+                    "running",
+                    "stopped",
+                    "crashed"
+                  ]
+                },
+                "url": {
+                  "type": "string",
+                  "maxLength": 2048,
+                  "description": "WebSocket for the game: a path on this origin (\"/play/<partyId>\", use ws:// or wss:// like the page) or a full ws(s):// URL; \"\" until known"
+                },
+                "version": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "gameSlug": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z0-9_-]+$",
+                  "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                },
+                "token": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "Party game token the game server checks (party members only)"
+                },
+                "players": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Players connected right now"
+                },
+                "restarts": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "error": {
+                  "description": "Plain words for the last crash",
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "status",
+                "url",
+                "version",
+                "gameSlug",
+                "token",
+                "players",
+                "restarts"
+              ],
+              "additionalProperties": false,
+              "description": "The party's live game world (T-22)"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "game"
+      ],
+      "additionalProperties": false,
+      "description": "The party's game world: on join (when one exists), on join-world, and on every change"
     }
   ],
   "description": "Server to client"

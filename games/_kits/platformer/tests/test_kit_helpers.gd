@@ -63,8 +63,9 @@ func test_touch_stick_and_button_press_actions() -> void:
 
 func test_plain_entry_checks_each_field_by_name() -> void:
 	assert_true(KitUtil.is_plain_entry({"pos": [1, 2.5], "kind": "enemy", "health": 3.0, "dead": false}))
+	assert_true(KitUtil.is_plain_entry({"pos": [1, 2], "coins": 3, "name": "Sam"}), "T-24b: a player's display name")
 	for bad in [{"health": [1]}, {"kind": 5}, {5: "x"}, {"pos": [1]}, {"pos": [1, NAN]},
-			{"collected": [true]}, {"name": "x"}, {"xp": {}}, {"hp": INF}]:
+			{"collected": [true]}, {"label": "x"}, {"name": 5}, {"name": "x".repeat(65)}, {"xp": {}}, {"hp": INF}]:
 		assert_false(KitUtil.is_plain_entry(bad), str(bad))
 	assert_false(KitUtil.is_state_for({"kit": "arena", "version": 1.5}, "arena", 1))
 	assert_true(KitUtil.is_state_for({"kit": "arena", "version": 1.0}, "arena", 1))
@@ -78,3 +79,15 @@ func test_player_sections_are_keyed_by_name_not_node() -> void:
 	var players := {"Ana: the 50%": {"coins": 3}}
 	assert_true(KitUtil.is_plain_section(players, false))
 	assert_false(KitUtil.is_plain_section(players))
+
+
+func test_player_sections_are_keyed_by_member_id() -> void:
+	for id in ["m1", "a1B2-c_3", "dev-0123abcd", "x".repeat(64), "m-cy~2", "party:7.x"]:
+		assert_true(KitUtil.is_member_id(id), id)
+	for id in ["", "-x", "~2", "a b", "../x", "a/b", "%x", "Ana!", "x".repeat(65), "é"]:
+		assert_false(KitUtil.is_member_id(id), id)
+	assert_true(KitUtil.is_player_section({"m-ana": {"coins": 3, "name": "Ana"}}))
+	assert_true(KitUtil.is_player_section(null))
+	assert_false(KitUtil.is_player_section({"Ana: the 50%": {"coins": 3}}), "names are not member ids")
+	assert_false(KitUtil.is_player_section({"m-ana": {"coins": "3"}}))
+	assert_false(KitUtil.is_player_section([1]))

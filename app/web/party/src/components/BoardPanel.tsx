@@ -187,7 +187,7 @@ function Tasks({ board }: { board: BoardState }) {
 function TaskRow({ task }: { task: Task }) {
   const id = useId();
   return (
-    <li aria-labelledby={id} className={`task task-${task.status}`}>
+    <li aria-labelledby={id} id={`task-${task.id}`} className={`task task-${task.status}`}>
       <span className="task-title" id={id}>
         {task.title}
       </span>

@@ -14,12 +14,13 @@ import type { Request } from "express";
 /** True when the peer address is a trusted proxy. */
 export type TrustedProxy = (address: string) => boolean;
 
-const KEYWORDS: Record<string, string[]> = {
-  loopback: ["127.0.0.0/8", "::1/128"],
-  // RFC 1918 plus IPv6 unique local (Fly's private network is fdaa::/16).
-  private: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"],
-};
-KEYWORDS.uniquelocal = KEYWORDS.private!;
+// RFC 1918 plus IPv6 unique local (Fly's private network is fdaa::/16).
+const PRIVATE = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"];
+const KEYWORDS = new Map<string, string[]>([
+  ["loopback", ["127.0.0.0/8", "::1/128"]],
+  ["private", PRIVATE],
+  ["uniquelocal", PRIVATE],
+]);
 
 /** "::ffff:10.0.0.1" -> "10.0.0.1"; anything else unchanged. */
 function unmap(address: string): string {
@@ -48,7 +49,7 @@ export function parseTrustedProxy(raw: string | undefined): TrustedProxy | undef
     if (!/^\d+$/.test(bits) || prefix > (family === 4 ? 32 : 128)) throw new Error(`TRUSTED_PROXY: bad prefix in "${entry}"`);
     list.addSubnet(addr!, prefix, type);
   };
-  for (const e of entries) for (const x of KEYWORDS[e.toLowerCase()] ?? [e]) add(x);
+  for (const e of entries) for (const x of KEYWORDS.get(e.toLowerCase()) ?? [e]) add(x);
   return (address: string) => {
     const a = unmap(address);
     const family = isIP(a);
@@ -85,17 +86,27 @@ export function deployOriginFromEnv(env: NodeJS.ProcessEnv): DeployOrigin {
         "Without it the origin check and passkeys follow the Host header, and every POST behind a TLS proxy returns 403.",
     );
   }
-  return { publicUrl: raw ? parsePublicUrl(raw) : undefined, trustedProxy: parseTrustedProxy(env.TRUSTED_PROXY) };
+  const publicUrl = raw ? parsePublicUrl(raw) : undefined;
+  // The session cookie's Secure flag follows PUBLIC_URL; never let production drop it by accident.
+  if (publicUrl && env.NODE_ENV === "production" && env.AUTH_INSECURE_COOKIES !== "1") {
+    const u = new URL(publicUrl);
+    if (u.protocol !== "https:" && u.hostname !== "localhost") {
+      throw new Error(`PUBLIC_URL must be https:// in production (got "${raw}"); set AUTH_INSECURE_COOKIES=1 only if you really serve plain http.`);
+    }
+  }
+  return { publicUrl, trustedProxy: parseTrustedProxy(env.TRUSTED_PROXY) };
 }
 
-/** The last (proxy-appended) value of a comma-separated forwarded header. */
-function lastHop(v: string | undefined): string | undefined {
-  const parts = (v ?? "")
+function hops(v: string | undefined): string[] {
+  return (v ?? "")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
-  return parts[parts.length - 1];
 }
+/** The last (proxy-appended) value of a comma-separated forwarded header: the address the trusted proxy saw. */
+const lastHop = (v: string | undefined): string | undefined => hops(v).at(-1);
+/** The first value: the scheme and host the browser used, as Express reads them. Dev only (production uses PUBLIC_URL). */
+const firstHop = (v: string | undefined): string | undefined => hops(v)[0];
 
 const peer = (req: Request): string => req.socket.remoteAddress ?? "";
 const fromTrusted = (req: Request, trusted: TrustedProxy | undefined): boolean => !!trusted && trusted(peer(req));
@@ -106,9 +117,9 @@ export function requestOrigin(req: Request, trusted: TrustedProxy | undefined): 
   let proto = encrypted ? "https" : "http";
   let host = req.headers.host ?? "";
   if (fromTrusted(req, trusted)) {
-    const p = lastHop(req.get("x-forwarded-proto"))?.toLowerCase();
+    const p = firstHop(req.get("x-forwarded-proto"))?.toLowerCase();
     if (p === "https" || p === "http") proto = p;
-    const h = lastHop(req.get("x-forwarded-host"));
+    const h = firstHop(req.get("x-forwarded-host"));
     if (h) host = h;
   }
   return `${proto}://${host}`;

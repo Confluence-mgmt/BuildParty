@@ -6,6 +6,7 @@ import { initialView, reducePartyView } from "../lib/partyState";
 import { loadSeat, saveSeat, type Seat } from "../lib/seat";
 import { PartyScreen, type Layout } from "./PartyScreen";
 import { httpWorldsApi } from "../net/worlds";
+import { httpCalloutsApi } from "../net/callouts";
 
 const DESKTOP = "(min-width: 900px)";
 const TYPING_TIMEOUT_MS = 20_000;
@@ -109,6 +110,8 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
   // "Continue a world" (T-24): needs this tab's host or member token (the latter arrives with the welcome).
   const worldsToken = seat.hostToken ?? loadSeat(partyId)?.memberToken;
   const worlds = useMemo(() => (worldsToken ? httpWorldsApi(partyId, worldsToken) : undefined), [partyId, worldsToken]);
+  // T-21: call-outs post with the same token.
+  const callouts = useMemo(() => (worldsToken ? httpCalloutsApi(partyId, worldsToken) : undefined), [partyId, worldsToken]);
 
   return (
     <PartyScreen
@@ -117,6 +120,7 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
       layout={layout}
       inviteUrl={seat.inviteUrl}
       worlds={worlds}
+      callouts={callouts}
       onDismissNotice={(id) => dispatch({ type: "dismiss-notice", id })}
       onRetry={() => setGeneration((g) => g + 1)}
     />

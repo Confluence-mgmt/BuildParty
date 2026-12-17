@@ -12,14 +12,15 @@
  *   reconnection token (`client.reconnect`) and keeps the same session.
  */
 import { matchMaker, Room, ServerError, type Client } from "@colyseus/core";
-import { ClientMessage, JoinMsg, PROTOCOL_VERSION, type BoardState, type SessionMsg, type WelcomeMsg } from "@buildparty/protocol";
+import { ClientMessage, JoinMsg, PROTOCOL_VERSION, type BoardState, type CalloutRequest, type SessionMsg, type WelcomeMsg } from "@buildparty/protocol";
 import { MAX_MEMBERS, type ActionResult, type BoardError, type BoardEvent } from "@buildparty/board";
 import type { Store } from "./db.ts";
 import { newToken } from "./db.ts";
 import { Party, randomId, type ApplyOutcome, type ServerActionName } from "./party.ts";
 import { diff } from "./patch.ts";
 import { RateLimiter } from "./ratelimit.ts";
-import type { BuddyGateway, BuddyGatewayFactory } from "./buddy.ts";
+import type { BuddyGateway, BuddyGatewayFactory, CalloutResult } from "./buddy.ts";
+import { gameMessage, type GameManager } from "./game.ts";
 
 export interface RoomDeps {
   store: Store;
@@ -32,6 +33,10 @@ export interface RoomDeps {
   chatRate: { perSecond: number; burst: number };
   /** Joins per member (token joins) or one bucket per party (valid invite joins). */
   joinRate: { perSecond: number; burst: number };
+  /** T-22: the party's game world (undefined = game servers off). */
+  games?: GameManager;
+  /** T-22: the world started by join-world when the party has no gameSlug yet. */
+  defaultWorld?: string;
 }
 
 /** Set once by `createPartyServer` before any room is created (single process). */
@@ -84,6 +89,7 @@ export class PartyRoom extends Room {
   private pendingEvents: BoardEvent[] = [];
   private flushScheduled = false;
   private eventChain: Promise<unknown> = Promise.resolve();
+  private offGame?: () => void;
 
   onCreate(options: { partyId?: unknown; internal?: unknown }): void {
     if (!deps) throw new Error("PartyRoom deps are not set");
@@ -112,6 +118,9 @@ export class PartyRoom extends Room {
       sessionChanged: () => this.broadcastSession(),
     });
     this.onMessage("*", (client: Client, type: string | number, message: unknown) => this.handle(client, type, message));
+    this.offGame = this.d.games?.onChange((v) => {
+      if (v.partyId === this.party.id) this.broadcast("game", gameMessage(v));
+    });
   }
 
   onAuth(_client: Client, options: unknown): AuthResult {
@@ -163,6 +172,7 @@ export class PartyRoom extends Room {
     this.publish(this.party.setConnected(memberId, true));
     this.sendFull(client);
     this.sendSession(client);
+    this.sendGame(client);
     void Promise.resolve(this.gateway.onMemberJoined(memberId)).catch((e) => console.error("buddy onMemberJoined", e));
   }
 
@@ -187,6 +197,7 @@ export class PartyRoom extends Room {
     if (memberId) this.publish(this.party.setConnected(memberId, true));
     this.sendFull(client);
     this.sendSession(client);
+    this.sendGame(client);
   }
 
   onLeave(client: Client): void {
@@ -199,6 +210,7 @@ export class PartyRoom extends Room {
 
   async onDispose(): Promise<void> {
     await this.eventChain.catch(() => undefined);
+    this.offGame?.();
     await this.gateway?.close?.();
   }
 
@@ -210,6 +222,12 @@ export class PartyRoom extends Room {
       await c.catch(() => undefined);
       if (c === this.eventChain && !this.flushScheduled && this.pendingEvents.length === 0) return;
     }
+  }
+
+  /** T-21: a member's call-out goes to the party's agents (undefined when they take none). */
+  callout(memberId: string, req: CalloutRequest): Promise<CalloutResult> | undefined {
+    if (!this.party.state.members.some((m) => m.id === memberId)) return Promise.resolve({ ok: false, code: "unknown-member", note: "you are not in this party" });
+    return this.gateway.onCallout?.(memberId, req);
   }
 
   /** Runs a Board action for an agent (Director, buddy). Accepted changes are saved and broadcast. */
@@ -272,6 +290,8 @@ export class PartyRoom extends Room {
         if (!this.chatLimiter.take(memberId)) return this.notice(client, "warn", "your buddy needs a moment", "rate-limited");
         void Promise.resolve(this.gateway.onChat(memberId, msg.text)).catch((e) => console.error("buddy onChat", e));
         return;
+      case "join-world":
+        return void this.joinWorld(client, memberId, msg.gameSlug);
       case "realize-vote":
       case "reject-plan":
       case "skip-wait":
@@ -317,6 +337,40 @@ export class PartyRoom extends Room {
     if (patch.length === 0) return;
     this.seq += 1;
     this.broadcast("state", { v: PROTOCOL_VERSION, type: "state", seq: this.seq, patch });
+  }
+
+  /** T-22: sends the party's world to one client, when one was ever started. */
+  private sendGame(client: Client): void {
+    const v = this.d.games?.view(this.party.id);
+    if (v) client.send("game", gameMessage(v));
+  }
+
+  /**
+   * T-22: start the party's world (or keep the running one) and answer with
+   * a `game` message. Any member may; the game is the party's gameSlug, the
+   * one asked for, or the server's default world.
+   */
+  private async joinWorld(client: Client, memberId: string, asked?: string): Promise<void> {
+    const games = this.d.games;
+    if (!games) return this.notice(client, "warn", "game worlds are off on this server", "not-allowed");
+    const gameSlug = asked ?? this.party.state.party.gameSlug ?? this.d.defaultWorld;
+    if (!gameSlug) return this.notice(client, "warn", "there is no game to join yet", "no-game");
+    const cur = games.view(this.party.id);
+    const live = cur && (cur.status === "running" || cur.status === "starting");
+    const keep = live && cur.gameSlug === gameSlug;
+    // Swapping the world everyone is in is the host's call.
+    if (live && !keep && memberId !== this.party.state.party.hostId) {
+      return this.notice(client, "warn", "only the host can switch the party to another world", "not-allowed");
+    }
+    try {
+      // Always ask the host: a running world comes back as it is, and a world
+      // that is being stopped right now is started again after the stop.
+      await games.start({ partyId: this.party.id, gameSlug, version: keep ? cur.version : "main" });
+    } catch (e) {
+      return this.notice(client, "error", `could not start the world: ${(e as Error).message}`, "world-failed");
+    }
+    const v = games.view(this.party.id);
+    if (v) client.send("game", gameMessage(v));
   }
 
   /**

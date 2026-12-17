@@ -80,6 +80,7 @@ export type BoardEvent =
   | { type: "lane-claimed"; laneId: string; memberId: string; previous?: string }
   | { type: "lane-released"; laneId: string; memberId: string }
   | { type: "plan-proposed"; laneIds: string[]; taskIds: string[] }
+  | { type: "task-added"; taskId: string; laneId: string; laneAdded: boolean }
   | { type: "plan-approved"; by: string }
   | { type: "task-status"; taskId: string; status: z.infer<typeof TaskStatus>; previous: z.infer<typeof TaskStatus> }
   | { type: "path-claimed"; path: string; laneId: string; taskId: string }
@@ -538,6 +539,33 @@ export function proposeTasks(state: BoardState, input: z.input<typeof ProposeInp
   for (const t of tasks) next.tasks.push({ ...t, status: "todo" });
   next.party.planApproved = false;
   return done(next, [{ type: "plan-proposed", laneIds: lanes.map((l) => l.id), taskIds: tasks.map((t) => t.id) }]);
+}
+
+const AddTaskInput = z.object({
+  task: Task.pick({ id: true, laneId: true, title: true, acceptance: true, agent: true }),
+  lane: Lane.pick({ id: true, name: true }).optional().describe("A new lane for the task, held by the Director"),
+});
+
+/**
+ * T-21: one task outside a plan (a call-out the caller confirmed), in an
+ * existing lane or a new Director lane. Unlike proposeTasks it keeps the
+ * plan's approval: the caller's yes is the approval for this one task.
+ */
+export function addTask(state: BoardState, input: z.input<typeof AddTaskInput>): ActionResult {
+  const p = parse(AddTaskInput, input);
+  if ("err" in p) return p.err;
+  const { task, lane } = p.data;
+  if (state.tasks.some((t) => t.id === task.id)) return fail("duplicate-id", `task id ${task.id} is taken`);
+  if (lane) {
+    if (state.lanes.some((l) => l.id === lane.id)) return fail("duplicate-id", `lane id ${lane.id} is taken`);
+    if (task.laneId !== lane.id) return fail("task-lane-mismatch", `task ${task.id} is in lane ${task.laneId}, not the new lane ${lane.id}`);
+  } else if (!state.lanes.some((l) => l.id === task.laneId)) {
+    return fail("unknown-lane", `task ${task.id} points at missing lane ${task.laneId}`);
+  }
+  const next = copy(state);
+  if (lane) next.lanes.push({ ...lane, ownerId: DIRECTOR });
+  next.tasks.push({ ...task, status: "todo" });
+  return done(next, [{ type: "task-added", taskId: task.id, laneId: task.laneId, laneAdded: !!lane }]);
 }
 
 const ActorInput = z.object({ actorId: Id });

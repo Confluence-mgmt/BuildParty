@@ -24,6 +24,8 @@ const ACTIONS = {
   claimLane: board.claimLane,
   releaseLane: board.releaseLane,
   proposeTasks: board.proposeTasks,
+  /** T-21: one call-out task (keeps the plan approved). */
+  addTask: board.addTask,
   approvePlan: board.approvePlan,
   setTaskStatus: board.setTaskStatus,
   claimPath: board.claimPath,

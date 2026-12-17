@@ -21,6 +21,7 @@ config/features=PackedStringArray("4.6", "GL Compatibility")
 [autoload]
 
 Net="*res://addons/bp_net/net.gd"
+Persist="*res://addons/bp_persist/world_saver.gd"
 GameManager="*res://scripts/game_manager.gd"
 Sfx="*res://scripts/sfx.gd"
 

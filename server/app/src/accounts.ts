@@ -93,6 +93,7 @@ export function createAccounts(d: AccountsDeps): Auth {
     NODE_ENV: env.NODE_ENV,
     PUBLIC_URL: d.config.publicUrl ?? "",
     TRUSTED_PROXY: env.TRUSTED_PROXY,
+    AUTH_INSECURE_COOKIES: env.AUTH_INSECURE_COOKIES,
   });
   return createAuth({
     sqlite: d.store.sqlite as unknown as Parameters<typeof createAuth>[0]["sqlite"],

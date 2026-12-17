@@ -1,0 +1,23 @@
+{
+  "name": "@buildparty/gamehost",
+  "version": "0.1.0",
+  "description": "BuildParty game server manager (T-22): one game server per party, local processes or Edgegap, plus the /play/:partyId proxy",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test --test-concurrency=1 tests/*.test.ts",
+    "test:godot": "node --import tsx --test tests/godot/*.test.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "tsx": "^4.23.16"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}

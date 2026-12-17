@@ -1,13 +1,14 @@
 import { useId, useState } from "react";
-import { PROTOCOL_VERSION, type BoardState, type ClientMessage, type PartyMode } from "@buildparty/protocol";
+import { PROTOCOL_VERSION, type BoardState, type ClientMessage, type PartyGame, type PartyMode } from "@buildparty/protocol";
 import { canSteer, nextPhase } from "../lib/board";
+import { WorldPanel } from "./WorldPanel";
 import type { WorldsApi } from "../net/worlds";
 import { ContinueWorlds } from "./ContinueWorlds";
 
 const v = PROTOCOL_VERSION;
 type Send = (msg: ClientMessage) => void;
 
-export function PartyPanel({ board, me, send, inviteUrl, worlds }: { board: BoardState; me?: string; send: Send; inviteUrl?: string; worlds?: WorldsApi }) {
+export function PartyPanel({ board, me, send, inviteUrl, game, worlds }: { board: BoardState; me?: string; send: Send; inviteUrl?: string; game?: PartyGame; worlds?: WorldsApi }) {
   return (
     <div className="party">
       <p className="phase">
@@ -18,6 +19,7 @@ export function PartyPanel({ board, me, send, inviteUrl, worlds }: { board: Boar
         <a href="/account">Save my stuff</a> to keep this party on any device.
       </p>
       <Members board={board} me={me} />
+      <WorldPanel game={game} send={send} who={me ? { id: me, name: board.members.find((m) => m.id === me)?.name } : undefined} />
       {canSteer(board, me) && <HostControls board={board} me={me!} send={send} />}
       {worlds && <ContinueWorlds api={worlds} isHost={me === board.party.hostId} />}
       <StatusLines board={board} />

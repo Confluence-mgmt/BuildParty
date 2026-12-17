@@ -1,4 +1,4 @@
-.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test
+.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test callout-test
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test
+test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test callout-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
@@ -16,14 +16,38 @@ test: packages-test web-test auth-test app-test harness-test gates-test flow-tes
 # On CI the screenshots are also printed as base64 (scripts/ci/mp-shots.sh).
 mp-test:
 	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
-	  sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 >/dev/null; fi
+	  scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt; fi
 	scripts/ci/import.sh games/mp-smoke
 	python3 scripts/ci/mp_check.py games/mp-smoke
 	scripts/ci/export-web.sh games/mp-smoke
 	cd tests/mp && npm ci --no-audit --no-fund --loglevel=error
-	@if [ "$$CI" = "true" ]; then cd tests/mp && npx playwright install --with-deps chromium >/dev/null; fi
+	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd tests/mp && npx playwright install --with-deps chromium >/dev/null; fi
 	GODOT=$$(scripts/ci/install-godot.sh) node tests/mp/web_check.mjs build/ci/mp-smoke/web games/mp-smoke build/ci/mp-smoke/web-check
 	@if [ "$$CI" = "true" ]; then scripts/ci/mp-shots.sh build/ci/mp-smoke; fi
+
+# T-22 game server manager (server/gamehost): typecheck, tests with a fake game
+# server (start, connect, idle stop, crash and restart, caps, two parties
+# isolated, the /play proxy, Edgegap against a mocked API), then the real thing:
+# two headless Godot mp-smoke worlds, a Godot player each through the proxy.
+gamehost-test:
+	cd server/gamehost && npm ci --no-audit --no-fund --loglevel=error
+	cd server/gamehost && npm run typecheck && npm test
+	cd server/gamehost && GODOT=$$(../../scripts/ci/install-godot.sh) npm run test:godot
+
+# T-21 call-outs (server/agents/callout): typecheck, router tests with mocked
+# models (an owned lane, an unowned lane, an unknown object, confirm and
+# drop, Fixed), then the acceptance check on real Godot: a scripted call-out
+# on a platformer coin and an open-world beacon (scripts/ci/callout_check.py,
+# rendered under Xvfb) becomes a task in the right lane with its screenshot.
+callout-test:
+	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
+	  scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt; fi
+	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
+	for d in server/flow server/agents/buddy server/agents/producer; do \
+	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
+	cd server/agents/callout && npm ci --no-audit --no-fund --loglevel=error
+	cd server/agents/callout && npm run typecheck && npm test
+	cd server/agents/callout && GODOT=$$(../../../scripts/ci/install-godot.sh) npm run test:godot
 
 # T-19 multiplayer kits: every Godot check per kit (import, GUT, Web export,
 # screenshot, and kit_check.py: a server, 2 clients and a late joiner converge).
@@ -54,7 +78,7 @@ packages-test:
 web-test: packages-test
 	cd app/web && npm ci --no-audit --no-fund --loglevel=error
 	cd app/web && npm run typecheck && npm test && npm run build
-	@if [ "$$CI" = "true" ]; then cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
+	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
 	cd app/web && npx playwright test
 
 # T-27 accounts (server/auth): passkeys with a software authenticator, cookie
@@ -75,8 +99,10 @@ app-test:
 	test -d server/agents/director/node_modules || (cd server/agents/director && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/agents/producer/node_modules || (cd server/agents/producer && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/agents/feedback/node_modules || (cd server/agents/feedback && npm ci --no-audit --no-fund --loglevel=error)
+	test -d server/agents/callout/node_modules || (cd server/agents/callout && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/harness/node_modules || (cd server/harness && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/assets/node_modules || (cd server/assets && npm ci --no-audit --no-fund --loglevel=error)
+	test -d server/gamehost/node_modules || (cd server/gamehost && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/auth/node_modules || (cd server/auth && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/worlds/node_modules || (cd server/worlds && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/app && npm ci --no-audit --no-fund --loglevel=error
@@ -89,9 +115,9 @@ app-test:
 # in app/web/test-results/party-e2e/. CI job `party-e2e`.
 party-e2e:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
-	for d in server/flow server/harness server/assets server/auth server/worlds server/agents/buddy server/agents/director server/agents/producer server/agents/feedback server/app app/web; do \
+	for d in server/flow server/harness server/assets server/auth server/worlds server/agents/buddy server/agents/director server/agents/producer server/agents/feedback server/agents/callout server/app app/web; do \
 	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
-	@if [ "$$CI" = "true" ]; then cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
+	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
 	cd app/web && npx playwright test -c playwright.party.config.ts --trace off
 
 # Run the party server locally on :2567 (SQLite in server/app/data/).
@@ -123,7 +149,7 @@ gates-test:
 	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
 	cd server/gates && npm ci --no-audit --no-fund --loglevel=error
 	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
-	  sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 >/dev/null; fi
+	  scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt; fi
 	cd server/gates && npm run typecheck && npm test && npm run test:godot
 
 # Live reviewer with real Claude: neon pink against a muted style bible is

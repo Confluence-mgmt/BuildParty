@@ -1,0 +1,102 @@
+import { useEffect, useId, useRef, useState } from "react";
+import type { CalloutChip } from "@buildparty/protocol";
+import { calloutRequest, CHIPS, thingName, type GameCallout } from "../lib/callout";
+import type { CalloutsApi } from "../net/callouts";
+
+/**
+ * T-21: "that's not how I imagined it". The game's screenshot with a marker
+ * where the friend pointed, quick chips and a text box. Sending posts a
+ * call-out; the friend's buddy then asks to confirm in chat.
+ */
+export function CalloutSheet({ callout, api, onClose, onSent }: { callout: GameCallout; api: CalloutsApi; onClose: () => void; onSent?: () => void }) {
+  const id = useId();
+  const [text, setText] = useState("");
+  const [chips, setChips] = useState<CalloutChip[]>([]);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string>();
+  const box = useRef<HTMLTextAreaElement>(null);
+  const thing = thingName(callout);
+
+  useEffect(() => {
+    box.current?.focus();
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+
+  const toggle = (c: CalloutChip) => setChips((cur) => (cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]));
+  const canSend = (text.trim().length > 0 || chips.length > 0) && !sending;
+
+  async function send() {
+    if (!canSend) return;
+    setSending(true);
+    setError(undefined);
+    try {
+      await api.send(calloutRequest(callout, text, chips));
+      onSent?.();
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="callout-backdrop">
+      <div className="callout-sheet" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`}>
+        <h2 id={`${id}-title`}>What's wrong with the {thing}?</h2>
+        {callout.screenshot ? (
+          <figure className="callout-shot">
+            <img src={callout.screenshot} alt={`The game where you pointed at the ${thing}`} />
+            {callout.marker && (
+              <span
+                className="callout-marker"
+                data-testid="callout-marker"
+                aria-hidden="true"
+                style={{ left: `${callout.marker.x * 100}%`, top: `${callout.marker.y * 100}%` }}
+              />
+            )}
+          </figure>
+        ) : (
+          <p className="callout-noshot">No screenshot from the game.</p>
+        )}
+        <div className="callout-chips" role="group" aria-label="Quick picks">
+          {CHIPS.map((c) => (
+            <button key={c.id} type="button" className="chip" aria-pressed={chips.includes(c.id)} onClick={() => toggle(c.id)}>
+              {c.label}
+            </button>
+          ))}
+        </div>
+        <label htmlFor={`${id}-text`}>Say it your way</label>
+        <textarea
+          id={`${id}-text`}
+          ref={box}
+          rows={3}
+          maxLength={4000}
+          value={text}
+          placeholder={`e.g. the ${thing} should be slower`}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+        />
+        {error && (
+          <p className="notice notice-warn" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="row callout-actions">
+          <button type="button" disabled={!canSend} onClick={() => void send()}>
+            {sending ? "Sending…" : "Send call-out"}
+          </button>
+          <button type="button" className="secondary" onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

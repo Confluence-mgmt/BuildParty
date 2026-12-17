@@ -93,6 +93,7 @@ test("every client message type parses", () => {
     { type: "realize-vote", answer: "b" },
     { type: "reject-plan", reason: "more caves" },
     { type: "skip-wait" },
+    { type: "join-world" },
     { type: "playtest-start", minutes: 5 },
     { type: "playtest-end" },
     { type: "rollback", version: 1, confirm: true },
@@ -101,7 +102,7 @@ test("every client message type parses", () => {
     const r = parseClientMessage({ v: PROTOCOL_VERSION, ...m });
     assert.ok(r.success, `${m.type}: ${r.error?.message}`);
   }
-  assert.equal(ClientMessage.options.length, 14);
+  assert.equal(ClientMessage.options.length, 15);
 });
 
 test("client messages need the current version and a known type", () => {
@@ -214,4 +215,34 @@ test("version 3 (T-16): playtest, rollback, sprint and versions; older client me
   };
   assert.equal(parseServerMessage(session).success, true);
   assert.equal(parseServerMessage({ ...session, session: { ...session.session, playtest: { ...session.session.playtest, stage: "dancing" } } }).success, false);
+});
+
+test("T-22: join-world and the game message", () => {
+  assert.equal(parseClientMessage({ v: 3, type: "join-world" }).success, true);
+  assert.equal(parseClientMessage({ v: 3, type: "join-world", gameSlug: "mp-smoke" }).success, true);
+  assert.equal(parseClientMessage({ v: 3, type: "join-world", gameSlug: "../etc" }).success, false);
+  const game = { status: "running", url: "/play/p1", version: "main", gameSlug: "mp-smoke", token: "t", players: 1, restarts: 0 };
+  assert.equal(parseServerMessage({ v: 3, type: "game", game }).success, true);
+  assert.equal(parseServerMessage({ v: 3, type: "game", game: null }).success, true);
+  assert.equal(parseServerMessage({ v: 3, type: "game", game: { ...game, status: "exploded" } }).success, false);
+  assert.equal(parseServerMessage({ v: 3, type: "game", game: { ...game, error: "exited (code 1)", status: "crashed" } }).success, true);
+});
+
+test("T-21 call-outs: request body, statuses and the session list", async () => {
+  const { CalloutRequest, Session } = await import("../src/index.ts");
+  const shot = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
+  const ok = CalloutRequest.safeParse({ text: "the slime is too fast", chips: ["too-fast"], objectId: "enemy_3", scene: "kit/scenes/Enemy.tscn", marker: { x: 0.5, y: 0.25 }, screenshot: shot });
+  assert.equal(ok.success, true);
+  assert.equal(CalloutRequest.safeParse({ chips: ["broken"] }).success, true, "a chip alone says what's wrong");
+  assert.equal(CalloutRequest.safeParse({ text: "" }).success, false, "needs text or a chip");
+  assert.equal(CalloutRequest.safeParse({ text: "x", chips: ["too-slow"] }).success, false, "unknown chip");
+  assert.equal(CalloutRequest.safeParse({ text: "x", screenshot: "https://evil.example/a.png" }).success, false, "screenshots are data URLs");
+  assert.equal(CalloutRequest.safeParse({ text: "x", screenshot: "data:image/svg+xml;base64,PHN2Zz4=" }).success, false, "no SVG");
+  assert.equal(CalloutRequest.safeParse({ text: "x", scene: "../../etc/passwd" }).success, false);
+  assert.equal(CalloutRequest.safeParse({ text: "x", marker: { x: 2, y: 0 } }).success, false);
+  assert.equal(CalloutRequest.safeParse({ text: "x", memberId: "m1" }).success, false, "the server picks the member");
+  const c = { id: "co1", memberId: "m1", text: "too fast", status: "open", laneId: "l1", taskId: "co-co1", chips: ["too-fast"], at: 1 };
+  assert.equal(Callout.safeParse(c).success, true);
+  assert.equal(Callout.safeParse({ ...c, status: "lost" }).success, false);
+  assert.equal(Session.safeParse({ stage: "built", callouts: [c] }).success, true);
 });

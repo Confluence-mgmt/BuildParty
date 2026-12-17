@@ -1,0 +1,25 @@
+{
+  "name": "@buildparty/callout",
+  "version": "0.1.0",
+  "description": "BuildParty call-outs (T-21): route a pointer at the live world to the lane that owns it, confirm with the caller's buddy, draft a task with acceptance checks (Sonnet, vision), run it with the lane's agent, say Fixed",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:godot": "node --import tsx --test tests/godot/*.test.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.22.0",
+    "tsx": "^4.23.16",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
