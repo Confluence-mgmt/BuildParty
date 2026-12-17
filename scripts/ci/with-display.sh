@@ -9,9 +9,11 @@
 set -uo pipefail
 WAIT=${BP_XVFB_WAIT:-20}   # seconds per try
 TRIES=${BP_XVFB_TRIES:-3}
+[ "$TRIES" -ge 1 ] 2>/dev/null || TRIES=1
 XVFB=${BP_XVFB:-Xvfb}
 log=$(mktemp) || { echo "with-display.sh: mktemp failed" >&2; exit 70; }
 xvfb=
+why="no try ran"
 trap 'if [ -n "$xvfb" ]; then kill "$xvfb" 2>/dev/null; wait "$xvfb" 2>/dev/null; fi; rm -f "$log"' EXIT
 n=90
 for try in $(seq 1 "$TRIES"); do
