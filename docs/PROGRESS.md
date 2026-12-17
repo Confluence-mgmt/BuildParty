@@ -254,9 +254,11 @@ from one sentence.
   `reload: lr.hook()` on the local host, a route serving `patchDir`, `track()`
   when a party's world starts from its own game build, and `onMerged` on the
   party's harness runs (today worlds run the image's build and studio
-  builds are dry, so there is nothing to wire it to yet). (2) Kits get the
-  Reload addon with `sync_reload.py --register` (after T-24b, which edits the
-  kits' `project.godot`); until then only the test's kit copy has it. (3) Web
+  builds are dry, so there is nothing to wire it to yet). (2) Register the
+  Reload addon in the kits (`sync_reload.py games/_kits/<kit> --register`,
+  plus the kit contract's autoload list in `tests/games/test_kits.py`); only
+  the test's kit copy has it today (the test passes on main with T-24b's
+  member-keyed players and Persist). (3) Web
   clients: the patch URL is resolved on the page's origin and the restart
   path reloads the page, which serves the image's build: per-party web builds
   are needed for restart-path changes to reach web players. (4) T-16 rollback
