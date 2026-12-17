@@ -1,4 +1,4 @@
-.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test gamestore-test safety-test safety-live
+.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test safety-test safety-live
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test gamestore-test safety-test
+test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test safety-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
@@ -63,6 +63,20 @@ livereload-test:
 	@if [ "$$CI" = "true" ]; then for f in build/livereload/shots/*.png; do \
 	  if [ -f "$$f" ]; then echo "::group::$$f base64"; base64 -w0 "$$f"; echo; echo "::endgroup::"; fi; done; \
 	  cat build/livereload/timings.json; fi
+
+# T-20b hot reload wired into the party server, with real Godot: the
+# platformer kit as a party's own game under the real game host and /play
+# proxy, 2 headless friends downloading patches through the members-only
+# /patches route, the real agents (fake models) and call-out router: a live
+# change, "Fixed" only after world.reloaded, a broken fix rolled back and the
+# folder put back, a late joiner, the restart path, a change while the world
+# is off. Events and logs in build/live-world/.
+live-world-test: app-test-deps
+	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
+	  scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt; fi
+	cd server/app && GODOT=$$(../../scripts/ci/install-godot.sh) ../../scripts/ci/with-display.sh node --import tsx --test --test-concurrency=1 tests/godot/*.test.ts
+	@if [ "$$CI" = "true" ]; then for f in build/live-world/shots/*.png; do \
+	  if [ -f "$$f" ]; then echo "::group::$$f base64"; base64 -w0 "$$f"; echo; echo "::endgroup::"; fi; done; fi
 
 # T-23 live merge queue (server/mergequeue): typecheck, unit tests (rebase,
 # gate cache, stacked batches, call-outs first and fairness, Director
@@ -155,7 +169,10 @@ auth-test:
 # test with a server restart, and a SIGKILL crash-restart test; T-15 adds the
 # real buddy in a real room (imports server/agents/buddy and server/flow). Needs
 # the shared packages built (packages-test, or the line below when run alone).
-app-test:
+app-test: app-test-deps
+	cd server/app && npm run typecheck && npm test
+
+app-test-deps:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/agents/buddy/node_modules || (cd server/agents/buddy && npm ci --no-audit --no-fund --loglevel=error)
@@ -168,10 +185,9 @@ app-test:
 	test -d server/gamehost/node_modules || (cd server/gamehost && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/auth/node_modules || (cd server/auth && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/worlds/node_modules || (cd server/worlds && npm ci --no-audit --no-fund --loglevel=error)
-	test -d server/gamestore/node_modules || (cd server/gamestore && npm ci --no-audit --no-fund --loglevel=error)
-	test -d server/safety/node_modules || (cd server/safety && npm ci --no-audit --no-fund --loglevel=error)
-	cd server/app && npm ci --no-audit --no-fund --loglevel=error
-	cd server/app && npm run typecheck && npm test
+	for d in server/gates server/livereload server/mergequeue server/gamestore server/safety; do \
+	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
+	test -d server/app/node_modules || (cd server/app && npm ci --no-audit --no-fund --loglevel=error)
 
 # T-15 M2 acceptance: three browsers (host on desktop, two friends on phones)
 # against the real party server with the real agents and fake models ($0):

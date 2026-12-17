@@ -11,6 +11,7 @@ import type { CalloutsApi } from "../net/callouts";
 import { calloutIsOurs, listenForCallouts, type GameCallout } from "../lib/callout";
 import { CalloutSheet } from "./CalloutSheet";
 import { CalloutsPanel } from "./CalloutsPanel";
+import { WorldToast } from "./WorldToast";
 
 export type Layout = "phone" | "desktop";
 type TabKey = "chat" | "board" | "party";
@@ -87,6 +88,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
       <div className="screen desktop">
         {sheet}
         <Notices view={view} onDismiss={onDismissNotice} onRetry={onRetry} />
+        <WorldToast reload={view.reload} />
         <PhaseBanner board={board} me={me} session={view.session} send={send} />
         <div className="columns">
           <aside aria-label="Party" className="col col-party">
@@ -115,6 +117,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
     <div className="screen phone">
       {sheet}
       <Notices view={view} onDismiss={onDismissNotice} onRetry={onRetry} />
+      <WorldToast reload={view.reload} />
       <PhaseBanner board={board} me={me} session={view.session} send={send} />
       <div
         role="tablist"

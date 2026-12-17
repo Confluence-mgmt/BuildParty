@@ -17,6 +17,13 @@ export interface ManagerOptions {
   idleMs?: number;
   /** Called with plain words when a party's world needs the party's attention. */
   notice?: (partyId: string, text: string) => void;
+  /**
+   * T-20b hot reload: every start (join, continue, restore restart) goes
+   * through this first; it may pick the version to run (the party's own live
+   * build). Not called for a hot-reload restart (`keepToken`), which already
+   * names its build.
+   */
+  beforeStart?: (req: StartRequest) => StartRequest | Promise<StartRequest>;
 }
 
 export class GameManager {
@@ -29,7 +36,7 @@ export class GameManager {
 
   constructor(
     readonly host: GameHost,
-    private readonly opts: ManagerOptions = {},
+    private opts: ManagerOptions = {},
   ) {
     this.idleMs = opts.idleMs ?? 10 * 60_000;
     this.unsubscribe = host.onChange((info) => this.onHostChange(info));
@@ -45,9 +52,9 @@ export class GameManager {
   async start(req: StartRequest): Promise<StartResult> {
     if (this.closed) throw new Error("the game host is shutting down");
     const prev = this.starting.get(req.partyId) ?? Promise.resolve(undefined);
-    const run = prev.catch(() => undefined).then(() => {
+    const run = prev.catch(() => undefined).then(async () => {
       if (this.closed) throw new Error("the game host is shutting down");
-      return this.host.start(req);
+      return this.host.start(await this.prepare(req));
     });
     this.starting.set(req.partyId, run);
     try {
@@ -77,7 +84,7 @@ export class GameManager {
           return undefined;
         }
         if (this.closed) throw new Error("the game host is shutting down");
-        return this.host.start(req);
+        return this.host.start(await this.prepare(req));
       });
     this.starting.set(req.partyId, run);
     try {
@@ -135,7 +142,7 @@ export class GameManager {
         this.clearIdle(partyId);
         await this.host.stop(partyId, reason);
         if (stoppedSince()) return undefined;
-        return this.host.start({ partyId, gameSlug: cur.gameSlug, version: cur.version });
+        return this.host.start(await this.prepare({ partyId, gameSlug: cur.gameSlug, version: cur.version }));
       });
     this.starting.set(partyId, run);
     try {
@@ -144,6 +151,15 @@ export class GameManager {
     } finally {
       if (this.starting.get(partyId) === run) this.starting.delete(partyId);
     }
+  }
+
+  /** T-20b: set (or replace) the beforeStart hook after construction (the app wires hot reload later). */
+  setBeforeStart(fn: ManagerOptions["beforeStart"]): void {
+    this.opts.beforeStart = fn;
+  }
+
+  private async prepare(req: StartRequest): Promise<StartRequest> {
+    return req.keepToken || !this.opts.beforeStart ? req : this.opts.beforeStart(req);
   }
 
   view(partyId: string): GameView | undefined {

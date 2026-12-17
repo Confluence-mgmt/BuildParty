@@ -403,12 +403,19 @@ export class MergeQueue {
       this.n++;
       for (const b of accepted) b.it.state = "going-live";
       this.emit();
-      const r = this.o.live
-        ? await this.o.live.apply({
-            gameDir: this.o.liveDir, version, changes,
-            who: [...new Set(changes.map((c) => c.ownerId ?? c.laneId))].join(", "),
-            task: changes.map((c) => c.title).join("; "),
-          }).catch((e: Error) => ({ ok: false, error: e.message, ms: undefined, lagging: undefined }))
+      // T-20b: an adapter that throws synchronously is a failed live step too
+      // (inside the promise chain, so the folder below always goes back).
+      const live = this.o.live;
+      const r = live
+        ? await Promise.resolve()
+            .then(() =>
+              live.apply({
+                gameDir: this.o.liveDir, version, changes,
+                who: [...new Set(changes.map((c) => c.ownerId ?? c.laneId))].join(", "),
+                task: changes.map((c) => c.title).join("; "),
+              }),
+            )
+            .catch((e: unknown) => ({ ok: false, error: e instanceof Error ? e.message : String(e), ms: undefined, lagging: undefined }))
         : { ok: true as const, ms: 0 };
       // The world went back to the previous version (T-20 rolls itself back): so does the folder.
       if (!r.ok) applyFiles(this.o.liveDir, before);
