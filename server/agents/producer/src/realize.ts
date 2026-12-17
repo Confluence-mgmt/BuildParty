@@ -73,6 +73,9 @@ export interface VoteReply {
   note?: string;
 }
 
+/** T-32c: resumed (parked) work asks the host again when the per-task estimate moved more than this. */
+export const REESTIMATE_CHANGE = 0.2;
+
 export class RealizeSession {
   events: RealizeEvent[] = [];
   stage: Stage = "idle";
@@ -100,6 +103,8 @@ export class RealizeSession {
   private charged = new Set<string>();
   /** T-32b: the cost estimate waiting for the host's yes, if any. */
   costAsk?: string;
+  /** T-32c: the per-task cost the last build went ahead on (said yes to, or small enough not to ask). */
+  agreedTaskUsd?: number;
 
   constructor(private o: RealizeOptions) {
     this.art = new ArtDirector(o.artDirector, o.frames);
@@ -110,13 +115,12 @@ export class RealizeSession {
     if (!budgets.party(partyId).hooks.board) budgets.attach(partyId, { board: () => o.link.board() });
     if (o.harness) {
       // T-32b: each task's cost goes on the party's meter; at 100% of the budget new tasks wait for the host to raise it.
-      const runner = meteredRunner(
-        admitted(o.harness.runner, partyId, (c) => {
-          const lane = this.board().lanes.find((l) => l.id === c.laneId);
-          this.o.link.act("pushStatus", { agent: laneAgent(c.laneId), text: `${lane?.name ?? c.laneId}: waiting for budget (the host can raise it)`.slice(0, 280), pct: 0 });
-        }),
-        partyId,
-      );
+      // T-32c: metered inside admitted, so a task's real cost is on the meter before its estimate is released
+      // (else a waiting job could start in the gap where the finished one counts neither as held nor as spent).
+      const runner = admitted(meteredRunner(o.harness.runner, partyId), partyId, (c) => {
+        const lane = this.board().lanes.find((l) => l.id === c.laneId);
+        this.o.link.act("pushStatus", { agent: laneAgent(c.laneId), text: `${lane?.name ?? c.laneId}: waiting for budget (the host can raise it)`.slice(0, 280), pct: 0 });
+      });
       this.adapter = new HarnessAdapter(o.link, { gameDir: o.gameDir, outDir: o.harness.outDir, runner, emit: (e) => this.emit(e), paused: (laneId) => this.paused.has(laneId) });
     }
     // T-32b: the buddies record scope choices next to this game; a buddy's lane claim goes through realize.
@@ -548,11 +552,22 @@ export class RealizeSession {
     if (n && this.stage === "built" && this.adapter && !this.adapter.running) void this.runParked().catch(() => undefined);
   }
 
-  /** Parked tasks picked up after the build finished: run them now (each change still goes through the gates). */
+  /**
+   * Parked tasks picked up after the build finished: run them now (each
+   * change still goes through the gates). T-32c: a fresh estimate first,
+   * against what is left of the budget now; the host is asked again when it
+   * moved more than 20% from the cost the build went ahead on, or when it is
+   * big anyway (confirmCost's usual rule).
+   */
   private async runParked(): Promise<void> {
     if (!this.adapter) return;
     this.stage = "building";
     try {
+      const tasks = this.adapter.pending.length;
+      const per = budgets.party(this.o.link.partyId).taskUsd();
+      const agreed = this.agreedTaskUsd ?? per;
+      const moved = per > 0 && (agreed > 0 ? Math.abs(per - agreed) / agreed > REESTIMATE_CHANGE : true);
+      await this.cost(() => this.confirmCost(tasks, moved ? { was: agreed * tasks } : {}));
       await this.cost(() => this.adapter!.runAll());
     } finally {
       this.stage = "built";
@@ -698,12 +713,16 @@ export class RealizeSession {
    * build waits for the host's yes, in chat or on the meter. Free (dry) runs
    * and small jobs go straight on.
    */
-  private async confirmCost(tasks: number): Promise<void> {
+  private async confirmCost(tasks: number, again: { was?: number } = {}): Promise<void> {
     const partyId = this.o.link.partyId;
     const meter = budgets.party(partyId);
     const per = meter.taskUsd();
     const est = per * tasks;
-    if (!budgets.isBig(est, tasks)) return;
+    const reask = again.was !== undefined && est > 0;
+    if (!reask && !budgets.isBig(est, tasks)) {
+      this.agreedTaskUsd = per;
+      return;
+    }
     const st = this.board();
     const host = st.party.hostId;
     const hostName = st.members.find((m) => m.id === host)?.name ?? "the host";
@@ -713,7 +732,8 @@ export class RealizeSession {
     const left = meter.view().remainingUsd;
     const over = est > left ? ` That's more than the ${usd(left)} left, so the last tasks will wait until you raise the budget.` : "";
     this.o.link.act("pushStatus", { agent: "producer", text: `Waiting for ${hostName}'s OK: about ${usd(est)} for ${tasks} tasks`.slice(0, 280), pct: 0 });
-    this.o.link.say(host, `Before the studio starts: this build is ${tasks} tasks, about ${usd(est)} (around ${usd(per)} each). Go ahead? Say "yes", "not now" to hold it, or "cancel".${over}`);
+    const changed = reask ? ` The estimate changed since you said yes (was about ${usd(again.was!)}).` : "";
+    this.o.link.say(host, `Before the studio starts: this build is ${tasks} task${tasks === 1 ? "" : "s"}, about ${usd(est)} (around ${usd(per)} each).${changed} Go ahead? Say "yes", "not now" to hold it, or "cancel".${over}`);
     for (const m of st.members) if (m.id !== host) this.o.link.say(m.id, `The build is about ${usd(est)} for ${tasks} tasks. Waiting for ${hostName}'s OK.`);
     chatAsks.open(partyId, {
       id,
@@ -735,6 +755,7 @@ export class RealizeSession {
     chatAsks.close(partyId, id);
     this.costAsk = undefined;
     if (!yes) throw new Error("the build was cancelled before it started");
+    this.agreedTaskUsd = per;
     this.emit({ type: "cost-approved", askId: id });
     this.o.link.act("pushStatus", { agent: "producer", text: `${hostName} said yes: building ${tasks} tasks`.slice(0, 280), pct: 0 });
   }

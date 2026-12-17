@@ -77,6 +77,7 @@ describe("Remix page", () => {
   it("no saved world: only start fresh", async () => {
     show(fakeApi({}, { ...info, hasWorld: false }));
     expect(await screen.findByRole("radio", { name: /Start from their world/ })).toBeDisabled();
+    expect(screen.getByText(/start fresh only/)).toBeInTheDocument();
   });
 
   it("a license block explains why and offers no Remix button", async () => {

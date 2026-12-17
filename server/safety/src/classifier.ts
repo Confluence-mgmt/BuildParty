@@ -4,6 +4,7 @@
 // failure, refusal or missing answer blocks too (fail closed).
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { recordSpend } from "../../budget/src/registry.ts";
 import { z } from "zod";
 import { LEVELS, type ContentLevel } from "./levels.ts";
 import { CATEGORIES, policyText, type Category } from "./policy.ts";
@@ -136,7 +137,10 @@ export class ClaudeSafetyClassifier implements SafetyClassifier {
       output_config: { effort: "low", format: zodOutputFormat(VerdictSchema) },
       messages: [{ role: "user", content }],
     });
-    this.spentUsd += costOf(res.usage as Usage);
+    const spent = costOf(res.usage as Usage);
+    this.spentUsd += spent;
+    // T-32c: on the budget meter too (the publish's party scope, else the global bucket).
+    recordSpend(spent, "publish safety check");
     if (res.stop_reason === "refusal") throw new ClassifierError("the safety model refused to check this");
     const out = res.parsed_output?.verdicts;
     if (!out) throw new ClassifierError("the safety model gave no answer");

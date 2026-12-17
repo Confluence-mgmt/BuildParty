@@ -61,8 +61,14 @@ export interface CreditLink {
 /** The original a remix started from, plus that original's own chain (nearest first). */
 export interface RemixOf extends CreditLink {
   chain: CreditLink[];
-  /** The original's commit the remix started from (set by create()): the export credits only work after it. */
+  /**
+   * The remix point (set by create()): the export credits only work after it.
+   * T-30b: the remix repo's own first commit (the snapshot); remixes made
+   * before T-30b hold the original's commit here.
+   */
   commit?: string;
+  /** T-30b: the git tree id of the scrubbed snapshot the remix started from (set by create()). */
+  snapshotHash?: string;
   /** The original's pitch and build lines, for the Director's remix opening. */
   base?: { pitch: string; genre?: string; mechanics: string[] };
 }
@@ -91,7 +97,7 @@ function claimDir(dir: string): boolean {
 
 export interface CreateOptions {
   credits?: string[];
-  /** T-30 (fromTag only): makes the game a remix. Its credits start empty; the original's makers live here. */
+  /** T-30 (fromSnapshot only, T-30b): makes the game a remix. Its credits start empty; the original's makers live here. */
   remixOf?: RemixOf;
   message?: string;
   author?: Author;
@@ -100,8 +106,25 @@ export interface CreateOptions {
 export type CreateSource =
   /** A kit, template or fixture folder: copied without .git, .godot and .buildparty. */
   | { fromKit: string; kitName?: string }
-  /** Another game's version (its full history up to that tag comes along). */
-  | { fromTag: { gameId: string; version: string } };
+  /** Another game's version (its full history up to that tag comes along). Not for remixes: see fromSnapshot. */
+  | { fromTag: { gameId: string; version: string } }
+  /**
+   * T-30b (remix): one new commit, no history, holding only the files of
+   * another game's version that `select` keeps; "rewrite" files go through
+   * `rewrite` first (the public export's scrub). See `publicSnapshot()` in
+   * export.ts.
+   */
+  | { fromSnapshot: SnapshotSource };
+
+/** What a snapshot copies of a game's version (T-30b). */
+export interface SnapshotSource {
+  gameId: string;
+  version: string;
+  /** Per committed file: copy it as is, copy it rewritten, or leave it out (undefined). */
+  select: (path: string) => "keep" | "rewrite" | undefined;
+  rewrite: (path: string, body: Buffer) => Buffer;
+  message?: string;
+}
 
 export interface GameStoreOptions {
   /** Folder holding <id>.git and <id>/ (the party server's gamesDir). */
@@ -256,6 +279,9 @@ export class GameStore {
       this.writeMeta(m);
       return o.credits?.length ? this.credit(id, ...o.credits) : m;
     }
+    if ("fromSnapshot" in src) return this.createFromSnapshot(id, src.fromSnapshot, o, createdAt);
+    // A remix never carries the original's history (T-30b): it must come from a scrubbed snapshot.
+    if (o.remixOf) throw new Error("a remix is made from a snapshot (fromSnapshot), not from a tag's history");
     const from = src.fromTag;
     const commit = this.resolve(from.gameId, from.version);
     // The workspace is made by attach (git worktree add), from the empty claimed folder.
@@ -271,12 +297,84 @@ export class GameStore {
       createdAt,
       kit: parent.kit,
       fromTag: { gameId: from.gameId, version: from.version },
-      credits: o.remixOf ? [] : [...parent.credits],
+      credits: [...parent.credits],
       origin: "tag",
-      ...(o.remixOf ? { remixOf: { ...structuredClone(o.remixOf), commit } } : {}),
     };
     this.writeMeta(m);
     return o.credits?.length ? this.credit(id, ...o.credits) : m;
+  }
+
+  /**
+   * T-30b: a new game whose repo starts with ONE commit (no parent) holding
+   * only the selected files of another game's version. Nothing else of the
+   * original's repo is copied: no history (so no secret deleted before
+   * publishing), no tags, no unselected file. Unchanged files are copied as
+   * the exact blobs (one pack of just those objects); rewritten ones are
+   * written fresh. The link to the original is metadata (`remixOf`).
+   */
+  private createFromSnapshot(id: string, from: SnapshotSource, o: CreateOptions, createdAt: string): GameMeta {
+    checkGameId(from.gameId);
+    checkVersion(from.version);
+    if (!this.exists(from.gameId)) throw new NotFoundError(`no game ${from.gameId}`);
+    const src = this.repoDir(from.gameId);
+    const commit = this.resolve(from.gameId, from.version);
+    const entries: { mode: string; sha: string; path: string; how: "keep" | "rewrite" }[] = [];
+    for (const line of git(["ls-tree", "-r", "-z", "--full-tree", commit], { gitDir: src }).split("\0")) {
+      if (!line) continue;
+      const tab = line.indexOf("\t");
+      const [mode, type, sha] = line.slice(0, tab).split(" ");
+      const path = line.slice(tab + 1);
+      // Only plain files and links (no submodule commits); rewritten files must be plain files.
+      if (type !== "blob") continue;
+      const how = from.select(path);
+      if (!how || (how === "rewrite" && mode === "120000")) continue;
+      entries.push({ mode, sha, path, how });
+    }
+    const repo = this.repoDir(id);
+    const index = join(repo, "snapshot-index");
+    try {
+      git(["init", "-q", "--bare", "-b", MAIN, repo]);
+      const keep = [...new Set(entries.filter((e) => e.how === "keep").map((e) => e.sha))];
+      if (keep.length) {
+        const pack = gitRaw(["pack-objects", "-q", "--stdout"], { gitDir: src, input: keep.join("\n") + "\n" }).stdout;
+        git(["unpack-objects", "-q"], { gitDir: repo, input: pack });
+      }
+      const lines: string[] = [];
+      for (const e of entries) {
+        let sha = e.sha;
+        if (e.how === "rewrite") {
+          const body = gitRaw(["cat-file", "blob", e.sha], { gitDir: src }).stdout;
+          sha = git(["hash-object", "-w", "--stdin"], { gitDir: repo, input: from.rewrite(e.path, body) }).trim();
+        }
+        lines.push(`${e.mode} ${sha}\t${e.path}`);
+      }
+      const env = { gitDir: repo, indexFile: index };
+      git(["read-tree", "--empty"], env);
+      if (lines.length) git(["update-index", "-z", "--index-info"], { ...env, input: lines.join("\0") + "\0" });
+      const tree = git(["write-tree"], env).trim();
+      const root = git(["commit-tree", tree, "-m", (from.message ?? `Remix of ${from.gameId} ${from.version}`).slice(0, 2000)], { gitDir: repo, author: o.author ?? STORE_AUTHOR }).trim();
+      git(["update-ref", `refs/heads/${MAIN}`, root], { gitDir: repo });
+      rmSync(index, { force: true });
+      // The workspace is made by attach (git worktree add), from the empty claimed folder.
+      rmSync(this.workspaceDir(id), { recursive: true, force: true });
+      this.attach(id);
+      const parent = this.meta(from.gameId);
+      const m: GameMeta = {
+        id,
+        createdAt,
+        kit: parent.kit,
+        fromTag: { gameId: from.gameId, version: from.version },
+        credits: o.remixOf ? [] : [...parent.credits],
+        origin: "tag",
+        ...(o.remixOf ? { remixOf: { ...structuredClone(o.remixOf), commit: root, snapshotHash: tree } } : {}),
+      };
+      this.writeMeta(m);
+      return o.credits?.length ? this.credit(id, ...o.credits) : m;
+    } catch (e) {
+      rmSync(this.workspaceDir(id), { recursive: true, force: true });
+      rmSync(repo, { recursive: true, force: true });
+      throw e;
+    }
   }
 
   /**
