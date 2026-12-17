@@ -61,7 +61,15 @@ Every PR updates this file. Workers: read this first, then your task file in
   It works in a scratch folder that is removed; only logs, JSON and
   screenshots land in `build/studio/run/baseline/`. Failed tasks now log
   their whole report, each gate's verdict and the head of the last gate
-  feedback (reason and build log, not the fixed debugger instructions). The game PRs were not opened: the
+  feedback (reason and build log, not the fixed debugger instructions).
+- $0 dry runs on main after PR #18 (runs 50014075718, 50014079127,
+  50014083734): all three kits fail the baseline at the same step, the
+  Genex whole-project load (`genex-check`); import, GUT, Web export and
+  screenshot pass. The log tail showed only the sandbox's socket-scan noise
+  and no Godot error line, so the load likely timed out (120 s) or exited
+  non-zero without printing an error. Fix in progress: the build log drops
+  that noise and ends with one `ERROR: genex-check failed: <timeout | exit
+  code>, <files loaded>, <error lines>` line, then a dry run reads it. The game PRs were not opened: the
   repo setting "Allow GitHub Actions to create and approve pull requests" is
   off (needs Mike; the play links work without it).
 

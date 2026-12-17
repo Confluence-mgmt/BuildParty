@@ -123,8 +123,11 @@ export class GodotChecks implements CheckRunner {
         cpuSeconds: 300,
       });
       const gout = g.stdout + "\n" + g.stderr;
+      const ok = genexCheckOk(g.code, gout);
       out += "\n" + gout;
-      steps.push({ name: "genex-check", ok: genexCheckOk(g.code, gout) });
+      // Say why it failed on the last line, where the log tail always shows it.
+      if (!ok) out += "\n" + genexFailure(g.code, g.signal, g.timedOut, g.durationMs, gout);
+      steps.push({ name: "genex-check", ok });
     }
     const shot = join(outDir, basename(copyDir), "screenshot.png");
     const ok = r.code === 0 && !r.timedOut && steps.length > 0 && steps.every((s) => s.ok);
@@ -133,7 +136,7 @@ export class GodotChecks implements CheckRunner {
       steps: r.timedOut ? [...steps, { name: "timeout", ok: false }] : steps,
       screenshot: existsSync(shot) ? shot : undefined,
       logPath,
-      logTail: tail(out, 12000),
+      logTail: tail(quiet(out), 12000),
       durationMs: Date.now() - started,
     };
   }
@@ -155,6 +158,22 @@ export function parseSteps(output: string): CheckStep[] {
 
 export function genexCheckOk(code: number | null, output: string): boolean {
   return code === 0 && /GENEX_CHECKED \d+/.test(output) && !/(SCRIPT ERROR|Parse Error|^ERROR:)/m.test(output);
+}
+
+/** One line on why the whole-project load failed: timeout, crash, exit code, or the errors Godot printed. */
+export function genexFailure(code: number | null, signal: string | null, timedOut: boolean, ms: number, output: string): string {
+  const errors = output.split("\n").filter((l) => /^(SCRIPT ERROR|Parse Error|ERROR:)/.test(l)).length;
+  const done = /GENEX_CHECKED (\d+)/.exec(output)?.[1];
+  const how = timedOut ? `timed out after ${Math.round(ms / 1000)} s` : signal ? `killed by ${signal}` : `exit code ${code}`;
+  return `ERROR: genex-check failed: ${how}, ${done ? `${done} files loaded` : "did not finish loading"}, ${errors} error line(s), ${Math.round(ms / 1000)} s`;
+}
+
+/** The sandbox's socket-scan notes ("find: ...: Permission denied") are noise in a build log; the full log keeps them. */
+export function quiet(log: string): string {
+  return log
+    .split("\n")
+    .filter((l) => !/^find: .*: Permission denied$/.test(l) && !/^confine\.sh: (read-only \/|socket scan could not list)/.test(l))
+    .join("\n");
 }
 
 export function tail(s: string, n: number): string {
