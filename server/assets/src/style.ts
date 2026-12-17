@@ -53,7 +53,7 @@ export function buildPrompt(kind: AssetKind, subject: string, s: Style, transpar
     s.shapes.length > 0 && `Shapes: ${s.shapes.join("; ")}.`,
     s.do.length > 0 && `Do: ${s.do.join("; ")}.`,
     s.dont.length > 0 && `Don't: ${s.dont.join("; ")}.`,
-    transparent ? "Transparent background." : kind === "sprite" || kind === "icon" ? "Plain flat background in one colour." : "",
+    transparent ? "Transparent background. No drop shadows, no ground shadow, no outer glow." : kind === "sprite" || kind === "icon" ? "Plain flat background in one colour." : "",
     "Original artwork: no existing characters, logos, brands or text from other games.",
     // T-31: the party's content level.
     level ? imageLevelRule(level) : "",

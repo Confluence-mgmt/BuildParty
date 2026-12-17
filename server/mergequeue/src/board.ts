@@ -56,7 +56,7 @@ export function outcomeLine(c: Change, o: Outcome): BoardLine {
     case "rejected":
       return { agent, text: `Not merged: ${o.reason}`.slice(0, 280), pct: 100 };
     case "conflict-lost":
-      return { agent, text: `Not merged: ${o.reason}`.slice(0, 280), pct: 100 };
+      return { agent, text: `Parked, not lost: ${o.reason}`.slice(0, 280), pct: 100 };
     case "rework":
       return { agent, text: `Back to the worker: ${o.reason}`.slice(0, 280), pct: 0 };
     default:

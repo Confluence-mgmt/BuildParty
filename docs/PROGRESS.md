@@ -59,7 +59,10 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-43 | M5 wave 2: onboarding and first-run polish in `app/web` ([task](tasks/T-43-onboarding.md)). Landing page (`party/src/components/Landing.tsx`): "Make games with your friends and your AI buddies", **Start a party in 2 taps** (tap 1 opens the start sheet with the name prefilled from the last name used or a suggestion like "Pixel Fox", tap 2 "Open my lobby"; mode behind a fold), Browse games, How it works, 3 examples from the gallery (most played, topped up with built-in starters on a new server). Lobby first run: the buddy's two-sentence greeting with the three steps (client-side until the real buddy speaks), a 3-card inline tour (never a dialog; Skip or Let's go, remembered per browser in `buildparty.tourDone`), share sheet (`ShareSheet.tsx`: link + Copy, "Copy for Discord" text with the best pitch, the phone's Share menu, QR code via `qrcode-generator` 2.0.4, MIT), lone host card ("Just you so far", Go solo = start ideate + open chat). Empty states: Board with no pitches ("Tell my buddy an idea"), gallery filter with no match (Clear filters), empty gallery, My games. Error pages (`ErrorPage.tsx`, also at `/oops/<kind>`): not found (every unknown path), invite expired (404/410 invite), party full (invite `full` or the room's "party is full"), game hidden (gallery 404), server busy (429/5xx or unreachable, Try again). T-31b follow-up 2 done: the gallery and a game page ask "Show teen/mature games?" when the server caps the viewer's level (`viewerLevel` in the list, 403 `gate: "level"`), and `setViewerLevel(level, true)` sends `confirm: true` for guests. PWA: `party/public/manifest.webmanifest`, icons 192/512/maskable/apple-touch, no service worker. Tests: `tests/unit/onboarding.test.tsx` (34; also the Discord text cannot ping `@everyone`), `tests/e2e/onboarding.spec.ts` (phone and desktop: landing to a lobby with an invite link in exactly 2 counted taps; error pages and real 404/bad-invite paths; empty gallery, empty filter, the level gate and empty My games; manifest and icons; also fixed the gallery search row scrolling sideways at 360 px), existing specs moved to the 2-tap start; screenshots `docs/screenshots/T-43/` | T-43 PR |
 | T-48 | Usage, not budget: players and hosts never see money ([task](tasks/T-48-usage-not-budget.md), decision 0048). The host's Party tab shows **Building this month** (`UsageMeter.tsx`: one calm bar with a percentage; near the allowance "You're close to this month's building allowance; your plan resets on <date>"; at it "Building pauses until <date>, or upgrade your plan" with a placeholder link `/account#plan`; big jobs "this is a big one, it'll take a while. Go ahead?" with Yes / Not now; "What used it" as shares per lane). Hosts have no raise control; an admin account (`isAdmin`) gets an "Admin: dollars" fold (`UsageAdmin.tsx`: spent, per lane, per agent, estimates, raise and set). Plan approval shows the tasks per lane, "Should take about N minutes" and, for the host, "Uses about X% of this month's building" from 2%. Buddy, Producer, call-out and meter lines reworded (`server/budget/src/words.ts`: reset date, build minutes); the status line is "Building this month: X% used"; buddy AGENT.md says to ask big jobs in plain words. Accounting unchanged (T-32b/c). **Strings check** `tools/strings/check.py` in `make lint` (allowlist `tools/strings/allowlist.txt`), tests `tests/test_user_strings.py` (seeded violations). Tests: `tests/unit/budget.test.tsx` (usage, admin dollars, plan approval), Playwright `tests/e2e/phone.spec.ts` (meter and plan approval at 360 px), server/budget and producer tests assert no money words in what people hear; screenshots `docs/screenshots/T-48/` (before: `docs/screenshots/T-32b/phone-budget-*`) | T-48 PR |
 | T-33 | **M4 done.** M4 integration, two friend groups keep and remix end to end ([task](tasks/T-33-m4-e2e.md)). `make remix-e2e` (CI job `remix-e2e` in `ci`, about 3 min locally): the party server as `npm start` wires it (fake models, a scripted lane agent, `server/app/tests/remix-e2e/server.ts`), real Godot, 5 browsers. Mo (admin) makes an account and the server restarts with `ADMIN_ACCOUNT_IDS`; group A (Ana, Ben, desktop) save their stuff with passkeys, build on the platformer kit, playtest v1, publish publicly (checks pass); group B: Gus (phone, logged out) finds it in the gallery, plays the real Godot build in the sandboxed frame, reads the recipe, taps Remix as a guest, saves his stuff, lands in the remix party with the original's pitch; Hal joins; they keep the base, build, and Gus's "make jumps higher" goes live in the remix's world (live patch); playtest v1, Gus publishes. Asserts: B's credit chain is "Remix of <A> by Ana" with a link; B's gallery build has the change; the original counts 1 remix; B's export zip (no chat file) imports headless with 0 errors; A unpublished: B still plays, credit "original removed"; Ana, Ben and Hal (separate networks, as behind Fly's proxy) report B: hidden for a logged-out visitor and gone from the list; Mo restores it from /admin. Integration fixes (debug log D-007, D-008): party builds were T-15's dry status page, so every published game's Play opened a task list, not the game: `WebPlayBuilder` (`server/app/src/webbuild.ts`) exports the game for the web with Godot when the server has it (`GODOT`, set in the image; `BP_PLAY_BUILD` dry or web), own user and PID namespace (the server's process and its secrets out of sight), minimal environment, `prlimit` caps, process group killed at 5 min, one export at a time, log outside `/play`, a failed export keeps the last good build and reports not ok; a playtest freeze copied the page of the last plan build, so changes that went live since (requests, call-outs) were missing from the frozen and published version: `rebuiltPreview` rebuilds from the frozen tag first. `SAFETY_MODELS` picks the publish classifier's models apart from the chat's. Live variant `make remix-live` / harness-live suite `remix` (real worker for Gus's change, Haiku publish checks, under $10, manual, **never run**). Tests: `server/app/tests/webbuild.test.ts`, `tests/test_e2e.py` (job and suite); screenshots `docs/screenshots/T-33/`; decision 0033 | T-33 PR |
+| T-51 | M7: lane disagreements follow the spec ([task](tasks/T-51-lane-disagreements.md), decision 0051, [feature page](features/merge-queue.md)). Two lanes change the same lines: a clean merge applies with nobody asked; otherwise both sides pause, the Director posts a conflict card ("Ben wants X, Ana wants Y", demo frames when there are any, its own pick marked), both owners are asked through their buddies; agree (or one doesn't mind): done; disagree: leader mode the leader decides (a leader who owns a side: their answer stands), everyone/inspire mode a quick group vote (tie or no votes: the Director's pick); the Director (Opus, `server/agents/director/src/conflict.ts`, rules in `agents/director/AGENT.md`) may offer a merged version as a third option. Host timeout (default 3 min): the Director's pick applies, announced, one-tap Undo (`director.undo(id, (p) => queue.restore(p))`: rebased and gated, a later friend's edit to the same file is merged or decided again, never overwritten; undone only once live; parks what it replaces). The loser is parked, never deleted (`ParkingLot`, optional folder survives restarts), its owner's buddy is offered a rework; every decision is a `DecisionRecord` for the task history. The T-23 "live version wins" path is gone: `conflict-lost` needs a decision id and a parked id, else the change goes back to its worker. Board card `app/web/party/src/components/ConflictCard.tsx` (screenshot `docs/screenshots/T-51/`, rendered from the component; unstyled beyond the base theme until UI-1). Tests: `server/mergequeue/tests/disagreements.test.ts` (10), the 4-lane sim checks records and parked losers, `server/agents/director/tests/conflict.test.ts`, `app/web/tests/unit/conflict.test.tsx`, edge-row test now leader mode. Not wired into the live party yet (T-47) | T-51 PR |
+| T-24e | Join reliability and short-lived world tickets ([task](tasks/T-24e-join-reliability.md), decision 0024e; from the PR 65/66 spot-check). `Net.join` sets the client's `auth_timeout` to 15 s too (Godot's 3 s default was still on the client side: the likely "Cy" world-e2e flake), and a join that fails before it is in is tried once more on a **freshly fetched ticket**, then stops with a clear error (`Net.failure_text`, shown by the kits). Net fetches a fresh ticket right before every join and retry and never reuses one: on the web from the party page that opened the game (`?fresh=1`; `window.parent.postMessage` and BroadcastChannel `bp-ticket`; the page's `serveWorldTickets` mints through `POST /parties/:id/ticket` with its own token), natively from `--ticket-from=<url>` + `--ticket-token=`. World tickets last **2 minutes** (`WORLD_TICKET_TTL_SECONDS`; route and `game` message, renewed under a minute left), so a copied ticket cannot take a member's seat after that; play-link tickets keep 12 h; the proxy's revoke recheck looks past expiry (seats already in stay, revoked tokens still close). The web shell keeps an open world frame's URL when only its ticket changed, and matches call-outs to their world without the ticket. The `/play` proxy logs every close with a reason code (`[gamehost] /play close ... reason="auth timeout"`: bad ticket, slot full, not running, auth timeout, refused by world, peer closed, world closed, flood, too big, revoked, ...). Limiter: loopback exempt only outside production (`NODE_ENV`), and a per-IPv6-/48 bucket per class (8x per-client) next to the /64 one. Tests: `server/gamehost/tests/godot/join-retry.test.ts` (real Godot: a stalled auth recovers on one retry with a new ticket and is logged as an auth timeout; a second failure shows the error; no fresh ticket for the retry stops instead of reusing the link's), `server/gamehost/tests/proxy-close-log.test.ts`, `server/app/tests/world-tickets.test.ts` (2-minute tickets, expired replay refused while the real player stays, fresh per fetch, recheck keeps expired seats), `server/app/tests/limits-t24e.test.ts`, `server/auth/tests/world-ttl.test.ts`, `app/web/tests/unit/worldTickets.test.tsx`, GUT `test_net_util.gd` (ticket URL helpers) | T-24e PR |
 | T-49 | M7: documentation is a repo rule ([task](tasks/T-49-docs-rule.md), decision [0049](decisions/0049-docs-rule.md)). `docs/README.md` indexes every doc (sub-indexes `docs/tasks/README.md`, `docs/decisions/README.md`); `tests/test_docs.py` (in `make test`, so `ci`) fails when a markdown file under `docs/` is not linked, when an index link is broken, or when a feature page lacks its 5 sections. 21 pages in `docs/features/` (the 19 shipped areas plus kits and playtest; budget is `usage.md`), `docs/architecture.md` (system map; games on Godot's WebSocket multiplayer behind `Net`, Colyseus only for the party room, decision 0018; lane disagreements today and T-51's rule), `docs/spend-log.md` (T-08b batches 1 to 6, $52.19 metered, batch 7 pending), `docs/launch.md` "Needs Mike". CLAUDE.md: standing rules (document everything, Mike always away, spend log and $180 stop, borrow first) and the stack line fixed (no Colyseus GDExtension for games). Dev reviewer `.claude/agents/reviewer.md` check 6: no docs update = REQUEST CHANGES naming the page. The in-product reviewer gate stays code-blind with no docs line (0049 says why) | T-49 PR |
+| T-52 | M7: free asset catalog, library first, no keys ([task](tasks/T-52-asset-catalog.md), decision 0052, [feature page](features/assets.md)). `server/assets/catalog/`: licence classes A (CC0, OFL fonts), B (CC-BY 3.0/4.0 with a stored TASL credit line), C (Fab, Mixamo, paid, uploads: private, non-remixable, non-gallery only), X refused (NC, ND, SA, GPL art, unknown, NoAI for model edits); mirror builder for Kenney and Quaternius (pack page zip link or pinned URL), Poly Haven (API, 1k glTF and PNG maps, required attribution) and ambientCG (API v3, 1K-PNG zips) into the T-28 ObjectStore with one generic User-Agent, 250 ms politeness, URL cache and sha256 pins (`catalog.lock.json`, changed files refused); one card per asset (id, source, page, SPDX, class, author, credit, kind, tags, style tags, formats, preview, triangles or pixels, sheet frames); `npm run catalog -- build/search/stats`. `server/assets/tools/`: `search` (keyword + synonyms, Haiku 5.5 expand and re-rank when `BUILDPARTY_MODELS=live`), `get`, `import` (into `assets/library/<source>/<pack>/`, Godot `.import` for GLB/glTF/OBJ/PNG/OGG/WAV/MP3/fonts, SpriteFrames `.tres` for sheets, `library` line in `.buildparty/assets.json`, `.buildparty/credits.json`; class C refused unless private), `credits`, `ASSET_TOOL_SPECS` (not registered with the worker yet: T-54b/T-53). Router fixes from Rosebud: URL references (files flattened to white, served from `.buildparty/refs/`, OpenAI edits `image_url`), corner flood-fill background removal, "No drop shadows", blank outputs rejected, unique temp files. `agents/asset-maker/AGENT.md` is library first. Tests in `make assets-test`: fixture packs for 4 CC0 sources through the real adapters, refusals, cache and pins, search with mocked Haiku, imports, class C refusal, 6 router-fix tests, real `godot --import` of GLB, glTF, PNG sheet, OGG and WAV. **Real mirror not run yet** (this sandbox blocks the sites; runs wherever they are reachable) | T-52 PR |
 
 ## In progress
 
@@ -348,6 +351,41 @@ restore work. Models are mocked: CI spends $0. Local run Dec 17 2026: 2.9 min.
 - Gallery builds cannot keep Godot `user://` saves (sandboxed frame, no
   storage): known since T-29, the kits still start and play alone.
 
+## T-24e: follow-ups
+
+1. **Shared-address lockout** (spot-check finding 7, guess-level): friends
+   behind one home, school or LAN-party address share the per-client
+   buckets, so one tab in a reconnect loop (auth class) can stall the others'
+   ticket fetches and sign-ins. Fix idea: for requests with a valid member or
+   session credential, check the per-account bucket first and give the
+   address bucket extra room (for example 3x).
+2. A stolen world ticket still works for up to two minutes. A one-time `jti`
+   checked by the `/play` proxy would close that window.
+3. When worlds move to their own origin (parked for Mike), BroadcastChannel
+   no longer reaches the party page from a game **tab**; frames keep working
+   (`postMessage` to the parent). The tab path then needs `window.opener`
+   (drop `rel="noopener"` on Join world) or a relay.
+4. A game tab whose party page was closed cannot rejoin after two minutes
+   (a live patch catch-up or world restart falls back to the link's ticket,
+   which has expired, and stops with "could not get a new ticket"). By
+   design: reopen the world from the party page. Keep the party page open.
+5. Same-origin scripts can see the broker's BroadcastChannel answers and the
+   game's `window.__bpTicketAnswer` callback. Today same-origin code can read
+   seat tokens anyway; revisit when worlds move to their own origin (answer
+   frames by `postMessage` only, keep the callback out of `window`).
+6. Party builds at `/party-worlds/...` (party-written code) are served on
+   the party page's own origin with no sandbox (older than T-24e): that code
+   can ask the ticket broker or read its answers, as it can already do
+   anything the signed-in user can there. New task: serve party builds from
+   their own origin or a sandboxed frame, as the gallery does.
+7. **Cy flake:** not seen since the fix. Local `make world-e2e` passed
+   (3.6 min, past the 2-minute ticket life, through the server restart); its
+   `/play` close log shows only `peer closed` x3 and `world closed` x3 (the
+   tabs closing at the restart): no auth timeout, no retry, no fall-back to a
+   link ticket. CI's world-e2e on this PR is the next check. If Cy drops
+   again, the server log line `[gamehost] /play close ... member=...` says
+   why (an `auth timeout` there means the auth window is still too short).
+
 ## T-49: docs rule, notes for the next worker
 
 - Every PR: update your area's `docs/features/<area>.md`, add your task file
@@ -359,6 +397,26 @@ restore work. Models are mocked: CI spends $0. Local run Dec 17 2026: 2.9 min.
 - T-48: rename words in `docs/features/usage.md` if needed. T-51: update
   `docs/architecture.md` "Lane disagreements". T-50: add
   `docs/features/voice.md` (same 5 sections) and fix the buddies page limit.
+
+## T-52: asset catalog follow-ups
+
+- Run the real mirror once where kenney.nl, quaternius.com, polyhaven.com
+  and ambientcg.com are reachable (`cd server/assets && npm run catalog --
+  build`), commit nothing from `data/`, and check `npm run catalog -- stats`.
+  Quaternius packs without a zip link on their page need a checked
+  `download` URL in `server/assets/catalog/sources.json`.
+- T-52b: enforce classes at publish and remix (class C blocks publish; class
+  B credit lines into the recipe and the remix chain from
+  `.buildparty/credits.json`), bring-your-own uploads as class C.
+- T-54b / T-53: register `ASSET_TOOL_SPECS` with the worker and the Asset
+  Scout; the functions are in `server/assets/tools/index.ts`.
+- UI-8: asset browser in the Party Room on top of `search` and previews.
+- `recordAsset` in the router is read-modify-write: two routers writing the
+  same game's manifest at the same moment can drop a line (temp files no
+  longer collide; the race itself predates T-52).
+- Fetcher checks only the final URL of a redirect chain for https (the
+  sha256 pin limits the harm); follow redirects by hand if a source starts
+  redirecting through http.
 
 ## T-55: persona playtests, notes for the next worker
 
@@ -387,7 +445,8 @@ restore work. Models are mocked: CI spends $0. Local run Dec 17 2026: 2.9 min.
 - Limits are per machine. With more than one machine (Fly scale-out) they
   need a shared store or Fly's own limits.
 - A reverse proxy on the same host needs `TRUSTED_PROXY=loopback`, or every
-  client counts as loopback and is not rate-limited.
+  client counts as loopback (T-24e: in production that is one shared,
+  limited client; elsewhere loopback is not rate-limited).
 - The numbers in `DEFAULT_LIMITS` are guesses for 2 to 6 friends behind one
   home address; tune them from `bp_http_refused_total` once hosted.
 - Nothing needs Mike.
@@ -751,9 +810,8 @@ root `.git` (worktree pointer) is allowed by the check; nothing can load from it
 
 ## T-32b: follow-ups
 
-1. Two friends ask for opposite changes: when both lane owners pick their
-   own version the merge queue keeps the live one (T-23 `DirectorResolver`);
-   the spec says the leader or a vote decides. Small merge-queue task.
+1. Done by T-51: owners, then the leader or a vote, timeout with undo, the
+   loser parked (see "T-51: follow-ups").
 2. Live world crashes: the world restarts on the same version and ticket and
    players can join again, but the game client does not reconnect by itself
    yet (netcode auto-reconnect, T-20 follow-up).
@@ -770,6 +828,26 @@ root `.git` (worktree pointer) is allowed by the check; nothing can load from it
    to the Board's `party.budgetUsd` (protocol field), so other clients show the
    old number; the meter (host only) is right.
 6. The meter polls every 4 s; a protocol `budget` message would make it live.
+
+## T-51: follow-ups
+
+1. **Wire it into the live party (T-47).** `server/app/src/queue.ts` makes
+   the queue without a Director, so a real party's clash still goes back to
+   the worker. Plug in `DirectorResolver` with the hooks listed in
+   `docs/features/merge-queue.md`: a buddy question type for owners
+   (mine/theirs/either/merged), the leader's pick, the Board vote session
+   (UI-3 hidden votes), `ClaudeConflictRecommender` with the party meter,
+   T-08c demo frames, a `ParkingLot` folder per party under the data dir,
+   the task history for the recipe page, and the host timeout setting.
+2. **Board protocol card.** `ConflictCard.tsx` renders the server's
+   `ConflictCardView`, but the protocol has no conflict card message yet
+   (packages/protocol); add it with the wiring, then mount the card in the
+   Board panel (after UI-1's restyle).
+3. The queue now waits at least the host's timeout plus a minute; a case
+   whose change was superseded mid-way still records its decision (harmless,
+   the parked copy is kept).
+4. A clash with 2 or more other lanes at once still goes back to the worker
+   (no single pair to ask).
 
 ## T-32c: follow-ups
 
