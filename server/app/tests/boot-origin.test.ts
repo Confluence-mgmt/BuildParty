@@ -16,6 +16,7 @@ function boot(env: Record<string, string | undefined>) {
   const clean = { ...process.env };
   delete clean.PUBLIC_URL;
   delete clean.TRUSTED_PROXY;
+  delete clean.AUTH_INSECURE_COOKIES;
   const child = spawn(process.execPath, ["--import", "tsx", "src/main.ts"], {
     cwd: appDir,
     env: { ...clean, HOST: "127.0.0.1", DATABASE_PATH: tmpDb(), BUILDPARTY_MODELS: "none", ...env },
@@ -58,5 +59,21 @@ test("NODE_ENV=production with PUBLIC_URL and TRUSTED_PROXY boots; a proxied HTT
   } finally {
     child.kill("SIGTERM");
     await new Promise((res) => (state.code !== undefined ? res(null) : child.once("exit", res)));
+  }
+});
+
+test("NODE_ENV=production with a plain-http PUBLIC_URL off localhost fails at boot; AUTH_INSECURE_COOKIES=1 lets it start", async () => {
+  const refused = boot({ NODE_ENV: "production", PORT: String(await freePort()), PUBLIC_URL: "http://party.example.com" });
+  await until(() => refused.state.code !== undefined, `process exit (output: ${refused.state.out})`, 20000);
+  assert.notEqual(refused.state.code, 0);
+  assert.match(refused.state.out, /PUBLIC_URL must be https:\/\/ in production/);
+
+  const optedOut = boot({ NODE_ENV: "production", PORT: String(await freePort()), PUBLIC_URL: "http://party.example.com", AUTH_INSECURE_COOKIES: "1" });
+  try {
+    await until(() => optedOut.state.out.includes("party server on") || optedOut.state.code !== undefined, `server start (output: ${optedOut.state.out})`, 20000);
+    assert.match(optedOut.state.out, /party server on/);
+  } finally {
+    optedOut.child.kill("SIGTERM");
+    await new Promise((res) => (optedOut.state.code !== undefined ? res(null) : optedOut.child.once("exit", res)));
   }
 });

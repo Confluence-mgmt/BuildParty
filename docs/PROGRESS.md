@@ -163,7 +163,10 @@ Optional; accounts work without any of these.
    (`requireUserVerification: false`, for security keys without a PIN); a
    host who continues on a new device gets a member token but not a new host
    token (host-only HTTP routes such as new invites still need the first
-   browser). The `trust proxy` follow-up is done by T-27b (`TRUSTED_PROXY`).
+   browser). The `trust proxy` follow-up is done for the passkey rate limit
+   by T-27b (`TRUSTED_PROXY`); the party server's `POST /parties` limiter
+   (`server/app/src/server.ts`) still keys on `req.ip` (one bucket behind
+   Fly) and should switch to `clientAddress(req, trustedProxy)` (T-32).
 
 ## M2: what needs Mike
 

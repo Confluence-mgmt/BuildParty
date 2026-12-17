@@ -10,6 +10,10 @@ services:
       - "${BP_PORT:-2567}:2567"
     environment:
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:2567}
+      # T-27b: behind a TLS proxy set TRUSTED_PROXY; for plain http off
+      # localhost (e.g. a LAN address) set AUTH_INSECURE_COOKIES=1.
+      TRUSTED_PROXY: ${TRUSTED_PROXY:-}
+      AUTH_INSECURE_COOKIES: ${AUTH_INSECURE_COOKIES:-}
       # Optional: the studio harness needs it for live builds; nothing else does.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
