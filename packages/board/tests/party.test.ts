@@ -26,6 +26,7 @@ test("createBoard puts the host in the lobby; leader mode makes the host leader"
   assert.ok(BoardState.safeParse(r.state).success);
   const l = ok(createBoard({ partyId: "p1", host: { id: "m1", name: "Mike" }, budgetUsd: 0, mode: "leader" }));
   assert.equal(l.state.party.leaderId, "m1");
+  err(createBoard({ partyId: "p1", host: { id: "director", name: "D" }, budgetUsd: 20 }), "duplicate-id");
   err(createBoard({ partyId: "p 1", host: { id: "m1", name: "Mike" }, budgetUsd: 20 }), "invalid-input");
   err(createBoard({ partyId: "p1", host: { id: "m1", name: "Mike" }, budgetUsd: -5 }), "invalid-input");
 });

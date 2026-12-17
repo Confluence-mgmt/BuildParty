@@ -216,7 +216,9 @@ from one sentence.
   leaving leader hands leadership back to the host [guess]. Work starts only
   after `approvePlan` (host, or leader in leader mode); a new proposal resets
   approval; `done` needs build, playtest and reviewer all `pass`, and
-  done/failed release that task's path claims. `applyClientMessage` routes
+  done/failed release that task's path claims (and
+  cannot claim new ones); moving back to todo or doing clears old gate
+  results. A claimed path without a trailing `/` also covers anything under it. `applyClientMessage` routes
   vote, claim-lane, approve-plan, set-mode and start-phase; join,
   chat-to-buddy and playtest belong to the server (T-10, T-12).
 

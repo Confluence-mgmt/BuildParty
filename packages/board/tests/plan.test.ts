@@ -103,6 +103,20 @@ test("setTaskStatus: work waits for approval, done needs all gates", () => {
   s = ok(setTaskStatus(s, { taskId: "t2", status: "failed", gate: { build: "fail" } })).state;
   s = ok(setTaskStatus(s, { taskId: "t2", status: "todo" })).state;
   assert.equal(s.tasks[1].status, "todo");
+  assert.equal(s.tasks[1].gate, undefined, "retry clears old gate results");
+});
+
+test("setTaskStatus: rework after passing gates must pass them again", () => {
+  let s = ok(approvePlan(withPlan(party()), { actorId: "m1" })).state;
+  s = ok(setTaskStatus(s, { taskId: "t1", status: "doing" })).state;
+  s = ok(setTaskStatus(s, { taskId: "t1", status: "review", gate: PASS })).state;
+  s = ok(setTaskStatus(s, { taskId: "t1", status: "doing" })).state;
+  assert.equal(s.tasks[0].gate, undefined);
+  s = ok(setTaskStatus(s, { taskId: "t1", status: "review" })).state;
+  err(setTaskStatus(s, { taskId: "t1", status: "done" }), "gates-not-passed");
+  s = ok(setTaskStatus(s, { taskId: "t1", status: "doing", gate: { build: "pass" } })).state;
+  assert.deepEqual(s.tasks[0].gate, { build: "pass", playtest: "pending", reviewer: "pending" }, "a gate given with the move is kept");
+  ok(setTaskStatus(s, { taskId: "t1", status: "review", gate: PASS }));
 });
 
 test("claimPath: another lane holding the path is a conflict", () => {
@@ -123,6 +137,13 @@ test("claimPath: another lane holding the path is a conflict", () => {
   err(claimPath(s, { path: "a", laneId: "nope", taskId: "t1" }), "unknown-lane");
   err(claimPath(s, { path: "a", laneId: "combat", taskId: "t9" }), "unknown-task");
   err(claimPath(s, { path: "a", laneId: "combat", taskId: "t2" }), "task-lane-mismatch");
+  err(claimPath(s, { path: "assets", laneId: "combat", taskId: "t1" }), "path-conflict");
+  s = ok(claimPath(s, { path: "scripts", laneId: "combat", taskId: "t1" })).state;
+  err(claimPath(s, { path: "scripts/tree.gd", laneId: "world", taskId: "t2" }), "path-conflict");
+  err(claimPath(s, { path: "scripts/", laneId: "world", taskId: "t2" }), "path-conflict");
+  s = ok(setTaskStatus(s, { taskId: "t2", status: "doing" })).state;
+  s = ok(setTaskStatus(s, { taskId: "t2", status: "failed" })).state;
+  err(claimPath(s, { path: "music/", laneId: "world", taskId: "t2" }), "bad-transition");
 });
 
 test("claims are released when a task ends, or by hand", () => {
@@ -149,6 +170,9 @@ test("normalizePath and pathsOverlap", () => {
   assert.ok(pathsOverlap("a/b", "a/"));
   assert.ok(!pathsOverlap("a/b", "a/bc"));
   assert.ok(!pathsOverlap("ab/", "a/"));
+  assert.ok(pathsOverlap("scenes", "scenes/main.tscn"), "a slash-less folder still covers its files");
+  assert.ok(pathsOverlap("scenes", "scenes/"));
+  assert.ok(!pathsOverlap("scenes", "scenes2/x"));
 });
 
 test("pushStatus keeps the latest line per agent", () => {

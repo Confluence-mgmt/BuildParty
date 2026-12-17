@@ -143,6 +143,7 @@ export function createBoard(input: z.input<typeof CreateInput>): ActionResult {
   const p = parse(CreateInput, input);
   if ("err" in p) return p.err;
   const { partyId, host, budgetUsd, mode } = p.data;
+  if (host.id === DIRECTOR) return fail("duplicate-id", `"${DIRECTOR}" is reserved for the Director`);
   const state: BoardState = {
     party: { id: partyId, hostId: host.id, mode, phase: "lobby", budgetUsd, planApproved: false },
     members: [
@@ -538,8 +539,11 @@ export function setTaskStatus(state: BoardState, input: z.input<typeof TaskStatu
   if (previous === "todo" && status === "doing" && !state.party.planApproved) {
     return fail("plan-not-approved", "approve the plan before work starts");
   }
-  const merged: z.infer<typeof Gate> | undefined = gate || task.gate
-    ? { build: "pending", playtest: "pending", reviewer: "pending", ...task.gate, ...gate }
+  // Rework (back to todo or doing) wipes old gate results: new work must pass again.
+  const rework = status === "todo" || status === "doing";
+  const kept = rework ? undefined : task.gate;
+  const merged: z.infer<typeof Gate> | undefined = gate || kept
+    ? { build: "pending", playtest: "pending", reviewer: "pending", ...kept, ...gate }
     : undefined;
   if (status === "done" && !(merged && merged.build === "pass" && merged.playtest === "pass" && merged.reviewer === "pass")) {
     return fail("gates-not-passed", "a task is done only when build, playtest and reviewer all pass", { gate: merged });
@@ -548,6 +552,7 @@ export function setTaskStatus(state: BoardState, input: z.input<typeof TaskStatu
   const t = next.tasks.find((x) => x.id === taskId)!;
   t.status = status;
   if (merged) t.gate = merged;
+  else delete t.gate;
   const events: BoardEvent[] = [{ type: "task-status", taskId, status, previous }];
   if (status === "done" || status === "failed") {
     const paths = next.claims.filter((c) => c.taskId === taskId).map((c) => c.path);
@@ -570,10 +575,11 @@ export function normalizePath(path: string): string {
 
 /** True when two claimed paths touch the same file (folders cover everything under them). */
 export function pathsOverlap(a: string, b: string): boolean {
-  if (a === b) return true;
-  if (a.endsWith("/") && b.startsWith(a)) return true;
-  if (b.endsWith("/") && a.startsWith(b)) return true;
-  return false;
+  const dir = (p: string) => (p.endsWith("/") ? p : `${p}/`);
+  const bare = (p: string) => (p.endsWith("/") ? p.slice(0, -1) : p);
+  if (bare(a) === bare(b)) return true;
+  // A path without a trailing / may still be a folder: treat it as covering what is under it.
+  return b.startsWith(dir(a)) || a.startsWith(dir(b));
 }
 
 const ClaimPathInput = z.object({ path: RepoPath, laneId: Id, taskId: Id });
@@ -593,6 +599,9 @@ export function claimPath(state: BoardState, input: z.input<typeof ClaimPathInpu
   const task = state.tasks.find((t) => t.id === taskId);
   if (!task) return fail("unknown-task", `no task ${taskId}`);
   if (task.laneId !== laneId) return fail("task-lane-mismatch", `task ${taskId} is in lane ${task.laneId}, not ${laneId}`);
+  if (task.status === "done" || task.status === "failed") {
+    return fail("bad-transition", `task ${taskId} is ${task.status}; it cannot claim paths`);
+  }
   const holder = state.claims.find((c) => c.laneId !== laneId && pathsOverlap(c.path, path));
   if (holder) {
     return fail("path-conflict", `${path} overlaps ${holder.path}, held by lane ${holder.laneId}`, {
