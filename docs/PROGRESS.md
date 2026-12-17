@@ -11,7 +11,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-02 | Godot 4.6.3 headless CI: import, GUT tests, Web export, screenshot per game; `games/smoke` canary; `scripts/ci/` | T-02 PR |
 | T-03 | Vendored Summer skills and templates, Genex Godot plugin, OpenGame debug protocol, with pins, licenses and checks | T-03 vendor PR |
 | T-05b | CI follow-ups: `.github/workflows/harness-live.yml` active (manual run, skips without the key); SHA-256 pins for Godot, export templates and GUT (`scripts/ci/checksums.sha256`, fail on mismatch); Godot cache in the `test` job; cache keys include the pins; `matrix.game` passed via env; guard reads lettered task files (`T-05b`) exactly | T-05b PR |
-| T-05 | Studio harness: `harness run` CLI, lead and workers on the Claude Agent SDK, worker copies, ProcessSandbox, Godot health check, code-blind judge, 3-attempt stuck rule, budgets (`server/harness/`, `docs/decisions/0004-harness.md`). Live acceptance not yet run: needs the API key secret and the live workflow | T-05 harness PR |
+| T-05 | Studio harness: `harness run` CLI, lead and workers on the Claude Agent SDK, worker copies, ProcessSandbox, Godot health check, code-blind judge, 3-attempt stuck rule, budgets (`server/harness/`, `docs/decisions/0004-harness.md`). Live acceptance: run `harness-live` by hand (T-05b added the workflow) | T-05 harness PR |
 
 ## In progress
 
@@ -135,16 +135,17 @@ each PR as `https://pr-<number>.<project>.pages.dev/`.
 
 ## Repo settings
 
-**Not set yet (needs Mike).** The Claude GitHub proxy refuses repository
-settings writes, so T-01 could not set these. Mike sets them once in GitHub:
+**Set by Mike (2026-12-17).** The Claude GitHub proxy refuses repository
+settings writes, so Mike set these by hand:
 
-1. Settings, General, Pull Requests: tick **Allow auto-merge** and
-   **Automatically delete head branches**.
-2. Settings, Branches (or Rules, Rulesets), add a rule for `main`:
-   require a pull request before merging (0 approvals, because reviewer
-   sessions run as the same GitHub account and GitHub does not let an author
-   approve their own PR), require status check `ci`, block force pushes,
-   block deletions.
+1. Settings, General, Pull Requests: **Allow auto-merge** and
+   **Automatically delete head branches** are on.
+2. Ruleset "Protect main" (no bypass): pull request required with 0
+   approvals (reviewer sessions run as the same GitHub account, and GitHub
+   does not let an author approve their own PR), status check `ci` required,
+   force pushes blocked, deletions restricted.
+3. Repo secrets exist: `ANTHROPIC_API_KEY` (prepaid credits, no monthly cap:
+   keep live runs rare), `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`.
 
-Until then the guard hook and CLAUDE.md rule 5 are the only protection, and
-the orchestrator merges green, reviewer-approved PRs itself.
+A worker still never merges by hand: it enables auto-merge (squash) on a PR
+once the reviewer session approves, and GitHub merges when `ci` is green.

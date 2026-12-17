@@ -92,6 +92,8 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(self.run_guard("Write", vendor, task="T-05b"), 2)
         self.assertEqual(self.run_guard("Write", vendor, task="T-05"), 0)
         self.assertEqual(self.run_guard("Write", wf, task="T-05"), 2)
+        (tasks / "T-07-gates.md").write_text("- **Allowed protected paths:** .github/workflows/\n")
+        self.assertEqual(self.run_guard("Write", wf, task="T-07"), 0)
         self.git("checkout", "-q", "-b", "task/T-05b-ci")
         self.assertEqual(self.run_guard("Write", wf), 0)
         self.assertEqual(self.run_guard("Write", vendor), 2)

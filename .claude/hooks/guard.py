@@ -94,7 +94,7 @@ def allowed_protected(root: Path) -> list[str]:
              if f.stem.lower() == tid.lower() or f.stem.lower().startswith(tid.lower() + "-")]
     for f in files:
         for line in f.read_text().splitlines():
-            hit = re.match(r"\W*allowed protected paths\s*:\s*(.*)", line, re.IGNORECASE)
+            hit = re.match(r"\W*allowed protected paths\W*?:[\s*]*(.*)", line, re.IGNORECASE)
             if hit:
                 return [p.strip().strip("`") for p in hit.group(1).split(",")
                         if p.strip() and not p.strip().startswith("(")]

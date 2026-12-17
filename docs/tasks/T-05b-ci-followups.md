@@ -15,8 +15,9 @@ and docs files (not `app/flow/`, not the gate code in `server/harness/`).
 
 - `.github/workflows/harness-live.yml`: moved from
   `server/harness/ci/harness-live.yml`, unchanged except paths and triggers.
-  Triggers: `workflow_dispatch`, and pushes to `main` that touch
-  `server/harness/`. Not a required check; skips with a notice when the
+  Trigger: `workflow_dispatch` only. (The brief also asked for pushes to
+  `main` touching `server/harness/`; dropped because a run can cost about $20
+  and the key has no monthly cap.) Not a required check; skips with a notice when the
   `ANTHROPIC_API_KEY` secret is absent. The old copy becomes a pointer.
 - `.github/workflows/ci.yml`, `.github/workflows/preview.yml`: Godot editor
   and Web export template caches keyed by the pinned version in every job
