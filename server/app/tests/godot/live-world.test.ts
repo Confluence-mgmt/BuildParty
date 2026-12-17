@@ -15,6 +15,9 @@
 //   5. an autoload change takes the restart path; the friends come back on
 //      their own;
 //   6. with the world off a change is queued, no error; the next start runs it.
+// T-26: this is T-20b's direct path (`mergeQueue: false`: the run merges into the
+// folder, LiveWorlds.merged() puts it live); the merge queue path is covered by
+// tests/queue.test.ts and the three-browser world e2e (make world-e2e).
 // Needs GODOT (scripts/ci/install-godot.sh); skipped without it.
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -227,7 +230,7 @@ before(async () => {
     games,
     live,
     chatRate: { perSecond: 100, burst: 100 },
-    agents: (store) => (id) => (agents = new PartyAgents(id, { config, store, live, harness, publicUrl: `http://127.0.0.1:${port}`, log: () => undefined })),
+    agents: (store) => (id) => (agents = new PartyAgents(id, { config, store, live, harness, publicUrl: `http://127.0.0.1:${port}`, log: () => undefined, mergeQueue: false })),
   });
   await app.listen();
 

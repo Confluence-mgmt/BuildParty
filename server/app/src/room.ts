@@ -44,6 +44,8 @@ export interface RoomDeps {
   games?: GameManager;
   /** T-22: the world started by join-world when the party has no gameSlug yet. */
   defaultWorld?: string;
+  /** T-26: the web page of the party's own game build, when it has one (LiveWorlds.webPath). */
+  gameWeb?: (partyId: string) => string | undefined;
   /** T-32a: the server's public origin (absolute play links on it get the member's ticket). */
   publicUrl?: string;
 }
@@ -429,7 +431,7 @@ export class PartyRoom extends Room {
    * change the URL and reload the world frame.
    */
   private sendGameView(client: Client, v: GameView): void {
-    const msg = gameMessage(v);
+    const msg = gameMessage(v, this.d.gameWeb?.(v.partyId));
     const memberId = this.memberOf.get(client.sessionId);
     const token = this.tokenOf.get(client.sessionId);
     if (memberId && token && msg.game?.url.startsWith("/play/")) {

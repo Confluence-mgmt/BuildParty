@@ -20,8 +20,10 @@
  *   only to that party's members (the party's game token, or a member or host
  *   token), 403 otherwise.
  */
-import { existsSync, mkdirSync, statSync } from "node:fs";
-import { join, resolve as resolvePath } from "node:path";
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join, normalize, resolve as resolvePath } from "node:path";
 import express from "express";
 import type { WorldReload } from "@buildparty/protocol";
 import type { GameManager, ReloadHook, StartRequest } from "../../gamehost/src/index.ts";
@@ -66,6 +68,15 @@ export interface LiveWorldsOptions {
   failureLog?: string;
   applyTimeoutMs?: number;
   restartTimeoutMs?: number;
+  /**
+   * T-26: export each base build of a party's own game to the web, served
+   * members-only at `webPath()` (default on). Off: web players open the
+   * image's build of the game (/worlds/<slug>/), which a restart-path change
+   * never reaches.
+   */
+  webBuilds?: boolean;
+  /** Longest a web export may take (ms). Default 5 min. */
+  webExportTimeoutMs?: number;
   log?: (line: string) => void;
 }
 
@@ -86,6 +97,12 @@ export class LiveWorlds {
   private builds = new Map<string, number>();
   private reloading = new Map<string, number>();
   private lastStatus = new Map<string, string>();
+  /** T-26: per party, the unguessable part of its web build paths (new for every tracked world). */
+  private webKeys = new Map<string, string>();
+  /** T-26: web exports by `<party>/<base>`: done, or in progress. */
+  private webs = new Map<string, Promise<boolean>>();
+  /** "<party>/<base>" -> when its export failed: no retry for WEB_RETRY_MS, links fall back to the image's build. */
+  private webFailed = new Map<string, number>();
 
   constructor(private readonly o: LiveWorldsOptions) {
     mkdirSync(o.patchDir, { recursive: true });
@@ -105,6 +122,7 @@ export class LiveWorlds {
       restartTimeoutMs: o.restartTimeoutMs,
       onReloading: (p, req, s) => {
         this.reloading.set(p, (this.reloading.get(p) ?? 0) + 1);
+        this.log(`party ${p}: ${s.path === "restart" ? "restart" : "live patch"} for ${req.taskId ?? req.task ?? "a change"}: ${s.what}${s.reasons.length ? ` (because: ${s.reasons.join("; ")})` : ""}`);
         this.emit(p, { kind: "reload", reload: { event: "world.reloading", path: s.path, what: clip(s.what, 280), ...about(req) } });
       },
       // Counted up and down by LiveReload itself, whoever asked (merged() or a merge queue's liveTarget()).
@@ -113,7 +131,9 @@ export class LiveWorlds {
         if (n > 0) this.reloading.set(p, n);
         else this.reloading.delete(p);
       },
-      onUpdated: (p, req, r) =>
+      onUpdated: (p, req, r) => {
+        // A restart runs a new base: its web build gets ready before web players reload into it.
+        if (pathOf(r) === "restart") void this.webBuild(p);
         this.emit(p, {
           kind: "reload",
           reload: {
@@ -121,7 +141,8 @@ export class LiveWorlds {
             version: clip(r.version ?? req.version, 64), ms: Math.max(0, Math.round(r.ms)),
             ...(r.patch ? { patch: r.patch.slice(0, 64) } : {}), ...(r.lagging ? { lagging: r.lagging } : {}),
           },
-        }),
+        });
+      },
       onFailed: (p, req, r) =>
         this.emit(p, {
           kind: "reload",
@@ -156,6 +177,18 @@ export class LiveWorlds {
     return () => this.listeners.delete(fn);
   }
 
+  private async forget(partyId: string): Promise<void> {
+    await this.lr.settled(partyId);
+    // Exports still running write into the party's web folder: let them finish first.
+    const mine = (id: string) => id.startsWith(`${partyId}/`);
+    // No new page or export starts once the key is gone.
+    this.webKeys.delete(partyId);
+    await Promise.allSettled([...this.webs].filter(([id]) => mine(id)).map(([, p]) => p));
+    this.lr.forget(partyId);
+    for (const m of [this.webs, this.webFailed]) for (const id of [...m.keys()]) if (mine(id)) m.delete(id);
+    rmSync(this.webDir(partyId), { recursive: true, force: true });
+  }
+
   /** The game folder the studio merges a party's game into. */
   gameDir(slug: string): string | undefined {
     return SLUG.test(slug) ? join(this.o.gamesDir, slug) : undefined;
@@ -167,15 +200,19 @@ export class LiveWorlds {
    */
   async resolve(req: StartRequest): Promise<StartRequest> {
     const dir = this.gameDir(req.gameSlug);
+    // T-26 (PR 50 spot-check): a reload still running when the party switches games keeps its
+    // folders until it is done (its revert reads the live copy that forget() deletes).
     if (!dir || !reloadable(dir)) {
-      if (this.lr.game(req.partyId) !== undefined) this.lr.forget(req.partyId);
+      if (this.lr.game(req.partyId) !== undefined) await this.forget(req.partyId);
       return req;
     }
     if (this.lr.game(req.partyId) !== req.gameSlug) {
-      if (this.lr.game(req.partyId) !== undefined) this.lr.forget(req.partyId);
+      if (this.lr.game(req.partyId) !== undefined) await this.forget(req.partyId);
       await this.lr.track(req.partyId, { gameSlug: req.gameSlug, dir, version: this.nextBuild(req.partyId) });
+      this.webKeys.set(req.partyId, randomBytes(16).toString("hex"));
       this.log(`party ${req.partyId}: world runs its own game ${req.gameSlug} (${this.lr.label(req.partyId)}) with hot reload`);
     }
+    void this.webBuild(req.partyId);
     return { ...req, version: this.lr.version(req.partyId)!.base };
   }
 
@@ -234,6 +271,155 @@ export class LiveWorlds {
     return r;
   }
 
+  /**
+   * T-26: the web page of a party's own game at its current base, for "Join
+   * world" (relative to the app's origin), or undefined when the party's
+   * world runs the image's build. Clients add the usual query (server,
+   * token, member, name) plus `base`.
+   */
+  webPath(partyId: string): string | undefined {
+    const key = this.webKeys.get(partyId);
+    const base = this.lr.version(partyId)?.base;
+    if (this.o.webBuilds === false || !key || !base) return undefined;
+    const failedAt = this.webFailed.get(`${partyId}/${base}`);
+    if (failedAt !== undefined) {
+      if (Date.now() - failedAt < WEB_RETRY_MS) return undefined;
+      void this.webBuild(partyId, base); // the wait is over: try again, the link comes back once it is built
+      return undefined;
+    }
+    return `/party-worlds/${encodeURIComponent(partyId)}/${key}/${encodeURIComponent(base)}/index.html`;
+  }
+
+  /**
+   * Exports a party's base build (default: the current one) to the web, once.
+   * Resolves true when it is ready. Never throws.
+   */
+  webBuild(partyId: string, base = this.lr.version(partyId)?.base): Promise<boolean> {
+    if (this.o.webBuilds === false || !base) return Promise.resolve(false);
+    const id = `${partyId}/${base}`;
+    const have = this.webs.get(id);
+    if (have) return have;
+    const failedAt = this.webFailed.get(id);
+    if (failedAt !== undefined && Date.now() - failedAt < WEB_RETRY_MS) return Promise.resolve(false);
+    const src = this.lr.buildDir(partyId, base);
+    if (!src) return Promise.resolve(false);
+    const out = this.webDir(partyId, base);
+    const failed = () => {
+      this.webs.delete(id);
+      this.webFailed.set(id, Date.now());
+      return false;
+    };
+    const run = this.exportWeb(src, out).then(
+      (ok) => {
+        if (!ok) return failed();
+        this.webFailed.delete(id);
+        this.keepNewestWebs(partyId);
+        return true;
+      },
+      (e) => {
+        this.log(`party ${partyId}: web export of ${base} failed: ${(e as Error).message}`);
+        return failed();
+      },
+    );
+    this.webs.set(id, run);
+    return run;
+  }
+
+  /**
+   * GET /party-worlds/:partyId/:key/:base/<file>: a party's own web build.
+   * The 128-bit key is in every link the party's members get (like the game
+   * token, it is what lets a page in); anything else is a 404. While the
+   * build is being exported, index.html is a small page that retries.
+   */
+  webRouter(): express.Router {
+    const r = express.Router();
+    r.get("/party-worlds/:partyId/:key/:base/:file", async (req, res) => {
+      const { partyId, key, base, file } = req.params;
+      const want = this.webKeys.get(partyId);
+      if (!want || !safeEqual(key, want) || !/^[\w.+-]{1,64}$/.test(base) || !/^[\w.-]{1,128}$/.test(file) || file.startsWith(".")) return void res.status(404).end();
+      if (this.lr.buildDir(partyId, base) === undefined || !this.webBasesServed(partyId).includes(base)) return void res.status(404).end();
+      const ready = this.webs.get(`${partyId}/${base}`) ?? this.webBuild(partyId, base);
+      let timer: NodeJS.Timeout | undefined;
+      const done = await Promise.race([ready, new Promise<"wait">((ok) => (timer = setTimeout(() => ok("wait"), file === "index.html" ? 1500 : 120_000)))]);
+      clearTimeout(timer);
+      if (done !== true) {
+        if (done === false && file === "index.html") {
+          res.setHeader("cache-control", "no-store");
+          return void res.status(503).type("html").send(FAILED_PAGE);
+        }
+        if (file !== "index.html") return void res.status(503).end();
+        res.setHeader("cache-control", "no-store");
+        return void res.type("html").send(WAIT_PAGE);
+      }
+      const path = normalize(join(this.webDir(partyId, base), file));
+      if (!path.startsWith(this.webDir(partyId, base)) || !existsSync(path)) return void res.status(404).end();
+      res.setHeader("cache-control", "private, no-store");
+      res.sendFile(path);
+    });
+    return r;
+  }
+
+  private webDir(partyId: string, base?: string): string {
+    const party = join(this.o.workDir, "web", partyId.replace(/[^\w-]/g, "_"));
+    return base === undefined ? party : join(party, base.replace(/[^\w.+-]/g, "_"));
+  }
+
+  /**
+   * The bases a party's web clients may load: the one the world runs and the
+   * one before it (pages still on it move over on their own). Older ones are
+   * 404s, so nobody can make the server export old builds again.
+   */
+  private webBasesServed(partyId: string): string[] {
+    // By the world's current base, not the newest build: a restart that failed leaves its build behind.
+    const cur = this.lr.version(partyId)?.base;
+    const all = this.lr.bases(partyId);
+    const i = cur === undefined ? -1 : all.indexOf(cur);
+    return i < 0 ? [] : all.slice(Math.max(0, i - 1), i + 1);
+  }
+
+  /** Deletes the party's web exports of bases that are no longer served (by build order, not export order). */
+  private keepNewestWebs(partyId: string): void {
+    const keep = new Set(this.webBasesServed(partyId));
+    const dir = this.webDir(partyId);
+    if (!existsSync(dir)) return;
+    for (const name of readdirSync(dir)) {
+      const b = name.replace(/\.export\.log$/, "").replace(/\.src-[0-9a-f]+$/, "");
+      if (keep.has(b)) continue;
+      this.webs.delete(`${partyId}/${b}`);
+      rmSync(join(dir, name), { recursive: true, force: true });
+    }
+  }
+
+  /** godot --export-release Web on a copy of the build (the running world keeps its folder to itself). */
+  private async exportWeb(src: string, out: string): Promise<boolean> {
+    const t0 = Date.now();
+    const tmp = `${out}.src-${randomBytes(4).toString("hex")}`;
+    rmSync(out, { recursive: true, force: true });
+    mkdirSync(out, { recursive: true });
+    cpSync(src, tmp, { recursive: true });
+    try {
+      const log = join(`${out}.export.log`);
+      const code = await new Promise<number | null>((done) => {
+        const child = spawn(this.o.godot, ["--headless", "--path", tmp, "--export-release", "Web", join(out, "index.html")], { stdio: ["ignore", "pipe", "pipe"] });
+        let text = "";
+        child.stdout.on("data", (d) => (text += d));
+        child.stderr.on("data", (d) => (text += d));
+        const timer = setTimeout(() => child.kill("SIGKILL"), this.o.webExportTimeoutMs ?? 300_000);
+        child.on("close", (c) => {
+          clearTimeout(timer);
+          writeFileSync(log, text);
+          done(c);
+        });
+        child.on("error", () => done(-1));
+      });
+      const ok = code === 0 && ["index.html", "index.js", "index.wasm", "index.pck"].every((f) => existsSync(join(out, f)));
+      this.log(`web export ${out}: ${ok ? "ok" : `failed (exit ${code}, see ${log})`} in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+      return ok;
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+
   private nextBuild(partyId: string): string {
     const n = (this.builds.get(partyId) ?? 0) + 1;
     this.builds.set(partyId, n);
@@ -267,6 +453,19 @@ function about(req: ReloadRequest): { who?: string; task?: string; taskId?: stri
     ...(req.taskId ? { taskId: clip(req.taskId, 64) } : {}),
   };
 }
+
+/** index.html while a party's web build is being exported: tries again in 2 s. */
+/** A failed export is not tried again for this long (each try is a Godot export). */
+const WEB_RETRY_MS = 10 * 60_000;
+
+const FAILED_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>World not ready</title></head><body style="font-family:sans-serif;padding:2rem">
+<p>This version of the world could not be built for the browser. Go back to the party and press "Join world" again.</p></body></html>`;
+
+const WAIT_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Getting the world ready</title><style>body{font:16px system-ui,sans-serif;background:#101418;color:#e8eef2;display:grid;place-items:center;height:100vh;margin:0}</style>
+<script>setTimeout(function(){location.reload()},2000)</script></head><body><p>Getting the newest version of the world ready…</p></body></html>
+`;
 
 const pathOf = (r: ReloadResult): "live" | "restart" => (r.path === "restart" ? "restart" : "live");
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);

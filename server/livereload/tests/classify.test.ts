@@ -126,6 +126,17 @@ test("none: only tests, docs, .buildparty, or only removed files", () => {
   assert.equal(classify(d, a, b).path, "none");
 });
 
+test("T-26: a uid file Godot wrote into the imported live copy only is not a change (no restart for an autoload)", () => {
+  const live = game({ "addons/bp_reload/reload.gd.uid": "uid://bq1\n" });
+  const merged = game({ "scripts/player.gd": "extends CharacterBody2D\nconst SPEED := 400.0\n" });
+  const d = diffGames(live, merged);
+  assert.deepEqual(d, { changed: ["scripts/player.gd"], added: [], removed: [] });
+  assert.equal(classify(d, live, merged).path, "live");
+  // A uid file whose script is gone, or changed, still counts.
+  const gone = game({ "scripts/old.gd": "extends Node\n", "scripts/old.gd.uid": "uid://x\n" });
+  assert.deepEqual(diffGames(gone, game({})).removed, ["scripts/old.gd", "scripts/old.gd.uid"]);
+});
+
 test("resourceOf maps companions (.import, .uid) to their resource", () => {
   const g = game({ "kit/world.gd.uid": "uid://abc\n" });
   assert.equal(resourceOf("assets/hero.png.import", g), "assets/hero.png");

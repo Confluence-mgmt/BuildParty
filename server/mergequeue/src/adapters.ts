@@ -53,7 +53,9 @@ export function liveReloadTarget(lr: { apply(req: ReloadRequest): Promise<Reload
       // T-20b: no world for the party (lobby, stopped, never started): the
       // merge stands and the world starts with it next time.
       if (lr.version && lr.version(partyId) === undefined) return { ok: true, ms: 0 };
-      const r = await lr.apply({ partyId, gameDir: req.gameDir, version: req.version, who: req.who, task: req.task });
+      // T-26: a version with one task's change names that task in the world's events.
+      const taskId = req.changes.length === 1 ? req.changes[0]!.id : undefined;
+      const r = await lr.apply({ partyId, gameDir: req.gameDir, version: req.version, who: req.who, task: req.task, ...(taskId ? { taskId } : {}) });
       return { ok: r.ok, error: r.error, ms: r.ms, lagging: r.lagging };
     },
   };

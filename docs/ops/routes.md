@@ -97,6 +97,7 @@ Every limiter's key map is bounded (10,000 keys; idle keys are dropped first, th
 | GET | `/parties/:id/worlds/:worldId/saves` | read | member or host token | none read | T-24 | `server/worlds/src/routes.ts` |
 | PUT | `/parties/:id/worlds/:worldId/thumbnail` | upload | member or host token | 512 KB | T-24 | `server/worlds/src/routes.ts` |
 | GET | `/parties/:id/worlds/:worldId/thumbnail.png` | static | member or host token | none read | T-24 | `server/worlds/src/routes.ts` |
+| GET | `/party-worlds/:partyId/:key/:base/:file` | static | 128-bit party web key in path | none read | T-26 | `server/app/src/live.ts` |
 | GET | `/patches/:partyId/:file` | static | game token or member token | none read | T-20b | `server/app/src/live.ts` |
 | GET | `/play` | static | public (redirect to /gallery) | none read | T-29 | `server/app/src/server.ts` |
 | GET | `/play/*` | static | gallery view rule or play ticket (T-31b, T-32a) | none read | T-15 | `server/app/src/server.ts` |

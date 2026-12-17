@@ -46,6 +46,13 @@ class KitContract(unittest.TestCase):
                 tests = "".join(p.read_text() for p in (kit / "tests").glob("test_*.gd"))
                 self.assertIn("func test_state_round_trip", tests)
 
+    def test_level_files_are_exported(self) -> None:
+        # T-26: the platformer builds its level from levels/*.txt with FileAccess at run
+        # time. Plain text is not a resource, so a web export left them out and every
+        # web client joined an empty world (no ground, "Node not found" for each tile).
+        presets = (ROOT / "games/_kits/platformer/export_presets.cfg").read_text()
+        self.assertRegex(presets, r'(?m)^include_filter="[^"]*levels/\*\.txt')
+
     def test_gameplay_is_not_in_autoloads(self) -> None:
         # Live edits (T-20) swap scenes and scripts; autoloads only reload on
         # restart, so kits keep gameplay out of new autoloads.
@@ -54,8 +61,10 @@ class KitContract(unittest.TestCase):
                 section = (kit / "project.godot").read_text().split("[autoload]")[1].split("\n[")[0]
                 names = re.findall(r'(?m)^(\w+)=', section)
                 self.assertEqual(names[0], "Net")
-                self.assertEqual(names[1], "Persist", "T-24b: world saves, right after Net")
-                for name in names[2:]:
+                # T-26: every kit hot reloads (T-20), so a party's game made from it does too.
+                self.assertEqual(names[1], "Reload", "T-26: live updates, right after Net")
+                self.assertEqual(names[2], "Persist", "T-24b: world saves, after Net and Reload")
+                for name in names[3:]:
                     self.assertIn(name, ("GameManager", "Sfx"), "template autoloads only (music, sounds)")
 
     def test_world_state_saves_through_persist(self) -> None:

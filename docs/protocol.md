@@ -2176,6 +2176,12 @@ The party's live game world (T-22)
       "description": "Plain words for the last crash",
       "type": "string",
       "maxLength": 2000
+    },
+    "web": {
+      "description": "T-26: the web page of the party's own game at the world's base build (same origin; add server, token, member, name and base). Absent: the image's /worlds/<gameSlug>/ build",
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^\\/party-worlds\\/"
     }
   },
   "required": [
@@ -4481,6 +4487,12 @@ Server to client
                   "description": "Plain words for the last crash",
                   "type": "string",
                   "maxLength": 2000
+                },
+                "web": {
+                  "description": "T-26: the web page of the party's own game at the world's base build (same origin; add server, token, member, name and base). Absent: the image's /worlds/<gameSlug>/ build",
+                  "type": "string",
+                  "maxLength": 2048,
+                  "pattern": "^\\/party-worlds\\/"
                 }
               },
               "required": [

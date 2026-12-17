@@ -519,6 +519,12 @@ export const PartyGame = z
     players: z.number().int().min(0).describe("Players connected right now"),
     restarts: z.number().int().min(0),
     error: z.string().max(2000).optional().describe("Plain words for the last crash"),
+    web: z
+      .string()
+      .max(2048)
+      .regex(/^\/party-worlds\//)
+      .optional()
+      .describe("T-26: the web page of the party's own game at the world's base build (same origin; add server, token, member, name and base). Absent: the image's /worlds/<gameSlug>/ build"),
   })
   .describe("The party's live game world (T-22)");
 export type PartyGame = z.infer<typeof PartyGame>;

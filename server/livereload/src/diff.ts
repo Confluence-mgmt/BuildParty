@@ -64,7 +64,17 @@ export function diffGames(oldDir: string, newDir: string): GameDiff {
     else if (!sameFile(join(oldDir, f), join(newDir, f))) d.changed.push(f);
     before.delete(f);
   }
-  d.removed = [...before].sort();
+  // T-26: Godot writes x.gd.uid when it imports a build; LiveReload's live copy is
+  // imported, the game folder may not be. A uid file only the live copy has,
+  // next to a script the folder still holds unchanged, is not a change (as a
+  // "removed" Reload or autoload script it would force a restart for nothing).
+  d.removed = [...before]
+    .filter((f) => {
+      if (!f.endsWith(".uid")) return true;
+      const res = f.slice(0, -4);
+      return !(existsSync(join(newDir, res)) && existsSync(join(oldDir, res)) && !d.changed.includes(res));
+    })
+    .sort();
   return d;
 }
 
