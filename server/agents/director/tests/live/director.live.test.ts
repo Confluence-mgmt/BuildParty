@@ -6,6 +6,7 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import { findIp } from "../../../../flow/src/guard.ts";
+import { linkValues } from "@buildparty/board";
 import { ClaudeDirectorModel, SpendMeter } from "../../src/model.ts";
 import { TestParty } from "../helpers.ts";
 
@@ -31,7 +32,7 @@ describe("live director", { skip }, () => {
 
     const q = new TestParty(undefined, { model, mode: "inspire" });
     await q.startIdeate();
-    const cozy = q.byDirector("idea").find((c) => c.refs.includes("vibe:cozy"))!;
+    const cozy = q.byDirector("idea").find((c) => linkValues(c, "vibe").includes("cozy"))!;
     for (const m of ["m1", "m2", "m3"]) await q.vote(m, cozy.id);
     assert.equal(model.calls.inspire, 1);
     for (const m of ["m1", "m2", "m3"]) await q.vote(m, q.voteCards()[0].id);

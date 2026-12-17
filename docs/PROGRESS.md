@@ -26,6 +26,21 @@ Every PR updates this file. Workers: read this first, then your task file in
 
 ## In progress
 
+- T-15 (M2 wiring, `docs/tasks/T-15-integration.md`), in two PRs. Part 1
+  (this PR): protocol version 2 (additive: typed card `links` with kinds
+  game, url, image, card, member, vibe; `welcome`, `session`,
+  `realize-vote`, `reject-plan`, `skip-wait`; join `hostToken` and
+  `memberToken`; client messages of version 1 still parse, so saved parties
+  replay), Board `setGameSlug` and `cardLinks`/`linkValues` (reads v1 refs as
+  typed links), buddy and Director write typed links, party scope guard
+  (`findCreep(text, {party: true})`: co-op and multiplayer are not creep
+  inside a party, an MMO still is; the solo flow keeps the old guard), buddy
+  cap from the host's budget (`buddyCapUsd`: 25% of `budgetUsd` over the
+  members, floor $0.25, both guesses), the real buddy tested in a real
+  PartyRoom (`server/app/tests/buddy-room.test.ts`), `harness-live.yml`
+  suites `buddy`, `director`, `producer`. Part 2: the wiring, the UI, the
+  three-browser e2e and the `party` live suite.
+
 - T-08 (end to end). Done so far: the lead's plan fix (PR #10; the first
   live harness runs ended at $0 because the lead's guard denied the Agent
   SDK's `StructuredOutput` tool), and the pipeline PR: `server/e2e/`

@@ -50,7 +50,10 @@ export function seedDemo(state: BoardState, opts: { withFriends?: boolean } = {}
       kind: "pitch",
       title: "Glow garden",
       oneLine: "Grow glowing mushrooms at night and trade spores with friends.",
-      refs: ["Stardew Valley", "night palette"],
+      links: [
+        { kind: "game", value: "Stardew Valley" },
+        { kind: "image", value: "https://example.com/night-palette.png" },
+      ],
     }),
   );
   s = must(
@@ -60,7 +63,7 @@ export function seedDemo(state: BoardState, opts: { withFriends?: boolean } = {}
       kind: "pitch",
       title: "Robot swarm",
       oneLine: "Hold off waves of tiny robots in a top-down arena.",
-      refs: ["Vampire Survivors"],
+      links: [{ kind: "game", value: "Vampire Survivors" }],
     }),
   );
   s = must(

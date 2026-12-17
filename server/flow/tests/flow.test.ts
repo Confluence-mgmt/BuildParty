@@ -322,3 +322,33 @@ describe("models", () => {
     assert.equal(model.briefCalls.length, 1);
   });
 });
+
+describe("party flow (T-15)", () => {
+  async function pitch(party: boolean) {
+    const s = new FlowSession("games/party-test");
+    if (party) s.state.party = true;
+    await s.question();
+    return { s, r: await s.answer("An online co-op cave diving game where we hold the rope for each other") };
+  }
+  it("a co-op pitch is kept inside a party", async () => {
+    const { s, r } = await pitch(true);
+    assert.equal(r.redirect, undefined);
+    assert.match(String(s.state.answers.pitch), /co-op/);
+  });
+  it("the same pitch is redirected and parked in a solo flow", async () => {
+    const { r } = await pitch(false);
+    assert.ok(r.redirect, "solo flow redirects multiplayer scope");
+  });
+  it("inside a party, asking for online players keeps a solo first build and parks online play for M3", async () => {
+    const s = new FlowSession("games/party-test");
+    s.state.party = true;
+    while (s.state.current !== "players") {
+      await s.question();
+      await s.answer("ok");
+    }
+    await s.question();
+    const r = await s.answer("c");
+    assert.equal(s.state.answers.players, "solo");
+    assert.deepEqual(r.cut, ["Online play with friends (the live world, M3)"]);
+  });
+});

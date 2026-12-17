@@ -5,8 +5,8 @@
 //
 // Everything is re-derived from the Board on each event, so a mode switch,
 // a restart (T-15) or a member leaving just re-runs the same checks.
-import { candidates, score } from "@buildparty/board";
-import { DIRECTOR, type BoardState, type Card, type PartyMode } from "@buildparty/protocol";
+import { candidates, linkValues, score } from "@buildparty/board";
+import { DIRECTOR, type BoardState, type Card, type CardLink, type PartyMode } from "@buildparty/protocol";
 import {
   foldInHeuristic,
   inspirePitches,
@@ -38,9 +38,8 @@ export interface DirectorOptions {
   log?: (line: string) => void;
 }
 
-const VIBE_REF = "vibe:";
-const isVibe = (c: Card) => c.authorId === DIRECTOR && c.kind === "idea" && c.refs.some((r) => r.startsWith(VIBE_REF));
-const vibeIdOf = (c: Card) => c.refs.find((r) => r.startsWith(VIBE_REF))?.slice(VIBE_REF.length);
+const isVibe = (c: Card) => c.authorId === DIRECTOR && c.kind === "idea" && linkValues(c, "vibe").length > 0;
+const vibeIdOf = (c: Card) => linkValues(c, "vibe")[0];
 
 export class Director {
   stage: Stage = "idle";
@@ -160,8 +159,8 @@ export class Director {
     this.act("pushStatus", { agent: DIRECTOR, text: line, pct: p });
   }
 
-  private addCard(kind: "pitch" | "idea", title: string, oneLine: string, refs: string[]): string | undefined {
-    const r = this.act("addCard", { authorId: DIRECTOR, kind, title: clip(title, TITLE_MAX), oneLine: clip(oneLine, LINE_MAX), refs: refs.slice(0, 20) });
+  private addCard(kind: "pitch" | "idea", title: string, oneLine: string, links: CardLink[]): string | undefined {
+    const r = this.act("addCard", { authorId: DIRECTOR, kind, title: clip(title, TITLE_MAX), oneLine: clip(oneLine, LINE_MAX), links: links.slice(0, 20) });
     if (!r.ok) return undefined;
     const e = r.events.find((x) => x.type === "card-added");
     return e && e.type === "card-added" ? e.cardId : undefined;
@@ -244,7 +243,7 @@ export class Director {
     } else {
       this.stage = "vibes";
       if (!s.cards.some(isVibe)) {
-        for (const v of VIBE_CHIPS) this.addCard("idea", `Vibe: ${v.title}`, v.oneLine, [`${VIBE_REF}${v.id}`]);
+        for (const v of VIBE_CHIPS) this.addCard("idea", `Vibe: ${v.title}`, v.oneLine, [{ kind: "vibe", value: v.id }]);
       }
       this.arm(this.timeouts.voteMs);
       this.status("Pick a vibe: +1 the one that pulls you most.");
@@ -307,7 +306,7 @@ export class Director {
     }
     plan ??= mergeHeuristic(ins);
     for (const n of plan.notes) {
-      this.addCard("idea", n.kind === "overlap" ? "Overlap" : "Conflict", n.text, n.cardIds.map((id) => `card:${id}`));
+      this.addCard("idea", n.kind === "overlap" ? "Overlap" : "Conflict", n.text, n.cardIds.map((id): CardLink => ({ kind: "card", value: id })));
     }
     const ids = plan.merged.map((m) => this.merge(m.parentIds, m.title, m.oneLine)).filter((x): x is string => !!x);
     if (ids.length === 0) return this.finish(pitches[0].id);
@@ -379,7 +378,7 @@ export class Director {
     }
     pitches ??= inspirePitches(vibe.id);
     const ids = pitches
-      .map((p) => this.addCard("pitch", p.title, p.oneLine, [`card:${pick.id}`, `${VIBE_REF}${vibe.id}`]))
+      .map((p) => this.addCard("pitch", p.title, p.oneLine, [{ kind: "card", value: pick.id }, { kind: "vibe", value: vibe.id }]))
       .filter((x): x is string => !!x);
     if (!ids.length) return;
     this.openVote(ids);
@@ -414,7 +413,7 @@ export class Director {
   private suggestions(s = this.board()): Card[] {
     const leaderId = this.leaderId(s);
     const members = new Set(s.members.map((m) => m.id));
-    const fixFor = new Set(s.cards.filter((c) => c.authorId === DIRECTOR && c.title.startsWith("Answer ")).flatMap((c) => c.refs));
+    const fixFor = new Set(s.cards.filter((c) => c.authorId === DIRECTOR && c.title.startsWith("Answer ")).flatMap((c) => linkValues(c, "card")));
     const out: Card[] = [];
     for (const c of s.cards) {
       if (c.id === this.baseId) continue;
@@ -424,9 +423,9 @@ export class Director {
       }
       if (c.authorId === leaderId || !members.has(c.authorId)) continue;
       if (c.kind === "pitch" || c.kind === "idea") out.push(c);
-      else if (c.kind === "objection" && !fixFor.has(`card:${c.id}`)) {
+      else if (c.kind === "objection" && !fixFor.has(c.id)) {
         // Objections can't be voted on (Board rule), so the leader votes on a fix card that answers it.
-        const id = this.addCard("idea", `Answer ${this.name(c.authorId)}'s worry`, `Keep the base, but fix this: ${c.oneLine}`, [`card:${c.id}`, `to:${leaderId}`]);
+        const id = this.addCard("idea", `Answer ${this.name(c.authorId)}'s worry`, `Keep the base, but fix this: ${c.oneLine}`, [{ kind: "card", value: c.id }, { kind: "member", value: leaderId }]);
         const fix = this.card(id);
         if (fix) out.push(fix);
       }

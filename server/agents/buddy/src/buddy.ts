@@ -5,7 +5,7 @@
 //   - never post a card without a clear yes to "May I post this?" (words.ts)
 //   - never put a named commercial game, character or brand on a card (T-06 guard)
 //   - one question at a time, short and plain
-import type { Card, Member } from "@buildparty/protocol";
+import type { Card, CardLink, Member } from "@buildparty/protocol";
 import { STEP_ORDER, VIBES, FlowSession, type Question, type StepId } from "../../../flow/src/engine.ts";
 import { findCreep, findIp } from "../../../flow/src/guard.ts";
 import { genreById } from "../../../flow/src/kits.ts";
@@ -171,7 +171,10 @@ export class Buddy {
   private session(): FlowSession {
     const party = this.deps.port.state().party.id;
     const flowModel = this.deps.meter.canSpend() ? this.deps.model?.flowModel() : undefined;
-    return new FlowSession(`games/party-${party}`, flowModel, this.rec.data.flow);
+    const s = new FlowSession(`games/party-${party}`, flowModel, this.rec.data.flow);
+    // Inside a party, co-op and multiplayer pitches are expected (T-15).
+    s.state.party = true;
+    return s;
   }
 
   private async startInterview(): Promise<void> {
@@ -224,8 +227,8 @@ export class Buddy {
     const card = checkCard(fromModel) ?? fallbackPitch(a);
     const leader = this.otherLeader();
     const draft: Draft = leader
-      ? { kind: "idea", title: card.title, oneLine: card.oneLine, refs: [`to:${leader.id}`], then: "collect", purpose: "idea" }
-      : { kind: "pitch", title: card.title, oneLine: card.oneLine, refs: [], then: "idle", purpose: "pitch" };
+      ? { kind: "idea", title: card.title, oneLine: card.oneLine, links: [{ kind: "member", value: leader.id }], then: "collect", purpose: "idea" }
+      : { kind: "pitch", title: card.title, oneLine: card.oneLine, links: [], then: "idle", purpose: "pitch" };
     await this.showDraft(draft);
   }
 
@@ -385,7 +388,7 @@ export class Buddy {
     }
     const res = await this.apply({
       type: "addCard",
-      input: { authorId: this.memberId, kind: draft.kind, title: draft.title, oneLine: draft.oneLine, refs: draft.refs },
+      input: { authorId: this.memberId, kind: draft.kind, title: draft.title, oneLine: draft.oneLine, links: draftLinks(draft) },
     });
     this.rec.data.draft = undefined;
     this.set(draft.then);
@@ -481,14 +484,14 @@ export class Buddy {
       }
       const line = fit(clean(point, stripLead(text)), 200);
       const leader = this.otherLeader();
-      const refs = [`card:${about.cardId}`, ...(leader ? [`to:${leader.id}`] : [])];
+      const links: CardLink[] = [{ kind: "card", value: about.cardId }, ...(leader ? [{ kind: "member" as const, value: leader.id }] : [])];
       this.rec.data.reactingTo = undefined;
       const isWorry = intent === "objection";
       const draft: Draft = {
         kind: isWorry ? "objection" : "idea",
         title: findIp(about.title) ? (isWorry ? "A worry" : "An add-on") : fit(`${isWorry ? "Worry about" : "Add to"} ${about.title}`, 60),
         oneLine: line,
-        refs,
+        links,
         then: about.then,
         purpose: isWorry ? "objection" : "addon",
         aboutTitle: findIp(about.title) ? undefined : about.title,
@@ -583,7 +586,7 @@ export class Buddy {
       kind: worry ? "objection" : "idea",
       title: fit(`${worry ? "Worry" : "Idea"}${leader ? ` for ${leader.name}` : ""}: ${line}`, 60),
       oneLine: line,
-      refs: leader ? [`to:${leader.id}`] : [],
+      links: leader ? [{ kind: "member", value: leader.id }] : [],
       then,
       purpose: worry ? "objection" : "idea",
     };
@@ -638,7 +641,7 @@ export function checkCard(c: { title: string; oneLine: string } | null): { title
   const title = c.title?.replace(/\s+/g, " ").trim().replace(/^"|"$/g, "");
   const oneLine = c.oneLine?.replace(/\s+/g, " ").trim();
   if (!title || !oneLine || title.length > 60 || oneLine.length < 10 || oneLine.length > 200) return null;
-  if (findIp(`${title} ${oneLine}`) || findCreep(oneLine).length) return null;
+  if (findIp(`${title} ${oneLine}`) || findCreep(oneLine, { party: true }).length) return null;
   return { title, oneLine };
 }
 
@@ -656,3 +659,12 @@ export function fallbackPitch(a: { pitch: string; coreLoop: string }): { title: 
 }
 
 export { STEP_ORDER };
+
+/** A draft's typed links; a draft saved before protocol 2 had string refs (`card:<id>`, `to:<memberId>`). */
+export function draftLinks(draft: { links?: CardLink[]; refs?: string[] }): CardLink[] {
+  if (draft.links) return draft.links;
+  return (draft.refs ?? []).flatMap((r): CardLink[] => {
+    const m = /^(card|to):(.+)$/.exec(r);
+    return m ? [{ kind: m[1] === "to" ? "member" : "card", value: m[2] }] : [];
+  });
+}

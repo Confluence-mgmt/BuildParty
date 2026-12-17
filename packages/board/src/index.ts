@@ -13,6 +13,7 @@ import {
   Buddy,
   Card,
   CardKind,
+  CardLink,
   ClientMessage,
   DIRECTOR,
   Gate,
@@ -83,7 +84,8 @@ export type BoardEvent =
   | { type: "task-status"; taskId: string; status: z.infer<typeof TaskStatus>; previous: z.infer<typeof TaskStatus> }
   | { type: "path-claimed"; path: string; laneId: string; taskId: string }
   | { type: "claims-released"; taskId: string; paths: string[] }
-  | { type: "status"; agent: string };
+  | { type: "status"; agent: string }
+  | { type: "game-set"; slug: string };
 
 export type ActionResult =
   | { ok: true; state: BoardState; events: BoardEvent[] }
@@ -228,6 +230,7 @@ const AddCardInput = z.object({
   title: Card.shape.title,
   oneLine: Card.shape.oneLine,
   refs: Card.shape.refs.default([]),
+  links: z.array(CardLink).max(20).optional(),
   imageUrl: Card.shape.imageUrl,
 });
 
@@ -241,6 +244,7 @@ export function addCard(state: BoardState, input: z.input<typeof AddCardInput>):
   const cardId = id ?? nextId("c", used);
   const card: Card = { id: cardId, authorId, ...rest, votes: {} };
   if (card.imageUrl === undefined) delete card.imageUrl;
+  if (card.links === undefined) delete card.links;
   const next = copy(state);
   next.cards.push(card);
   return done(next, [{ type: "card-added", cardId }]);
@@ -273,6 +277,7 @@ const MergeInput = z.object({
   title: Card.shape.title,
   oneLine: Card.shape.oneLine,
   refs: Card.shape.refs.optional(),
+  links: z.array(CardLink).max(20).optional(),
 });
 
 /**
@@ -282,7 +287,7 @@ const MergeInput = z.object({
 export function mergeCards(state: BoardState, input: z.input<typeof MergeInput>): ActionResult {
   const p = parse(MergeInput, input);
   if ("err" in p) return p.err;
-  const { id, authorId, cardIds, title, oneLine, refs } = p.data;
+  const { id, authorId, cardIds, title, oneLine, refs, links } = p.data;
   if (authorId !== DIRECTOR && !member(state, authorId)) return fail("unknown-member", `no member ${authorId}`);
   if (new Set(cardIds).size !== cardIds.length) return fail("invalid-input", "cardIds has duplicates");
   const parents: Card[] = [];
@@ -296,9 +301,38 @@ export function mergeCards(state: BoardState, input: z.input<typeof MergeInput>)
   if (id && used.includes(id)) return fail("duplicate-id", `card id ${id} is taken`);
   const cardId = id ?? nextId("c", used);
   const mergedRefs = refs ?? [...new Set(parents.flatMap((c) => c.refs))].slice(0, 20);
+  // Typed links: given, or the parents' links without duplicates (same kind and value).
+  const seen = new Set<string>();
+  const mergedLinks = (links ?? parents.flatMap((c) => c.links ?? [])).filter((l) => {
+    const k = `${l.kind}\u0000${l.value}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  }).slice(0, 20);
   const next = copy(state);
-  next.cards.push({ id: cardId, authorId, kind: "merged", title, oneLine, refs: mergedRefs, votes: {}, parentIds: cardIds });
+  const merged: Card = { id: cardId, authorId, kind: "merged", title, oneLine, refs: mergedRefs, votes: {}, parentIds: cardIds };
+  if (mergedLinks.length) merged.links = mergedLinks;
+  next.cards.push(merged);
   return done(next, [{ type: "cards-merged", cardId, parentIds: cardIds }]);
+}
+
+/**
+ * A card's typed links (protocol 2). Version 1 cards only have free-text
+ * refs: `card:<id>`, `to:<memberId>` and `vibe:<id>` tags become card,
+ * member and vibe links, http(s) addresses url links, anything else a game.
+ */
+export function cardLinks(card: Card): CardLink[] {
+  if (card.links) return card.links;
+  return card.refs.map((r): CardLink => {
+    const m = /^(card|to|vibe):(.+)$/.exec(r);
+    if (m) return { kind: m[1] === "to" ? "member" : (m[1] as "card" | "vibe"), value: m[2] };
+    return /^https?:\/\//i.test(r) ? { kind: "url", value: r } : { kind: "game", value: r };
+  });
+}
+
+/** The values of a card's links of one kind. */
+export function linkValues(card: Card, kind: CardLink["kind"]): string[] {
+  return cardLinks(card).filter((l) => l.kind === kind).map((l) => l.value);
 }
 
 export function score(card: Card): number {
@@ -419,6 +453,18 @@ export function startPhase(state: BoardState, input: z.input<typeof StartPhaseIn
   const next = copy(state);
   next.party.phase = phase;
   return done(next, [{ type: "phase-started", phase, previous }]);
+}
+
+const GameSlugInput = z.object({ slug: Id });
+
+/** The server names the game folder (games/<slug>) once the Director has a winner. Not a client message. */
+export function setGameSlug(state: BoardState, input: z.input<typeof GameSlugInput>): ActionResult {
+  const p = parse(GameSlugInput, input);
+  if ("err" in p) return p.err;
+  if (state.party.gameSlug === p.data.slug) return done(state);
+  const next = copy(state);
+  next.party.gameSlug = p.data.slug;
+  return done(next, [{ type: "game-set", slug: p.data.slug }]);
 }
 
 // ------------------------------------------------------------------- lanes

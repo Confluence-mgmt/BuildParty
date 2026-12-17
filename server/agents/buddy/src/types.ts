@@ -1,6 +1,6 @@
 // Shapes the buddy shares with the party server (T-10) and the wiring (T-15).
 import type { ActionResult, BoardEvent } from "@buildparty/board";
-import type { BoardState } from "@buildparty/protocol";
+import type { BoardState, CardLink } from "@buildparty/protocol";
 
 export type { ActionResult, BoardEvent, BoardState };
 
@@ -12,7 +12,8 @@ export interface BuddyCardInput {
   kind: BuddyCardKind;
   title: string;
   oneLine: string;
-  refs: string[];
+  /** Typed links (protocol 2): the card this reacts to, the leader it is for. */
+  links: CardLink[];
 }
 
 /**

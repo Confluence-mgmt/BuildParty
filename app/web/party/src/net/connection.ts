@@ -1,5 +1,5 @@
 import { Client, type Room } from "@colyseus/sdk";
-import { PROTOCOL_VERSION, parseServerMessage, type ClientMessage, type ServerMessage } from "@buildparty/protocol";
+import { PROTOCOL_VERSION, WelcomeMsg, parseServerMessage, type ClientMessage, type ServerMessage } from "@buildparty/protocol";
 import { partyServerUrl } from "./config";
 
 /**
@@ -11,7 +11,7 @@ import { partyServerUrl } from "./config";
  * - after every join the server sends "welcome" {memberId, memberToken}, then
  *   a full "state", then patches with seq + 1;
  * - client to server: room.send(msg.type, msg) with the whole protocol message;
- * - server to client: "state", "buddy-say", "notice", whole protocol messages;
+ * - server to client: "state", "buddy-say", "notice", "session", whole protocol messages;
  * - a short drop reconnects with room.reconnectionToken (60 s), otherwise the
  *   memberToken joins again.
  */
@@ -43,12 +43,10 @@ export interface JoinRequest {
 
 export type Connect = (req: JoinRequest, handlers: Handlers) => Promise<PartyLink>;
 
-/** "welcome" is not in packages/protocol yet (T-10 follow-up), so it is checked here. */
+/** The protocol's welcome message (version 2). */
 export function parseWelcome(payload: unknown): Welcome | undefined {
-  if (typeof payload !== "object" || payload === null) return undefined;
-  const p = payload as Record<string, unknown>;
-  if (p.type !== "welcome" || typeof p.memberId !== "string" || typeof p.memberToken !== "string") return undefined;
-  return { memberId: p.memberId, memberToken: p.memberToken };
+  const p = WelcomeMsg.safeParse(payload);
+  return p.success ? { memberId: p.data.memberId, memberToken: p.data.memberToken } : undefined;
 }
 
 /**
@@ -71,7 +69,7 @@ function wire(room: Room, handlers: Handlers): PartyLink {
     if (w) handlers.onWelcome(w);
     else console.warn("dropped a bad welcome message", payload);
   });
-  for (const type of ["state", "buddy-say", "notice"] as const) {
+  for (const type of ["state", "buddy-say", "notice", "session"] as const) {
     room.onMessage(type, (payload: unknown) => {
       const parsed = parseServerMessage(payload);
       if (parsed.success) handlers.onMessage(parsed.data);

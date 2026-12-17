@@ -131,6 +131,25 @@ describe("spend cap", () => {
     assert.equal(p.posts("m1").length, 1);
   });
 
+  it("derives each friend's cap from the host's party budget, with a floor (T-15)", async () => {
+    const { buddyCapUsd, BUDDY_FLOOR_USD } = await import("../src/hub.ts");
+    assert.equal(buddyCapUsd(20, 2), 2.5, "25% of $20 over 2 friends");
+    assert.equal(buddyCapUsd(20, 4), 1.25, "a new friend lowers everyone's cap");
+    assert.equal(buddyCapUsd(1, 6), BUDDY_FLOOR_USD, "never under the floor");
+    assert.equal(buddyCapUsd(0, 1), BUDDY_FLOOR_USD);
+    assert.equal(buddyCapUsd(-5, 0), BUDDY_FLOOR_USD);
+    // The hub reads the Board: TestParty's budget is $5, 2 members: 5 * 0.25 / 2 = 0.625, 0.62 in whole cents (rounded down).
+    const meters: SpendMeter[] = [];
+    const p = new TestParty([{ id: "m1", name: "Mike" }, { id: "m2", name: "Ana" }], {
+      modelFor: (_id, meter) => (meters.push(meter), new FakeBuddyModel(meter)),
+    });
+    await p.join("m1");
+    assert.equal(p.hub.capFor(), 0.62);
+    assert.equal(meters[0].capUsd, 0.62, "the meter carries the budget-derived cap");
+    const fixed = new TestParty([{ id: "m1", name: "Mike" }], { capUsd: 0.05 });
+    assert.equal(fixed.hub.capFor(), 0.05, "a fixed cap still wins");
+  });
+
   it("prices usage per model", () => {
     assert.equal(costOf(MODELS.small, { input_tokens: 1_000_000, output_tokens: 1_000_000 }), 0.6);
     assert.equal(costOf(MODELS.writer, { input_tokens: 1_000_000, output_tokens: 0 }), 2);
@@ -233,5 +252,14 @@ describe("T-10 PartyLink", () => {
     assert.equal(board.cards.length, 1);
     assert.match(said[0], /Mike/);
     await hub.close();
+  });
+});
+
+describe("drafts saved before protocol 2 (T-15)", () => {
+  it("keep their card and leader tags as typed links", async () => {
+    const { draftLinks } = await import("../src/buddy.ts");
+    assert.deepEqual(draftLinks({ refs: ["card:c3", "to:m1", "junk"] }), [{ kind: "card", value: "c3" }, { kind: "member", value: "m1" }]);
+    assert.deepEqual(draftLinks({ links: [{ kind: "card", value: "c9" }], refs: ["to:m1"] }), [{ kind: "card", value: "c9" }]);
+    assert.deepEqual(draftLinks({}), []);
   });
 });

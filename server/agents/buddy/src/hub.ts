@@ -7,8 +7,23 @@ import { DEFAULT_MAX_TURNS, InMemoryStore, newRecord, type MemoryStore } from ".
 import { SpendMeter, type BuddyModel } from "./model.ts";
 import { portFromLink, type BoardEvent, type BoardPort, type BuddyGateway, type NoticeInput, type PartyLink } from "./types.ts";
 
-/** Default per-member model spend cap, in USD [guess: one party session is a few cents per friend]. */
+/** Per-member cap when there is no Board to read a budget from (tests, tools) [guess]. */
 export const DEFAULT_CAP_USD = 0.5;
+/** Share of the host's party budget that all buddies together may spend [guess: the rest pays the Director, Producer and builds]. */
+export const BUDDY_SHARE = 0.25;
+/** No buddy's cap goes below this, so a tiny budget still allows a short chat [guess]. */
+export const BUDDY_FLOOR_USD = 0.25;
+
+/**
+ * A friend's buddy cap from the host's budget (T-15): the buddies' share of
+ * `budgetUsd`, divided across the members now in the party, never under the
+ * floor. Recomputed before every call, so a new friend lowers everyone's cap.
+ */
+export function buddyCapUsd(budgetUsd: number, members: number): number {
+  const share = (Math.max(0, budgetUsd) * BUDDY_SHARE) / Math.max(1, members);
+  // Whole cents, rounded down so the buddies never get more than their share (above the floor).
+  return Math.max(BUDDY_FLOOR_USD, Math.floor(share * 100) / 100);
+}
 
 export interface HubOptions {
   /** Set here, or later by `attach(link)` (the T-10 room does that). */
@@ -16,6 +31,7 @@ export interface HubOptions {
   store?: MemoryStore;
   /** A model per member, metered on that member's cap. Undefined: built-in wording only. */
   modelFor?: (memberId: string, meter: SpendMeter) => BuddyModel | undefined;
+  /** A fixed cap for every member. Absent: derived from the party budget (`buddyCapUsd`). */
   capUsd?: number;
   maxTurns?: number;
 }
@@ -45,6 +61,7 @@ export class BuddyHub implements BuddyGateway {
       .catch(() => undefined)
       .then(async () => {
         const b = await this.buddy(memberId);
+        this.meters.get(memberId)!.capUsd = this.capFor();
         try {
           await fn(b);
         } finally {
@@ -61,7 +78,7 @@ export class BuddyHub implements BuddyGateway {
     if (!b) {
       b = (async () => {
         const rec = (await this.store.load(memberId)) ?? newRecord(memberId);
-        const meter = new SpendMeter(this.o.capUsd ?? DEFAULT_CAP_USD, rec.spentUsd);
+        const meter = new SpendMeter(this.capFor(), rec.spentUsd);
         this.meters.set(memberId, meter);
         const model = this.o.modelFor?.(memberId, meter);
         return new Buddy(memberId, rec, { port: this.board, model, meter, maxTurns: this.o.maxTurns ?? DEFAULT_MAX_TURNS });
@@ -71,6 +88,14 @@ export class BuddyHub implements BuddyGateway {
       this.buddies.set(memberId, b);
     }
     return b;
+  }
+
+  /** This party's per-member cap now: fixed, or from the host's budget and the member count. */
+  capFor(): number {
+    if (this.o.capUsd !== undefined) return this.o.capUsd;
+    if (!this.port) return DEFAULT_CAP_USD;
+    const s = this.port.state();
+    return buddyCapUsd(s.party.budgetUsd, s.members.length);
   }
 
   /** Every member on the live Board (the Director is never a member). */

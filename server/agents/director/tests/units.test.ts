@@ -42,11 +42,19 @@ describe("GameSoul guardrails", () => {
     const s = out.outputs.gameSoul;
     assert.ok(KITS.some((k) => k.slug === s.kit.slug));
     assert.equal(s.kit.slug, "3d-racing-game");
-    assert.deepEqual(findCreep(s.pitch), [], s.pitch);
+    // Inside a party, online play is not creep (T-15): the pitch may keep it, everything else is cut.
+    assert.deepEqual(findCreep(s.pitch, { party: true }), [], s.pitch);
     assert.ok(s.later.includes("100 levels"));
     assert.ok(s.later.includes("Open world"));
     assert.ok(s.later.includes("Play it together online (the live world, M3)"), s.later.join(" | "));
     assert.ok(s.later.some((l) => /crafting/i.test(l)), "a creep add-on is parked, not a mechanic");
+  });
+
+  it("party scope (T-15): a co-op pitch keeps its co-op, online play is noted for M3", async () => {
+    const out = await writeGameSoul({ winner: card("c1", "Rope Pals", "A co-op cave diving game where we hold the rope for each other"), addOns: [], gamesRoot: root() });
+    const s = out.outputs.gameSoul;
+    assert.match(s.pitch, /co-op/i, s.pitch);
+    assert.ok(s.later.includes("Play it together online (the live world, M3)"), s.later.join(" | "));
   });
 
   it("Director cards (vibes, fixes, notes) are never mechanics", async () => {

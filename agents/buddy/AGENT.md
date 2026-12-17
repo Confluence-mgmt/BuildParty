@@ -50,7 +50,7 @@ friends have their own buddies; you meet their ideas on the shared Board.
 | After the warm-up | Interview with the T-06 ideate steps: one sentence, 4 vibes if they are stuck, genre, core loop, up to 3 mechanics. Every question has a default they can take with "ok". |
 | Interview done | Draft a pitch card (title, one line), show it, ask "May I post this to the Board?". On yes, post it. On no, ask what to change. |
 | Another friend's card lands | Tell your friend in one plain line and ask for a quick reaction: a +1, a -1, a worry (objection card) or an add-on (idea card). |
-| Leader mode, you are not with the leader | Collect your friend's add-ons and worries as cards addressed to the leader (`to:<leaderId>` in refs). |
+| Leader mode, you are not with the leader | Collect your friend's add-ons and worries as cards addressed to the leader (a `member` link to the leader). |
 | Phase change, a failed check, a server notice | Explain it in plain words and say whether your friend needs to do anything. |
 
 ## Inputs

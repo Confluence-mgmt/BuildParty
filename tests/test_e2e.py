@@ -95,7 +95,7 @@ class HarnessLiveSuitesTest(unittest.TestCase):
 
     def test_suite_choice_defaults_to_flow(self) -> None:
         on = triggers(self.text)
-        self.assertRegex(on, r"suite:[\s\S]*type: choice[\s\S]*default: flow[\s\S]*options: \[flow, gates, harness(, [a-z]+)*, all\]")
+        self.assertRegex(on, r"suite:[\s\S]*type: choice[\s\S]*default: flow[\s\S]*options: \[flow, gates, harness(, [a-z]+)*, all(, [a-z]+)*\]")
         self.assertRegex(on, r"options: \[[^\]]*\bassets\b[^\]]*\]", "T-25's assets suite")
         for target in ("flow-live", "gates-live", "harness-live-core", "assets-live"):
             self.assertIn(target, self.text)
@@ -103,6 +103,22 @@ class HarnessLiveSuitesTest(unittest.TestCase):
         makefile = (ROOT / "Makefile").read_text()
         self.assertRegex(makefile, r"(?m)^harness-live: harness-live-core gates-live$")
         self.assertRegex(makefile, r"(?m)^harness-live-core:$")
+
+
+class M2LiveSuitesTest(unittest.TestCase):
+    """T-15: the M2 agents' live tests are suites of harness-live.yml, and none needs Godot."""
+
+    text = (WF / "harness-live.yml").read_text()
+
+    def test_m2_suites_run_their_make_targets(self) -> None:
+        makefile = (ROOT / "Makefile").read_text()
+        for suite in ("buddy", "director", "producer"):
+            self.assertRegex(triggers(self.text), rf"options: \[[^\]]*\b{suite}\b")
+            self.assertRegex(self.text, rf'{suite}\) targets="{suite}-live"')
+            self.assertRegex(makefile, rf"(?m)^{suite}-live:$")
+
+    def test_only_godot_suites_install_godot(self) -> None:
+        self.assertIn("""NEEDS_GODOT: ${{ contains(fromJSON('["gates", "harness", "all"]'), inputs.suite) }}""", self.text)
 
 
 class StudioPageTest(unittest.TestCase):

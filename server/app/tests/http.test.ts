@@ -5,6 +5,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { matchMaker } from "@colyseus/core";
+import { PROTOCOL_VERSION } from "@buildparty/protocol";
 import { createPartyServer, type PartyServer } from "../src/server.ts";
 import type { BuddyGateway, PartyLink } from "../src/buddy.ts";
 import { Friend, postJson, testConfig, until } from "./helpers.ts";
@@ -49,7 +50,7 @@ test("health", async () => {
   assert.equal(r.status, 200);
   const j = await r.json();
   assert.equal(j.ok, true);
-  assert.equal(j.protocol, 1);
+  assert.equal(j.protocol, PROTOCOL_VERSION);
 });
 
 test("POST /parties accepts {} and validates the body", async () => {

@@ -1,4 +1,4 @@
-import type { BoardState, ServerMessage } from "@buildparty/protocol";
+import type { BoardState, ServerMessage, Session } from "@buildparty/protocol";
 import { applyPatch } from "./patch";
 
 export interface ChatEntry {
@@ -20,6 +20,8 @@ export interface PartyView {
   status: "connecting" | "connected" | "stale" | "error";
   me?: string;
   board?: BoardState;
+  /** The agents' state outside the Board: realize vote, styles, plan approval, build and play link. */
+  session?: Session;
   seq: number;
   chat: ChatEntry[];
   buddyTyping: boolean;
@@ -84,5 +86,10 @@ function onServer(view: PartyView, msg: ServerMessage): PartyView {
         ...view,
         notices: [...view.notices.slice(-4), { id: nextId(), level: msg.level, text: msg.text, code: msg.code }],
       };
+    case "session":
+      return { ...view, session: msg.session };
+    case "welcome":
+      // Handled by the connection (who am I, the rejoin token).
+      return view;
   }
 }

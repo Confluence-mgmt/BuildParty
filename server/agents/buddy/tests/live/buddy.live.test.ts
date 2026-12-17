@@ -39,7 +39,7 @@ describe("live buddy", { skip }, () => {
     await p.chat("m2", "yes");
     const worry = p.cardsBy("m2").find((c) => c.kind === "objection");
     assert.ok(worry, "the worry became an objection card");
-    assert.deepEqual(worry!.refs, [`card:${card.id}`]);
+    assert.deepEqual(worry!.links, [{ kind: "card", value: card.id }]);
 
     const spent = p.hub.spent("m1") + p.hub.spent("m2");
     const calls = [...models.values()].map((m) => m.calls);

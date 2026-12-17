@@ -447,7 +447,7 @@ describe("leader mode", () => {
     await p.chat("m2", "yes");
     const [addon] = p.cardsBy("m2");
     assert.equal(addon.kind, "idea");
-    assert.deepEqual(addon.refs, ["to:m1"]);
+    assert.deepEqual(addon.links, [{ kind: "member", value: "m1" }]);
     assert.match(p.last("m2"), /Anything else for Mike/);
 
     // The leader pitches; Ana's buddy relays it and her worry becomes an objection card.
@@ -461,7 +461,7 @@ describe("leader mode", () => {
     await p.chat("m2", "ok");
     const worry = p.cardsBy("m2")[1];
     assert.equal(worry.kind, "objection");
-    assert.deepEqual(worry.refs, [`card:${leaderCard.id}`, "to:m1"]);
+    assert.deepEqual(worry.links, [{ kind: "card", value: leaderCard.id }, { kind: "member", value: "m1" }]);
 
     await p.chat("m2", "no, I think the jumping should feel floatier");
     assert.match(p.last("m2"), /May I post this/, "a 'no, ...' sentence is a point, not 'that's all'");
