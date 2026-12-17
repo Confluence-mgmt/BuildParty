@@ -235,12 +235,34 @@ jobs:
           GAME: ${{ matrix.game }}
         run: scripts/ci/check.sh "games/$GAME"
 
+  # T-17: the app image. Builds the Dockerfile (layers cached in the Actions
+  # cache), starts it with docker compose, then deploy/ci-image.sh checks
+  # /health, the web build, a party created through the API (once server/app
+  # exists), non-root, Godot in the image, and data surviving a restart.
+  image:
+    name: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: buildparty:local
+          cache-from: type=gha,scope=buildparty-image
+          cache-to: type=gha,mode=max,scope=buildparty-image
+      - name: Start with compose and smoke it
+        run: deploy/ci-image.sh
+
   # Required status check. Branch protection requires a check named "ci".
   # Every new job must be added to needs below.
   ci:
     name: ci
     if: always()
-    needs: [lint, test, games, godot-import, godot-test, web-export, screenshot, check-local]
+    needs: [lint, test, games, godot-import, godot-test, web-export, screenshot, check-local, image]
     runs-on: ubuntu-latest
     steps:
       - name: All gates passed

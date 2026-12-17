@@ -1,0 +1,46 @@
+# Fly.io config for the BuildParty app (T-17). Deployed by
+# .github/workflows/deploy-app.yml when the FLY_API_TOKEN secret exists;
+# by hand: `flyctl deploy . --config deploy/fly.toml --dockerfile Dockerfile`
+# from the repo root. See docs/deploy.md.
+#
+# One machine, SQLite on a volume, stops when idle (about $0 when nobody plays).
+
+app = "buildparty"
+# Guess: Mike is in La Paz; Sao Paulo is the nearest big Fly region. Change freely.
+primary_region = "gru"
+
+[env]
+  HOST = "0.0.0.0"
+  PORT = "2567"
+  DATABASE_PATH = "/data/buildparty.sqlite"
+  PUBLIC_URL = "https://buildparty.fly.dev"
+
+[[mounts]]
+  source = "buildparty_data"
+  destination = "/data"
+  initial_size = "1gb"
+
+[http_service]
+  internal_port = 2567
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  # SQLite on one volume: never scale past one machine.
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 200
+    hard_limit = 250
+
+  [[http_service.checks]]
+    grace_period = "30s"
+    interval = "30s"
+    method = "GET"
+    path = "/health"
+    timeout = "5s"
+
+[[vm]]
+  # Godot exports in the harness want memory; 1 GB is the guess, raise if
+  # builds get killed.
+  size = "shared-cpu-1x"
+  memory = "1gb"
