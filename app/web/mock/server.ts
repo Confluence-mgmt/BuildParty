@@ -8,7 +8,8 @@
  *   npm run mock            # http://localhost:2567
  *
  * Test-only routes (not in T-10): POST /mock/parties/:id/cards adds a card,
- * POST /mock/parties/:id/seed fills the Board with demo content.
+ * POST /mock/parties/:id/seed fills the Board with demo content; POST
+ * /mock/parties/:id/approval puts the plan up for approval (T-48).
  * T-21: POST /parties/:id/callouts (member or host token) lists the call-out
  * in the session and the buddy asks to confirm; a "yes" in chat makes a task
  * in a Director "Call-outs" lane. Screenshots at GET /mock-shots/:id.
@@ -236,8 +237,13 @@ export class MockPartyRoom extends Room {
     this.sendTo(memberId, "buddy-say", { v, type: "buddy-say", memberId, buddyName, text });
   }
 
+  /** Test hook (T-48): the plan is waiting for approval (after a seed, so the Board has lanes and tasks). */
+  approval = false;
+
   sendSession() {
-    this.broadcast("session", { v, type: "session", session: { stage: "idle", callouts: this.callouts } });
+    const stage = this.approval ? "approval" : "idle";
+    const plan = this.approval ? { plan: { revision: 1, approvals: [], rejections: [], rule: "majority" as const } } : {};
+    this.broadcast("session", { v, type: "session", session: { stage, ...plan, callouts: this.callouts } });
   }
 
   /** Test hook: add a card as if a buddy had posted it. */
@@ -363,6 +369,13 @@ export async function startMockServer(port = 2567): Promise<MockServer> {
         const r = party.room.mockCard((req as unknown as { body: { title: string } }).body);
         if (!r.ok) return void res.status(400).json({ error: r.error.message });
         res.status(201).json({ ok: true });
+      });
+      app.post("/mock/parties/:id/approval", (req, res) => {
+        const party = parties.get(req.params.id!);
+        if (!party) return void res.status(404).json({ error: "unknown party" });
+        party.room.approval = true;
+        party.room.sendSession();
+        res.json({ ok: true });
       });
       app.post("/mock/parties/:id/seed", (req, res) => {
         const party = parties.get(req.params.id!);
