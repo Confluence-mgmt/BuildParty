@@ -207,3 +207,30 @@ a.button.secondary { background: var(--card); color: var(--text); border: 1px so
 .party .save-stuff { font-size: 14px; margin: 4px 0 8px; }
 .home-links { margin-top: 20px; font-size: 14px; }
 .my-games .game-list { margin-bottom: 16px; }
+
+/* T-21: call-outs (sheet over the game, the Board's list, Play here) */
+.callout-backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; justify-content: center; }
+.callout-sheet { width: 100%; max-width: 560px; max-height: 100dvh; overflow-y: auto; background: var(--panel); border-radius: var(--radius) var(--radius) 0 0; padding: 16px; display: grid; gap: 10px; }
+@media (min-width: 900px) { .callout-backdrop { align-items: center; } .callout-sheet { border-radius: var(--radius); } }
+.callout-sheet h2 { color: var(--text); text-transform: none; font-size: 18px; letter-spacing: 0; margin: 0; }
+.callout-shot { position: relative; margin: 0; line-height: 0; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
+.callout-shot img { width: 100%; height: auto; display: block; }
+.callout-marker { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; border: 3px solid #ff3b3b; border-radius: 50%; box-shadow: 0 0 0 2px #fff, 0 0 12px #ff3b3b; pointer-events: none; }
+.callout-marker.small { width: 16px; height: 16px; margin: -8px 0 0 -8px; border-width: 2px; box-shadow: 0 0 0 1px #fff; }
+.callout-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+button.chip { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 999px; font-weight: 600; }
+button.chip[aria-pressed="true"] { background: var(--accent); color: #111; border-color: var(--accent); }
+.callout-sheet textarea { font: inherit; color: inherit; width: 100%; padding: 8px 12px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg); resize: vertical; }
+.callout-noshot { color: var(--muted); }
+.callout-list { display: grid; gap: 8px; }
+.callout-item { display: flex; gap: 10px; align-items: flex-start; background: var(--card); border-radius: var(--radius); padding: 8px; }
+.callout-thumb { position: relative; flex: 0 0 96px; width: 96px; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: var(--panel); line-height: 0; }
+.callout-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.callout-body { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.callout-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 14px; }
+.callout-meta a { color: var(--info); }
+.callout-confirm { color: var(--muted); }
+.world-hint { color: var(--muted); font-size: 14px; }
+.world-frame { position: fixed; inset: 0; z-index: 40; background: #000; display: flex; }
+.world-frame iframe { flex: 1; border: 0; width: 100%; height: 100%; }
+.world-close { position: absolute; top: 8px; right: 8px; }

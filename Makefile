@@ -1,4 +1,4 @@
-.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test
+.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test callout-test
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test
+test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test callout-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
@@ -33,6 +33,21 @@ gamehost-test:
 	cd server/gamehost && npm ci --no-audit --no-fund --loglevel=error
 	cd server/gamehost && npm run typecheck && npm test
 	cd server/gamehost && GODOT=$$(../../scripts/ci/install-godot.sh) npm run test:godot
+
+# T-21 call-outs (server/agents/callout): typecheck, router tests with mocked
+# models (an owned lane, an unowned lane, an unknown object, confirm and
+# drop, Fixed), then the acceptance check on real Godot: a scripted call-out
+# on a platformer coin and an open-world beacon (scripts/ci/callout_check.py,
+# rendered under Xvfb) becomes a task in the right lane with its screenshot.
+callout-test:
+	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
+	  sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 >/dev/null; fi
+	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
+	for d in server/flow server/agents/buddy server/agents/producer; do \
+	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
+	cd server/agents/callout && npm ci --no-audit --no-fund --loglevel=error
+	cd server/agents/callout && npm run typecheck && npm test
+	cd server/agents/callout && GODOT=$$(../../../scripts/ci/install-godot.sh) npm run test:godot
 
 # T-19 multiplayer kits: every Godot check per kit (import, GUT, Web export,
 # screenshot, and kit_check.py: a server, 2 clients and a late joiner converge).

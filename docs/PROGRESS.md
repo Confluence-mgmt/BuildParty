@@ -32,6 +32,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-15b | Director hand-off fixes: the pitch (GameSoul.md, the Board's winning card, Opus's fold-in) never promises an add-on parked in Later (`splitAddOns`, `promisesParked` in `server/agents/director/src/soul.ts`); realize keeps the Director's win condition, and its "Not this" line when the solo or online mode still matches (`carryDirectorLines` in `server/agents/producer/src/handoff.ts`; the plan's win-screen task follows); `handoff.test.ts` covers everyone, inspire and leader modes and every IdeateResult field ([task](tasks/T-15b-director-handoff.md)) | T-15b PR |
 | T-27 | M4 wave 1: accounts with passkeys in `server/auth/` (SimpleWebAuthn 14, mounted at `/auth`, same SQLite): accounts (generated avatar, `isAdmin` only from `ADMIN_ACCOUNT_IDS`), several passkeys per account (Add a device), httpOnly Secure SameSite=Lax session cookie with a fresh id at every sign-in, CSRF (JSON + Origin + Sec-Fetch-Site on every mutating route, `X-CSRF-Token` for signed-in ones); "Save my stuff" makes the account and claims every seat the browser holds (member or host token as proof, one account per member record); My games (`/me/games`: hosted or joined, last played, Continue issues a fresh member token for any device); `AuthProvider` with Discord (on only with `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`). Web: `/account`, `/me/games`, links on the home page and party panel. Tests: `make auth-test` (in `make test`: software passkey, session fixation, CSRF, claim race, isAdmin escalation, Discord on a mocked OAuth server), `server/app/tests/accounts.test.ts`, and the virtual-authenticator browser test in `party-e2e`; screenshots `docs/screenshots/T-27/`; decision 0027 | T-27 PR |
 | T-27b | Deploy-safe origin for accounts: `PUBLIC_URL` required with `NODE_ENV=production` (the server stops at boot with a clear error), origin check, passkey rpID and the cookie `Secure` flag from it; `X-Forwarded-Proto`/`-Host`/`-For` believed only from `TRUSTED_PROXY` (IPs, CIDR, `loopback`, `private`), so a client cannot pick its own origin or rate-limit bucket, and behind Fly the passkey rate limit is per person; `server/auth/src/origin.ts`, `deploy/fly.toml` (`TRUSTED_PROXY = "private"`), `docs/deploy.md`. Tests: `server/auth/tests/proxy.test.ts` (in `make auth-test`) and `server/app/tests/boot-origin.test.ts` (real entry point, in `make app-test`). **Covers T-32 fix 6c: T-32 should skip it** | T-27b PR |
+| T-21 | M3 wave 3: call-outs in the live world. In-game picker `games/_shared/callout/` (copied to each kit as `addons/bp_callout` by `scripts/game/sync_callout.py`): C key or long-press (0.6 s), physics pick then nearest `bp_id` node, JPEG screenshot with marker, sent to the web shell by same-origin `postMessage`/BroadcastChannel (desktop: `--callout-out` file or `--callout-ws`). Protocol (additive, still v3): `CalloutRequest`, chips, status, `Session.callouts`. Board `addTask` (keeps the approved plan; unknown owner lands in a Director-owned "Call-outs" lane). Router `server/agents/callout/` (`CalloutRouter`: object to scene file to lane by Board path claims, then history, then object id, else Director; Sonnet 5.5 vision drafts title, acceptance and a one-line confirm with a built-in fallback; caller buddy confirms yes/no; task assigned to `lane:<id>`; owner's buddy notified; runs through the harness when the plan is approved and no build is running; "Fixed, take a look!" when the task merges). Server route `POST /parties/:id/callouts` (1.5 MB, member or host token, 1 per 3 s burst 3) and `/callout-shots/`. Web: "Play here" world overlay, call-out sheet (screenshot + marker, chips, text), Call-outs panel linked to Board tasks. Tests: kit GUT pick tests (2D and 3D), `server/agents/callout` router tests plus a real-Godot scripted call-out (`make callout-test`), `server/app/tests/callouts*.test.ts`, web unit + Playwright `callout.spec.ts`; screenshots `docs/screenshots/T-21/`; decision 0021 | T-21 PR |
 
 ## In progress
 
@@ -235,6 +236,17 @@ from one sentence.
   <https://pr-6.buildparty.pages.dev/smoke/>).
 
 ## Notes for the next worker
+
+- **Call-outs (T-21).** `server/agents/callout/README.md`, decision 0021.
+  `PartyAgents.callouts` is the party's `CalloutRouter`. For T-20 (hot
+  reload): pass `waitForWorld: true` and call `agents.callouts.worldUpdated()`
+  after a live reload lands, so "Fixed, take a look!" waits for the world
+  instead of the merge. Follow-ups: the desktop shell has no listener for
+  `--callout-ws` yet (web only); call-out tasks run one at a time through the
+  harness; `todo` call-out tasks after a server restart wait for the next
+  `kick()` (a build or a new call-out); the 5% budget share, rate limit
+  (1 per 3 s, burst 3) and 3 waiting call-outs per member are guesses; picker
+  runs only in kits (other games need `sync_callout.py` and a `Callout` node).
 
 - **Game worlds (T-22).** `server/gamehost/README.md`, decision 0022. The
   party server owns one `GameManager` (`createPartyServer(config, {games})`,

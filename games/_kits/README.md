@@ -28,6 +28,10 @@ Every kit has, and `tests/games/test_kits.py` checks:
   States carry `kit` and `version`; `set_state` refuses another kit's state.
   Players are keyed by display name and restored when that player joins.
 - A `bp_id` meta on every node a player might point at (T-21 call-outs).
+- The call-out picker in `addons/bp_callout/` (from `games/_shared/callout/`,
+  copied by `scripts/game/sync_callout.py`), added by `kit/world.gd` on every
+  peer but the server (`tests/games/test_callout_copies.py`, and
+  `tests/test_callout_pick.gd` in each kit).
 - Phone controls through `addons/bp_kit/touch_controls.gd`.
 - `kit/ci.json` for `scripts/ci/kit_check.py`: a server, 2 rendered clients
   and a late headless joiner play for a few seconds, then every peer's world
