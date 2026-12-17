@@ -10,10 +10,13 @@ import { httpGalleryApi, type GalleryApi } from "./net/gallery";
 import { connectColyseus, type Connect } from "./net/connection";
 import { AdminPage } from "./components/Safety";
 import { httpSafetyApi, type SafetyApi } from "./net/safety";
+import { HealthPage } from "./components/HealthPage";
+import { httpHealthApi, type HealthApi } from "./net/health";
 
 const defaultAccounts = httpAccountApi();
 const defaultGallery = httpGalleryApi();
 const defaultSafety = httpSafetyApi();
+const defaultHealth = httpHealthApi();
 
 export function App({
   api = httpApi(),
@@ -21,12 +24,14 @@ export function App({
   accounts = defaultAccounts,
   gallery = defaultGallery,
   safety = defaultSafety,
+  health = defaultHealth,
 }: {
   api?: PartyApi;
   connect?: Connect;
   accounts?: AccountApi;
   gallery?: GalleryApi;
   safety?: SafetyApi;
+  health?: HealthApi;
 }) {
   return (
     <BrowserRouter>
@@ -41,6 +46,7 @@ export function App({
         <Route path="/gallery" element={<GalleryPage api={gallery} />} />
         <Route path="/gallery/:slug" element={<GamePage api={gallery} />} />
         <Route path="/admin" element={<AdminPage api={safety} />} />
+        <Route path="/admin/health" element={<HealthPage api={health} />} />
         <Route path="*" element={<p className="page">Nothing here. Open your invite link again.</p>} />
       </Routes>
     </BrowserRouter>
