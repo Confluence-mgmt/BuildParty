@@ -77,6 +77,12 @@ fi
 rm -f "$scan_err"
 
 # Read-only every mount except /proc (fresh, ours) and the new /dev.
+# Every remount passes -T with an empty fstab: otherwise mount(8) looks the mount point
+# up in /etc/fstab, and an entry like `UUID=... /` cannot be resolved here
+# because /dev is our own tmpfs (no /dev/disk/by-uuid). That failed every
+# sandboxed run on GitHub's runners ("mount: /: can't find UUID=...").
+nofstab=/dev/.bp-empty-fstab  # on our /dev tmpfs: still there after /tmp is swapped
+: >"$nofstab"
 while read -r _ _ _ _ mp opts _; do
   mp=$(printf '%b' "$mp")
   # /proc is fresh and ours, /dev is the new tmpfs, /run is an empty read-only
@@ -90,13 +96,13 @@ while read -r _ _ _ _ mp opts _; do
   # Retry with every per-mount flag the mount had (minus rw): a flag the
   # kernel locked in our user namespace must be kept on remount.
   rest=$(printf '%s' "$opts" | sed -e 's/\(^\|,\)rw\(,\|$\)/\1/' -e 's/,$//')
-  err=$(mount -o "remount,bind,ro$keep" "$mp" 2>&1) ||
-    err2=$(mount -o "remount,bind,ro${rest:+,$rest}" "$mp" 2>&1) ||
+  err=$(mount -T "$nofstab" -o "remount,bind,ro$keep" "$mp" 2>&1) ||
+    err2=$(mount -T "$nofstab" -o "remount,bind,ro${rest:+,$rest}" "$mp" 2>&1) ||
     fail "read-only $mp (${err//$'\n'/ }; retry: ${err2//$'\n'/ }; mount flags: $opts)"
 done < /proc/self/mountinfo
 for p in /proc/sys /proc/sysrq-trigger; do
   [ -e "$p" ] || continue
-  mount --bind "$p" "$p" && mount -o remount,bind,ro "$p" || fail "read-only $p"
+  mount --bind "$p" "$p" && mount -T "$nofstab" -o remount,bind,ro "$p" || fail "read-only $p"
 done
 
 # Writable dirs: bind each real dir again and make that bind writable. Dirs
@@ -105,9 +111,9 @@ done
 for w in "${writable[@]}"; do
   target=$(target_of "$w")
   mount --bind "$w" "$target" || fail "bind $w"
-  mount -o remount,bind,rw "$target" || fail "writable $w"
+  mount -T "$nofstab" -o remount,bind,rw "$target" || fail "writable $w"
 done
 mount --rbind "$priv_tmp" /tmp || fail "private /tmp"
-mount -o remount,bind,rw /tmp || fail "writable /tmp"
+mount -T "$nofstab" -o remount,bind,rw /tmp || fail "writable /tmp"
 
 exec setpriv --bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs -- "$@"

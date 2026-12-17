@@ -1,4 +1,4 @@
-.PHONY: check lint test packages-test web-test app-test app buddy-test buddy-live director-test director-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core
+.PHONY: check lint test packages-test web-test app-test app buddy-test buddy-live director-test director-live producer-test producer-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: packages-test web-test app-test harness-test gates-test flow-test e2e-test buddy-test director-test
+test: packages-test web-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-09 shared packages (root npm workspace): protocol schemas and Board logic.
@@ -135,3 +135,21 @@ director-live:
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/agents/director && npm ci --no-audit --no-fund --loglevel=error
 	cd server/agents/director && npm run test:live
+
+# T-14 realize together: typecheck, mocked scenarios on the real Board logic,
+# and one real `harness run --fake` dry run on a copy of games/smoke.
+# Imports the T-06 flow, the T-05 harness CLI and the T-09 packages.
+producer-test:
+	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
+	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
+	test -d server/harness/node_modules || (cd server/harness && npm ci --no-audit --no-fund --loglevel=error)
+	cd server/agents/producer && npm ci --no-audit --no-fund --loglevel=error
+	cd server/agents/producer && npm run typecheck && npm test
+
+# Live: real Sonnet (Art Director) and Opus (Producer), three friends, capped at $1.
+# Skips without ANTHROPIC_API_KEY. Not yet a harness-live.yml suite (.github is outside T-14).
+producer-live:
+	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
+	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
+	cd server/agents/producer && npm ci --no-audit --no-fund --loglevel=error
+	cd server/agents/producer && npm run test:live
