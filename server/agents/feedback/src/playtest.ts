@@ -84,6 +84,8 @@ export class Playtest {
   detail?: string;
   proposal?: Proposal;
   private answers = new Map<string, Answer>();
+  /** One chat line at a time per member: a later "no" never races an earlier unclear reply. */
+  private chains = new Map<string, Promise<void>>();
   private now: () => number;
   private busy = false;
 
@@ -186,8 +188,15 @@ export class Playtest {
     return this.stage === "feedback" && !!a && a.step !== "done";
   }
 
-  /** A chat line from a member while their buddy is asking. */
-  async hear(memberId: string, text: string): Promise<void> {
+  /** A chat line from a member while their buddy is asking (in order, one at a time per member). */
+  hear(memberId: string, text: string): Promise<void> {
+    const prev = this.chains.get(memberId) ?? Promise.resolve();
+    const next = prev.catch(() => undefined).then(() => this.hearNow(memberId, text));
+    this.chains.set(memberId, next);
+    return next;
+  }
+
+  private async hearNow(memberId: string, text: string): Promise<void> {
     const a = this.answers.get(memberId);
     if (!a || this.stage !== "feedback") return;
     const say = (t: string) => this.d.say(memberId, t);
@@ -217,6 +226,8 @@ export class Playtest {
       }
       case "share": {
         const r = await decideConsent({ question: "OK to share your playtest note with the group?", reply: text, about: "shares their playtest note with the group and the Director" }, this.d.consent);
+        // The wait for the classifier: the playtest may have moved on (time's up, the form).
+        if (a.step !== "share" || this.stage !== "feedback") return;
         if (r.answer === "yes") return this.record(memberId, a, a.note ?? "", "Shared. Thanks for playtesting!");
         if (r.answer === "no") return this.record(memberId, a, "", "Okay, I'll keep the note to myself and share only your score.");
         if (!a.simpler) {
@@ -244,6 +255,7 @@ export class Playtest {
   }
 
   private async record(memberId: string, a: Answer, text: string, thanks: string): Promise<void> {
+    if (a.step === "done" || (this.stage !== "playing" && this.stage !== "feedback")) return;
     a.step = "done";
     const n = this.version!;
     const h = this.d.store.load();
@@ -307,6 +319,8 @@ export class Playtest {
     if (!v) return { ok: false, note: `There is no version ${n}.` };
     try {
       const r = gitRollback(this.d.gameDir, v.tag || tagFor(n), `Roll back to version ${n}`);
+      // The live play page follows the files: the next freeze publishes what was rolled back to.
+      this.d.preview.restore?.({ slug: this.d.slug, version: n });
       h.current = n;
       this.d.store.save(h);
       this.log(`rolled back to ${v.tag} (${r.how}, ${r.commit.slice(0, 10)})`);

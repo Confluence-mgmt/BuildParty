@@ -230,6 +230,9 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   await shot(ana, "13-rollback-confirm");
   await versions.getByRole("button", { name: "Yes, roll back" }).click();
   await expect(versions.locator("li.current")).toContainText("Version 1", { timeout: 15_000 });
+  // The sprint planned on version 2 is dropped with the rollback.
+  await expect(ana.page.getByRole("region", { name: /Approve the plan/ })).toHaveCount(0);
+  await expect(chatLog(ana).locator("li").filter({ hasText: "was dropped" })).toHaveCount(1);
   await shot(ana, "14-versions");
 
   for (const p of all) await p.ctx.close();

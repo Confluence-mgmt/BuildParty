@@ -57,7 +57,18 @@ reuse the consent reader), T-22 (real builds replace the dry play page).
    named IP, and links known notes. Otherwise a built-in keyword
    clustering (notes sharing a content word) writes the tasks and pads to 3
    with a core-loop, polish and controls task linked to the notes.
-5. **Same approval as the first plan.** `RealizeSession.nextSprint` posts the
+5. **Who steers.** The host, or the leader in leader mode (the same rule
+   as every other phase move), starts and ends a playtest. Only the host
+   rolls back. A rollback is refused while a build or a plan revision is
+   running or a plan is approved and about to build; a next sprint that
+   waits for approval is dropped by a rollback (its tasks retire as
+   failed), because it was planned on the version rolled away from. The
+   live play page goes back to that version's page, so the next freeze
+   serves the right game.
+6. **Old playtest notes.** A `playtest` message (protocol 1 or 2) before
+   the game's first build is still only logged as a Board note; after it,
+   it is the feedback form's answer to the current playtest.
+7. **Same approval as the first plan.** `RealizeSession.nextSprint` posts the
    sprint as the next plan revision (tasks `r<rev>-F-0n` on the Board,
    `planApproved` reset), the party's rule approves it, the tasks go to the
    harness queue and a new build replaces the play link. A sent-back sprint

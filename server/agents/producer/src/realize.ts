@@ -483,6 +483,23 @@ export class RealizeSession {
     await this.post(plan);
   }
 
+  /**
+   * T-16: drops a next sprint that waits for approval (the host rolled the game
+   * back, so notes on the newer version no longer apply). Its open tasks
+   * retire as failed (the Board has no delete) and the session is built again.
+   */
+  cancelSprint(): boolean {
+    if (this.stage !== "approval" || !this.reviser || !this.plan) return false;
+    for (const t of this.plan.tasks) {
+      const id = boardTaskId(this.plan.revision, t.id);
+      if (this.board().tasks.find((x) => x.id === id)?.status === "todo") this.o.link.act("setTaskStatus", { taskId: id, status: "failed" });
+    }
+    this.approvals.clear();
+    this.rejections.clear();
+    this.stage = "built";
+    return true;
+  }
+
   // ---------------------------------------------------------------- build
 
   /** Runs the queued harness tasks in order (T-15 calls it after approval). */

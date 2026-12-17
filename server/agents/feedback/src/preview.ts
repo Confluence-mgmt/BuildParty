@@ -20,6 +20,8 @@ export interface PreviewResult {
 
 export interface PreviewDeployer {
   deploy(input: PreviewInput): Promise<PreviewResult>;
+  /** After a rollback: the live page becomes version n's page again (so the next freeze serves the right game). */
+  restore?(input: { slug: string; version: number }): void;
 }
 
 /** Folder name of a frozen version's page: `<slug>--v<n>` next to the live `<slug>`. */
@@ -37,5 +39,14 @@ export class LocalPreview implements PreviewDeployer {
     mkdirSync(to, { recursive: true });
     cpSync(from, to, { recursive: true });
     return { playUrl: `/play/${name}/`, where: "local" };
+  }
+
+  restore({ slug, version }: { slug: string; version: number }): void {
+    const from = join(this.playDir, versionFolder(slug, version));
+    if (!existsSync(from)) return;
+    const to = join(this.playDir, slug);
+    rmSync(to, { recursive: true, force: true });
+    mkdirSync(to, { recursive: true });
+    cpSync(from, to, { recursive: true });
   }
 }

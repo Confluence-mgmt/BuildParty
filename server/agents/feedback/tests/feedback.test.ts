@@ -274,6 +274,50 @@ describe("playtest", () => {
     assert.match(b.party.last("m2"), /No feedback came in/);
   });
 
+  it("a later 'no' to sharing wins over an earlier unclear reply the model reads as yes", async () => {
+    let release!: () => void;
+    const slowYes = { classify: () => new Promise<"yes">((res) => (release = () => res("yes"))) };
+    const { pt } = setup({ consent: slowYes });
+    await pt.start("m1");
+    await pt.end("m1");
+    await pt.hear("m1", "3");
+    await pt.hear("m1", "my secret note");
+    const first = pt.hear("m1", "I guess that works"); // waits on the slow classifier
+    const second = pt.hear("m1", "no");
+    await new Promise((r) => setTimeout(r, 10));
+    release();
+    await Promise.all([first, second]);
+    const notes = pt.history().versions[0].notes;
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0].text, "my secret note", "the yes came first, in order");
+    // And the other order: the no is read first, the late yes changes nothing.
+    const b = setup({ consent: { classify: async () => "yes" as const } });
+    await b.pt.start("m1");
+    await b.pt.end("m1");
+    await b.pt.hear("m1", "3");
+    await b.pt.hear("m1", "my secret note");
+    await Promise.all([b.pt.hear("m1", "no"), b.pt.hear("m1", "I guess that works")]);
+    assert.equal(b.pt.history().versions[0].notes[0].text, "", "nothing shared after a no");
+  });
+
+  it("after a rollback the next version serves the rolled-back game's page", async () => {
+    const { pt, gameDir, playDir } = setup();
+    await pt.start("m1");
+    await pt.end("m1");
+    for (const m of ["m1", "m2", "m3"]) await pt.submit(m, 3, "");
+    write(gameDir, "project.godot", "v2");
+    write(playDir, "glow/index.html", "<h1>glow v2</h1>");
+    await pt.start("m1");
+    await pt.end("m1");
+    for (const m of ["m1", "m2", "m3"]) await pt.submit(m, 3, "");
+    assert.ok(pt.rollback("m1", 1).ok);
+    assert.equal(read(playDir, "glow/index.html"), "<h1>glow</h1>", "the live page is version 1's again");
+    await pt.start("m1");
+    assert.equal(pt.version, 3);
+    assert.equal(read(playDir, "glow--v3/index.html"), "<h1>glow</h1>");
+    assert.equal(read(gameDir, "project.godot"), "v1");
+  });
+
   it("rollback: host only, never during a playtest, restores the version's files", async () => {
     const { pt, gameDir, party } = setup();
     await pt.start("m1");

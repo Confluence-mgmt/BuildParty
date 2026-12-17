@@ -288,11 +288,13 @@ export class PartyAgents implements BuddyGateway {
       case "skip-wait":
       case "realize-vote":
       case "reject-plan":
-      case "playtest":
       case "playtest-start":
       case "playtest-end":
       case "rollback":
         return true;
+      case "playtest":
+        // Without a built game the room keeps the protocol 1/2 behaviour (a logged Board note).
+        return !!this.playtest;
       case "approve-plan":
         return this.realize?.stage === "approval" || this.realize?.stage === "revising";
       case "claim-lane":
@@ -359,9 +361,18 @@ export class PartyAgents implements BuddyGateway {
       }
       case "rollback": {
         if (!this.playtest) return tell("warn", "There are no versions yet.", "not-allowed");
-        if (this.build?.status === "running") return tell("warn", "Wait for the build to finish before rolling back.", "not-allowed");
+        const stage = this.realize?.stage;
+        if (this.build?.status === "running" || stage === "approved" || stage === "building" || stage === "revising") {
+          return tell("warn", "Wait for the build to finish before rolling back.", "not-allowed");
+        }
+        if (memberId !== this.link.board().party.hostId) return tell("warn", "Only the host can roll the game back.", "not-allowed");
         const r = this.playtest.rollback(memberId, msg.version);
         if (!r.ok || !r.version) return tell("warn", r.note ?? "The rollback did not work.", "not-allowed");
+        // A next sprint written from the newer version's notes no longer applies.
+        if (stage === "approval" && this.realize?.cancelSprint()) {
+          this.sprint = undefined;
+          for (const m of this.link.board().members) void this.hub.say(m.id, "The next sprint that was waiting for approval was dropped, because it was planned on the version we rolled back from.");
+        }
         this.build = { status: "done", playUrl: r.version.playUrl, detail: `rolled back to version ${r.version.n}` };
         break;
       }

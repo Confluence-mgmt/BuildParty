@@ -30,10 +30,6 @@ Every PR updates this file. Workers: read this first, then your task file in
 
 ## In progress
 
-- T-16 part 3 (next): the two hand-off fixes from the PR 27 spot-check
-  (the Director's pitch must not promise a mechanic it parked in Later;
-  `handoff.test.ts` for every mode and all six IdeateResult fields).
-
 - T-08 (end to end). Done so far: the lead's plan fix (PR #10; the first
   live harness runs ended at $0 because the lead's guard denied the Agent
   SDK's `StructuredOutput` tool), and the pipeline PR: `server/e2e/`
@@ -141,6 +137,13 @@ M2 works end to end without any of these; each is optional or a test run.
    are still dry, so a frozen version is the dry play page; a rollback
    restores the game's files but leaves the Board's done tasks as they are;
    the T-12 regex reads "yes 👎" as a clear yes (strips emoji).
+9. Proposed task T-15b (from the PR 27 spot-check, not in T-16's brief): the
+   Director's pitch sentence must not promise a mechanic it parked in Later;
+   `handoff.test.ts` should cover inspire and everyone modes and all six
+   IdeateResult fields. Design gap to note: realize rewrites the Director's
+   win condition and "not this" line instead of carrying them over.
+
+**Next up: M3 live world** (briefs from the orchestrator).
 
 ## Next (M0 and M1)
 
