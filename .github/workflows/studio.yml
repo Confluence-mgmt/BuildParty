@@ -1,8 +1,9 @@
 # T-08 studio: one sentence to a hosted, playable game (M1 backend, decision
 # 0008). Start it from Actions, studio, Run workflow (works on a phone): type
-# the idea, press Run. About 30 to 60 minutes later the run's summary starts
-# with the play link, and the game is its own pull request that auto-merges
-# when `ci` is green.
+# the idea, press Run. About 30 to 60 minutes later the run's summary ends
+# with the play link, and the game is its own pull request. It merges after
+# a reviewer session approves (CLAUDE.md rule 5), or on `ci` alone when the
+# repo variable STUDIO_AUTO_MERGE is "true" (decision 0008).
 #
 # Spend: real Claude models, capped by the `budget` input (default $8, plus
 # under $1 for the question flow). `dry_run` uses no models ($0) and opens no
@@ -133,7 +134,7 @@ jobs:
           wranglerVersion: ${{ env.WRANGLER_VERSION }}
           command: >-
             pages deploy build/studio/site --project-name=buildparty
-            --branch=studio-${{ steps.build.outputs.slug }}
+            --branch=studio-${{ github.run_id }}
             --commit-hash=${{ github.sha }} --commit-dirty=true
       - name: Play link
         id: link
@@ -177,6 +178,8 @@ jobs:
           STATUS: ${{ steps.build.outputs.status }}
           URL: ${{ steps.link.outputs.url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          # Repo variable set by Mike: "true" lets studio PRs merge on ci alone (decision 0008).
+          AUTO_MERGE: ${{ vars.STUDIO_AUTO_MERGE }}
         run: |
           # One branch per run: a leftover branch from an unmerged run never blocks the push.
           branch="studio/$SLUG-$GITHUB_RUN_ID"
@@ -217,6 +220,9 @@ jobs:
             -f ref="$branch"
           if [ "$STATUS" = "failed" ]; then
             echo "Not auto-merged: the run failed." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$AUTO_MERGE" != "true" ]; then
+            echo "Waiting for a reviewer session (CLAUDE.md rule 5); repo variable STUDIO_AUTO_MERGE is not true." \
+              >> "$GITHUB_STEP_SUMMARY"
           else
             gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --auto --squash \
               || echo "::warning title=Auto-merge not enabled::Turn on auto-merge for PR #$pr by hand."

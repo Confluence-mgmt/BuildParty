@@ -12,8 +12,9 @@ Run after a genre kit is copied into games/<name>/:
   "viewport" or "canvas_items" keeps it (pixel-art kits want "viewport"); a
   missing aspect becomes "expand".
 - Renderer: the web export needs GL Compatibility (decision 0002).
-- Export preset: writes games/smoke's single-threaded "Web" preset (CI's
-  scripts/ci/export-web.sh exports the preset named "Web").
+- Export preset: CI's scripts/ci/export-web.sh exports the preset named
+  "Web", single-threaded. A kit's own "Web" preset is set single-threaded;
+  otherwise games/smoke's is added after the kit's presets (kept).
 
 --check changes nothing and exits 1 with the problems listed (CI uses
 tests/games/test_project_settings.py, which calls problems()).
@@ -109,9 +110,31 @@ def normalize(game: Path) -> list[str]:
                     "PackedStringArray(" + ", ".join(f'"{n}"' for n in names) + ")")
     proj.write_text(text, encoding="utf-8")
     if any("export_presets" in p for p in problems(game)):
-        shutil.copyfile(SMOKE_PRESETS, game / "export_presets.cfg")
-        changed.append("Web export preset from games/smoke")
+        changed.append(_fix_presets(game / "export_presets.cfg"))
     return changed
+
+
+def _fix_presets(path: Path) -> str:
+    """Keep the kit's own presets: make its "Web" preset single-threaded, or add ours."""
+    if not path.is_file():
+        shutil.copyfile(SMOKE_PRESETS, path)
+        return "Web export preset from games/smoke"
+    text = path.read_text(encoding="utf-8")
+    web = re.search(r'^\[preset\.(\d+)\]$(?:(?!^\[preset\.\d+\]$)[\s\S])*?^name="Web"$', text, re.M)
+    if web:
+        n = web.group(1)
+        if _section(text, f"preset.{n}.options") is None:
+            text = text.rstrip("\n") + f"\n\n[preset.{n}.options]\n\nvariant/thread_support=false\n"
+        else:
+            text = _set(text, f"preset.{n}.options", "variant/thread_support", "false")
+        path.write_text(text, encoding="utf-8")
+        return f"Web preset {n} set single-threaded"
+    nums = [int(x) for x in re.findall(r"^\[preset\.(\d+)\]$", text, re.M)]
+    n = max(nums) + 1 if nums else 0
+    ours = SMOKE_PRESETS.read_text(encoding="utf-8").replace("[preset.0]", f"[preset.{n}]").replace(
+        "[preset.0.options]", f"[preset.{n}.options]")
+    path.write_text(text.rstrip("\n") + "\n\n" + ours, encoding="utf-8")
+    return f"Web export preset from games/smoke added as preset.{n}"
 
 
 def main(argv: list[str]) -> int:

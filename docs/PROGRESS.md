@@ -22,9 +22,11 @@ Every PR updates this file. Workers: read this first, then your task file in
   live harness runs ended at $0 because the lead's guard denied the Agent
   SDK's `StructuredOutput` tool), and the pipeline PR: `server/e2e/`
   (`studio new "<idea>"`), `studio.yml`, `nightly.yml`, harness-live suites,
-  `app/web/`, phone stretch mode for every game (decision 0008). Left: three
-  live studio runs once `studio.yml` is on main (it can only be dispatched
-  from the default branch), their time, cost and play links here, M1 done.
+  `app/web/`, phone stretch mode for every game (decision 0008). The live
+  checks are T-08b (three studio runs, nightly run, play links, M1 done):
+  `studio.yml` can only be dispatched once it is on main. Needs Mike: may
+  studio PRs merge on `ci` alone (repo variable `STUDIO_AUTO_MERGE`)? Until
+  then a reviewer session reviews and merges each studio PR.
 
 ## Next (M0 and M1)
 
@@ -38,6 +40,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | 4 | [T-06 Solo question flow writing GameSoul.md](tasks/T-06-question-flow.md) | done (live model test waits on API key) | T-03, T-05 |
 | 4 | [T-07 Reviewer and playtester gates](tasks/T-07-gates.md) | done (live reviewer check waits on the API key) | T-02, T-05 |
 | 5 | [T-08 End to end: idea to hosted playable game](tasks/T-08-e2e.md) | alone | T-04, T-06, T-07 |
+| 5 | [T-08b Live studio runs and the M1 sign-off](tasks/T-08b-live-runs.md) | after T-08 | T-08 |
 
 M1 is done when Mike opens a hosted link on his phone and plays a game made
 from one sentence.

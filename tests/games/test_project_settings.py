@@ -103,6 +103,30 @@ class ProjectSettingsTest(unittest.TestCase):
         self.assertIn("[input]\n\njump={}", text)
         self.assertEqual(normalize.problems(kit), [])
 
+    def test_kit_presets_are_kept(self) -> None:
+        kit = self._kit(VIEWPORT_NO_ASPECT)
+        (kit / "export_presets.cfg").write_text(
+            '[preset.0]\n\nname="Linux"\nplatform="Linux"\n\n[preset.0.options]\n\nbinary_format/embed_pck=false\n')
+        normalize.normalize(kit)
+        text = (kit / "export_presets.cfg").read_text()
+        self.assertIn('name="Linux"', text)
+        self.assertIn("[preset.1]", text)
+        self.assertIn("[preset.1.options]", text)
+        self.assertEqual(normalize.problems(kit), [])
+
+    def test_kit_web_preset_is_made_single_threaded(self) -> None:
+        kit = self._kit(VIEWPORT_NO_ASPECT)
+        (kit / "export_presets.cfg").write_text(
+            '[preset.0]\n\nname="Linux"\n\n[preset.1]\n\nname="Web"\nplatform="Web"\n\n'
+            '[preset.1.options]\n\nvariant/thread_support=true\nhtml/canvas_resize_policy=2\n')
+        normalize.normalize(kit)
+        text = (kit / "export_presets.cfg").read_text()
+        self.assertEqual(text.count('name="Web"'), 1)
+        self.assertIn("variant/thread_support=false", text)
+        self.assertNotIn("thread_support=true", text)
+        self.assertIn("html/canvas_resize_policy=2", text)
+        self.assertEqual(normalize.problems(kit), [])
+
     def test_viewport_mode_is_kept_and_gets_an_aspect(self) -> None:
         kit = self._kit(VIEWPORT_NO_ASPECT)
         normalize.normalize(kit)
