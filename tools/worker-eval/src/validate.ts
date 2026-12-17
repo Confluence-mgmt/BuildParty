@@ -1,0 +1,51 @@
+// Verifier validation (CI, dry, no models): every hidden verifier must pass
+// on its task's reference solution and fail on the base game. A verifier that
+// passes on the base proves nothing; one that fails on the reference would
+// fail good work.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { prepareBase, prepareReference } from "./bases.ts";
+import type { Base, Task } from "./tasks.ts";
+import { verify, type VerifierResult } from "./verify.ts";
+
+export interface Validation {
+  id: string;
+  ok: boolean;
+  reason: string;
+  base: VerifierResult;
+  reference: VerifierResult;
+}
+
+export function judgeValidation(id: string, base: VerifierResult, reference: VerifierResult): Validation {
+  const bad: string[] = [];
+  if (base.pass) bad.push(`passes on the base game (${base.reason})`);
+  if (!reference.pass) bad.push(`fails on the reference solution (${reference.reason})`);
+  return { id, ok: bad.length === 0, reason: bad.length ? `verifier ${bad.join(" and ")}` : "fails on the base, passes on the reference", base, reference };
+}
+
+export async function validateTask(task: Task, bases: Record<string, Base>, outDir: string): Promise<Validation> {
+  const dir = join(outDir, task.id);
+  mkdirSync(dir, { recursive: true });
+  const baseGame = prepareBase(task, bases, join(dir, "base/game"));
+  const refGame = prepareReference(task, bases, join(dir, "reference/game"));
+  const [b, r] = [await verify(task, baseGame, join(dir, "base/out")), await verify(task, refGame, join(dir, "reference/out"))];
+  return judgeValidation(task.id, b, r);
+}
+
+export async function validateSuite(tasks: Task[], bases: Record<string, Base>, outDir: string, log = (l: string) => console.log(l)): Promise<Validation[]> {
+  const out: Validation[] = [];
+  for (const t of tasks) {
+    let v: Validation;
+    try {
+      v = await validateTask(t, bases, outDir);
+    } catch (e) {
+      const none: VerifierResult = { pass: false, reason: (e as Error).message, passed: 0, failed: 0, results: [], exit: null, timedOut: false, errors: [], ms: 0 };
+      v = { id: t.id, ok: false, reason: `could not run: ${(e as Error).message}`, base: none, reference: none };
+    }
+    log(`${v.ok ? "PASS" : "FAIL"} ${t.id}: ${v.reason} (base: ${v.base.reason}; reference: ${v.reference.reason})`);
+    out.push(v);
+  }
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(join(outDir, "validation.json"), JSON.stringify(out, null, 2) + "\n");
+  return out;
+}
