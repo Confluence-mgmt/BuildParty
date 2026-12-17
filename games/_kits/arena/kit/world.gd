@@ -25,10 +25,17 @@ const SPAWN_RADIUS := 90.0
 @onready var stats: Label = $HUD/Stats
 
 var note := ""
+## Test hook (T-24c): `--ci-freeze` on the server holds the whole world still
+## from the first frame (heroes, enemies, gems, saws, the spawner), so a
+## restored save can be compared with what friends see. Never set in play.
+var ci_freeze := false
 
 
 func _ready() -> void:
 	spawner.setup($Enemies, $Pickups)
+	ci_freeze = Net.wants_server() and Net.cli.extra.has("ci-freeze")
+	if ci_freeze:
+		freeze()
 	Net.spawn_players(PLAYER, players, _setup_player)
 	Net.connected.connect(func(id: int) -> void: note = "connected as %d" % id)
 	Net.connection_failed.connect(func(reason: String) -> void: note = "could not join: " + reason)
@@ -53,9 +60,13 @@ func _setup_player(node: Node, peer_id: int, slot: int) -> void:
 	node.position = node.spawn_point
 	node.color = NetUtil.color_for_peer(peer_id)
 	node.display_name = KitUtil.clean_name("", slot)
+	if ci_freeze:
+		node.frozen = true  # before its first tick: its saws never cut
 
 
 func _process(_delta: float) -> void:
+	if ci_freeze:
+		freeze()  # restored enemies and gems arrive after _ready
 	var me := my_player()
 	status.text = "%s | players %d | enemies %d" % [note, player_count(), spawner.alive()]
 	if me != null:
