@@ -40,6 +40,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-23 | M3 wave 4: live merge queue for many lanes. `server/mergequeue/` (`MergeQueue`, one per game, the only writer of the live folder): harness hook `HarnessOptions.submit` (each attempt starts from `queue.copyLive`, a frozen base and its version; an accepted change goes to the queue, not into the folder; base moved in its own lane = another attempt, outcome `queue_rework`); content rebase on the live version; conflicts with another lane's live change or Board claim go to the Director (`DirectorResolver`: line three-way merge when the edits are apart, else asks both owners mine/theirs/either; disagreement keeps the live version); re-gating on live + change with a cache (harness tree hash, `workspace.treeHash`); stacked batches of small patch-safe changes gated in parallel, the passing prefix merges as one version and one live patch; live via T-20 (`liveReloadTarget`), a failed or throwing live step puts the folder back and rejects (batches retry one by one); call-outs first, no change overtaken more than 3 times; Board status lines per task (position, gate in progress via `GateInput.onGate`, ETA). `make mergequeue-test` (in `make test`): unit tests, the 4-lane / 12-change sim through the real harness, and the same on real Godot (platformer kit, real game host and LiveReload, 2 headless friends, Godot parse check as build gate, every merge converged, Ana's speed measured in the running world); screenshot `docs/screenshots/T-23/`; decision 0023 | T-23 PR |
 | T-24c | Flaky arena save test fixed and call-out guards made tests: `kits.test.ts`'s kill -9 test failed now and then with "m-sam-a sees m-sam-b's xp as saved, 1 !== 0" because the restored arena keeps playing (unseeded spawns, saws kill, xp rises before the first look). The restored arena server now gets the test-only `--ci-freeze` flag (`games/_kits/arena/kit/world.gd`: heroes frozen from spawn, enemies, gems, saws and the spawner every frame); no assertion changed (xp, kills and the exact enemy list still checked); 20 of 20 local runs pass (log in the PR). Call-outs: a screenshot that is not a real image is now refused with 400 `bad-screenshot` and no call-out (was: dropped, call-out accepted); `imageInfo()` in `server/agents/callout/src/shots.ts` checks the magic bytes and decodes the header (PNG IHDR size, depth and colour type; JPEG SOFn found by walking the markers; 1 to 16384 px). WebP is still refused by the protocol's `ScreenshotData` (JPEG or PNG only; the game sends JPEG). New `server/app/tests/callouts-guard.test.ts`: party B's member and host tokens get 403 on party A, a 1.6 MB body gets 413, three fake screenshots get 400; router tests for the header decoder and the refusal ([task](tasks/T-24c-arena-flake.md)) | T-24c PR |
 | T-28 | M4 wave 1: game store in `server/gamestore/`: every user game is a bare git repo `<gamesDir>/<id>.git` with its workspace (a git worktree on `main`) at the same `<gamesDir>/<slug>/` folder the party server already used, so the Director, realize, harness, merge queue, live reload and T-16 playtest tags work unchanged and land in the store; `GameStore` create (kit or another game's tag), adopt (in place, T-16 history and `bp-v` tags kept), workspace (re-made or repaired after a volume move), commit, tag (never moved), listVersions, read, checkout of a version, soft delete to `.trash/`; safe git wrapper (no shell, no user/system config or hooks, checked ids, versions and paths); `ObjectStore` local or R2 (SigV4 over fetch, on only with the R2 keys) with web builds per version; export `GET /games/:id/export?version=&party=` (party host or member token; `git archive` of the tag without `.buildparty/`, `.godot/`, `.env`, keys; `recipe/` with `.gdignore`; README with kit attribution, credits, licenses and the asset list); harness worker copies skip `.git`; game host `projects` resolver (store game before the worlds folder); party server adopts game folders at boot, every passing harness run is a commit, games record their party and credits; `gamestore migrate` moves the studio games (on `studio/*` branches, never on main) with their history: all 8 moved in a local run and `crate-doors-4` exported and imported in Godot 4.6.3 with 0 errors. Tests: `make gamestore-test` (in `make test`: 27 unit tests, smoke and platformer exports imported headless with 0 errors), `server/app/tests/export.test.ts`, `server/gamehost/tests/projects.test.ts`; decision 0028 ([task](tasks/T-28-game-store.md)) | T-28 PR |
+| T-29 | M4 wave 2: gallery and recipe pages. `server/gallery/` (`createGallery`, mounted by the party server with a game store): published games in the party SQLite (`gallery_games`, plays in `gallery_plays`); publish (`POST /api/gallery/:slug/publish`: host account only through T-27's `requireAccount`, a tag with a web build, title, pitch, tags, visibility private / link / public, content level, cover = newest world screenshot else style frame, or a new one through T-25), T-31's `PublishChecks` seam (stub passes until wired; 422 with issues), then freeze: the version's build copied once into the object store; unpublish (host or admin) keeps the row for credit chains; visibility switch. Gallery `GET /api/gallery` (public, live, not hidden; sort new / plays / remixes, genre, content level, search with literal `%` and `_`), game page and recipe (`GET /api/gallery/:slug[/recipe]?k=&party=`; 404 for anyone not allowed), plays once per viewer per day (`bp_viewer` cookie), remixes counted from store metas (`remixOf` or `fromTag`), fun = average T-16 score. Builds served at `/gallery-files/<slug>/<buildKey>/<version>/` sandboxed (iframe without `allow-same-origin`, CSP `sandbox`, CORS `*`; a real Godot 4.6.3 web export boots in it), covers at `/gallery-covers/`, server-rendered Open Graph and Twitter tags on `/gallery/:slug`, `/play` redirects to `/gallery`. Recipe frozen at publish from T-28's recipe allow-list plus versions and playtest scores, every string scrubbed (emails, provider keys, private keys, `token=` values, long random strings); lane owners by name. Every playtest freeze now also stores its build (`storedPreview`, the T-28 follow-up). Export `allow` hook: the published version of public games and of link games with their key. Web: `/gallery` (grid, search, sort, content level remembered, genre chips), `/gallery/:slug` (Play in place, credits with the remix chain and "original removed", versions, Remix when T-30 wires `remixUrl`, Download, Report when T-31 wires `report`, owner bar with share link, Recipe tab rendered as text only), `/me/publish`; links from home and My games. Tests: `make gallery-test` (store, recipe redaction, meta), `server/app/tests/gallery.test.ts` (publish, visibility matrix for 6 kinds of viewer, HTTP and HTML redaction, plays, unfurl, unpublish, covers, playtest builds), web unit `gallery.test.tsx`, Playwright `gallery.e2e.spec.ts` in `party-e2e` (seeded by `server/app/tests/gallery-e2e-seed.ts`); screenshots `docs/screenshots/T-29/`; decision 0029 ([task](tasks/T-29-gallery.md)) | T-29 PR |
 
 ## In progress
 
@@ -241,6 +242,26 @@ Optional; accounts work without any of these.
    (`server/app/src/server.ts`) still keys on `req.ip` (one bucket behind
    Fly) and should switch to `clientAddress(req, trustedProxy)` (T-32).
 
+## T-29: gallery follow-ups
+
+1. Wiring for whoever merges second: T-31's checks and report go in
+   `createPartyServer({ gallery: { checks, report } })` (T-31 now requires
+   `publisherId`, which the gallery always sends) and its moderation calls
+   `server.gallery.control` (`setHidden`, `unpublish`, `describe`); T-30's
+   `remixUrl` (to `/remix/<slug>?version=<tag>`) and
+   `published: (id) => server.gallery.published(id)`. The Remix and Report
+   buttons stay hidden until then.
+2. Games played in the gallery run in a sandbox without the site's storage,
+   so Godot's `user://` saves (IndexedDB) do not persist between visits. A
+   separate play host (R2 public bucket or Pages) would allow it; not needed
+   for M4.
+3. Guesses to confirm: the viewer's content level lives in the browser until
+   T-31 adds an account setting; covers default to the newest world
+   thumbnail, then the newest style frame; 24 games per page.
+4. The gallery-e2e build is a stand-in page (party-e2e has no Godot); a real
+   Godot web export was checked by hand in the sandboxed player
+   (`docs/screenshots/T-29/gallery-06-godot-smoke-sandboxed.png`).
+
 ## T-28: game store follow-ups
 
 1. Optional from Mike: R2 keys (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
@@ -256,12 +277,11 @@ Optional; accounts work without any of these.
    workspace (or version checkout) is imported (`.godot/` exists);
    `storeProjects` returns nothing before that, so the worlds folder is used.
    Import the workspace before `start` (LiveReload's `importGame` does it).
-   Nothing calls `saveBuild` yet: the playtest preview (T-16 `LocalPreview`)
-   should store each version's web build (T-29 serves them).
+   Done in T-29: every playtest freeze stores its web build (`storedPreview`).
 4. The studio (`server/e2e`, GitHub Actions) still writes new games to
    `studio/*` branches; once a server is hosted it should push into the store.
-5. Export access is the party that made the game; T-29 adds friends-only and
-   public games through `mountExport`'s `allow` hook. Older games of a party
+5. Export access is the party that made the game; T-29 added friends-only and
+   public games (their published version) through `mountExport`'s `allow` hook. Older games of a party
    are allowed only once the party is recorded on them (`addParty`, done for
    every game made from now on).
 6. Race (already on main before T-28, found in T-28's review): the

@@ -86,7 +86,7 @@ export function HomePage({ api }: { api: PartyApi }) {
         </p>
       )}
       <p className="home-links">
-        <a href="/me/games">My games</a> · <a href="/account">Save my stuff or sign in</a>
+        <a href="/gallery">Browse games</a> · <a href="/me/games">My games</a> · <a href="/account">Save my stuff or sign in</a>
       </p>
     </div>
   );
