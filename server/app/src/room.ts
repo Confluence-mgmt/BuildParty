@@ -25,6 +25,10 @@ import { RateLimiter } from "./ratelimit.ts";
 import type { BuddyGateway, BuddyGatewayFactory, CalloutResult } from "./buddy.ts";
 import { gameMessage, type GameManager, type GameView } from "./game.ts";
 
+/** T-41: refused messages a connection may send (burst, then per second) before it is closed with FLOOD_CLOSE [guess]. */
+export const FLOOD = { perSecond: 2, burst: 40 };
+export const FLOOD_CLOSE = 4429;
+
 export interface RoomDeps {
   store: Store;
   snapshotEvery: number;
@@ -92,6 +96,12 @@ export class PartyRoom extends Room {
   private limiter!: RateLimiter;
   private chatLimiter!: RateLimiter;
   private joinLimiter!: RateLimiter;
+  /** T-41: per connection (a member's tabs share the member limit, each tab also has its own). */
+  private connLimiter!: RateLimiter;
+  /** T-41: messages refused per connection; a connection that keeps flooding past this is closed (4429). */
+  private floodLimiter!: RateLimiter;
+  /** T-41: connections closed for flooding: no reconnection window. */
+  private flooded = new Set<string>();
   /** Board events waiting to go to the gateway (after the action that made them returns). */
   private pendingEvents: BoardEvent[] = [];
   private flushScheduled = false;
@@ -122,6 +132,8 @@ export class PartyRoom extends Room {
     this.limiter = new RateLimiter(this.d.rate.perSecond, this.d.rate.burst);
     this.chatLimiter = new RateLimiter(this.d.chatRate.perSecond, this.d.chatRate.burst);
     this.joinLimiter = new RateLimiter(this.d.joinRate.perSecond, this.d.joinRate.burst);
+    this.connLimiter = new RateLimiter(this.d.rate.perSecond, this.d.rate.burst);
+    this.floodLimiter = new RateLimiter(FLOOD.perSecond, FLOOD.burst);
     this.gateway = this.d.buddies(party.id);
     this.gateway.attach({
       partyId: party.id,
@@ -209,7 +221,7 @@ export class PartyRoom extends Room {
     const memberId = this.memberOf.get(client.sessionId);
     if (memberId && !this.otherConnection(client.sessionId, memberId)) this.publish(this.party.setConnected(memberId, false));
     // T-32a: a revoked token gets no reconnection window (a 4401 kick is not consented, so it lands here).
-    if (!this.tokenStillValid(client.sessionId)) return;
+    if (!this.tokenStillValid(client.sessionId) || this.flooded.has(client.sessionId)) return;
     const wait = this.allowReconnection(client, this.d.reconnectSeconds);
     // A plain rejected Promise (room closing, join never finished) has no .reject: nothing to evict.
     if (typeof (wait as { reject?: unknown }).reject === "function") {
@@ -247,6 +259,9 @@ export class PartyRoom extends Room {
     this.memberOf.delete(client.sessionId);
     this.dropped.delete(client.sessionId);
     this.revokedSessions.delete(client.sessionId);
+    this.flooded.delete(client.sessionId);
+    this.connLimiter.forget(client.sessionId);
+    this.floodLimiter.forget(client.sessionId);
     if (!memberId) return;
     if (!this.otherConnection(client.sessionId, memberId)) this.publish(this.party.setConnected(memberId, false));
   }
@@ -318,6 +333,14 @@ export class PartyRoom extends Room {
     }
   }
 
+  /** T-41: a refused message: a notice while the flood allowance lasts, then the connection is closed. */
+  private overLimit(client: Client): void {
+    if (this.flooded.has(client.sessionId)) return;
+    if (this.floodLimiter.take(client.sessionId)) return this.notice(client, "warn", "slow down: too many messages", "rate-limited");
+    this.flooded.add(client.sessionId);
+    client.leave(FLOOD_CLOSE, "too many messages");
+  }
+
   private notice(client: Client, level: "info" | "warn" | "error", text: string, code?: string): void {
     client.send("notice", { v: PROTOCOL_VERSION, type: "notice", level, text: text.slice(0, 4000) || "error", ...(code ? { code } : {}) });
   }
@@ -325,7 +348,14 @@ export class PartyRoom extends Room {
   private handle(client: Client, type: string | number, message: unknown): void {
     const memberId = this.memberOf.get(client.sessionId);
     if (!memberId) return;
-    if (!this.limiter.take(memberId)) return this.notice(client, "warn", "slow down: too many messages", "rate-limited");
+    // T-41: per connection first: a connection that keeps going past its own limit is closed.
+    if (!this.connLimiter.take(client.sessionId)) return this.overLimit(client);
+    // The member's shared limit (several tabs): refused with a notice (at most the flood allowance), never closed,
+    // so one flooding tab cannot get the member's other tab closed.
+    if (!this.limiter.take(memberId)) {
+      if (this.floodLimiter.take(`m:${memberId}`)) this.notice(client, "warn", "slow down: too many messages", "rate-limited");
+      return;
+    }
     const parsed = ClientMessage.safeParse(message);
     if (!parsed.success) return this.notice(client, "warn", "invalid message", "invalid-input");
     const msg = parsed.data;

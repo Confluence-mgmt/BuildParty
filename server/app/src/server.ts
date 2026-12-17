@@ -41,7 +41,8 @@ import { newToken, Store } from "./db.ts";
 import { Party } from "./party.ts";
 import { internalCreateOptions, PartyRoom, setRoomDeps, type RoomDeps } from "./room.ts";
 import { stubBuddyFactory, type BuddyGatewayFactory } from "./buddy.ts";
-import { addressKey, RateLimiter } from "./ratelimit.ts";
+import { addressKey } from "./ratelimit.ts";
+import { PartyCreateLimiter, RequestGuard, WS_LIMITS, type ClassLimit, type RouteClass, type SERVER_TIMEOUTS } from "./limits.ts";
 import { attachPlayProxy, createGameManagerFromEnv, defaultWorldsDir, publicGame, type GameManager } from "./game.ts";
 import { createAccounts } from "./accounts.ts";
 import { mountCallouts } from "./callouts.ts";
@@ -64,7 +65,7 @@ function expressLike(req: import("node:http").IncomingMessage): Request {
   };
   return { get, header: get, headers: req.headers, socket: req.socket } as unknown as Request;
 }
-export const MAX_WS_PAYLOAD = 32 * 1024;
+export const MAX_WS_PAYLOAD = WS_LIMITS.partyMaxPayload;
 
 const CreateBody = z
   .object({
@@ -121,6 +122,16 @@ export interface PartyServerOptions {
   shots?: Partial<Pick<ShotKeeperOptions, "quotaBytes" | "ttlMs" | "upload" | "now">>;
   /** POST /parties per client IP per minute. */
   createPerMinute?: number;
+  /** T-41: party creation per IPv6 /48 and for the whole server, per minute (defaults 30 and 120). */
+  partyCreate?: { perPrefix48?: number; global?: number };
+  /** T-41: per route class limits (tests). See src/limits.ts and docs/ops/routes.md. */
+  limits?: Partial<Record<RouteClass, Partial<ClassLimit>>>;
+  /** T-41: rate-limit clients on this machine (loopback) too; off by default (dev, tests, e2e). */
+  limitLoopback?: boolean;
+  /** T-41: slow-client timeouts on the HTTP server (tests). */
+  timeouts?: Partial<typeof SERVER_TIMEOUTS>;
+  /** T-41: /play world proxy message caps per connection (tests). */
+  playMessages?: { maxBytes?: number; perSecond?: number; burst?: number };
   /**
    * T-22 game worlds. Default: built from the environment (server/gamehost
    * createGameManagerFromEnv); null turns them off.
@@ -183,7 +194,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     snapshotEvery: config.snapshotEvery,
     reconnectSeconds: config.reconnectSeconds,
     buddies: opts.agents ? opts.agents(store) : (opts.buddies ?? stubBuddyFactory),
-    rate: opts.rate ?? { perSecond: 10, burst: 20 },
+    rate: opts.rate ?? { perSecond: WS_LIMITS.partyPerSecond, burst: WS_LIMITS.partyBurst },
     chatRate: opts.chatRate ?? { perSecond: 0.5, burst: 3 },
     joinRate: opts.joinRate ?? { perSecond: 0.2, burst: 10 },
     games,
@@ -304,7 +315,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
   const sweepTimer = setInterval(sweepShots, 3600_000);
   sweepTimer.unref?.();
 
-  const createLimiter = new RateLimiter((opts.createPerMinute ?? 10) / 60, opts.createPerMinute ?? 10);
+  // T-41: per client, per IPv6 /48 and for the whole server (T-32a follow-up).
+  const createLimiter = new PartyCreateLimiter({ perClient: opts.createPerMinute, ...opts.partyCreate });
 
   const origin = (req: Request) => config.publicUrl ?? `${req.protocol}://${req.get("host")}`;
   const inviteUrl = (req: Request, token: string) => `${origin(req)}/join/${encodeURIComponent(token)}`;
@@ -329,6 +341,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
   const transport = new WebSocketTransport({ maxPayload: MAX_WS_PAYLOAD });
   // T-22: /play/:partyId goes to the party's game server, before Colyseus sees it.
   const httpServer = (transport as WebSocketTransport & { server?: import("node:http").Server }).server;
+  // T-41: without the HTTP server there is nothing to guard: refuse to start rather than run unlimited.
+  if (!httpServer) throw new Error("T-41: the WebSocket transport has no HTTP server to put the request guard on");
   let offPlayRevoke: (() => void) | undefined;
   if (games && httpServer) {
     const g = games;
@@ -340,17 +354,34 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       // The member it seats: connections are capped per member, however many tickets they hold.
       authorize: (partyId, ticket) => store.worldSeat(partyId, ticket) ?? false,
       clientKey: (req) => addressKey(clientAddress(expressLike(req), trustedProxy)),
+      // T-41: per-connection message size and rate caps (client to game server).
+      messages: { maxBytes: WS_LIMITS.playMaxMessage, perSecond: WS_LIMITS.playPerSecond, burst: WS_LIMITS.playBurst, ...opts.playMessages },
     });
     // T-32a: a revoked token (device signed out, evicted, claimed) closes the world connections its tickets opened.
     offPlayRevoke = store.onRevoke((partyId) => proxy.recheck(partyId));
   }
+
+  // T-41: one guard in front of every HTTP route (Express and Colyseus's /matchmake)
+  // and every WebSocket upgrade: per client and per account limits by route class,
+  // body caps, slow-client deadlines. Refusals are counted in /metrics once T-39 mounts.
+  let refused: ((cls: string, status: number) => void) | undefined;
+  const guard = new RequestGuard({
+    clientAddress: (req) => clientAddress(expressLike(req), trustedProxy),
+    accountId: (req) => accounts.accountFor(expressLike(req))?.id,
+    limits: opts.limits,
+    limitLoopback: opts.limitLoopback,
+    onRefuse: (cls, status) => refused?.(cls, status),
+  });
+  const detachGuard = guard.attach(httpServer, opts.timeouts);
 
   const server = new Server({
     transport,
     greet: false,
     gracefullyShutdown: false,
     express: (app) => {
-      mountObs(app as never, { store, config, games, live: opts.live, room: (id) => matchMaker.getLocalRoomById(id) as PartyRoom | undefined, accountFor: (req: Request) => accounts.accountFor(req) }); // T-39: request ids, JSON logs, /metrics, /api/admin/health, ErrorReporter (server/obs)
+      const obs = mountObs(app as never, { store, config, games, live: opts.live, room: (id) => matchMaker.getLocalRoomById(id) as PartyRoom | undefined, accountFor: (req: Request) => accounts.accountFor(req) }); // T-39: request ids, JSON logs, /metrics, /api/admin/health, ErrorReporter (server/obs)
+      const refusals = obs.registry.counter("bp_http_refused_total", "Requests the T-41 guard refused, by route class and status", ["class", "status"]);
+      refused = (cls, status) => refusals.inc({ class: cls, status: String(status) });
       // T-21: call-outs carry a screenshot, so they have their own body limit (before the 16 KB parser).
       mountCallouts(app, { store, gamesDir: config.gamesDir, ensureRoom, rate: opts.calloutRate, shots });
       if (opts.gameStore) {
@@ -389,7 +420,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
 
       // POST /parties, and T-30's remix (same limit, same answer).
       // T-32a: per client; behind Fly the forwarded address counts only from TRUSTED_PROXY.
-      const allowCreate = (req: Request) => createLimiter.take(addressKey(clientAddress(req, trustedProxy)));
+      const allowCreate = (req: Request) => createLimiter.take(clientAddress(req, trustedProxy));
       const TOO_MANY = { status: 429, json: { error: "too many parties, try again in a minute" } };
       // The remix route takes its slot from the limiter before it makes anything (limited: false here).
       const newParty = async (req: Request, input: unknown, limited = true): Promise<{ status: number; json: Record<string, unknown> }> => {
@@ -614,6 +645,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       closed = true;
       clearInterval(sweepTimer);
       offPlayRevoke?.();
+      detachGuard?.();
       await server.gracefullyShutdown(false);
       await games?.close();
       setRoomDeps(undefined);
