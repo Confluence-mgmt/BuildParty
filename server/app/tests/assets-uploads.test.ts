@@ -70,7 +70,7 @@ after(async () => {
 });
 
 const upload = (q: string, body: Buffer, token = benToken) =>
-  fetch(`${base}/parties/${partyId}/assets/uploads?${q}`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/octet-stream" }, body }).then(async (r) => ({ status: r.status, json: (await r.json().catch(() => ({}))) as any }));
+  fetch(`${base}/parties/${partyId}/assets/uploads?${q}`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/octet-stream" }, body: new Uint8Array(body) }).then(async (r) => ({ status: r.status, json: (await r.json().catch(() => ({}))) as any }));
 
 const publish = (slug: string, version: string) =>
   ana.req("POST", `/api/gallery/${slug}/publish`, { version, title: slug === "rock-garden" ? "Rock Garden" : "Knight Quest", pitch: "A game.", tags: [], visibility: "private" });
@@ -142,6 +142,6 @@ test("uploads need a seat, the party's own game, a real file and ownership; one 
   for (let i = 0; i < 4; i++) codes.push((await upload(`game=knight-quest&name=b${i}.png&owned=yes`, png(10 + i))).status);
   assert.deepEqual(codes, [201, 201, 201, 429]);
   // Over the route's body cap (T-41 guard, from Content-Length): refused before the body is read.
-  const big = await fetch(`${base}/parties/${partyId}/assets/uploads?game=knight-quest&name=big.png&owned=yes`, { method: "POST", headers: { authorization: `Bearer ${hostToken}`, "content-type": "application/octet-stream" }, body: Buffer.alloc(22 * 1024 * 1024) });
+  const big = await fetch(`${base}/parties/${partyId}/assets/uploads?game=knight-quest&name=big.png&owned=yes`, { method: "POST", headers: { authorization: `Bearer ${hostToken}`, "content-type": "application/octet-stream" }, body: new Uint8Array(22 * 1024 * 1024) });
   assert.equal(big.status, 413);
 });
