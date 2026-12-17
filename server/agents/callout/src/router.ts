@@ -19,7 +19,7 @@ import type { ActionResult, BoardEvent } from "@buildparty/board";
 import { decideConsent, type ConsentClassifier } from "../../buddy/src/consent.ts";
 import { draftCallout, MODEL_TIMEOUT_MS, within, type CalloutModel, type Draft } from "./model.ts";
 import { DIRECTOR_LANE, gamePath, OwnershipMemory, routeCallout, thingName, type Route } from "./route.ts";
-import type { ShotStore } from "./shots.ts";
+import { screenshotProblem, type ShotStore } from "./shots.ts";
 
 /** At most this many call-outs per person wait for a yes at once. */
 export const MAX_WAITING_PER_MEMBER = 3;
@@ -75,7 +75,7 @@ export interface RouterOptions {
   newId?(): string;
 }
 
-export type SubmitResult = { ok: true; callout: Callout } | { ok: false; code: "unknown-member" | "too-many"; note: string };
+export type SubmitResult = { ok: true; callout: Callout } | { ok: false; code: "unknown-member" | "too-many" | "bad-screenshot"; note: string };
 
 interface Rec {
   callout: Callout;
@@ -187,6 +187,9 @@ export class CalloutRouter {
   private async doSubmit(memberId: string, req: CalloutRequest): Promise<SubmitResult> {
     const board = this.o.board();
     if (!board.members.some((m) => m.id === memberId)) return { ok: false, code: "unknown-member", note: "you are not in this party" };
+    // A screenshot that is not a real image is refused (T-24c), not silently dropped.
+    const badShot = req.screenshot ? screenshotProblem(req.screenshot) : undefined;
+    if (badShot) return { ok: false, code: "bad-screenshot", note: `${badShot}: take the call-out again` };
     const waiting = this.recs.filter((r) => r.callout.memberId === memberId && r.callout.status === "confirming").length;
     if (waiting >= MAX_WAITING_PER_MEMBER) {
       return { ok: false, code: "too-many", note: "Answer your buddy about your last call-outs first (yes or no)." };
