@@ -62,7 +62,7 @@ function codeOnly(text: string): string {
   // One left-to-right pass, so a quote inside a comment (or a # inside a
   // string) never opens or hides anything.
   return text.replace(
-    /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|#[^\n]*/g,
+    /"""(?:[^\\]|\\[\s\S])*?"""|'''(?:[^\\]|\\[\s\S])*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|#[^\n]*/g,
     (m) => (m.startsWith("#") ? "" : '""'),
   );
 }

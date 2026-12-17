@@ -322,12 +322,12 @@ export class LiveReload {
     }
     r.what = what;
     r.version = this.label(req.partyId);
-    if (!r.ok && req.revertOnFailure) {
-      const skipped: string[] = [];
-      r.reverted = revert(req.gameDir, p.tree, taken, skipped);
-      if (skipped.length) r.keptNewer = skipped;
-    }
     try {
+      if (!r.ok && req.revertOnFailure) {
+        const skipped: string[] = [];
+        r.reverted = revert(req.gameDir, p.tree, taken, skipped);
+        if (skipped.length) r.keptNewer = skipped;
+      }
       this.report(req, r);
     } finally {
       try {

@@ -206,3 +206,11 @@ test("T-20b: a triple quote inside a comment does not hide a later class use", (
   };
   assert.equal(autoloadClosure(game(base)).has("res://scripts/stats.gd"), true);
 });
+
+test("T-20b: an escaped quote inside a triple-quoted string does not close it", () => {
+  const base = {
+    "scripts/stats.gd": "class_name Stats\nextends RefCounted\nconst MAX := 3\n",
+    "scripts/game_manager.gd": 'extends Node\nconst A := """a\\"""b"""\nvar s := Stats.new()\nconst B := """c"""\n',
+  };
+  assert.equal(autoloadClosure(game(base)).has("res://scripts/stats.gd"), true);
+});
