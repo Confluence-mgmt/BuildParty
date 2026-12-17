@@ -1,0 +1,485 @@
+/**
+ * The party's agents in one gateway (T-15): every friend's buddy (T-12), the
+ * Director (T-13), realize together with the Art Director's style frames and
+ * the Producer (T-14, T-25), and the build to a play link.
+ *
+ * The room hands Board events here after each action returns; this class
+ * routes them, turns realize events into the `session` message, and handles
+ * the client messages that belong to agents (realize votes, plan approval
+ * and rejection, lane claims during realize, the host's skip).
+ */
+import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import type { BoardEvent } from "@buildparty/board";
+import type { BoardState, ClientMessage, Session } from "@buildparty/protocol";
+import { BuddyHub, ClaudeBuddyModel, FakeBuddyModel, type BuddyRecord, type MemoryStore } from "../../agents/buddy/src/index.ts";
+import { ClaudeDirectorModel, Director, FakeDirectorModel, SpendMeter as DirectorMeter, type DirectorModel, type DirectorResult } from "../../agents/director/src/index.ts";
+import {
+  ClaudeArtDirectorModel,
+  ClaudeProducerModel,
+  claudeClient,
+  cliHarnessRunner,
+  FakeArtDirectorModel,
+  FakeProducerModel,
+  ideateFromGameDir,
+  RealizeSession,
+  SpendMeter as ProducerMeter,
+  type ArtDirectorModel,
+  type HarnessRunner,
+  type ProducerModel,
+  type RealizeEvent,
+  type StyleFrameProvider,
+} from "../../agents/producer/src/index.ts";
+import { AssetBudget, AssetRouter, AssetStyleFrames } from "../../assets/src/index.ts";
+import { ClaudeModel } from "../../flow/src/model.ts";
+import type { FlowModel } from "../../flow/src/model.ts";
+import type { BuddyGateway, BuddyGatewayFactory, PartyLink } from "./buddy.ts";
+import type { Config } from "./config.ts";
+import type { Store } from "./db.ts";
+
+/** Repo root (for the stand-in kit and the harness CLI). */
+export const REPO_ROOT = resolve(import.meta.dirname, "../../..");
+
+/** Share of the party budget for the Director's Opus calls [guess], never under the T-13 default of $1. */
+export const DIRECTOR_SHARE = 0.1;
+/** Share of the party budget for the Art Director and Producer [guess], floor $1 (T-14's cap). */
+export const PRODUCER_SHARE = 0.1;
+/** Share of the party budget for style-frame images [guess], floor $0 (placeholders cost nothing). */
+export const ASSET_SHARE = 0.05;
+
+/** Buddy memory in the party server's SQLite (buddies survive a restart). */
+export class SqliteMemoryStore implements MemoryStore {
+  constructor(
+    private store: Store,
+    private partyId: string,
+  ) {}
+  async load(memberId: string): Promise<BuddyRecord | undefined> {
+    return this.store.loadBuddy(this.partyId, memberId) as BuddyRecord | undefined;
+  }
+  async save(record: BuddyRecord): Promise<void> {
+    this.store.saveBuddy(this.partyId, record.memberId, record);
+  }
+}
+
+/** What the build step needs: the game, its plan's tasks done by the harness, a page to play. */
+export interface PlayBuilder {
+  /**
+   * Gets the game folder ready for the harness (copies a kit when the folder
+   * has no project yet). Runs before `RealizeSession.build()`.
+   */
+  prepare(gameDir: string): Promise<void>;
+  /** Writes the playable page into `<playDir>/<slug>/` after the harness ran; returns its path under /play. */
+  publish(input: { gameDir: string; slug: string; board: BoardState; playDir: string }): Promise<{ path: string; ok: boolean; detail?: string }>;
+}
+
+/**
+ * The $0 dry build (CI and servers without Godot): the smoke game stands in
+ * for the kit, the T-05 harness runs every task in `--fake` mode, and the
+ * play page says plainly that it is a dry run, with each task's gates. A real
+ * build (kit, gates, Web export) is the studio's path (server/e2e) and a
+ * follow-up for parties.
+ */
+export class DryPlayBuilder implements PlayBuilder {
+  constructor(private kitDir = join(REPO_ROOT, "games/smoke")) {}
+
+  async prepare(gameDir: string): Promise<void> {
+    if (existsSync(join(gameDir, "project.godot"))) return;
+    mkdirSync(gameDir, { recursive: true });
+    for (const name of readdirSync(this.kitDir)) {
+      if (name === ".buildparty" || name === ".godot") continue;
+      cpSync(join(this.kitDir, name), join(gameDir, name), { recursive: true });
+    }
+  }
+
+  async publish({ slug, board, playDir }: { gameDir: string; slug: string; board: BoardState; playDir: string }) {
+    const dir = join(playDir, slug);
+    mkdirSync(dir, { recursive: true });
+    const tasks = board.tasks.filter((t) => t.status !== "failed" || t.gate);
+    const done = tasks.filter((t) => t.status === "done").length;
+    const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+    const card = board.cards.find((c) => c.kind === "merged" || c.kind === "pitch");
+    const rows = tasks
+      .map((t) => `<li><strong>${esc(t.title)}</strong> · ${esc(t.status)}${t.gate ? ` · build ${t.gate.build}, playtest ${t.gate.playtest}, reviewer ${t.gate.reviewer}` : ""}</li>`)
+      .join("\n");
+    writeFileSync(
+      join(dir, "index.html"),
+      `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(slug)} (dry build)</title>
+<style>body{font:16px system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem;background:#101418;color:#e8eef2}h1{font-size:1.4rem}li{margin:.4rem 0}.dry{color:#f5c26b}</style>
+</head><body>
+<h1 id="game">${esc(slug)}</h1>
+${card ? `<p>${esc(card.oneLine)}</p>` : ""}
+<p class="dry">Dry build: the studio harness ran every task with fake workers and checks ($0). A real build exports the game here.</p>
+<p>${done} of ${tasks.length} tasks done.</p>
+<ul>${rows}</ul>
+</body></html>
+`,
+    );
+    return { path: `/play/${slug}/`, ok: tasks.length > 0 && done === tasks.length, detail: `${done} of ${tasks.length} tasks done (dry run)` };
+  }
+}
+
+export interface AgentDeps {
+  config: Config;
+  store: Store;
+  /** The harness; default: `harness run --fake` (the dry run). */
+  harness?: HarnessRunner;
+  builder?: PlayBuilder;
+  /** Absolute base for image URLs on the Board (Card.imageUrl must be absolute). Default: config.publicUrl or http://localhost:<port>. */
+  publicUrl?: string;
+  log?: (line: string) => void;
+}
+
+interface Models {
+  director?: DirectorModel;
+  art?: ArtDirectorModel;
+  producer?: ProducerModel;
+  flow?: FlowModel;
+}
+
+export function modelsFor(mode: Config["models"], budgetUsd: number): Models {
+  if (mode === "none") return {};
+  if (mode === "fake") {
+    return {
+      director: new FakeDirectorModel(),
+      art: new FakeArtDirectorModel(null),
+      producer: new FakeProducerModel([null]),
+    };
+  }
+  const client = claudeClient();
+  const pm = new ProducerMeter(Math.max(1, budgetUsd * PRODUCER_SHARE));
+  return {
+    director: new ClaudeDirectorModel(new DirectorMeter(Math.max(1, budgetUsd * DIRECTOR_SHARE))),
+    art: new ClaudeArtDirectorModel(pm, client),
+    producer: new ClaudeProducerModel(pm, client),
+    flow: new ClaudeModel(),
+  };
+}
+
+type Approval = { memberId: string; approve: boolean; reason?: string };
+
+export class PartyAgents implements BuddyGateway {
+  readonly hub: BuddyHub;
+  director!: Director;
+  realize?: RealizeSession;
+  private link!: PartyLink;
+  private models!: Models;
+  private ticker?: NodeJS.Timeout;
+  /** Bumped for every new game in the party; late events from an older round are dropped. */
+  private round = 0;
+  private answers: NonNullable<Session["answers"]> = [];
+  private styleOptions?: { id: string; label: string }[];
+  private style?: string;
+  private plan?: { revision: number; approvals: Map<string, Approval> };
+  private build?: NonNullable<Session["build"]>;
+  private realizeFailed?: string;
+  private closed = false;
+  private readonly harness: HarnessRunner;
+  private readonly builder: PlayBuilder;
+
+  constructor(
+    readonly partyId: string,
+    private deps: AgentDeps,
+  ) {
+    const { config } = deps;
+    this.harness = deps.harness ?? cliHarnessRunner({ fake: true });
+    this.builder = deps.builder ?? new DryPlayBuilder();
+    this.hub = new BuddyHub({
+      store: new SqliteMemoryStore(deps.store, partyId),
+      modelFor: config.models === "none" ? undefined : (_id, meter) => (config.models === "fake" ? new FakeBuddyModel(meter) : new ClaudeBuddyModel(meter)),
+    });
+  }
+
+  private log(line: string): void {
+    (this.deps.log ?? ((l: string) => console.log(l)))(`[party ${this.partyId}] ${line}`);
+  }
+
+  // ------------------------------------------------------------ BuddyGateway
+
+  attach(link: PartyLink): void {
+    this.link = link;
+    this.hub.attach(link);
+    this.models = modelsFor(this.deps.config.models, link.board().party.budgetUsd);
+    const w = this.deps.config.waits;
+    this.director = new Director({
+      gamesRoot: this.deps.config.gamesDir,
+      model: this.models.director,
+      timeouts: { pitchMs: w.pitchMs, voteMs: w.voteMs, reviewMs: w.reviewMs },
+      // Not awaited: the Director's queue moves on while realize starts.
+      onDone: (r) => void this.startRealize(r).catch((e) => this.log(`realize: ${e}`)),
+      log: (l) => this.log(l),
+    });
+    this.director.attach(link);
+    // A party restored mid-ideate picks up from the Board.
+    if (link.board().party.phase === "ideate") {
+      void this.director.onBoardEvents([{ type: "phase-started", phase: "ideate", previous: "lobby" }]).catch((e) => this.log(`director restart failed: ${e}`));
+    }
+  }
+
+  onMemberJoined(memberId: string): Promise<void> {
+    const p = this.hub.onMemberJoined(memberId);
+    this.changed();
+    return p;
+  }
+
+  onChat(memberId: string, text: string): Promise<void> {
+    return this.hub.onChat(memberId, text);
+  }
+
+  say(memberId: string, text: string): Promise<void> {
+    return this.hub.say(memberId, text);
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    if (this.ticker) clearInterval(this.ticker);
+    this.director?.close();
+    await this.hub.close();
+  }
+
+  async onBoardEvents(events: BoardEvent[]): Promise<void> {
+    // Buddies talk at their own pace (model calls): never hold the Director up.
+    void this.hub.onBoardEvents(events).catch((e) => this.log(`buddies: ${e}`));
+    // A new ideate (a second game in the same party) starts a fresh round.
+    if (events.some((e) => e.type === "phase-started" && e.phase === "ideate")) this.resetRound();
+    await this.director.onBoardEvents(events);
+    for (const e of events) {
+      if (e.type === "member-left" && this.realize) await this.realize.onMemberLeft(e.memberId, e.lanesToDirector);
+    }
+    if (events.some((e) => e.type !== "status")) this.changed();
+  }
+
+  routes(msg: ClientMessage): boolean {
+    switch (msg.type) {
+      case "skip-wait":
+      case "realize-vote":
+      case "reject-plan":
+        return true;
+      case "approve-plan":
+        return this.realize?.stage === "approval" || this.realize?.stage === "revising";
+      case "claim-lane":
+        return !!this.realize;
+      default:
+        return false;
+    }
+  }
+
+  async onClientMessage(memberId: string, msg: ClientMessage): Promise<void> {
+    const tell = (level: "info" | "warn", text: string, code: string) => this.link.notice?.(memberId, level, text, code);
+    switch (msg.type) {
+      case "skip-wait": {
+        const ok = await this.director.skip(memberId);
+        if (!ok) tell("warn", "Nothing to skip right now (only the host, or the leader, can end a wait).", "not-allowed");
+        break;
+      }
+      case "realize-vote": {
+        if (!this.realize) return tell("warn", "There is no question open right now.", "not-allowed");
+        const r = msg.lock ? await this.realize.lock(memberId, msg.answer) : await this.realize.vote(memberId, msg.answer);
+        if (!r.ok) tell("warn", r.note ?? "That vote did not count.", "not-allowed");
+        break;
+      }
+      case "reject-plan": {
+        if (!this.realize) return tell("warn", "There is no plan waiting for approval.", "not-allowed");
+        const r = await this.realize.reject(memberId, msg.reason);
+        if (!r.ok) tell("warn", r.note ?? "That did not count.", "not-allowed");
+        else if (r.note) tell("info", r.note, "noted");
+        break;
+      }
+      case "approve-plan": {
+        if (!this.realize) return tell("warn", "There is no plan waiting for approval.", "not-allowed");
+        const r = await this.realize.approve(memberId);
+        if (!r.ok) tell("warn", r.note ?? "That did not count.", "not-allowed");
+        break;
+      }
+      case "claim-lane": {
+        if (!this.realize) return tell("warn", "There are no lanes to claim yet.", "not-allowed");
+        const r = msg.release ? this.realize.release(memberId, msg.laneId) : this.realize.claim(memberId, msg.laneId);
+        // A taken lane is explained by the buddy (RealizeSession.claim); other refusals come back as a notice.
+        if (!r.ok && r.error.code !== "lane-taken") tell("warn", r.error.message, r.error.code);
+        break;
+      }
+      default:
+        return;
+    }
+    this.changed();
+  }
+
+  session(): Session {
+    const st = this.link.board();
+    const s: Session = { stage: this.stage(st) };
+    if (this.director) {
+      const stage = this.director.stage;
+      s.director = { stage, canSkip: ["collect", "review", "vibes", "vote", "failed"].includes(stage) };
+    }
+    const open = this.realize?.current();
+    if (open) {
+      const votes: Record<string, string> = {};
+      for (const [m, b] of open.votes) votes[m] = (b.key.startsWith("text:") ? b.label : b.key).slice(0, 200);
+      s.question = {
+        step: open.question.step,
+        text: open.question.text.slice(0, 4000),
+        options: open.options.slice(0, 12).map((o) => ({ id: o.id.slice(0, 64), label: o.label.slice(0, 280) })),
+        recommended: open.question.recommended.slice(0, 64),
+        deadline: Math.max(0, Math.round(open.deadline)),
+        votes,
+      };
+    }
+    if (this.styleOptions) s.styleOptions = this.styleOptions.slice(0, 6);
+    if (this.style) s.style = this.style.slice(0, 280);
+    if (this.answers.length) s.answers = this.answers.slice(-12);
+    if (this.plan) {
+      const all = [...this.plan.approvals.values()];
+      s.plan = {
+        revision: this.plan.revision,
+        approvals: all.filter((a) => a.approve).map((a) => a.memberId),
+        rejections: all.filter((a) => !a.approve).map((a) => ({ memberId: a.memberId, reason: (a.reason ?? "").slice(0, 4000) })),
+        rule: st.party.mode === "everyone" ? "majority" : st.party.mode === "leader" ? "leader" : "host",
+      };
+    }
+    if (this.build) s.build = this.build;
+    return s;
+  }
+
+  private stage(st: BoardState): Session["stage"] {
+    if (this.realizeFailed) return "failed";
+    if (this.build) return this.build.status === "done" ? "built" : this.build.status === "failed" ? "failed" : "building";
+    if (this.realize) return this.realize.stage === "idle" ? "questions" : this.realize.stage;
+    return st.party.phase === "ideate" ? "ideate" : "idle";
+  }
+
+  /** Sends the session to everyone (cheap: a small JSON message). */
+  changed(): void {
+    if (!this.closed) this.link?.sessionChanged?.();
+  }
+
+  // ------------------------------------------------------------ realize
+
+  /** Drops the current game's realize session, build and answers (a new ideate, or a new winner). */
+  private resetRound(): void {
+    this.round++;
+    if (this.ticker) clearInterval(this.ticker);
+    this.ticker = undefined;
+    this.realize = undefined;
+    this.build = undefined;
+    this.plan = undefined;
+    this.answers = [];
+    this.styleOptions = undefined;
+    this.style = undefined;
+    this.realizeFailed = undefined;
+  }
+
+  private async startRealize(result: DirectorResult): Promise<void> {
+    if (this.closed) return;
+    this.resetRound();
+    const round = this.round;
+    const { config } = this.deps;
+    const st = this.link.board();
+    const winner = st.cards.find((c) => c.id === result.winnerId);
+    const slugSet = this.link.act("setGameSlug", { slug: result.slug });
+    if (!slugSet.ok) this.log(`setGameSlug refused: ${slugSet.error.code}`);
+    const models = this.models;
+    const base = (this.deps.publicUrl ?? config.publicUrl ?? `http://localhost:${config.port}`).replace(/\/+$/, "");
+    const frames: StyleFrameProvider = new AssetStyleFrames({
+      router: new AssetRouter({ gameDir: result.gameDir, budget: new AssetBudget(Math.max(0, st.party.budgetUsd * ASSET_SHARE)) }),
+      gameDir: result.gameDir,
+      urlFor: (f) => `${base}/game-files/${encodeURIComponent(result.slug)}/${f.file.split("/").map(encodeURIComponent).join("/")}`,
+    });
+    const realize = new RealizeSession({
+      link: this.link,
+      gameDir: result.gameDir,
+      game: `games/${result.slug}`,
+      ideate: ideateFromGameDir(result.gameDir, winner?.oneLine ?? result.slug),
+      flowModel: models.flow,
+      artDirector: models.art,
+      producer: models.producer,
+      frames,
+      timeoutMs: config.waits.questionMs,
+      harness: { runner: this.harness, outDir: join(config.gamesDir, "..", "builds", result.slug) },
+      onEvent: (e) => {
+        if (round === this.round && !this.closed) this.onRealizeEvent(e);
+      },
+    });
+    this.realize = realize;
+    try {
+      await realize.start();
+    } catch (e) {
+      if (round === this.round) this.realizeFailed = (e as Error).message;
+      this.log(`realize failed to start: ${(e as Error).message}`);
+    }
+    // The room closed, or a new round began, while the first question was being written.
+    if (this.closed || round !== this.round) return;
+    this.ticker = setInterval(() => {
+      if (this.closed || round !== this.round) return;
+      void realize
+        .tick()
+        .then(() => this.changed())
+        .catch((e) => this.log(`realize tick: ${e}`));
+    }, 1000);
+    this.ticker.unref?.();
+    this.changed();
+  }
+
+  private onRealizeEvent(e: RealizeEvent): void {
+    switch (e.type) {
+      case "answer":
+        this.answers.push({ step: e.step, label: e.label.slice(0, 280), how: e.how });
+        if (e.step === "artStyle") this.style = e.label;
+        break;
+      case "style-options":
+        this.styleOptions = e.options;
+        break;
+      case "plan":
+        this.plan = { revision: e.revision, approvals: new Map() };
+        break;
+      case "approval":
+        this.plan?.approvals.set(e.memberId, { memberId: e.memberId, approve: e.approve, reason: e.reason });
+        break;
+      case "plan-approved":
+        // After the approval's own Board actions settle.
+        setImmediate(() => void this.runBuild());
+        break;
+      default:
+        break;
+    }
+    this.changed();
+  }
+
+  private async runBuild(): Promise<void> {
+    const realize = this.realize;
+    if (this.closed || !realize || this.build) return;
+    const round = this.round;
+    const current = () => !this.closed && round === this.round;
+    const st = this.link.board();
+    const slug = st.party.gameSlug;
+    if (!slug) return;
+    const host = st.party.hostId;
+    const gameDir = join(this.deps.config.gamesDir, slug);
+    this.build = { status: "running", detail: "the studio is building, lane by lane" };
+    this.changed();
+    const phase = this.link.act("startPhase", { actorId: host, phase: "implement" });
+    if (!phase.ok) this.log(`startPhase implement refused: ${phase.error.code}`);
+    try {
+      await this.builder.prepare(gameDir);
+      await realize.build();
+      if (!current()) return;
+      const out = await this.builder.publish({ gameDir, slug, board: this.link.board(), playDir: this.deps.config.playDir });
+      this.build = { status: out.ok ? "done" : "failed", playUrl: out.path, ...(out.detail ? { detail: out.detail.slice(0, 1000) } : {}) };
+      const play = this.link.act("startPhase", { actorId: host, phase: "play" });
+      if (!play.ok) this.log(`startPhase play refused: ${play.error.code}`);
+      for (const m of this.link.board().members) {
+        this.link.say(m.id, out.ok ? `It's built! Open the play link to try it together: ${out.path}` : `The build finished with problems (${out.detail ?? "see the Board"}). You can still open it: ${out.path}`);
+      }
+    } catch (e) {
+      if (!current()) return;
+      this.build = { status: "failed", detail: `the build stopped: ${(e as Error).message}`.slice(0, 1000) };
+      this.log(this.build.detail!);
+    }
+    this.changed();
+  }
+}
+
+/** The room's gateway factory: one PartyAgents per party. */
+export function partyAgents(deps: AgentDeps): BuddyGatewayFactory {
+  return (partyId) => new PartyAgents(partyId, deps);
+}

@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import type { PartyMode } from "@buildparty/protocol";
 import { useNavigate, useParams } from "react-router";
 import type { InviteInfo, PartyApi } from "../net/api";
 import { inviteLink } from "../net/api";
@@ -57,6 +58,7 @@ export function HomePage({ api }: { api: PartyApi }) {
   const navigate = useNavigate();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState<PartyMode>("everyone");
   return (
     <div className="page narrow">
       <h1>BuildParty</h1>
@@ -64,11 +66,12 @@ export function HomePage({ api }: { api: PartyApi }) {
       <NameForm
         busy={busy}
         submitLabel="Start a party"
+        extra={<ModePicker mode={mode} onChange={setMode} />}
         onSubmit={async (name) => {
           setBusy(true);
           setError(undefined);
           try {
-            const p = await api.createParty(name);
+            const p = await api.createParty(name, mode);
             saveSeat(p.partyId, { name, hostToken: p.hostToken, inviteUrl: inviteLink(p) });
             navigate(`/party/${encodeURIComponent(p.partyId)}`);
           } catch (e) {
@@ -86,14 +89,40 @@ export function HomePage({ api }: { api: PartyApi }) {
   );
 }
 
+const MODES: { mode: PartyMode; label: string; hint: string }[] = [
+  { mode: "everyone", label: "Everyone pitches", hint: "all pitch, the Director merges, the group votes" },
+  { mode: "leader", label: "One leader", hint: "you lead; friends add ideas and worries" },
+  { mode: "inspire", label: "Inspire us", hint: "the Director offers pitches to pick from" },
+];
+
+/** How the group decides; the host can change it in the lobby too. */
+export function ModePicker({ mode, onChange }: { mode: PartyMode; onChange: (m: PartyMode) => void }) {
+  const id = useId();
+  return (
+    <fieldset className="modes" aria-labelledby={id}>
+      <legend id={id}>How do you want to decide?</legend>
+      {MODES.map((m) => (
+        <label key={m.mode} className="mode">
+          <input type="radio" name={`${id}-mode`} value={m.mode} checked={mode === m.mode} onChange={() => onChange(m.mode)} />
+          <span>
+            <strong>{m.label}</strong> <small>{m.hint}</small>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 export function NameForm({
   busy,
   submitLabel,
   onSubmit,
+  extra,
 }: {
   busy: boolean;
   submitLabel: string;
   onSubmit: (name: string) => void | Promise<void>;
+  extra?: ReactNode;
 }) {
   const id = useId();
   const [name, setName] = useState("");
@@ -120,6 +149,7 @@ export function NameForm({
         enterKeyHint="go"
         onChange={(e) => setName(e.target.value)}
       />
+      {extra}
       <button type="submit" disabled={!clean || busy}>
         {submitLabel}
       </button>

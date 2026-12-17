@@ -30,6 +30,8 @@ export interface IdeateResult {
   mechanics?: string[];
   tone?: string;
   scope?: string;
+  /** The Director's Later list (parked ideas); kept in the realize flow's Later. */
+  later?: string[];
 }
 
 /** How a realize question was settled. */

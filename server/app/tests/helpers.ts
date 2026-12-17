@@ -70,7 +70,7 @@ export class Friend {
   private static wrap(room: Room): Friend {
     const f = new Friend(room);
     room.onMessage("welcome", (m: Welcome) => (f.welcome = m));
-    for (const t of ["state", "notice", "buddy-say"]) room.onMessage(t, (m: unknown) => {
+    for (const t of ["state", "notice", "buddy-say", "welcome", "session"]) room.onMessage(t, (m: unknown) => {
       if (!ServerMessage.safeParse(m).success) f.invalid.push(m);
     });
     room.onMessage("notice", (m: Notice) => f.notices.push(m));

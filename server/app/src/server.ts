@@ -10,7 +10,9 @@
  *                                      201 {inviteToken, inviteUrl, expiresAt}
  * - DELETE /parties/:id/invites/:token host only; 204, or 404 when not a live invite of this party
  * - GET  /parties/:id                  200 {partyId, phase, members, maxMembers}; loads the room if needed
- * - opts.routes (main.ts: server/worlds' "Continue a world" routes under /parties/:id/worlds)
+ * - GET  /play/:slug/...                a party's build (T-15), from PLAY_DIR
+ * - GET  /game-files/:slug/.buildparty/style-frames/:file   style frame images for the Board (T-15, T-25)
+ * - opts.routes (main.ts: server/worlds' "Continue a world" routes under /parties/:id/worlds, T-24)
  * - static WEB_DIR at / (SPA fallback to index.html), when set
  */
 import { existsSync } from "node:fs";
@@ -59,7 +61,10 @@ export interface PartyServerOptions {
    * the party store for token checks.
    */
   routes?: (app: express.Application, store: Store) => void;
+  /** The agents per party. Default: the stub buddy (tests). */
   buddies?: BuddyGatewayFactory;
+  /** Agents that need the server's store (buddy memory): `npm start` passes the real ones (src/agents.ts). Wins over `buddies`. */
+  agents?: (store: Store) => BuddyGatewayFactory;
   /** Override per-member rate limits (tests). */
   rate?: RoomDeps["rate"];
   chatRate?: RoomDeps["chatRate"];
@@ -74,7 +79,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     store,
     snapshotEvery: config.snapshotEvery,
     reconnectSeconds: config.reconnectSeconds,
-    buddies: opts.buddies ?? stubBuddyFactory,
+    buddies: opts.agents ? opts.agents(store) : (opts.buddies ?? stubBuddyFactory),
     rate: opts.rate ?? { perSecond: 10, burst: 20 },
     chatRate: opts.chatRate ?? { perSecond: 0.5, burst: 3 },
     joinRate: opts.joinRate ?? { perSecond: 0.2, burst: 10 },
@@ -192,6 +197,23 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       });
 
       opts.routes?.(app, store);
+
+      // A party's build (T-15). Plain files; nothing here is secret (the party's own game).
+      app.use("/play", express.static(config.playDir, { index: "index.html" }));
+      // An unknown play link is a 404, not the web app.
+      app.use("/play", (_req, res) => void res.status(404).type("text/plain").send("No game here yet.\n"));
+
+      // Style frames (T-25) for the Board's image cards: only that folder of a game, PNGs only.
+      app.get("/game-files/:slug/.buildparty/style-frames/:file", (req, res) => {
+        const slug = String(req.params.slug);
+        const file = String(req.params.file);
+        if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug) || !/^[A-Za-z0-9._-]+\.png$/.test(file) || file.startsWith(".")) {
+          return void res.status(404).end();
+        }
+        const path = join(config.gamesDir, slug, ".buildparty", "style-frames", file);
+        if (!existsSync(path)) return void res.status(404).end();
+        res.sendFile(path, { dotfiles: "allow", headers: { "cache-control": "no-cache" } });
+      });
 
       if (config.webDir) {
         const dir = resolve(config.webDir);

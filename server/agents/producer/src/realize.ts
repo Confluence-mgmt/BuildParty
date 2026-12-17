@@ -101,6 +101,8 @@ export class RealizeSession {
     this.flow = new FlowSession(this.o.game, this.o.flowModel);
     // A party flow: co-op and multiplayer answers are expected, not parked (T-15).
     this.flow.state.party = true;
+    // The Director's Later list stays parked (T-15 hand-off fix).
+    if (this.o.ideate.later?.length) this.flow.state.later = [...new Set([...this.flow.state.later, ...this.o.ideate.later])];
     const given: Partial<Record<StepId, string | undefined>> = {
       pitch: this.o.ideate.pitch,
       genre: this.o.ideate.genre,
@@ -119,6 +121,16 @@ export class RealizeSession {
     }
     this.stage = "questions";
     await this.openQuestion();
+  }
+
+  /** A copy of the flow's answers so far (what the group settled). */
+  answers(): Record<string, unknown> {
+    return structuredClone(this.flow?.state.answers ?? {}) as Record<string, unknown>;
+  }
+
+  /** A copy of the flow's Later list (parked ideas). */
+  later(): string[] {
+    return [...(this.flow?.state.later ?? [])];
   }
 
   /** The open vote, if any. */
@@ -143,6 +155,7 @@ export class RealizeSession {
       recommended = "s1";
       this.emit({ type: "style-options", options });
       this.postStyleFrames(opts, frames);
+      if (frames?.some(Boolean)) q.text = "Pick a look from the three style frames, or describe it in a few words.";
     }
     const deadline = this.now() + (this.o.timeoutMs ?? 60_000);
     this.open = { question: { ...q, options, recommended }, options, deadline, votes: new Map() };
