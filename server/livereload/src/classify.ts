@@ -59,9 +59,12 @@ export function classIndex(dir: string): Map<string, string> {
 
 /** GDScript text without comments and string literals (so a word in either is not a use). */
 function codeOnly(text: string): string {
-  return text
-    .replace(/"""[\s\S]*?"""|'''[\s\S]*?'''/g, '""')
-    .replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|#[^\n]*/g, (m) => (m.startsWith("#") ? "" : '""'));
+  // One left-to-right pass, so a quote inside a comment (or a # inside a
+  // string) never opens or hides anything.
+  return text.replace(
+    /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|#[^\n]*/g,
+    (m) => (m.startsWith("#") ? "" : '""'),
+  );
 }
 
 /**

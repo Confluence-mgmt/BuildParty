@@ -327,11 +327,14 @@ export class LiveReload {
       r.reverted = revert(req.gameDir, p.tree, taken, skipped);
       if (skipped.length) r.keptNewer = skipped;
     }
-    this.report(req, r);
     try {
-      this.o.onSettled?.(req.partyId, req, r);
-    } catch {
-      /* a listener never fails a reload */
+      this.report(req, r);
+    } finally {
+      try {
+        this.o.onSettled?.(req.partyId, req, r);
+      } catch {
+        /* a listener never fails a reload */
+      }
     }
     return r;
   }

@@ -198,3 +198,11 @@ test("T-20b: a class named only inside a triple-quoted string is not a use", () 
   };
   assert.equal(autoloadClosure(game(base)).has("res://scripts/stats.gd"), false);
 });
+
+test("T-20b: a triple quote inside a comment does not hide a later class use", () => {
+  const base = {
+    "scripts/stats.gd": "class_name Stats\nextends RefCounted\nconst MAX := 3\n",
+    "scripts/game_manager.gd": 'extends Node\n# docs use """ blocks\nvar s := Stats.new()\nconst H := """x"""\n',
+  };
+  assert.equal(autoloadClosure(game(base)).has("res://scripts/stats.gd"), true);
+});
