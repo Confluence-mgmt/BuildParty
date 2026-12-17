@@ -252,6 +252,9 @@ from one sentence.
   Security follow-up: worlds run on the app's own origin, so agent-written
   game code can reach the party page (also true of T-22's Join world tab);
   serve `/worlds/` from a separate origin, then sandbox the "Play here" frame.
+  Test gaps from review: no server test drives the build/call-out lock
+  (`calloutRun`) or the per-token body limiter; a timed-out model call is not
+  aborted (pass an `AbortSignal`).
 
 - **Game worlds (T-22).** `server/gamehost/README.md`, decision 0022. The
   party server owns one `GameManager` (`createPartyServer(config, {games})`,

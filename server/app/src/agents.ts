@@ -290,7 +290,10 @@ export class PartyAgents implements BuddyGateway {
     if (this.callouts?.wants(memberId)) {
       // A line that finds nothing waiting by its turn (a second quick line) still reaches the buddy.
       return this.callouts.hear(memberId, text).then(
-        (heard) => (heard ? undefined : this.hub.onChat(memberId, text)),
+        (heard) =>
+          heard || !this.link.board().members.some((m) => m.id === memberId)
+            ? undefined
+            : this.hub.onChat(memberId, text).catch((e) => this.log(`buddy chat: ${e}`)),
         (e) => this.log(`call-out hear: ${e}`),
       );
     }

@@ -60,7 +60,7 @@ export function mountCallouts(
   const authFirst = (req: Request, res: Response, next: express.NextFunction): void => {
     const who = memberOf(req, res);
     if (!who) return;
-    if (!bodies.take(`${who.partyId}:${who.memberId}`)) return void res.status(429).json({ error: "one call-out at a time: wait a moment" });
+    if (!bodies.take(`${who.partyId}:${who.memberId}`)) return void res.status(429).json({ error: "too many call-outs: wait a moment" });
     res.locals.who = who;
     next();
   };
