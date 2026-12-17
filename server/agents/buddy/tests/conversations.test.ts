@@ -290,6 +290,24 @@ describe("friend says no", () => {
     assert.equal(p.cardsBy("m1")[0].oneLine, ORIGINAL);
   });
 
+  it("a change request led by a yes word is applied (model) or asked about (no model), never dropped", async () => {
+    const withModel = new TestParty([MIKE, ANA], { modelFor: (_id, meter) => new FakeBuddyModel(meter) });
+    await interview(withModel, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+    await withModel.chat("m1", "ok, make it about dragons");
+    assert.match(withModel.last("m1"), /reworked: ok, make it about dragons/);
+    await withModel.chat("m1", "no", "yes, make it about dragons");
+    assert.match(withModel.last("m1"), /reworked: yes, make it about dragons/);
+    assert.equal(withModel.posts().length, 0);
+
+    const noModel = new TestParty([MIKE, ANA]);
+    await interview(noModel, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+    for (const t of ["ok, make it about dragons", "yeah add a double jump", "yes but shorter"]) {
+      await noModel.chat("m1", t);
+      assert.match(noModel.last("m1"), /new line in full|What should I change/, t);
+    }
+    assert.equal(noModel.posts().length, 0);
+  });
+
   it("undo at the consent step, then yes, posts the earlier version", async () => {
     const p = new TestParty([MIKE, ANA]);
     await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
@@ -357,6 +375,29 @@ describe("reacting to a card that names IP", () => {
     const worry = p.cardsBy("m2").find((c) => c.kind === "objection");
     assert.ok(worry, "posted");
     noIp(worry!.title);
+  });
+});
+
+describe("router says up or down but adds a point", () => {
+  it("the point becomes a card for consent, in a reaction and in leader-mode collect", async () => {
+    const route = (req: { text: string }) => ({ intent: /hate|long/.test(req.text) ? ("down" as const) : ("up" as const), point: req.text.includes(",") ? req.text.split(",")[1].trim() : null });
+    const p = new TestParty([MIKE, ANA], { modelFor: (_id, meter) => new FakeBuddyModel(meter, { route }) });
+    await interview(p, "m2", "A tiny racing game on a kitchen table");
+    await p.chat("m2", "yes");
+    p.postAs("m1", "Sky Racers", "Race paper planes between rooftops.");
+    await p.settle();
+    await p.chat("m2", "so into this, add dragons");
+    assert.match(p.last("m2"), /add-on[\s\S]*add dragons[\s\S]*May I post this/i);
+    assert.equal(p.votes("m2").length, 0);
+    await p.chat("m2", "yes");
+    assert.equal(p.cardsBy("m2").at(-1)!.kind, "idea");
+
+    const q = new TestParty([MIKE, ANA], { modelFor: (_id, meter) => new FakeBuddyModel(meter, { route }) });
+    q.client("m1", { type: "set-mode", mode: "leader", leaderId: "m1" });
+    await q.settle();
+    await q.join("m2");
+    await q.chat("m2", "racing", "hate the timer, way too long");
+    assert.match(q.last("m2"), /worry[\s\S]*way too long[\s\S]*May I post this/i);
   });
 });
 

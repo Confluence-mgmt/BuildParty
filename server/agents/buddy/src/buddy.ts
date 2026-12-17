@@ -322,17 +322,20 @@ export class Buddy {
     let card: { title: string; oneLine: string } | null = null;
     if (rename !== null) {
       card = { title: fit(rename.charAt(0).toUpperCase() + rename.slice(1), 60), oneLine: draft.oneLine };
-    } else if (readConsent(text) === "yes" || isKeep(text) || /^(?:yes|yeah|yep|ok|okay|sure)\b/i.test(text.trim()) || /\b(original|old one|as is|post it|already|it's fine|its fine|that's ok|thats ok|it's good|its good)\b/i.test(text)) {
-      // A yes or "keep it" (in any words) re-shows the card as it is, for a fresh yes.
-      return this.showDraft(draft);
     } else if (change !== null) {
-      // A change request: only a model can rewrite the line. Its card is checked like any other.
+      // A change request (also "ok, make it about dragons"): only a model can rewrite the line.
       const cur = { title: draft.title, oneLine: draft.oneLine };
       const fromModel = isPitch
         ? checkCard(await this.ask((m) => m.writePitch({ ...this.answers(), change: text, current: cur })))
         : null;
       if (!fromModel) return help();
       card = fromModel;
+    } else if (/^(?:yes|yeah|yep|ok|okay|sure)\b.*\b(but|except|if|unless|though|only)\b/i.test(text.trim())) {
+      // "yes but shorter": a change we can't apply without more words.
+      return help();
+    } else if (readConsent(text) === "yes" || isKeep(text) || /^(?:yes|yeah|yep|ok|okay|sure)\b/i.test(text.trim()) || /\b(original|old one|as is|post it|already|it's fine|its fine|that's ok|thats ok|it's good|its good)\b/i.test(text)) {
+      // A yes or "keep it" (in any words) re-shows the card as it is, for a fresh yes.
+      return this.showDraft(draft);
     } else if (text.trim().split(/\s+/).length >= 4 && !text.includes("?") && readConsent(text) !== "no") {
       // Maybe a new line in their own words, maybe chatter: ask before using it.
       const line = fit(text.charAt(0).toUpperCase() + text.slice(1), 200);
@@ -435,6 +438,8 @@ export class Buddy {
       intent = r?.intent ?? guessIntent(text, "reaction");
       point = r?.point;
     }
+    // The router heard a like or dislike AND a point ("love it, add dragons"): the point becomes a card, not a lost vote.
+    if ((intent === "up" || intent === "down") && !quick && point && point.trim().length >= 3) intent = intent === "up" ? "addon" : "objection";
     if (intent === "up" || intent === "down") {
       // The reaction itself is the friend's own vote, in their words.
       const value = intent === "up" ? 1 : -1;
@@ -500,6 +505,9 @@ export class Buddy {
     if (intent === "status") {
       await this.say(this.phaseLine());
       return;
+    }
+    if ((intent === "up" || intent === "down") && r?.point && r.point.trim().length >= 3) {
+      return this.draftFree(text, intent === "down", r.point, "collect");
     }
     if (intent === "smalltalk" || intent === "up" || intent === "down") {
       const line = this.clean(await this.ask((m) => m.chat({ ...this.ctx(), purpose: "smalltalk", draft: "Ha, noted.", text })), "Ha, noted.", 300);

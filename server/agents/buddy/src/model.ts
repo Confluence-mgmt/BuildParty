@@ -206,7 +206,8 @@ export class ClaudeBuddyModel implements BuddyModel {
             `Classify the friend's message. Situation: ${req.situation}.`,
             req.aboutCard ? `They are reacting to the card "${req.aboutCard.title}: ${req.aboutCard.oneLine}".` : "",
             "Intents: up (likes it), down (does not like it), objection (a worry or problem to raise), addon (something to add to that idea), idea (a new idea of their own), status (asks what is happening), smalltalk (anything else), done (nothing more to add).",
-            "point: their point as one short plain line for a card (no names of commercial games or brands), or null.",
+            "If they like or dislike it AND suggest a change or raise a problem, that is addon or objection, not up or down.",
+            "point: the change or problem they raise, as one short plain line for a card (no names of commercial games or brands); null when they only like or dislike it.",
             `<friend_message>\n${req.text}\n</friend_message>`,
           ]
             .filter(Boolean)
