@@ -40,9 +40,16 @@ export interface PlanTask {
   title: string;
   /** Passed to `harness run --task`. */
   task: string;
-  /** Passed to `harness run --accept`, one per criterion. Observable in a screenshot or the run log. */
+  /**
+   * Passed to `harness run --accept`, one per criterion. Each must be visible
+   * in a screenshot (the playtest's or the input demo's) or measured by the
+   * playtester: the reviewer sees only images, findings and error lines, never
+   * the full log, tests or code.
+   */
   acceptance: string[];
   dependsOn: string[];
+  /** The task adds or changes a mechanic: the gates require its input demo (T-08c). */
+  mechanic?: boolean;
 }
 
 export interface BuildPlan {
