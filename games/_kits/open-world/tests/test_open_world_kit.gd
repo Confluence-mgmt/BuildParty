@@ -117,6 +117,7 @@ func test_malformed_state_is_refused_and_changes_nothing() -> void:
 		{"kit": "open-world", "version": 1, "things": {"beacon_0": {"collected": [true]}}},
 		{"kit": "open-world", "version": 1, "things": {"drone_0": {"pos": [1, 2, 3, 4]}}},
 		{"kit": "open-world", "version": 1, "players": {"Ana": {"beacons": [2]}}},
+		{"kit": "open-world", "version": 1, "things": {"../Players/1": {"beacons": 99, "pos": [0, 500, 0]}}},
 	]:
 		assert_false(world.world_state.set_state(bad), str(bad))
 	await wait_physics_frames(1)

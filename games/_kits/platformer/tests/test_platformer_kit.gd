@@ -182,6 +182,10 @@ func test_malformed_state_is_refused_and_changes_nothing() -> void:
 		{"kit": "platformer", "version": 1, "level": lvl, "things": {"coin_5_7": {"collected": [true]}}},
 		{"kit": "platformer", "version": 1, "level": lvl, "things": {"coin_5_7": {5: "x"}}},
 		{"kit": "platformer", "version": 1, "level": lvl, "players": {"Ana": {"coins": "7"}}},
+		{"kit": "platformer", "version": 1, "level": lvl, "things": {"../Players/1": {"coins": 999, "pos": [5000, 5000]}}},
+		{"kit": "platformer", "version": 1, "level": lvl, "things": {"/root": {"collected": true}}},
+		{"kit": "platformer", "version": 1, "level": lvl, "things": {"%coin": {"collected": true}}},
+		{"kit": "platformer", "version": 1, "level": lvl, "things": {"coin_5_7:collected": {"collected": true}}},
 	]:
 		assert_false(world.world_state.set_state(bad), str(bad))
 	await wait_physics_frames(1)

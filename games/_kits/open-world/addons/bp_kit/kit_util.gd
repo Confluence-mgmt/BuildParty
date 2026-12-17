@@ -84,17 +84,26 @@ static func is_state_for(state: Dictionary, kit: String, version: int) -> bool:
 
 
 ## True when `section` (a part of a saved state, e.g. "enemies") is absent or a
-## Dictionary of plain entries (see is_plain_entry). set_state() checks every
-## section before it changes anything, so a bad state leaves the world as it was.
-static func is_plain_section(section: Variant) -> bool:
+## Dictionary of plain entries (see is_plain_entry) under ids that are plain
+## node names (no "/", ":", "%" or "..": an id can never reach outside its
+## own folder of nodes). set_state() checks every section before it changes
+## anything, so a bad state leaves the world as it was.
+## Pass node_ids = false for a section keyed by something else (players are
+## keyed by display name).
+static func is_plain_section(section: Variant, node_ids := true) -> bool:
 	if section == null:
 		return true
 	if not section is Dictionary:
 		return false
 	for id in section:
-		if not (id is String or id is StringName) or not is_plain_entry(section[id]):
+		if not (id is String or id is StringName) or (node_ids and not is_node_id(String(id))) or not is_plain_entry(section[id]):
 			return false
 	return true
+
+
+## True for a non-empty, short id that is a valid node name as it stands.
+static func is_node_id(id: String) -> bool:
+	return not id.is_empty() and id.length() <= 64 and id.validate_node_name() == id and not id.begins_with(".")
 
 
 ## An entry is a Dictionary with String keys where "pos" is 2 or 3 finite

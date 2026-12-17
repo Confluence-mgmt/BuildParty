@@ -68,3 +68,13 @@ func test_plain_entry_checks_each_field_by_name() -> void:
 		assert_false(KitUtil.is_plain_entry(bad), str(bad))
 	assert_false(KitUtil.is_state_for({"kit": "arena", "version": 1.5}, "arena", 1))
 	assert_true(KitUtil.is_state_for({"kit": "arena", "version": 1.0}, "arena", 1))
+	for id in ["coin_5_7", "enemy_12", "Ana"]:
+		assert_true(KitUtil.is_node_id(id), id)
+	for id in ["", "..", "../Players/1", "/root", "%x", "a:b", ".hidden", "x".repeat(65)]:
+		assert_false(KitUtil.is_node_id(id), id)
+
+
+func test_player_sections_are_keyed_by_name_not_node() -> void:
+	var players := {"Ana: the 50%": {"coins": 3}}
+	assert_true(KitUtil.is_plain_section(players, false))
+	assert_false(KitUtil.is_plain_section(players))

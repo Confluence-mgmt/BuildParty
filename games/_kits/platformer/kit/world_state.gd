@@ -40,13 +40,13 @@ func set_state(state: Dictionary) -> bool:
 		push_warning("WorldState: state is for %s, world runs %s" % [str(level), world().level_path])
 		return false
 	for section in ["things", "players"]:
-		if not KitUtil.is_plain_section(state.get(section)):
+		if not KitUtil.is_plain_section(state.get(section), section != "players"):
 			push_warning("WorldState: malformed %s" % section)
 			return false
 	var things: Dictionary = state.get("things") if state.get("things") != null else {}
 	for id in things:
 		var node: Node = world().level.get_node_or_null(NodePath(String(id)))
-		if node != null and node.has_method("set_state"):
+		if node != null and node.get_parent() == world().level and node.has_method("set_state"):
 			node.set_state(things[id])
 	var players: Dictionary = state.get("players") if state.get("players") != null else {}
 	_pending_players = players.duplicate(true)

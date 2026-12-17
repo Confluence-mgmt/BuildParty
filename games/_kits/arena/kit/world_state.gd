@@ -42,7 +42,7 @@ func set_state(state: Dictionary) -> bool:
 		push_warning("WorldState: not a %s v%d state" % [KIT, VERSION])
 		return false
 	for section in ["enemies", "gems", "players"]:
-		if not KitUtil.is_plain_section(state.get(section)):
+		if not KitUtil.is_plain_section(state.get(section), section != "players"):
 			push_warning("WorldState: malformed %s" % section)
 			return false
 	var saved_next: Variant = state.get("next_id", 1)
