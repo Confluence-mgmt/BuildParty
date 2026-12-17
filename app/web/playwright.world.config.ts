@@ -8,7 +8,8 @@ import { defineConfig } from "@playwright/test";
 // client (vite build). `make world-e2e` does all of it.
 export default defineConfig({
   testDir: "tests/world-e2e",
-  timeout: (process.env.BP_WORLD_LIVE === "1" ? 75 : 30) * 60_000,
+  // Under the CI job limit (30 min), so a stuck run still reports what it waited for.
+  timeout: (process.env.BP_WORLD_LIVE === "1" ? 75 : 22) * 60_000,
   expect: { timeout: 20_000 },
   fullyParallel: false,
   workers: 1,

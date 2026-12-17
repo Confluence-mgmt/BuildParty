@@ -163,22 +163,29 @@ test("a gate rejection that mentions the world is not a live failure; a failed l
   assert.match(lv.live?.error ?? "", /^could not go live: the world rolled back/);
 });
 
-test("one party at a time changes a game: another party waits until the first one's world leaves it", async () => {
+test("one party at a time changes a game: another party waits while the first one has a run in flight", async () => {
   const s = setup("two-parties");
-  let worldOf: Record<string, string | undefined> = { p_a: "jumpy" };
-  (s.live.lr as unknown as { game: (p: string) => string | undefined }).game = (p) => worldOf[p];
   const a = { ...s, status: [] as string[], claims: [] as typeof s.claims, merged: [] as string[][] };
   const b = { ...s, status: [] as string[], claims: [] as typeof s.claims, merged: [] as string[][] };
-  assert.equal((await runner(a, jumpEdit("-560.0", "-700.0"), { partyId: "p_a" })(call(s.gameDir, "t1", "callouts", "make jumps higher"))).status, "passed");
+  let release!: () => void;
+  const slow = new Promise<void>((r) => (release = r));
+  const aRun = runner(a, async (c) => {
+    await slow;
+    return jumpEdit("-560.0", "-700.0")(c);
+  }, { partyId: "p_a" })(call(s.gameDir, "t1", "callouts", "make jumps higher"));
+  await sleep(50);
+  // Party A has no world (still building), but its change is in flight: B must wait.
   const refused = await runner(b, jumpEdit("200.0", "260.0"), { partyId: "p_b" })(call(s.gameDir, "t1", "callouts", "run faster"));
   assert.equal(refused.status, "failed");
-  assert.match(refused.error ?? "", /open in another party's world/);
-  assert.match(readFileSync(join(s.gameDir, "scripts/player.gd"), "utf8"), /SPEED := 200\.0/, "party B changed nothing");
-  // Party A's world moved on to another game: B may take this one over, and only B hears about it.
-  worldOf = { p_a: "other-game" };
+  assert.match(refused.error ?? "", /being changed by another party/);
+  release();
+  assert.equal((await aRun).status, "passed");
+  assert.deepEqual(a.merged.flat(), ["t1"], "A's change reports to A");
+  assert.deepEqual(b.merged, [], "B heard nothing of A's change");
+  // A's world was stopped or A left: nothing in flight, so B takes the game over, and only B hears about it.
   const before = { status: a.status.length, merged: a.merged.length };
-  assert.equal((await runner(b, jumpEdit("200.0", "260.0"), { partyId: "p_b" })(call(s.gameDir, "t1", "callouts", "run faster"))).status, "passed");
-  assert.deepEqual(b.merged.flat(), ["t1"]);
+  assert.equal((await runner(b, jumpEdit("200.0", "260.0"), { partyId: "p_b" })(call(s.gameDir, "t2", "callouts", "run faster"))).status, "passed");
+  assert.deepEqual(b.merged.flat(), ["t2"]);
   assert.deepEqual({ status: a.status.length, merged: a.merged.length }, before, "party A hears nothing of B's changes");
 });
 

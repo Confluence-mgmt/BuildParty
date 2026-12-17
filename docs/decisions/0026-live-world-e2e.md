@@ -48,7 +48,7 @@ Status: accepted (T-26). Builds on 0020 and 0020b (hot reload), 0021
 
 Added in review: a game's merge queue serves one party at a time (the
 party whose runs last used it); another party's runs on that game fail with
-a clear reason until the first party's world no longer runs it. Web builds
+a clear reason while the first party has a run in flight on it. Web builds
 are served for the base the world runs and the one before it only.
 
 ## Why

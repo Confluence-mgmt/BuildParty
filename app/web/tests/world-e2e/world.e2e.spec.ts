@@ -331,6 +331,13 @@ async function calloutCritter(p: Person, chip: string) {
   await expect(sheet).toHaveCount(0);
 }
 
+/** test.step, plus a timestamped line in the CI log (a run that hits the job limit still says where it was). */
+const t0 = Date.now();
+function step<T>(name: string, body: () => Promise<T>): Promise<T> {
+  console.log(`[world-e2e +${Math.round((Date.now() - t0) / 1000)} s] ${name}`);
+  return test.step(name, body);
+}
+
 // ------------------------------------------------------------------ the test
 
 test("three friends build live: request, call-out, two lanes at once, playtest, restart", async ({ browser }) => {
@@ -339,7 +346,7 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
   const cy = await person(browser, "Cy", false);
   const all = [ana, ben, cy];
 
-  await test.step("a party: start, join, pitch, vote, realize, a lane for Cy, approve, build", async () => {
+  await step("a party: start, join, pitch, vote, realize, a lane for Cy, approve, build", async () => {
     await ana.page.goto(BASE + "/");
     await ana.page.getByLabel("Your name").fill("Ana");
     await ana.page.getByRole("radio", { name: /Everyone pitches/ }).check();
@@ -405,7 +412,7 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
     await shot(ana, "02-built");
   });
 
-  await test.step("Join world: all three in the party's own live world", async () => {
+  await step("Join world: all three in the party's own live world", async () => {
     await tab(ana, "Party");
     await ana.page.getByRole("button", { name: "Join world" }).click();
     for (const p of all) await joinWorld(p);
@@ -417,7 +424,7 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
   });
 
   let patches = 0;
-  await test.step("Ben's buddy request: \"make jumps higher\" goes live for everyone", async () => {
+  await step("Ben's buddy request: \"make jumps higher\" goes live for everyone", async () => {
     await say(ben, "make jumps higher");
     await heard(ben, /Send "make jumps higher" to the studio\?/);
     const t0 = await say(ben, "yes");
@@ -436,7 +443,7 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
     await shot(ana, "04-board");
   });
 
-  await test.step("Cy calls out a critter: routed to Cy's lane, fixed live, \"Fixed\"", async () => {
+  await step("Cy calls out a critter: routed to Cy's lane, fixed live, \"Fixed\"", async () => {
     await calloutCritter(cy, "Too fast");
     await heard(cy, /Make the critter slower\?/);
     const t0 = await say(cy, "yes");
@@ -452,7 +459,7 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
     for (const p of all) await shot(p, "05-critter-slower", p.game);
   });
 
-  await test.step("two lanes at once: Ana's request and Cy's second call-out both land", async () => {
+  await step("two lanes at once: Ana's request and Cy's second call-out both land", async () => {
     await calloutCritter(cy, "Too fast");
     await heard(cy, /Make the critter slower\?/);
     await say(ana, "make the hero run faster");
@@ -470,7 +477,7 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
     for (const p of all) await shot(p, "06-two-lanes", p.game);
   });
 
-  await test.step("a playtest round: feedback becomes next-sprint tasks", async () => {
+  await step("a playtest round: feedback becomes next-sprint tasks", async () => {
     await tab(ana, "Board");
     await ana.page.getByLabel("Play for").selectOption("1");
     await ana.page.getByRole("button", { name: "Playtest", exact: true }).click();
@@ -496,7 +503,7 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
     await shot(ana, "07-next-sprint");
   });
 
-  await test.step("the server restarts: the world comes back with every change, everyone where they stood", async () => {
+  await step("the server restarts: the world comes back with every change, everyone where they stood", async () => {
     // Everyone moves a little first, then stands still.
     for (const [p, dir] of [[ana, 1], [ben, -1]] as const) await hold(p, [dir, 0]);
     await ana.game!.waitForTimeout(700);

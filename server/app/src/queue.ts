@@ -70,45 +70,61 @@ export function queuedRunner(o: QueuedRunnerOptions): HarnessRunner {
       return { status: "failed", error: q.busy, failureReport: q.busy };
     }
     const { queue } = q;
-    let rework = o.reworks ?? 1;
-    for (;;) {
-      const dir = mkdtempSync(join(o.workDir, "run-"));
-      try {
-        const work = join(dir, "work");
-        const base = join(dir, "base");
-        const baseVersion = await queue.copyLive(work);
-        createWorkerCopy(work, base);
-        const r = await o.inner({ ...call, gameDir: work });
-        if (r.status !== "passed") return r;
-        const { files, before } = diff(readTree(base), readTree(work));
-        if (files.size === 0) {
-          // Nothing a player runs changed: no version to wait for.
-          return Object.assign(r, { live: { ok: true, none: true } });
+    // Counted until the outcome: while it runs, no other party takes this game's queue over.
+    const own = ownerOf(o, slugOf(call.gameDir));
+    own.inflight.set(o.partyId, (own.inflight.get(o.partyId) ?? 0) + 1);
+    try {
+      let rework = o.reworks ?? 1;
+      for (;;) {
+        const dir = mkdtempSync(join(o.workDir, "run-"));
+        try {
+          const work = join(dir, "work");
+          const base = join(dir, "base");
+          const baseVersion = await queue.copyLive(work);
+          createWorkerCopy(work, base);
+          const r = await o.inner({ ...call, gameDir: work });
+          if (r.status !== "passed") return r;
+          const { files, before } = diff(readTree(base), readTree(work));
+          if (files.size === 0) {
+            // Nothing a player runs changed: no version to wait for.
+            return Object.assign(r, { live: { ok: true, none: true } });
+          }
+          const change: Change = {
+            id: call.taskId,
+            laneId: call.laneId,
+            kind: o.kind(call),
+            title: call.task.slice(0, 200),
+            acceptance: call.acceptance,
+            baseVersion,
+            files,
+            base: before,
+            ...(o.owner(call.laneId) ? { ownerId: o.owner(call.laneId) } : {}),
+          };
+          const outcome = await queue.enqueue(change);
+          const paths = [...files.keys()];
+          log(`${call.taskId}: ${outcome.status}${"reason" in outcome ? ` (${outcome.reason})` : ""}`);
+          if (outcome.status === "merged") {
+            for (const p of paths) o.claim(call.laneId, call.taskId, p);
+            return Object.assign(r, { live: { ok: true }, queue: { outcome, files: paths } });
+          }
+          if (outcome.status === "rework" && rework-- > 0) continue;
+          const error = `the change passed its gates but did not merge: ${outcome.reason}`;
+          // The queue says "could not go live: ..." only when the live step itself failed (not a gate).
+          const wentLive = outcome.status === "rejected" && outcome.reason.startsWith("could not go live:");
+          return {
+            ...r,
+            status: "failed",
+            error,
+            failureReport: `${r.failureReport ? `${r.failureReport}\n` : ""}${error}`,
+            ...(wentLive ? { live: { ok: false, error: outcome.reason } } : {}),
+            queue: { outcome, files: paths },
+          } as QueuedOutcome;
+        } finally {
+          rmSync(dir, { recursive: true, force: true });
         }
-        const change: Change = {
-          id: call.taskId, laneId: call.laneId, kind: o.kind(call), title: call.task.slice(0, 200),
-          acceptance: call.acceptance, baseVersion, files, base: before,
-          ...(o.owner(call.laneId) ? { ownerId: o.owner(call.laneId) } : {}),
-        };
-        const outcome = await queue.enqueue(change);
-        const paths = [...files.keys()];
-        log(`${call.taskId}: ${outcome.status}${"reason" in outcome ? ` (${outcome.reason})` : ""}`);
-        if (outcome.status === "merged") {
-          for (const p of paths) o.claim(call.laneId, call.taskId, p);
-          return Object.assign(r, { live: { ok: true }, queue: { outcome, files: paths } });
-        }
-        if (outcome.status === "rework" && rework-- > 0) continue;
-        const error = `the change passed its gates but did not merge: ${outcome.reason}`;
-        // The queue says "could not go live: ..." only when the live step itself failed (not a gate).
-        const wentLive = outcome.status === "rejected" && outcome.reason.startsWith("could not go live:");
-        return {
-          ...r, status: "failed", error, failureReport: `${r.failureReport ? `${r.failureReport}\n` : ""}${error}`,
-          ...(wentLive ? { live: { ok: false, error: outcome.reason } } : {}),
-          queue: { outcome, files: paths },
-        } as QueuedOutcome;
-      } finally {
-        rmSync(dir, { recursive: true, force: true });
       }
+    } finally {
+      own.inflight.set(o.partyId, (own.inflight.get(o.partyId) ?? 1) - 1);
     }
   };
 }
@@ -118,25 +134,38 @@ export function queuedRunner(o: QueuedRunnerOptions): HarnessRunner {
  * registry), one per game folder, and it serves one party: the newest
  * runner options of that party (its agents can be closed and made again
  * when the room is disposed and recreated), never a closed Board link or
- * call-out router. A second party may take a game's queue over only once
- * the first party's world no longer runs that game; until then its runs
- * fail with a clear reason (two parties writing one folder is T-32's race).
+ * call-out router. A second party may take a game's queue over only when
+ * the first party has no run in flight on it (its changes would otherwise
+ * report to the wrong Board and go live in the wrong world); until then its
+ * runs fail with a clear reason (two parties writing one folder is T-32's race).
  */
-const owners = new WeakMap<object, Map<string, QueuedRunnerOptions>>();
+interface GameOwner {
+  owner?: QueuedRunnerOptions;
+  /** party id -> its runs in flight on this game (from the copy to the queue's outcome). */
+  inflight: Map<string, number>;
+}
+const owners = new WeakMap<object, Map<string, GameOwner>>();
+
+function ownerOf(o: QueuedRunnerOptions, slug: string): GameOwner {
+  const games = owners.get(o.live.queues) ?? new Map<string, GameOwner>();
+  owners.set(o.live.queues, games);
+  const g = games.get(slug) ?? { inflight: new Map() };
+  games.set(slug, g);
+  return g;
+}
+
+const slugOf = (gameDir: string) => gameDir.replace(/\/+$/, "").split("/").at(-1)!;
 
 /** The game's one queue, or why this party can't use it now. */
 function queueFor(o: QueuedRunnerOptions, gameDir: string, log: (l: string) => void): { queue: MergeQueue } | { busy: string } {
-  const slug = gameDir.replace(/\/+$/, "").split("/").at(-1)!;
-  const games = owners.get(o.live.queues) ?? new Map<string, QueuedRunnerOptions>();
-  owners.set(o.live.queues, games);
-  const owner = games.get(slug);
-  if (owner && owner.partyId !== o.partyId && owner.live.lr.game(owner.partyId) === slug) {
-    return { busy: `the game ${slug} is open in another party's world; only one party at a time can change it` };
+  const slug = slugOf(gameDir);
+  const g = ownerOf(o, slug);
+  const owner = g.owner;
+  if (owner && owner.partyId !== o.partyId && (g.inflight.get(owner.partyId) ?? 0) > 0) {
+    return { busy: `the game ${slug} is being changed by another party right now; only one party at a time can change it` };
   }
-  // This party now owns this game, and no other one (it switched games).
-  for (const [g, p] of games) if (p.partyId === o.partyId && g !== slug) games.delete(g);
-  games.set(slug, { ...o, log });
-  const cur = () => games.get(slug) ?? o;
+  g.owner = { ...o, log };
+  const cur = () => g.owner ?? o;
   const queue = o.live.queues.get(slug, () => {
     mkdirSync(o.workDir, { recursive: true });
     return {
@@ -233,12 +262,16 @@ export function rebaseGate(godot: string | undefined, liveDir: string, classCach
       const scripts = [...copy].filter(([f, d]) => f.endsWith(".gd") && !(live.get(f)?.equals(d!) ?? false)).map(([f]) => f);
       const errors: string[] = [];
       if (godot && scripts.length) {
-        const classesMoved = scripts.some((f) => classNameOf(copy.get(f)) !== classNameOf(live.get(f)))
-          || [...live.keys()].some((f) => f.endsWith(".gd") && !copy.has(f) && classNameOf(live.get(f)) !== "");
+        const classesMoved =
+          scripts.some((f) => classNameOf(copy.get(f)) !== classNameOf(live.get(f))) ||
+          [...live.keys()].some((f) => f.endsWith(".gd") && !copy.has(f) && classNameOf(live.get(f)) !== "");
         const cache = classCache?.();
         // The world's build can be older than the folder (a class_name merged, restart not run yet): every
         // class the folder declares must be in the cache, else import the copy.
-        const declared = [...live].filter(([f]) => f.endsWith(".gd")).map(([, d]) => classNameOf(d).replace(/^class_name\s+/, "")).filter(Boolean);
+        const declared = [...live]
+          .filter(([f]) => f.endsWith(".gd"))
+          .map(([, d]) => classNameOf(d).replace(/^class_name\s+/, ""))
+          .filter(Boolean);
         const cached = cache !== undefined && existsSync(cache) ? readFileSync(cache, "utf8") : undefined;
         if (!classesMoved && cached !== undefined && declared.every((c) => cached.includes(`&"${c}"`))) {
           mkdirSync(join(input.copyDir, ".godot"), { recursive: true });
@@ -249,18 +282,33 @@ export function rebaseGate(godot: string | undefined, liveDir: string, classCach
         // At most 4 Godots at once (each is 100-200 MB).
         const outs: string[] = new Array(scripts.length);
         let next = 0;
-        await Promise.all(Array.from({ length: Math.min(4, scripts.length) }, async () => {
-          for (let i = next++; i < scripts.length; i = next++) outs[i] = await godotRun(godot, ["--headless", "--path", input.copyDir, "--check-only", "--script", `res://${scripts[i]}`], 60_000);
-        }));
+        await Promise.all(
+          Array.from({ length: Math.min(4, scripts.length) }, async () => {
+            for (let i = next++; i < scripts.length; i = next++)
+              outs[i] = await godotRun(godot, ["--headless", "--path", input.copyDir, "--check-only", "--script", `res://${scripts[i]}`], 60_000);
+          }),
+        );
         // --script mode loads no autoloads, so "Identifier not found: <Autoload>" (a Compile Error) is noise; a parse error is not.
-        outs.forEach((out, i) => errors.push(...out.split("\n").filter((l) => /Parse Error/.test(l)).map((l) => `${scripts[i]}: ${l.trim()}`)));
+        outs.forEach((out, i) =>
+          errors.push(
+            ...out
+              .split("\n")
+              .filter((l) => /Parse Error/.test(l))
+              .map((l) => `${scripts[i]}: ${l.trim()}`),
+          ),
+        );
       }
       const ok = errors.length === 0;
       const reason = ok ? `${scripts.length} changed script(s) parse on top of the live game${godot ? "" : " (no Godot: not checked)"}` : errors.slice(0, 5).join("\n");
       writeFileSync(join(input.outDir, "rebase-gate.log"), `${reason}\n`);
       const skip = (g: "playtest" | "reviewer") => ({ gate: g, ok: true, reason: "Ran in the lane's harness run on this change." });
       return ok
-        ? { accepted: true, gates: [{ gate: "build", ok: true, reason }, skip("playtest"), skip("reviewer"), { gate: "merge", ok: true, reason: "All gates passed; the change may merge." }], screenshots: [], usage: { costUsd: 0, turns: 0 } }
+        ? {
+            accepted: true,
+            gates: [{ gate: "build", ok: true, reason }, skip("playtest"), skip("reviewer"), { gate: "merge", ok: true, reason: "All gates passed; the change may merge." }],
+            screenshots: [],
+            usage: { costUsd: 0, turns: 0 },
+          }
         : { accepted: false, failedGate: "build", reason, gates: [{ gate: "build", ok: false, reason }], screenshots: [], usage: { costUsd: 0, turns: 0 } };
     },
   };
