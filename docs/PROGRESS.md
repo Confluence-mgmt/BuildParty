@@ -17,6 +17,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-06 | Solo question flow: one question at a time with a recommended default and why, IP and scope guardrails, writes `.buildparty/GameSoul.md`, `style-bible.md` and `plan.json` (`server/flow/`, `app/flow/`, `docs/decisions/0006-question-flow.md`). Live model test not yet run: needs the API key | T-06 flow PR |
 | T-09 | M2 wave 1: shared protocol (`packages/protocol`: zod schemas, types, client and server messages, version 1, generated `docs/protocol.md`) and Board logic (`packages/board`: pure actions for cards, votes, tie-breaks per mode, lanes, plan, tasks, path claims, status; 100% line coverage); root npm workspace; decision 0009 (M2 app server) | T-09 PR |
 | T-10 | M2 wave 2: party server in `server/app/` (Colyseus `party` room per party, roomId = partyId; HTTP parties, invites, health; invite, host and member tokens hashed in SQLite via Drizzle; append-only event log plus snapshots, restore at boot; `BuddyGateway` with a stub; per-member rate limits; 6 people, 2 tabs each; private rooms made only by the server); decision 0010; 3-client integration test with restart and a SIGKILL crash test (`make app-test`) | T-10 PR |
+| T-17 | Deploy readiness: one Docker image (`Dockerfile`: Node 22 LTS, Godot 4.6.3 headless plus Web templates from the CI pins, harness, party server, web build served as static files, drops to the `node` user, healthcheck), `docker-compose.yml` with a SQLite volume, CI `image` job in the `ci` gate (`deploy/ci-image.sh`), `deploy/fly.toml`, `deploy-app.yml` (skips without `FLY_API_TOKEN`), `docs/deploy.md`. Needs from Mike: FLY_API_TOKEN (optional, M2 works without it) | T-17 PR |
 
 ## In progress
 
@@ -252,6 +253,25 @@ from one sentence.
   from proxy headers it does not verify (a trusted-proxy setting would allow a
   per-address limit). Behind a proxy, `POST /parties`'s per-address limit sees
   the proxy's address until Express `trust proxy` is set to the real hop count.
+- **App image (T-17).** `docs/deploy.md`. `docker compose up --build`
+  serves everything on port 2567; `deploy/smoke.sh [url]` checks it. The
+  image runs `npm start` in `server/app` with `PORT`, `HOST`,
+  `DATABASE_PATH` (`/data/...`), `WEB_DIR` and `PUBLIC_URL` (contract agreed
+  with T-10 and T-11); until `server/app` exists, `deploy/fallback-server.mjs`
+  serves `/health` and the web build, and the smoke skips the party check
+  with a notice. Once `server/app/package.json` is in the repo, the CI
+  `image` job requires `POST /parties` to work and the party's
+  `/invite/<token>` to survive a container restart. The image mounts no host
+  sockets and app processes never run as root (CI checks it), which closes
+  the T-05 host-socket note for this image (not for other hosts). Building
+  behind a proxy that blocks the Debian mirrors: `--build-arg
+  RUNTIME_IMAGE=node:22-bookworm`. Deploy: `deploy-app.yml` on main, skipped
+  with a notice until **Mike adds `FLY_API_TOKEN` (optional, M2 works
+  without it)**, as an environment secret of `production` limited to `main`;
+  steps in `docs/deploy.md`. Fly region `gru` is a guess. The flyctl
+  installer action is unpinned (`@master`, as Fly documents); a compromised
+  action could swap the flyctl that receives the token, which is why the
+  token is an app-scoped deploy token in a main-only environment.
 
 ## Repo settings
 
