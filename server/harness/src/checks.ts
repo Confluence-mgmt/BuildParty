@@ -201,11 +201,19 @@ function gutCacheDir(repoRoot: string, cacheDir: string, version: string): strin
     writeFileSync(join(tmp, "project.godot"), "config_version=5\n");
     const r = spawnSync(join(repoRoot, "scripts/ci/install-gut.sh"), [tmp], { encoding: "utf8", env: { ...process.env, BP_CI_OUT: join(tmp, ".out") } });
     if (r.status !== 0) return `ERROR: GUT ${version} could not be fetched for the copy's tests/: ${(r.stderr || r.stdout).trim().split("\n").pop()}`;
-    if (!ready()) {
-      rmSync(cached, { recursive: true, force: true });
+    try {
+      renameSync(tmp, cached);
+    } catch (e) {
+      // Another harness process may have just filled it: use theirs.
+      if (ready()) return cached;
+      // A leftover folder without a stamp (an old interrupted fill): move it
+      // aside, never delete it in place while another process might copy it.
+      const stale = `${cached}.stale-${process.pid}-${Date.now()}`;
+      renameSync(cached, stale);
+      rmSync(stale, { recursive: true, force: true });
       renameSync(tmp, cached);
     }
-    return cached;
+    return ready() ? cached : `ERROR: GUT ${version} cache at ${cached} has no stamp after install.`;
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

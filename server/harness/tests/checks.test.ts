@@ -197,3 +197,22 @@ test("provideGut fills the cache through a temp folder and leaves no temp folder
     rmSync(f.root, { recursive: true, force: true });
   }
 });
+
+test("provideGut replaces a cache folder left without a stamp and keeps a ready one", () => {
+  const f = gutFixture();
+  try {
+    mkdirSync(join(f.copy, "tests"));
+    writeFileSync(join(f.repo, "scripts/ci/install-gut.sh"), '#!/bin/sh\nmkdir -p "$1/addons/gut" && echo 9.6.1 > "$1/addons/gut/.bp-version"\n', { mode: 0o755 });
+    mkdirSync(join(f.cache, "9.6.1/addons/gut"), { recursive: true });
+    writeFileSync(join(f.cache, "9.6.1/addons/gut/half.gd"), "x");
+    assert.equal(provideGut(f.copy, f.repo, f.cache), "");
+    assert.deepEqual(readdirSync(f.cache), ["9.6.1"], "no temp or stale folders left");
+    assert.equal(existsSync(join(f.cache, "9.6.1/addons/gut/half.gd")), false, "the unstamped leftover was replaced");
+    // A ready cache is used as is, without running the installer.
+    writeFileSync(join(f.repo, "scripts/ci/install-gut.sh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    rmSync(join(f.copy, "addons"), { recursive: true, force: true });
+    assert.equal(provideGut(f.copy, f.repo, f.cache), "");
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
