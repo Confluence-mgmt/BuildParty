@@ -357,7 +357,8 @@ export function createGallery(d: GalleryDeps): Gallery {
       credits: creditChain(p.slug),
       // Private games are downloaded from the party (party tokens), not from the gallery.
       downloadUrl: p.visibility === "private" ? undefined : `/games/${enc(p.slug)}/export?version=${enc(p.version)}${k}`,
-      remixUrl: p.visibility !== "private" ? d.remixUrl?.(p.slug, p.version) : undefined,
+      // T-30: only public, live, shown games can be remixed (link and private ids can be guessed; decision 0030).
+      remixUrl: p.visibility === "public" && !p.hidden && p.unpublishedAt === undefined ? d.remixUrl?.(p.slug, p.version) : undefined,
       canReport: !!d.report,
       canEdit: owner,
       visibility: owner || role === "admin" ? p.visibility : undefined,

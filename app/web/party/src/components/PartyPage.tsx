@@ -8,6 +8,9 @@ import { PartyScreen, type Layout } from "./PartyScreen";
 import { httpWorldsApi } from "../net/worlds";
 import { httpPartyLevelApi } from "../net/safety";
 import { httpCalloutsApi } from "../net/callouts";
+import { httpRemixApi } from "../net/remix";
+
+const remixApi = httpRemixApi();
 
 const DESKTOP = "(min-width: 900px)";
 const TYPING_TIMEOUT_MS = 20_000;
@@ -124,6 +127,7 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
       inviteUrl={seat.inviteUrl}
       worlds={worlds}
       callouts={callouts}
+      remix={remixApi}
       level={level}
       onDismissNotice={(id) => dispatch({ type: "dismiss-notice", id })}
       onRetry={() => setGeneration((g) => g + 1)}

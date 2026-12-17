@@ -238,6 +238,8 @@ test("visibility matrix: private, link and public for logged-out, guest, strange
   // A private game has no Remix button and no Download link.
   assert.equal((await ana.req("GET", "/api/gallery/secret-game")).json.game.downloadUrl, undefined);
   assert.equal((await ana.req("GET", "/api/gallery/secret-game")).json.game.remixUrl, undefined);
+  // T-30: only public games can be remixed (a link game's slug can be guessed), so a link game has no Remix button either.
+  assert.equal((await ana.req("GET", "/api/gallery/link-game")).json.game.remixUrl, undefined);
 
   // Owner switches visibility; hidden (T-31) shows only to owner and admin.
   assert.equal((await ana.req("POST", "/api/gallery/secret-game/visibility", { visibility: "public" })).status, 200);

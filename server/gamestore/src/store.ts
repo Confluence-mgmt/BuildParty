@@ -33,6 +33,12 @@ export interface GameMeta {
   kit?: { name: string; source?: string };
   /** A game made from another game's tag (T-30 remix builds on this). */
   fromTag?: { gameId: string; version: string };
+  /**
+   * T-30: the game is a remix of another game's published version. Written
+   * once by create() and never changed (the credit chain is frozen): the
+   * original, then the original's own chain, nearest first.
+   */
+  remixOf?: RemixOf;
   /** People credited in the export README (display names). */
   credits: string[];
   /** Parties that made or worked on the game (their members may export it). */
@@ -40,6 +46,25 @@ export interface GameMeta {
   /** How the game got into the store. */
   origin: "kit" | "tag" | "adopted" | "migrated";
   deletedAt?: string;
+}
+
+/** One game in a credit chain (T-30): what it was called and who made it, as it was when remixed. */
+export interface CreditLink {
+  gameId: string;
+  version: string;
+  title: string;
+  authors: string[];
+  /** The game's createdAt when it was credited: a later game reusing a deleted id is not the same game. */
+  createdAt?: string;
+}
+
+/** The original a remix started from, plus that original's own chain (nearest first). */
+export interface RemixOf extends CreditLink {
+  chain: CreditLink[];
+  /** The original's commit the remix started from (set by create()): the export credits only work after it. */
+  commit?: string;
+  /** The original's pitch and build lines, for the Director's remix opening. */
+  base?: { pitch: string; genre?: string; mechanics: string[] };
 }
 
 export interface Version {
@@ -53,6 +78,8 @@ export class NotFoundError extends Error {}
 
 export interface CreateOptions {
   credits?: string[];
+  /** T-30 (fromTag only): makes the game a remix. Its credits start empty; the original's makers live here. */
+  remixOf?: RemixOf;
   message?: string;
   author?: Author;
 }
@@ -173,7 +200,15 @@ export class GameStore {
     git(["fetch", "-q", "--no-tags", this.repoDir(from.gameId), `${commit}:refs/heads/${MAIN}`], { gitDir: repo });
     this.attach(id);
     const parent = this.meta(from.gameId);
-    const m: GameMeta = { id, createdAt, kit: parent.kit, fromTag: { gameId: from.gameId, version: from.version }, credits: [...parent.credits], origin: "tag" };
+    const m: GameMeta = {
+      id,
+      createdAt,
+      kit: parent.kit,
+      fromTag: { gameId: from.gameId, version: from.version },
+      credits: o.remixOf ? [] : [...parent.credits],
+      origin: "tag",
+      ...(o.remixOf ? { remixOf: { ...structuredClone(o.remixOf), commit } } : {}),
+    };
     this.writeMeta(m);
     return o.credits?.length ? this.credit(id, ...o.credits) : m;
   }
