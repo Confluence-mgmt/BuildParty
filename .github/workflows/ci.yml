@@ -172,19 +172,13 @@ jobs:
       # .deb cache, keyed on the runner image and the package list.
       - id: apt
         name: apt cache key
-        run: scripts/ci/apt-install.sh --cache-key -f scripts/ci/throwaway-packages.txt >> "$GITHUB_OUTPUT"
+        run: scripts/ci/apt-install.sh --cache-key -f scripts/ci/display-packages.txt >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: ~/.cache/buildparty/apt
           key: ${{ steps.apt.outputs.key }}
       - name: Install xvfb and Mesa (software OpenGL)
-        env:
-          BP_APT_GET: ${{ github.workspace }}/scripts/ci/fake-403-once.sh
-        run: |
-          cat /etc/apt/sources.list.d/ubuntu.sources || true
-          cat /etc/apt/apt-mirrors.txt || true
-          ls /etc/apt/sources.list.d/
-          scripts/ci/apt-install.sh -f scripts/ci/throwaway-packages.txt
+        run: scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt
       - env:
           GAME: ${{ matrix.game }}
         run: scripts/ci/screenshot.sh "$(scripts/ci/game-dir.sh "$GAME")"
