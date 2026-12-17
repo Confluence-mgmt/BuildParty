@@ -114,6 +114,30 @@ test("a task the reviewer rejects is reported with its gate; the rest still run;
   assert.match(readFileSync(join(s.outDir, "summary.md"), "utf8"), /some tasks did not pass/);
 });
 
+test("a kit that fails the gates untouched stops the run before any task spend", async () => {
+  const s0 = scratch();
+  const s = await studioNew({ idea: IDEA, repoRoot: s0.root, slug: "broken-kit" },
+    { ...fakeDeps({ baselineFails: "build gate: The change breaks the Godot import" }), sh: s0.sh, log: () => {} });
+  assert.equal(s.status, "failed");
+  assert.equal(s.tasks.length, 0);
+  assert.equal(s.costUsd, 0);
+  assert.match(s.error!, /fails the gates before any change[\s\S]*build gate: The change breaks[\s\S]*parse error/);
+  assert.match(readFileSync(join(s.outDir, "baseline.txt"), "utf8"), /^FAIL build gate/);
+  assert.deepEqual(s0.calls.map((c) => c.split(" ")[0]), ["bash", "python3"], "no export after a failed baseline");
+});
+
+test("a failed task's summary line names the gate's reason; the log gets the whole report", async () => {
+  const s0 = scratch();
+  const lines: string[] = [];
+  const s = await studioNew({ idea: IDEA, repoRoot: s0.root, slug: "rooftop-e", maxTasks: 1 },
+    { ...fakeDeps({ failTask: /Make the kit yours|Sky|title/ }), sh: s0.sh, log: (l) => lines.push(l) });
+  const t = s.tasks[0];
+  assert.equal(t.status, "failed");
+  assert.match(t.reason!, /reviewer/i);
+  assert.ok(lines.some((l) => /P-01 failure report:\nStatus: failed after 2 attempt/.test(l)), lines.join("\n"));
+  assert.ok(lines.some((l) => /P-01 last feedback:/.test(l)));
+});
+
 test("the game budget stops new tasks and says why", async () => {
   const s0 = scratch();
   const s = await studioNew({ idea: IDEA, repoRoot: s0.root, slug: "rooftop-c", budgetUsd: 1.2 }, { ...fakeDeps(), sh: s0.sh, log: () => {} });
