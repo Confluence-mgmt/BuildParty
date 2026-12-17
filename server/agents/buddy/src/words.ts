@@ -1,5 +1,6 @@
-// Reading short answers without a model. Consent is ONLY ever read here, never
-// by a model: a post on the friend's behalf needs a clear yes in their words.
+// Reading short answers without a model. A clear consent is read here (the
+// fast path); only a reply this calls "unclear" may go to the Haiku consent
+// classifier (consent.ts, T-16), and code still drops any hedged model yes.
 
 const NORM = (s: string) =>
   s

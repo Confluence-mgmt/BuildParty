@@ -52,7 +52,8 @@ to one environment variable.
 
 - Player counts and idle stop come from the proxy, so on Edgegap a world only
   stops when the party server stops it or Edgegap's `max_duration` ends it.
-- Worlds do not survive an app restart (T-24 persists world state).
+- Running worlds stop with the app; their state survives in T-24's saves
+  (stop = save and quit) and loads on the next Continue or Join world.
 - The watchdog's CPU cap kills rather than throttles (no cgroups in the
   container); a busy world restarts instead of slowing down.
 - The local world gets its token as `--token=` (T-18's Net flags), so other

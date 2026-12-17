@@ -18,7 +18,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EdgegapGameHost } from "./edgegap.ts";
-import { LocalGameHost, type LaunchSpec } from "./local.ts";
+import { LocalGameHost, type LaunchSpec, type WorldsHook } from "./local.ts";
 import { GameManager, type ManagerOptions } from "./manager.ts";
 import { parsePortRange, PortPool } from "./ports.ts";
 import { jsonLogPrinter, LogBook } from "./util.ts";
@@ -64,11 +64,15 @@ export interface FromEnvResult {
   summary: string;
 }
 
-export function createGameManagerFromEnv(env: NodeJS.ProcessEnv = process.env, opts: ManagerOptions & { print?: boolean } = {}): FromEnvResult {
+export function createGameManagerFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+  opts: ManagerOptions & { print?: boolean; worlds?: WorldsHook } = {},
+): FromEnvResult {
   const want = (env.BP_GAME_HOST || "auto").toLowerCase();
   if (want === "off") return { summary: "game servers off (BP_GAME_HOST=off)" };
   const logs = new LogBook(500, opts.print === false ? undefined : jsonLogPrinter);
-  const managerOpts: ManagerOptions = { idleMs: num(env, "BP_GAME_IDLE_MINUTES", 10) * 60_000, ...opts };
+  const { worlds, print: _print, ...rest } = opts;
+  const managerOpts: ManagerOptions = { idleMs: num(env, "BP_GAME_IDLE_MINUTES", 10) * 60_000, ...rest };
   let note = "";
   if (want === "edgegap" || want === "auto") {
     if (env.EDGEGAP_TOKEN) {
@@ -89,7 +93,10 @@ export function createGameManagerFromEnv(env: NodeJS.ProcessEnv = process.env, o
   const godot = env.GODOT || env.BP_GODOT || "godot";
   const worldsDir = defaultWorldsDir(env);
   const range = parsePortRange(env.BP_GAME_PORTS || "9100-9199");
+  let manager: GameManager | undefined;
   const host = new LocalGameHost({
+    worlds,
+    onNotice: (partyId, text) => manager?.notice(partyId, text),
     ports: new PortPool(range.from, range.to),
     launch: godotLaunch(godot, worldsDir),
     dataRoot: env.BP_GAME_DATA_DIR || join(tmpdir(), "bp-worlds"),
@@ -98,5 +105,6 @@ export function createGameManagerFromEnv(env: NodeJS.ProcessEnv = process.env, o
     maxRestarts: num(env, "BP_GAME_MAX_RESTARTS", 3),
     logs,
   });
-  return { manager: new GameManager(host, managerOpts), summary: `game servers local (${worldsDir}, ports ${range.from}-${range.to})${note}` };
+  manager = new GameManager(host, managerOpts);
+  return { manager, summary: `game servers local (${worldsDir}, ports ${range.from}-${range.to})${note}${worlds ? ", world saves on" : ""}` };
 }

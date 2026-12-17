@@ -31,7 +31,24 @@ export interface LaunchInput {
   dataDir: string;
 }
 
+/**
+ * T-24's world saves, seen from the host (server/worlds WorldStore). Every
+ * launch gets a session: its args go after Godot's `--`, it collects saves
+ * while the world runs, and a stop asks the game to save and quit.
+ */
+export interface WorldSessionLike {
+  args(): string[];
+  attach(proc: ChildProcess): void;
+  stop(proc: ChildProcess, timeoutMs?: number): Promise<void>;
+  on(event: "notice", listener: (text: string) => void): unknown;
+}
+export interface WorldsHook {
+  session(partyId: string, gameSlug: string, opts: { gameVersion?: string }): WorldSessionLike;
+}
+
 export interface LocalOptions {
+  /** T-24 persistent worlds: saves for every world this host runs. */
+  worlds?: WorldsHook;
   ports: PortPool;
   /** The command for one game server; undefined when the game is not installed. */
   launch: (input: LaunchInput) => LaunchSpec | undefined;
@@ -53,6 +70,8 @@ export interface LocalOptions {
   /** Scheduling priority for game servers (higher = nicer to the party server). */
   niceness?: number;
   logs?: LogBook;
+  /** Plain-words notices for a party (a save fallback or migration from the world's session). */
+  onNotice?: (partyId: string, text: string) => void;
   /** Address the game server listens on, for the readiness probe and the proxy. */
   host?: string;
 }
@@ -63,6 +82,8 @@ interface Entry {
   dataDir: string;
   port?: number;
   child?: ChildProcess;
+  /** T-24 save session of the current launch. */
+  session?: WorldSessionLike;
   stopping: boolean;
   exited?: Promise<void>;
   watchdog?: NodeJS.Timeout;
@@ -82,10 +103,14 @@ export class LocalGameHost implements GameHost {
   private launches = 0;
   private changes = new Emitter<GameInfo>();
   private readonly logBook: LogBook;
-  private readonly o: Required<Omit<LocalOptions, "logs">>;
+  private readonly o: Required<Omit<LocalOptions, "logs" | "worlds" | "onNotice">>;
+  private readonly worlds?: WorldsHook;
+  private readonly onNotice?: (partyId: string, text: string) => void;
 
   constructor(opts: LocalOptions) {
     this.logBook = opts.logs ?? new LogBook();
+    this.worlds = opts.worlds;
+    this.onNotice = opts.onNotice;
     this.o = {
       maxPlayers: 6,
       maxRestarts: 3,
@@ -98,7 +123,7 @@ export class LocalGameHost implements GameHost {
       niceness: 10,
       host: "127.0.0.1",
       ...opts,
-    } as Required<Omit<LocalOptions, "logs">>;
+    } as Required<Omit<LocalOptions, "logs" | "worlds" | "onNotice">>;
   }
 
   /** Runs start/stop for one party one at a time (friends pressing Join together). */
@@ -164,7 +189,16 @@ export class LocalGameHost implements GameHost {
     e.stopping = true;
     this.log(partyId, "host", `stop: ${reason}`);
     const child = e.child;
-    if (child && child.exitCode === null && child.signalCode === null) {
+    if (child && e.session) {
+      // Ask the game to save and quit (it is killed after 5 s); then collect the saves.
+      try {
+        await e.session.stop(child);
+      } catch (err) {
+        this.log(partyId, "host", `save on stop failed: ${(err as Error).message}`);
+        if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+      }
+      await e.exited;
+    } else if (child && child.exitCode === null && child.signalCode === null) {
       child.kill("SIGTERM");
       const killer = setTimeout(() => child.kill("SIGKILL"), 5_000);
       await e.exited;
@@ -221,9 +255,25 @@ export class LocalGameHost implements GameHost {
     mkdirSync(dataDir, { recursive: true });
     const spec = this.o.launch({ partyId, gameSlug, version, port: e.port!, token, maxPlayers: this.o.maxPlayers, dataDir });
     if (!spec) return this.crashed(e, gen, `game ${gameSlug} is not installed`);
+    // A new save session per launch: it first collects what a crashed run left.
+    e.session = undefined;
+    if (this.worlds) {
+      try {
+        const session = this.worlds.session(partyId, gameSlug, { gameVersion: version });
+        session.on("notice", (text) => {
+          this.log(partyId, "host", `world: ${text}`);
+          this.onNotice?.(partyId, text);
+        });
+        e.session = session;
+      } catch (err) {
+        // The world still runs, just without saves; say so in the log.
+        this.log(partyId, "host", `world saves unavailable: ${(err as Error).message}`);
+      }
+    }
+    const args = e.session ? [...spec.args, ...e.session.args()] : spec.args;
     let child: ChildProcess;
     try {
-      child = spawn(spec.cmd, spec.args, {
+      child = spawn(spec.cmd, args, {
         cwd: spec.cwd,
         env: { ...process.env, XDG_DATA_HOME: dataDir, ...spec.env },
         stdio: ["ignore", "pipe", "pipe"],
@@ -233,6 +283,7 @@ export class LocalGameHost implements GameHost {
     }
     e.child = child;
     e.cpu = [];
+    e.session?.attach(child);
     e.exited = new Promise((resolve) => child.once("close", () => resolve()));
     for (const [stream, src] of [["stdout", child.stdout], ["stderr", child.stderr]] as const) {
       if (src) createInterface({ input: src }).on("line", (line) => this.log(partyId, stream, line));

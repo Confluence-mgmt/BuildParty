@@ -1,6 +1,7 @@
 ; BuildParty mp-smoke: the multiplayer canary (T-18). Players move and see each
 ; other; a shared counter anyone can bump. Networking goes through the Net
 ; autoload (games/_shared/net, copied to addons/bp_net by scripts/game/sync_net.py).
+; World saves (T-24) go through the Persist autoload (games/_shared/persist).
 
 config_version=5
 
@@ -13,6 +14,7 @@ config/features=PackedStringArray("4.6", "GL Compatibility")
 [autoload]
 
 Net="*res://addons/bp_net/net.gd"
+Persist="*res://addons/bp_persist/world_saver.gd"
 
 [display]
 

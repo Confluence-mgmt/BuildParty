@@ -20,6 +20,16 @@ manager.onChange((v) => /* {status, url, token, players, restarts, error} */ {})
   it to Edgegap's registry, registers the app version. Skips without
   `EDGEGAP_TOKEN`.
 
+## Persistent worlds (T-24)
+
+`createGameManagerFromEnv(env, { worlds })` hands T-24's `WorldStore` to the
+local host: each launch runs in `worlds.session(partyId, gameSlug,
+{ gameVersion })` (its args go on the server's command line, the session
+collects saves, stop asks the game to save and quit, notices reach the
+Board). `GameManager.restart()` restarts a running world so a restored save
+loads. Edgegap worlds have no saves yet. `tests/worlds.test.ts` uses a fake
+store.
+
 ## Environment
 
 | Variable | Default | |

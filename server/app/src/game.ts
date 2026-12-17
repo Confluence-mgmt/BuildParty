@@ -32,3 +32,41 @@ export function publicGame(v: GameView | undefined) {
   if (!v) return { status: "stopped" as const, players: 0 };
   return { status: v.status, gameSlug: v.gameSlug, version: v.version, players: v.players, restarts: v.restarts, host: v.host, ...(v.error ? { error: v.error } : {}) };
 }
+
+/** The bit of a T-24 world row the launcher needs. */
+export interface LaunchWorld {
+  partyId: string;
+  gameSlug: string;
+}
+
+const live = (v: GameView | undefined) => v?.status === "running" || v?.status === "starting";
+
+/**
+ * T-24's `WorldLauncher` on the game manager. "Continue a world" starts the
+ * party's server on that world's game (its newest save loads on start);
+ * "Restore" restarts a running server of that game so the restored save
+ * loads. A world of another game never replaces a running one here: only the
+ * host switches games, from the lobby's Join world.
+ */
+export function worldLauncher(games: GameManager | null | undefined) {
+  return async (world: LaunchWorld, opts: { restart: boolean }): Promise<{ url?: string; status?: string }> => {
+    if (!games) throw new Error("game worlds are off on this server");
+    const cur = games.view(world.partyId);
+    if (opts.restart) {
+      if (!live(cur) || cur?.gameSlug !== world.gameSlug) throw new Error("this world is not running");
+      try {
+        const v = await games.restart(world.partyId, "restore");
+        return { url: v?.url, status: v?.status };
+      } catch (e) {
+        games.notice(world.partyId, `The world did not restart on the restored save (${(e as Error).message}). Join world to start it again.`);
+        throw e;
+      }
+    }
+    if (live(cur)) {
+      if (cur?.gameSlug !== world.gameSlug) throw new Error(`another game (${cur?.gameSlug}) is running; the host can switch it from the lobby`);
+      return { url: cur.url, status: cur.status };
+    }
+    const r = await games.start({ partyId: world.partyId, gameSlug: world.gameSlug, version: "main" });
+    return { url: r.url, status: games.view(world.partyId)?.status };
+  };
+}

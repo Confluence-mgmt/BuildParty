@@ -1,0 +1,114 @@
+/**
+ * Real-Godot helpers for the world tests: a scratch copy of games/mp-smoke
+ * (no tests/, no .godot/), imported once; a headless game server started with
+ * a WorldSession's args; a headless client. Godot comes from $GODOT, or is
+ * installed when CI=true or BP_GODOT_TESTS=1 (like the other Godot suites).
+ */
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { cpSync, createWriteStream, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer, Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+export const REPO = resolve(import.meta.dirname, "../../../..");
+const canInstall = process.env.CI === "true" || process.env.BP_GODOT_TESTS === "1";
+export const skip = !process.env.GODOT && !canInstall ? "no Godot (set GODOT, or BP_GODOT_TESTS=1 to install it)" : false;
+
+let godotPath = "";
+export function godot(): string {
+  if (godotPath) return godotPath;
+  if (process.env.GODOT) return (godotPath = process.env.GODOT);
+  const r = spawnSync(join(REPO, "scripts/ci/install-godot.sh"), [], { encoding: "utf8" });
+  if (r.status !== 0) throw new Error(`install-godot.sh failed: ${r.stderr}`);
+  return (godotPath = r.stdout.trim());
+}
+
+/** A scratch copy of a game, imported. Remove with rmSync when done. */
+export function gameCopy(name = "mp-smoke"): string {
+  const dir = mkdtempSync(join(tmpdir(), `bp-world-${name}-`));
+  const src = join(REPO, "games", name);
+  cpSync(src, dir, {
+    recursive: true,
+    filter: (p) => {
+      const rel = p.slice(src.length + 1);
+      return !/^(tests|\.godot|addons\/gut|addons\/buildparty_ci)(\/|$)/.test(rel);
+    },
+  });
+  const r = spawnSync(godot(), ["--headless", "--path", dir, "--import"], { encoding: "utf8", env: { ...process.env, XDG_DATA_HOME: join(dir, ".userdata") } });
+  if (r.status !== 0) throw new Error(`import failed: ${r.stdout}\n${r.stderr}`);
+  return dir;
+}
+
+export async function freePort(): Promise<number> {
+  return new Promise((ok) => {
+    const s = createServer();
+    s.listen(0, "127.0.0.1", () => {
+      const port = (s.address() as { port: number }).port;
+      s.close(() => ok(port));
+    });
+  });
+}
+
+export interface Running {
+  proc: ChildProcess;
+  log: () => string;
+}
+
+/** Start Godot headless on the game with user args (after `--`). */
+export function run(game: string, name: string, userArgs: string[]): Running {
+  const logPath = join(game, `${name}.log`);
+  const out = createWriteStream(logPath);
+  const proc = spawn(godot(), ["--headless", "--path", game, "--", ...userArgs], {
+    env: { ...process.env, XDG_DATA_HOME: join(game, `.userdata-${name}`) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  proc.stdout!.pipe(out);
+  proc.stderr!.pipe(out);
+  return { proc, log: () => readFileSync(logPath, "utf8") };
+}
+
+export async function waitFor(what: string, cond: () => boolean, ms = 20000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+export async function waitPort(port: number, ms = 20000): Promise<void> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const ok = await new Promise<boolean>((r) => {
+      const s = new Socket();
+      s.once("connect", () => (s.destroy(), r(true)));
+      s.once("error", () => r(false));
+      s.connect(port, "127.0.0.1");
+    });
+    if (ok) return;
+    if (Date.now() > end) throw new Error(`nothing listening on ${port}`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+export function exited(p: ChildProcess): Promise<void> {
+  return p.exitCode !== null || p.signalCode ? Promise.resolve() : new Promise((r) => p.once("exit", () => r()));
+}
+
+export async function killAll(...ps: (Running | undefined)[]): Promise<void> {
+  for (const r of ps) {
+    if (r && r.proc.exitCode === null && !r.proc.signalCode) {
+      r.proc.kill("SIGKILL");
+      await exited(r.proc);
+    }
+  }
+}
+
+/** Last "bumper: counter=N" the server printed. */
+export function lastBump(log: string): number {
+  const all = [...log.matchAll(/bumper: counter=(\d+)/g)];
+  return all.length ? Number(all[all.length - 1][1]) : 0;
+}
+
+export function removeGame(dir: string): void {
+  rmSync(dir, { recursive: true, force: true });
+}

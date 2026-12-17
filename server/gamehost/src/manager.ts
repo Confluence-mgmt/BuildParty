@@ -60,6 +60,19 @@ export class GameManager {
     return this.host.stop(partyId, reason);
   }
 
+  /**
+   * T-24 restore: a running world restarts on the restored save (stop saves
+   * and quits, the next start loads the newest save); a world that is not
+   * running stays off. Returns the world's view afterwards.
+   */
+  async restart(partyId: string, reason = "restart"): Promise<GameView | undefined> {
+    const cur = this.view(partyId);
+    if (!cur || (cur.status !== "running" && cur.status !== "starting")) return cur;
+    await this.stop(partyId, reason);
+    await this.start({ partyId, gameSlug: cur.gameSlug, version: cur.version });
+    return this.view(partyId);
+  }
+
   view(partyId: string): GameView | undefined {
     const info = this.host.status(partyId);
     return info ? { ...info, players: this.players.get(partyId) ?? 0 } : undefined;
@@ -76,6 +89,12 @@ export class GameManager {
 
   onChange(listener: (v: GameView) => void): () => void {
     return this.changes.on(listener);
+  }
+
+  /** Raise a notice for a party (the host's world sessions use it too). */
+  notice(partyId: string, text: string): void {
+    this.opts.notice?.(partyId, text);
+    this.notices.emit({ partyId, text });
   }
 
   /** Plain-words notices for a party (a world that crashed for good). */
@@ -114,9 +133,7 @@ export class GameManager {
   private onHostChange(info: GameInfo): void {
     if (info.status === "stopped" || info.status === "crashed") this.clearIdle(info.partyId);
     if (info.status === "crashed") {
-      const text = `The game world crashed and did not come back (${info.error ?? "no reason given"}). Press "Join world" to try again.`;
-      this.opts.notice?.(info.partyId, text);
-      this.notices.emit({ partyId: info.partyId, text });
+      this.notice(info.partyId, `The game world crashed and did not come back (${info.error ?? "no reason given"}). Press "Join world" to try again.`);
     }
     this.changes.emit({ ...info, players: this.players.get(info.partyId) ?? 0 });
   }

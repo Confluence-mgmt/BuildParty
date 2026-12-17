@@ -11,7 +11,7 @@
 // Every run is appended to a log file.
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startAllowlistProxy } from "./netproxy.ts";
 
@@ -109,7 +109,7 @@ export async function runSandboxed(cmd: string, args: string[], opts: SandboxOpt
   }
   if (opts.filesystem && ns) {
     mkdirSync(opts.filesystem.tmpDir, { recursive: true });
-    argv = ["bash", CONFINE, opts.filesystem.tmpDir, ...opts.filesystem.writable, "--", ...argv];
+    argv = ["bash", CONFINE, resolve(opts.filesystem.tmpDir), ...opts.filesystem.writable.map((w) => resolve(w)), "--", ...argv];
     filesystem = "confined";
   }
   if (ns) {

@@ -20,7 +20,7 @@ export function WorldPanel({ game, send }: { game?: PartyGame; send: Send }) {
   const running = game?.status === "running";
   const starting = game?.status === "starting";
   return (
-    <section aria-labelledby={id} className="section world">
+    <section aria-labelledby={id} className="section game-world">
       <h2 id={id}>Game world</h2>
       <p className="world-status" aria-live="polite">
         {game ? STATUS_TEXT[game.status] : "No world yet."}
