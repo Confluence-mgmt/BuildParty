@@ -390,6 +390,8 @@ restore work. Models are mocked: CI spends $0. Local run Dec 17 2026: 2.9 min.
   waiting on `physics_frame` halves game time.
 - Templates `2d-grid-puzzle` and `2d-brario-platformer` are fetched on
   demand (`scripts/vendor/sync.sh fetch summer-template-<slug>`).
+- A sweep needs unprivileged namespaces and prlimit (the verifier sandbox):
+  without them it stops before any task spends.
 - T-54b / T-54c: run `make worker-eval LABEL=<task>` (or the workflow) and
   compare with the baseline row; use `make reviewer-rejudge` for reviewer
   changes.

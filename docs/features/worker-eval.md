@@ -37,7 +37,8 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   (`server/harness/src/sandbox.ts`): own user, mount and pid namespaces with
   a fresh `/proc`, no network, writes only to the copy and the output dir,
   host env dropped. With an API key in the environment (a sweep) or
-  `BP_EVAL_REQUIRE_SANDBOX=1` it refuses to run without namespaces; the
+  `BP_EVAL_REQUIRE_SANDBOX=1` it refuses to run without namespaces (a sweep
+  checks this before its first task spends); the
   workflow's checkout keeps no GitHub token.
 - **Validation** (`make worker-eval-test`, CI job `worker-eval` in `ci`, $0):
   each verifier must fail on the base and pass on the reference, in fresh

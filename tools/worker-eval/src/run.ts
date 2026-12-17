@@ -1,6 +1,8 @@
 // The sweep: for each task, the real studio harness (lead, worker, gates) on
 // a fresh copy of the task's base, then the hidden verifier on every
 // attempt's copy. Costs money: manual workflow only (worker-eval.yml).
+import { isolationRequired } from "./godot.ts";
+import { netnsAvailable, prlimitAvailable } from "../../../server/harness/src/sandbox.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -131,6 +133,12 @@ export async function runSweep(o: SweepOptions, verifyFn: Verify = verify): Prom
   }
   if (!process.env.ANTHROPIC_API_KEY) {
     process.stderr.write("worker-eval run: ANTHROPIC_API_KEY is not set (the sweep uses real models). `worker-eval validate` is the dry check.\n");
+    return 2;
+  }
+  // Verifiers refuse to run unconfined when a key is around: check before any
+  // task spends, or every task would pay for its worker and then error.
+  if (isolationRequired() && !(netnsAvailable() && prlimitAvailable())) {
+    process.stderr.write("worker-eval run: the verifier sandbox needs unprivileged namespaces (unshare) and prlimit, and this machine lacks them; nothing was run\n");
     return 2;
   }
   const { realEngine, runHarness } = await import("./engine.ts");
