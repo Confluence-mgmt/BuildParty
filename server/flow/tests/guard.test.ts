@@ -31,6 +31,12 @@ describe("scope guard", () => {
     assert.equal(t.kept, "A platformer");
     assert.ok(t.cut.length >= 4);
   });
+  it("catches creep that straddles a separator", () => {
+    const t = trimCreep("A platformer to play with friends");
+    assert.ok(!/friends/i.test(t.kept), t.kept);
+    assert.ok(t.cut.some((c) => c.startsWith("Multiplayer")), String(t.cut));
+    assert.deepEqual(findCreep(t.kept), []);
+  });
   it("splits lists", () => {
     assert.deepEqual(splitList("a; b\nc, d"), ["a", "b", "c", "d"]);
     assert.deepEqual(splitList("1. jump\n2. dash"), ["jump", "dash"]);

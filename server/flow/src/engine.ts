@@ -432,7 +432,7 @@ function handle(st: FlowState, q: Question, raw: string, useDefault: boolean): R
   const a = st.answers;
   const dflt = (extra: Partial<Reply> = {}): Reply => {
     if (step === "mechanics") a.mechanics = [...(q.recommendedList ?? splitList(q.recommended))];
-    else a[step] = q.recommended;
+    else a[step] = step === "pitch" ? q.recommended.slice(0, 300) : q.recommended;
     const cut = st.pending?.step === step ? st.pending.cut : undefined;
     return { step, value: a[step], usedDefault: true, ...(cut?.length ? { cut } : {}), ...extra };
   };
@@ -472,7 +472,7 @@ function handle(st: FlowState, q: Question, raw: string, useDefault: boolean): R
     case "vibe": {
       if (useDefault && st.pending?.step === "vibe") {
         a.vibe = "own";
-        a.pitch = st.pending.recommended;
+        a.pitch = st.pending.recommended.slice(0, 300);
         const cut = st.pending.cut;
         return { step, value: a.pitch, usedDefault: true, ...(cut?.length ? { cut } : {}) };
       }
@@ -511,7 +511,11 @@ function handle(st: FlowState, q: Question, raw: string, useDefault: boolean): R
       const kept = fits.slice(0, 3);
       // Parked: scope-creep items under their Later label, extra mechanics in the player's words.
       const parked = [...new Set([...creep.map((m) => laterOf(findCreep(m))[0]), ...fits.slice(3)])];
-      if (!kept.length) return dflt({ cut: parked, note: "None of those fit one sitting, so I kept the recommended three and parked yours for later." });
+      if (!kept.length) {
+        return dflt(parked.length
+          ? { cut: parked, note: "None of those fit one sitting, so I kept the recommended three and parked yours for later." }
+          : { note: "Those were a bit short, so I kept the recommended three." });
+      }
       a.mechanics = kept;
       return {
         step, value: kept, usedDefault: false,
@@ -583,7 +587,10 @@ function acceptPitch(st: FlowState, q: Question, raw: string): Reply {
   const creep = findCreep(raw);
   if (creep.length) {
     const t = trimCreep(raw);
-    const kept = t.kept.length >= 8 ? `${t.kept} you can finish in one sitting.` : (VIBES.find((v) => v.genre === (detectGenre(raw)?.id ?? DEFAULT_GENRE))?.pitch ?? VIBES[1].pitch);
+    const fallback = VIBES.find((v) => v.genre === (detectGenre(raw)?.id ?? DEFAULT_GENRE))?.pitch ?? VIBES[1].pitch;
+    const trimmed = `${t.kept.slice(0, 250).trim()} you can finish in one sitting.`;
+    // Fall back to a stock pitch when trimming left too little, or anything that still reads as creep.
+    const kept = t.kept.length >= 8 && t.cut.length && !findCreep(trimmed).length ? trimmed : fallback;
     const message =
       `That's several games in one. For a version you can play in about 10 minutes I'd keep: "${kept}" ` +
       `and park for later: ${t.cut.join("; ")}. Say "ok" to go with that, or write a smaller pitch.`;

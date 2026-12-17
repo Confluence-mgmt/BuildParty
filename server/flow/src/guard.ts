@@ -106,7 +106,11 @@ export function trimCreep(text: string): { kept: string; cut: string[] } {
     for (const [re] of CREEP) s = s.replace(new RegExp(re.source, "gi"), " ");
     if (s.trim() && !/^(a|an|the)$/i.test(s.trim())) out += s;
   }
-  out = out.replace(/\s+/g, " ").replace(/\s+([,;])/g, "$1").replace(/^[,;\s]+|[,;\s]+$/g, "").trim();
+  // Creep phrases that straddle a separator ("play with friends") survive the
+  // clause split: strip them from what is left, and judge the cut on the whole text.
+  for (const [re] of CREEP) out = out.replace(new RegExp(re.source, "gi"), " ");
+  hits.push(...findCreep(text));
+  out = out.replace(/\s+/g, " ").replace(/\s+([,;])/g, "$1").replace(/\b(with|and|plus|to play)\s*$/i, "").replace(/^[,;\s]+|[,;\s]+$/g, "").trim();
   out = out.replace(/^(a|an)\s+(\S)/i, (_m, art: string, ch: string) => {
     const an = /[aeiou]/i.test(ch);
     const word = an ? "an" : "a";

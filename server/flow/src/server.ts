@@ -30,6 +30,8 @@ export function createFlowServer(opts: FlowServerOptions = {}): Server {
   const gamesRoot = resolve(opts.gamesRoot ?? join(REPO_ROOT, "games"));
   const sessions = new Map<string, FlowSession>();
   const busy = new Set<string>();
+  /** Flows whose files are written. A finished flow whose brief failed to build can retry its last answer. */
+  const written = new Set<string>();
   const page = () => readFileSync(join(REPO_ROOT, "app/flow/index.html"), "utf8");
 
   return createServer(async (req, res) => {
@@ -64,17 +66,19 @@ export function createFlowServer(opts: FlowServerOptions = {}): Server {
       }
       if (req.method === "POST" && parts.length === 4 && parts[3] === "answer") {
         const id = parts[2];
-        if (s.done) return send(res, 409, { error: "flow already finished" });
+        if (s.done && written.has(id)) return send(res, 409, { error: "flow already finished" });
         if (busy.has(id)) return send(res, 409, { error: "an answer for this flow is already being handled" });
         busy.add(id);
         try {
           const body = await readJson(req);
-          const reply = await s.answer(typeof body.answer === "string" ? body.answer : "");
+          // If the flow finished but building the brief failed last time, retry the build only.
+          const reply = s.done ? { step: "target" as const, usedDefault: true, done: true } : await s.answer(typeof body.answer === "string" ? body.answer : "");
           if (!reply.done) return send(res, 200, { reply, question: await s.question(), done: false });
           const out = await s.finish();
           const name = GAME.exec(s.state.game)![1];
-          const written = writeOutputs(join(gamesRoot, name), out);
-          const files = written.map((p) => `games/${name}/${p.slice(join(gamesRoot, name).length + 1)}`);
+          const paths = writeOutputs(join(gamesRoot, name), out);
+          written.add(id);
+          const files = paths.map((p) => `games/${name}/${p.slice(join(gamesRoot, name).length + 1)}`);
           return send(res, 200, { reply, question: null, done: true, files, gameSoul: out.files["GameSoul.md"] });
         } finally {
           busy.delete(id);

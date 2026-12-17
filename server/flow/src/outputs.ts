@@ -68,7 +68,7 @@ const SOUL_TEXT: { key: keyof GameSoul; min: number; max: number; scope?: boolea
   { key: "name", min: 1, max: 80 },
   { key: "pitch", min: 8, max: 300, scope: true },
   { key: "coreLoop", min: 8, max: 300, scope: true },
-  { key: "tone", min: 3, max: 120 },
+  { key: "tone", min: 3, max: 120, scope: true },
   { key: "winCondition", min: 5, max: 200, scope: true },
   { key: "notThis", min: 5, max: 200 },
 ];

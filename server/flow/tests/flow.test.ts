@@ -195,6 +195,36 @@ describe("odd answers (review fixes)", () => {
     assert.ok(s.state.later.includes("Crafting"), String(s.state.later));
   });
 
+  for (const where of ["pitch", "vibe"]) {
+    it(`a 300+ character creep pitch at the ${where} step still finishes with a valid brief`, async () => {
+      const long = "An open world platformer about a lighthouse keeper " + "who climbs rocky cliffs at dusk and rescues lost gulls ".repeat(6);
+      assert.ok(long.length > 300);
+      const s = new FlowSession("games/x");
+      await s.question();
+      if (where === "vibe") await s.answer("idk");
+      const r = await s.answer(long);
+      assert.ok(r.redirect);
+      await s.answer("ok");
+      while (!s.done) await s.answer("");
+      const out = await s.finish();
+      assert.deepEqual(validate("gamesoul", out.gameSoul), []);
+      assert.ok(out.gameSoul.later.includes("Open world"));
+    });
+  }
+
+  for (const pitch of ["A platformer to play with friends", "A cozy farm you play with friends and family"]) {
+    it(`"${pitch}" is redirected and the multiplayer part parked`, async () => {
+      const s = new FlowSession("games/x");
+      await s.question();
+      const r = await s.answer(pitch);
+      assert.ok(r.redirect, "redirected");
+      assert.doesNotMatch(r.redirect!, /park for later: \./);
+      await s.answer("ok");
+      assert.ok(!/friends/i.test(String(s.state.answers.pitch)), String(s.state.answers.pitch));
+      assert.ok(s.state.later.some((l) => l.startsWith("Multiplayer")), String(s.state.later));
+    });
+  }
+
   it("scope creep typed as the core loop or controls is parked, not written into the brief", async () => {
     const s = new FlowSession("games/x");
     await reach(s, "coreLoop");
