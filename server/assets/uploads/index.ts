@@ -108,11 +108,12 @@ const mb = (n: number) => `${Math.round(n / MB)} MB`;
 export function uploadFiles(gameDir: string): { file: string; bytes: number }[] {
   const root = join(gameDir, UPLOADS_DIR);
   if (!existsSync(root)) return [];
+  if (!lstatSync(root).isDirectory()) throw new UploadError("bad-name", "The game's uploads folder isn't a folder; it can't take uploads.");
   const out: { file: string; bytes: number }[] = [];
   for (const e of readdirSync(root, { withFileTypes: true, recursive: true })) {
-    if (!e.isFile() || e.name.endsWith(".import") || e.name.includes(".tmp-")) continue;
+    if (!(e.isFile() || e.isSymbolicLink()) || e.name.endsWith(".import") || e.name.includes(".tmp-")) continue;
     const abs = join(e.parentPath, e.name);
-    out.push({ file: abs.slice(gameDir.length + 1).split(sep).join("/"), bytes: statSync(abs).size });
+    out.push({ file: abs.slice(gameDir.length + 1).split(sep).join("/"), bytes: e.isSymbolicLink() ? lstatSync(abs).size : statSync(abs).size });
   }
   return out;
 }
@@ -124,6 +125,7 @@ function insideGame(gameDir: string): string {
   for (const part of UPLOADS_DIR.split("/")) {
     p = join(p, part);
     if (existsSync(p) && lstatSync(p).isSymbolicLink()) throw new UploadError("bad-name", "The game's uploads folder is a link; it can't take uploads.");
+    if (existsSync(p) && !lstatSync(p).isDirectory()) throw new UploadError("bad-name", "The game's uploads folder isn't a folder; it can't take uploads.");
   }
   mkdirSync(p, { recursive: true });
   const real = realpathSync(p);
