@@ -39,6 +39,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-21 | M3 wave 3: call-outs in the live world. In-game picker `games/_shared/callout/` (copied to each kit as `addons/bp_callout` by `scripts/game/sync_callout.py`): C key or long-press (0.6 s), physics pick then nearest `bp_id` node, JPEG screenshot with marker, sent to the web shell by same-origin `postMessage`/BroadcastChannel (desktop: `--callout-out` file or `--callout-ws`). Protocol (additive, still v3): `CalloutRequest`, chips, status, `Session.callouts`. Board `addTask` (keeps the approved plan; unknown owner lands in a Director-owned "Call-outs" lane). Router `server/agents/callout/` (`CalloutRouter`: object to scene file to lane by Board path claims, then history, then object id, else Director; Sonnet 5.5 vision drafts title, acceptance and a one-line confirm with a built-in fallback; caller buddy confirms yes/no; task assigned to `lane:<id>`; owner's buddy notified; runs through the harness when the plan is approved and no build is running; "Fixed, take a look!" when the task merges). Server route `POST /parties/:id/callouts` (1.5 MB, member or host token, 1 per 3 s burst 3) and `/callout-shots/`. Web: "Play here" world overlay, call-out sheet (screenshot + marker, chips, text), Call-outs panel linked to Board tasks. Tests: kit GUT pick tests (2D and 3D), `server/agents/callout` router tests plus a real-Godot scripted call-out (`make callout-test`), `server/app/tests/callouts*.test.ts`, web unit + Playwright `callout.spec.ts`; screenshots `docs/screenshots/T-21/`; decision 0021 | T-21 PR |
 | T-23 | M3 wave 4: live merge queue for many lanes. `server/mergequeue/` (`MergeQueue`, one per game, the only writer of the live folder): harness hook `HarnessOptions.submit` (each attempt starts from `queue.copyLive`, a frozen base and its version; an accepted change goes to the queue, not into the folder; base moved in its own lane = another attempt, outcome `queue_rework`); content rebase on the live version; conflicts with another lane's live change or Board claim go to the Director (`DirectorResolver`: line three-way merge when the edits are apart, else asks both owners mine/theirs/either; disagreement keeps the live version); re-gating on live + change with a cache (harness tree hash, `workspace.treeHash`); stacked batches of small patch-safe changes gated in parallel, the passing prefix merges as one version and one live patch; live via T-20 (`liveReloadTarget`), a failed or throwing live step puts the folder back and rejects (batches retry one by one); call-outs first, no change overtaken more than 3 times; Board status lines per task (position, gate in progress via `GateInput.onGate`, ETA). `make mergequeue-test` (in `make test`): unit tests, the 4-lane / 12-change sim through the real harness, and the same on real Godot (platformer kit, real game host and LiveReload, 2 headless friends, Godot parse check as build gate, every merge converged, Ana's speed measured in the running world); screenshot `docs/screenshots/T-23/`; decision 0023 | T-23 PR |
 | T-24c | Flaky arena save test fixed and call-out guards made tests: `kits.test.ts`'s kill -9 test failed now and then with "m-sam-a sees m-sam-b's xp as saved, 1 !== 0" because the restored arena keeps playing (unseeded spawns, saws kill, xp rises before the first look). The restored arena server now gets the test-only `--ci-freeze` flag (`games/_kits/arena/kit/world.gd`: heroes frozen from spawn, enemies, gems, saws and the spawner every frame); no assertion changed (xp, kills and the exact enemy list still checked); 20 of 20 local runs pass (log in the PR). Call-outs: a screenshot that is not a real image is now refused with 400 `bad-screenshot` and no call-out (was: dropped, call-out accepted); `imageInfo()` in `server/agents/callout/src/shots.ts` checks the magic bytes and decodes the header (PNG IHDR size, depth and colour type; JPEG SOFn found by walking the markers; 1 to 16384 px). WebP is still refused by the protocol's `ScreenshotData` (JPEG or PNG only; the game sends JPEG). New `server/app/tests/callouts-guard.test.ts`: party B's member and host tokens get 403 on party A, a 1.6 MB body gets 413, three fake screenshots get 400; router tests for the header decoder and the refusal ([task](tasks/T-24c-arena-flake.md)) | T-24c PR |
+| T-28 | M4 wave 1: game store in `server/gamestore/`: every user game is a bare git repo `<gamesDir>/<id>.git` with its workspace (a git worktree on `main`) at the same `<gamesDir>/<slug>/` folder the party server already used, so the Director, realize, harness, merge queue, live reload and T-16 playtest tags work unchanged and land in the store; `GameStore` create (kit or another game's tag), adopt (in place, T-16 history and `bp-v` tags kept), workspace (re-made or repaired after a volume move), commit, tag (never moved), listVersions, read, checkout of a version, soft delete to `.trash/`; safe git wrapper (no shell, no user/system config or hooks, checked ids, versions and paths); `ObjectStore` local or R2 (SigV4 over fetch, on only with the R2 keys) with web builds per version; export `GET /games/:id/export?version=&party=` (party host or member token; `git archive` of the tag without `.buildparty/`, `.godot/`, `.env`, keys; `recipe/` with `.gdignore`; README with kit attribution, credits, licenses and the asset list); harness worker copies skip `.git`; game host `projects` resolver (store game before the worlds folder); party server adopts game folders at boot, every passing harness run is a commit, games record their party and credits; `gamestore migrate` moves the studio games (on `studio/*` branches, never on main) with their history: all 8 moved in a local run and `crate-doors-4` exported and imported in Godot 4.6.3 with 0 errors. Tests: `make gamestore-test` (in `make test`: 27 unit tests, smoke and platformer exports imported headless with 0 errors), `server/app/tests/export.test.ts`, `server/gamehost/tests/projects.test.ts`; decision 0028 ([task](tasks/T-28-game-store.md)) | T-28 PR |
 
 ## In progress
 
@@ -240,6 +241,37 @@ Optional; accounts work without any of these.
    (`server/app/src/server.ts`) still keys on `req.ip` (one bucket behind
    Fly) and should switch to `clientAddress(req, trustedProxy)` (T-32).
 
+## T-28: game store follow-ups
+
+1. Optional from Mike: R2 keys (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
+   `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`) on the party server to keep builds in
+   Cloudflare R2. Without them builds stay on the data volume
+   (`data/objects`); nothing is blocked.
+2. Mike decides: delete the 8 `studio/*` branches in the BuildParty repo?
+   They are the only copy of the T-08 studio games until a hosted server runs
+   `gamestore migrate --store /data/games --repo <clone>` once (tested: all 8
+   move with their history). Nothing to remove from main: they were never
+   merged.
+3. For T-20b / app wiring: a store game runs in a world only once its
+   workspace (or version checkout) is imported (`.godot/` exists);
+   `storeProjects` returns nothing before that, so the worlds folder is used.
+   Import the workspace before `start` (LiveReload's `importGame` does it).
+   Nothing calls `saveBuild` yet: the playtest preview (T-16 `LocalPreview`)
+   should store each version's web build (T-29 serves them).
+4. The studio (`server/e2e`, GitHub Actions) still writes new games to
+   `studio/*` branches; once a server is hosted it should push into the store.
+5. Export access is the party that made the game; T-29 adds friends-only and
+   public games through `mountExport`'s `allow` hook. Older games of a party
+   are allowed only once the party is recorded on them (`addParty`, done for
+   every game made from now on).
+6. Race (already on main before T-28, found in T-28's review): the
+   Director's `slugFor` picks a slug, then waits on the model before the
+   folder exists, so two parties naming the same game at the same moment can
+   share one folder. T-28 stops the second party from being linked to the
+   first one's game (no export), but its realize still edits that folder.
+   Fix: reserve the slug atomically (`mkdirSync` without `recursive`, retry
+   on EEXIST) and fail the realize on a store conflict (T-32 candidate).
+
 ## M2: what needs Mike
 
 M2 works end to end without any of these; each is optional or a test run.
@@ -306,6 +338,13 @@ from one sentence.
   <https://pr-6.buildparty.pages.dev/smoke/>).
 
 ## Notes for the next worker
+
+- **Game store (T-28).** `server/gamestore/README.md`, decision 0028. A game
+  folder under the party server's `gamesDir` is a git worktree of
+  `<slug>.git`: commit and tag there (the store sees it at once); never copy
+  its `.git` file around (the harness skips it). Use `store.checkout(id,
+  version)` for a read-only version, `exportGame` for a zip. New code that
+  makes a game should call `GameStore.create` or `adopt`, then `addParty`.
 
 - **Merge queue (T-23).** `server/mergequeue/README.md`, decision 0023.
   Throughput, `make mergequeue-test` on real Godot (4 cores, 2 headless

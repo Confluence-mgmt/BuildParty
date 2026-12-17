@@ -76,7 +76,8 @@ export function slugFor(title: string, gamesRoot: string): string {
     .replace(/-+$/, "");
   if (!base || findIp(base.replace(/-/g, " "))) base = "party-game";
   let slug = base;
-  for (let n = 2; existsSync(join(gamesRoot, slug)); n++) slug = `${base}-${n}`;
+  // T-28: a game store repo (<slug>.git) keeps the slug taken even when its folder is gone.
+  for (let n = 2; existsSync(join(gamesRoot, slug)) || existsSync(join(gamesRoot, `${slug}.git`)); n++) slug = `${base}-${n}`;
   return slug;
 }
 
