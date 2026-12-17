@@ -75,7 +75,12 @@ Every PR updates this file. Workers: read this first, then your task file in
   per-mount flag (a flag the kernel locks in a user namespace must be kept)
   and prints the real mount error; the build log names a sandbox setup
   failure (`ERROR: sandbox setup failed ...`) and drops only the socket-scan
-  noise. Next: a dry run reads the result. The game PRs were not opened: the
+  noise. Dry run 50017937385 then showed the real error: `mount: /: can't
+  find UUID=...`. On remount, mount(8) looked `/` up in the runner's
+  `/etc/fstab` (`UUID=... /`) and could not resolve it, because the
+  sandbox's `/dev` is its own tmpfs. Fix: every remount passes `-T` with an
+  empty fstab. A sandbox test binds a UUID fstab over `/etc/fstab` and fails
+  on the old confine.sh. The game PRs were not opened: the
   repo setting "Allow GitHub Actions to create and approve pull requests" is
   off (needs Mike; the play links work without it).
 
