@@ -1,0 +1,5 @@
+{
+  "dirs": ["upright", "right"],
+  "min_move_px": 40,
+  "expect_true": ["world.things.coin_5_7.collected"]
+}

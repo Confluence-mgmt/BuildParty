@@ -55,7 +55,9 @@ def sync(game: Path) -> None:
 
 
 def games_with_net() -> list[Path]:
-    return sorted(p.parent.parent for p in (REPO / "games").glob(f"*/{DEST}") if p.is_dir())
+    # Games sit at games/<name>/, kits (T-19) at games/_kits/<kit>/.
+    found = [*(REPO / "games").glob(f"*/{DEST}"), *(REPO / "games").glob(f"_kits/*/{DEST}")]
+    return sorted(p.parent.parent for p in found if p.is_dir())
 
 
 def main(argv: list[str]) -> int:

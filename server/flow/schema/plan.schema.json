@@ -14,8 +14,8 @@
     "kit": {
       "type": "object", "additionalProperties": false, "required": ["slug", "policy", "setup"],
       "properties": {
-        "slug": { "type": "string", "pattern": "^[23]d-[a-z0-9-]+$" },
-        "policy": { "enum": ["vendored", "on-demand"] },
+        "slug": { "type": "string", "pattern": "^([23]d|mp)-[a-z0-9-]+$" },
+        "policy": { "enum": ["vendored", "on-demand", "multiplayer"] },
         "setup": { "type": "string", "minLength": 3 }
       }
     },

@@ -27,6 +27,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-24 | M3 wave 2: persistent worlds. `Persist` autoload and helper in `games/_shared/persist/` (copied by `scripts/game/sync_persist.py`): versioned JSON envelope with Godot's typed `from_native` state, `STATE_VERSION` plus `migrate_state()` steps, load the newest save that works and report it (`loaded.json`), autosave while players are in, save on last leave and on a stop request, never before loading. `server/worlds/`: `WorldStore` (SQLite via Drizzle, save files on the data volume, last 10 per world, unchanged state not stored twice, host-only restore that keeps history, thumbnails), `WorldSession` (the hook for T-22's game host: args, collect every 2 s and on exit, stop = save and quit), routes for "Continue a world" mounted on the party server, and the Party panel section in `app/web`. mp-smoke has a WorldState (state 2, with a state-1 migration example). `make worlds-test` (in `make test`): real mp-smoke server round trip, last-leave save, `kill -9` restore within one autosave interval, migration, fallback to the last compatible save, host restore; decision 0024 | T-24 PR |
 | T-15 | **M2 done.** The party server runs the real agents (`server/app/src/agents.ts`, `BUILDPARTY_MODELS` live, fake or none): buddies with memory in SQLite (`buddy_memory`), the Director on Board events, realize together on the Director's whole GameSoul.md (`ideateFromGameDir`: genre, loop, mechanics, tone, scope and Later survive), T-25's three style frames on the style vote (served at `/game-files/<slug>/.buildparty/style-frames/`), lanes, plan approval or send-back, then a dry harness build on a stand-in kit and a play link at `/play/<slug>/` for everyone. Protocol 2 (`welcome`, `session`, `realize-vote`, `reject-plan`, `skip-wait`, typed card links), Board `setGameSlug`, party scope guard, buddy cap from the host's budget. Client: phase banner with play link and host skip, group vote with style frames and lock, plan approval with send-back, mode picked at creation. Tests: `party-flow.test.ts` and `handoff.test.ts` (in `make app-test`), the three-browser e2e (`make party-e2e`, CI job `party-e2e` in `ci`, video plus screenshots on desktop and phone), harness-live suites `buddy`, `director`, `producer`, `party` (manual, never run yet); decision 0015 | PR #26 + T-15 part 2 PR |
 | T-16 | **M2 wave 5: play together.** Part 1 (PR #31): unclear consent replies go to a Haiku classifier (`server/agents/buddy/src/consent.ts`); the regex stays the fast path; a model yes counts only when every word is on a yes/filler allowlist (no hedge, no emoji); unsure re-asks once in simpler words. Part 2: `server/agents/feedback/` (`Playtest`: the host freezes the game as version n, a git commit plus tag `bp-v<n>` in the game's own repo and build id, served at `/play/<slug>--v<n>/`; play time host-set, default 5 min, or End; each buddy asks "Fun 1 to 5?", "One thing to change?" and "OK to share it with the group?" (consent reader), or the client's form; notes per version in `data/playtests/<slug>.json`; the Director (Opus, checked, built-in keyword clustering fallback) clusters the notes into 3 to 6 tasks with lanes, acceptance checks and the notes behind each; `RealizeSession.nextSprint` puts them through T-14's approval, then the harness queue and a new build; version history with play links and average fun; host-only rollback = one new commit reverting everything after the tag, restore fallback), protocol 3 (`playtest-start`, `playtest-end`, `rollback` with `confirm: true`, session `playtest`, `sprint`, `versions`), client Playtest panel, feedback form, next sprint with its notes, Versions with a rollback confirm. Tests: `make feedback-test` (git rollback, clustering, conversation, the sprint through approval into the harness queue), the server flow and the three-browser e2e extended through a playtest, the next sprint, a second build and a rollback; decision 0016 | PR #31 + T-16 part 2 PR |
+| T-19 | M3 wave 2: three multiplayer game kits in `games/_kits/` (platformer from 2d-brario-platformer, arena from 2d-vampire-survivor-roguelike, open-world from 3d-procedural-road-world; MIT, attribution in each `KIT.md`): one hero per connection through `Net`, server-authoritative enemies and pickups, name tags, phone stick and buttons, `WorldState.get_state()`/`set_state()`, `bp_id` on every pointable node. Shared kit helpers in `games/_shared/kit/` (copied by `scripts/game/sync_kit.py`). `scripts/ci/kit_check.py` (server, 2 rendered clients and a late joiner converge; run by `check.sh` and the `check-local` job; screenshots as base64 on CI), `make kits-test`, kits in the CI game matrix (`scripts/ci/game-dir.sh`). The flow and Director recommend `mp-platformer`, `mp-arena`, `mp-open-world` in a party and then play online (playerCount up to 6); decision 0019 | T-19 PR |
 
 ## In progress
 
@@ -460,6 +461,31 @@ from one sentence.
   the server). Godots started together must not share
   `user://` (shader cache race logs `shader_gles3` errors): mp_check gives
   each process its own `XDG_DATA_HOME`.
+- **Kits (T-19).** `games/_kits/README.md` is the kit contract; decision
+  0019. A party game starts from `cp -r games/_kits/<kit>/. games/<game>/`
+  (the plan's `kit.setup`). For T-20: snapshot with
+  `WorldState.get_state()` before a reload and `set_state()` after;
+  gameplay is in `kit/` scenes and scripts, the only autoloads are `Net`
+  plus the template's `GameManager` and `Sfx` (platformer) which a patch must
+  not touch. For T-21: point at nodes by their `bp_id` meta (`coin_5_7`,
+  `enemy_12`, `beacon_0`, `player_<peer id>`). For T-24: the state is a
+  plain Dictionary with `kit` and `version`; players are keyed by display
+  name and restored when they rejoin; set_state returns false (changing
+  nothing) on a client or for malformed data, so T-24b's Persist fallback
+  can try the next save. T-24b: Persist's README says players are not part of
+  the state, but the kits keep players by name on purpose (stats come back on
+  rejoin); keep that or drop `players` in a STATE_VERSION 2. For T-22: kits take the same server
+  flags as mp-smoke (`--server --port --token`), clients `--url`, `--name`,
+  or `?server=&token=&name=` on the web.
+- **Kit follow-ups (not done in T-19).** Platformer: boss tile skipped (not
+  networked), one level, crumble-block shake client-side. Arena: no level-up
+  upgrades, extra weapons or boss. Open world: no car, no interactive props,
+  smaller world (3 chunks). Party genre mapping is a guess: racing, shooter,
+  sandbox, adventure, puzzle and tower defense keep solo templates and park
+  online play. Kits are not on the preview site yet. The RPG kit from T-08 is
+  still broken (not touched here). GUT downloads are blocked in worker
+  sandboxes (clone `bitwes/Gut` tag v9.6.1 into `addons/gut` to run GUT
+  locally; CI downloads it).
 - **Netcode follow-ups (not done in T-18).** No client interpolation or
   prediction (fine on nearby servers; add before far-away hosting); `wss://`
   needs TLS in front of the game server (T-22); no automatic reconnect

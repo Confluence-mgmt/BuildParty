@@ -1,0 +1,47 @@
+extends RefCounted
+## Starts a kit world in the right mode, the same way on every kit:
+##   server:  godot --headless --path <kit> -- --server --port=9080 --token=T
+##   client:  godot --path <kit> -- --url=ws://127.0.0.1:9080 --token=T --name=Ana
+##   web:     index.html?server=ws://127.0.0.1:9080&token=T&name=Ana
+##   alone:   no flags (offline: you are the authority, peer 1)
+## Returns a short status line for the HUD.
+
+
+static func start() -> String:
+	var url: String = Net.cli.url
+	var token: String = Net.cli.token
+	if OS.has_feature("web"):
+		url = page_param("server")
+		token = page_param("token")
+	if Net.wants_server():
+		Net.start_server(Net.cli.port, token, Net.cli.max_players)
+		return "server on port %d" % Net.cli.port
+	if not url.is_empty():
+		Net.join(url, token)
+		return "joining " + url.get_slice("?", 0)
+	Net.start_offline()
+	return "playing alone (add ?server=ws://host:port&token=... to join friends)"
+
+
+## The name this player asked for: --name=Ana, or ?name=Ana on the web.
+static func wanted_name() -> String:
+	if OS.has_feature("web"):
+		return page_param("name")
+	return String(Net.cli.extra.get("name", ""))
+
+
+## True when on-screen touch controls should show: a touch screen, or
+## --touch / ?touch=1 (CI screenshots and desktop testing).
+static func wants_touch() -> bool:
+	if Net.cli.extra.has("touch"):
+		return true
+	if OS.has_feature("web") and page_param("touch") == "1":
+		return true
+	return DisplayServer.is_touchscreen_available()
+
+
+static func page_param(key: String) -> String:
+	if not OS.has_feature("web"):
+		return ""
+	var v = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('%s') || ''" % key.uri_encode())
+	return String(v) if v != null else ""

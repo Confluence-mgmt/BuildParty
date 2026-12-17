@@ -1,0 +1,5 @@
+{
+  "dirs": ["up", "up"],
+  "min_move_px": 8,
+  "expect_true": ["world.things.beacon_0.collected"]
+}
