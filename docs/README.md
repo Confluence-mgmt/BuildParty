@@ -28,6 +28,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [Gallery](features/gallery.md)
 - [Gates](features/gates.md)
 - [Harness](features/harness.md)
+- [Harness sandbox](features/harness-sandbox.md)
 - [Hot reload](features/hot-reload.md)
 - [Kits](features/kits.md)
 - [Live world](features/live-world.md)

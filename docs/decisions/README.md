@@ -34,6 +34,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0026-live-world-e2e.md](0026-live-world-e2e.md): 0026: Three friends build live (M3 integration)
 - [0026b-game-secrets.md](0026b-game-secrets.md): 0026b: party game code never sees the app's secrets
 - [0026c-game-isolation.md](0026c-game-isolation.md): 0026c: party game code runs in its own uid and namespaces
+- [0026e-harness-sandbox.md](0026e-harness-sandbox.md): 0026e: the studio harness's worker tool processes see only their workspace
 - [0027-m4-keep-share-remix.md](0027-m4-keep-share-remix.md): Decision: M4 identity, game storage and sharing (made by orchestrator, reversible)
 - [0028-game-store.md](0028-game-store.md): 0028: game store, builds and export (T-28)
 - [0029-gallery.md](0029-gallery.md): 0029: gallery, publishing and recipes (T-29)
