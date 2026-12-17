@@ -1,0 +1,228 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://buildparty.dev/schemas/demo-1.json",
+  "title": "BuildParty input demo",
+  "description": "Timed inputs and state checks that prove one mechanic works. File: games/<slug>/.buildparty/demos/<taskId>.json. Generated from server/gates/src/demo.ts (DemoSchema); the cross-field rules (t_ms or a window, path for node, group for group) live there.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "number",
+      "const": 1
+    },
+    "task": {
+      "description": "The task id this demo proves (also the file name).",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "seed": {
+      "description": "RNG seed for the run. Default 1.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "duration_ms": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 30000,
+      "description": "Length of the demo: 30 s at most."
+    },
+    "setup": {
+      "type": "object",
+      "properties": {
+        "scene": {
+          "description": "A scene to load instead of the main scene.",
+          "type": "string",
+          "pattern": "^res:\\/\\/[A-Za-z0-9_./-]+\\.t?scn$"
+        },
+        "spawn": {
+          "description": "Where to put the player at demo time 0: [x, y] or [x, y, z].",
+          "minItems": 2,
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "inputs": {
+      "maxItems": 400,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "t_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 30000,
+            "description": "When, in ms of demo time (0 = the game is in play, after any start menu)."
+          },
+          "action": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_./ -]{1,64}$",
+            "description": "An action from the game's input map, e.g. jump or move_right."
+          },
+          "pressed": {
+            "type": "boolean",
+            "description": "true presses the action (and its bound keys), false releases it."
+          }
+        },
+        "required": [
+          "t_ms",
+          "action",
+          "pressed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "shots": {
+      "description": "Screenshots at marked times, for the reviewer.",
+      "maxItems": 6,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "t_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 30000
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "What the frame shows, in a few words."
+          }
+        },
+        "required": [
+          "t_ms",
+          "label"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "expect": {
+      "minItems": 1,
+      "maxItems": 20,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "What this proves, in plain words: 'the second jump goes higher than one jump'."
+          },
+          "subject": {
+            "type": "string",
+            "enum": [
+              "player",
+              "node",
+              "group"
+            ],
+            "description": "player: the player node the playtester found; node: `path` from the scene root (or /root/...); group: the number of nodes in `group`."
+          },
+          "path": {
+            "description": "subject node: a node path relative to the running scene, or absolute from /root/.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "group": {
+            "description": "subject group: the group whose node count is the value.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "property": {
+            "description": "A property path like global_position:y, coins, dead or text (not for subject group).",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*(:[A-Za-z_][A-Za-z0-9_]*)*$"
+          },
+          "t_ms": {
+            "description": "Check once, at this time.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 30000
+          },
+          "from_ms": {
+            "description": "With to_ms: check the min or max over this window instead.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 30000
+          },
+          "to_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 30000
+          },
+          "reduce": {
+            "description": "For a window: compare its smallest or largest value. Default min.",
+            "type": "string",
+            "enum": [
+              "min",
+              "max"
+            ]
+          },
+          "relative": {
+            "description": "Compare the change since demo time 0, not the value.",
+            "type": "boolean"
+          },
+          "op": {
+            "type": "string",
+            "enum": [
+              "lt",
+              "le",
+              "gt",
+              "ge",
+              "eq",
+              "ne"
+            ]
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "boolean"
+              }
+            ]
+          },
+          "tolerance": {
+            "description": "For numbers with eq, ne, le, ge. Default 0.001.",
+            "type": "number",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "label",
+          "subject",
+          "op",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "description": "What must be true for the mechanic to work."
+    }
+  },
+  "required": [
+    "version",
+    "duration_ms",
+    "inputs",
+    "expect"
+  ],
+  "additionalProperties": false
+}

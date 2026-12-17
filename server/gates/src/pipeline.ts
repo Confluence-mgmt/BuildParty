@@ -2,15 +2,16 @@
 // that fails any gate is rejected with the failing gate's name and a reason
 // in plain words; later gates are skipped. The harness merges only accepted
 // changes (server/harness/src/harness.ts).
-import { copyFileSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { readGameSoul } from "../../harness/src/checks.ts";
 import { changedFiles } from "../../harness/src/workspace.ts";
 import { verdictPasses } from "../../harness/src/harness.ts";
 import type { CheckResult, Usage, Verdict } from "../../harness/src/types.ts";
 import { appendEntry, DEBUG_LOG, formatEntries, matchEntries, readEntries, signatureOf } from "./debuglog.ts";
+import { demoFile, describeDemo, isMechanicTask, loadDemo, missingDemoMessage, validTaskId } from "./demo.ts";
 import { describePlaytest, loadGateAgent, readStyleBible } from "./reviewer.ts";
-import type { BuildGate, GateInput, GateName, GateOutcome, GateReport, GateRunner, PlaytestReport, Playtester, Reviewer } from "./types.ts";
+import type { DemoReport, BuildGate, GateInput, GateName, GateOutcome, GateReport, GateRunner, PlaytestReport, Playtester, Reviewer } from "./types.ts";
 
 export interface PipelineOptions {
   /** docs/debug-log.md to read matches from. Default the repo's. */
@@ -19,6 +20,8 @@ export interface PipelineOptions {
   recordFixes?: boolean;
   /** Most images the reviewer gets. Default 5: the first screen when the game opens on a start menu, 3 shots and the frame sequence. */
   maxImages?: number;
+  /** With an input demo: most demo images (marked shots, then its frame sheet). Default 5. Random play then adds up to 3. */
+  maxDemoImages?: number;
 }
 
 export class GatePipeline implements GateRunner {
@@ -69,23 +72,35 @@ export class GatePipeline implements GateRunner {
     }
     outcomes.push({ gate: "build", ok: true, reason: `Builds: ${build.steps.map((s) => s.name).join(", ")} passed.` });
 
-    // 2. Playtest.
+    // 2a. Input demo (T-08c): the worker's scripted proof that the mechanic works.
+    const d = await this.demo(input);
+    if ("reason" in d) {
+      outcomes.push({ gate: "playtest", ok: false, reason: d.reason });
+      return finish({ accepted: false, failedGate: "playtest", reason: d.reason, screenshots: d.screenshots, feedback: d.feedback, logTail: d.logTail, demo: d.summary });
+    }
+    const demo = d.report;
+
+    // 2b. Playtest: probes plus seeded random play (with a demo: the crash and soak check).
     const play = await this.gates.playtest.run(input.copyDir, join(input.outDir, "playtest"));
     const shots = [...play.screenshots, ...(play.sequence ? [play.sequence] : [])];
     if (!shots.length && build.screenshot) shots.push(build.screenshot);
-    const screenshot = storeScreenshot(shots[shots.length > 1 && play.sequence ? shots.length - 2 : 0], input.outDir);
+    const demoShots = demo ? demo.demo.screenshots.filter((p) => p !== demo.demo.sequence) : [];
+    const screenshot = storeScreenshot(demoShots.at(-1) ?? shots[shots.length > 1 && play.sequence ? shots.length - 2 : 0], input.outDir);
+    const demoSummary = demo ? summary(demo) : undefined;
     if (!play.ok) {
       outcomes.push({ gate: "playtest", ok: false, reason: play.reason });
       const errs = play.errors.length ? `Errors while playing:\n- ${play.errors.slice(0, 8).join("\n- ")}` : "";
       return finish({
         accepted: false, failedGate: "playtest", reason: play.reason, screenshot, screenshots: shots, logTail: play.logTail,
-        feedback: [describePlaytest(play), errs].filter(Boolean).join("\n\n"),
+        feedback: [describePlaytest(play), errs].filter(Boolean).join("\n\n"), demo: demoSummary,
       });
     }
     outcomes.push({ gate: "playtest", ok: true, reason: play.reason });
 
     // 3. Reviewer (code-blind). GameSoul and style bible come from the untouched game, never the worker's copy.
-    const images = pickImages(shots, this.opts.maxImages ?? 5);
+    const images = demo
+      ? [...pickImages(demo.demo.screenshots, this.opts.maxDemoImages ?? 5), ...pickImages(shots, 3)]
+      : pickImages(shots, this.opts.maxImages ?? 5);
     if (!images.length) {
       const reason = "No screenshots to review: the game rendered nothing a player could see.";
       outcomes.push({ gate: "reviewer", ok: false, reason });
@@ -97,20 +112,61 @@ export class GatePipeline implements GateRunner {
       gameSoul: readGameSoul(input.gameDir),
       styleBible: readStyleBible(input.gameDir),
       screenshots: images,
-      playtest: describePlaytest(play),
+      playtest: demo
+        ? `Random play after the demo (a crash and soak check only; judge the mechanic from the demo):\n${describePlaytest(play)}`
+        : describePlaytest(play),
       // Only the error lines the playtester extracted, not raw game output: the
       // game writes stdout and could print its own source or instructions.
-      runLog: play.errors.join("\n"),
+      runLog: [...new Set([...(demo?.errors ?? []), ...play.errors])].join("\n"),
+      ...(demo ? { demo: describeDemo(demo.demo) } : {}),
     });
     usage.costUsd += rv.usage.costUsd;
     usage.turns += rv.usage.turns;
     if (!verdictPasses(rv.verdict, input.acceptance)) {
       const reason = reviewReason(rv.verdict);
       outcomes.push({ gate: "reviewer", ok: false, reason });
-      return finish({ accepted: false, failedGate: "reviewer", reason, verdict: rv.verdict, screenshot, screenshots: images });
+      return finish({ accepted: false, failedGate: "reviewer", reason, verdict: rv.verdict, screenshot, screenshots: images, demo: demoSummary });
     }
     outcomes.push({ gate: "reviewer", ok: true, reason: `Reviewer passed it (score ${rv.verdict.score}/10).` });
-    return finish({ accepted: true, verdict: rv.verdict, screenshot, screenshots: images });
+    return finish({ accepted: true, verdict: rv.verdict, screenshot, screenshots: images, demo: demoSummary });
+  }
+
+  /**
+   * T-08c. No task id: nothing to do (manual runs). A demo file: validate and
+   * replay it; any failed expectation fails the playtest gate. No demo on a
+   * mechanic task: fail with "add an input demo".
+   */
+  private async demo(input: GateInput): Promise<
+    { report?: DemoReport } | { reason: string; feedback?: string; screenshots: string[]; logTail?: string; summary?: GateReport["demo"] }
+  > {
+    const id = input.taskId;
+    if (!id) return {};
+    if (!validTaskId(id)) throw new Error(`gates: task id ${JSON.stringify(id)} is not a valid demo file name`);
+    const file = demoFile(input.copyDir, id);
+    const rel = relative(input.copyDir, file);
+    if (!existsSync(file)) {
+      const required = input.mechanic ?? isMechanicTask(input.task);
+      return required ? { reason: missingDemoMessage(id), feedback: DEMO_HOW_TO, screenshots: [] } : {};
+    }
+    const loaded = loadDemo(file, input.copyDir);
+    if (!loaded.ok) {
+      return { reason: `The input demo ${rel} is invalid: ${loaded.error}.`, feedback: DEMO_HOW_TO, screenshots: [] };
+    }
+    if (!this.gates.playtest.demo) {
+      return { reason: `The input demo ${rel} can't be replayed: this playtester has no demo support.`, screenshots: [] };
+    }
+    const report = await this.gates.playtest.demo(input.copyDir, join(input.outDir, "demo"), loaded.demo, file);
+    if (!report.ok) {
+      const errs = report.errors.length ? `Errors during the demo:\n- ${report.errors.slice(0, 8).join("\n- ")}` : "";
+      return {
+        reason: report.reason,
+        feedback: [describeDemo(report.demo), errs, DEMO_HOW_TO].filter(Boolean).join("\n\n"),
+        screenshots: report.demo.screenshots,
+        logTail: report.logTail,
+        summary: summary(report),
+      };
+    }
+    return { report };
   }
 
   recordFix(failed: GateReport, fixSummary: string, project: string): void {
@@ -132,6 +188,19 @@ export class GatePipeline implements GateRunner {
       file,
     );
   }
+}
+
+const DEMO_HOW_TO = [
+  "Input demo format (.buildparty/demos/<task id>.json, at most 30 s):",
+  '{"version": 1, "duration_ms": 3000, "inputs": [{"t_ms": 500, "action": "jump", "pressed": true}, {"t_ms": 600, "action": "jump", "pressed": false}],',
+  ' "shots": [{"t_ms": 900, "label": "top of the jump"}],',
+  ' "expect": [{"label": "the player leaves the ground", "from_ms": 500, "to_ms": 1500, "reduce": "min", "subject": "player", "property": "global_position:y", "relative": true, "op": "lt", "value": -100}]}',
+  "Demo time 0 is when the game is in play (after any start menu). Actions come from the game's input map. subject is player, node (with path) or group (counts nodes).",
+].join("\n");
+
+function summary(r: DemoReport): NonNullable<GateReport["demo"]> {
+  const d = r.demo;
+  return { file: d.file, ok: d.ok, passed: d.passed, failed: d.failed, results: d.results.map(({ label, ok, detail }) => ({ label, ok, detail })) };
 }
 
 let protocol: string | undefined;

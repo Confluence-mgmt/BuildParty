@@ -3,12 +3,13 @@
 // sandbox as the T-05 checks, then judges the basics from what it measured:
 // it started, it did not crash, no error spam, the main loop kept running,
 // and the player responds to input.
-import { copyFileSync, existsSync, mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GodotChecks, needsVirtualDisplay, REPO_ROOT, tail } from "../../harness/src/checks.ts";
 import { OUTPUT_CAP, runSandboxed } from "../../harness/src/sandbox.ts";
-import type { MoveProbe, PlaytestCheck, PlaytestReport, Playtester } from "./types.ts";
+import { DEMO_GD, describeInputs, type Demo, type DemoResult, type ExpectationResult } from "./demo.ts";
+import type { DemoReport, MoveProbe, PlaytestCheck, PlaytestReport, Playtester } from "./types.ts";
 
 const WITH_DISPLAY = join(REPO_ROOT, "scripts/ci/with-display.sh");
 export const PLAYTEST_GD = fileURLToPath(new URL("../godot/playtest.gd", import.meta.url));
@@ -39,33 +40,48 @@ export class GodotPlaytester implements Playtester {
   constructor(private checks: GodotChecks, private opts: PlaytestOptions = {}) {}
 
   async run(copyDir: string, outDir: string): Promise<PlaytestReport> {
-    mkdirSync(outDir, { recursive: true });
     const seconds = this.opts.seconds ?? 10;
-    const logPath = join(outDir, "playtest.log");
+    const { output, exit, headless, logPath } = await this.play(copyDir, outDir, [`--seconds=${seconds}`, `--seed=${this.opts.seed ?? 1}`]);
+    return evaluate(output, exit, { seconds, maxErrors: this.opts.maxErrors ?? 0, logPath, headless });
+  }
+
+  /**
+   * T-08c: replay an input demo (validated by loadDemo) instead of probes and
+   * random input. The validated demo is written to outDir and that copy is
+   * what Godot reads, so the run is exactly what was checked.
+   */
+  async demo(copyDir: string, outDir: string, demo: Demo, file: string): Promise<DemoReport> {
+    mkdirSync(outDir, { recursive: true });
+    const demoJson = join(outDir, "demo.json");
+    writeFileSync(demoJson, JSON.stringify(demo, null, 2) + "\n");
+    const { output, exit, headless, logPath } = await this.play(copyDir, outDir, [`--demo=${demoJson}`], "demo.log");
+    return evaluateDemo(output, exit, demo, { file: relative(copyDir, file), maxErrors: this.opts.maxErrors ?? 0, logPath, headless, outDir });
+  }
+
+  private async play(copyDir: string, outDir: string, extra: string[], logName = "playtest.log") {
+    mkdirSync(outDir, { recursive: true });
+    const logPath = join(outDir, logName);
     const godot = this.checks.godotBin ?? process.env.GODOT;
     if (!godot) throw new Error("playtest: no Godot binary (call GodotChecks.prepare() or set GODOT)");
     const addon = join(copyDir, "addons/buildparty_ci");
     mkdirSync(addon, { recursive: true });
     copyFileSync(PLAYTEST_GD, join(addon, "playtest.gd"));
+    copyFileSync(DEMO_GD, join(addon, "demo.gd"));
 
     const headless = this.opts.display === "headless" || (!process.env.DISPLAY && !needsVirtualDisplay());
     const godotArgs = [
       ...(headless ? ["--headless"] : ["--rendering-method", "gl_compatibility", "--rendering-driver", "opengl3"]),
       "--path", copyDir, "--audio-driver", "Dummy", "--fixed-fps", String(FIXED_FPS),
       "-s", "res://addons/buildparty_ci/playtest.gd", "--",
-      `--out=${outDir}`, `--seconds=${seconds}`, `--seed=${this.opts.seed ?? 1}`,
+      `--out=${outDir}`, ...extra,
     ];
     // A private Xvfb from with-display.sh (xvfb-run hangs in the sandbox's pid namespace).
     const [cmd, args] = headless || process.env.DISPLAY ? [godot, godotArgs] : ["bash", [WITH_DISPLAY, godot, ...godotArgs]];
     const box = this.checks.sandbox(copyDir, outDir, logPath);
     const r = await runSandboxed(cmd, args, { ...box, cwd: copyDir, timeoutMs: this.opts.timeoutMs ?? 180_000, cpuSeconds: 600 });
     const truncated = r.stdout.length >= OUTPUT_CAP || r.stderr.length >= OUTPUT_CAP;
-    return evaluate(r.stdout + "\n" + r.stderr, { code: r.code, signal: r.signal, timedOut: r.timedOut, truncated }, {
-      seconds,
-      maxErrors: this.opts.maxErrors ?? 0,
-      logPath,
-      headless,
-    });
+    const exit: Exit = { code: r.code, signal: r.signal, timedOut: r.timedOut, truncated };
+    return { output: r.stdout + "\n" + r.stderr, exit, headless, logPath };
   }
 }
 
@@ -129,7 +145,7 @@ const MOVE_THRESHOLD = { 2: 4, 3: 0.1 } as const;
 export function evaluate(
   output: string,
   exit: Exit,
-  o: { seconds: number; maxErrors: number; logPath: string; headless: boolean },
+  o: { seconds: number; maxErrors: number; logPath: string; headless: boolean; demo?: boolean },
 ): PlaytestReport {
   const { events, malformed } = parseReport(output);
   const start = events.find((e) => e.event === "start");
@@ -182,7 +198,9 @@ export function evaluate(
   const probes = (end?.probes ?? []) as MoveProbe[];
   const player = String(end?.player ?? setup?.player ?? "");
   const actions = (setup?.actions ?? []) as string[];
-  if (!player) checks.push({ name: "player-moves", ok: true, skipped: true, detail: "No player node found (group \"player\" or a node named Player); movement not checked." });
+  if (o.demo) {
+    // A demo run has no movement probes: the demo's own expectations judge it.
+  } else if (!player) checks.push({ name: "player-moves", ok: true, skipped: true, detail: "No player node found (group \"player\" or a node named Player); movement not checked." });
   else if (!actions.length) checks.push({ name: "player-moves", ok: true, skipped: true, detail: "No movement actions in the input map; movement not checked." });
   else if (!end) checks.push({ name: "player-moves", ok: true, skipped: true, detail: "The run ended early; movement not measured." });
   else checks.push(moveCheck(probes, player));
@@ -194,13 +212,15 @@ export function evaluate(
   const tampered =
     (exit.truncated && "The game printed so much output that the playtest report could not be read (output cap reached).") ||
     (malformed && `The playtest report was tampered with: ${malformed} malformed playtester line(s).`) ||
-    tamperReason(events, exit, o.seconds);
+    tamperReason(events, exit, o.seconds) ||
+    (!!o.demo !== !!start?.demo && start && "The playtest report was tampered with: its start line does not match the run's mode.") ||
+    undefined;
   if (tampered) checks.unshift({ name: "report-intact", ok: false, detail: tampered });
 
   const failed = checks.find((c) => !c.ok);
   const screenshots = events.filter((e) => e.event === "shot").map((e) => String(e.path)).filter((p) => existsSync(p));
   const seq = events.find((e) => e.event === "sequence");
-  if (!failed && !o.headless && !screenshots.length) {
+  if (!failed && !o.headless && !o.demo && !screenshots.length) {
     checks.push({ name: "started", ok: false, detail: "The game ran but produced no screenshots (rendering failed)." });
   }
   const firstFail = checks.find((c) => !c.ok);
@@ -225,7 +245,7 @@ export function evaluate(
 }
 
 export function tamperReason(events: Event[], exit: Exit = { code: 0, signal: null, timedOut: false }, seconds?: number): string | undefined {
-  for (const kind of ["start", "setup", "end", "sequence", "final"]) {
+  for (const kind of ["start", "setup", "end", "sequence", "final", "demo_start", "demo_end"]) {
     const n = events.filter((e) => e.event === kind).length;
     if (n > 1) return `The playtest report was tampered with: ${n} "${kind}" lines (the game printed playtester lines itself).`;
   }
@@ -274,4 +294,88 @@ export function moveCheck(probes: MoveProbe[], player: string): PlaytestCheck {
 /** Where the playtest PNGs of a report live (for storing an accepted run). */
 export function reportDir(r: PlaytestReport): string {
   return dirname(r.logPath);
+}
+
+/**
+ * Judge a demo run: the T-07 basics (started, no crash, no errors, main loop,
+ * report intact) plus every expectation. Expectation results come only from
+ * the replayer's single `demo_end` line (a second one is tampering).
+ */
+export function evaluateDemo(
+  output: string,
+  exit: Exit,
+  demo: Demo,
+  o: { file: string; maxErrors: number; logPath: string; headless: boolean; outDir: string },
+): DemoReport {
+  const seconds = demo.duration_ms / 1000;
+  const base = evaluate(output, exit, { seconds, maxErrors: o.maxErrors, logPath: o.logPath, headless: o.headless, demo: true });
+  const { events } = parseReport(output);
+  const endEv = events.find((e) => e.event === "demo_end");
+  const res = (endEv?.result ?? {}) as Record<string, unknown>;
+  const raw = Array.isArray(res.results) ? (res.results as Record<string, unknown>[]) : [];
+  const results: ExpectationResult[] = demo.expect.map((e, i) => {
+    const r = raw.find((x) => Number(x.index) === i);
+    return r
+      ? { index: i, label: e.label, ok: r.ok === true, detail: String(r.detail ?? "").slice(0, 300) }
+      : { index: i, label: e.label, ok: false, detail: "no result: the demo did not finish" };
+  });
+  // Only files the replayer names in our output folder, in its naming scheme.
+  const own = (p: unknown, re: RegExp) => typeof p === "string" && dirname(p) === o.outDir && re.test(p) && existsSync(p);
+  // At most one shot per marked time, named demo-shot-1..n in order (a game
+  // writing extra files into the out folder can't add frames).
+  const marked = (demo.shots ?? []).length;
+  const shots = [
+    ...new Set(
+      events
+        .filter((e) => e.event === "demo_shot")
+        .map((e) => e.path)
+        .filter((p) => own(p, /\/demo-shot-\d\.png$/) && Number(String(p).match(/demo-shot-(\d)\.png$/)![1]) <= marked) as string[],
+    ),
+  ].slice(0, marked);
+  const sequence = own(res.sequence, /\/demo-sequence\.png$/) ? String(res.sequence) : undefined;
+  const passed = results.filter((r) => r.ok).length;
+  const result: DemoResult = {
+    ok: !!endEv && passed === results.length && res.started === true,
+    file: o.file,
+    passed,
+    failed: results.length - passed,
+    results,
+    durationMs: demo.duration_ms,
+    frames: Number(res.frames ?? 0),
+    screenshots: [...shots, ...(sequence ? [sequence] : [])],
+    sequence,
+    inputs: describeInputs(demo),
+  };
+  const checks = [...base.checks];
+  if (base.ok) {
+    const failed = results.filter((r) => !r.ok);
+    checks.push(
+      failed.length
+        ? {
+            name: "demo",
+            ok: false,
+            detail: `The input demo ${o.file} failed ${failed.length} of ${results.length} expectation(s): ${failed
+              .slice(0, 3)
+              .map((f) => `"${f.label}" (${f.detail})`)
+              .join("; ")}.`,
+          }
+        : !result.ok
+          ? { name: "demo", ok: false, detail: `The input demo ${o.file} did not run to its end.` }
+          : { name: "demo", ok: true, detail: `The input demo ${o.file} passed all ${results.length} expectation(s).` },
+    );
+  }
+  const firstFail = checks.find((c) => !c.ok);
+  if (!o.headless && !firstFail && !shots.length && !sequence) {
+    checks.push({ name: "demo", ok: false, detail: "The input demo ran but produced no frames (rendering failed)." });
+  }
+  const fail = checks.find((c) => !c.ok);
+  return {
+    ...base,
+    ok: !fail,
+    reason: fail ? fail.detail : `Input demo ${o.file}: all ${results.length} expectation(s) passed, no crash, no errors.`,
+    checks,
+    screenshots: shots,
+    sequence,
+    demo: result,
+  };
 }

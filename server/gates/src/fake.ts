@@ -4,7 +4,8 @@
 // palette, so the "wrong palette" fixture is caught by pixels, not by a flag.
 import type { Usage, Verdict } from "../../harness/src/types.ts";
 import { paletteFrom, paletteShare, readPng, distinctColours } from "./png.ts";
-import type { PlaytestReport, Playtester, Reviewer, ReviewerInput } from "./types.ts";
+import type { Demo } from "./demo.ts";
+import type { DemoReport, PlaytestReport, Playtester, Reviewer, ReviewerInput } from "./types.ts";
 
 export class FakeReviewer implements Reviewer {
   calls: ReviewerInput[] = [];
@@ -58,10 +59,22 @@ export function paletteVerdict(i: ReviewerInput): Verdict {
   };
 }
 
-/** A playtester that returns a fixed report (pipeline unit tests). */
+/** A playtester that returns a fixed report (pipeline unit tests). Pass `demo` to replay input demos too. */
 export class FakePlaytester implements Playtester {
   calls: string[] = [];
-  constructor(private report: (copyDir: string, outDir: string) => PlaytestReport) {}
+  demoCalls: { copyDir: string; demo: Demo; file: string }[] = [];
+  demo?: (copyDir: string, outDir: string, demo: Demo, file: string) => Promise<DemoReport>;
+  constructor(
+    private report: (copyDir: string, outDir: string) => PlaytestReport,
+    demoReport?: (copyDir: string, outDir: string, demo: Demo, file: string) => DemoReport,
+  ) {
+    if (demoReport) {
+      this.demo = async (copyDir, outDir, demo, file) => {
+        this.demoCalls.push({ copyDir, demo, file });
+        return demoReport(copyDir, outDir, demo, file);
+      };
+    }
+  }
   async run(copyDir: string, outDir: string) {
     this.calls.push(copyDir);
     return this.report(copyDir, outDir);

@@ -5,6 +5,13 @@ extends SceneTree
 ##
 ## godot --path <game> --fixed-fps 30 -s res://addons/buildparty_ci/playtest.gd \
 ##   -- --out=/abs/dir --seconds=10 --seed=1 [--shots=3] [--frames=8]
+##   [--demo=/abs/demo.json]
+##
+## With --demo (T-08c) it replays a worker-written input demo instead of the
+## probes and random input: demo.gd (games/_shared/demo, copied next to this
+## file by the gates) presses the demo's inputs on fixed frames, checks its
+## expectations, shoots its marked frames and prints `demo_*` events. The run
+## ends when the demo does.
 ##
 ## Probes follow the agent-playtesting skill (.claude/skills/agent-playtesting):
 ## a probe BEFORE and AFTER each action, stamped with frame numbers, and only a
@@ -64,6 +71,9 @@ var _menu_next := 0.3
 var _offset := 0.0
 var _player_path := ""
 var _player_kind := ""
+var _demo: RefCounted = null
+var _demo_frame0 := 0
+var _demo_dt_ms := 0.0
 
 
 func _initialize() -> void:
@@ -78,6 +88,18 @@ func _initialize() -> void:
 			_shots = clampi(arg.substr(8).to_int(), 1, 6)
 		elif arg.begins_with("--frames="):
 			_frames = clampi(arg.substr(9).to_int(), 0, 16)
+		elif arg.begins_with("--demo="):
+			var replayer: Script = load("res://addons/buildparty_ci/demo.gd")
+			var loaded: Dictionary = replayer.load_file(arg.substr(7)) if replayer != null else {"error": "demo replayer missing"}
+			if loaded.has("error"):
+				_emit({"event": "error", "message": "demo: " + str(loaded.error)})
+				quit(4)
+				return
+			_demo = replayer.new()
+			_demo.setup(loaded.demo, self, "", _emit, _grab, _press, _release)
+			_rng.seed = int(loaded.demo.get("seed", 1))
+	if _demo != null:
+		_seconds = 3600.0  # until the demo is in play and over (it ends the run)
 	if _out.is_empty():
 		printerr("playtest.gd: pass -- --out=/abs/dir")
 		quit(2)
@@ -85,6 +107,10 @@ func _initialize() -> void:
 	seed(_rng.seed)
 	_no_render = DisplayServer.get_name() == "headless"
 	var path: String = ProjectSettings.get_setting("application/run/main_scene", "")
+	if _demo != null:
+		_demo.set("_out", _out)
+		if not _demo.scene().is_empty():
+			path = _demo.scene()
 	var packed := load(path) as PackedScene
 	if packed == null:
 		_emit({"event": "error", "message": "cannot load main scene '%s'" % path})
@@ -95,7 +121,7 @@ func _initialize() -> void:
 	# Like a normal run, so the game's own change_scene_to_*() replaces it.
 	current_scene = scene
 	_start_usec = Time.get_ticks_usec()
-	_emit({"event": "start", "scene": path, "seconds": _seconds, "seed": _rng.seed, "render": not _no_render})
+	_emit({"event": "start", "scene": path, "seconds": _seconds, "seed": _rng.seed, "render": not _no_render, "demo": _demo != null})
 
 
 func _process(delta: float) -> bool:
@@ -105,7 +131,12 @@ func _process(delta: float) -> bool:
 	_frame += 1
 	if _frame >= 2 and not _set_up:
 		_enter_game()
-	if _set_up:
+	if _set_up and _demo != null:
+		if _demo_dt_ms == 0.0:
+			_demo_dt_ms = delta * 1000.0
+		if _demo.step(float(_frame - _demo_frame0) * _demo_dt_ms, _frame):
+			_seconds = _t
+	elif _set_up:
 		_measure()
 		_drive()
 		_capture()
@@ -210,6 +241,9 @@ func _setup() -> void:
 	if _player != null:
 		_player_path = str(_player.get_path())
 		_player_kind = _player.get_class()
+	if _demo != null:
+		_demo_setup()
+		return
 	for a in InputMap.get_actions():
 		var name := String(a)
 		if name.begins_with("ui_") or name.begins_with("spatial_editor"):
@@ -252,6 +286,25 @@ func _setup() -> void:
 		"actions": _actions,
 		"random_actions": _random_actions,
 		"menu_presses": _menu_presses,
+		"t": snappedf(_t, 0.01),
+	})
+
+
+## Demo mode: no probes, no random input. Demo time 0 is this frame (the game
+## is in play, after any start menu); the seeded RNG restarts here so menus
+## that took a different number of frames can't shift the game's randomness.
+func _demo_setup() -> void:
+	seed(_rng.seed)
+	_demo_frame0 = _frame
+	_demo.start(_player, _frame)
+	_emit({
+		"event": "setup",
+		"player": _player_path,
+		"player_kind": _player_kind,
+		"actions": [],
+		"random_actions": [],
+		"menu_presses": _menu_presses,
+		"demo": true,
 		"t": snappedf(_t, 0.01),
 	})
 
@@ -431,7 +484,12 @@ func _finish() -> void:
 		_release(_pressed)
 	if _random_held != "":
 		_release(_random_held)
-	_save_sequence()
+	var demo_result: Variant = null
+	if _demo != null:
+		demo_result = _demo.finish(float(_frame - _demo_frame0) * _demo_dt_ms if _set_up else 0.0)
+		_emit({"event": "demo_end", "t": snappedf(_t, 0.01), "frame": _frame, "result": demo_result})
+	else:
+		_save_sequence()
 	var probes := []
 	for w in _windows:
 		var v: Variant = _sums.get(w.name, Vector2.ZERO)
