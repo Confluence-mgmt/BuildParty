@@ -380,3 +380,51 @@ test("A slow Director pick does not eat the friends' time: owners are still aske
     r.done();
   }
 });
+
+test("Undo is only for the Director's picks, waits for the winner to be live, and the version it parks never overwrites later edits", async () => {
+  // A decision by the owners has no undo.
+  const r = rig({ answers: { ana: "theirs", ben: "mine" } });
+  try {
+    await r.first();
+    assert.equal((await r.ben()).status, "merged");
+    await assert.rejects(r.director.undo(r.director.decisions.at(-1)!.id, (p) => r.q.restore(p)), /has no undo/);
+  } finally {
+    r.done();
+  }
+
+  // Timeout picked Ben's change; undo brings Ana's back; then Dee edits coin.gd (a file of Ben's change
+  // that did not clash). Restoring Ben's version (parked by the undo) keeps Dee's edit: a conflict, not an overwrite.
+  const r2 = rig({
+    party: everyone(["ana", "ben"], 120), answers: { ana: "mine", ben: "mine" }, vote: () => new Promise<never>(() => {}),
+    recommender: { recommend: async () => ({ pick: "change", why: "Ben's fix is for a call-out" }) },
+  });
+  try {
+    await r2.first();
+    assert.equal((await r2.ben()).status, "merged");
+    const d = r2.director.decisions.at(-1)!;
+    assert.equal((await r2.director.undo(d.id, (p) => r2.q.restore(p))).status, "merged");
+    assert.match(read(r2.live, "scripts/player.gd"), /SPEED := 260/);
+    assert.match(read(r2.live, "scripts/coin.gd"), /VALUE := 9/, "Ben's other file stayed");
+    assert.equal((await r2.q.enqueue(change(r2.live, r2.q.liveVersion, "dee-coin", "ui", { "scripts/coin.gd": "extends Node\nconst VALUE := 4\n" }, { ownerId: "dee" }))).status, "merged");
+    const benAgain = r2.director.parking.list().find((p) => p.taskId === "ben-slower" && p.reason.startsWith("undone"))!;
+    const out = await r2.q.restore(benAgain, { id: "ben-again" });
+    assert.equal(out.status, "merged", "coin.gd moved: rebased (a clean merge), not overwritten");
+    assert.match(read(r2.live, "scripts/coin.gd"), /VALUE := 4/, "Dee's edit stays");
+    assert.match(read(r2.live, "scripts/player.gd"), /SPEED := 150/);
+  } finally {
+    r2.done();
+  }
+
+  // Restoring something the game already has is refused (e.g. the decision's winner isn't live yet).
+  const r3 = rig({ party: everyone(["ana", "ben"], 120), answers: { ana: "mine", ben: "mine" }, vote: () => new Promise<never>(() => {}) });
+  try {
+    await r3.first();
+    await r3.ben();
+    const d = r3.director.decisions.at(-1)!;
+    const p = r3.director.parking.get(d.undo!)!;
+    const fake = { ...p, files: new Map([["scripts/player.gd", Buffer.from(speed(260))]]) };
+    assert.equal((await r3.q.restore(fake)).status, "rejected");
+  } finally {
+    r3.done();
+  }
+});

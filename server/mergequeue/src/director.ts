@@ -241,6 +241,7 @@ export class DirectorResolver implements ConflictResolver {
     if (!r) throw new Error(`no decision ${decisionId}`);
     if (!r.undo) throw new Error(`decision ${decisionId} has nothing to undo`);
     if (r.undoneAt) throw new Error(`decision ${decisionId} was already undone`);
+    if (!r.undoable) throw new Error(`decision ${decisionId} was made by ${r.by}, not the Director: it has no undo`);
     if (this.undoing.has(decisionId)) throw new Error(`decision ${decisionId} is being undone`);
     const p = this.parking.get(r.undo);
     if (!p) throw new Error(`parked version ${r.undo} is missing`);
@@ -262,7 +263,7 @@ export class DirectorResolver implements ConflictResolver {
         const who = side === "change" ? c.change : c.live;
         const kept = this.parking.park({
           taskId: who.id, laneId: who.laneId, ...(who.ownerId ? { ownerId: who.ownerId } : {}),
-          title: r.pick === "merged" ? "the merged version" : who.title, files, base: new Map(p.files), decisionId, reason: `undone: ${r.why}`,
+          title: r.pick === "merged" ? "the merged version" : who.title, files, base: afterUndo(p, files), decisionId, reason: `undone: ${r.why}`,
         });
         r.parked.push(kept.id);
       }
@@ -424,6 +425,18 @@ export class DirectorResolver implements ConflictResolver {
   private nameOf(m: string): string {
     return this.o.name?.(m) ?? m;
   }
+}
+
+/**
+ * What each file holds once an undo went live: the restored bytes for its
+ * files, and this version's own bytes for the rest (they stayed live). A file
+ * that differs later is a conflict when this version is restored, never an
+ * overwrite.
+ */
+function afterUndo(restored: Parked, files: FileMap): FileMap {
+  const b: FileMap = new Map(files);
+  for (const [f, x] of restored.files) b.set(f, x);
+  return b;
 }
 
 /** An owner's answer as the version it picks. */

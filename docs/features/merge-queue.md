@@ -37,7 +37,11 @@ then the leader or a vote decides.
    expects to replace, so if a friend changed the same file after the
    decision, the undo merges with that change or opens a new case; it never
    overwrites it. A decision counts as undone only once the restored
-   version is live, so a failed undo can be tapped again.
+   version is live, so a failed undo can be tapped again. Only the
+   Director's picks (timeout, no leader or vote set up) have an Undo; a
+   decision by the owners, the leader or a vote does not. Restoring a
+   version the game already has is refused (for example before the
+   decision's winner is live).
 8. **Recorded.** Every decision (clean merges too) is a `DecisionRecord`:
    who decided, why, every answer and vote, what was parked. It goes to the
    task history for the recipe page.

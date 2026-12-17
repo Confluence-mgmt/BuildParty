@@ -205,6 +205,11 @@ export class MergeQueue {
     // Its own base (the winner's bytes at decision time): a file that moved
     // since rebases like any change, so a later friend's edit is never overwritten.
     const base: FileMap = new Map([...p.files.keys()].map((f) => [f, p.base?.has(f) ? p.base.get(f)! : readOrNull(join(this.o.liveDir, f))]));
+    // Nothing to bring back (e.g. the decision's winner is not live yet): refuse, so an undo stays undoable.
+    if ([...p.files].every(([f, want]) => eq(readOrNull(join(this.o.liveDir, f)), want))) {
+      const outcome: Outcome = { status: "rejected", reason: "nothing to bring back yet: the game already has this version (is the decision live?)" };
+      return Promise.resolve(outcome);
+    }
     return this.enqueue({
       id: opts.id ?? `${p.taskId}-restore-${p.id}`,
       laneId: p.laneId,
