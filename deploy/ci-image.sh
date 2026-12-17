@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# CI `image` job body (T-17), also runnable locally: start the already built
+# image (buildparty:local) with docker compose, smoke it, check it runs as a
+# non-root user with a working Godot, restart it and check the data survived.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export BP_PORT=${BP_PORT:-2567}
+BASE=http://localhost:$BP_PORT
+dc() { docker compose -p bp-ci "$@"; }
+party=$(mktemp)
+cleanup() {
+  status=$?
+  if [ "$status" != 0 ]; then dc ps -a || true; dc logs --no-color || true; fi
+  dc down -v --remove-orphans >/dev/null 2>&1 || true
+  rm -f "$party"
+  exit "$status"
+}
+trap cleanup EXIT
+
+echo "== start (waits for the image healthcheck)"
+dc up -d --no-build --wait --wait-timeout 120
+
+echo "== smoke"
+BP_PARTY_FILE=$party deploy/smoke.sh "$BASE"
+
+echo "== runs as non-root"
+# Only the init process (docker-init, from compose `init: true`) may be root.
+dc top app
+root_procs=$(dc top app | awk 'NR==1 { for (i = 1; i <= NF; i++) if ($i == "UID") c = i; next }
+  c && ($c == "root" || $c == "0")' | grep -v docker-init || true)
+[ -n "$(dc top app | head -1 | grep -w UID)" ] || { echo "FAIL: no UID column in compose top" >&2; exit 1; }
+if [ -n "$root_procs" ]; then echo "FAIL: processes running as root:" >&2; echo "$root_procs" >&2; exit 1; fi
+dc top app | awk 'NR>1' | grep -q node || { echo "FAIL: no node process found" >&2; exit 1; }
+
+echo "== Godot headless and Web templates inside the image"
+dc exec -T -u node app sh -c '"$GODOT" --headless --version && ls "$HOME"/.local/share/godot/export_templates/*/web_nothreads_release.zip'
+
+echo "== restart keeps the data volume"
+dc restart app
+dc up -d --no-build --wait --wait-timeout 120
+if [ -s "$party" ]; then
+  BP_CHECK_PARTY_FILE=$party deploy/smoke.sh "$BASE"
+else
+  deploy/smoke.sh "$BASE"
+fi
+echo "image: passed"

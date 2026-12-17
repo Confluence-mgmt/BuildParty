@@ -1,0 +1,232 @@
+/**
+ * Storage (T-10): SQLite through Drizzle ORM (decision 0009). Column types are
+ * plain text and integers so the schema moves to Postgres as a config change.
+ *
+ * - parties: one row per party with its latest snapshot (BoardState JSON) and
+ *   the event seq that snapshot includes.
+ * - events: append-only log of every accepted Board action, replayed on top of
+ *   the snapshot when a party is restored.
+ * - invites, member_tokens: secrets are stored as SHA-256 hashes only.
+ */
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { createHash, randomBytes } from "node:crypto";
+import Database from "better-sqlite3";
+import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
+import { and, asc, eq, gt, isNull } from "drizzle-orm";
+import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { BoardState } from "@buildparty/protocol";
+
+export const parties = sqliteTable("parties", {
+  id: text("id").primaryKey(),
+  hostTokenHash: text("host_token_hash").notNull(),
+  createdAt: integer("created_at").notNull(),
+  snapshot: text("snapshot").notNull(),
+  snapshotSeq: integer("snapshot_seq").notNull(),
+  lastSeq: integer("last_seq").notNull(),
+});
+
+export const events = sqliteTable(
+  "events",
+  {
+    partyId: text("party_id").notNull(),
+    seq: integer("seq").notNull(),
+    action: text("action").notNull(),
+    input: text("input").notNull(),
+    at: integer("at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.partyId, t.seq] })],
+);
+
+export const invites = sqliteTable("invites", {
+  tokenHash: text("token_hash").primaryKey(),
+  partyId: text("party_id").notNull(),
+  createdAt: integer("created_at").notNull(),
+  expiresAt: integer("expires_at"),
+  revokedAt: integer("revoked_at"),
+});
+
+export const memberTokens = sqliteTable("member_tokens", {
+  tokenHash: text("token_hash").primaryKey(),
+  partyId: text("party_id").notNull(),
+  memberId: text("member_id").notNull(),
+  createdAt: integer("created_at").notNull(),
+});
+
+/** Kept in step with the Drizzle tables above (a test round-trips every table). */
+const DDL = `
+CREATE TABLE IF NOT EXISTS parties (
+  id TEXT PRIMARY KEY,
+  host_token_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  snapshot TEXT NOT NULL,
+  snapshot_seq INTEGER NOT NULL,
+  last_seq INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS events (
+  party_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  input TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (party_id, seq)
+);
+CREATE TABLE IF NOT EXISTS invites (
+  token_hash TEXT PRIMARY KEY,
+  party_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER,
+  revoked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS invites_party ON invites (party_id);
+CREATE TABLE IF NOT EXISTS member_tokens (
+  token_hash TEXT PRIMARY KEY,
+  party_id TEXT NOT NULL,
+  member_id TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+`;
+
+export function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+/** 32 random bytes, base64url: unguessable invite, host and member tokens. */
+export function newToken(): string {
+  return randomBytes(32).toString("base64url");
+}
+
+/** Devices (or browsers) a member can stay signed in on. */
+export const MAX_MEMBER_TOKENS = 5;
+
+export interface StoredEvent {
+  seq: number;
+  action: string;
+  input: unknown;
+}
+
+export interface InviteInfo {
+  partyId: string;
+  createdAt: number;
+  expiresAt: number | null;
+  revokedAt: number | null;
+}
+
+export type InviteCheck = { ok: true; partyId: string; expiresAt: number | null } | { ok: false; reason: "unknown" | "revoked" | "expired" };
+
+export class Store {
+  readonly sqlite: Database.Database;
+  readonly db: BetterSQLite3Database;
+
+  constructor(path: string, private now: () => number = () => Date.now()) {
+    if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
+    this.sqlite = new Database(path);
+    this.sqlite.pragma("journal_mode = WAL");
+    this.sqlite.pragma("synchronous = NORMAL");
+    this.sqlite.exec(DDL);
+    this.db = drizzle(this.sqlite);
+  }
+
+  close(): void {
+    this.sqlite.close();
+  }
+
+  createParty(id: string, hostToken: string, snapshot: BoardState): void {
+    this.db
+      .insert(parties)
+      .values({ id, hostTokenHash: hashToken(hostToken), createdAt: this.now(), snapshot: JSON.stringify(snapshot), snapshotSeq: 0, lastSeq: 0 })
+      .run();
+  }
+
+  partyIds(): string[] {
+    return this.db.select({ id: parties.id }).from(parties).orderBy(asc(parties.createdAt)).all().map((r) => r.id);
+  }
+
+  hasParty(id: string): boolean {
+    return this.db.select({ id: parties.id }).from(parties).where(eq(parties.id, id)).get() !== undefined;
+  }
+
+  isHostToken(partyId: string, token: string): boolean {
+    const row = this.db.select({ h: parties.hostTokenHash }).from(parties).where(eq(parties.id, partyId)).get();
+    return row !== undefined && row.h === hashToken(token);
+  }
+
+  /** The snapshot and every event after it, in order. */
+  load(partyId: string): { snapshot: BoardState; snapshotSeq: number; lastSeq: number; events: StoredEvent[] } | undefined {
+    const row = this.db.select().from(parties).where(eq(parties.id, partyId)).get();
+    if (!row) return undefined;
+    const evs = this.db
+      .select()
+      .from(events)
+      .where(and(eq(events.partyId, partyId), gt(events.seq, row.snapshotSeq)))
+      .orderBy(asc(events.seq))
+      .all()
+      .map((e) => ({ seq: e.seq, action: e.action, input: JSON.parse(e.input) as unknown }));
+    return { snapshot: JSON.parse(row.snapshot) as BoardState, snapshotSeq: row.snapshotSeq, lastSeq: row.lastSeq, events: evs };
+  }
+
+  /** Appends one accepted event; with `snapshot`, also stores the state after it. */
+  append(partyId: string, seq: number, action: string, input: unknown, snapshot?: BoardState): void {
+    const at = this.now();
+    this.sqlite.transaction(() => {
+      this.db.insert(events).values({ partyId, seq, action, input: JSON.stringify(input), at }).run();
+      const set = snapshot ? { lastSeq: seq, snapshot: JSON.stringify(snapshot), snapshotSeq: seq } : { lastSeq: seq };
+      this.db.update(parties).set(set).where(eq(parties.id, partyId)).run();
+    })();
+  }
+
+  eventCount(partyId: string): number {
+    return this.db.select({ seq: events.seq }).from(events).where(eq(events.partyId, partyId)).all().length;
+  }
+
+  createInvite(partyId: string, token: string, ttlSeconds?: number): InviteInfo {
+    const createdAt = this.now();
+    const expiresAt = ttlSeconds ? createdAt + ttlSeconds * 1000 : null;
+    this.db.insert(invites).values({ tokenHash: hashToken(token), partyId, createdAt, expiresAt, revokedAt: null }).run();
+    return { partyId, createdAt, expiresAt, revokedAt: null };
+  }
+
+  checkInvite(token: string): InviteCheck {
+    const row = this.db.select().from(invites).where(eq(invites.tokenHash, hashToken(token))).get();
+    if (!row) return { ok: false, reason: "unknown" };
+    if (row.revokedAt !== null) return { ok: false, reason: "revoked" };
+    if (row.expiresAt !== null && row.expiresAt <= this.now()) return { ok: false, reason: "expired" };
+    return { ok: true, partyId: row.partyId, expiresAt: row.expiresAt };
+  }
+
+  /** Revokes one invite of this party. False when the token is not this party's live invite. */
+  revokeInvite(partyId: string, token: string): boolean {
+    const r = this.db
+      .update(invites)
+      .set({ revokedAt: this.now() })
+      .where(and(eq(invites.tokenHash, hashToken(token)), eq(invites.partyId, partyId), isNull(invites.revokedAt)))
+      .run();
+    return r.changes > 0;
+  }
+
+  /** Stores a member token; only the newest MAX_MEMBER_TOKENS per member stay valid. */
+  createMemberToken(partyId: string, memberId: string, token: string): void {
+    this.sqlite.transaction(() => {
+      this.db.insert(memberTokens).values({ tokenHash: hashToken(token), partyId, memberId, createdAt: this.now() }).run();
+      this.sqlite
+        .prepare(
+          `DELETE FROM member_tokens WHERE party_id = ? AND member_id = ? AND rowid NOT IN
+           (SELECT rowid FROM member_tokens WHERE party_id = ? AND member_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)`,
+        )
+        .run(partyId, memberId, partyId, memberId, MAX_MEMBER_TOKENS);
+    })();
+  }
+
+  memberTokenCount(partyId: string, memberId: string): number {
+    return this.db.select({ h: memberTokens.tokenHash }).from(memberTokens).where(and(eq(memberTokens.partyId, partyId), eq(memberTokens.memberId, memberId))).all().length;
+  }
+
+  memberForToken(partyId: string, token: string): string | undefined {
+    const row = this.db
+      .select({ memberId: memberTokens.memberId })
+      .from(memberTokens)
+      .where(and(eq(memberTokens.tokenHash, hashToken(token)), eq(memberTokens.partyId, partyId)))
+      .get();
+    return row?.memberId;
+  }
+}

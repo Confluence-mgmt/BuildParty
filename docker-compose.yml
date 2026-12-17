@@ -1,0 +1,23 @@
+# BuildParty app for local runs and CI (T-17). `docker compose up --build`,
+# then open http://localhost:2567. SQLite lives in the `data` volume.
+name: buildparty
+
+services:
+  app:
+    build: .
+    image: buildparty:local
+    ports:
+      - "${BP_PORT:-2567}:2567"
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:2567}
+      # Optional: the studio harness needs it for live builds; nothing else does.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - data:/data
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    restart: unless-stopped
+
+volumes:
+  data:

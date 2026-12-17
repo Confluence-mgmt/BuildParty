@@ -1,0 +1,35 @@
+{
+  "name": "@buildparty/board",
+  "version": "0.1.0",
+  "description": "BuildParty Board logic: pure functions over BoardState (cards, votes, lanes, tasks, claims, status)",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "c8 --check-coverage --lines 90 --branches 90 --functions 90 --statements 90 --include 'src/**' --reporter text --reporter text-summary node --import tsx --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@buildparty/protocol": "0.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "c8": "^10.1.3",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
