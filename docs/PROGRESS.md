@@ -336,7 +336,11 @@ Optional; accounts work without any of these.
    yet (netcode auto-reconnect, T-20 follow-up).
 3. Mobile only: voice input is still "voice later".
 4. Cost estimates come before big builds; image jobs are charged after the
-   fact (Art Director `assets.json`), not estimated first.
+   fact (Art Director `assets.json`), not estimated first, and implement-phase
+   `AssetRouter` jobs and the T-16 sprint model (Opus, called from
+   `server/app/src/agents.ts`) run without a `withCost` scope, so their spend
+   is not on the meter yet. Fix: wrap those calls in `withCost` (needs a line
+   in `server/app`) and add an estimate step for image batches.
 5. Guessed constants: $1 per live harness task until a party has 2 recorded,
    big job at $2 or 4 tasks, 80% warning. A raised budget is not written back
    to the Board's `party.budgetUsd` (protocol field), so other clients show the

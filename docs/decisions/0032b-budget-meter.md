@@ -19,7 +19,8 @@ Status: accepted (T-32b, orchestrator call, reversible).
   Nothing spent means `ok`, even with a $0 budget (dry parties never block).
 - **Estimates before big jobs.** A build is "big" at $2 or more, or 4 or
   more tasks with a non-zero task price; the Producer asks the host in chat
-  (and on the meter) and waits for a yes. "Not now" holds it. A task's price
+  (and on the meter) and waits for a yes. "Not now" holds it, "cancel" drops
+  it (the build stops). A task's price
   is the party's own average once 2 tasks are recorded, else $1 live and $0
   for fake or no models.
 - **HTTP, not protocol.** The meter is `GET/POST /parties/:id/budget` (host

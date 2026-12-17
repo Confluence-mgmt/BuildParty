@@ -43,7 +43,7 @@ export const usd = (n: number) => `$${(Math.round(n * 100) / 100).toFixed(2)}`;
 
 /** What the meter says in one line. */
 export function budgetHeadline(m: BudgetMeterView): string {
-  if (m.budgetUsd <= 0 && m.spentUsd <= 0) return "No budget set. Building is free until something costs money.";
+  if (m.budgetUsd <= 0 && m.spentUsd <= 0) return "No budget set yet. Free (dry) builds run; anything that costs money waits until you set one.";
   const pct = Math.round(m.used * 100);
   if (m.level === "full") return `Budget used up: ${usd(m.spentUsd)} of ${usd(m.budgetUsd)}. New jobs wait until you raise it.`;
   if (m.level === "warn") return `${pct}% used: ${usd(m.spentUsd)} of ${usd(m.budgetUsd)}, ${usd(m.remainingUsd)} left.`;

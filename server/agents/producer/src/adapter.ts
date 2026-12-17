@@ -179,7 +179,8 @@ export class HarnessAdapter {
   }
 
   private async drain(plan: PartyPlan): Promise<void> {
-    const failed = new Set<string>();
+    // Failures from earlier runs count too: a parked task that resumes later must not build on a broken base.
+    const failed = new Set<string>(plan.tasks.filter((t) => { const r = this.results.get(boardTaskId(plan.revision, t.id)); return r && r.status !== "passed"; }).map((t) => t.id));
     const total = plan.tasks.length;
     let finished = plan.tasks.filter((t) => this.results.has(boardTaskId(plan.revision, t.id))).length;
     while (this.queued.length) {

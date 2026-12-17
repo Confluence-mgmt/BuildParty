@@ -495,12 +495,14 @@ export class RealizeSession {
     const laneNamed = (s: string) =>
       mine.find((id) => {
         const name = (st.lanes.find((l) => l.id === id)?.name ?? id).toLowerCase();
-        return s.includes(name) || name.includes(s.replace(/\b(lane|the)\b/g, "").trim()) || s.includes(id.toLowerCase());
+        const bare = s.replace(/\b(lane|the)\b/g, "").trim();
+        return s.includes(name) || (!!bare && name.includes(bare)) || s.includes(id.toLowerCase());
       });
     const give = /\b(?:give|hand|assign|reassign)\s+(?:(?:the\s+)?(.+?)\s+)?to\s+(\w+)/.exec(t);
     if (give) {
       const to = st.members.find((m) => m.name.toLowerCase() === give[2] || m.name.toLowerCase().startsWith(give[2]));
-      const which = give[1] ? laneNamed(give[1]) : mine[0];
+      const named = (give[1] ?? "").replace(/\b(lane|lanes|the|it|them)\b/g, "").trim();
+      const which = named ? laneNamed(named) : mine[0];
       if (!to || !which) {
         this.o.link.say(host, `I couldn't match that. Say "give ${st.lanes.find((l) => l.id === mine[0])?.name ?? mine[0]} to <a friend's name>", "reassign" or "keep".`);
         return true;
@@ -517,7 +519,9 @@ export class RealizeSession {
       this.resumeLanes([which], "given");
       return true;
     }
-    if (/\b(keep|later|park|hold|save)\b/.test(t)) {
+    // A short reply (or one naming the lane) is about the lanes; a longer chat line goes to the buddy.
+    const short = t.split(/\s+/).filter(Boolean).length <= 6 || !!laneNamed(t);
+    if (short && /\b(keep|later|park|hold|save)\b/.test(t)) {
       for (const id of mine) this.paused.get(id)!.kept = true;
       const names = list(mine.map((id) => st.lanes.find((l) => l.id === id)?.name ?? id));
       for (const id of mine) this.o.link.act("pushStatus", { agent: laneAgent(id), text: `${st.lanes.find((l) => l.id === id)?.name ?? id}: kept for later (parked)`.slice(0, 280), pct: 0 });
@@ -525,7 +529,8 @@ export class RealizeSession {
       this.o.link.say(host, `Kept for later: ${names}. Its tasks stay parked on the Board, nothing is lost. Say "resume" (or claim it) when you want it built.`);
       return true;
     }
-    if (/\b(reassign|resume|director|anyone|go ahead|build it|unpause|continue)\b/.test(t) || (mine.some((id) => this.paused.get(id)!.kept) && readConsent(text) === "yes")) {
+    // No bare "yes" here: a cost estimate may be waiting for the host's yes at the same time.
+    if (short && /\b(reassign|resume|director|anyone|unpause)\b/.test(t)) {
       const names = list(mine.map((id) => st.lanes.find((l) => l.id === id)?.name ?? id));
       this.o.link.say(host, `${names} ${mine.length > 1 ? "go" : "goes"} to the Director; anyone can still claim ${mine.length > 1 ? "them" : "it"}. The parked tasks pick up again.`);
       this.resumeLanes(mine, "reassign");
@@ -708,16 +713,21 @@ export class RealizeSession {
     const left = meter.view().remainingUsd;
     const over = est > left ? ` That's more than the ${usd(left)} left, so the last tasks will wait until you raise the budget.` : "";
     this.o.link.act("pushStatus", { agent: "producer", text: `Waiting for ${hostName}'s OK: about ${usd(est)} for ${tasks} tasks`.slice(0, 280), pct: 0 });
-    this.o.link.say(host, `Before the studio starts: this build is ${tasks} tasks, about ${usd(est)} (around ${usd(per)} each). Go ahead? Say "yes", or "not now" to hold it.${over}`);
+    this.o.link.say(host, `Before the studio starts: this build is ${tasks} tasks, about ${usd(est)} (around ${usd(per)} each). Go ahead? Say "yes", "not now" to hold it, or "cancel".${over}`);
     for (const m of st.members) if (m.id !== host) this.o.link.say(m.id, `The build is about ${usd(est)} for ${tasks} tasks. Waiting for ${hostName}'s OK.`);
     chatAsks.open(partyId, {
       id,
       memberId: host,
       hear: (text) => {
+        if (/^\s*(cancel|drop it|forget it|never ?mind)\b/i.test(text)) {
+          meter.cancel(id);
+          this.o.link.say(host, "OK, dropped that build. Approve a plan again when you want the studio to start.");
+          return true;
+        }
         const c = /^\s*(not now|later|hold|wait)\b/i.test(text) ? "no" : readConsent(text);
         if (c === "unclear") return false;
         const r = meter.answer(id, host, c === "yes");
-        if (r.ok && c === "no") this.o.link.say(host, `OK, holding the build. Say "yes" when you want it, or approve it on the budget meter.`);
+        if (r.ok && c === "no") this.o.link.say(host, `OK, holding the build. Say "yes" when you want it (or approve it on the budget meter), or "cancel" to drop it.`);
         return r.ok;
       },
     });

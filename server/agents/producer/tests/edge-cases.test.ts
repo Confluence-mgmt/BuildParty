@@ -202,3 +202,80 @@ test("budget threshold: at 100% the next task queues until the host raises the b
   assert.equal(h.calls.length, 8);
   assert.equal(budgets.party("p1").view().spentUsd, 16);
 });
+
+/** How the buddy hub routes a host chat line: open asks in order, the first that takes it wins. */
+async function hostSays(text: string): Promise<boolean> {
+  for (const a of hostAsk()) if (await a.hear(text)) return true;
+  return false;
+}
+
+test("Friend leaves: a parked task whose dependency failed meanwhile is skipped when its lane resumes", async () => {
+  budgets.reset();
+  chatAsks.clear("p1");
+  const calls: string[] = [];
+  let release!: () => void;
+  let reached!: () => void;
+  const inFlight = new Promise<void>((r) => (reached = r));
+  const gate = new Promise<void>((r) => (release = r));
+  const runner = async (c: HarnessCall): Promise<HarnessOutcome> => {
+    calls.push(c.taskId!);
+    if (c.taskId === "P-02") {
+      reached();
+      await gate;
+    }
+    return c.taskId === "P-07" ? { status: "failed", error: "audio broke", cost: { usd: 0 } } : { status: "passed", cost: { usd: 0 } };
+  };
+  const { link, s } = await approved(runner);
+  const build = s.build();
+  await inFlight;
+  // Raj (World) leaves while World's P-02 builds: P-08 (World, needs Audio's P-07) parks; P-07 then fails.
+  const left = link.must("leave", { memberId: "m3" }).find((e) => e.type === "member-left");
+  assert.ok(left && left.type === "member-left");
+  await s.onMemberLeft("m3", left.lanesToDirector);
+  release();
+  await build;
+  assert.equal(status(link, "P-07"), "failed");
+  assert.equal(status(link, "P-08"), "todo");
+  assert.equal(await hostSays("reassign"), true);
+  for (let i = 0; i < 50 && !s.events.some((e) => e.type === "run" && e.taskId === "P-08" && e.status === "skipped"); i++) await tick();
+  assert.ok(s.events.some((e) => e.type === "run" && e.taskId === "P-08" && e.status === "skipped"), "skipped, not built on a broken base");
+  assert.ok(!calls.includes("P-08"));
+});
+
+test("Cost runaway: the host's yes goes to the cost estimate, not to lanes kept for later", async () => {
+  budgets.reset({ taskUsd: 1 });
+  chatAsks.clear("p1");
+  const h = heldHarness();
+  const { link, s } = await approved(h.runner);
+  budgets.party("p1").raise(20);
+  const left = link.must("leave", { memberId: "m3" }).find((e) => e.type === "member-left");
+  assert.ok(left && left.type === "member-left");
+  await s.onMemberLeft("m3", left.lanesToDirector);
+  assert.equal(await hostSays("keep"), true);
+  const build = s.build();
+  await tick();
+  assert.equal(budgets.party("p1").view().asks.length, 1, "the estimate waits");
+  assert.equal(await hostSays("yes"), true);
+  await build;
+  assert.ok(h.calls.length > 0, "the build started");
+  assert.ok(s.paused.has("world"), "the kept lane stays kept");
+  // A long chat line that mentions "later" is not a lane answer.
+  assert.equal(await hostSays("I think we should talk about the boss fight later tonight with everyone"), false);
+});
+
+test("Cost runaway: the host can cancel an estimate on hold, and the build stops cleanly", async () => {
+  budgets.reset({ taskUsd: 1 });
+  chatAsks.clear("p1");
+  const h = heldHarness();
+  const { link, s } = await approved(h.runner);
+  budgets.party("p1").raise(20);
+  const build = s.build();
+  await tick();
+  assert.equal(await hostSays("not now"), true);
+  assert.equal(await hostSays("cancel"), true);
+  await assert.rejects(build, /cancelled/);
+  assert.match(link.last("m1"), /dropped that build/);
+  assert.equal(h.calls.length, 0);
+  assert.equal(budgets.party("p1").view().asks.length, 0);
+  assert.equal(hostAsk().length, 0);
+});
