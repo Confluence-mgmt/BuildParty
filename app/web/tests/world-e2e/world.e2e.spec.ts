@@ -262,7 +262,15 @@ async function joinWorld(p: Person): Promise<void> {
   game.on("console", (m) => {
     if (/Reload:|SCRIPT ERROR|ERROR/.test(m.text())) log.push(`[${p.name} game] ${m.text()}`);
   });
-  await expect.poll(async () => (await probe(p))?.players[p.name] !== undefined, { timeout: 120_000, message: `${p.name}'s hero in the world` }).toBe(true);
+  const end = Date.now() + 120_000;
+  while ((await probe(p))?.players[p.name] === undefined) {
+    if (Date.now() > end) {
+      // Everything that says why, for a CI run nobody watched.
+      const title = await game.title().catch(() => "?");
+      throw new Error(`${p.name}'s hero never showed up in the world\npage: ${game.url()} (${title})\n${p.name} sees: ${JSON.stringify(await probe(p))}\nserver: ${JSON.stringify(serverProbe())}\n${log.slice(-40).join("\n")}`);
+    }
+    await game.waitForTimeout(500);
+  }
   // A mark that only survives while the page is not reloaded: "without leaving".
   await game.evaluate(() => ((window as unknown as { __bpStayed?: boolean }).__bpStayed = true));
 }
