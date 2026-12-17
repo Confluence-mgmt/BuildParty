@@ -1,0 +1,26 @@
+{
+  "name": "@buildparty/gamestore",
+  "version": "0.1.0",
+  "description": "BuildParty game store (T-28): one bare git repo per game, versions as tags, workspaces, builds in an object store, export as a zip",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "bin": {
+    "gamestore": "./bin/gamestore.mjs"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test --test-concurrency=1 tests/*.test.ts",
+    "test:godot": "node --import tsx --test tests/godot/*.test.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "tsx": "^4.23.16"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}

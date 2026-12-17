@@ -4,5 +4,5 @@ export { EdgegapGameHost, edgegapVersionName, type EdgegapOptions, type EdgegapS
 export { GameManager, type GameView, type ManagerOptions } from "./manager.ts";
 export { attachPlayProxy, PLAY_PATH, type PlayProxyOptions } from "./proxy.ts";
 export { parsePortRange, PortPool } from "./ports.ts";
-export { createGameManagerFromEnv, defaultWorldsDir, gameProjectDir, godotLaunch } from "./env.ts";
+export { createGameManagerFromEnv, defaultWorldsDir, gameProjectDir, godotLaunch, type ProjectResolver } from "./env.ts";
 export { LogBook, jsonLogPrinter, newGameToken } from "./util.ts";

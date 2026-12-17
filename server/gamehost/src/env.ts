@@ -46,11 +46,18 @@ export function defaultWorldsDir(env: NodeJS.ProcessEnv = process.env): string {
   return existsSync("/app/worlds") ? "/app/worlds" : join(REPO, "games");
 }
 
+/**
+ * T-28: where a party's own game is, from the game store (server/gamestore):
+ * its workspace for "main", a checkout for a version. Undefined = not a store
+ * game (or not imported yet): the worlds folder is used.
+ */
+export type ProjectResolver = (gameSlug: string, version: string) => string | undefined;
+
 /** Godot as a headless game server for one party (T-18's Net flags). */
-export function godotLaunch(godot: string, worldsDir: string) {
-  return (i: { gameSlug: string; port: number; token: string; maxPlayers: number; projectDir?: string }): LaunchSpec | undefined => {
-    // T-20: a hot-reload restart runs the new build from LiveReload's folder.
-    const dir = i.projectDir ?? gameProjectDir(worldsDir, i.gameSlug);
+export function godotLaunch(godot: string, worldsDir: string, projects?: ProjectResolver) {
+  return (i: { gameSlug: string; version?: string; port: number; token: string; maxPlayers: number; projectDir?: string }): LaunchSpec | undefined => {
+    // T-20: a hot-reload restart runs the new build from LiveReload's folder; T-28: then the game store.
+    const dir = i.projectDir ?? projects?.(i.gameSlug, i.version ?? "main") ?? gameProjectDir(worldsDir, i.gameSlug);
     if (!dir) return undefined;
     return {
       cmd: godot,
@@ -67,12 +74,12 @@ export interface FromEnvResult {
 
 export function createGameManagerFromEnv(
   env: NodeJS.ProcessEnv = process.env,
-  opts: ManagerOptions & { print?: boolean; worlds?: WorldsHook; reload?: ReloadHook } = {},
+  opts: ManagerOptions & { print?: boolean; worlds?: WorldsHook; reload?: ReloadHook; projects?: ProjectResolver } = {},
 ): FromEnvResult {
   const want = (env.BP_GAME_HOST || "auto").toLowerCase();
   if (want === "off") return { summary: "game servers off (BP_GAME_HOST=off)" };
   const logs = new LogBook(500, opts.print === false ? undefined : jsonLogPrinter);
-  const { worlds, reload, print: _print, ...rest } = opts;
+  const { worlds, reload, projects, print: _print, ...rest } = opts;
   const managerOpts: ManagerOptions = { idleMs: num(env, "BP_GAME_IDLE_MINUTES", 10) * 60_000, ...rest };
   let note = "";
   if (want === "edgegap" || want === "auto") {
@@ -100,7 +107,7 @@ export function createGameManagerFromEnv(
     reload,
     onNotice: (partyId, text) => manager?.notice(partyId, text),
     ports: new PortPool(range.from, range.to),
-    launch: godotLaunch(godot, worldsDir),
+    launch: godotLaunch(godot, worldsDir, projects),
     dataRoot: env.BP_GAME_DATA_DIR || join(tmpdir(), "bp-worlds"),
     memoryMb: num(env, "BP_GAME_MEMORY_MB", 512),
     cpuPercent: num(env, "BP_GAME_CPU_PERCENT", 100),

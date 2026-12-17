@@ -7,8 +7,12 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
-/** Paths (relative to the game root) the harness never copies, diffs or merges. */
-export const IGNORED = [".godot", "addons/buildparty_ci", ".import"];
+/**
+ * Paths (relative to the game root) the harness never copies, diffs or merges.
+ * `.git` (T-28): a game workspace is a worktree of its store repo; worker
+ * copies never get its link, so a worker cannot touch the game's history.
+ */
+export const IGNORED = [".git", ".godot", "addons/buildparty_ci", ".import"];
 /** Copied into worker copies (so checks can run offline) but never diffed or merged. */
 export const COPY_ONLY = ["addons/gut"];
 

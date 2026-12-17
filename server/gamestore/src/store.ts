@@ -1,0 +1,482 @@
+/**
+ * GameStore (T-28): every user game is its own bare git repo on the data
+ * volume, outside the BuildParty source repo.
+ *
+ *   <root>/<gameId>.git     the game's history; versions are tags
+ *   <root>/<gameId>/        its workspace: a git worktree on `main` that the
+ *                           harness, the merge queue, live reload and the
+ *                           playtest loop edit in place (commits and tags made
+ *                           there land in the bare repo directly)
+ *   <root>/.versions/<gameId>/<version>/   read-only checkouts of a tag (worlds)
+ *   <root>/.trash/<gameId>-<time>/          soft-deleted games
+ *
+ * The default root is the party server's games folder (data/games), so the
+ * workspace path of a game is the same `<gamesDir>/<slug>` the party server
+ * already used: callers that only know a folder keep working.
+ */
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { randomBytes } from "node:crypto";
+import { checkGameId, checkRepoPath, checkVersion, git, gitRaw, STORE_AUTHOR, type Author } from "./git.ts";
+import type { ObjectStore } from "./objects.ts";
+
+export const MAIN = "main";
+/** Lines every game repo ignores (Godot's import cache, temp files). */
+export const DEFAULT_IGNORE = [".godot/", "*.import.tmp", ".DS_Store"];
+/** Never copied from a kit or fixture into a new game. */
+const KIT_SKIP = new Set([".git", ".godot", ".buildparty"]);
+
+export interface GameMeta {
+  id: string;
+  createdAt: string;
+  /** The kit or template the game started from (name and the folder it came from, relative to the repo when known). */
+  kit?: { name: string; source?: string };
+  /** A game made from another game's tag (T-30 remix builds on this). */
+  fromTag?: { gameId: string; version: string };
+  /** People credited in the export README (display names). */
+  credits: string[];
+  /** Parties that made or worked on the game (their members may export it). */
+  parties?: string[];
+  /** How the game got into the store. */
+  origin: "kit" | "tag" | "adopted" | "migrated";
+  deletedAt?: string;
+}
+
+export interface Version {
+  version: string;
+  commit: string;
+  date: string;
+  message: string;
+}
+
+export class NotFoundError extends Error {}
+
+export interface CreateOptions {
+  credits?: string[];
+  message?: string;
+  author?: Author;
+}
+
+export type CreateSource =
+  /** A kit, template or fixture folder: copied without .git, .godot and .buildparty. */
+  | { fromKit: string; kitName?: string }
+  /** Another game's version (its full history up to that tag comes along). */
+  | { fromTag: { gameId: string; version: string } };
+
+export interface GameStoreOptions {
+  /** Folder holding <id>.git and <id>/ (the party server's gamesDir). */
+  root: string;
+  /** Where web builds per version go (local disk or R2). */
+  objects?: ObjectStore;
+}
+
+export class GameStore {
+  readonly root: string;
+  readonly objects?: ObjectStore;
+
+  constructor(o: GameStoreOptions) {
+    this.root = resolve(o.root);
+    this.objects = o.objects;
+    mkdirSync(this.root, { recursive: true });
+  }
+
+  repoDir(id: string): string {
+    return join(this.root, `${checkGameId(id)}.git`);
+  }
+
+  workspaceDir(id: string): string {
+    return join(this.root, checkGameId(id));
+  }
+
+  private metaFile(id: string): string {
+    return join(this.repoDir(id), "buildparty.json");
+  }
+
+  exists(id: string): boolean {
+    return existsSync(join(this.repoDir(id), "HEAD"));
+  }
+
+  meta(id: string): GameMeta {
+    if (!this.exists(id)) throw new NotFoundError(`no game ${id}`);
+    const f = this.metaFile(id);
+    if (!existsSync(f)) return { id, createdAt: statSync(this.repoDir(id)).mtime.toISOString(), credits: [], origin: "adopted" };
+    return JSON.parse(readFileSync(f, "utf8")) as GameMeta;
+  }
+
+  private writeMeta(m: GameMeta): void {
+    const f = this.metaFile(m.id);
+    const tmp = `${f}.tmp-${process.pid}`;
+    writeFileSync(tmp, JSON.stringify(m, null, 2) + "\n");
+    renameSync(tmp, f);
+  }
+
+  /** Adds names to the game's credits (kept in order, no duplicates). */
+  credit(id: string, ...names: string[]): GameMeta {
+    const m = this.meta(id);
+    for (const n of names.map((s) => s.trim().slice(0, 80)).filter(Boolean)) if (!m.credits.includes(n)) m.credits.push(n);
+    this.writeMeta(m);
+    return m;
+  }
+
+  /** Records that a party worked on the game. */
+  addParty(id: string, partyId: string): GameMeta {
+    const m = this.meta(id);
+    m.parties = [...new Set([...(m.parties ?? []), String(partyId).slice(0, 128)])];
+    this.writeMeta(m);
+    return m;
+  }
+
+  /** Every game in the store (soft-deleted ones are in .trash, not here). */
+  list(): GameMeta[] {
+    return readdirSync(this.root)
+      .filter((n) => n.endsWith(".git") && !n.startsWith("."))
+      .map((n) => n.slice(0, -4))
+      .filter((id) => {
+        try {
+          return this.exists(checkGameId(id));
+        } catch {
+          return false;
+        }
+      })
+      .sort()
+      .map((id) => this.meta(id));
+  }
+
+  /** Makes a new game from a kit folder or from another game's tag. */
+  create(id: string, src: CreateSource, o: CreateOptions = {}): GameMeta {
+    checkGameId(id);
+    if (this.exists(id)) throw new Error(`game ${id} already exists`);
+    const ws = this.workspaceDir(id);
+    if (existsSync(ws)) throw new Error(`${ws} already exists; use adopt() to bring an existing folder in`);
+    const createdAt = new Date().toISOString();
+    if ("fromKit" in src) {
+      const kit = resolve(src.fromKit);
+      if (!existsSync(join(kit, "project.godot"))) throw new Error(`${kit} is not a Godot project`);
+      mkdirSync(ws, { recursive: true });
+      for (const name of readdirSync(kit)) {
+        if (KIT_SKIP.has(name)) continue;
+        cpSync(join(kit, name), join(ws, name), { recursive: true, verbatimSymlinks: true });
+      }
+      this.adopt(id, ws, { ...o, message: o.message ?? `New game from ${src.kitName ?? basename(kit)}` });
+      const m: GameMeta = { id, createdAt, kit: { name: src.kitName ?? basename(kit), source: kit }, credits: [], origin: "kit" };
+      this.writeMeta(m);
+      return o.credits?.length ? this.credit(id, ...o.credits) : m;
+    }
+    const from = src.fromTag;
+    checkGameId(from.gameId);
+    checkVersion(from.version);
+    if (!this.exists(from.gameId)) throw new NotFoundError(`no game ${from.gameId}`);
+    const commit = this.resolve(from.gameId, from.version);
+    const repo = this.repoDir(id);
+    git(["init", "-q", "--bare", "-b", MAIN, repo]);
+    // Only that version's history: fetch the tag's commit into main (tags of the original stay behind).
+    git(["fetch", "-q", "--no-tags", this.repoDir(from.gameId), `${commit}:refs/heads/${MAIN}`], { gitDir: repo });
+    this.attach(id);
+    const parent = this.meta(from.gameId);
+    const m: GameMeta = { id, createdAt, kit: parent.kit, fromTag: { gameId: from.gameId, version: from.version }, credits: [...parent.credits], origin: "tag" };
+    this.writeMeta(m);
+    return o.credits?.length ? this.credit(id, ...o.credits) : m;
+  }
+
+  /**
+   * Makes a game from a ref in another git repo (the migration): that ref's
+   * history becomes the game's `main`, then the workspace is checked out.
+   */
+  importRef(id: string, sourceGitDir: string, ref: string, meta: Omit<GameMeta, "id" | "createdAt" | "credits"> & { credits?: string[] }): GameMeta {
+    checkGameId(id);
+    if (this.exists(id)) throw new Error(`game ${id} already exists`);
+    if (existsSync(this.workspaceDir(id))) throw new Error(`${this.workspaceDir(id)} already exists`);
+    if (!/^refs\/[A-Za-z0-9._/-]+$/.test(ref) || ref.includes("..")) throw new Error(`bad ref ${ref}`);
+    const repo = this.repoDir(id);
+    git(["init", "-q", "--bare", "-b", MAIN, repo]);
+    try {
+      git(["fetch", "-q", "--no-tags", resolve(sourceGitDir), `${ref}:refs/heads/${MAIN}`], { gitDir: repo });
+    } catch (e) {
+      rmSync(repo, { recursive: true, force: true });
+      throw e;
+    }
+    this.attach(id);
+    const m: GameMeta = { ...meta, id, createdAt: new Date().toISOString(), credits: meta.credits ?? [] };
+    this.writeMeta(m);
+    return m;
+  }
+
+  /**
+   * Brings an existing game folder into the store as <id>'s workspace, in
+   * place. A folder that is its own git repo (T-16's playtest versions) keeps
+   * its whole history and tags; uncommitted work is committed first. A plain
+   * folder becomes the first commit. Nothing in the folder is lost (ignored
+   * files such as .godot/ stay where they are).
+   */
+  adopt(id: string, dir: string, o: CreateOptions & { origin?: GameMeta["origin"]; kit?: GameMeta["kit"] } = {}): GameMeta {
+    checkGameId(id);
+    dir = resolve(dir);
+    if (dir !== this.workspaceDir(id)) throw new Error(`a game's workspace must be ${this.workspaceDir(id)}`);
+    if (this.exists(id)) {
+      if (this.isWorkspace(id)) return this.meta(id);
+      throw new Error(`game ${id} already exists`);
+    }
+    if (!existsSync(dir)) throw new Error(`${dir} does not exist`);
+    const repo = this.repoDir(id);
+    const author = o.author ?? STORE_AUTHOR;
+    const dotGit = join(dir, ".git");
+    if (existsSync(dotGit) && statSync(dotGit).isDirectory()) {
+      // Its own repo: commit what is pending, then clone it bare (branches and tags come along).
+      this.commitIn(dir, `Work in progress before moving into the game store`, author);
+      git(["clone", "-q", "--bare", "--no-local", dir, repo]);
+      const cur = git(["symbolic-ref", "--short", "HEAD"], { cwd: dir });
+      if (cur !== MAIN) {
+        git(["branch", "-f", MAIN, cur], { gitDir: repo });
+        git(["symbolic-ref", "HEAD", `refs/heads/${MAIN}`], { gitDir: repo });
+      }
+      git(["remote", "remove", "origin"], { gitDir: repo });
+      rmSync(dotGit, { recursive: true, force: true });
+    } else if (existsSync(dotGit)) {
+      throw new Error(`${dir} is a worktree of another repo`);
+    } else {
+      git(["init", "-q", "--bare", "-b", MAIN, repo]);
+      ensureIgnore(dir);
+      const index = join(repo, "adopt-index");
+      const env = { gitDir: repo, workTree: dir, cwd: dir, author, indexFile: index };
+      git(["add", "-A", "--", "."], env);
+      git(["commit", "-q", "--allow-empty", "-m", o.message ?? "First version in the game store"], env);
+      rmSync(index, { force: true });
+    }
+    this.attach(id);
+    const m: GameMeta = { id, createdAt: new Date().toISOString(), credits: [], origin: o.origin ?? "adopted", kit: o.kit };
+    this.writeMeta(m);
+    return o.credits?.length ? this.credit(id, ...o.credits) : m;
+  }
+
+  /** True when <root>/<id>/ is a live worktree of <id>.git. */
+  isWorkspace(id: string): boolean {
+    const ws = this.workspaceDir(id);
+    if (!existsSync(join(ws, ".git")) || statSync(join(ws, ".git")).isDirectory()) return false;
+    try {
+      const common = git(["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: ws });
+      return resolve(common) === this.repoDir(id);
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Turns the folder at <root>/<id>/ (if any) into a worktree of <id>.git on
+   * main without touching its files: the folder moves aside, git makes an
+   * empty worktree there, the files move back and the index is refreshed.
+   */
+  private attach(id: string): void {
+    const repo = this.repoDir(id);
+    const ws = this.workspaceDir(id);
+    git(["worktree", "prune"], { gitDir: repo });
+    if (!existsSync(ws)) {
+      git(["worktree", "add", "-q", ws, MAIN], { gitDir: repo });
+      return;
+    }
+    const aside = `${ws}.attach-${randomBytes(4).toString("hex")}`;
+    renameSync(ws, aside);
+    try {
+      git(["worktree", "add", "-q", "--no-checkout", ws, MAIN], { gitDir: repo });
+    } catch (e) {
+      renameSync(aside, ws);
+      throw e;
+    }
+    for (const name of readdirSync(aside)) {
+      if (name === ".git") continue;
+      renameSync(join(aside, name), join(ws, name));
+    }
+    rmSync(aside, { recursive: true, force: true });
+    git(["reset", "-q", "--mixed"], { cwd: ws });
+  }
+
+  /**
+   * The game's workspace (a worktree on main) for the harness, merge queue,
+   * live reload and playtests to edit. Made again when it was removed, and
+   * repaired when the data volume moved.
+   */
+  workspace(id: string): string {
+    if (!this.exists(id)) throw new NotFoundError(`no game ${id}`);
+    const ws = this.workspaceDir(id);
+    if (this.isWorkspace(id)) return ws;
+    const repo = this.repoDir(id);
+    if (existsSync(join(ws, ".git"))) {
+      // Moved data volume: the absolute paths in the worktree link are stale.
+      gitRaw(["worktree", "repair", ws], { gitDir: repo, okCodes: [1] });
+      if (this.isWorkspace(id)) return ws;
+      throw new Error(`${ws} is not a workspace of ${id}`);
+    }
+    this.attach(id);
+    return ws;
+  }
+
+  /** Commits everything in the workspace (no-op when nothing changed). Returns main's commit. */
+  commit(id: string, message: string, author: Author = STORE_AUTHOR): string {
+    return this.commitIn(this.workspace(id), message, author);
+  }
+
+  private commitIn(dir: string, message: string, author: Author): string {
+    git(["add", "-A"], { cwd: dir, author });
+    const dirty = git(["status", "--porcelain"], { cwd: dir }) !== "";
+    const hasHead = gitRaw(["rev-parse", "--verify", "-q", "HEAD"], { cwd: dir, okCodes: [1, 128] }).code === 0;
+    if (dirty || !hasHead) git(["commit", "-q", "--allow-empty", "-m", message.slice(0, 2000) || "Update"], { cwd: dir, author });
+    return git(["rev-parse", "HEAD"], { cwd: dir });
+  }
+
+  /** Tags main's current commit as `version` (annotated). A version is never moved: tagging it twice fails. */
+  tag(id: string, version: string, message = `Version ${version}`): Version {
+    checkVersion(version);
+    if (version === MAIN) throw new Error(`"${MAIN}" is not a version name`);
+    if (!this.exists(id)) throw new NotFoundError(`no game ${id}`);
+    const repo = this.repoDir(id);
+    if (gitRaw(["rev-parse", "--verify", "-q", `refs/tags/${version}`], { gitDir: repo, okCodes: [1] }).code === 0) {
+      throw new Error(`${id} already has version ${version}`);
+    }
+    git(["tag", "-a", "-m", message.slice(0, 2000), "--end-of-options", version, `refs/heads/${MAIN}`], { gitDir: repo });
+    return this.listVersions(id).find((v) => v.version === version)!;
+  }
+
+  /** Versions (tags), oldest first. */
+  listVersions(id: string): Version[] {
+    if (!this.exists(id)) throw new NotFoundError(`no game ${id}`);
+    const out = git(["for-each-ref", "--sort=creatordate", "--format=%(refname:strip=2)%00%(objectname)%00%(*objectname)%00%(creatordate:iso-strict)%00%(contents:subject)", "refs/tags"], {
+      gitDir: this.repoDir(id),
+    });
+    if (!out) return [];
+    return out.split("\n").map((line) => {
+      const [version, obj, peeled, date, message] = line.split("\0");
+      return { version, commit: peeled || obj, date, message };
+    });
+  }
+
+  /** The commit a version (a tag, or "main") points at. */
+  resolve(id: string, version: string = MAIN): string {
+    if (!this.exists(id)) throw new NotFoundError(`no game ${id}`);
+    const ref = version === MAIN ? `refs/heads/${MAIN}` : `refs/tags/${checkVersion(version)}`;
+    const r = gitRaw(["rev-parse", "--verify", "-q", "--end-of-options", `${ref}^{commit}`], { gitDir: this.repoDir(id), okCodes: [1, 128] });
+    if (r.code !== 0) throw new NotFoundError(`${id} has no version ${version}`);
+    return r.stdout.toString("utf8").trim();
+  }
+
+  /** A file's bytes at a version (default: main's last commit). */
+  read(id: string, path: string, version: string = MAIN): Buffer {
+    checkRepoPath(path);
+    const commit = this.resolve(id, version);
+    const r = gitRaw(["cat-file", "blob", `${commit}:${path}`], { gitDir: this.repoDir(id), okCodes: [128] });
+    if (r.code !== 0) throw new NotFoundError(`${id}@${version} has no file ${path}`);
+    return r.stdout;
+  }
+
+  /** Every file path at a version. */
+  files(id: string, version: string = MAIN): string[] {
+    const commit = this.resolve(id, version);
+    const out = git(["ls-tree", "-r", "-z", "--name-only", commit], { gitDir: this.repoDir(id) });
+    return out.split("\0").filter(Boolean);
+  }
+
+  /**
+   * A folder with the game at a version, for a world server: "main" is the
+   * workspace; a tag gets a read-only checkout under .versions/ (made once).
+   */
+  checkout(id: string, version: string = MAIN): string {
+    if (version === MAIN) return this.workspace(id);
+    const commit = this.resolve(id, version);
+    const dir = join(this.root, ".versions", checkGameId(id), checkVersion(version));
+    if (existsSync(join(dir, ".git"))) {
+      const at = gitRaw(["rev-parse", "HEAD"], { cwd: dir, okCodes: [128] });
+      if (at.code === 0 && at.stdout.toString().trim() === commit) return dir;
+      rmSync(dir, { recursive: true, force: true });
+    }
+    mkdirSync(dirname(dir), { recursive: true });
+    git(["worktree", "prune"], { gitDir: this.repoDir(id) });
+    git(["worktree", "add", "-q", "--detach", dir, commit], { gitDir: this.repoDir(id) });
+    return dir;
+  }
+
+  /**
+   * Soft delete: the repo, workspace and checkouts move to .trash/ (kept for
+   * an admin to restore); the id reads as missing from then on and can be
+   * reused. Builds in the object store stay.
+   */
+  delete(id: string): string {
+    const m = this.meta(id);
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const dest = join(this.root, ".trash", `${id}-${stamp}`);
+    mkdirSync(dest, { recursive: true });
+    this.writeMeta({ ...m, deletedAt: new Date().toISOString() });
+    const repo = this.repoDir(id);
+    const versions = join(this.root, ".versions", id);
+    if (existsSync(versions)) renameSync(versions, join(dest, "versions"));
+    if (existsSync(this.workspaceDir(id))) renameSync(this.workspaceDir(id), join(dest, "workspace"));
+    renameSync(repo, join(dest, `${id}.git`));
+    gitRaw(["worktree", "prune"], { gitDir: join(dest, `${id}.git`), okCodes: [128] });
+    return dest;
+  }
+
+  /** Soft-deleted games, newest last. */
+  trash(): { id: string; dir: string; deletedAt?: string }[] {
+    const t = join(this.root, ".trash");
+    if (!existsSync(t)) return [];
+    return readdirSync(t)
+      .sort()
+      .map((name) => {
+        const dir = join(t, name);
+        const repo = readdirSync(dir).find((n) => n.endsWith(".git"));
+        const meta = repo && existsSync(join(dir, repo, "buildparty.json")) ? (JSON.parse(readFileSync(join(dir, repo, "buildparty.json"), "utf8")) as GameMeta) : undefined;
+        return { id: repo ? repo.slice(0, -4) : name, dir, deletedAt: meta?.deletedAt };
+      });
+  }
+
+  // ------------------------------------------------------------------ builds
+
+  private buildPrefix(id: string, version: string): string {
+    return `games/${checkGameId(id)}/builds/${version === MAIN ? MAIN : checkVersion(version)}/`;
+  }
+
+  /** Stores a web build (every file under `dir`) for a version in the object store. Returns the file count. */
+  async saveBuild(id: string, version: string, dir: string): Promise<number> {
+    if (!this.objects) throw new Error("no object store configured");
+    if (!this.exists(id)) throw new NotFoundError(`no game ${id}`);
+    const prefix = this.buildPrefix(id, version);
+    const files = walk(dir);
+    for (const f of files) await this.objects.put(prefix + f, readFileSync(join(dir, f)));
+    await this.objects.put(prefix + ".complete", Buffer.from(JSON.stringify({ files, at: new Date().toISOString() })));
+    return files.length;
+  }
+
+  /** The files of a stored web build (empty when there is none or it was not finished). */
+  async buildFiles(id: string, version: string): Promise<string[]> {
+    if (!this.objects) return [];
+    const done = await this.objects.get(this.buildPrefix(id, version) + ".complete");
+    if (!done) return [];
+    return (JSON.parse(done.toString("utf8")) as { files: string[] }).files;
+  }
+
+  /** One file of a stored web build. */
+  async buildFile(id: string, version: string, file: string): Promise<Buffer | undefined> {
+    if (!this.objects) return undefined;
+    return this.objects.get(this.buildPrefix(id, version) + checkRepoPath(file));
+  }
+}
+
+function walk(root: string): string[] {
+  const out: string[] = [];
+  const rec = (d: string) => {
+    for (const n of readdirSync(d)) {
+      const abs = join(d, n);
+      const st = statSync(abs);
+      if (st.isDirectory()) rec(abs);
+      else if (st.isFile()) out.push(relative(root, abs).split(sep).join("/"));
+    }
+  };
+  rec(root);
+  return out.sort();
+}
+
+/** Adds the default ignore lines to <dir>/.gitignore when missing. */
+export function ensureIgnore(dir: string): void {
+  const f = join(dir, ".gitignore");
+  const have = existsSync(f) ? readFileSync(f, "utf8") : "";
+  const lines = have.split("\n");
+  const missing = DEFAULT_IGNORE.filter((l) => !lines.includes(l));
+  if (missing.length) writeFileSync(f, (have && !have.endsWith("\n") ? have + "\n" : have) + missing.join("\n") + "\n");
+}

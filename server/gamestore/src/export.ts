@@ -1,0 +1,195 @@
+/**
+ * Export (T-28): a version of a game as a zip anyone can open in stock
+ * Godot 4.6.3.
+ *
+ *   <gameId>/                 the Godot project at that tag
+ *   <gameId>/README.md        kit, credits, licenses, asset list, how to open
+ *                             (BUILDPARTY.md when the game has its own README.md)
+ *   <gameId>/recipe/          GameSoul.md, style-bible.md, plan.json,
+ *                             assets.json, style frames, demos, plan history,
+ *                             prompts (with a .gdignore so Godot skips it)
+ *
+ * Left out: everything else in .buildparty/ (tokens, run logs, server state),
+ * Godot's .godot/ cache and export credentials, .env files, keys and
+ * certificates, and the CI-only addon. Built with `git archive` straight from
+ * the tag, so files that were never committed cannot leak in.
+ */
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, posix } from "node:path";
+import { git, gitRaw } from "./git.ts";
+import { MAIN, type GameStore } from "./store.ts";
+
+/** Files under .buildparty/ that are the recipe (everything else there stays private). */
+export const RECIPE = [
+  "GameSoul.md",
+  "style-bible.md",
+  "plan.json",
+  "assets.json",
+  "style-frames/",
+  "demos/",
+  "plan-history/",
+  "prompts/",
+];
+
+/** Never exported (git pathspec globs, matched anywhere in the tree). */
+export const EXCLUDE = [
+  ".buildparty/**",
+  ".godot/**",
+  "**/.godot/**",
+  "**/export_credentials.cfg",
+  "**/.env",
+  "**/.env.*",
+  "**/*.pem",
+  "**/*.key",
+  "**/*.p12",
+  "**/*.pfx",
+  "**/*.keystore",
+  "**/*.jks",
+  "**/id_rsa*",
+  "**/id_ed25519*",
+  "addons/buildparty_ci/**",
+];
+
+export function isRecipe(path: string): boolean {
+  if (!path.startsWith(".buildparty/")) return false;
+  const rest = path.slice(".buildparty/".length);
+  if (EXCLUDE_RE.some((r) => r.test(rest))) return false;
+  return RECIPE.some((r) => (r.endsWith("/") ? rest.startsWith(r) : rest === r));
+}
+
+/** The secret-looking names are dropped from the recipe too. */
+const EXCLUDE_RE = [/(^|\/)\.env(\.|$)/, /\.(pem|key|p12|pfx|keystore|jks)$/i, /(^|\/)id_(rsa|ed25519)/, /(^|\/)\.git(\/|$)/];
+
+/** True when a path would be in the export's project part. */
+export function isExported(path: string): boolean {
+  if (path.startsWith(".buildparty/") || path === ".buildparty") return false;
+  const parts = path.split("/");
+  if (parts.includes(".godot")) return false;
+  if (path.startsWith("addons/buildparty_ci/")) return false;
+  const name = parts[parts.length - 1];
+  if (name === "export_credentials.cfg" || name === ".env" || name.startsWith(".env.")) return false;
+  if (EXCLUDE_RE.some((r) => r.test(path))) return false;
+  return true;
+}
+
+export interface ExportResult {
+  filename: string;
+  zip: Buffer;
+  version: string;
+  commit: string;
+  /** Paths in the zip (for tests and logs). */
+  recipe: string[];
+}
+
+interface AssetLine {
+  file?: string;
+  provider?: string;
+  model?: string;
+  license?: string;
+}
+
+/** Builds the export zip for `version` (a tag, or "main" for the last commit). */
+export function exportGame(store: GameStore, id: string, version: string = MAIN): ExportResult {
+  const commit = store.resolve(id, version);
+  const files = store.files(id, version);
+  const recipe = files.filter(isRecipe);
+  const tmp = mkdtempSync(join(tmpdir(), "bp-export-"));
+  try {
+    const add: string[] = [];
+    // Recipe files, each under recipe/<its path inside .buildparty>.
+    for (const f of recipe) {
+      const rel = f.slice(".buildparty/".length);
+      const local = join(tmp, "recipe", rel);
+      mkdirSync(dirname(local), { recursive: true });
+      writeFileSync(local, store.read(id, f, version));
+      const dir = posix.dirname(rel);
+      add.push(`--prefix=${id}/recipe/${dir === "." ? "" : dir + "/"}`, `--add-file=${local}`);
+    }
+    writeFileSync(join(tmp, ".gdignore"), "");
+    add.push(`--prefix=${id}/recipe/`, `--add-file=${join(tmp, ".gdignore")}`);
+    const readmeName = files.includes("README.md") ? "BUILDPARTY.md" : "README.md";
+    const readmeDir = join(tmp, "readme");
+    mkdirSync(readmeDir);
+    writeFileSync(join(readmeDir, readmeName), readme(store, id, version, commit, files, recipe));
+    add.push(`--prefix=${id}/`, `--add-file=${join(readmeDir, readmeName)}`);
+    const zip = gitRaw(
+      [
+        "archive",
+        "--format=zip",
+        ...add,
+        `--prefix=${id}/`,
+        commit,
+        "--",
+        ".",
+        ...EXCLUDE.map((p) => `:(exclude,glob)${p}`),
+      ],
+      { gitDir: store.repoDir(id) },
+    ).stdout;
+    const vname = version === MAIN ? commit.slice(0, 10) : version;
+    return { filename: `${id}-${vname}.zip`, zip, version, commit, recipe: recipe.map((f) => `${id}/recipe/${f.slice(".buildparty/".length)}`) };
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+function section(md: string, heading: RegExp): string | undefined {
+  const lines = md.split("\n");
+  const start = lines.findIndex((l) => /^##\s/.test(l) && heading.test(l));
+  if (start < 0) return undefined;
+  const end = lines.findIndex((l, i) => i > start && /^##?\s/.test(l));
+  return lines
+    .slice(start + 1, end < 0 ? undefined : end)
+    .join("\n")
+    .trim();
+}
+
+function readme(store: GameStore, id: string, version: string, commit: string, files: string[], recipe: string[]): string {
+  const meta = store.meta(id);
+  const text = (f: string) => (files.includes(f) ? store.read(id, f, version).toString("utf8") : undefined);
+  const date = git(["show", "-s", "--format=%cI", commit], { gitDir: store.repoDir(id) });
+  const authors = git(["log", "--format=%aN", commit], { gitDir: store.repoDir(id) })
+    .split("\n")
+    .map((s) => s.trim())
+    .filter((s) => s && s !== "BuildParty");
+  const credits = [...new Set([...meta.credits, ...authors])];
+  const kitMd = text("KIT.md");
+  const attribution = kitMd ? section(kitMd, /attribution/i) : undefined;
+  const licenses = files.filter((f) => isExported(f) && /(^|\/)(LICEN[CS]E|COPYING|NOTICE)(\.[a-z]+)?$/i.test(f));
+  let assets: AssetLine[] = [];
+  const manifest = text(".buildparty/assets.json");
+  if (manifest) {
+    try {
+      assets = ((JSON.parse(manifest) as { assets?: AssetLine[] }).assets ?? []).filter((a) => a && typeof a === "object");
+    } catch {
+      assets = [];
+    }
+  }
+  const cell = (s: unknown) => String(s ?? "").replace(/[|\n\r]/g, " ").slice(0, 200);
+  const out: string[] = [];
+  out.push(`# ${id}`, "");
+  out.push(`Exported from BuildParty: version \`${version === MAIN ? "latest" : version}\` (commit \`${commit.slice(0, 12)}\`, ${date}).`, "");
+  out.push("## Open it", "");
+  out.push("1. Install Godot 4.6.3 (standard build, not .NET) from <https://godotengine.org/download/archive/4.6.3-stable/>.");
+  out.push("2. In the Project Manager, choose Import and pick `project.godot` in this folder.");
+  out.push("3. Press Play (F5). Multiplayer games start offline when no server is given.", "");
+  out.push("## Kit", "");
+  out.push(meta.kit ? `Started from the \`${meta.kit.name}\` kit.` : "No kit recorded.");
+  if (meta.fromTag) out.push("", `Made from \`${meta.fromTag.gameId}\` version \`${meta.fromTag.version}\`.`);
+  if (attribution) out.push("", attribution);
+  out.push("", "## Credits", "");
+  out.push(credits.length ? credits.map((c) => `- ${cell(c)}`).join("\n") : "- The party that made it with BuildParty.");
+  out.push("", "## Licenses", "");
+  out.push(licenses.length ? `License files in this project: ${licenses.map((l) => `\`${l}\``).join(", ")}.` : "No license file in this project.");
+  if (assets.length) {
+    out.push("", "Generated and placeholder assets (from `recipe/assets.json`):", "", "| File | Provider | Model | License |", "|---|---|---|---|");
+    for (const a of assets) out.push(`| ${cell(a.file)} | ${cell(a.provider)} | ${cell(a.model)} | ${cell(a.license)} |`);
+  } else {
+    out.push("", "No generated assets are listed for this version.");
+  }
+  out.push("", "## Recipe", "");
+  out.push(recipe.length ? "How the game was made, in `recipe/`:" : "No recipe files in this version.");
+  for (const f of recipe) out.push(`- \`recipe/${f.slice(".buildparty/".length)}\``);
+  out.push("");
+  return out.join("\n");
+}

@@ -9,7 +9,7 @@
  * and rejection, lane claims during realize, the host's skip).
  */
 import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import type { BoardEvent } from "@buildparty/board";
 import type { BoardState, CalloutRequest, ClientMessage, Session } from "@buildparty/protocol";
 import { BuddyHub, ClaudeBuddyModel, FakeBuddyModel, type BuddyRecord, type MemoryStore } from "../../agents/buddy/src/index.ts";
@@ -48,6 +48,7 @@ import { CalloutRouter, ClaudeCalloutModel, FakeCalloutModel, FileShotStore, typ
 import { gateOf } from "../../agents/producer/src/adapter.ts";
 import { ClaudeModel } from "../../flow/src/model.ts";
 import type { FlowModel } from "../../flow/src/model.ts";
+import type { GameStore } from "../../gamestore/src/index.ts";
 import type { BuddyGateway, BuddyGatewayFactory, CalloutResult, PartyLink } from "./buddy.ts";
 import { calloutDir } from "./callouts.ts";
 import type { Config } from "./config.ts";
@@ -150,6 +151,12 @@ export interface AgentDeps {
   builder?: PlayBuilder;
   /** Where a frozen playtest version is served; default: a copy under the party server's /play/ (T-16). */
   preview?: PreviewDeployer;
+  /**
+   * T-28: the game store. Each party game becomes a store game (its folder is
+   * the store workspace) and every passing harness run is committed to it.
+   * Without it games stay plain folders (tests that do not need history).
+   */
+  gameStore?: GameStore;
   /** Absolute base for image URLs on the Board (Card.imageUrl must be absolute). Default: config.publicUrl or http://localhost:<port>. */
   publicUrl?: string;
   log?: (line: string) => void;
@@ -222,7 +229,7 @@ export class PartyAgents implements BuddyGateway {
     private deps: AgentDeps,
   ) {
     const { config } = deps;
-    this.harness = deps.harness ?? cliHarnessRunner({ fake: true });
+    this.harness = storeCommits(deps.harness ?? cliHarnessRunner({ fake: true }), deps.gameStore, (l) => this.log(l));
     this.builder = deps.builder ?? new DryPlayBuilder();
     this.hub = new BuddyHub({
       store: new SqliteMemoryStore(deps.store, partyId),
@@ -544,6 +551,7 @@ export class PartyAgents implements BuddyGateway {
     const winner = st.cards.find((c) => c.id === result.winnerId);
     const slugSet = this.link.act("setGameSlug", { slug: result.slug });
     if (!slugSet.ok) this.log(`setGameSlug refused: ${slugSet.error.code}`);
+    this.intoStore(result.slug, result.gameDir);
     const models = this.models;
     const base = (this.deps.publicUrl ?? config.publicUrl ?? `http://localhost:${config.port}`).replace(/\/+$/, "");
     const frames: StyleFrameProvider = new AssetStyleFrames({
@@ -585,6 +593,21 @@ export class PartyAgents implements BuddyGateway {
     }, 1000);
     this.ticker.unref?.();
     this.changed();
+  }
+
+  /** T-28: the Director's new game folder becomes a store game in place (once), credited to this party. */
+  private intoStore(slug: string, gameDir: string): void {
+    const games = this.deps.gameStore;
+    if (!games) return;
+    try {
+      if (resolve(gameDir) !== games.workspaceDir(slug)) return void this.log(`game store: ${gameDir} is outside ${games.root}, left as a folder`);
+      if (!games.exists(slug)) games.adopt(slug, gameDir, { message: "The Director's GameSoul" });
+      games.addParty(slug, this.partyId);
+      const names = this.link.board().members.map((m) => m.name);
+      if (names.length) games.credit(slug, ...names);
+    } catch (e) {
+      this.log(`game store: ${(e as Error).message}`);
+    }
   }
 
   private onRealizeEvent(e: RealizeEvent): void {
@@ -690,6 +713,26 @@ export class PartyAgents implements BuddyGateway {
 }
 
 /** The room's gateway factory: one PartyAgents per party. */
+/**
+ * T-28: a harness run that passed on a store game's workspace is committed to
+ * the game's repo (one commit per task); failed runs leave no commit.
+ */
+export function storeCommits(run: HarnessRunner, games: GameStore | undefined, log: (l: string) => void = () => undefined): HarnessRunner {
+  if (!games) return run;
+  return async (call) => {
+    const r = await run(call);
+    const id = basename(resolve(call.gameDir));
+    try {
+      if (r.status === "passed" && games.exists(id) && resolve(call.gameDir) === games.workspaceDir(id)) {
+        games.commit(id, `${call.taskId ? `${call.taskId}: ` : ""}${call.task}`.slice(0, 300));
+      }
+    } catch (e) {
+      log(`game store commit: ${(e as Error).message}`);
+    }
+    return r;
+  };
+}
+
 export function partyAgents(deps: AgentDeps): BuddyGatewayFactory {
   return (partyId) => new PartyAgents(partyId, deps);
 }
