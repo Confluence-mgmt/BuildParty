@@ -23,7 +23,7 @@ loop, which records the error signature and fix.
 ## How to test it
 
 - `make gates-test` (mocked reviewer, request snapshot); input demos on real
-  Godot in `tests/godot/demos.test.ts`. Live: `make gates-live` (paid).
+  Godot in `server/gates/tests/godot/demos.test.ts`. Live: `make gates-live` (paid).
 
 ## Limits
 
