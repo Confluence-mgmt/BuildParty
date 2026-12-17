@@ -139,6 +139,16 @@ class CheckTest(Fixture):
         (self.tmp / "docs/tasks/T-10-gamma.md").unlink()
         self.assertFailsWithFix(r"T-10-gamma\.md.*(missing|does not exist)")
 
+    def test_order_is_checked_across_a_split_index(self) -> None:
+        p = self.tmp / "docs/tasks/README.md"
+        text = p.read_text().replace("- [T-02b-beta-fix.md]", "\nstray text\n\n- [T-02b-beta-fix.md]")
+        text = text.replace("- [T-01-alpha.md](T-01-alpha.md): T-01: alpha\n", "")
+        p.write_text(text + "- [T-01-alpha.md](T-01-alpha.md): T-01: alpha\n")
+        self.assertFailsWithFix(r"split|out of order")
+        self.assertEqual(tool("fix", root=self.tmp).returncode, 0)
+        order = re.findall(r"^- \[(T-[^\]]+)\]", p.read_text(), re.M)
+        self.assertEqual(order, ["T-01-alpha.md", "T-02-beta.md", "T-02b-beta-fix.md", "T-10-gamma.md"])
+
     def test_duplicate_index_line_fails(self) -> None:
         p = self.tmp / "docs/tasks/README.md"
         p.write_text(p.read_text() + "- [T-10-gamma.md](T-10-gamma.md): T-10: gamma\n")
@@ -191,6 +201,34 @@ class GenerateTest(Fixture):
         text = (self.tmp / "docs/PROGRESS.md").read_text()
         self.assertIn("[task](tasks/T-02b-beta-fix.md)", text)
         self.assertNotIn("../tasks/", text)
+
+    def test_link_titles_and_code_spans(self) -> None:
+        write(self.tmp / "docs/progress/T-01.md",
+              '## T-01: alpha\n\n[t](../tasks/T-01-alpha.md "title") and `[x](../keep.md)`\n\n'
+              '```\n[y](../keep2.md)\n```\n')
+        tool("gen-progress", root=self.tmp)
+        text = (self.tmp / "docs/PROGRESS.md").read_text()
+        self.assertIn('[t](tasks/T-01-alpha.md "title")', text)
+        self.assertIn("`[x](../keep.md)`", text)
+        self.assertIn("[y](../keep2.md)", text)
+
+    def test_generated_links_resolve(self) -> None:
+        # Every relative link in the real generated PROGRESS.md points at a real file.
+        text = (ROOT / "docs/PROGRESS.md").read_text()
+        text = re.sub(r"(?ms)^```.*?^```", "", text)
+        text = re.sub(r"`[^`]*`", "", text)
+        broken = []
+        for target in re.findall(r"\]\(([^)\s#]+)", text):
+            if re.match(r"^[a-z][a-z0-9+.-]*:", target) or target.startswith("/"):
+                continue
+            if not (ROOT / "docs" / target).exists():
+                broken.append(target)
+        self.assertEqual(broken, [])
+
+    def test_root_without_value_is_a_usage_error(self) -> None:
+        r = subprocess.run(["node", str(TOOL), "check", "--root"], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("usage", r.stderr)
 
     def test_generator_is_deterministic(self) -> None:
         a = (self.tmp / "docs/PROGRESS.md").read_bytes()

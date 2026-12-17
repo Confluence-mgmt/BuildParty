@@ -66,6 +66,13 @@ The rules for every worker:
   Sorted insertion is what keeps GitHub merges clean: two PRs only touch
   the same lines when their numbers are neighbours. If GitHub still reports
   a conflict, merge main locally (union applies), run `make docs-fix`, push.
+- A local union merge of `docs/PROGRESS.md` can drop or misorder lines.
+  Never commit that result: run `make docs-fix`, which rebuilds it from
+  `docs/progress/` (the check fails until you do).
+- New tasks in one wave get consecutive numbers (T-53, T-54), so their index
+  lines and progress sections are neighbours and can still conflict in a
+  GitHub merge. Follow-up proposal: a workflow that merges main into an open
+  PR and runs `make docs-fix` when only docs files conflict.
 - Two PRs whose progress files are neighbours in task order can still touch
   adjacent lines of the generated `PROGRESS.md`; the same local merge plus
   `make docs-fix` fixes it.

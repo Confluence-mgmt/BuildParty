@@ -1878,6 +1878,10 @@ merge in a temp git repo with a no-union control).
   index or `PROGRESS.md` lines conflicted, keep both sides, then fix.
 - GitHub's PR merge ignores `merge=union`; sorted insertion is what keeps
   those merges clean.
+- Follow-up proposal (from review): wave tasks get consecutive numbers, so
+  their lines are neighbours and can still conflict in a GitHub merge. A
+  workflow that merges main into an open PR and runs `make docs-fix` when
+  only docs files conflict would remove that last case.
 
 <!-- docs/progress/T-52.md -->
 

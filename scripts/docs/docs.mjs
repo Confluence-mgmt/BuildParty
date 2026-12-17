@@ -80,14 +80,21 @@ function checkIndex(root, idx, errors) {
   }
   const lines = read(root, idx.readme).split("\n");
   const seen = new Set();
-  for (const run of runs(lines)) {
-    for (let k = 1; k < run.length; k++) {
-      const a = keyOf(run[k - 1].target, idx.pattern);
-      const b = keyOf(run[k].target, idx.pattern);
-      if (compareKeys(a, b) > 0) {
-        errors.push(`${idx.readme}:${run[k].i + 1}: out of order: ${run[k].target} must come before ${run[k - 1].target}`);
-      }
+  const all = runs(lines);
+  if (all.length > 1) {
+    errors.push(`${idx.readme}:${all[1][0].i + 1}: the index is split by a non-index line; keep every line in one list`);
+  }
+  // Order is checked across every index line in the file, not only within a run.
+  const entries = all.flat();
+  for (let k = 1; k < entries.length; k++) {
+    const a = keyOf(entries[k - 1].target, idx.pattern);
+    const b = keyOf(entries[k].target, idx.pattern);
+    if (compareKeys(a, b) > 0) {
+      errors.push(`${idx.readme}:${entries[k].i + 1}: out of order: ${entries[k].target} must come before ${entries[k - 1].target}`);
     }
+  }
+  {
+    const run = entries;
     for (const e of run) {
       if (seen.has(e.target)) errors.push(`${idx.readme}:${e.i + 1}: duplicate line for ${e.target}`);
       seen.add(e.target);
@@ -110,14 +117,14 @@ function sortIndex(root, idx) {
   const missing = mdFiles(root, idx.dir)
     .filter((f) => !listed.has(f))
     .map((f) => ({ line: `- [${f}](${f}): ${title(root, path.posix.join(idx.dir, f))}`, target: f }));
+  // Every index line ends up in one sorted list where the first run was.
   const seen = new Set();
+  const sorted = [...all.flat(), ...missing]
+    .filter((e) => (seen.has(e.target) ? false : seen.add(e.target)))
+    .sort((a, b) => compareKeys(keyOf(a.target, idx.pattern), keyOf(b.target, idx.pattern)));
   const replace = new Map();
   all.forEach((run, n) => {
-    const entries = n === all.length - 1 ? [...run, ...missing] : run;
-    const sorted = entries
-      .filter((e) => (seen.has(e.target) ? false : seen.add(e.target)))
-      .sort((a, b) => compareKeys(keyOf(a.target, idx.pattern), keyOf(b.target, idx.pattern)));
-    replace.set(run[0].i, { end: run[run.length - 1].i, lines: sorted.map((e) => e.line) });
+    replace.set(run[0].i, { end: run[run.length - 1].i, lines: n === 0 ? sorted.map((e) => e.line) : [] });
   });
   const out = [];
   for (let i = 0; i < lines.length; i++) {
@@ -148,13 +155,26 @@ function progressFiles(root, errors = []) {
 }
 
 // Links in docs/progress/*.md are relative to docs/progress/; PROGRESS.md sits in docs/.
-function rewriteLinks(text) {
-  return text.replace(/\]\(([^)\s]+)\)/g, (all, target) => {
+// Code (fenced blocks and inline spans) is left as written.
+function rewriteTargets(text) {
+  return text.replace(/\]\(([^)\s]+)(\s+"[^"]*")?\)/g, (all, target, title = "") => {
     if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("#") || target.startsWith("/")) return all;
     const [p, ...frag] = target.split("#");
     const moved = path.posix.normalize(path.posix.join("progress", p));
-    return `](${[moved, ...frag].join("#")})`;
+    return `](${[moved, ...frag].join("#")}${title})`;
   });
+}
+
+export function rewriteLinks(text) {
+  let fenced = false;
+  return text.split("\n").map((line) => {
+    if (/^\s*(```|~~~)/.test(line)) {
+      fenced = !fenced;
+      return line;
+    }
+    if (fenced) return line;
+    return line.split(/(`[^`]*`)/).map((part, i) => (i % 2 ? part : rewriteTargets(part))).join("");
+  }).join("\n");
 }
 
 const HEADER = `# Progress
@@ -196,6 +216,10 @@ function main(argv) {
   const at = args.indexOf("--root");
   let root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
   if (at >= 0) {
+    if (!args[at + 1]) {
+      console.error("usage: node scripts/docs/docs.mjs <check|gen-progress|sort|fix> [--root DIR]");
+      return 2;
+    }
     root = path.resolve(args[at + 1]);
     args.splice(at, 2);
   }
