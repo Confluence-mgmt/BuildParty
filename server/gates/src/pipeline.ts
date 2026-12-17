@@ -63,6 +63,7 @@ export class GatePipeline implements GateRunner {
     }
 
     // 1. Build check.
+    input.onGate?.("build");
     const build = await this.gates.build.run(input.copyDir, join(input.outDir, "build"));
     if (!build.ok) {
       const reason = buildReason(build);
@@ -73,6 +74,7 @@ export class GatePipeline implements GateRunner {
     outcomes.push({ gate: "build", ok: true, reason: `Builds: ${build.steps.map((s) => s.name).join(", ")} passed.` });
 
     // 2a. Input demo (T-08c): the worker's scripted proof that the mechanic works.
+    input.onGate?.("playtest");
     const d = await this.demo(input);
     if ("reason" in d) {
       outcomes.push({ gate: "playtest", ok: false, reason: d.reason });
@@ -106,6 +108,7 @@ export class GatePipeline implements GateRunner {
       outcomes.push({ gate: "reviewer", ok: false, reason });
       return finish({ accepted: false, failedGate: "reviewer", reason, screenshots: [] });
     }
+    input.onGate?.("reviewer");
     const rv = await this.gates.reviewer.review({
       task: input.task,
       acceptance: input.acceptance,
