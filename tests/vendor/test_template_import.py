@@ -32,6 +32,11 @@ class TemplateImportTest(unittest.TestCase):
                 self.assertTrue(r["ok"], r)
                 self.assertGreater(r["loaded"], 0)
 
+    def test_timeout_reported_as_failure(self) -> None:
+        code, out = template_check.run(["bash", "-c", "echo started; sleep 5"], 1)
+        self.assertEqual(code, 124)
+        self.assertIn("TIMEOUT", out)
+
     def test_checker_catches_parse_error(self) -> None:
         with tempfile.TemporaryDirectory() as t:
             p = Path(t) / "broken"

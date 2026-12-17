@@ -37,10 +37,10 @@ def godot_bin() -> Path:
     """$GODOT_BIN, else T-02's pinned stock Godot (installed into the shared cache)."""
     if os.environ.get("GODOT_BIN"):
         return Path(os.environ["GODOT_BIN"])
-    out = subprocess.run(
-        ["bash", str(INSTALL_GODOT)], check=True, capture_output=True, text=True
-    ).stdout.strip().splitlines()[-1]
-    return Path(out)
+    p = subprocess.run(["bash", str(INSTALL_GODOT)], capture_output=True, text=True)
+    if p.returncode != 0:
+        raise RuntimeError(f"{INSTALL_GODOT.name} failed ({p.returncode}):\n{p.stderr}")
+    return Path(p.stdout.strip().splitlines()[-1])
 
 
 def run(cmd: list[str], timeout: int) -> tuple[int, str]:

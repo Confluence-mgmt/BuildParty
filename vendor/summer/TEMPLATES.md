@@ -2,8 +2,8 @@
 
 This file is ours; the rest of `vendor/summer/` is upstream. Tested by the
 T-03 worker on 2026-12-17 with the official stock builds **Godot 4.8-stable**
-(latest 4.x stable; T-02 had not pinned a version yet) and **Godot
-4.6.3-stable** (the version the templates declare, `>=4.6`).
+(latest 4.x stable, kept for reference) and **Godot 4.6.3-stable** (the
+version T-02 pins for CI, and the one the templates declare, `>=4.6`).
 
 Method (`scripts/vendor/template_check.py` does the same for one template):
 a clean copy, `godot --headless --import`, then Genex's check script

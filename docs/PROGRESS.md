@@ -70,6 +70,8 @@ from one sentence.
   imports, loads and runs the three committed templates headless with T-02's
   pinned Godot (`scripts/ci/install-godot.sh`, shared cache), or `$GODOT_BIN`.
   TEMPLATES.md also records 4.8-stable results, in case the pin moves.
+  Follow-up for a CI task: the `test` job has no Godot cache, so it downloads
+  Godot each run; give it the Godot jobs' cache and a `timeout-minutes`.
 - **Debug protocol (T-03).** `docs/decisions/0003-debug-protocol.md`; the
   debugger agent appends verified fixes to `docs/debug-log.md`.
 
