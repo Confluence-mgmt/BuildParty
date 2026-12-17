@@ -16,6 +16,7 @@ import { connect, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import type { ProxyTarget } from "./types.ts";
 import { SAFE_ID } from "./util.ts";
+import { closeFrame, FrameMeter, type MessageCaps } from "./wsframes.ts";
 
 export const PLAY_PATH = /^\/play\/([^/?#]+)\/?(\?.*)?$/;
 
@@ -42,6 +43,12 @@ export interface PlayProxyOptions {
   perTicket?: number;
   /** T-32a: failed attempts per client: `burst` at once, refilled at `perMinute`. Default 10 and 10. */
   failures?: { perMinute: number; burst: number };
+  /**
+   * T-41: caps on what each client connection sends (message size, frames per
+   * second); a client past them is closed (1009 too big, 1008 too many).
+   * Without it bytes are piped unread, as before.
+   */
+  messages?: MessageCaps;
 }
 
 /** Token bucket per key (failed /play attempts). */
@@ -189,8 +196,29 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): PlayPro
       const prior = req.headers["x-forwarded-for"];
       lines.push(`X-Forwarded-For: ${prior ? `${String(prior)}, ${ip}` : ip}`);
       upstream.write(lines.join("\r\n") + "\r\n\r\n");
-      if (head.length) upstream.write(head);
-      client.pipe(upstream);
+      if (!opts.messages) {
+        if (head.length) upstream.write(head);
+        client.pipe(upstream);
+        upstream.pipe(client);
+        return;
+      }
+      // T-41: every client byte passes the frame meter before it goes upstream.
+      const meter = new FrameMeter(opts.messages);
+      const forward = (chunk: Buffer): void => {
+        const v = meter.feed(chunk);
+        if (v) {
+          // Stop forwarding, send the client a close frame, then drop both sides.
+          client.off("data", forward);
+          upstream.unpipe(client);
+          if (client.writable) client.end(closeFrame(v.code, v.reason), () => end());
+          setTimeout(end, 1000).unref?.();
+          return;
+        }
+        if (!upstream.write(chunk)) client.pause();
+      };
+      upstream.on("drain", () => client.resume());
+      if (head.length) forward(head);
+      client.on("data", forward);
       upstream.pipe(client);
     });
     upstream.once("error", () => {

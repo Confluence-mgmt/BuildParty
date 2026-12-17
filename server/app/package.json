@@ -9,7 +9,8 @@
     "start": "tsx src/main.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test --test-concurrency=1 tests/*.test.ts",
-    "test:live": "node --import tsx --test --test-concurrency=1 tests/live/*.test.ts"
+    "test:live": "node --import tsx --test --test-concurrency=1 tests/live/*.test.ts",
+    "routes": "tsx src/routes-doc.ts"
   },
   "engines": {
     "node": ">=20"
