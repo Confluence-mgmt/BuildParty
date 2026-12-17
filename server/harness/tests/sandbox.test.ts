@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 import { hostAllowed } from "../src/netproxy.ts";
 import { netnsAvailable, prlimitAvailable, runSandboxed, type SandboxOptions } from "../src/sandbox.ts";
@@ -200,6 +202,22 @@ test("host Unix sockets are unreachable from confined code", { skip: !netnsAvail
     srv.close();
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("confinement works when /etc/fstab names the root by UUID (GitHub runners)", { skip: !netnsAvailable() && "no unprivileged namespaces here" }, () => {
+  // mount(8) used to look "/" up in fstab on remount and fail: "can't find UUID=...".
+  const dir = mkdtempSync(join(tmpdir(), "bp-fstab-"));
+  const fstab = join(dir, "fstab");
+  writeFileSync(fstab, "UUID=00000000-dead-beef-0000-000000000000 / ext4 defaults 0 1\n");
+  const priv = join(dir, "priv");
+  mkdirSync(priv);
+  const confine = fileURLToPath(new URL("../src/confine.sh", import.meta.url));
+  const r = spawnSync("unshare", ["-rm", "--", "sh", "-c",
+    `mount --bind "${fstab}" /etc/fstab && unshare -rmpf --mount-proc -- bash "${confine}" "${priv}" -- sh -c 'touch /etc/bp-x 2>/dev/null || echo RO_OK'`],
+  { encoding: "utf8", timeout: 90_000 });
+  rmSync(dir, { recursive: true, force: true });
+  assert.equal(r.status, 0, r.stderr.split("\n").filter((l) => l.startsWith("confine.sh")).join("\n"));
+  assert.match(r.stdout, /RO_OK/);
 });
 
 test("prlimit missing: refused when isolation is required", async () => {
