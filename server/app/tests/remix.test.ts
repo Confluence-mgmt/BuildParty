@@ -165,6 +165,11 @@ test("only published games: unknown, private and unpublished look the same (404)
   pubs.publish("quiet-game", { version: "bp-v1", title: "Quiet Game", visibility: "private" });
   assert.equal((await get("/games/quiet-game/remix-info")).status, 404);
   assert.equal((await postJson(base, "/games/quiet-game/remix", {})).status, 404);
+  // A private game with a saved world answers 404 like any other, never "no-world" or a party.
+  const qw = worlds.world("p-quiet-game", "quiet-game");
+  worlds.addSave(qw.id, makeSave({ coins: 1 }));
+  assert.equal((await postJson(base, "/games/quiet-game/remix", { start: "world" })).status, 404);
+  assert.equal((await postJson(base, "/games/no-such-game/remix", { start: "world" })).status, 404);
   pubs.unpublish("quiet-game");
   assert.equal((await postJson(base, "/games/quiet-game/remix", {})).status, 404);
   const wrong = await postJson(base, "/games/crate-quest/remix", { version: "main" });

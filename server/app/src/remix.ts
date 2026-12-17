@@ -22,7 +22,7 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 import { PartyMode } from "@buildparty/protocol";
 import { GAME_ID, type GameStore } from "../../gamestore/src/index.ts";
-import { copyWorld, createRemix, creditChain, discardRemix, latestSave, remixInfo, RemixError, type PublishedLookup, type WorldsLike } from "../../remix/src/index.ts";
+import { copyWorld, createRemix, creditChain, discardRemix, latestSave, remixable, remixInfo, RemixError, type PublishedLookup, type WorldsLike } from "../../remix/src/index.ts";
 import type { Store } from "./db.ts";
 import type { PartyRoom } from "./room.ts";
 
@@ -82,6 +82,8 @@ export function mountRemix(app: express.Application, d: RemixDeps): void {
     const body = RemixBody.safeParse(req.body ?? {});
     if (!body.success) return void res.status(400).json({ error: z.prettifyError(body.error) });
     const { start = "fresh", version, ...party } = body.data;
+    // Not remixable answers 404 before anything else, so the world check can't tell a private game has saves.
+    if (!d.games.exists(id) || !remixable(d.published(id))) return void res.status(404).json({ error: "this game isn't published", code: "not-published" });
     if (start === "world" && !hasWorld(id)) return void res.status(409).json({ error: "this game has no saved world yet; start fresh instead", code: "no-world" });
     // The same per-IP limit as POST /parties, taken before a game repo is made.
     if (!d.allowCreate(req)) return void res.status(429).json({ error: "too many parties, try again in a minute" });

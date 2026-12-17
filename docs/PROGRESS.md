@@ -291,6 +291,12 @@ Optional; accounts work without any of these.
    "which world" picker could come later.
 5. T-31: a game taken down should also be unpublished in the lookup, so its
    remixes show "original removed" (no title).
+6. A game with no `buildparty.json` (legacy repos only) reports `createdAt`
+   from the repo folder's time, which can change; a remix of one may later
+   read "original removed". Fix: write the meta file on first read.
+7. `remix.genre` is matched by `genreFor`; a GameSoul genre label it doesn't
+   know lets a winning change pick the genre. Map it to a known genre id at
+   remix time if that shows up.
 
 ## M2: what needs Mike
 
