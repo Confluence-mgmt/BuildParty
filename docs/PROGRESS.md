@@ -284,6 +284,11 @@ each, 2 attempts) is under $10 and has never run: Mike-funded follow-up.
    game" race).
 10. Godot runs are capped at 4 per parse-gate run only; web exports and
     other games' gates are not capped together (one app-wide semaphore).
+11. CI found a web client dropped after an app restart: Godot's default
+    3 s auth window ran out on a busy runner ("did not authenticate") and
+    the client never retried. Net now gives 15 s (`AUTH_TIMEOUT_S`); an
+    unauthenticated connection holds a /play slot that long (T-32 proxy
+    follow-up), and a dropped client still has no auto-reconnect.
 
 ## M4: what needs Mike
 
