@@ -16,7 +16,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 
 | Task | State |
 |---|---|
-| T-04 Hosted web preview | Code merged in PR #4. Secrets set by Mike 2026-12-17; [T-04b](tasks/T-04b-preview-deploy-proof.md) is proving the live deploy now. Remaining: the last two checks (PR preview comment, production link). Follow-up [T-04b](tasks/T-04b-preview-deploy-proof.md) owns finishing it: once secrets exist, re-run `preview` on any PR, confirm the `buildparty-preview` comment and live link, write the production URL under "Play links", move T-04 and T-04b to Done. |
+| T-04 Hosted web preview | Code merged in PR #4. Secrets set by Mike 2026-12-17; [T-04b](tasks/T-04b-preview-deploy-proof.md) is proving the live deploy now. First deploy created the Pages project and hit the 25 MiB file limit (36 MiB wasm); fixed by gzipping big files plus a fetch shim (decision 0005). Remaining: the last two checks (PR preview comment, production link). Follow-up [T-04b](tasks/T-04b-preview-deploy-proof.md) owns finishing it: once secrets exist, re-run `preview` on any PR, confirm the `buildparty-preview` comment and live link, write the production URL under "Play links", move T-04 and T-04b to Done. |
 
 ## Next (M0 and M1)
 
