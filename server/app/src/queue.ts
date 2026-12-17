@@ -22,6 +22,7 @@
 import { execFile } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { checkPartyProject, godotEnv, type GodotEnv } from "../../gamehost/src/index.ts";
 import type { HarnessCall, HarnessOutcome, HarnessRunner } from "../../agents/producer/src/adapter.ts";
 import type { GateReport, GateRunner } from "../../harness/src/types.ts";
 import { createWorkerCopy } from "../../harness/src/workspace.ts";
@@ -227,9 +228,10 @@ function diff(base: FileMap, work: FileMap): { files: FileMap; before: FileMap }
 }
 
 /** Runs Godot without blocking the party server's event loop; never rejects. */
-function godotRun(godot: string, args: string[], timeoutMs: number): Promise<string> {
+function godotRun(godot: string, args: string[], timeoutMs: number, env: GodotEnv): Promise<string> {
   return new Promise((res) => {
-    execFile(godot, args, { encoding: "utf8", timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+    // T-26b: party code runs in this editor run: allowlisted env only (no app secrets).
+    execFile(godot, args, { encoding: "utf8", timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, env: env.env }, (err, stdout, stderr) => {
       res(`${stdout ?? ""}${stderr ?? ""}${err && (err as { killed?: boolean }).killed ? "\nParse Error: the Godot check timed out" : ""}`);
     });
   });
@@ -261,7 +263,15 @@ export function rebaseGate(godot: string | undefined, liveDir: string, classCach
       const copy = readTree(input.copyDir);
       const scripts = [...copy].filter(([f, d]) => f.endsWith(".gd") && !(live.get(f)?.equals(d!) ?? false)).map(([f]) => f);
       const errors: string[] = [];
-      if (godot && scripts.length) {
+      // T-26b: refuse editor code (plugins, @tool, GDExtension) before Godot opens the copy.
+      const safe = checkPartyProject(input.copyDir);
+      if (!safe.ok) {
+        writeFileSync(join(input.outDir, "rebase-gate.log"), `${safe.reason}\n`);
+        return refused(safe.reason);
+      }
+      const genv = godot && scripts.length ? godotEnv() : undefined;
+      try {
+      if (godot && genv && scripts.length) {
         const classesMoved =
           scripts.some((f) => classNameOf(copy.get(f)) !== classNameOf(live.get(f))) ||
           [...live.keys()].some((f) => f.endsWith(".gd") && !copy.has(f) && classNameOf(live.get(f)) !== "");
@@ -277,7 +287,7 @@ export function rebaseGate(godot: string | undefined, liveDir: string, classCach
           mkdirSync(join(input.copyDir, ".godot"), { recursive: true });
           copyFileSync(cache!, join(input.copyDir, ".godot", "global_script_class_cache.cfg"));
         } else {
-          await godotRun(godot, ["--headless", "--path", input.copyDir, "--import"], 180_000);
+          await godotRun(godot, ["--headless", "--path", input.copyDir, "--import"], 180_000, genv);
         }
         // At most 4 Godots at once (each is 100-200 MB).
         const outs: string[] = new Array(scripts.length);
@@ -285,7 +295,7 @@ export function rebaseGate(godot: string | undefined, liveDir: string, classCach
         await Promise.all(
           Array.from({ length: Math.min(4, scripts.length) }, async () => {
             for (let i = next++; i < scripts.length; i = next++)
-              outs[i] = await godotRun(godot, ["--headless", "--path", input.copyDir, "--check-only", "--script", `res://${scripts[i]}`], 60_000);
+              outs[i] = await godotRun(godot, ["--headless", "--path", input.copyDir, "--check-only", "--script", `res://${scripts[i]}`], 60_000, genv);
           }),
         );
         // --script mode loads no autoloads, so "Identifier not found: <Autoload>" (a Compile Error) is noise; a parse error is not.
@@ -298,6 +308,9 @@ export function rebaseGate(godot: string | undefined, liveDir: string, classCach
           ),
         );
       }
+      } finally {
+        genv?.dispose();
+      }
       const ok = errors.length === 0;
       const reason = ok ? `${scripts.length} changed script(s) parse on top of the live game${godot ? "" : " (no Godot: not checked)"}` : errors.slice(0, 5).join("\n");
       writeFileSync(join(input.outDir, "rebase-gate.log"), `${reason}\n`);
@@ -309,7 +322,11 @@ export function rebaseGate(godot: string | undefined, liveDir: string, classCach
             screenshots: [],
             usage: { costUsd: 0, turns: 0 },
           }
-        : { accepted: false, failedGate: "build", reason, gates: [{ gate: "build", ok: false, reason }], screenshots: [], usage: { costUsd: 0, turns: 0 } };
+        : refused(reason);
     },
   };
+}
+
+function refused(reason: string): GateReport {
+  return { accepted: false, failedGate: "build", reason, gates: [{ gate: "build", ok: false, reason }], screenshots: [], usage: { costUsd: 0, turns: 0 } };
 }

@@ -1,0 +1,122 @@
+/**
+ * T-26b lint: every place the server code starts Godot must give it the
+ * allowlisted env from godotEnv() (server/gamehost/src/godot-env.ts). Node's
+ * spawn and execFile pass the whole process.env when no env is given, so both
+ * a missing env and one built from process.env fail.
+ *
+ * A Godot spawn is a spawn/execFile call (sync or not) whose command mentions
+ * godot (a variable, `this.o.godot`, ...) or is a launch spec's `spec.cmd`.
+ * Shell scripts that only install Godot (install-godot.sh) run no party code
+ * and are skipped. Godot runs through the harness's ProcessSandbox
+ * (runSandboxed) are not spawn calls: the sandbox builds its own clean env.
+ */
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+
+export interface SpawnFinding {
+  file: string;
+  line: number;
+  call: string;
+  problem: string;
+}
+
+const CALL = /\b(spawn|spawnSync|execFile|execFileSync|exec|execSync|fork)\s*\(/g;
+
+/** The text between a call's parentheses (strings, templates and nesting respected). */
+function argsAt(src: string, open: number): string {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = open; i < src.length; i++) {
+    const c = src[i]!;
+    if (quote) {
+      if (c === "\\") i++;
+      else if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") quote = c;
+    else if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") {
+      depth--;
+      if (depth === 0) return src.slice(open + 1, i);
+    }
+  }
+  return src.slice(open + 1);
+}
+
+/** The first top-level argument. */
+function firstArg(args: string): string {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = 0; i < args.length; i++) {
+    const c = args[i]!;
+    if (quote) {
+      if (c === "\\") i++;
+      else if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") quote = c;
+    else if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") depth--;
+    else if (c === "," && depth === 0) return args.slice(0, i).trim();
+  }
+  return args.trim();
+}
+
+function isGodotCommand(cmd: string): boolean {
+  if (/install-godot|\.sh\b/.test(cmd)) return false;
+  return /godot/i.test(cmd) || /^spec\.cmd$/.test(cmd);
+}
+
+/** Findings in one file's source text. */
+export function lintSource(file: string, text: string): SpawnFinding[] {
+  const out: SpawnFinding[] = [];
+  // Comments (kept as blank lines, so line numbers stay right) are not calls.
+  const src = text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " ")).replace(/^\s*\/\/.*$/gm, "");
+  for (const m of src.matchAll(CALL)) {
+    const before = src.slice(Math.max(0, m.index! - 1), m.index!);
+    if (before === "." && m[1] === "exec") continue; // regex.exec(...)
+    const open = m.index! + m[0].length - 1;
+    const args = argsAt(src, open);
+    const cmd = firstArg(args);
+    if (!isGodotCommand(cmd)) continue;
+    const line = src.slice(0, m.index!).split("\n").length;
+    const call = `${m[1]}(${cmd}, ...)`;
+    if (/process\.env/.test(args)) out.push({ file, line, call, problem: "passes process.env to Godot (use godotEnv())" });
+    else if (!/\benv\s*:/.test(args)) out.push({ file, line, call, problem: "starts Godot without an env, so it inherits process.env (use godotEnv())" });
+    else if (!/godotEnv|genv|godotEnvFor|\benv\.env\b/.test(args)) out.push({ file, line, call, problem: "starts Godot with an env that is not from godotEnv()" });
+  }
+  return out;
+}
+
+function tsFiles(dir: string, out: string[] = []): string[] {
+  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+    if (ent.name === "node_modules" || ent.name.startsWith(".")) continue;
+    const p = join(dir, ent.name);
+    if (ent.isDirectory()) tsFiles(p, out);
+    else if (/\.(ts|mts|mjs|js)$/.test(ent.name) && !ent.name.endsWith(".d.ts")) out.push(p);
+  }
+  return out;
+}
+
+/** Every server source file (server/<pkg>/src and server/agents/<pkg>/src). */
+export function lintServer(repo: string): SpawnFinding[] {
+  const roots: string[] = [];
+  const server = join(repo, "server");
+  for (const pkg of readdirSync(server, { withFileTypes: true })) {
+    if (!pkg.isDirectory()) continue;
+    if (pkg.name === "agents") {
+      for (const a of readdirSync(join(server, "agents"), { withFileTypes: true })) if (a.isDirectory()) roots.push(join(server, "agents", a.name, "src"));
+    } else roots.push(join(server, pkg.name, "src"));
+  }
+  const findings: SpawnFinding[] = [];
+  for (const root of roots) {
+    let files: string[] = [];
+    try {
+      files = tsFiles(root);
+    } catch {
+      continue;
+    }
+    for (const f of files) findings.push(...lintSource(relative(repo, f), readFileSync(f, "utf8")));
+  }
+  return findings;
+}

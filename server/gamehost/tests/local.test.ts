@@ -5,6 +5,7 @@
  * run is tests/godot/ and deploy/worlds-check.sh.
  */
 import assert from "node:assert/strict";
+import { worldTicketKey } from "../../auth/src/worldkey.ts";
 import { after, describe, test } from "node:test";
 import { FAKE, Player, rig, until, upgradeHold, upgradeStatus, type Rig } from "./helpers.ts";
 import { LocalGameHost, PortPool } from "../src/index.ts";
@@ -283,11 +284,12 @@ test("T-20 reload hook: a version's project folder and the Reload flags on every
 describe("T-24d: the world ticket key", () => {
   test("goes to the game server in its environment with --party, never on the command line or into the logs", async () => {
     const key = Buffer.from("0123456789abcdef0123456789abcdef-T24d", "utf8");
-    const forms = [key.toString("base64url"), key.toString("base64"), key.toString("hex"), key.toString("utf8")];
+    const world = worldTicketKey(key, "p1");
+    const forms = [key.toString("base64url"), key.toString("base64"), key.toString("hex"), key.toString("utf8"), world.toString("base64url"), world.toString("hex")];
     const secretBefore = process.env.TICKET_SECRET;
     process.env.TICKET_SECRET = key.toString("utf8"); // the party server's own env must not leak through either
     try {
-      const r = await make({ env: () => ({ FAKE_PRINT_ENV: "BP_TICKET_KEY,TICKET_SECRET" }) });
+      const r = await make({ env: () => ({ FAKE_PRINT_ENV: "BP_WORLD_KEY,BP_TICKET_KEY,TICKET_SECRET" }) });
       r.manager.setTicketKey(key);
       await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
       await until("running", () => r.manager.view("p1")?.status === "running");
@@ -295,7 +297,9 @@ describe("T-24d: the world ticket key", () => {
       const lines = r.manager.logs("p1").map((l) => l.line);
       const all = lines.join("\n");
       for (const f of forms) assert.ok(!all.includes(f), `the key (${f.slice(0, 6)}...) is not in the logs`);
-      assert.ok(lines.includes("fake server: env BP_TICKET_KEY=[redacted]"), "the game got the key in its env (shown redacted)");
+      assert.ok(lines.includes("fake server: env BP_WORLD_KEY=[redacted]"), "the game got its world key in its env (shown redacted)");
+      // T-26b: the ticket key itself never reaches the game server.
+      assert.ok(lines.includes("fake server: env BP_TICKET_KEY="), "no BP_TICKET_KEY in the game server's env");
       assert.ok(lines.includes("fake server: env TICKET_SECRET="), "the party server's TICKET_SECRET is not passed on");
       const args = lines.find((l) => l.startsWith("fake server: args "))!;
       assert.match(args, / --party=p1( |$)/);
@@ -307,12 +311,12 @@ describe("T-24d: the world ticket key", () => {
   });
 
   test("without a key nothing changes (local play, the T-22 token check)", async () => {
-    const r = await make({ env: () => ({ FAKE_PRINT_ENV: "BP_TICKET_KEY" }) });
+    const r = await make({ env: () => ({ FAKE_PRINT_ENV: "BP_WORLD_KEY" }) });
     await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
     await until("running", () => r.manager.view("p1")?.status === "running");
-    await until("env printed", () => r.manager.logs("p1").some((l) => /env BP_TICKET_KEY=/.test(l.line)));
+    await until("env printed", () => r.manager.logs("p1").some((l) => /env BP_WORLD_KEY=/.test(l.line)));
     const lines = r.manager.logs("p1").map((l) => l.line);
-    assert.ok(lines.includes("fake server: env BP_TICKET_KEY="));
+    assert.ok(lines.includes("fake server: env BP_WORLD_KEY="));
     assert.ok(!lines.find((l) => l.startsWith("fake server: args "))!.includes("--party="));
   });
 

@@ -17,11 +17,16 @@
  * Signed links (`signPath`): `?exp=<epoch s>&sig=<mac>` for a path, so an
  * <img> can load a members-only file (call-out screenshots) without a header.
  *
+ * T-26b: "world" tickets are signed with the party's world key
+ * (worldTicketKey: HMAC of this key and the party id), which is all a party's
+ * game server is given; "build" tickets and links use this key itself.
+ *
  * The key: TICKET_SECRET when set (32+ characters), else 32 random bytes kept
  * in the server's SQLite (table server_secrets), so tickets survive restarts.
  */
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type Database from "better-sqlite3";
+import { worldTicketKey } from "./worldkey.ts";
 
 export const TICKET_PREFIX = "bpt1.";
 /** Default ticket life: a play session (the world's reconnects reuse it). */
@@ -82,6 +87,15 @@ export class Tickets {
     if (key.length < 16) throw new Error("ticket key too short");
   }
 
+  /** T-26b: the key one party's game server checks that party's world tickets with (never the ticket key). */
+  worldKey(partyId: string): Buffer {
+    return worldTicketKey(this.key, partyId);
+  }
+
+  private signingKey(partyId: string, use: TicketUse): Buffer {
+    return use === "world" ? this.worldKey(partyId) : this.key;
+  }
+
   private nowSeconds(): number {
     return Math.floor(this.now() / 1000);
   }
@@ -89,7 +103,7 @@ export class Tickets {
   issue(partyId: string, memberId: string, ttlSeconds = TICKET_TTL_SECONDS, source = "", use: TicketUse = "world"): { ticket: string; expiresAt: number } {
     const expiresAt = this.nowSeconds() + Math.max(1, Math.floor(ttlSeconds));
     const payload = b64(JSON.stringify({ p: partyId, m: memberId, e: expiresAt, s: source, u: use }));
-    return { ticket: `${TICKET_PREFIX}${payload}.${b64(mac(this.key, "ticket", payload))}`, expiresAt };
+    return { ticket: `${TICKET_PREFIX}${payload}.${b64(mac(this.signingKey(partyId, use), "ticket", payload))}`, expiresAt };
   }
 
   /** Checks signature, expiry and (when given) the party. */
@@ -97,15 +111,19 @@ export class Tickets {
     if (typeof ticket !== "string" || !ticket.startsWith(TICKET_PREFIX) || ticket.length > 1024) return { ok: false, reason: "malformed" };
     const [payload, sig, ...rest] = ticket.slice(TICKET_PREFIX.length).split(".");
     if (!payload || !sig || rest.length) return { ok: false, reason: "malformed" };
-    if (!sameMac(mac(this.key, "ticket", payload), sig)) return { ok: false, reason: "bad-signature" };
+    // The payload names the party and use, which pick the key (T-26b): read it first, trust it only once the MAC matches.
     let body: { p?: unknown; m?: unknown; e?: unknown; s?: unknown; u?: unknown };
     try {
       body = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as typeof body;
     } catch {
       return { ok: false, reason: "malformed" };
     }
+    if (!body || typeof body !== "object") return { ok: false, reason: "malformed" };
     // A ticket must say what it opens (tickets from before kinds existed are refused).
-    if (typeof body.p !== "string" || typeof body.m !== "string" || typeof body.e !== "number" || (body.u !== "world" && body.u !== "build")) return { ok: false, reason: "malformed" };
+    if (typeof body.p !== "string" || typeof body.m !== "string" || typeof body.e !== "number" || (body.u !== "world" && body.u !== "build")) {
+      return sameMac(mac(this.key, "ticket", payload), sig) ? { ok: false, reason: "malformed" } : { ok: false, reason: "bad-signature" };
+    }
+    if (!sameMac(mac(this.signingKey(body.p, body.u), "ticket", payload), sig)) return { ok: false, reason: "bad-signature" };
     if (body.e <= this.nowSeconds()) return { ok: false, reason: "expired" };
     if (partyId !== undefined && body.p !== partyId) return { ok: false, reason: "wrong-party" };
     return { ok: true, ticket: { partyId: body.p, memberId: body.m, expiresAt: body.e, source: typeof body.s === "string" ? body.s : "", use: body.u } };

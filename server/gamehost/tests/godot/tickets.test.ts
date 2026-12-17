@@ -1,6 +1,6 @@
 /**
  * T-24d with the real engine: the local host gives a Godot world the party
- * server's ticket key (env BP_TICKET_KEY plus --party), and the world itself
+ * server's ticket key (T-26b: the party's world key in env BP_WORLD_KEY, plus --party), and the world itself
  * checks every player's world ticket, even when the /play proxy in front
  * does not (defence in depth: here the proxy has no `authorize`). The key
  * never reaches the logs or what clients download (the Web export, .pck
@@ -17,7 +17,8 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { attachPlayProxy, GameManager, godotLaunch, LocalGameHost, PortPool } from "../../src/index.ts";
 import { freeRange, until } from "../helpers.ts";
-import { worldTicket } from "../world-ticket.ts";
+import { worldTicketKey } from "../../../auth/src/worldkey.ts";
+import { worldTicket, worldTicketSignedWith } from "../world-ticket.ts";
 
 const ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../../..");
 const godot = process.env.GODOT || execFileSync(join(ROOT, "scripts/ci/install-godot.sh"), { encoding: "utf8" }).trim();
@@ -37,7 +38,7 @@ before(async () => {
   const withTemplates = execFileSync(join(ROOT, "scripts/ci/install-godot.sh"), ["--templates"], { encoding: "utf8" }).trim();
   execFileSync(join(ROOT, "deploy/build-worlds.sh"), [worlds, "--web", join(ROOT, "games/mp-smoke")], {
     stdio: "inherit",
-    env: { ...process.env, GODOT: withTemplates, BP_TICKET_KEY: buildSecret, TICKET_SECRET: buildSecret },
+    env: { ...process.env, GODOT: withTemplates, BP_TICKET_KEY: buildSecret, BP_WORLD_KEY: buildSecret, TICKET_SECRET: buildSecret },
   });
   const range = await freeRange(4);
   const host = new LocalGameHost({
@@ -81,7 +82,9 @@ test("a ticketed world takes its party's tickets and refuses the rest itself", {
   const refused: [string, string, string][] = [
     ["token", `?token=${token}`, "no ticket"],
     ["forged", `?ticket=${ticket("pk", "m-ana", randomBytes(32))}&token=${token}`, "bad-signature"],
-    ["other-party", `?ticket=${ticket("p-other", "m-ana")}&token=${token}`, "wrong-party"],
+    // T-26b: another party's ticket is signed with that party's world key: this world cannot check it.
+    ["other-party", `?ticket=${ticket("p-other", "m-ana")}&token=${token}`, "bad-signature"],
+    ["other-party-our-key", `?ticket=${worldTicketSignedWith(worldTicketKey(key, "pk"), "p-other", "m-ana")}&token=${token}`, "wrong-party"],
   ];
   for (const [name, query, reason] of refused) {
     const c = client(query, join(out, name), "--ci-expect-reject");
@@ -98,7 +101,8 @@ test("a ticketed world takes its party's tickets and refuses the rest itself", {
   assert.ok(manager.logs("pk").some((l) => /world tickets for party pk required/.test(l.line)));
 
   const logs = manager.logs("pk", 1000).map((l) => l.line).join("\n");
-  for (const f of [key.toString("base64url"), key.toString("base64"), key.toString("hex")]) assert.ok(!logs.includes(f), "the key is not in the world's logs");
+  const wk = worldTicketKey(key, "pk");
+  for (const f of [key.toString("base64url"), key.toString("base64"), key.toString("hex"), wk.toString("base64url"), wk.toString("hex")]) assert.ok(!logs.includes(f), "no key is in the world's logs");
 });
 
 test("the key is in no file a client downloads, even when the build ran with it in the environment", () => {
