@@ -66,14 +66,20 @@ func wants_server() -> bool:
 
 
 ## Start the game server. token: the party token clients must send ("" = open,
-## local play only). Caps players at max_players. Returns a Godot Error.
+## local play only). Caps players at max_players. Listens on bind_address:
+## "" means --bind= from the command line, else 127.0.0.1 (T-32a: only the
+## party server's /play proxy reaches it; pass "*" for every interface).
+## Returns a Godot Error.
 func start_server(port: int = NetUtil.DEFAULT_PORT, token: String = "",
-		max_players: int = NetUtil.DEFAULT_MAX_PLAYERS) -> Error:
+		max_players: int = NetUtil.DEFAULT_MAX_PLAYERS, bind_address: String = "") -> Error:
 	leave()
+	var bind := bind_address
+	if bind.is_empty():
+		bind = String(cli.get("bind", NetUtil.DEFAULT_BIND))
 	var peer := WebSocketMultiplayerPeer.new()
-	var err := peer.create_server(port)
+	var err := peer.create_server(port, bind)
 	if err != OK:
-		push_warning("Net: cannot listen on port %d (error %d)" % [port, err])
+		push_warning("Net: cannot listen on %s port %d (error %d)" % [bind, port, err])
 		return err
 	_expected_token = token
 	_max_players = clampi(max_players, 1, NetUtil.MAX_PLAYERS_LIMIT)
@@ -88,9 +94,9 @@ func start_server(port: int = NetUtil.DEFAULT_PORT, token: String = "",
 	if DisplayServer.get_name() == "headless":
 		Engine.max_fps = 60  # a headless server would otherwise spin a core
 	if token.is_empty():
-		print("Net: server on port %d WITHOUT a party token (open to anyone)" % port)
+		print("Net: server on %s port %d WITHOUT a party token (open to anyone)" % [bind, port])
 	else:
-		print("Net: server on port %d" % port)
+		print("Net: server on %s port %d" % [bind, port])
 	return OK
 
 

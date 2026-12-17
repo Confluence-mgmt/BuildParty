@@ -74,6 +74,21 @@ origin (fly.toml does).
   a trusted proxy, e.g. a local tunnel; the first `X-Forwarded-Proto` and
   `X-Forwarded-Host` values count, as in Express).
 
+### Security settings (T-32a)
+
+- `TRUSTED_PROXY` also keys the "start a party" limit (10 a minute per
+  client): behind Fly each person counts, not the proxy.
+- `TICKET_SECRET` (optional, 32+ characters): the key that signs member
+  tickets (`/play` world links) and call-out screenshot links. Without it the
+  server makes a random key once and keeps it in its SQLite file, which is
+  fine for one machine. Set it when several machines share the parties.
+- Game worlds listen on `127.0.0.1` only; the party server's `/play` proxy is
+  the way in, and it wants a member ticket before it gives out a slot. The
+  Edgegap image passes `--bind=0.0.0.0` because players reach it directly.
+- Call-out screenshots: 50 MB per party (oldest resolved call-outs go first),
+  deleted 30 days after the call-out is resolved (hourly sweep), 5 MB at once
+  and 10 MB an hour per member, members-only links. Decision 0032a.
+
 Optional: `ADMIN_ACCOUNT_IDS` (your account id from `GET /auth/me`, then
 restart) and `DISCORD_CLIENT_ID` plus `DISCORD_CLIENT_SECRET` for "Continue
 with Discord". Details: `server/auth/README.md`.

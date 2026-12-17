@@ -155,3 +155,11 @@ func test_free_slot() -> void:
 	assert_eq(U.free_slot([0, 1]), 2)
 	assert_eq(U.free_slot([1, 2]), 0)
 	assert_eq(U.free_slot([0, 2]), 1)
+
+
+# T-32a: game servers listen on loopback unless told otherwise (--bind=).
+func test_parse_args_bind_defaults_to_loopback() -> void:
+	assert_eq(U.parse_args(PackedStringArray()).bind, "127.0.0.1")
+	assert_eq(U.parse_args(PackedStringArray(["--bind="])).bind, "127.0.0.1")
+	assert_eq(U.parse_args(PackedStringArray(["--bind=0.0.0.0"])).bind, "0.0.0.0")
+	assert_eq(U.parse_args(PackedStringArray(["--bind=0.0.0.0"])).extra, {})
