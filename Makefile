@@ -1,4 +1,4 @@
-.PHONY: check lint test packages-test web-test app-test app buddy-test buddy-live producer-test producer-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core
+.PHONY: check lint test packages-test web-test app-test app buddy-test buddy-live director-test director-live producer-test producer-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: packages-test web-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test assets-test
+test: packages-test web-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test assets-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-09 shared packages (root npm workspace): protocol schemas and Board logic.
@@ -117,6 +117,24 @@ buddy-live:
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/agents/buddy && npm ci --no-audit --no-fund --loglevel=error
 	cd server/agents/buddy && npm run test:live
+
+# T-13 Director: typecheck, mocked-model scenarios for every group mode (real
+# Board logic, fake timers) and guardrail tests. Writes GameSoul.md with the
+# T-06 flow (server/flow) and imports the T-09 packages (root workspace).
+director-test:
+	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
+	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
+	cd server/agents/director && npm ci --no-audit --no-fund --loglevel=error
+	cd server/agents/director && npm run typecheck && npm test
+
+# Live: real Opus merges, inspire pitches and the GameSoul brief, under $2.
+# Skips without ANTHROPIC_API_KEY. Not yet a harness-live.yml suite (.github is
+# outside T-13).
+director-live:
+	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
+	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
+	cd server/agents/director && npm ci --no-audit --no-fund --loglevel=error
+	cd server/agents/director && npm run test:live
 
 # T-14 realize together: typecheck, mocked scenarios on the real Board logic,
 # and one real `harness run --fake` dry run on a copy of games/smoke.

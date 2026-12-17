@@ -20,7 +20,9 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-17 | Deploy readiness: one Docker image (`Dockerfile`: Node 22 LTS, Godot 4.6.3 headless plus Web templates from the CI pins, harness, party server, web build served as static files, drops to the `node` user, healthcheck), `docker-compose.yml` with a SQLite volume, CI `image` job in the `ci` gate (`deploy/ci-image.sh`), `deploy/fly.toml`, `deploy-app.yml` (skips without `FLY_API_TOKEN`), `docs/deploy.md`. Needs from Mike: FLY_API_TOKEN (optional, M2 works without it) | T-17 PR |
 | T-11 | M2 wave 2: web client in `app/web/` (React + Vite + TS): `/` start a party, `/join/:token` name entry, `/party/:id` lobby with Board (cards, votes, merged parents, lanes and claim, tasks by lane with gate badges, live status), host controls (mode, leader, next phase, approve plan), buddy chat (typing, mic "voice later"); phone tabs and desktop three columns; mock Colyseus server on `packages/board` (`app/web/mock/`); Vitest + Playwright (2 browsers on the mock) in `make web-test`; decision 0011 | T-11 PR |
 | T-12 | Buddy agent, one per friend: greets, interviews with the T-06 ideate steps, drafts a pitch card and posts only after a yes to "May I post this?", relays other friends' cards (reaction = vote, worry or add-on = card after consent), leader-mode add-ons and worries addressed to the leader, phase changes and failures in plain words; Haiku for small talk and routing, Sonnet for questions and pitch cards; per-member spend cap; memory behind `MemoryStore`; T-10's `BuddyGateway` (`server/agents/buddy/`, `agents/buddy/AGENT.md`, decision 0012) | T-12 PR |
+| T-13 | Director and group modes: everyone pitches (wait for every connected pitch or a timeout or host skip, overlap and conflict lines as Director idea cards, 2 or 3 merged cards with parentIds, vote, tally, runoff), one leader (leader's pitch is the base, others' pitches, ideas and a fix card per objection are suggestions the leader takes with +1 or passes with -1), inspire us (4 vibe chips, vote, 3 pitch cards, vote); mode switch keeps cards and votes; on a winner writes `games/<slug>/.buildparty/GameSoul.md` with T-06's writer and moves the party to realize; Opus with checks and built-in fallbacks, $1 per party cap (`server/agents/director/`, `agents/director/AGENT.md`, decision 0013) | T-13 PR |
 | T-14 | M2 wave 3: realize together in `server/agents/producer/`: the group answers T-06's realize questions as quick votes (default preselected, host or leader lock, timeout takes the default), the Art Director (Sonnet) offers 3 style options and writes `style-bible.md` from the winner (style frames: interface plus stub), the Producer (Opus) splits the brief into 3 to 6 lanes with owners proposed from friends' interests, `plan.json` = T-06's plan plus lanes and `laneId`, approval by mode (majority, leader, host), rejections revised, then `HarnessAdapter` queues one harness run per lane task with Board status and StatusLines; `agents/producer/`, `agents/art-director/`, decision 0014; `make producer-test` (5 scenarios plus a real `harness run --fake` on games/smoke), `make producer-live` | T-14 PR |
+| T-25 | M3 wave 1: asset router in `server/assets/`: one `AssetRouter.generate()` for style frames, sprites, tiles, UI and icons; providers `openai-images` (GPT Image `gpt-image-2.5-flare`), `fal` (FLUX.1 schnell) active only with their key, and a deterministic keyless placeholder (palette-only shapes plus a label); per-party budget with reserve and settle, one retry per provider, fallback to the placeholder; reuse by key; key-out, trim, power-of-two tiles; Godot `.import` (real `godot --import` test); manifest `.buildparty/assets.json`; CLI `server/assets/bin/assets.mjs`; `agents/asset-maker/AGENT.md`; `AssetStyleFrames` fills T-14's `StyleFrameProvider` and the realize step posts 3 Director image cards for the style vote; `make assets-test` (in `make test`), `make assets-live` and harness-live suite `assets`; decision 0025. Needs from Mike (optional): OPENAI_API_KEY or FAL_KEY | T-25 PR |
 
 ## In progress
 
@@ -111,6 +113,23 @@ from one sentence.
   <https://pr-6.buildparty.pages.dev/smoke/>).
 
 ## Notes for the next worker
+
+- **Assets (T-25).** `server/assets/README.md`, decision 0025. For T-15:
+  pass `frames: new AssetStyleFrames({ router, gameDir })` to
+  `RealizeSession` (router = `new AssetRouter({ gameDir, budget })`), serve
+  the game folder's `.buildparty/style-frames/` over HTTP and set
+  `BP_ASSET_BASE_URL` (default `http://localhost:2567/game-files/<game>/`)
+  so the Board's image cards load, add `server/assets` to
+  `deploy/build-app.sh`, and carve the image budget from the host's party
+  budget (default $1, `BP_ASSET_BUDGET_USD`, a guess). Workers make images
+  with `server/assets/bin/assets.mjs generate --game games/<slug> --kind
+  sprite --prompt "..."`; without keys they get placeholders, so nothing
+  blocks. Needs from Mike (optional): OPENAI_API_KEY or FAL_KEY as repo
+  secrets, then run harness-live with suite `assets` (under $0.10) to see 3
+  real frames. Follow-ups: OpenAI per-image cost is a guess until a live run
+  (`OPENAI_IMAGE_COST_USD` overrides); corner-colour key-out only handles flat
+  backgrounds (a matting model if busy backgrounds show up); provider order
+  per kind is a guess.
 
 - **Realize together (T-14).** `server/agents/producer/README.md`. T-15
   wires `RealizeSession` into the PartyRoom: build it with the room's
@@ -312,6 +331,33 @@ from one sentence.
   Card refs use plain strings (`card:<id>`, `to:<memberId>`); a typed field in
   the protocol would be cleaner (a protocol change, so its own small PR).
   The per-member cap ($0.50) is a guess; tie it to the host's party budget.
+- **Director (T-13).** `server/agents/director/`, see its README and
+  `docs/decisions/0013-director.md`; role and rules in
+  `agents/director/AGENT.md` (also the Opus system prompt, with the borrowed
+  brainstorming and brainstorm-game skills). `make test` runs
+  `director-test` (mocked scenarios for every mode, real Board logic, fake
+  timers). For T-15: one `Director` per room with `gamesRoot` = the repo's
+  `games/`; `attach(link)` takes T-10's `PartyLink`; call
+  `director.onBoardEvents(events)` after every accepted action, the
+  Director's own included (dispatch after `act` returns, as for buddies);
+  wire a host "skip the wait" control to `director.skip(memberId)` (no
+  protocol message yet); `onDone(result)` hands `result.slug` and
+  `result.gameDir` to T-14's Producer (its `RealizeSession` takes the
+  winning card as `ideate.pitch`: the card with id `result.winnerId`). The Director moves the party to
+  realize with the host as actor. For T-14: the Director also writes T-06's
+  `style-bible.md` and `plan.json` next to GameSoul.md (T-06's writer makes
+  all three); replace the plan freely.
+- **Director follow-ups (not done in T-13).** Add `suite: director` to
+  `.github/workflows/harness-live.yml` running `make director-live` (under
+  $2; T-13 had no `.github` access) and run it once: the live suite has not
+  run yet. No Board action sets `party.gameSlug` (a small Board PR). A
+  protocol message for the host's skip (T-15). T-06's `trimCreep` can glue
+  words when it keeps a clause after a dropped one ("100 trackswith
+  friends", because "tracks" is not in its creep list): a flow fix. Waits
+  (5, 3, 5 minutes) and the $1 cap are guesses; tie the cap to the host's
+  party budget. The GameSoul schema is one player; party pitches asking for
+  online play are parked as "Play it together online (the live world, M3)".
+
 - **Web client (T-11).** `app/web/README.md` and decision 0011. Server
   switch: `VITE_PARTY_SERVER` (build time; empty = same origin, which is what
   the T-17 image serves). Wire convention with T-10 lives in
