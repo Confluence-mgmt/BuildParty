@@ -16,6 +16,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-05 | Studio harness: `harness run` CLI, lead and workers on the Claude Agent SDK, worker copies, ProcessSandbox, Godot health check, code-blind judge, 3-attempt stuck rule, budgets (`server/harness/`, `docs/decisions/0004-harness.md`). Live acceptance: run `harness-live` by hand (T-05b added the workflow) | T-05 harness PR |
 | T-06 | Solo question flow: one question at a time with a recommended default and why, IP and scope guardrails, writes `.buildparty/GameSoul.md`, `style-bible.md` and `plan.json` (`server/flow/`, `app/flow/`, `docs/decisions/0006-question-flow.md`). Live model test not yet run: needs the API key | T-06 flow PR |
 | T-09 | M2 wave 1: shared protocol (`packages/protocol`: zod schemas, types, client and server messages, version 1, generated `docs/protocol.md`) and Board logic (`packages/board`: pure actions for cards, votes, tie-breaks per mode, lanes, plan, tasks, path claims, status; 100% line coverage); root npm workspace; decision 0009 (M2 app server) | T-09 PR |
+| T-10 | M2 wave 2: party server in `server/app/` (Colyseus `party` room per party, roomId = partyId; HTTP parties, invites, health; invite, host and member tokens hashed in SQLite via Drizzle; append-only event log plus snapshots, restore at boot; `BuddyGateway` with a stub; per-member rate limits; 6 people, 8 connections); decision 0010; 3-client integration test with restart and a SIGKILL crash test (`make app-test`) | T-10 PR |
 
 ## In progress
 
@@ -230,6 +231,24 @@ from one sentence.
   results. A claimed path without a trailing `/` also covers anything under it. `applyClientMessage` routes
   vote, claim-lane, approve-plan, set-mode and start-phase; join,
   chat-to-buddy and playtest belong to the server (T-10, T-12).
+
+- **Party server (T-10).** `server/app/`, see its README and
+  `docs/decisions/0010-party-server.md`. `make app` runs it on :2567;
+  `make app-test` is in `make test`. Wire: join with `{v:1,type:"join",name}`
+  plus one of `inviteToken`, `hostToken`, `memberToken`; the server sends
+  `welcome` (memberId, memberToken), then a full `state`, then JSON patches
+  with `seq`. Agents (buddies T-12, Director T-13) change the Board through
+  `PartyLink.act(action, input)` from `BuddyGateway.attach`; T-15 passes the
+  real gateway as `createPartyServer(config, {buddies})`. Guesses: the brief
+  said 8 people, the protocol caps members at 6, so 6 people and 8
+  connections; `buddy-say` goes only to that member; a `playtest` message is
+  logged as a `note` event (T-16 reads it).
+- **Party server follow-ups (not done in T-10).** Add `welcome` and the
+  `hostToken`/`memberToken` join fields to `packages/protocol` (small protocol
+  PR); unload idle party rooms (all saved parties load at boot today);
+  drizzle-kit migrations once a column changes; a way for the host to remove
+  a member (Board `leave` exists, no client message yet); per-IP join limits
+  behind a proxy need `trust proxy` set to the real hop count.
 
 ## Repo settings
 
