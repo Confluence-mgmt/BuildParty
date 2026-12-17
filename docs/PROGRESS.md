@@ -34,11 +34,11 @@ from one sentence.
 
 ## Play links
 
-- Production (main): **https://buildparty.pages.dev/** (smoke game:
-  https://buildparty.pages.dev/smoke/). Redeployed on every merge to main.
+- Production (main): **<https://buildparty.pages.dev/>** (smoke game:
+  <https://buildparty.pages.dev/smoke/>). Redeployed on every merge to main.
 - PR previews: `https://pr-<number>.buildparty.pages.dev/`, posted as a
   comment on each PR (first proven on the T-04b PR,
-  https://pr-6.buildparty.pages.dev/smoke/).
+  <https://pr-6.buildparty.pages.dev/smoke/>).
 
 ## Notes for the next worker
 
