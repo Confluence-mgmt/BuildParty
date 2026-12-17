@@ -17,7 +17,8 @@ back to.
   tasks, rollback
 - `server/agents/buddy/` (consent classifier), `server/agents/producer/`
   (a next-sprint plan through the same approval flow)
-- `server/app/` (wiring), `app/web/` (playtest screens, version history)
+- `server/app/` (wiring), `app/web/` (playtest screens, version history),
+  `Makefile` (`feedback-test`), `deploy/build-app.sh`
 - `packages/protocol` (additive: new messages, version 3), `docs/protocol.md`
 - `docs/decisions/0016-playtest-feedback.md`, `docs/PROGRESS.md`
 

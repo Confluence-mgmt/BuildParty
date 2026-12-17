@@ -12,13 +12,15 @@ import { z } from "zod";
 /**
  * Bump on any change to a record or message shape. Version 2 (T-15) is
  * additive over version 1: typed card links, `welcome`, `session`, realize
- * votes, plan rejection and the host's skip. Every version 1 client message
- * is still a valid message (saved parties replay), see CLIENT_VERSIONS.
+ * votes, plan rejection and the host's skip. Version 3 (T-16) adds the
+ * playtest (`playtest-start`, `playtest-end`), `rollback`, and the session's
+ * `playtest`, `sprint` and `versions`. Every older client message is still a
+ * valid message (saved parties replay), see CLIENT_VERSIONS.
  */
-export const PROTOCOL_VERSION = 2 as const;
+export const PROTOCOL_VERSION = 3 as const;
 
 /** Client message versions the server accepts: every change since 1 is additive. */
-export const CLIENT_VERSIONS = [1, 2] as const;
+export const CLIENT_VERSIONS = [1, 2, 3] as const;
 
 // ---------------------------------------------------------------- primitives
 
@@ -208,7 +210,7 @@ export type BoardState = z.infer<typeof BoardState>;
 
 const v = z.literal(PROTOCOL_VERSION).describe("Protocol version");
 /** Client messages: any supported version (all changes since 1 are additive). */
-const cv = z.union([z.literal(1), z.literal(2)]).describe("Protocol version (1 or 2)");
+const cv = z.union([z.literal(1), z.literal(2), z.literal(3)]).describe("Protocol version (1, 2 or 3)");
 const Token = z.string().min(1).max(256);
 
 export const JoinMsg = z.object({
@@ -282,6 +284,25 @@ export const JoinWorldMsg = z
   })
   .describe("Start the party's game world if it is not running; the answer is a `game` message");
 
+export const PlaytestStartMsg = z
+  .object({
+    v: cv,
+    type: z.literal("playtest-start"),
+    minutes: z.number().int().min(1).max(60).optional().describe("How long everyone plays before the questions (default 5)"),
+  })
+  .describe("Host (or leader): freeze the game as a version and start a playtest (version 3)");
+
+export const PlaytestEndMsg = z.object({ v: cv, type: z.literal("playtest-end") }).describe("Host (or leader): end the play time now; buddies ask their questions (version 3)");
+
+export const RollbackMsg = z
+  .object({
+    v: cv,
+    type: z.literal("rollback"),
+    version: z.number().int().positive().describe("The version number to go back to"),
+    confirm: z.literal(true).describe("The host confirmed in the client"),
+  })
+  .describe("Host only: roll the game back to a version (a new commit that restores it; version 3)");
+
 export const ClientMessage = z
   .discriminatedUnion("type", [
     JoinMsg,
@@ -296,6 +317,9 @@ export const ClientMessage = z
     RejectPlanMsg,
     SkipWaitMsg,
     JoinWorldMsg,
+    PlaytestStartMsg,
+    PlaytestEndMsg,
+    RollbackMsg,
   ])
   .describe("Client to server");
 export type ClientMessage = z.infer<typeof ClientMessage>;
@@ -384,6 +408,42 @@ export const Session = z
         rule: z.enum(["majority", "leader", "host"]).describe("Who approves: a majority, the leader, or the host"),
       })
       .optional(),
+    playtest: z
+      .object({
+        stage: z.enum(["playing", "feedback", "proposing", "proposed", "failed"]).describe("playing: everyone plays; feedback: buddies ask; proposing: the Director clusters notes; proposed: tasks wait for approval"),
+        version: z.number().int().positive(),
+        playUrl: z.string().max(2048).describe("The frozen version's play link"),
+        endsAt: z.number().int().nonnegative().describe("Epoch ms: play time ends (then the questions), or the feedback deadline"),
+        responses: z.array(z.object({ memberId: Id, fun: z.number().int().min(1).max(5).optional(), done: z.boolean() })).max(6),
+        detail: z.string().max(1000).optional(),
+      })
+      .optional()
+      .describe("The current playtest (version 3)"),
+    sprint: z
+      .object({
+        version: z.number().int().positive().describe("The version the notes came from"),
+        clusters: z.array(z.object({ theme: z.string().max(200), noteIds: z.array(Id) })).max(12),
+        tasks: z.array(z.object({ taskId: Id, title: z.string().max(200), laneId: Id, noteIds: z.array(Id) })).max(6),
+        notes: z.array(z.object({ id: Id, memberId: Id, fun: z.number().int().min(1).max(5).optional(), text: z.string().max(500) })).max(30),
+      })
+      .optional()
+      .describe("The next sprint the Director proposed from playtest notes; each task names the notes that caused it (version 3)"),
+    versions: z
+      .array(
+        z.object({
+          n: z.number().int().positive(),
+          tag: z.string().max(64),
+          buildId: z.string().max(64),
+          playUrl: z.string().max(2048),
+          at: z.number().int().nonnegative(),
+          avgFun: z.number().min(1).max(5).optional(),
+          notes: z.number().int().nonnegative(),
+          current: z.boolean().describe("The game's files are this version now"),
+        }),
+      )
+      .max(100)
+      .optional()
+      .describe("Version history, oldest first (version 3)"),
     build: z
       .object({
         status: z.enum(["queued", "running", "done", "failed"]),

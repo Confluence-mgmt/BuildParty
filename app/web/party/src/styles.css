@@ -183,6 +183,18 @@ a.button, .play-link { display: inline-flex; align-items: center; min-height: 44
 /* T-22: game world (a.button comes from T-15) */
 .world-status { margin: 0 0 8px; }
 .world-error { opacity: .8; }
+/* T-16 playtest and versions */
+.playtest .fun { border: 0; padding: 0; margin: 0 0 0.5rem; display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.playtest .fun legend { margin-bottom: 0.3rem; }
+.fun-score { min-width: 2.75rem; min-height: 2.75rem; }
+.fun-score.mine { outline: 3px solid currentColor; }
+.feedback-form { display: flex; flex-direction: column; gap: 0.4rem; }
+.sprint-tasks > li { margin: 0.4rem 0; }
+.because { margin: 0.2rem 0 0; font-size: 0.9em; opacity: 0.85; }
+.versions li { margin: 0.3rem 0; }
+.versions li.current { font-weight: 600; }
+.versions .confirm { margin-top: 0.4rem; padding: 0.5rem; border: 1px solid currentColor; border-radius: 6px; }
+
 /* T-27 accounts: Save my stuff, My games */
 a.button.secondary { background: var(--card); color: var(--text); border: 1px solid var(--line); font-weight: 600; }
 .account .who { display: flex; gap: 12px; align-items: center; margin: 12px 0; }

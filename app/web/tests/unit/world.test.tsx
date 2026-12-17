@@ -14,7 +14,7 @@ describe("T-22 game world", () => {
     const world = screen.getByRole("region", { name: "Game world" });
     expect(within(world).getByText("No world yet.")).toBeInTheDocument();
     await userEvent.click(within(world).getByRole("button", { name: "Join world" }));
-    expect(send).toHaveBeenLastCalledWith({ v: 2, type: "join-world" });
+    expect(send).toHaveBeenLastCalledWith({ v: 3, type: "join-world" });
   });
 
   it("while starting the button waits", () => {
@@ -43,8 +43,8 @@ describe("T-22 game world", () => {
   });
 
   it("the game message lands in the view", () => {
-    const v = reducePartyView(initialView(), { type: "server", msg: { v: 2, type: "game", game: running } });
+    const v = reducePartyView(initialView(), { type: "server", msg: { v: 3, type: "game", game: running } });
     expect(v.game).toEqual(running);
-    expect(reducePartyView(v, { type: "server", msg: { v: 2, type: "game", game: null } }).game).toBeUndefined();
+    expect(reducePartyView(v, { type: "server", msg: { v: 3, type: "game", game: null } }).game).toBeUndefined();
   });
 });

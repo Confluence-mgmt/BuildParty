@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { PROTOCOL_VERSION, type BoardState, type ClientMessage, type Phase, type Session } from "@buildparty/protocol";
 import { canSteer, memberName } from "../lib/board";
 import { partyServerUrl } from "../net/config";
+import { PlaytestPanel, VersionHistory } from "./PlaytestPanel";
 
 const v = PROTOCOL_VERSION;
 type Send = (msg: ClientMessage) => void;
@@ -17,6 +18,11 @@ const PHASE_LABEL: Record<Phase, string> = {
 /** One line on what is happening now, for everyone (T-15). */
 export function phaseLine(board: BoardState, session?: Session): string {
   const s = session?.stage;
+  const pt = session?.playtest;
+  if (pt?.stage === "playing") return `Playtest: everyone plays version ${pt.version}.`;
+  if (pt?.stage === "feedback") return "Playtest over: tell your buddy how fun it was and one thing to change.";
+  if (pt?.stage === "proposing") return "The Director is turning your notes into the next sprint.";
+  if (s === "approval" && session?.sprint && pt?.stage === "proposed") return "The next sprint is on the Board. Approve it, or send it back with a reason.";
   if (s === "built") return "Your game is built. Play it together!";
   if (s === "building") return session?.build?.detail ? `Building: ${session.build.detail}` : "The studio is building the game, lane by lane.";
   if (s === "failed") return session?.build?.detail ?? "Something went wrong; the host can try again.";
@@ -225,8 +231,10 @@ export function NowPanel({ board, me, session, send }: { board: BoardState; me?:
   return (
     <div className="now">
       {session.question && <RealizeVote board={board} me={me} session={session} send={send} />}
+      <PlaytestPanel board={board} me={me} session={session} send={send} />
       <PlanApproval board={board} me={me} session={session} send={send} />
       {session.answers && session.answers.length > 0 && !session.question && session.stage === "questions" && <p className="hint">Settling the answers…</p>}
+      <VersionHistory board={board} me={me} session={session} send={send} />
     </div>
   );
 }
