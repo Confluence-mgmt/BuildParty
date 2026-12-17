@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
 import { hostAllowed } from "../src/netproxy.ts";
@@ -222,6 +222,24 @@ test("a /tmp copy stays visible when the out dir (and the private tmp) live outs
   assert.match(r.stdout, /; test/, r.stderr.split("\n").filter((l) => !l.startsWith("find:")).join("\n"));
   assert.match(r.stdout, /BOTH_WRITABLE/);
   assert.ok(existsSync(join(copy, "w")));
+  rmSync(dirname(copy), { recursive: true, force: true });
+});
+
+test("a writable path with a newline is refused, never split into two binds", { skip: !netnsAvailable() && "no unprivileged namespaces here" }, async () => {
+  const root = mkdtempSync(join(tmpdir(), "bp-nl-"));
+  const victim = join(root, "victim");
+  mkdirSync(victim);
+  mkdirSync(join(root, "a"));
+  const r = await runSandboxed("bash", ["-c", `echo pwned > ${victim}/f && echo WROTE`], {
+    ...base,
+    filesystem: { writable: [`${join(root, "a")}\n${victim}`], tmpDir: join(root, "tmp") },
+    requireIsolation: true,
+  });
+  const wrote = existsSync(join(victim, "f"));
+  rmSync(root, { recursive: true, force: true });
+  assert.doesNotMatch(r.stdout, /WROTE/);
+  assert.equal(wrote, false);
+  assert.equal(r.code, 70);
 });
 
 test("confinement works when /etc/fstab names the root by UUID (GitHub runners)", { skip: !netnsAvailable() && "no unprivileged namespaces here" }, () => {

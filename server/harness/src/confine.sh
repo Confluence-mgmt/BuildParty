@@ -18,7 +18,10 @@ fail() { echo "confine.sh: $*" >&2; exit 70; }
 priv_tmp=$1
 shift
 writable=()
-while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do writable+=("$(realpath -m "$1")"); shift; done
+while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do
+  case "$1" in *$'\n'*) fail "writable path with a newline" ;; esac
+  writable+=("$(realpath -m "$1")"); shift
+done
 [ "$#" -gt 0 ] && shift
 [ "$#" -gt 0 ] || { echo "confine.sh: no command" >&2; exit 64; }
 
@@ -111,7 +114,8 @@ done
 # (non-recursive) bind of a parent would hide a bind made inside it, e.g. a
 # /tmp worker copy bound under <outDir>/tmp, then outDir itself bound again,
 # left the copy looking empty (every task gate on GitHub runners).
-mapfile -t ordered < <(for w in "${writable[@]}"; do t=$(target_of "$w"); printf '%s\t%s\n' "$(tr -cd / <<<"$t" | wc -c)" "$w"; done | sort -n -s -k1,1 | cut -f2-)
+mapfile -d '' -t ordered < <(for w in "${writable[@]}"; do t=$(target_of "$w"); printf '%s\t%s\0' "$(tr -cd / <<<"$t" | wc -c)" "$w"; done | sort -z -n -s -k1,1 | cut -z -f2-)
+[ "${#ordered[@]}" -eq "${#writable[@]}" ] || fail "order writable dirs"
 for w in "${ordered[@]}"; do
   target=$(target_of "$w")
   mount --bind "$w" "$target" || fail "bind $w"
