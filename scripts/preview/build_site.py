@@ -11,6 +11,7 @@ index.pck (what scripts/ci/export-web.sh writes). The site gets:
   site/_headers        Cloudflare Pages headers (COOP/COEP off unless
                        BP_PREVIEW_COOP_COEP=1, see docs/decisions/0005)
   site/manifest.json   files each game must serve (read by check_site.py)
+  site/studio/         with --app DIR: the static studio page (T-08, app/web/)
 
 Cloudflare Pages rejects files over 25 MiB, and Godot's index.wasm is about
 36 MiB. So any .wasm or .pck over BP_PREVIEW_GZIP_OVER_BYTES (default 20 MiB)
@@ -112,7 +113,7 @@ INDEX = """\
 </head>
 <body>
 <h1>BuildParty previews</h1>
-<ul>
+{studio}<ul>
 {items}
 </ul>
 <p>{footer}</p>
@@ -155,14 +156,19 @@ def gzip_big_files(name: str, game: Path, over: int) -> list[str]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--app", type=Path, help="static page folder (app/web) served at /studio/")
     ap.add_argument("games", nargs="+", help="name=path/to/web-export")
     args = ap.parse_args()
+    if args.app is not None and not (args.app / "index.html").is_file():
+        fail(f"--app {args.app}: no index.html")
 
     games: list[tuple[str, Path]] = []
     for spec in args.games:
         name, sep, path = spec.partition("=")
         if not sep or not NAME.match(name):
             fail(f"bad game spec {spec!r}: want name=path, name in [a-z0-9_-]")
+        if args.app is not None and name == "studio":
+            fail("a game named 'studio' would collide with the --app page")
         web = Path(path)
         for f in GODOT_FILES:
             if not (web / f).is_file():
@@ -181,10 +187,14 @@ def main() -> None:
         manifest[name] = gzip_big_files(name, dest, over)
 
 
+    studio = ""
+    if args.app is not None:
+        shutil.copytree(args.app, out / "studio")
+        studio = '<p><a href="./studio/">Make a game from one sentence</a></p>\n'
     items = "\n".join(
         f'  <li><a href="./{n}/">{html.escape(n)}</a></li>' for n, _ in sorted(games))
     footer = html.escape(os.environ.get("BP_PREVIEW_FOOTER", ""))
-    (out / "index.html").write_text(INDEX.format(items=items, footer=footer))
+    (out / "index.html").write_text(INDEX.format(items=items, footer=footer, studio=studio))
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     coop = os.environ.get("BP_PREVIEW_COOP_COEP", "") == "1"
     (out / "_headers").write_text(HEADERS_ON if coop else HEADERS_OFF)

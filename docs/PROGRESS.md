@@ -18,13 +18,15 @@ Every PR updates this file. Workers: read this first, then your task file in
 
 ## In progress
 
-- T-08 (end to end). First step, own small PR: the lead's plan fix. The
-  first live harness runs (runs 49991714174, 49996587344) ended at $0
-  because the lead session finished "success" with no plan: the Agent SDK
-  returns `outputFormat` results through its `StructuredOutput` tool, which
-  the lead's read-only guard denied. The lead now allows that tool and, if
-  no structured output arrives, parses the plan from the JSON in its reply
-  (`leadPlan` in `server/harness/src/claude.ts`).
+- T-08 (end to end). Done so far: the lead's plan fix (PR #10; the first
+  live harness runs ended at $0 because the lead's guard denied the Agent
+  SDK's `StructuredOutput` tool), and the pipeline PR: `server/e2e/`
+  (`studio new "<idea>"`), `studio.yml`, `nightly.yml`, harness-live suites,
+  `app/web/`, phone stretch mode for every game (decision 0008). The live
+  checks are T-08b (three studio runs, nightly run, play links, M1 done):
+  `studio.yml` can only be dispatched once it is on main. Needs Mike: may
+  studio PRs merge on `ci` alone (repo variable `STUDIO_AUTO_MERGE`)? Until
+  then a reviewer session reviews and merges each studio PR.
 
 ## Next (M0 and M1)
 
@@ -38,6 +40,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | 4 | [T-06 Solo question flow writing GameSoul.md](tasks/T-06-question-flow.md) | done (live model test waits on API key) | T-03, T-05 |
 | 4 | [T-07 Reviewer and playtester gates](tasks/T-07-gates.md) | done (live reviewer check waits on the API key) | T-02, T-05 |
 | 5 | [T-08 End to end: idea to hosted playable game](tasks/T-08-e2e.md) | alone | T-04, T-06, T-07 |
+| 5 | [T-08b Live studio runs and the M1 sign-off](tasks/T-08b-live-runs.md) | after T-08 | T-08 |
 
 M1 is done when Mike opens a hosted link on his phone and plays a game made
 from one sentence.
@@ -80,11 +83,22 @@ from one sentence.
   the live URL. New games under `games/` are picked up automatically. The
   workflow cannot push to main, so the production link above is written by
   hand. Single-threaded exports only; COOP/COEP switch in decision 0005.
-- Follow-up from T-04 review (for T-08 or the genre kits): `games/smoke`
-  renders 640x360 in the top-left of the browser canvas with no stretch mode,
-  so on a phone it fills only part of the screen. Set
-  `window/stretch/mode="canvas_items"` in game projects, and consider having
-  `browser_check.mjs` assert the canvas covers the viewport.
+- **Phone fit (T-08, done).** Every `games/*/project.godot` needs a stretch
+  mode (`canvas_items` or `viewport`, aspect `expand`), GL Compatibility and
+  the single-threaded Web preset: `tests/games/test_project_settings.py`
+  fails otherwise. `scripts/game/normalize.py games/<name>` fixes a copied
+  kit (the studio runs it). Not done: asserting rendered pixels fill the
+  phone canvas in `browser_check.mjs`.
+- **Studio (T-08).** `server/e2e/` README; Actions, studio, Run workflow
+  with one sentence. A studio PR is opened by the Actions token, which
+  starts no workflows: the run dispatches `ci` on the branch (ci.yml has
+  `workflow_dispatch`), and production picks the game up in `nightly.yml`
+  (preview.yml is reusable). Needs "Allow GitHub Actions to create and
+  approve pull requests" in repo settings, or the run prints a compare link.
+  `harness-live.yml` now has a `suite` input (flow, gates, harness, all;
+  default flow, the cheapest).
+- Game folders other than the top-level `games/README.md` are skipped by
+  markdownlint and yamllint: kit text and generated briefs are not repo docs.
 - Follow-ups from T-02 review: done. GUT 9.6.1 (MIT) row added to
   `vendor/LICENSES.md` by T-03; SHA-256 pins for every download live in
   `scripts/ci/checksums.sha256` (T-05b). **Bumping Godot or GUT** means adding
@@ -173,10 +187,8 @@ from one sentence.
   `kit.setup` runs `scripts/vendor/sync.sh fetch`, which the guard hook only
   allows for a task whose file lists `vendor/` under allowed protected paths
   (or fetch them all once, in a task that does).
-- **Flow live test needs Mike.** `make flow-live` (real Sonnet and Opus)
-  skips without `ANTHROPIC_API_KEY`. Not yet in
-  `.github/workflows/harness-live.yml`: a task that allows `.github/` should
-  add a `make flow-live` step there.
+- **Flow live test.** `make flow-live` (real Sonnet and Opus) skips without
+  `ANTHROPIC_API_KEY`; run it with harness-live, suite `flow` (T-08).
 - **Flow follow-ups.** The IP guard is a hand-kept name list (decision 0006);
   extend it when playtests find misses. Style frames (images) for the art
   step come in M2.

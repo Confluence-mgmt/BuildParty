@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BuildParty studio</title>
+<!-- T-08 (M1): no app server yet. "Build it" copies the idea and opens the
+     studio workflow form on GitHub (docs/decisions/0008-m1-backend.md). -->
+<style>
+  body { font: 18px/1.5 system-ui, sans-serif; margin: 0; padding: 24px; background: #111; color: #eee; max-width: 640px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 32px 0 8px; color: #bbb; }
+  p, li { color: #bbb; font-size: 16px; }
+  textarea { width: 100%; box-sizing: border-box; min-height: 96px; font: inherit; padding: 12px; border-radius: 12px;
+             border: 1px solid #444; background: #1d1d28; color: #fff; }
+  button { margin-top: 12px; width: 100%; padding: 16px; font: inherit; font-weight: 700; border: 0; border-radius: 12px;
+           background: #ffc93c; color: #111; }
+  button:disabled { opacity: .5; }
+  #status { min-height: 1.5em; color: #9fe39f; }
+  #games { list-style: none; padding: 0; }
+  #games a { display: block; padding: 14px 16px; margin: 0 0 10px; border-radius: 12px; background: #2a2a3a; color: #fff;
+             text-decoration: none; font-weight: 600; }
+  .ideas button { width: auto; margin: 4px 6px 0 0; padding: 8px 12px; font-weight: 500; background: #2a2a3a; color: #eee; }
+</style>
+</head>
+<body>
+<h1>Make a game from one sentence</h1>
+<p>Say what you want to play. The studio picks every other choice for you (genre kit, look, sound),
+builds it with AI workers that must pass a build check, a playtest and a reviewer, and hosts it.
+About 30 to 60 minutes.</p>
+
+<label for="idea"><strong>Your game in one sentence</strong></label>
+<textarea id="idea" maxlength="500" placeholder="a cozy game where you grow glowing mushrooms"></textarea>
+<div class="ideas" aria-label="Examples">
+  <button type="button" data-idea="a cozy game where you grow glowing mushrooms">Glowing mushrooms</button>
+  <button type="button" data-idea="a puzzle game where you push crates onto plates to open doors">Crate puzzle</button>
+  <button type="button" data-idea="a top-down arena shooter where you hold off a swarm of robots">Robot swarm</button>
+</div>
+<button id="build" type="button">Build it</button>
+<p id="status" role="status"></p>
+<ol>
+  <li>"Build it" copies your sentence and opens the studio form on GitHub.</li>
+  <li>Tap <strong>Run workflow</strong>, paste the sentence into "Your game in one sentence", tap <strong>Run workflow</strong>.</li>
+  <li>When the run is green, its summary starts with your play link. The game also lands here.</li>
+</ol>
+
+<h2>Play</h2>
+<ul id="games"><li><p>Loading the games list...</p></li></ul>
+
+<script>
+(function () {
+  var FORM = "https://github.com/Confluence-mgmt/BuildParty/actions/workflows/studio.yml";
+  var idea = document.getElementById("idea");
+  var note = document.getElementById("status");
+  document.querySelectorAll("[data-idea]").forEach(function (b) {
+    b.addEventListener("click", function () { idea.value = b.getAttribute("data-idea"); idea.focus(); });
+  });
+  document.getElementById("build").addEventListener("click", function () {
+    var text = idea.value.trim().replace(/\s+/g, " ");
+    if (!text) { note.textContent = "Type one sentence first."; idea.focus(); return; }
+    // Open the form inside the tap itself: phone browsers block pop-ups opened later.
+    window.open(FORM, "_blank", "noopener");
+    var manual = "Copy your sentence, then paste it into the form that just opened.";
+    note.textContent = manual;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(
+        function () { note.textContent = "Copied. Paste it into the form that just opened."; },
+        function () { note.textContent = manual; });
+    }
+  });
+  // The site's manifest.json lists every game on this deployment (scripts/preview/build_site.py).
+  fetch("../manifest.json").then(function (r) { return r.ok ? r.json() : {}; }).then(function (m) {
+    var list = document.getElementById("games");
+    var names = Object.keys(m || {}).sort();
+    list.textContent = "";
+    if (!names.length) { list.innerHTML = "<li><p>No games yet.</p></li>"; return; }
+    names.forEach(function (n) {
+      var li = document.createElement("li"), a = document.createElement("a");
+      a.href = "../" + encodeURIComponent(n) + "/";
+      a.textContent = n.replace(/-/g, " ");
+      li.appendChild(a); list.appendChild(li);
+    });
+  }).catch(function () {
+    document.getElementById("games").innerHTML = '<li><a href="../">All games</a></li>';
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,12 +1,24 @@
-# Live end-to-end harness test (T-05, activated by T-05b): real Claude lead,
-# worker and judge on a scratch Godot game. Costs real money, up to about $20 a
-# run (budgets in server/harness/tests/live/live.test.ts), so it runs only when
-# started by hand (Actions, harness-live, Run workflow). Not a required check.
-# Skips with a notice when the ANTHROPIC_API_KEY repo secret is missing.
+# Live tests with real Claude models (T-05, activated by T-05b, suites by T-08).
+# Costs real money, so it runs only when started by hand (Actions,
+# harness-live, Run workflow). Pick the cheapest suite that proves the change:
+#
+#   flow     make flow-live          question flow: Sonnet questions, Opus brief   under $1
+#   gates    make gates-live         code-blind reviewer (neon pink rejected)        about $0.50
+#   harness  make harness-live-core  lead, workers, judge on a scratch game          up to about $20
+#   all      all three                                                               up to about $21
+#
+# Not a required check. Each suite skips with a notice when the
+# ANTHROPIC_API_KEY repo secret is missing.
 name: harness-live
 
 on:
   workflow_dispatch:
+    inputs:
+      suite:
+        description: "Which live suite (flow is cheapest)"
+        type: choice
+        default: flow
+        options: [flow, gates, harness, all]
 
 permissions:
   contents: read
@@ -17,38 +29,79 @@ concurrency:
 
 jobs:
   live:
-    name: harness-live
+    name: harness-live (${{ inputs.suite }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      SUITE: ${{ inputs.suite }}
+      NEEDS_GODOT: ${{ inputs.suite != 'flow' }}
     steps:
+      - name: Plan the run
+        if: env.ANTHROPIC_API_KEY != ''
+        run: |
+          case "$SUITE" in
+            flow) targets="flow-live"; cost="under \$1" ;;
+            gates) targets="gates-live"; cost="about \$0.50" ;;
+            harness) targets="harness-live-core"; cost="up to about \$20" ;;
+            all) targets="flow-live harness-live"; cost="up to about \$21" ;;
+            *) echo "unknown suite: $SUITE" >&2; exit 1 ;;
+          esac
+          echo "TARGETS=$targets" >> "$GITHUB_ENV"
+          {
+            echo "### harness-live: suite \`$SUITE\`"
+            echo ""
+            echo "| Suite | Make target | Rough cost |"
+            echo "|---|---|---|"
+            echo "| flow | \`make flow-live\` | under \$1 |"
+            echo "| gates | \`make gates-live\` | about \$0.50 |"
+            echo "| harness | \`make harness-live-core\` | up to about \$20 |"
+            echo "| all | \`make flow-live harness-live\` (all three) | up to about \$21 |"
+            echo ""
+            echo "This run: \`make $targets\`, $cost."
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Skip without the API key
         if: env.ANTHROPIC_API_KEY == ''
-        run: echo "::notice title=harness-live skipped::ANTHROPIC_API_KEY secret not set; live harness test skipped."
+        run: |
+          echo "::notice title=harness-live skipped::ANTHROPIC_API_KEY secret not set; live suite $SUITE skipped."
+          echo "Skipped suite $SUITE: ANTHROPIC_API_KEY is not set, nothing spent." >> "$GITHUB_STEP_SUMMARY"
       - if: env.ANTHROPIC_API_KEY != ''
         uses: actions/checkout@v4
       - if: env.ANTHROPIC_API_KEY != ''
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - if: env.ANTHROPIC_API_KEY != ''
+      - if: env.ANTHROPIC_API_KEY != '' && env.NEEDS_GODOT == 'true'
         uses: actions/cache@v4
         with:
           path: ~/.cache/buildparty/godot
           key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
-      - if: env.ANTHROPIC_API_KEY != ''
+      - if: env.ANTHROPIC_API_KEY != '' && env.NEEDS_GODOT == 'true'
         uses: actions/cache@v4
         with:
           path: ~/.local/share/godot/export_templates
           key: godot-web-templates-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
       - name: Install xvfb and Mesa (software OpenGL)
-        if: env.ANTHROPIC_API_KEY != ''
+        if: env.ANTHROPIC_API_KEY != '' && env.NEEDS_GODOT == 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 > /dev/null
       - name: Allow unprivileged network namespaces (sandbox "no network" mode)
-        if: env.ANTHROPIC_API_KEY != ''
+        if: env.ANTHROPIC_API_KEY != '' && env.NEEDS_GODOT == 'true'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
-      - if: env.ANTHROPIC_API_KEY != ''
-        run: make harness-live
+      - name: Run the suite
+        if: env.ANTHROPIC_API_KEY != ''
+        run: |
+          set -o pipefail
+          # shellcheck disable=SC2086
+          make $TARGETS 2>&1 | tee "$RUNNER_TEMP/live.log"
+      - name: Spend seen in the logs
+        if: always() && env.ANTHROPIC_API_KEY != ''
+        run: |
+          {
+            echo ""
+            echo "Cost lines from the run (harness results report \`usd\`):"
+            echo '```text'
+            grep -Eo '"usd": [0-9.]+|cost[^,]{0,40}\$[0-9.]+' "$RUNNER_TEMP/live.log" | tail -20 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -2,6 +2,7 @@ extends: default
 ignore: |
   vendor/
   node_modules/
+  games/*/
 rules:
   line-length:
     max: 120
