@@ -48,11 +48,20 @@ for (const f of FIXTURES) {
       assert.ok(r.screenshots.some((s) => s.endsWith("sequence.png")), "the frame sequence goes to the reviewer");
       const play = JSON.parse(readFileSync(join(out, "gates.json"), "utf8"));
       assert.equal(play.accepted, true);
-      const presses = parseEvents(readFileSync(join(out, "playtest/playtest.log"), "utf8")).filter((e) => e.event === "menu");
+      const events = parseEvents(readFileSync(join(out, "playtest/playtest.log"), "utf8"));
+      const presses = events.filter((e) => e.event === "menu");
       if (f.name.includes("title menu")) {
         assert.deepEqual(presses.map((e) => e.pressed), ["Play"], "pressed Play, never Quit");
       } else {
-        assert.equal(presses.length, 0, "no menu, no presses");
+        assert.equal(presses.length, 0, "only start buttons are pressed: no menu, no presses");
+      }
+      const setup = events.find((e) => e.event === "setup");
+      if (f.name.includes("no findable player")) {
+        assert.equal(setup?.player, "", "no player found");
+      } else {
+        // The level really was tested: the player was found and moved.
+        assert.ok(setup?.player, "player found");
+        assert.match(r.gates.find((x) => x.gate === "playtest")?.reason ?? "", /the player responds to input/);
       }
       return;
     }
