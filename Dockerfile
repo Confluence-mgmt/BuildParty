@@ -46,9 +46,11 @@ FROM ${RUNTIME_IMAGE}
 # (61001 and up, one per run), never the app's node user; the bpgame user
 # itself (61000) owns nothing and has no shell. The data volume is the app's
 # alone (0700).
-RUN if ! command -v git >/dev/null; then \
+# libfontconfig1 (T-26e): Godot dlopens it; without it every import prints
+# "Unable to load fontconfig" as an ERROR, which fails the harness's build check.
+RUN if ! command -v git >/dev/null || ! ldconfig -p | grep -q libfontconfig.so.1; then \
       apt-get update -qq \
-      && apt-get install -y -qq --no-install-recommends ca-certificates git \
+      && apt-get install -y -qq --no-install-recommends ca-certificates git libfontconfig1 \
       && rm -rf /var/lib/apt/lists/*; \
     fi \
  && for t in unshare setpriv prlimit findmnt pivot_root nice bash; do command -v "$t" >/dev/null || { echo "missing $t" >&2; exit 1; }; done \

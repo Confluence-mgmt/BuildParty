@@ -29,14 +29,15 @@ the app's own uid. With T-47, text from any friend steers that code.
    `worker` never works folders out from its arguments or env (a worker can
    steer those). It gets: the system read-only (`/usr`, `/bin`, `/lib*`,
    `/etc`); the toolchain read-only (`scripts/ci`, the Genex check script's
-   folder, the Godot install and its export templates, from `toolchain()`);
+   folder, the Godot binary's own folder (never a parent) and its export
+   templates, from `toolchain()`);
    the workspace copy and the attempt's output folder read-write; the
    caller's `tmpDir` as `/tmp`. Nothing else exists in the jail.
 3. **Env: empty plus an allowlist.** `PATH`, `HOME` (a name only), `USER`,
    `LOGNAME`, `LANG`, `LC_*`, `TERM`, `TZ`, `DISPLAY`, plus what the caller
    passes; any name matching T-26b's secret pattern
-   (`KEY|SECRET|TOKEN|PASSW|CREDENTIAL|DSN|COOKIE|AUTH`) is refused with an
-   error. Model calls stay in the harness process, outside the jail.
+   (`KEY|SECRET|TOKEN|PASSW|CREDENTIAL|DSN|COOKIE|AUTH|DATABASE_URL`, any
+   case) is refused with an error. Model calls stay in the harness process, outside the jail.
 4. **No network** for worker runs, always (an empty network namespace).
    Asking for `allowlist` or `open` with a filesystem policy is an error;
    T-05's cooperative allowlist proxy remains only for runs without a
@@ -44,7 +45,10 @@ the app's own uid. With T-47, text from any friend steers that code.
 5. **Copy in, copy out.** Unchanged: the harness copies the game into a fresh
    copy per attempt (no `.git`, so no path into the store) and freezes the
    worker's diff before any check runs; outputs (logs, builds, screenshots)
-   land in the attempt folder and are read after the sweep.
+   land in the attempt folder and are read after the sweep. For worker runs
+   the sweep keeps no link at all (game runs keep godotEnv()'s templates
+   link), and a folder the run made unreadable is opened (or removed) and
+   swept, so no link survives for a later copy-out to follow.
 6. **Fail closed.** `workerIsolation()` says whether the launcher can isolate
    (mode `uid` or `userns`). `harness run` with real models refuses (exit 3,
    with the reason) when it cannot, and `--allow-unisolated` is ignored with
@@ -57,8 +61,11 @@ Small and additive, agreed with the T-26c thread: kind `worker` (KINDS,
 `DEFAULT_LIMITS.worker`, a `planRun` branch with explicit folders only and
 `noNetwork` forced, `checkPlan` refusing a worker with a network); an
 optional `tmp` plan field (a host folder mounted as `/tmp`, jail.sh spec
-`tmp:<path>`); `/proc/sys` and `/proc/sysrq-trigger` read-only in every
-jail (as confine.sh had; in userns mode a run could set its hostname); the
+`tmp:<path>`; the supervisor refuses a tmp folder that is the command's own
+folder); `/proc/sys` and `/proc/sysrq-trigger` read-only in every jail (as
+confine.sh had; in userns mode a run could set its hostname); every host
+must now allow that remount, or every kind fails closed (exit 70); `sweep()`
+takes `keepLinks` and opens unreadable folders; the
 supervisor lets kind `worker` run `BP_SANDBOX_WORKER_COMMANDS` (default
 bash, python3) and bind read-only under `BP_SANDBOX_TOOL_ROOTS` (default
 `/app/scripts/ci`, the Genex check folder), never writable.

@@ -1,10 +1,10 @@
 /** T-26e: the "worker" kind (studio harness tool processes). No Godot needed. */
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { checkPlan, DEFAULT_LIMITS, jailArgv } from "../src/core.ts";
+import { checkPlan, DEFAULT_LIMITS, jailArgv, sweep } from "../src/core.ts";
 import { planRun } from "../src/run.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "bp-wplan-")));
@@ -56,4 +56,17 @@ test("other kinds are unchanged: no tmp unless asked", () => {
   const p = planRun("import", "/bin/sh", ["--path", ws], { env: { PATH: "/usr/bin" } });
   assert.equal(p.tmp, undefined);
   assert.ok(!jailArgv(p, { root: "/r", cred: "-", userns: true }).some((a) => a.startsWith("tmp:")));
+});
+
+test("sweep: godotEnv()'s kept link survives only when asked; an unreadable folder is opened and swept", () => {
+  const d = dir("sweep");
+  mkdirSync(join(d, ".local/share/godot"), { recursive: true });
+  symlinkSync("/etc/passwd", join(d, ".local/share/godot/export_templates"));
+  assert.deepEqual(sweep(d), [], "kept for game runs (godotEnv made it)");
+  assert.deepEqual(sweep(d, { keepLinks: false }), [".local/share/godot/export_templates"], "never kept for worker runs");
+  mkdirSync(join(d, "shut"));
+  symlinkSync("/etc/passwd", join(d, "shut", "shot.png"));
+  chmodSync(join(d, "shut"), 0o311);
+  assert.deepEqual(sweep(d, { keepLinks: false }), ["shut/shot.png"]);
+  assert.ok(!existsSync(join(d, "shut", "shot.png")) && (() => { try { lstatSync(join(d, "shut", "shot.png")); return false; } catch { return true; } })());
 });

@@ -9,7 +9,7 @@ own tools from T-54b) runs in a box that holds only:
 - the worker's copy of the game (read-write);
 - the attempt's output folder (read-write: logs, builds, screenshots);
 - the toolchain, read-only: `scripts/ci`, the Genex check script, the Godot
-  install and its export templates;
+  binary's own folder and its export templates;
 - the system (`/usr`, `/bin`, `/lib*`, `/etc`) read-only, a private `/tmp`,
   its own `/proc` and a small `/dev`.
 
@@ -36,7 +36,10 @@ Where this box cannot be built, real workers refuse to start.
   `USER`, `LOGNAME`, `LANG`, `LC_*`, `TERM`, `TZ`, `DISPLAY`, plus the
   caller's variables; a secret-looking name throws.
 - After the run, links, FIFOs, sockets and devices it left in its writable
-  folders are removed before the harness reads them.
+  folders are removed before the harness reads them (no link name is kept
+  for worker runs; folders it made unreadable are opened first).
+- The image installs `libfontconfig1`: Godot prints an ERROR on every import
+  without it, which fails the build check.
 - `workerIsolation()` reports whether the box can be built and why not;
   `harness run` with real models exits 3 when not (also with
   `--allow-unisolated` under `BP_WORKERS=real` or `NODE_ENV=production`).

@@ -333,7 +333,7 @@ class LocalRun extends RunBase {
     if (this.mode !== "userns") return;
     for (const b of [...this.plan.binds, ...(this.plan.tmp ? [{ path: this.plan.tmp, rw: true }] : [])]) {
       if (!b.rw) continue;
-      const removed = sweep(b.path);
+      const removed = sweep(b.path, { keepLinks: this.plan.kind !== "worker" });
       if (removed.length) this.opts.log?.(`sandbox: removed ${removed.length} link(s) or special file(s) the ${this.plan.kind} run left in ${b.path}: ${removed.slice(0, 5).join(", ")}`);
     }
     if (this.root) {

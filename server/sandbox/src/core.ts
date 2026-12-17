@@ -347,16 +347,28 @@ export function killRun(w: { unsharePid: number; reaper?: number }): void {
  * removed, relative to the folder.
  */
 /** godotEnv()'s own link from a run's HOME to the export templates: the app made it, and it only matters inside the jail. */
+/** godotEnv()'s own link from a run's HOME to the export templates: the app made it, and it only matters inside the jail. Never kept for kind "worker" (T-26e: the harness makes no such link at a folder's top). */
 export const KEEP_LINKS = new Set([".local/share/godot/export_templates"]);
 
-export function sweep(dir: string): string[] {
+export function sweep(dir: string, opts: { keepLinks?: boolean } = {}): string[] {
+  const keepLinks = opts.keepLinks ?? true;
   const removed: string[] = [];
   const walk = (d: string, rel: string) => {
     let names: string[];
     try {
       names = readdirSync(d);
     } catch {
-      return;
+      // T-26e: a folder the run made unreadable (chmod 0311) would hide its links from the sweep
+      // while the app can still open paths inside it. The app (or root) owns it by now: open it up
+      // and look again; if that fails too, remove the whole folder rather than leave it unswept.
+      try {
+        chmodSync(d, (lstatSync(d).mode & 0o7777) | 0o700);
+        names = readdirSync(d);
+      } catch {
+        rmSync(d, { recursive: true, force: true });
+        removed.push(rel || ".");
+        return;
+      }
     }
     for (const n of names) {
       const p = join(d, n);
@@ -367,7 +379,7 @@ export function sweep(dir: string): string[] {
         continue;
       }
       if (st.isDirectory()) walk(p, rel ? `${rel}/${n}` : n);
-      else if (st.isSymbolicLink() && KEEP_LINKS.has(rel ? `${rel}/${n}` : n)) continue;
+      else if (st.isSymbolicLink() && keepLinks && KEEP_LINKS.has(rel ? `${rel}/${n}` : n)) continue;
       else if (!st.isFile()) {
         rmSync(p, { force: true });
         removed.push(rel ? `${rel}/${n}` : n);

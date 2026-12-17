@@ -94,7 +94,8 @@ function vet(plan: JailPlan): void {
   }
   if (plan.tmp !== undefined) {
     const p = realpathOr(plan.tmp);
-    if (p !== plan.tmp || !under(p, ROOTS) || under(p, TOOL_ROOTS)) throw new Error(`/tmp folder outside the allowed roots: ${plan.tmp}`);
+    const system = p === dirname(cmd) || p.startsWith(`${dirname(cmd)}/`);
+    if (p !== plan.tmp || !under(p, ROOTS) || under(p, TOOL_ROOTS) || system) throw new Error(`/tmp folder outside the allowed roots: ${plan.tmp}`);
   }
 }
 
@@ -157,7 +158,7 @@ function finish(run: Run, code: number | null, signal: NodeJS.Signals | null): v
   const removed: string[] = [];
   for (const b of writable(run.plan)) {
     if (!existsSync(b.path)) continue;
-    removed.push(...sweep(b.path).map((r) => `${b.path}/${r}`));
+    removed.push(...sweep(b.path, { keepLinks: run.plan.kind !== "worker" }).map((r) => `${b.path}/${r}`));
     chownTree(b.path, APP_UID, APP_GID, false);
   }
   try {

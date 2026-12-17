@@ -103,7 +103,7 @@ export const OUTPUT_CAP = 4 * 1024 * 1024;
 export const SANDBOX_SETUP_EXIT = 70;
 
 /** T-26b's pattern: variable names that look like secrets never reach a sandboxed tool process. */
-export const SECRETISH = /(KEY|SECRET|TOKEN|PASSW|CREDENTIAL|DSN|COOKIE|AUTH)/;
+export const SECRETISH = /(KEY|SECRET|TOKEN|PASSW|CREDENTIAL|DSN|COOKIE|AUTH|DATABASE_URL)/i;
 /** Host variables a jailed worker tool process may inherit (HOME only as a name: the host home is not in the jail). */
 const JAIL_ENV_ALLOW = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "DISPLAY"];
 
@@ -139,11 +139,12 @@ export function realWorkers(env: NodeJS.ProcessEnv = process.env, live = true): 
   return live && env.NODE_ENV === "production";
 }
 
-/** The read-only toolchain every worker tool process gets: scripts/ci, the Genex check script, Godot and its export templates. */
+/** The read-only toolchain every worker tool process gets: scripts/ci, the Genex check script, Godot's own folder and its export templates. */
 export function toolchain(env: Record<string, string | undefined>): string[] {
   const out = [join(REPO_ROOT, "scripts/ci"), join(REPO_ROOT, "vendor/genex/src/plugins/godot/scripts")];
+  // Only the Godot binary's own folder (never a parent: GODOT=/home/dev/godot would otherwise bind /home).
+  // BP_GODOT_CACHE is not needed inside: with GODOT set, scripts/ci never installs.
   if (env.GODOT && isAbsolute(env.GODOT)) out.push(dirname(env.GODOT));
-  if (env.BP_GODOT_CACHE && isAbsolute(env.BP_GODOT_CACHE)) out.push(env.BP_GODOT_CACHE);
   out.push(join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local/share"), "godot/export_templates"));
   return out.filter((p) => existsSync(p));
 }

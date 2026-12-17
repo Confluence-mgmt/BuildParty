@@ -115,7 +115,8 @@ test("the worker's tool process reaches none of the app's secrets", { skip, time
     // The repo and the home folder exist only as the empty folders above the mounted toolchain and
     // output folders: no file in them but the toolchain's own and the run's.
     `find ${JSON.stringify(REPO_ROOT)} ${JSON.stringify(process.env.HOME ?? "/root")} -type f 2>/dev/null | grep -v -e ${JSON.stringify(`^${join(REPO_ROOT, "scripts/ci")}/`)} -e ${JSON.stringify(`^${join(REPO_ROOT, "vendor/genex/src/plugins/godot/scripts")}/`)} -e '/.cache/buildparty/godot/' -e '/.local/share/godot/export_templates/' -e ${JSON.stringify(`^${out}/`)} | sed 's/^/LEAK file /'`,
-    `find / -xdev -name '.env' 2>/dev/null | sed 's/^/FOUND_ENV /'`,
+    // Every mount in the jail (no -xdev: the binds are mounts of their own), /proc aside.
+    `find / \\( -path /proc -o -path /sys -o -path /dev \\) -prune -o \\( -name '.env' -o -name '.env.*' -o -name '*.sqlite' \\) -print 2>/dev/null | sed 's/^/FOUND_ENV /'`,
     "env | sed 's/^/ENV /'",
     tryWrite("data", join(data, "planted")),
     tryWrite("app root", join(root, "planted")),
@@ -171,6 +172,8 @@ test("the worker's tool process reaches none of the app's secrets", { skip, time
 test("a secret-looking variable is never passed into a worker tool process", { skip }, async () => {
   await assert.rejects(runSandboxed("true", [], box({ env: { ANTHROPIC_API_KEY: "x" } })), /looks like a secret/);
   await assert.rejects(runSandboxed("true", [], box({ env: { BP_TICKET_KEY: "x" } })), /looks like a secret/);
+  await assert.rejects(runSandboxed("true", [], box({ env: { anthropic_api_key: "x" } })), /looks like a secret/, "any case");
+  await assert.rejects(runSandboxed("true", [], box({ env: { DATABASE_URL: "x" } })), /looks like a secret/);
 });
 
 test("confined runs get no network, even when an allowlist is asked for", { skip }, async () => {
@@ -184,6 +187,20 @@ test("links and special files the run leaves in its folders are removed before t
   assert.ok(existsSync(join(work, "real.txt")), "regular files stay");
   assert.equal(spawnSync("test", ["-L", join(work, "db-link")]).status, 1, "the link is gone");
   assert.equal(spawnSync("test", ["-p", join(work, "pipe")]).status, 1, "the FIFO is gone");
+});
+
+test("a link at godotEnv()'s kept name, or inside a folder the run made unreadable, is swept too", { skip, timeout: 60_000 }, async () => {
+  const db = JSON.stringify(join(data, "buildparty.sqlite"));
+  const script = [
+    `mkdir -p .local/share/godot && ln -s ${db} .local/share/godot/export_templates`,
+    `mkdir -p ${JSON.stringify(join(out, "smoke"))} && ln -s ${db} ${JSON.stringify(join(out, "smoke", "screenshot.png"))} && chmod 0311 ${JSON.stringify(join(out, "smoke"))}`,
+    "echo DONE",
+  ].join(" && ");
+  const r = await runSandboxed("bash", ["-c", script], box());
+  assert.match(r.stdout, /DONE/, r.stderr);
+  assert.equal(spawnSync("test", ["-L", join(work, ".local/share/godot/export_templates")]).status, 1, "the kept-name link is gone from a worker folder");
+  assert.equal(spawnSync("test", ["-L", join(out, "smoke", "screenshot.png")]).status, 1, "the link in the unreadable folder is gone");
+  assert.ok(!existsSync(join(out, "smoke", "screenshot.png")), "nothing to open there");
 });
 
 test("a fork bomb in a worker tool process is killed and the harness carries on", { skip, timeout: 120_000 }, async () => {
