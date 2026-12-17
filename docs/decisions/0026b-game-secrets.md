@@ -35,8 +35,18 @@ tickets for any party. Imports and exports are editor runs: we checked that a
    `.godot/extension_list.cfg`, binary `.scn`/`.res`, compiled `.gdc` or
    `.remap` files, `override.cfg` or `project.binary`, or any symlink. Every
    folder is scanned except Godot's generated root `.godot/`, extensions in
-   any case. (The first version could be bypassed six ways; the review
-   confirmed each on real Godot, and each now has a test.) The parse gate
+   any case. Since review round 2 it is an allowlist: only listed file types
+   (text scenes and resources, scripts, images, audio, fonts, data), no Godot
+   binary resource under any extension, no post-import scripts in `.import`
+   files, no root `default_bus_layout.tres`, and project.godot may name a
+   resource only for the main scene, the icon and autoloads, each a `res://`
+   path inside the game (no `.godot/`, `..`, `user://` or absolute paths;
+   the same for every `path=` in scenes and resources). Two review rounds
+   found eleven ways around earlier versions, each confirmed on real Godot and
+   each now a test. This check is defence in depth: Godot was not designed to
+   open untrusted projects safely, so a further way in is likely. The
+   boundary that has to hold is godotEnv (no secrets in the env) plus the
+   process isolation below. The parse gate
    returns it as a build-gate failure in plain words (the buddy passes it
    on); the web export and hot reload's import and pack export refuse it too.
    GUT (`addons/gut`) is vetted only for the harness's own sandboxed test runs

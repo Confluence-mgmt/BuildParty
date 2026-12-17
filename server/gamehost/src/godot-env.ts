@@ -16,7 +16,7 @@
  * `checkPartyProject()` refuses a party game that has either, before Godot
  * opens it.
  */
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, symlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, extname, join, relative, sep } from "node:path";
 
@@ -119,7 +119,23 @@ export type PartyProjectCheck = { ok: true } | { ok: false; reason: string; file
  * project.godot. Party games are text: workers write .gd, .tscn and .tres.
  */
 const REFUSED_EXT = new Set([".scn", ".res", ".gdc", ".remap", ".gdextension"]);
-const REFUSED_ROOT = new Set(["override.cfg", "project.binary"]);
+const REFUSED_ROOT = new Set(["override.cfg", "project.binary", "default_bus_layout.tres"]);
+/**
+ * Review round 2: an allowlist, since Godot loads many more formats (binary
+ * resources under .theme, .material, ...; .escn scenes the importer
+ * instances). A party game holds only these; a file with no extension is
+ * fine (Godot cannot load it).
+ */
+export const ALLOWED_EXT = new Set([
+  ".gd", ".tscn", ".tres", ".uid", ".import", ".godot", ".cfg", ".gdshader", ".gdshaderinc",
+  ".png", ".jpg", ".jpeg", ".webp", ".svg", ".bmp", ".tga",
+  ".wav", ".ogg", ".mp3",
+  ".ttf", ".otf", ".woff", ".woff2",
+  ".json", ".txt", ".md", ".csv",
+  ".sh", ".py", ".ps1", ".gitignore", ".gitattributes", ".gdignore", ".keep",
+]);
+/** The project.godot settings that may name a resource: anything else could be loaded (and its script run) at editor start. */
+const RESOURCE_KEYS = /^\s*(run\/main_scene|config\/icon)\s*=/;
 /** `@tool`, also as `@ tool`: in a .gd file anywhere (a comment too: refusing is the safe side). */
 const TOOL = /@\s*tool\b/;
 
@@ -140,6 +156,26 @@ function walk(root: string, dir = root, out: Entry[] = []): Entry[] {
     } else if (ent.isFile()) out.push({ rel, link: false });
   }
   return out;
+}
+
+/** res:// (or uid://) inside the game: not .godot/, no "..". */
+function safeResPath(p: string): boolean {
+  if (p.startsWith("uid://")) return true;
+  if (!p.startsWith("res://")) return false;
+  const rest = p.slice("res://".length);
+  return !rest.split("/").includes("..") && !/^\.godot(\/|$)/i.test(rest);
+}
+
+/** A Godot binary resource (RSRC, or RSCC compressed), whatever its extension. */
+function binaryResource(file: string): boolean {
+  const fd = openSync(file, "r");
+  try {
+    const b = Buffer.alloc(4);
+    const n = readSync(fd, b, 0, 4, 0);
+    return n === 4 && (b.equals(Buffer.from("RSRC")) || b.equals(Buffer.from("RSCC")));
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /** Text resource strings after Godot's escapes (\u0040 is "@"): what the loader will see. */
@@ -192,8 +228,28 @@ export function checkPartyProject(dir: string, opts: { testRun?: boolean } = {})
   const natives: string[] = [];
   const banned: string[] = [];
   const links: string[] = [];
-  // A party-written .godot/extension_list.cfg loads native code at startup.
+  const paths: string[] = [];
+  // A party-written .godot/extension_list.cfg loads native code at startup; a script under .godot/ (the
+  // running world can write there, and web exports copy it) could be autoloaded.
   if (existsSync(join(dir, ".godot", "extension_list.cfg"))) natives.push(".godot/extension_list.cfg");
+  if (existsSync(join(dir, ".godot"))) {
+    for (const { rel } of walk(join(dir, ".godot"))) if (/\.(gd|tscn|tres|escn)$/i.test(rel)) banned.push(`.godot/${rel}`);
+  }
+  // Resource paths in project.godot: only the main scene, the icon and autoloads, all res:// inside the game.
+  const project = readFileSync(join(dir, "project.godot"), "utf8").split("\n");
+  let section = "";
+  for (const line of project) {
+    if (/^\s*;/.test(line)) continue;
+    const head = /^\s*\[([^\]]+)\]/.exec(line);
+    if (head) {
+      section = head[1]!;
+      continue;
+    }
+    const refs = [...line.matchAll(/"\*?((?:res|uid|user):\/\/[^"]*|\/[^"]*)"/g)].map((m) => m[1]!);
+    if (!refs.length) continue;
+    const allowedKey = section === "autoload" || (section === "application" && RESOURCE_KEYS.test(line));
+    if (!allowedKey || refs.some((r) => !safeResPath(r))) paths.push(`project.godot: ${line.trim().slice(0, 120)}`);
+  }
   for (const { rel: f, link } of walk(dir)) {
     if (vetted(f)) continue;
     if (link) {
@@ -201,13 +257,19 @@ export function checkPartyProject(dir: string, opts: { testRun?: boolean } = {})
       continue;
     }
     const lower = f.toLowerCase();
-    const ext = extname(lower);
+    const base = lower.split("/").pop()!;
+    const ext = base.startsWith(".") && !base.slice(1).includes(".") ? base : extname(lower);
     if (ext === ".gdextension") natives.push(f);
-    else if (REFUSED_EXT.has(ext) || (!f.includes("/") && REFUSED_ROOT.has(lower))) banned.push(f);
+    else if (REFUSED_EXT.has(ext) || (!f.includes("/") && REFUSED_ROOT.has(lower)) || (ext && !ALLOWED_EXT.has(ext)) || binaryResource(join(dir, f))) banned.push(f);
     else if (ext === ".gd") {
       if (TOOL.test(readFileSync(join(dir, f), "utf8"))) tools.push(f);
     } else if (ext === ".tscn" || ext === ".tres") {
-      if (TOOL.test(unescapeResource(readFileSync(join(dir, f), "utf8")))) tools.push(f);
+      const text = unescapeResource(readFileSync(join(dir, f), "utf8"));
+      if (TOOL.test(text)) tools.push(f);
+      for (const m of text.matchAll(/\bpath\s*=\s*"([^"]*)"/g)) if (!safeResPath(m[1]!)) paths.push(`${f}: ${m[1]}`);
+    } else if (ext === ".import") {
+      // An import can name a post-import script (it runs in the editor).
+      if (/script/i.test(readFileSync(join(dir, f), "utf8"))) banned.push(f);
     }
   }
   const list = (xs: string[]) => xs.slice(0, 5).join(", ") + (xs.length > 5 ? `, and ${xs.length - 5} more` : "");
@@ -215,7 +277,8 @@ export function checkPartyProject(dir: string, opts: { testRun?: boolean } = {})
   if (natives.length) problems.push(`it loads native code (${list(natives)})`);
   if (banned.length) problems.push(`it has files party games may not use: binary scenes or resources, compiled scripts or extra settings (${list(banned)}); save scenes and resources as .tscn and .tres`);
   if (links.length) problems.push(`it has symlinks (${list(links)})`);
-  files.push(...tools, ...natives, ...banned, ...links);
+  if (paths.length) problems.push(`it loads resources from places a party game may not use (${list(paths)}); only the main scene, the icon and autoloads may be set in project.godot, and every path must be res:// inside the game`);
+  files.push(...tools, ...natives, ...banned, ...links, ...paths.map((p) => p.split(":")[0]!));
   if (!problems.length) return { ok: true };
   return {
     ok: false,

@@ -185,6 +185,39 @@ describe("checkPartyProject", () => {
     assert.deepEqual(enabledEditorPlugins('; editor_plugins in a comment\nconfig_version=5\n'), []);
   });
 
+  // T-26b review round 2: editor-run paths a first allowlist-free check missed (each confirmed on real Godot).
+  test("round 2 (1): resources Godot loads at editor start cannot be set; a root default_bus_layout.tres is refused", () => {
+    const bus = checkPartyProject(project({ "default_bus_layout.tres": '[gd_resource type="AudioBusLayout" format=3]\n[ext_resource type="Script" path="res://r.gd" id="1"]\n[resource]\nscript = ExtResource("1")\n', "r.gd": "extends AudioBusLayout\n" }));
+    assert.equal(bus.ok, false);
+    for (const setting of ['[audio]\nbuses/default_bus_layout="res://bus.tres"', '[gui]\ntheme/custom="res://t.tres"', '[gui]\ntheme/custom_font="res://f.tres"', '[rendering]\nenvironment/defaults/default_environment="res://e.tres"']) {
+      const dir = project({});
+      writeFileSync(join(dir, "project.godot"), `config_version=5\n\n[application]\nconfig/name="t"\n\n${setting}\n`);
+      const r = checkPartyProject(dir);
+      assert.equal(r.ok, false, setting);
+      assert.match(!r.ok ? r.reason : "", /only the main scene, the icon and autoloads/);
+    }
+  });
+
+  test("round 2 (2, 3): only allowed file types; binary resources under any extension", () => {
+    for (const f of ["thing.escn", "model.glb", "look.theme", "x.material", "s.translation"]) assert.equal(checkPartyProject(project({ [f]: "x" })).ok, false, f);
+    const dir = project({ "art/look.png": "RSRC\u0000binary" });
+    assert.deepEqual(!checkPartyProject(dir).ok && (checkPartyProject(dir) as { files: string[] }).files, ["art/look.png"]);
+    assert.equal(checkPartyProject(project({ "art/x.png.import": '[remap]\nimporter="scene"\n[params]\nimport_script/path="res://post.gd"\n' })).ok, false, "post-import scripts");
+  });
+
+  test("round 2 (4, 5): nothing from .godot/, absolute paths, user:// or .. ", () => {
+    const dot = project({ ".godot/x.gd": "extends Node\n" });
+    assert.equal(checkPartyProject(dot).ok, false, "a script under .godot");
+    for (const ref of ['"*res://.godot/x.gd"', '"*/tmp/outside/o.gd"', '"*user://o.gd"', '"*res://../o.gd"']) {
+      const dir = project({});
+      writeFileSync(join(dir, "project.godot"), `config_version=5\n\n[autoload]\n\nO=${ref}\n`);
+      assert.equal(checkPartyProject(dir).ok, false, ref);
+    }
+    const scene = checkPartyProject(project({ "level.tscn": '[gd_scene format=3]\n[ext_resource type="Script" path="/tmp/outside/o.gd" id="1"]\n[node name="L" type="Node"]\nscript = ExtResource("1")\n' }));
+    assert.equal(scene.ok, false);
+    assert.match(!scene.ok ? scene.reason : "", /level\.tscn: \/tmp\/outside\/o\.gd/);
+  });
+
   test("native GDExtensions are refused", () => {
     const r = checkPartyProject(project({ "bin/x.gdextension": "[configuration]\nentry_symbol=\"x\"\n" }));
     assert.equal(r.ok, false);
