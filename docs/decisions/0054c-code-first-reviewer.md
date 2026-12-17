@@ -39,3 +39,20 @@ listed in docs/features/gates.md "Borrowed from".
 - RGB distance (T-07's `PaletteReviewer`): not perceptual; dark blues and
   greys measure far apart while bright hues measure close.
 - Drop the palette check: loses the neon-pink guard Mike asked for in T-07.
+
+## Mechanisms with no cited source (one line each)
+
+- **Must/should tiers:** a plain rubric convention from our own research
+  (RS-3); it stops nice-to-haves from costing a whole worker attempt.
+- **Fonts by class:** a face can't be measured from pixels and batch 6
+  rejected right-class fonts; the class is what a player notices.
+- **Look score 0 to 1 with a 0.25 floor and a 0.5 note:** turns the old
+  pass/fail look into a soft signal; the floor keeps only gross misses as
+  rejects. Values are provisional until calibration.
+- **Fail closed on a missing criterion verdict or an unreadable frame:** a
+  gate that can't see the evidence must not pass the change.
+- **Dominant colours from 4-bit buckets covering 90% of the frame:** the
+  simplest histogram method, no dependencies; small accents don't count.
+- **Blank when one bucket covers 99.5% or under 2 colours, failing past
+  half the frames:** tolerates a fade or loading frame, catches a dead
+  render.

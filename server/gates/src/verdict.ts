@@ -21,7 +21,7 @@ import { z } from "zod";
 import { priceUsd } from "../../harness/src/claude.ts";
 import type { CriterionVerdict, Usage, Verdict } from "../../harness/src/types.ts";
 import { blankFrame, hex, PALETTE_GROSS_DE, PALETTE_NEAR_DE, paletteDistance } from "./color.ts";
-import { readPng } from "./png.ts";
+import { readPng, type Pixels } from "./png.ts";
 import { buildRubric, type CheckKind, type CriterionSpec, type EvidenceItem, type Rubric, type RubricCriterion, type Tier } from "./rubric.ts";
 
 /** Look scores under this reject (only a gross mismatch should land here). */
@@ -120,11 +120,22 @@ export function hardFacts(input: VerdictInput, rubric: Rubric): Facts {
   const errs = [...new Set(input.errors.map((e) => e.trim()).filter(Boolean))];
   add("errors", "must", !errs.length, errs.length ? `The run logged ${errs.length} error line(s), first: ${errs[0].slice(0, 200)}` : "No error lines.");
 
-  const pixelFrames = input.frames.filter((f) => f.source !== "sheet" && existsSync(f.path));
-  const px = pixelFrames.map((f) => readPng(f.path));
+  const pixelFrames = input.frames.filter((f) => f.source !== "sheet");
+  const px: Pixels[] = [];
+  const unreadable: string[] = [];
+  for (const f of pixelFrames) {
+    try {
+      px.push(readPng(f.path));
+    } catch (e) {
+      unreadable.push(`"${f.label}" (${existsSync(f.path) ? (e as Error).message : "missing file"})`);
+    }
+  }
+  if (unreadable.length) add("frames", "must", false, `Frames could not be read: ${unreadable.join(", ")}.`);
   const blanks = px.filter((p) => blankFrame(p).blank).length;
-  const blankFail = !px.length || blanks === px.length || blanks / px.length > BLANK_MAX_SHARE;
-  add("blank", "must", !blankFail, !px.length ? "No frames to look at: the game showed nothing." : blankFail ? `${blanks} of ${px.length} frames are blank (one colour).` : `${px.length - blanks} of ${px.length} frames show a picture.`);
+  const onlySheets = !pixelFrames.length && input.frames.length > 0;
+  const blankFail = !onlySheets && (!px.length || blanks === px.length || blanks / px.length > BLANK_MAX_SHARE);
+  add("blank", "must", !blankFail,
+    onlySheets ? "Only contact sheets: the blank check needs single frames (not checked)." : !px.length ? "No frames to look at: the game showed nothing." : blankFail ? `${blanks} of ${px.length} frames are blank (one colour).` : `${px.length - blanks} of ${px.length} frames show a picture.`);
 
   const results = input.demo?.results ?? [];
   if (results.length) {
@@ -252,8 +263,8 @@ export async function decide(input: VerdictInput, judge: Judge, opts: { system?:
   const notes = facts.checks.filter((c) => !c.ok && c.tier === "should").map((c) => c.detail);
   const hardFail = facts.checks.filter((c) => !c.ok && c.tier === "must");
 
-  // A must criterion mapped to a demo expectation that failed, or to evidence that does not exist, can't pass.
-  const unshowable = rubric.criteria.filter((c) => c.tier === "must" && c.unmatched.length && !c.evidence.length);
+  // A must criterion mapped to any evidence that does not exist (a demo label never written, no findings) can't be shown.
+  const unshowable = rubric.criteria.filter((c) => c.tier === "must" && c.unmatched.length);
 
   if (hardFail.length || unshowable.length) {
     const reasons = [...hardFail.map((c) => c.detail), ...unshowable.map((c) => `"${c.text}" is mapped to evidence that does not exist (${c.unmatched.join(", ")}).`)];

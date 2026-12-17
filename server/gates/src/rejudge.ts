@@ -4,7 +4,7 @@
 // recorded reviewer reply, for dry replays). T-54's `make reviewer-rejudge`
 // calls `rejudge` with the real `ClaudeJudge`; tests use `RecordedJudge`.
 // Format: docs/features/gates.md "Evidence bundles".
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import type { Usage } from "../../harness/src/types.ts";
@@ -41,7 +41,9 @@ export function loadBundle(dir: string): LoadedBundle {
   const bundle = BundleSchema.parse(JSON.parse(readFileSync(join(dir, "bundle.json"), "utf8")));
   const frames = bundle.frames.map((f) => {
     const path = resolve(dir, f.file);
-    if (!path.startsWith(resolve(dir) + "/")) throw new Error(`bundle ${bundle.id}: frame ${f.file} is outside the bundle`);
+    const root = realpathSync(dir);
+    const real = existsSync(path) ? realpathSync(path) : path;
+    if (!path.startsWith(resolve(dir) + "/") || (existsSync(path) && !real.startsWith(root + "/"))) throw new Error(`bundle ${bundle.id}: frame ${f.file} is outside the bundle`);
     return { path, label: f.label, source: f.source };
   });
   const { label: _l, version: _v, id: _i, frames: _f, ...rest } = bundle;

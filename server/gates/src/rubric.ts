@@ -45,7 +45,7 @@ export interface RubricCriterion {
   unmatched: string[];
 }
 
-export type CheckKind = "errors" | "blank" | "demo" | "mutant" | "hands-off" | "palette" | "font" | "look";
+export type CheckKind = "frames" | "errors" | "blank" | "demo" | "mutant" | "hands-off" | "palette" | "font" | "look";
 
 export interface RubricCheck {
   kind: CheckKind;
@@ -84,8 +84,9 @@ function resolveRef(ref: string, evidence: EvidenceItem[]): string[] | undefined
   if (!m) return undefined;
   const kind = m[1].toLowerCase();
   const want = norm(m[2]);
-  if (kind === "visible") return evidence.filter((e) => e.kind === "frame").map((e) => e.id);
-  if (kind === "test") return evidence.filter((e) => e.kind === "finding").map((e) => e.id);
+  const some = (ids: string[]) => (ids.length ? ids : undefined);
+  if (kind === "visible") return some(evidence.filter((e) => e.kind === "frame").map((e) => e.id));
+  if (kind === "test") return some(evidence.filter((e) => e.kind === "finding").map((e) => e.id));
   const of: EvidenceKind = kind === "demo" ? "expectation" : kind === "shot" ? "frame" : "probe";
   const hits = evidence.filter((e) => e.kind === of && (norm(e.label) === want || (kind === "probe" && norm(e.label).includes(want))));
   return hits.length ? hits.map((e) => e.id) : undefined;

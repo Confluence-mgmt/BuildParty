@@ -2,7 +2,7 @@
 // reviewer: each bundle's recorded judge.json), and code-decided ones never
 // reach the reviewer.
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,5 +55,13 @@ test("a bundle cannot point at files outside itself", () => {
   const b = JSON.parse(JSON.stringify(loadBundle(dir).bundle));
   b.frames[0].file = "../../etc/passwd";
   writeFileSync(join(dir, "bundle.json"), JSON.stringify(b));
+  assert.throws(() => loadBundle(dir), /outside the bundle/);
+});
+
+test("a symlinked frame pointing outside the bundle is refused", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-bundle-"));
+  cpSync(join(ROOT, "must-miss"), dir, { recursive: true });
+  rmSync(join(dir, "frames/1.png"));
+  symlinkSync("/etc/hostname", join(dir, "frames/1.png"));
   assert.throws(() => loadBundle(dir), /outside the bundle/);
 });

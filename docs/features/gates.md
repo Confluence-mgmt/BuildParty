@@ -20,8 +20,10 @@ stored bundles.
    - every input demo expectation (T-08c);
    - the mutant check and the hands-off replay, when T-47 supplies them
      (`mutant: {baseAllPass, handsOffSame}`);
-   - a criterion mapped to evidence that does not exist (a `demo:` label the
-     worker never wrote);
+   - a must criterion mapped to any evidence that does not exist (a `demo:`
+     label the worker never wrote, a `test:` ref with no findings), even
+     when its other refs matched;
+   - frames that are missing or not readable PNGs;
    - **palette distance**: the share-weighted mean CIEDE2000 distance of
      the frame's dominant colours (4-bit buckets covering 90% of the frame)
      to the nearest style bible colour. Under 12 is on palette. 12 to 30 is
@@ -88,8 +90,11 @@ the gate passed), and the cost.
   floor, font notes, and the prompt only asks what code can't decide.
 - `tests/rejudge.test.ts`: 12 stored bundles in `tests/fixtures/bundles/`
   (made by `tests/fixtures/make-bundles.ts`), modelled on the batch 6
-  causes, each with a known label, give the expected verdict, precision 1
-  and recall 1. The 6 code-decided ones never reach the reviewer.
+  causes, each with a known label, give the expected verdict, and the 6
+  code-decided ones never reach the reviewer. Their precision and recall
+  of 1 only checks the plumbing (the labels were written with the
+  fixtures); it is **not** calibration, which needs T-54's real bundles.
+  A symlinked frame that points outside its bundle is refused.
 
 ## Batch 6 rejections: would a person agree?
 
@@ -145,6 +150,6 @@ records each calibration round in `docs/worker-eval-results.md`.
 - **CodeMonkeys**: selection is the bottleneck, so a deterministic selector
   is worth most. Kept: code decides wherever it can.
   <https://arxiv.org/html/2501.14723v1>
-- Own (no source): must/should tiers come from the art-and-roles research
-  (RS-3), a plain rubric convention; the dominant-colour buckets are the
-  simplest histogram method, chosen for no dependencies.
+- No cited source: tiers, font classes, the look floor, fail-closed rules,
+  colour buckets and the blank threshold. One-line justifications are in
+  decision 0054c.

@@ -67,8 +67,8 @@ Every PR updates this file. Workers: read this first, then your task file in
   blank frames, demo expectations, mutant and hands-off when T-47 passes
   them, palette by CIEDE2000 with a gross floor), must/should tiers, fonts by
   class, per-criterion verdicts tied to evidence ids, look as a 0 to 1 score.
-  12 stored fixture bundles with labels give precision and recall 1 (mocked
-  reviewer). Docs: `docs/features/gates.md` (bundle format for T-54),
+  12 stored fixture bundles with labels give their expected verdicts (mocked
+  reviewer; a plumbing check, not calibration). Docs: `docs/features/gates.md` (bundle format for T-54),
   decision 0054c. **Next (part 2):** after T-34 merges, swap the
   `this.gates.reviewer.review` call in `server/gates/src/pipeline.ts` for
   `decide()` (pass demo results, frames with sources, errors, and T-47's

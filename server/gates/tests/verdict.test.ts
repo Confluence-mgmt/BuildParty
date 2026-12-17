@@ -190,3 +190,29 @@ test("the reviewer prompt asks only what code can't decide", () => {
   assert.match(text, /already checked by code/i);
   assert.doesNotMatch(req.system, /exact (hex|colou?r)/i);
 });
+
+test("evidence refs that match nothing fail by code, also when another ref matched", async () => {
+  const cases: (string | { text: string; evidence: string[] })[][] = [
+    [{ text: "The GUT door test passes", evidence: ["test:gut door test"] }],
+    [{ text: "The door opens and stays open", evidence: ["demo:second jump rises", "demo:door stays open"] }],
+  ];
+  for (const acceptance of cases) {
+    const judge = allMet();
+    const v = await decide(input({ acceptance }), judge);
+    assert.equal(v.pass, false, JSON.stringify(acceptance));
+    assert.equal(judge.calls.length, 0);
+    assert.match(v.reasons.join(" "), /does not exist/);
+  }
+  const r = buildRubric({ acceptance: cases[0], evidence: collectEvidence(input()) });
+  assert.deepEqual(r.criteria[0].unmatched, ["test:gut door test"]);
+});
+
+test("unreadable or missing frames are a failed check, not a crash; sheet-only frames skip the blank check", async () => {
+  const bad = join(dir, "bad.png");
+  (await import("node:fs")).writeFileSync(bad, "not a png");
+  const v = await decide(input({ frames: [{ path: bad, label: "broken", source: "play" }, { path: join(dir, "nope.png"), label: "gone", source: "play" }, { path: ON, label: "ok", source: "play" }] }), allMet());
+  assert.equal(v.pass, false);
+  assert.match(v.reasons.join(" "), /could not be read.*broken.*gone/);
+  const sheets = await decide(input({ frames: [{ path: ON, label: "sheet", source: "sheet" }] }), allMet());
+  assert.equal(sheets.checks.find((c) => c.kind === "blank")!.ok, true);
+});
