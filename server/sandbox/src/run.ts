@@ -272,6 +272,7 @@ abstract class RunBase extends EventEmitter implements GodotProcess {
 /** userns and off: the app starts the jail itself. */
 class LocalRun extends RunBase {
   private child: ChildProcess;
+  private sweepFailed = false;
   private watched?: Watched;
   private root?: string;
 
@@ -296,7 +297,7 @@ class LocalRun extends RunBase {
     });
     this.child.once("close", (code, signal) => {
       this.cleanup();
-      this.finish(code, signal);
+      this.finish(this.sweepFailed ? 70 : code, this.sweepFailed ? null : signal);
     });
     if (mode === "userns" && this.child.pid) {
       this.watched = {
@@ -333,7 +334,16 @@ class LocalRun extends RunBase {
     if (this.mode !== "userns") return;
     for (const b of [...this.plan.binds, ...(this.plan.tmp ? [{ path: this.plan.tmp, rw: true }] : [])]) {
       if (!b.rw) continue;
-      const removed = sweep(b.path, { keepLinks: this.plan.kind !== "worker" });
+      let removed: string[];
+      try {
+        removed = sweep(b.path, { keepLinks: this.plan.kind !== "worker" });
+      } catch (e) {
+        // Fail closed: a folder that could not be swept must not be read as a good result.
+        this.sweepFailed = true;
+        this.opts.log?.(`sandbox: ${(e as Error).message}`);
+        this.stderr.write(`\n[sandbox] ${(e as Error).message}\n`);
+        continue;
+      }
       if (removed.length) this.opts.log?.(`sandbox: removed ${removed.length} link(s) or special file(s) the ${this.plan.kind} run left in ${b.path}: ${removed.slice(0, 5).join(", ")}`);
     }
     if (this.root) {

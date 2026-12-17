@@ -1,6 +1,6 @@
 /** T-26e: the "worker" kind (studio harness tool processes). No Godot needed. */
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -58,15 +58,30 @@ test("other kinds are unchanged: no tmp unless asked", () => {
   assert.ok(!jailArgv(p, { root: "/r", cred: "-", userns: true }).some((a) => a.startsWith("tmp:")));
 });
 
-test("sweep: godotEnv()'s kept link survives only when asked; an unreadable folder is opened and swept", () => {
+test("sweep: godotEnv()'s kept link survives only when asked", () => {
   const d = dir("sweep");
   mkdirSync(join(d, ".local/share/godot"), { recursive: true });
   symlinkSync("/etc/passwd", join(d, ".local/share/godot/export_templates"));
   assert.deepEqual(sweep(d), [], "kept for game runs (godotEnv made it)");
   assert.deepEqual(sweep(d, { keepLinks: false }), [".local/share/godot/export_templates"], "never kept for worker runs");
-  mkdirSync(join(d, "shut"));
-  symlinkSync("/etc/passwd", join(d, "shut", "shot.png"));
-  chmodSync(join(d, "shut"), 0o311);
-  assert.deepEqual(sweep(d, { keepLinks: false }), ["shut/shot.png"]);
-  assert.ok(!existsSync(join(d, "shut", "shot.png")) && (() => { try { lstatSync(join(d, "shut", "shot.png")); return false; } catch { return true; } })());
+});
+
+// Meaningful as non-root (the CI runner; root reads such folders anyway). Checked here as nobody too.
+test("sweep: folders the run left without read or search permission are opened and swept", () => {
+  const d = dir("sweep-shut");
+  for (const [name, mode] of [["a", 0o311], ["b", 0o644], ["c", 0o000]] as const) {
+    mkdirSync(join(d, name));
+    writeFileSync(join(d, name, "real.txt"), "kept");
+    symlinkSync("/etc/passwd", join(d, name, "shot.png"));
+    chmodSync(join(d, name), mode);
+  }
+  assert.deepEqual(sweep(d, { keepLinks: false }).sort(), ["a/shot.png", "b/shot.png", "c/shot.png"]);
+  for (const name of ["a", "b", "c"]) {
+    assert.throws(() => lstatSync(join(d, name, "shot.png")), /ENOENT/, `${name}: link gone`);
+    assert.ok(existsSync(join(d, name, "real.txt")), `${name}: real files stay`);
+  }
+});
+
+test("sweep: a missing folder is nothing to do; it never deletes a folder", () => {
+  assert.deepEqual(sweep(join(root, "no-such-folder")), []);
 });

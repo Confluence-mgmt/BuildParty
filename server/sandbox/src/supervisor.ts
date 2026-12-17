@@ -156,10 +156,22 @@ function finish(run: Run, code: number | null, signal: NodeJS.Signals | null): v
   watchdog.remove(run.watched);
   // Anything of that uid still alive (it cannot be: the namespace died with its init) would keep files busy; then hand the folders back.
   const removed: string[] = [];
+  let sweepFailed = false;
   for (const b of writable(run.plan)) {
     if (!existsSync(b.path)) continue;
-    removed.push(...sweep(b.path, { keepLinks: run.plan.kind !== "worker" }).map((r) => `${b.path}/${r}`));
+    try {
+      removed.push(...sweep(b.path, { keepLinks: run.plan.kind !== "worker" }).map((r) => `${b.path}/${r}`));
+    } catch (e) {
+      // Fail closed (T-26e): report the run as failed rather than hand back an unswept folder as good.
+      sweepFailed = true;
+      log(`run ${run.id}: ${(e as Error).message}`);
+      send(run.conn, { op: "out", id: run.id, fd: 2, data: Buffer.from(`\n[sandbox] ${(e as Error).message}\n`).toString("base64") });
+    }
     chownTree(b.path, APP_UID, APP_GID, false);
+  }
+  if (sweepFailed) {
+    code = 70;
+    signal = null;
   }
   try {
     rmdirSync(run.root);
