@@ -42,7 +42,10 @@ public launch.
 - **Claim drops the guest's connections.** The guest tokens a claim revokes
   fire the same revoke event as My devices: every connection holding one is
   closed with 4401 (a leaked guest link stops working at once). The claiming
-  browser reloads with its new device token.
+  browser reloads with its new device token. A revoked session gets no
+  Colyseus reconnection window (a dropped tab waiting for one loses it, and
+  `onReconnect` checks the token again), and the `/play` proxy closes the
+  world connections whose ticket no longer passes (`recheck`).
 - **/play checks before it counts.** The proxy calls `authorize` before it
   takes one of the 16 slots or counts a player. Failures are limited per
   client (10, then one a minute; the client is the trusted-proxy address,

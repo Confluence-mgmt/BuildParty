@@ -295,9 +295,10 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
   const transport = new WebSocketTransport({ maxPayload: MAX_WS_PAYLOAD });
   // T-22: /play/:partyId goes to the party's game server, before Colyseus sees it.
   const httpServer = (transport as WebSocketTransport & { server?: import("node:http").Server }).server;
+  let offPlayRevoke: (() => void) | undefined;
   if (games && httpServer) {
     const g = games;
-    attachPlayProxy(httpServer, {
+    const proxy = attachPlayProxy(httpServer, {
       target: (id) => g.target(id),
       opened: (id) => g.playerOpened(id),
       closed: (id) => g.playerClosed(id),
@@ -305,6 +306,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       authorize: (partyId, ticket) => store.playTicket(partyId, ticket),
       clientKey: (req) => clientAddress(expressLike(req), trustedProxy),
     });
+    // T-32a: a revoked token (device signed out, evicted, claimed) closes the world connections its tickets opened.
+    offPlayRevoke = store.onRevoke((partyId) => proxy.recheck(partyId));
   }
 
   const server = new Server({
@@ -553,6 +556,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       if (closed) return;
       closed = true;
       clearInterval(sweepTimer);
+      offPlayRevoke?.();
       await server.gracefullyShutdown(false);
       await games?.close();
       setRoomDeps(undefined);

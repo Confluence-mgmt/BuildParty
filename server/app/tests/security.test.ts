@@ -182,6 +182,8 @@ test("b: claiming a seat revokes the guest token: the old guest link gets 401, t
   // The claim drops every connection on the guest token and voids its tickets.
   assert.equal(await thiefGone, 4401);
   assert.equal(app.store.playTicket(p.partyId, stolen.json.ticket), false, "a ticket from before the claim is refused");
+  // The kicked thief cannot use its reconnection token to come back.
+  await assert.rejects(Friend.reconnect(ws, thief.room.reconnectionToken), "no reconnection after a revoke");
   assert.equal(claim.json.tokens.length, 1);
   const fresh = claim.json.tokens[0].memberToken as string;
   assert.notEqual(fresh, guestToken);
@@ -325,10 +327,20 @@ test("i: forged, expired, unbound, revoked or another party's tickets are refuse
   const fTicket = (await postJson(base, `/parties/${p.partyId}/ticket`, {}, { authorization: `Bearer ${friend.welcome!.memberToken}` })).json.ticket as string;
   assert.equal(store.playTicket(p.partyId, fTicket), true);
   const fid = friend.welcome!.memberId;
+  // Max is in the world with that ticket, and has a second tab that dropped and may reconnect.
+  const inWorld = await upgrade(`/play/${p.partyId}?ticket=${encodeURIComponent(fTicket)}`);
+  assert.equal(inWorld.status, 101);
+  const worldClosed = new Promise<void>((r) => (inWorld.sock.destroyed ? r() : inWorld.sock.once("close", () => r())));
+  const tab2 = await (await Friend.join(ws, p.partyId, { memberToken: friend.welcome!.memberToken })).ready();
+  const tab2Token = tab2.room.reconnectionToken;
+  await tab2.room.leave(false);
+  await new Promise((r) => setTimeout(r, 200));
   const dev = store.memberDevices(p.partyId, fid)[0]!;
   const gone = new Promise<number>((r) => friend.room.onLeave((code) => r(code)));
   assert.equal(store.revokeMemberDevice(p.partyId, fid, dev.id), true);
   assert.equal(await gone, 4401);
+  await worldClosed; // the open world connection closes too
+  await assert.rejects(Friend.reconnect(ws, tab2Token), "a dropped tab cannot come back on a revoked token");
   assert.equal(store.playTicket(p.partyId, fTicket), false, "revoked token, dead ticket");
   const dead = await upgrade(`/play/${p.partyId}?ticket=${encodeURIComponent(fTicket)}`, { "x-forwarded-for": "203.0.113.99" });
   dead.sock.destroy();
@@ -435,7 +447,8 @@ test("h: a signed screenshot link stays the same for hours (no churn on every se
   now += 3 * 3600_000;
   assert.equal(signShotUrl(store, url), first, "same link 3 hours later");
   const exp = Number(new URL(first, "http://x").searchParams.get("exp"));
-  assert.ok(exp * 1000 - now >= 20 * 3600_000, "at least a day minus the rounding is left");
+  const left = exp * 1000 - (now - 3 * 3600_000);
+  assert.ok(left >= 24 * 3600_000 && left <= 36 * 3600_000, `24 to 36 hours left when made: ${left / 3600_000} h`);
   now += 12 * 3600_000;
   assert.notEqual(signShotUrl(store, url), first, "a new window, a new link");
   store.close();

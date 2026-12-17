@@ -95,6 +95,8 @@ export class PartyRoom extends Room {
   private tokenOf = new Map<string, string>();
   /** T-32a: the /play ticket per token, kept until under an hour is left (the world frame keeps its URL). */
   private ticketOf = new Map<string, { ticket: string; expiresAt: number }>();
+  /** T-32a: sessions whose token was revoked: never given a reconnection window. */
+  private revokedSessions = new Set<string>();
   private offRevoke?: () => void;
 
   onCreate(options: { partyId?: unknown; internal?: unknown }): void {
@@ -128,13 +130,14 @@ export class PartyRoom extends Room {
     this.offRevoke = this.d.store.onRevoke((partyId, hashes) => {
       if (partyId !== this.party.id) return;
       const gone = new Set(hashes);
-      for (const c of this.clients) {
-        const t = this.tokenOf.get(c.sessionId);
-        if (t && gone.has(hashToken(t))) {
-          this.ticketOf.delete(t);
-          c.leave(4401, "signed out on this device");
-        }
+      for (const [sid, t] of this.tokenOf) {
+        if (!gone.has(hashToken(t))) continue;
+        this.ticketOf.delete(t);
+        this.revokedSessions.add(sid);
+        // A dropped session waiting to reconnect loses that chance.
+        this.dropped.get(sid)?.reject();
       }
+      for (const c of this.clients) if (this.revokedSessions.has(c.sessionId)) c.leave(4401, "signed out on this device");
     });
     this.offGame = this.d.games?.onChange((v) => {
       if (v.partyId === this.party.id) for (const c of this.clients) this.sendGameView(c, v);
@@ -199,6 +202,8 @@ export class PartyRoom extends Room {
   async onDrop(client: Client): Promise<void> {
     const memberId = this.memberOf.get(client.sessionId);
     if (memberId && !this.otherConnection(client.sessionId, memberId)) this.publish(this.party.setConnected(memberId, false));
+    // T-32a: a revoked token gets no reconnection window (a 4401 kick is not consented, so it lands here).
+    if (!this.tokenStillValid(client.sessionId)) return;
     const wait = this.allowReconnection(client, this.d.reconnectSeconds);
     // A plain rejected Promise (room closing, join never finished) has no .reject: nothing to evict.
     if (typeof (wait as { reject?: unknown }).reject === "function") {
@@ -213,6 +218,11 @@ export class PartyRoom extends Room {
 
   onReconnect(client: Client): void {
     this.dropped.delete(client.sessionId);
+    // T-32a: reconnecting skips onAuth, so check the session's token is still live.
+    if (!this.tokenStillValid(client.sessionId)) {
+      client.leave(4401, "signed out on this device");
+      return;
+    }
     const memberId = this.memberOf.get(client.sessionId);
     if (memberId) this.publish(this.party.setConnected(memberId, true));
     this.sendFull(client);
@@ -230,6 +240,7 @@ export class PartyRoom extends Room {
     const memberId = this.memberOf.get(client.sessionId);
     this.memberOf.delete(client.sessionId);
     this.dropped.delete(client.sessionId);
+    this.revokedSessions.delete(client.sessionId);
     if (!memberId) return;
     if (!this.otherConnection(client.sessionId, memberId)) this.publish(this.party.setConnected(memberId, false));
   }
@@ -392,6 +403,13 @@ export class PartyRoom extends Room {
       msg.game = { ...msg.game, url: `${msg.game.url}${msg.game.url.includes("?") ? "&" : "?"}ticket=${encodeURIComponent(ticket)}` };
     }
     client.send("game", msg);
+  }
+
+  /** T-32a: the session's member token was not revoked (still stored, not kicked). */
+  private tokenStillValid(sessionId: string): boolean {
+    if (this.revokedSessions.has(sessionId)) return false;
+    const t = this.tokenOf.get(sessionId);
+    return t === undefined || this.d.store.memberForToken(this.party.id, t) !== undefined;
   }
 
   private ticketFor(memberId: string, token: string): string {

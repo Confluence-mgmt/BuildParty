@@ -29,9 +29,9 @@ export interface PlayProxyOptions {
   /**
    * T-32a: may this request use the party's world? Gets the `ticket` query
    * parameter. Without it every request goes through (the game server's token
-   * check only), as in T-22.
+   * check only), as in T-22. `recheck` calls it again without `req`.
    */
-  authorize?(partyId: string, ticket: string, req: IncomingMessage): boolean;
+  authorize?(partyId: string, ticket: string, req?: IncomingMessage): boolean;
   /** T-32a: the client a failed attempt counts against (default: the socket address). */
   clientKey?(req: IncomingMessage): string;
   /** T-32a: failed attempts per client: `burst` at once, refilled at `perMinute`. Default 10 and 10. */
@@ -75,13 +75,19 @@ function refuse(socket: Duplex, code: number, text: string): void {
   socket.destroy();
 }
 
+/** Detaches the proxy; `recheck` closes a party's connections whose ticket `authorize` now refuses. */
+export type PlayProxy = (() => void) & { recheck(partyId: string): number };
+
 /**
  * Takes `upgrade` requests for /play/... before any other upgrade handler
  * (Colyseus's WebSocket server answers every other path). Returns a detach
- * function.
+ * function with `recheck` (T-32a: call it when a token is revoked, so world
+ * connections opened with its tickets close too).
  */
-export function attachPlayProxy(server: Server, opts: PlayProxyOptions): () => void {
+export function attachPlayProxy(server: Server, opts: PlayProxyOptions): PlayProxy {
   const open = new Map<string, number>();
+  /** T-32a: live authorized connections: party -> (ticket, close). */
+  const live = new Map<string, Set<{ ticket: string; end: () => void }>>();
   const max = opts.maxPerParty ?? 16;
   const originalEmit = server.emit;
   const fails = new Buckets((opts.failures?.perMinute ?? 10) / 60_000, opts.failures?.burst ?? 10);
@@ -97,9 +103,11 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): () => v
     if (!SAFE_ID.test(partyId)) return refuse(client, 404, "no such party");
     if ((req.headers.upgrade ?? "").toLowerCase() !== "websocket") return refuse(client, 400, "WebSocket only");
     let query = m?.[2] ?? "";
+    let ticket = "";
     if (opts.authorize) {
       const q = withoutTicket(query);
       query = q.query;
+      ticket = q.ticket;
       let ok = false;
       try {
         ok = !!q.ticket && opts.authorize(partyId, q.ticket, req);
@@ -129,9 +137,16 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): () => v
     const upstream: Socket = connect({ host: target.host, port: target.port });
     let counted = false;
     let ended = false;
+    const entry = { ticket, end: () => end() };
+    if (opts.authorize) {
+      if (!live.has(partyId)) live.set(partyId, new Set());
+      live.get(partyId)!.add(entry);
+    }
     const end = () => {
       if (ended) return;
       ended = true;
+      const set = live.get(partyId);
+      if (set?.delete(entry) && set.size === 0) live.delete(partyId);
       client.destroy();
       upstream.destroy();
       freeSlot();
@@ -195,8 +210,26 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): () => v
   };
   server.on("upgrade", fallback);
 
-  return () => {
+  const detach = () => {
     server.off("upgrade", fallback);
     server.emit = originalEmit;
   };
+  return Object.assign(detach, {
+    recheck(partyId: string): number {
+      let closed = 0;
+      for (const c of [...(live.get(partyId) ?? [])]) {
+        let ok = false;
+        try {
+          ok = !!opts.authorize?.(partyId, c.ticket);
+        } catch {
+          ok = false;
+        }
+        if (!ok) {
+          c.end();
+          closed++;
+        }
+      }
+      return closed;
+    },
+  });
 }
