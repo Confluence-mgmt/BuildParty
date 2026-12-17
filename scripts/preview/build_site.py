@@ -10,10 +10,18 @@ index.pck (what scripts/ci/export-web.sh writes). The site gets:
   site/<game>/...      the export, unchanged
   site/_headers        Cloudflare Pages headers (COOP/COEP off unless
                        BP_PREVIEW_COOP_COEP=1, see docs/decisions/0005)
+  site/manifest.json   files each game must serve (read by check_site.py)
+
+Cloudflare Pages rejects files over 25 MiB, and Godot's index.wasm is about
+36 MiB. So any .wasm or .pck over BP_PREVIEW_GZIP_OVER_BYTES (default 20 MiB)
+ships gzipped as <name>.gz, and bp-gzip-shim.js, loaded before Godot, makes
+fetch("<name>") return the decompressed bytes (DecompressionStream).
 """
 from __future__ import annotations
 
 import argparse
+import gzip
+import json
 import html
 import os
 import re
@@ -22,6 +30,41 @@ import sys
 from pathlib import Path
 
 GODOT_FILES = ("index.html", "index.js", "index.wasm", "index.pck")
+PAGES_FILE_LIMIT = 25 * 1024 * 1024
+DEFAULT_GZIP_OVER = 20 * 1024 * 1024
+GZIP_SUFFIXES = (".wasm", ".pck")  # only files Godot loads with fetch()
+SHIM = "bp-gzip-shim.js"
+
+SHIM_JS = """\
+// BuildParty: serve big Godot files gzipped (Cloudflare Pages caps files at 25 MiB).
+// fetch("index.wasm") loads "index.wasm.gz" and returns the decompressed bytes.
+(function () {
+  var gz = %s;
+  var types = { wasm: "application/wasm", pck: "application/octet-stream" };
+  var orig = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    var url = typeof input === "string" ? input : (input && input.url) || String(input);
+    var path = url.split(/[?#]/)[0];
+    var base = path.substring(path.lastIndexOf("/") + 1);
+    if (gz.indexOf(base) < 0) return orig(input, init);
+    var query = url.slice(path.length);
+    var target = path + ".gz" + query;
+    var req = typeof input === "string" || !(input instanceof Request) ? target : new Request(target, input);
+    return orig(req, init).then(function (res) {
+      if (!res.ok) return res;
+      return res.arrayBuffer().then(function (buf) {
+        var head = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+        var zipped = head.length === 2 && head[0] === 0x1f && head[1] === 0x8b;
+        // If the host already undid the gzip (Content-Encoding), use the bytes as they are.
+        var body = zipped ? new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip")) : buf;
+        var type = types[base.split(".").pop()] || "application/octet-stream";
+        return new Response(body, { status: 200, headers: { "Content-Type": type } });
+      });
+    });
+  };
+})();
+"""
+
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
 HEADERS_OFF = """\
@@ -83,6 +126,32 @@ def fail(msg: str) -> None:
     sys.exit(1)
 
 
+def gzip_big_files(name: str, game: Path, over: int) -> list[str]:
+    """Gzip big fetch()-loaded files, inject the shim, return the files to serve."""
+    zipped: list[str] = []
+    for f in sorted(game.iterdir()):
+        if f.is_file() and f.suffix in GZIP_SUFFIXES and f.stat().st_size > over:
+            gz = f.with_name(f.name + ".gz")
+            gz.write_bytes(gzip.compress(f.read_bytes(), compresslevel=9, mtime=0))
+            f.unlink()
+            zipped.append(f.name)
+            print(f"{name}: {f.name} gzipped to {gz.stat().st_size / 2**20:.1f} MiB")
+    if zipped:
+        (game / SHIM).write_text(SHIM_JS % json.dumps(zipped))
+        page = game / "index.html"
+        text = page.read_text()
+        tag = f'<script src="{SHIM}"></script>'
+        if "<head>" not in text:
+            fail(f"{name}: index.html has no <head> to inject {SHIM} into")
+        page.write_text(text.replace("<head>", f"<head>\n{tag}", 1))
+    files = sorted(p.name for p in game.iterdir() if p.is_file())
+    for f in files:
+        size = (game / f).stat().st_size
+        if size > PAGES_FILE_LIMIT:
+            fail(f"{name}: {f} is {size / 2**20:.1f} MiB, over the 25 MiB Cloudflare Pages limit even gzipped")
+    return files
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True, type=Path)
@@ -104,13 +173,19 @@ def main() -> None:
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
+    over = int(os.environ.get("BP_PREVIEW_GZIP_OVER_BYTES", DEFAULT_GZIP_OVER))
+    manifest: dict[str, list[str]] = {}
     for name, web in sorted(games):
-        shutil.copytree(web, out / name)
+        dest = out / name
+        shutil.copytree(web, dest)
+        manifest[name] = gzip_big_files(name, dest, over)
+
 
     items = "\n".join(
         f'  <li><a href="./{n}/">{html.escape(n)}</a></li>' for n, _ in sorted(games))
     footer = html.escape(os.environ.get("BP_PREVIEW_FOOTER", ""))
     (out / "index.html").write_text(INDEX.format(items=items, footer=footer))
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     coop = os.environ.get("BP_PREVIEW_COOP_COEP", "") == "1"
     (out / "_headers").write_text(HEADERS_ON if coop else HEADERS_OFF)
     print(f"Site in {out}: {', '.join(n for n, _ in sorted(games))} (COOP/COEP {'on' if coop else 'off'})")

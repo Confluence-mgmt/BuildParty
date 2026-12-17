@@ -44,6 +44,8 @@ def fake_export(base: Path, game: str) -> Path:
     web.mkdir(parents=True)
     for name in GODOT_FILES:
         (web / name).write_text(f"{game} {name}")
+    (web / "index.html").write_text(
+        f'<html><head><title>{game}</title></head><body><script src="index.js"></script></body></html>')
     return web
 
 
@@ -106,6 +108,53 @@ class SiteBuilderTest(unittest.TestCase):
             self.assertRegex(headers, r"(?m)^  Cross-Origin-Embedder-Policy: require-corp$")
 
 
+class LargeFileTest(unittest.TestCase):
+    """Cloudflare Pages rejects files over 25 MiB; Godot's wasm is about 36 MiB.
+
+    Files over the threshold ship gzipped (name.gz) and a fetch shim injected
+    into the game page decompresses them in the browser.
+    """
+
+    def build(self, tmp: Path, over: str = "10") -> Path:
+        web = fake_export(tmp, "smoke")
+        (web / "index.wasm").write_bytes(b"\0asm" + b"x" * 5000)
+        site = tmp / "site"
+        res = build_site(site, f"smoke={web}", env={"BP_PREVIEW_GZIP_OVER_BYTES": over})
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return site
+
+    def test_big_files_are_gzipped_and_shimmed(self) -> None:
+        import gzip
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            site = self.build(Path(tmp))
+            game = site / "smoke"
+            self.assertFalse((game / "index.wasm").exists(), "the over-limit original must not ship")
+            self.assertEqual(gzip.decompress((game / "index.wasm.gz").read_bytes())[:4], b"\0asm")
+            page = (game / "index.html").read_text()
+            self.assertIn('src="bp-gzip-shim.js"', page)
+            self.assertLess(page.index("bp-gzip-shim.js"), page.index("index.js"), "shim must load before Godot")
+            shim = (game / "bp-gzip-shim.js").read_text()
+            self.assertIn("DecompressionStream", shim)
+            self.assertIn('"index.wasm"', shim)
+            manifest = json.loads((site / "manifest.json").read_text())
+            self.assertIn("index.wasm.gz", manifest["smoke"])
+            self.assertNotIn("index.wasm", manifest["smoke"])
+
+    def test_small_files_untouched(self) -> None:
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            site = self.build(Path(tmp), over=str(10 * 1024 * 1024))
+            self.assertTrue((site / "smoke" / "index.wasm").is_file())
+            self.assertNotIn("bp-gzip-shim", (site / "smoke" / "index.html").read_text())
+            self.assertIn("index.wasm", json.loads((site / "manifest.json").read_text())["smoke"])
+
+    def test_default_threshold_is_below_the_pages_limit(self) -> None:
+        text = (SCRIPTS / "build_site.py").read_text()
+        self.assertIn("PAGES_FILE_LIMIT = 25 * 1024 * 1024", text)
+        self.assertRegex(text, r"DEFAULT_GZIP_OVER = 20 \* 1024 \* 1024")
+
+
 class _Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args) -> None:  # noqa: D401
         pass
@@ -142,6 +191,19 @@ class SiteCheckerTest(unittest.TestCase):
             res = self.check(self.serve(site), "smoke")
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("index.wasm", res.stdout + res.stderr)
+
+    def test_uses_manifest_for_gzipped_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            web = fake_export(Path(tmp), "smoke")
+            site = Path(tmp) / "site"
+            res = build_site(site, f"smoke={web}", env={"BP_PREVIEW_GZIP_OVER_BYTES": "1"})
+            self.assertEqual(res.returncode, 0, res.stderr)
+            url = self.serve(site)
+            self.assertEqual(self.check(url, "smoke").returncode, 0)
+            (site / "smoke" / "index.wasm.gz").unlink()
+            res = self.check(url, "smoke")
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("index.wasm.gz", res.stdout + res.stderr)
 
     def test_browser_check_script_exists(self) -> None:
         text = (SCRIPTS / "browser_check.mjs").read_text()
