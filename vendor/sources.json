@@ -1,0 +1,302 @@
+{
+  "_comment": "Pinned borrowed sources. Edit only in a task whose file allows vendor/. Run scripts/vendor/sync.sh fetch <name> after changing a commit.",
+  "sources": [
+    {
+      "name": "summer",
+      "repo": "https://github.com/summerengine/summer",
+      "commit": "1980257964b815c852d20bcb4c90b565ec19d988",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE",
+        "NOTICE"
+      ],
+      "policy": "vendored",
+      "dest": "vendor/summer",
+      "paths": [
+        "LICENSE",
+        "NOTICE",
+        "library/skills/brainstorm-game",
+        "library/skills/brainstorming",
+        "library/skills/writing-plans",
+        "library/skills/art-direction",
+        "library/skills/audio-direction",
+        "library/skills/game-feel",
+        "library/skills/agent-playtesting",
+        "library/skills/multiplayer",
+        "library/skills/multiplayer-state",
+        "library/skills/multiplayer-testing",
+        "library/skills/verification-before-completion",
+        "library/templates"
+      ],
+      "local_files": [
+        "TEMPLATES.md",
+        "CLOUD-STUBS.md"
+      ],
+      "use": "11 game-design and process skills (adapted into .claude/skills/), the template pin manifests"
+    },
+    {
+      "name": "genex",
+      "repo": "https://github.com/genex-games/genex-desktop",
+      "commit": "9b4e4b2e4c8bd0364d2f9365a489b32c3047ab65",
+      "license": "MIT + CC-BY-4.0",
+      "license_files": [
+        "LICENSE",
+        "THIRD-PARTY-NOTICES.md",
+        "src/plugins/godot/multiplayer/COLYSEUS-LICENSE"
+      ],
+      "policy": "vendored",
+      "dest": "vendor/genex",
+      "paths": [
+        "LICENSE",
+        "THIRD-PARTY-NOTICES.md",
+        "src/plugins/godot"
+      ],
+      "local_files": [
+        "README.md"
+      ],
+      "use": "Godot plugin: tools (new-game, check, run-scene, screenshot, class-reference, web-export), GDScript runners, addons, godot and godot-multiplayer skills. CC-BY-4.0 covers only src/plugins/godot/icon.svg (Godot logo redraw)"
+    },
+    {
+      "name": "opengame",
+      "repo": "https://github.com/leigest519/OpenGame",
+      "commit": "c9bea37786af524bf3bbe802f2b67d23816fa5c0",
+      "license": "Apache-2.0",
+      "license_files": [
+        "LICENSE"
+      ],
+      "policy": "vendored",
+      "dest": "vendor/opengame",
+      "paths": [
+        "LICENSE",
+        "agent-test/debug-skill/README.md",
+        "agent-test/debug-skill/seed-protocol"
+      ],
+      "local_files": [],
+      "use": "Debug Skill protocol description and seed entry format only (no Phaser code); see docs/decisions/0003-debug-protocol.md"
+    },
+    {
+      "name": "summer-template-2d-brario-platformer",
+      "repo": "https://github.com/SummerEngine/template-2d-brario-platformer",
+      "commit": "cf7426cdd48f243e501396530ccaf8549c4951ad",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "policy": "on-demand",
+      "dest": "vendor/summer/templates/2d-brario-platformer",
+      "paths": [
+        "."
+      ],
+      "local_files": [],
+      "use": "Godot template (see vendor/summer/TEMPLATES.md)"
+    },
+    {
+      "name": "summer-template-2d-grid-puzzle",
+      "repo": "https://github.com/SummerEngine/template-2d-grid-puzzle",
+      "commit": "f8433fddeb63f2e62db05fd84cf0516cea49431d",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "policy": "on-demand",
+      "dest": "vendor/summer/templates/2d-grid-puzzle",
+      "paths": [
+        "."
+      ],
+      "local_files": [],
+      "use": "Godot template (see vendor/summer/TEMPLATES.md)"
+    },
+    {
+      "name": "summer-template-2d-plants-and-zombies-tower-defense",
+      "repo": "https://github.com/SummerEngine/template-2d-plants-and-zombies-tower-defense",
+      "commit": "83e79fa573986973aef590cebed290f097de339e",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "policy": "on-demand",
+      "dest": "vendor/summer/templates/2d-plants-and-zombies-tower-defense",
+      "paths": [
+        "."
+      ],
+      "local_files": [],
+      "use": "Godot template (see vendor/summer/TEMPLATES.md)"
+    },
+    {
+      "name": "summer-template-2d-platformer",
+      "repo": "https://github.com/SummerEngine/template-2d-platformer",
+      "commit": "ad9d630499c9ec79bff73eec41d24d108b4ce2be",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "policy": "on-demand",
+      "dest": "vendor/summer/templates/2d-platformer",
+      "paths": [
+        "."
+      ],
+      "local_files": [],
+      "use": "Godot template (see vendor/summer/TEMPLATES.md)"
+    },
+    {
+      "name": "summer-template-2d-rpg",
+      "repo": "https://github.com/SummerEngine/template-2d-rpg",
+      "commit": "7253cf527fc260824c1b10854f7e68e36995396c",
+      "license": "MIT + CC-BY-4.0",
+      "license_files": [
+        "LICENSE"
+      ],
+      "policy": "on-demand",
+      "dest": "vendor/summer/templates/2d-rpg",
+      "paths": [
+        "."
+      ],
+      "local_files": [],
+      "use": "Godot template (see vendor/summer/TEMPLATES.md)"
+    },
+    {
+      "name": "summer-template-2d-vampire-survivor-roguelike",
+      "repo": "https://github.com/SummerEngine/template-2d-vampire-survivor-roguelike",
+      "commit": "53197b89710d2212a3b9e117e59cfe897db1e2af",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "policy": "on-demand",
+      "dest": "vendor/summer/templates/2d-vampire-survivor-roguelike",
+      "paths": [
+        "."
+      ],
+      "local_files": [],
+      "use": "Godot template (see vendor/summer/TEMPLATES.md)"
+    },
+    {
+      "name": "summer-template-3d-city-kit",
+      "repo": "https://github.com/SummerEngine/template-3d-city-kit",
+      "commit": "2635fc8372435940e6b7415934fe0c2896c8c967",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "policy": "vendored",
+      "dest": "vendor/summer/templates/3d-city-kit",
+      "paths": [
+        "."
+      ],
+      "local_files": [],
+      "use": "Godot template (see vendor/summer/TEMPLATES.md)"
+    },
+    {
+      "name": "summer-template-3d-fps-old-school",
+      "repo": "https://github.com/SummerEngine/template-3d-fps-old-school",
+      "commit": "5a1ef4b86a900f72607cfa755fb38afc3163bcc6",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "policy": "vendored",
+      "dest": "vendor/summer/templates/3d-fps-old-school",
+      "paths": [
+        "."
+      ],
+      "local_files": [],
+      "use": "Godot template (see vendor/summer/TEMPLATES.md)"
+    },
+    {
+      "name": "summer-template-3d-lan-multiplayer-starter",
+      "repo": "https://github.com/SummerEngine/template-3d-lan-multiplayer-starter",
+      "commit": "f4207b6462ad887c1d727078b67302179908012d",
+      "license": "MIT + CC-BY-4.0",
+      "license_files": [
+        "LICENSE"
+      ],
+      "policy": "on-demand",
+      "dest": "vendor/summer/templates/3d-lan-multiplayer-starter",
+      "paths": [
+        "."
+      ],
+      "local_files": [],
+      "use": "Godot template (see vendor/summer/TEMPLATES.md)"
+    },
+    {
+      "name": "summer-template-3d-procedural-road-world",
+      "repo": "https://github.com/SummerEngine/template-3d-procedural-road-world",
+      "commit": "31494077cfad5a9c44685deb767d891ec68f2f05",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "policy": "vendored",
+      "dest": "vendor/summer/templates/3d-procedural-road-world",
+      "paths": [
+        "."
+      ],
+      "local_files": [],
+      "use": "Godot template (see vendor/summer/TEMPLATES.md)"
+    },
+    {
+      "name": "summer-template-3d-racing-game",
+      "repo": "https://github.com/SummerEngine/template-3d-racing-game",
+      "commit": "8305f5e68a5888e0f6053ca8ef5d7a0bd041aa79",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "policy": "on-demand",
+      "dest": "vendor/summer/templates/3d-racing-game",
+      "paths": [
+        "."
+      ],
+      "local_files": [],
+      "use": "Godot template (see vendor/summer/TEMPLATES.md)"
+    },
+    {
+      "name": "summer-template-3d-royale-clash-type",
+      "repo": "https://github.com/SummerEngine/template-3d-royale-clash-type",
+      "commit": "31f08ad07ac24f578b01c957e2219efbbfe655cf",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "policy": "on-demand",
+      "dest": "vendor/summer/templates/3d-royale-clash-type",
+      "paths": [
+        "."
+      ],
+      "local_files": [],
+      "use": "Godot template (see vendor/summer/TEMPLATES.md)"
+    },
+    {
+      "name": "summer-template-3d-third-person-controller",
+      "repo": "https://github.com/SummerEngine/template-3d-third-person-controller",
+      "commit": "694b6ae5eb9f4fc4df1f60b20d57aab82e94216a",
+      "license": "MIT + CC-BY-4.0",
+      "license_files": [
+        "LICENSE"
+      ],
+      "policy": "on-demand",
+      "dest": "vendor/summer/templates/3d-third-person-controller",
+      "paths": [
+        "."
+      ],
+      "local_files": [],
+      "use": "Godot template (see vendor/summer/TEMPLATES.md)"
+    },
+    {
+      "name": "summer-template-3d-voxel-sandbox",
+      "repo": "https://github.com/SummerEngine/template-3d-voxel-sandbox",
+      "commit": "2b31cf12761b2d00d5268c2056d0c0706f6ad54e",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "policy": "on-demand",
+      "dest": "vendor/summer/templates/3d-voxel-sandbox",
+      "paths": [
+        "."
+      ],
+      "local_files": [],
+      "use": "Godot template (see vendor/summer/TEMPLATES.md)"
+    }
+  ]
+}

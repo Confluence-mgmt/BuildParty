@@ -1,0 +1,11 @@
+# summer-template-3d-city-kit https://github.com/SummerEngine/template-3d-city-kit @ 2635fc8372435940e6b7415934fe0c2896c8c967
+dc8b2355bc91600e8a31f90d56a513f8b91109c3	.gitignore
+b226b631271b96977911914bb6b73494c432f1f3	LICENSE
+49cab3e1e6d7772faf239b3e9a71b63c546d1c17	README.md
+ebedc191e88630880cd52d3c0bbda818cf34ed0e	TEMPLATE_SETUP.md
+495b075315a4de0967acb93760ddd7f5984b2cf6	assets/models/README.md
+bf7d1d000a763c813706ea298fe7d79b8738814a	project.godot
+f659425a561c4b0c93cfb8777e680da9b074a6cf	scenes/city_kit_workspace.tscn
+533449b550414c5e83e94759c6eed6ce194b756c	template.json
+21045a92834a64d0c6eaf39e05410e15bcad7f62	tools/build_city_navigation.gd
+38ec8b78311dd2fb1ea09180fb4c42d6a7405e2f	tools/build_city_navigation.gd.uid

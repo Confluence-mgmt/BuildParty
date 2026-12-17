@@ -1,0 +1,12 @@
+# summer-template-3d-fps-old-school https://github.com/SummerEngine/template-3d-fps-old-school @ 5a1ef4b86a900f72607cfa755fb38afc3163bcc6
+e195c994680c7f138eb8af68f498800bfdd39608	.gitignore
+3d45ca7faf3c1aa8ba0e25bbcf5ccd41ae42943e	LICENSE
+d4b484fb065155b580e7a8231f73841f26998d6d	main.tscn
+bc42aa2135a7f939632e1028ef319b2560d15b6c	project.godot
+9d66683ec7ea83e0e9d30976d6b2e82fe2842036	scripts/arena.gd
+9e7effbcc3792cd64a31e6edbc235006331b0e4e	scripts/arena.gd.uid
+d8165e319301f786c9f98816326c5d24b87dfc7d	scripts/player_controller.gd
+fa44f0b605c8420b6c1257aa168185f659e7448a	scripts/player_controller.gd.uid
+123ab33a94ba1b4c709e9a620d19af4838f13406	template.json
+99f84d863ca18aa9752392108d6eae598b544cb8	textures/brick.png
+35a06ae57b76daad99076719f357b8fea9722180	textures/floor.png
