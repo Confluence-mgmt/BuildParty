@@ -1,0 +1,132 @@
+"""T-08: the end-to-end wiring outside server/e2e (which has its own tests).
+
+Studio workflow (one sentence to a play link and a game PR), ci runnable by
+dispatch, nightly redeploy and browser check, harness-live suites, the studio
+page on the preview site, and the M1 backend decision.
+"""
+from __future__ import annotations
+
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests.test_preview import build_site, fake_export
+
+ROOT = Path(__file__).resolve().parents[1]
+WF = ROOT / ".github" / "workflows"
+
+
+def triggers(text: str) -> str:
+    return text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+
+
+class StudioWorkflowTest(unittest.TestCase):
+    text = (WF / "studio.yml").read_text()
+
+    def test_manual_only_with_one_sentence(self) -> None:
+        on = triggers(self.text)
+        self.assertIn("workflow_dispatch:", on)
+        for t in ("pull_request", "push:", "schedule"):
+            self.assertNotIn(t, on, "studio runs cost money: only by hand")
+        self.assertRegex(on, r"idea:\n\s+description: .*\n\s+type: string\n\s+required: true")
+        self.assertRegex(on, r"budget:[\s\S]*default: \"8\"")
+        self.assertIn("dry_run:", on)
+
+    def test_inputs_never_expanded_inside_scripts(self) -> None:
+        # Player text reaches shell only through env vars, never ${{ inputs.* }} in run: blocks.
+        for block in re.findall(r"(?m)^        run: \|\n((?:          .*\n|\n)*)", self.text):
+            self.assertNotIn("${{", block)
+        self.assertIn("IDEA: ${{ inputs.idea }}", self.text)
+
+    def test_pipeline_deploy_link_and_pr(self) -> None:
+        self.assertIn("server/e2e/bin/studio.mjs", self.text)
+        self.assertIn('args+=(--fake)', self.text)
+        self.assertIn("cloudflare/wrangler-action@", self.text)
+        self.assertIn("--branch=studio-", self.text)
+        self.assertIn("scripts/preview/check_site.py", self.text)
+        self.assertIn("scripts/preview/browser_check.mjs", self.text)
+        self.assertIn("::notice title=Play link::", self.text)
+        self.assertIn("summary.md", self.text)
+        self.assertIn("GITHUB_STEP_SUMMARY", self.text)
+        # Own PR, ci started by dispatch, auto-merge.
+        self.assertIn('repos/$GITHUB_REPOSITORY/pulls', self.text)
+        self.assertIn("actions/workflows/ci.yml/dispatches", self.text)
+        self.assertIn("--auto --squash", self.text)
+        self.assertIn("inputs.dry_run == false", self.text)
+
+    def test_ci_can_be_dispatched_and_gate_unchanged(self) -> None:
+        ci = (WF / "ci.yml").read_text()
+        on = triggers(ci)
+        self.assertIn("workflow_dispatch:", on)
+        self.assertRegex(on, r"(?m)^  pull_request:")
+        self.assertNotIn("ANTHROPIC", ci)
+
+
+class NightlyTest(unittest.TestCase):
+    text = (WF / "nightly.yml").read_text()
+
+    def test_scheduled_redeploy_and_report(self) -> None:
+        on = triggers(self.text)
+        self.assertIn("schedule:", on)
+        self.assertIn("workflow_dispatch:", on)
+        self.assertIn("uses: ./.github/workflows/preview.yml", self.text)
+        self.assertIn("issues.create", self.text)
+        self.assertIn('state: "closed"', self.text)
+        self.assertNotIn("ANTHROPIC", self.text, "the nightly spends nothing on models")
+
+    def test_preview_is_callable(self) -> None:
+        on = triggers((WF / "preview.yml").read_text())
+        self.assertIn("workflow_call:", on)
+        self.assertIn("workflow_dispatch:", on)
+
+
+class HarnessLiveSuitesTest(unittest.TestCase):
+    text = (WF / "harness-live.yml").read_text()
+
+    def test_suite_choice_defaults_to_flow(self) -> None:
+        on = triggers(self.text)
+        self.assertRegex(on, r"suite:[\s\S]*type: choice[\s\S]*default: flow[\s\S]*options: \[flow, gates, harness, all\]")
+        for target in ("flow-live", "gates-live", "harness-live-core"):
+            self.assertIn(target, self.text)
+        self.assertIn("Rough cost", self.text)
+        makefile = (ROOT / "Makefile").read_text()
+        self.assertRegex(makefile, r"(?m)^harness-live: harness-live-core gates-live$")
+        self.assertRegex(makefile, r"(?m)^harness-live-core:$")
+
+
+class StudioPageTest(unittest.TestCase):
+    def test_page_opens_the_workflow_form(self) -> None:
+        page = (ROOT / "app/web/index.html").read_text()
+        self.assertIn("actions/workflows/studio.yml", page)
+        self.assertIn("Build it", page)
+        self.assertIn('name="viewport"', page)
+        self.assertIn("../manifest.json", page)
+
+    def test_site_serves_the_page_at_studio(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            web = fake_export(base, "smoke")
+            out = base / "site"
+            r = build_site(out, "--app", str(ROOT / "app/web"), f"smoke={web}")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue((out / "studio/index.html").is_file())
+            self.assertIn('href="./studio/"', (out / "index.html").read_text())
+            r = build_site(base / "site2", "--app", str(ROOT / "app/web"), f"studio={web}")
+            self.assertNotEqual(r.returncode, 0)
+            r = build_site(base / "site3", f"smoke={web}")
+            self.assertNotIn("./studio/", (base / "site3/index.html").read_text())
+
+    def test_preview_site_includes_the_page(self) -> None:
+        self.assertIn("--app app/web", (WF / "preview.yml").read_text())
+
+
+class DecisionTest(unittest.TestCase):
+    def test_m1_backend_decision(self) -> None:
+        text = (ROOT / "docs/decisions/0008-m1-backend.md").read_text()
+        self.assertIn("workflow_dispatch", text)
+        self.assertIn("studio.yml", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

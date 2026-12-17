@@ -4,6 +4,9 @@ on:
   pull_request:
   push:
     branches: [main]
+  # The studio workflow (T-08) starts ci on the game branch it opens a PR
+  # for: a PR opened with the Actions token starts no workflows itself.
+  workflow_dispatch:
 
 permissions:
   contents: read

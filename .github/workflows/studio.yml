@@ -1,0 +1,240 @@
+# T-08 studio: one sentence to a hosted, playable game (M1 backend, decision
+# 0008). Start it from Actions, studio, Run workflow (works on a phone): type
+# the idea, press Run. About 30 to 60 minutes later the run's summary starts
+# with the play link, and the game is its own pull request that auto-merges
+# when `ci` is green.
+#
+# Spend: real Claude models, capped by the `budget` input (default $8, plus
+# under $1 for the question flow). `dry_run` uses no models ($0) and opens no
+# pull request: it proves the plumbing (kit, export, deploy, play link).
+name: studio
+
+on:
+  workflow_dispatch:
+    inputs:
+      idea:
+        description: "Your game in one sentence"
+        type: string
+        required: true
+      slug:
+        description: "Folder name, e.g. glow-garden (optional; made from the idea)"
+        type: string
+        required: false
+        default: ""
+      budget:
+        description: "Most the build may spend on models, in US dollars"
+        type: choice
+        default: "8"
+        options: ["4", "8", "12"]
+      dry_run:
+        description: "Dry run: no models, $0, no pull request"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: studio-${{ github.run_id }}
+
+env:
+  WRANGLER_VERSION: "4.175.0"
+  PLAYWRIGHT_VERSION: "1.66.0"
+
+jobs:
+  studio:
+    name: studio
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      IDEA: ${{ inputs.idea }}
+      SLUG_IN: ${{ inputs.slug }}
+      BUDGET: ${{ inputs.budget }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check inputs and secrets
+        run: |
+          if [ "$DRY_RUN" != "true" ] && [ -z "$ANTHROPIC_API_KEY" ]; then
+            msg="The ANTHROPIC_API_KEY repo secret is not set. Use dry_run, or add the secret."
+            echo "::error title=No API key::$msg"
+            exit 1
+          fi
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            msg="Cloudflare secrets are missing: the game builds but gets no play link."
+            echo "::warning title=No hosting::$msg"
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/godot
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-web-templates-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      - name: Install xvfb and Mesa (software OpenGL)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 > /dev/null
+      - name: Allow unprivileged network namespaces (worker sandbox)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Install packages
+        run: |
+          for p in harness gates flow e2e; do (cd "server/$p" && npm ci --no-audit --no-fund --loglevel=error); done
+
+      - name: Build the game (flow, kit, harness with gates, web export)
+        id: build
+        run: |
+          args=(new "$IDEA" --budget-usd "$BUDGET" --out build/studio/run)
+          [ -n "$SLUG_IN" ] && args+=(--slug "$SLUG_IN")
+          [ "$DRY_RUN" = "true" ] && args+=(--fake)
+          set +e
+          server/e2e/bin/studio.mjs "${args[@]}"
+          code=$?
+          set -e
+          s=build/studio/run/summary.json
+          if [ ! -f "$s" ]; then echo "studio wrote no summary (exit $code)" >&2; exit 1; fi
+          {
+            echo "slug=$(jq -r .slug "$s")"
+            echo "status=$(jq -r .status "$s")"
+            echo "title=$(jq -r '.title // .slug' "$s" | tr -d '\n' | cut -c1-80)"
+            echo "export=$(jq -r .export.ok "$s")"
+          } >> "$GITHUB_OUTPUT"
+          cat build/studio/run/summary.md >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+
+      - name: Build the site
+        if: steps.build.outputs.export == 'true'
+        env:
+          SLUG: ${{ steps.build.outputs.slug }}
+          BP_PREVIEW_FOOTER: Studio run ${{ github.run_id }}
+        run: python3 scripts/preview/build_site.py --out build/studio/site "$SLUG=build/ci/$SLUG/web"
+      - name: Deploy to Cloudflare Pages
+        id: deploy
+        if: steps.build.outputs.export == 'true' && env.CLOUDFLARE_API_TOKEN != ''
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: ${{ env.WRANGLER_VERSION }}
+          command: >-
+            pages deploy build/studio/site --project-name=buildparty
+            --branch=studio-${{ steps.build.outputs.slug }}
+            --commit-hash=${{ github.sha }} --commit-dirty=true
+      - name: Play link
+        id: link
+        if: steps.deploy.outcome == 'success'
+        env:
+          SLUG: ${{ steps.build.outputs.slug }}
+          DEPLOYMENT_URL: ${{ steps.deploy.outputs.deployment-url }}
+          ALIAS_URL: ${{ steps.deploy.outputs.pages-deployment-alias-url }}
+        run: |
+          base=${ALIAS_URL:-$DEPLOYMENT_URL}
+          if [ -z "$base" ]; then echo "wrangler printed no URL" >&2; exit 1; fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "url=$base/$SLUG/" >> "$GITHUB_OUTPUT"
+          echo "::notice title=Play link::$base/$SLUG/"
+          python3 scripts/preview/check_site.py "$base" "$SLUG" --attempts 5 --delay 3
+      - name: Install Playwright Chromium
+        if: steps.link.outcome == 'success'
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" "playwright@$PLAYWRIGHT_VERSION"
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+      - name: Open the live game in a browser (desktop and phone)
+        id: browser
+        if: steps.link.outcome == 'success'
+        env:
+          BASE: ${{ steps.link.outputs.base }}
+          SLUG: ${{ steps.build.outputs.slug }}
+          PLAYWRIGHT_DIR: ${{ runner.temp }}/pw
+        run: |
+          node scripts/preview/browser_check.mjs "$BASE" build/studio/run/browser "$SLUG"
+          for f in build/studio/run/browser/*.png; do
+            [ -f "$f" ] || continue
+            echo "::group::$(basename "$f") base64"; base64 -w0 "$f"; echo; echo "::endgroup::"
+          done
+
+      - name: Open the game as a pull request
+        id: pr
+        if: inputs.dry_run == false && steps.build.outputs.export == 'true'
+        env:
+          SLUG: ${{ steps.build.outputs.slug }}
+          TITLE: ${{ steps.build.outputs.title }}
+          STATUS: ${{ steps.build.outputs.status }}
+          URL: ${{ steps.link.outputs.url }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          branch="studio/$SLUG"
+          git config user.name "buildparty-studio"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add "games/$SLUG"
+          git commit -q -m "Studio: $TITLE ($SLUG)" -m "Made by the studio workflow from: $IDEA" -m "Run: $RUN_URL"
+          git push -u origin "$branch"
+          {
+            echo "Made by the [studio run]($RUN_URL) from one sentence."
+            echo "Every change in it passed the gates (build, playtest, reviewer)."
+            echo ""
+            echo "**Play:** ${URL:-no link (hosting not configured)}"
+            echo ""
+            cat build/studio/run/summary.md
+          } > "$RUNNER_TEMP/body.md"
+          if ! pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls" -f title="Studio: $TITLE ($SLUG)" \
+                -f head="$branch" -f base=main -F body=@"$RUNNER_TEMP/body.md" \
+                --jq .number 2> "$RUNNER_TEMP/pr.err"); then
+            cat "$RUNNER_TEMP/pr.err" >&2
+            compare="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch?expand=1"
+            msg="Could not open the pull request (Settings, Actions, General: allow GitHub Actions"
+            msg="$msg to create and approve pull requests). Open it by hand: $compare"
+            echo "::warning title=No pull request::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "number=$pr" >> "$GITHUB_OUTPUT"
+          # A pull request opened with the Actions token starts no workflows, so start ci on the branch.
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/dispatches" \
+            -f ref="$branch"
+          if [ "$STATUS" = "failed" ]; then
+            echo "Not auto-merged: the run failed." >> "$GITHUB_STEP_SUMMARY"
+          else
+            gh pr merge "$pr" --repo "$GITHUB_REPOSITORY" --auto --squash \
+              || echo "::warning title=Auto-merge not enabled::Turn on auto-merge for PR #$pr by hand."
+          fi
+          echo "Pull request: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/pull/$pr" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Final word
+        if: always()
+        env:
+          URL: ${{ steps.link.outputs.url }}
+          STATUS: ${{ steps.build.outputs.status }}
+          BROWSER: ${{ steps.browser.outcome }}
+        run: |
+          {
+            echo ""
+            echo "### Result"
+            if [ -n "$URL" ]; then echo "**Play link: $URL** (browser check: $BROWSER)"; else echo "No play link."; fi
+            echo ""
+            echo "Studio status: ${STATUS:-not run}. Artifacts: studio-run (summary, brief, logs, screenshots)."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$STATUS" = "failed" ] || [ -z "$STATUS" ] || [ "$BROWSER" = "failure" ]; then exit 1; fi
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -z "$URL" ]; then exit 1; fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: studio-run
+          path: build/studio/run/
+          if-no-files-found: ignore

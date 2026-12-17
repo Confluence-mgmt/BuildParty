@@ -1,4 +1,4 @@
-.PHONY: check lint test harness-test harness-live gates-test gates-live flow-test flow-live
+.PHONY: check lint test harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: harness-test gates-test flow-test
+test: harness-test gates-test flow-test e2e-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-05 studio harness: typecheck, mocked tests (no API key), and the real-Godot
@@ -18,10 +18,12 @@ harness-test:
 # Live end to end with real Claude models. Skips without ANTHROPIC_API_KEY.
 # Also runs the T-07 live reviewer check (gates-live), so the manual
 # harness-live workflow covers both.
-harness-live:
+harness-live: harness-live-core gates-live
+
+# Only the harness's own live tests (real lead, workers, judge): up to ~$20.
+harness-live-core:
 	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
 	cd server/harness && BP_LIVE=1 npm run test:live
-	$(MAKE) gates-live
 
 # T-07 gates: typecheck, mocked tests (no API key), and the real-Godot fixture
 # tests (each broken change caught at the right gate). Those need Xvfb; on a CI
@@ -51,3 +53,21 @@ flow-test:
 flow-live:
 	cd server/flow && npm ci --no-audit --no-fund --loglevel=error
 	cd server/flow && npm run test:live
+
+# T-08 end to end: `studio new "<idea>"` with fake models and a fake kit copy
+# (pipeline order, budget, deadline, failure reports). No API key, no Godot.
+e2e-test:
+	test -d server/harness/node_modules || (cd server/harness && npm ci --no-audit --no-fund --loglevel=error)
+	test -d server/gates/node_modules || (cd server/gates && npm ci --no-audit --no-fund --loglevel=error)
+	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
+	cd server/e2e && npm ci --no-audit --no-fund --loglevel=error
+	cd server/e2e && npm run typecheck && npm test
+
+# One sentence to a playable web build, live (real models; costs up to the game
+# budget, default $8). Usage: make studio IDEA="a cozy game where you grow glowing mushrooms"
+studio:
+	test -d server/harness/node_modules || (cd server/harness && npm ci --no-audit --no-fund --loglevel=error)
+	test -d server/gates/node_modules || (cd server/gates && npm ci --no-audit --no-fund --loglevel=error)
+	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
+	cd server/e2e && npm ci --no-audit --no-fund --loglevel=error
+	server/e2e/bin/studio.mjs new "$(IDEA)" $(STUDIO_ARGS)

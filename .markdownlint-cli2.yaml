@@ -12,3 +12,4 @@ ignores:
   - "vendor/**"
   - ".claude/skills/*/**"   # generated from vendor/, upstream text
   - "**/node_modules/**"
+  - "games/*/**"            # game folders: kit text and generated briefs (T-08)

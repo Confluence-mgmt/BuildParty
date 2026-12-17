@@ -1,0 +1,60 @@
+# T-08 nightly: redeploy production from main and open every game in a
+# headless browser (desktop and phone), with no model spend. Production also
+# picks up studio games here: their merges use the Actions token, which
+# starts no push workflow. Any failure opens (or updates) one issue; a green
+# run closes it.
+name: nightly
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+jobs:
+  preview:
+    uses: ./.github/workflows/preview.yml
+    secrets: inherit
+
+  report:
+    name: report
+    needs: preview
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        env:
+          RESULT: ${{ needs.preview.result }}
+        with:
+          script: |
+            const title = "Nightly: a live game is broken";
+            const { owner, repo } = context.repo;
+            const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const ok = process.env.RESULT === "success";
+            const open = (await github.paginate(github.rest.issues.listForRepo,
+              { owner, repo, state: "open", per_page: 100 })).find(i => !i.pull_request && i.title === title);
+            await core.summary.addRaw(`Nightly preview: ${process.env.RESULT}. [Run](${run})\n`).write();
+            if (ok) {
+              if (open) {
+                await github.rest.issues.createComment({ owner, repo, issue_number: open.number,
+                  body: `Green again: ${run}` });
+                await github.rest.issues.update({ owner, repo, issue_number: open.number, state: "closed" });
+              }
+              return;
+            }
+            const body = [
+              "The nightly build, deploy or browser check of https://buildparty.pages.dev/ failed",
+              `(${process.env.RESULT}).`,
+              "", `Run: ${run}`, "",
+              "The run log names the game and step; screenshots are in the preview-browser-live artifact.",
+            ].join("\n");
+            if (open) {
+              await github.rest.issues.createComment({ owner, repo, issue_number: open.number, body });
+            } else {
+              await github.rest.issues.create({ owner, repo, title, body });
+            }
+            core.setFailed(`nightly preview ${process.env.RESULT}`);
