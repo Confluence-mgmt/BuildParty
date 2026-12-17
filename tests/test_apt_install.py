@@ -35,6 +35,8 @@ case " $* " in
       ms-403) cat "$BP_APT_ETC"/sources.list.d/*.list 2>/dev/null | grep -qs packages.microsoft.com && fail "https://packages.microsoft.com/ubuntu/26.04/prod" ;;
       ubuntu-403) cat "$BP_APT_ETC"/sources.list.d/*.sources 2>/dev/null | grep -qs azure.archive.ubuntu.com && fail "http://azure.archive.ubuntu.com/ubuntu" ;;
       always-403) fail "http://azure.archive.ubuntu.com/ubuntu" ;;
+      ms-port-403) cat "$BP_APT_ETC"/sources.list.d/*.list 2>/dev/null | grep -qs packages.microsoft.com && fail "https://packages.microsoft.com:443/ubuntu/26.04/prod" ;;
+      mirrorfile-403) cat "$BP_APT_ETC"/sources.list.d/*.sources 2>/dev/null | grep -qs "mirror+file:" && fail "mirror+file:/etc/apt/apt-mirrors.txt" ;;
     esac
     exit 0 ;;
   *" install "*)
@@ -50,6 +52,8 @@ exit 0
 
 DPKG_STUB = r"""#!/usr/bin/env bash
 echo "dpkg $*" >> "$STUB_LOG"
+[ "${STUB_DPKG_FAIL:-0}" = 1 ] && exit 1
+exit 0
 """
 
 DPKG_QUERY_STUB = r"""#!/usr/bin/env bash
@@ -145,6 +149,23 @@ class AptInstallTest(unittest.TestCase):
         self.assertTrue((self.etc / "sources.list.d" / "microsoft-prod.list").exists())
         self.assertIn("fallback mirror", r.stderr)
 
+    def test_third_party_403_with_port_is_switched_off(self) -> None:
+        r = self.run_wrapper("xvfb", mode="ms-port-403")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse((self.etc / "sources.list.d" / "microsoft-prod.list").exists())
+
+    def test_repeated_403_from_runner_mirror_list_switches_to_fallback(self) -> None:
+        # GitHub's hosted images: URIs: mirror+file:/etc/apt/apt-mirrors.txt
+        src = self.etc / "sources.list.d" / "ubuntu.sources"
+        src.write_text(src.read_text().replace(UBUNTU_MIRROR, "mirror+file:/etc/apt/apt-mirrors.txt"))
+        r = self.run_wrapper("xvfb", mode="mirrorfile-403")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        text = src.read_text()
+        self.assertNotIn("mirror+file:", text)
+        self.assertIn("URIs: http://archive.ubuntu.com/ubuntu/\n", text)
+        self.assertIn("http://security.ubuntu.com/ubuntu/", text)
+        self.assertEqual(len(self.updates()), 3)
+
     def test_every_try_failing_names_packages_and_mirror(self) -> None:
         r = self.run_wrapper("xvfb", "libgl1-mesa-dri", mode="always-403")
         self.assertNotEqual(r.returncode, 0)
@@ -171,6 +192,16 @@ class AptInstallTest(unittest.TestCase):
         calls = self.calls()
         self.assertFalse(any(c.startswith("apt-get") for c in calls), calls)
         self.assertTrue(any(c.startswith("dpkg -i") for c in calls), calls)
+
+    def test_failed_cache_install_is_repaired_then_installed_from_network(self) -> None:
+        self.assertEqual(self.run_wrapper("xvfb").returncode, 0)
+        self.log.write_text("")
+        r = self.run_wrapper("xvfb", STUB_DPKG_FAIL="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        calls = self.calls()
+        self.assertTrue(calls[0].startswith("dpkg -i"), calls)
+        self.assertTrue(any(c.startswith("apt-get install -f") for c in calls), calls)
+        self.assertTrue(any("--download-only" in c for c in calls), calls)
 
     def test_cache_for_other_packages_is_ignored(self) -> None:
         self.assertEqual(self.run_wrapper("xvfb").returncode, 0)

@@ -76,13 +76,16 @@ fi
 can_edit_sources() { [ "${CI:-}" = true ]; }
 
 is_ubuntu_host() {
-  [[ "$1" =~ (^|\.)archive\.ubuntu\.com$ || "$1" == security.ubuntu.com || "$1" =~ (^|\.)ports\.ubuntu\.com$ ]]
+  [[ "$1" == mirror+file:* || "$1" =~ (^|\.)archive\.ubuntu\.com$ || "$1" == security.ubuntu.com || "$1" =~ (^|\.)ports\.ubuntu\.com$ ]]
 }
 
-# Hosts named in "Failed to fetch <url> ... 403" lines of $1.
+# Sources named in "Failed to fetch <url> ... 403" lines of $1: a host
+# (port dropped), or for the hosted runners' Ubuntu sources, the whole
+# "mirror+file:/etc/apt/apt-mirrors.txt" URI.
 hosts_403() {
   printf '%s\n' "$1" | grep -E 'Failed to fetch' | grep -E '(^|[^0-9])403([^0-9]|$)' \
-    | grep -oE 'Failed to fetch [a-z+]+://[^/ ]+' | sed -E 's#.*://##' | sort -u
+    | sed -nE -e 's#.*Failed to fetch (mirror\+file:[^ ]+)/(dists|pool)/.*#\1#p; t' \
+              -e 's#.*Failed to fetch [a-z+]+://([^/ :]+).*#\1#p' | sort -u
 }
 
 source_files() { ls -1 "$ETC"/sources.list "$ETC"/sources.list.d/*.list "$ETC"/sources.list.d/*.sources 2>/dev/null; }
@@ -107,7 +110,12 @@ switch_mirror() { # host
   if ! can_edit_sources; then log "403 again from $h (not on CI: sources left alone)"; return; fi
   while read -r f; do
     grep -qF "$h" "$f" || continue
-    run sed -i -E "s#[a-z]+://${h//./\\.}/ubuntu/?#$FALLBACK/#g" "$f"
+    if [[ "$h" == mirror+file:* ]]; then
+      # GitHub's images list their Ubuntu mirrors in a file; point at the fallback instead.
+      run sed -i "s#${h//./\\.}/\\?#$FALLBACK/#g" "$f"
+    else
+      run sed -i -E "s#[a-z]+://${h//./\\.}/ubuntu/?#$FALLBACK/#g" "$f"
+    fi
     log "403 again from $h: switched $f to the fallback mirror $FALLBACK"
   done < <(source_files)
 }
@@ -171,11 +179,15 @@ if [ ${#debs[@]} -gt 0 ] && [ "$(cat "$CACHE/packages.txt" 2>/dev/null)" = "$sor
     log "cache hit: installed ${#debs[@]} cached .deb files offline ($sorted)"
     exit 0
   fi
-  log "cache hit but dpkg -i failed; falling back to apt"
+  log "cache hit but dpkg -i failed; repairing with apt, then installing from the network"
+  broken=1
 fi
 log "cache miss: downloading $sorted"
 
 apt_update
+if [ "${broken:-0}" = 1 ]; then
+  run "$APT" install -f -y -qq "${APT_OPTS[@]}" > /dev/null || fail "apt-get install -f (repair after a failed cache install)"
+fi
 mkdir -p "$CACHE/partial"
 rm -f "$CACHE"/*.deb "$CACHE/packages.txt"
 for try in $(seq 1 "$TRIES"); do
