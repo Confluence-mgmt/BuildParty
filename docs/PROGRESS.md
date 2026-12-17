@@ -28,6 +28,15 @@ Every PR updates this file. Workers: read this first, then your task file in
 
 ## In progress
 
+- T-16 (playtest feedback loop and rollback, [task](tasks/T-16-feedback.md)).
+  Part 1 (this PR): item 5, unclear consent replies go to a Haiku classifier
+  (`server/agents/buddy/src/consent.ts`): the regex stays the fast path for
+  clear replies, a model yes on a hedged reply ("fine, after lunch") is
+  dropped to unsure, questions, change requests and replies over 120
+  characters never reach the model, unsure re-asks once in simpler words.
+  Live check added to the `buddy` suite (a few cents). Part 2: playtest,
+  notes, next sprint, versions and rollback, UI and e2e.
+
 - T-08 (end to end). Done so far: the lead's plan fix (PR #10; the first
   live harness runs ended at $0 because the lead's guard denied the Agent
   SDK's `StructuredOutput` tool), and the pipeline PR: `server/e2e/`
