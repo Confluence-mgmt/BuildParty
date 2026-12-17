@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BuildParty: make a game</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; color: #1b1b2f; }
+  .q { margin: 1rem 0; } .why { color: #555; font-size: .9rem; } .note { color: #b3001b; }
+  .opt { display: block; margin: .25rem 0; } input[type=text] { width: 100%; padding: .5rem; font: inherit; }
+  pre { white-space: pre-wrap; background: #f4f4f4; padding: 1rem; }
+</style>
+</head>
+<body>
+<h1>BuildParty: make a game</h1>
+<p>One question at a time. Leave it blank (or say "I don't know") to take the recommended answer.</p>
+<form id="start"><label>Game folder <input type="text" id="game" value="games/my-game"></label> <button>Start</button></form>
+<div id="flow"></div>
+<script>
+// Text-only client for the T-06 JSON API (server/flow/src/server.ts). T-08 builds the real UI.
+const $ = (id) => document.getElementById(id);
+let id = null;
+async function call(path, body) {
+  const r = await fetch(path, { method: body ? "POST" : "GET", headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  return r.json();
+}
+function render(res) {
+  const f = $("flow");
+  f.textContent = "";
+  if (res.error) { f.append(Object.assign(document.createElement("p"), { className: "note", textContent: res.error })); return; }
+  if (res.reply && (res.reply.redirect || res.reply.note)) f.append(Object.assign(document.createElement("p"), { className: "note", textContent: res.reply.redirect || res.reply.note }));
+  if (res.done) {
+    f.append(Object.assign(document.createElement("p"), { textContent: "Done. Wrote " + res.files.join(", ") }));
+    f.append(Object.assign(document.createElement("pre"), { textContent: res.gameSoul }));
+    return;
+  }
+  const q = res.question;
+  const form = document.createElement("form");
+  form.className = "q";
+  form.append(Object.assign(document.createElement("p"), { textContent: `${q.phase} ${q.number}/${q.total}: ${q.text}` }));
+  (q.options || []).forEach((o, i) => form.append(Object.assign(document.createElement("span"), { className: "opt", textContent: `${String.fromCharCode(97 + i)}) ${o.label}${o.id === q.recommended ? " (recommended)" : ""}` })));
+  form.append(Object.assign(document.createElement("p"), { className: "why", textContent: `Recommended: ${(q.recommendedLabel || q.recommended).replace(/\.$/, "")}. Why: ${q.why}` }));
+  const input = Object.assign(document.createElement("input"), { type: "text", placeholder: "Your answer, a letter, or blank for the recommended one" });
+  form.append(input, Object.assign(document.createElement("button"), { textContent: "Answer" }));
+  form.onsubmit = async (e) => { e.preventDefault(); render(await call(`/api/flow/${id}/answer`, { answer: input.value })); };
+  f.append(form);
+  input.focus();
+}
+$("start").onsubmit = async (e) => {
+  e.preventDefault();
+  const res = await call("/api/flow", { game: $("game").value });
+  id = res.id;
+  render(res);
+};
+</script>
+</body>
+</html>

@@ -36,6 +36,17 @@ Actions with `cloudflare/wrangler-action` (`.github/workflows/preview.yml`).
   on the page, `.js`, `.wasm` and `.pck`. Godot "started" means its loading
   overlay `#status` was removed with no page errors.
 
+## File size limit (found in T-04b)
+
+Cloudflare Pages rejects any file over 25 MiB, and Godot 4.6.3's
+`index.wasm` is about 36 MiB. `build_site.py` gzips any `.wasm` or `.pck`
+over 20 MiB to `<name>.gz` (the wasm drops to roughly a quarter) and injects
+`bp-gzip-shim.js` before Godot's loader: it wraps `fetch` so a request for
+`index.wasm` loads `index.wasm.gz` and returns the bytes decompressed with
+`DecompressionStream` (all current browsers, iOS Safari 16.4+). No Worker or
+second host needed, and the same site is browser-checked locally in CI. A
+custom, smaller Godot web template is the long-term fix if load time matters.
+
 ## Threads and headers
 
 Exports stay **single-threaded** (`variant/thread_support=false`, T-02). They

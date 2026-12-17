@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://buildparty.dev/schema/style-bible.schema.json",
+  "title": "StyleBible",
+  "description": "Fields of .buildparty/style-bible.md. Text only for now; image style frames come in M2.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "look", "palette", "shapes", "references", "do", "dont", "audioMood"],
+  "properties": {
+    "name": { "type": "string", "minLength": 1 },
+    "look": { "type": "string", "minLength": 3, "maxLength": 120 },
+    "palette": {
+      "type": "array", "minItems": 3, "maxItems": 8,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["hex", "role"],
+        "properties": {
+          "hex": { "type": "string", "pattern": "^#[0-9A-F]{6}$" },
+          "role": { "type": "string", "minLength": 2, "maxLength": 60 }
+        }
+      }
+    },
+    "shapes": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "type": "string", "minLength": 3 } },
+    "references": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "type": "string", "minLength": 3 } },
+    "do": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "type": "string", "minLength": 3 } },
+    "dont": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "type": "string", "minLength": 3 } },
+    "audioMood": { "type": "string", "minLength": 3 }
+  }
+}

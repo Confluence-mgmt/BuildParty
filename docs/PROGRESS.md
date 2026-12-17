@@ -10,15 +10,15 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-01 | Repo scaffold: CLAUDE.md, spec, tasks, hooks, CI `ci` gate, test skeleton | T1 scaffold PR |
 | T-02 | Godot 4.6.3 headless CI: import, GUT tests, Web export, screenshot per game; `games/smoke` canary; `scripts/ci/` | T-02 PR |
 | T-03 | Vendored Summer skills and templates, Genex Godot plugin, OpenGame debug protocol, with pins, licenses and checks | T-03 vendor PR |
+| T-04 + T-04b | Cloudflare Pages previews: one site, game per `/<game>/`, PR preview `pr-<n>` with a PR comment, production on main; headless browser check local and live; files over 20 MiB gzipped plus fetch shim (25 MiB Pages limit); decision 0005 | PR #4, T-04b PR |
 | T-05b | CI follow-ups: `.github/workflows/harness-live.yml` active (manual run, skips without the key); SHA-256 pins for Godot, export templates and GUT (`scripts/ci/checksums.sha256`, fail on mismatch); Godot cache in the `test` job; cache keys include the pins; `matrix.game` passed via env; guard reads lettered task files (`T-05b`) exactly | T-05b PR |
 | T-07 | Quality gates in the harness: build check, headless playtest (`godot/playtest.gd`: 10 game seconds, movement probe, seeded random input, screenshots and frame sheet), code-blind reviewer (GameSoul, style bible, playtest images), merge; debugger loop on `docs/debug-log.md` (4 seeded entries); agent folders for reviewer, playtester, debugger (`server/gates/`, `docs/decisions/0007-gates.md`). Live reviewer check (neon pink rejected) runs with `harness-live` | T-07 gates PR |
 | T-05 | Studio harness: `harness run` CLI, lead and workers on the Claude Agent SDK, worker copies, ProcessSandbox, Godot health check, code-blind judge, 3-attempt stuck rule, budgets (`server/harness/`, `docs/decisions/0004-harness.md`). Live acceptance: run `harness-live` by hand (T-05b added the workflow) | T-05 harness PR |
+| T-06 | Solo question flow: one question at a time with a recommended default and why, IP and scope guardrails, writes `.buildparty/GameSoul.md`, `style-bible.md` and `plan.json` (`server/flow/`, `app/flow/`, `docs/decisions/0006-question-flow.md`). Live model test not yet run: needs the API key | T-06 flow PR |
 
 ## In progress
 
-| Task | State |
-|---|---|
-| T-04 Hosted web preview | Code in PR #4: site build and headless browser check run on every PR; deploy skips with a notice. **Blocked on Mike's Cloudflare secrets** for the last two checks (PR preview comment, production link). Follow-up [T-04b](tasks/T-04b-preview-deploy-proof.md) owns finishing it: once secrets exist, re-run `preview` on any PR, confirm the `buildparty-preview` comment and live link, write the production URL under "Play links", move T-04 and T-04b to Done. |
+None.
 
 ## Next (M0 and M1)
 
@@ -26,10 +26,10 @@ Every PR updates this file. Workers: read this first, then your task file in
 |---|---|---|---|
 | 2 | [T-02 Godot headless CI](tasks/T-02-godot-ci.md) | done | T-01 |
 | 2 | [T-03 Vendor Summer skills, templates and Genex Godot plugin](tasks/T-03-vendor.md) | done | T-01 |
-| 3 | [T-04 Hosted web preview per merge](tasks/T-04-preview.md) | deploy proof waits on secrets ([T-04b](tasks/T-04b-preview-deploy-proof.md)) | T-02 |
+| 3 | [T-04 Hosted web preview per merge](tasks/T-04-preview.md) | done (with [T-04b](tasks/T-04b-preview-deploy-proof.md)) | T-02 |
 | 3 | [T-05 Agent harness](tasks/T-05-harness.md) | done (live test: workflow active, first run after T-05b merges) | T-02, T-03 |
 | 3 | [T-05b CI follow-ups](tasks/T-05b-ci-followups.md) | done | T-02, T-05 |
-| 4 | [T-06 Solo question flow writing GameSoul.md](tasks/T-06-question-flow.md) | in parallel with T-07 | T-03, T-05 |
+| 4 | [T-06 Solo question flow writing GameSoul.md](tasks/T-06-question-flow.md) | done (live model test waits on API key) | T-03, T-05 |
 | 4 | [T-07 Reviewer and playtester gates](tasks/T-07-gates.md) | done (live reviewer check waits on the API key) | T-02, T-05 |
 | 5 | [T-08 End to end: idea to hosted playable game](tasks/T-08-e2e.md) | alone | T-04, T-06, T-07 |
 
@@ -38,12 +38,11 @@ from one sentence.
 
 ## Play links
 
-Production (main): **pending the Cloudflare secrets.** Once
-`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set, the next merge to
-main deploys and prints the link in the `preview` run's summary, most likely
-`https://buildparty.pages.dev/` (game: `/smoke/`). The next PR that touches
-PROGRESS.md replaces this line with the real URL. PR previews are posted on
-each PR as `https://pr-<number>.<project>.pages.dev/`.
+- Production (main): **<https://buildparty.pages.dev/>** (smoke game:
+  <https://buildparty.pages.dev/smoke/>). Redeployed on every merge to main.
+- PR previews: `https://pr-<number>.buildparty.pages.dev/`, posted as a
+  comment on each PR (first proven on the T-04b PR,
+  <https://pr-6.buildparty.pages.dev/smoke/>).
 
 ## Notes for the next worker
 
@@ -154,6 +153,27 @@ each PR as `https://pr-<number>.<project>.pages.dev/`.
   T-07 did not take it (outside its task file); a dedicated security task before
   any untrusted user code runs on shared hosts (M2). Fix: build the sandbox
   root from an allowlist of read-only binds (see 0004). Not fixed in T-05b.
+
+- **Question flow (T-06).** `server/flow/`, see its README and
+  `docs/decisions/0006-question-flow.md`. `make test` runs `flow-test`
+  (mocked models). For T-08: call the JSON API (`flow serve`, routes in the
+  README) or import `FlowSession`; when a flow finishes, run
+  `plan.kit.setup` to copy the kit into the game folder, then each
+  `plan.tasks[i]` as `runHarness({task, acceptance})` in order. The kit
+  templates are not yet set to `window/stretch/mode="canvas_items"` or the GL
+  Compatibility renderer; task P-01 asks the worker to set the stretch mode,
+  but T-08 should check the renderer and export preset after the copy.
+  Nine of the twelve kits (including the default platformer) are on-demand:
+  `kit.setup` runs `scripts/vendor/sync.sh fetch`, which the guard hook only
+  allows for a task whose file lists `vendor/` under allowed protected paths
+  (or fetch them all once, in a task that does).
+- **Flow live test needs Mike.** `make flow-live` (real Sonnet and Opus)
+  skips without `ANTHROPIC_API_KEY`. Not yet in
+  `.github/workflows/harness-live.yml`: a task that allows `.github/` should
+  add a `make flow-live` step there.
+- **Flow follow-ups.** The IP guard is a hand-kept name list (decision 0006);
+  extend it when playtests find misses. Style frames (images) for the art
+  step come in M2.
 
 ## Repo settings
 

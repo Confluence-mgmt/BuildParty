@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://buildparty.dev/schema/gamesoul.schema.json",
+  "title": "GameSoul",
+  "description": "Fields of .buildparty/GameSoul.md, the one-page brief every later step reads. Parsed back from the markdown by server/flow/src/outputs.ts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name", "pitch", "genre", "coreLoop", "mechanics", "tone", "artDirection", "audioMood",
+    "scope", "winCondition", "notThis", "kit", "camera", "controls", "playerCount", "platforms", "later"
+  ],
+  "properties": {
+    "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "pitch": { "type": "string", "minLength": 8, "maxLength": 300 },
+    "genre": { "type": "string", "minLength": 2, "maxLength": 60 },
+    "coreLoop": { "type": "string", "minLength": 8, "maxLength": 300 },
+    "mechanics": {
+      "type": "array", "minItems": 1, "maxItems": 3,
+      "items": { "type": "string", "minLength": 3, "maxLength": 160 }
+    },
+    "tone": { "type": "string", "minLength": 3, "maxLength": 120 },
+    "artDirection": { "type": "string", "minLength": 3, "maxLength": 120 },
+    "audioMood": { "type": "string", "minLength": 3, "maxLength": 120 },
+    "scope": {
+      "type": "object", "additionalProperties": false, "required": ["size", "playMinutes", "summary"],
+      "properties": {
+        "size": { "enum": ["tiny", "one-sitting"] },
+        "playMinutes": { "type": "integer", "minimum": 1, "maximum": 15 },
+        "summary": { "type": "string", "minLength": 8, "maxLength": 200 }
+      }
+    },
+    "winCondition": { "type": "string", "minLength": 5, "maxLength": 200 },
+    "notThis": { "type": "string", "minLength": 5, "maxLength": 200 },
+    "kit": {
+      "type": "object", "additionalProperties": false, "required": ["slug", "label"],
+      "properties": {
+        "slug": { "type": "string", "pattern": "^[23]d-[a-z0-9-]+$" },
+        "label": { "type": "string", "minLength": 3 }
+      }
+    },
+    "camera": { "type": "string", "minLength": 3, "maxLength": 160 },
+    "controls": { "type": "string", "minLength": 3, "maxLength": 200 },
+    "playerCount": {
+      "type": "object", "additionalProperties": false, "required": ["min", "max"],
+      "properties": {
+        "min": { "const": 1 },
+        "max": { "const": 1 }
+      }
+    },
+    "platforms": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": { "enum": ["web", "mobile-web", "desktop"] }
+    },
+    "later": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+  }
+}
