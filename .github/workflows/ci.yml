@@ -165,12 +165,13 @@ jobs:
           script: |
             const game = process.env.GAME;
             const marker = `<!-- buildparty-screenshot:${game} -->`;
+            const head = context.payload.pull_request.head.sha.slice(0, 7);
             const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             const body = [
               marker,
               `### Screenshot: \`games/${game}\``,
               ``,
-              `Headless run (xvfb, GL Compatibility), captured after 2 seconds, commit ${context.sha.slice(0, 7)}.`,
+              `Headless run (xvfb, GL Compatibility), captured after 2 seconds, commit ${head}.`,
               ``,
               `[Download screenshot-${game}.zip](${process.env.ARTIFACT_URL}) · [CI run](${run})`,
             ].join('\n');
@@ -185,12 +186,39 @@ jobs:
               await github.rest.issues.createComment({ owner, repo, issue_number, body });
             }
 
+  # Runs the local entry point end to end, so `scripts/ci/check.sh games/<name>`
+  # is proven to reproduce the four jobs above.
+  check-local:
+    name: check-local (${{ matrix.game }})
+    needs: games
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        game: ${{ fromJson(needs.games.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/godot
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-web-templates-${{ hashFiles('scripts/ci/godot-version') }}
+      - name: Install xvfb and Mesa (software OpenGL)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 > /dev/null
+      - run: scripts/ci/check.sh games/${{ matrix.game }}
+
   # Required status check. Branch protection requires a check named "ci".
   # Every new job must be added to needs below.
   ci:
     name: ci
     if: always()
-    needs: [lint, test, games, godot-import, godot-test, web-export, screenshot]
+    needs: [lint, test, games, godot-import, godot-test, web-export, screenshot, check-local]
     runs-on: ubuntu-latest
     steps:
       - name: All gates passed

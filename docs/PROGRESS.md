@@ -48,7 +48,14 @@ from one sentence.
   `scripts/ci/check.sh games/<name>` locally; outputs land in
   `build/ci/<name>/` (web build, junit.xml, screenshot.png, logs).
 - The screenshot job posts or updates one PR comment per game with a link to
-  the PNG artifact. Inline images need hosting (T-04).
+  the PNG artifact, and prints the PNG as base64 in its log (decode it to
+  look without artifact access). Inline images need hosting (T-04).
+- Keep `games/smoke/`: with no game folders the CI matrix is empty and the
+  Godot jobs error, which turns `ci` red.
+- Follow-ups from T-02 review: T-03 should add a GUT 9.6.1 (MIT) row to
+  `vendor/LICENSES.md` (GUT is fetched into `games/*/addons/gut/`, not
+  committed); a later task should pin SHA-256 checksums for the Godot and GUT
+  downloads (the install scripts already log them).
 
 ## Repo settings
 
