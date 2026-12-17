@@ -265,9 +265,9 @@ export class GameStore {
       entries.push({ mode, sha, path, how });
     }
     const repo = this.repoDir(id);
-    git(["init", "-q", "--bare", "-b", MAIN, repo]);
     const index = join(repo, "snapshot-index");
     try {
+      git(["init", "-q", "--bare", "-b", MAIN, repo]);
       const keep = [...new Set(entries.filter((e) => e.how === "keep").map((e) => e.sha))];
       if (keep.length) {
         const pack = gitRaw(["pack-objects", "-q", "--stdout"], { gitDir: src, input: keep.join("\n") + "\n" }).stdout;

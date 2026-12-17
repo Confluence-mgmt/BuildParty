@@ -239,7 +239,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       ? (id) => {
           const p = gallery.published(id);
           if (!p) return undefined;
-          const at = gallery.store.get(id)?.versions.filter((v) => v.version === p.version).at(-1)?.at;
+          // The first time this version was published: a republish after a gap must not admit saves from the gap.
+          const at = gallery.store.get(id)?.versions.find((v) => v.version === p.version)?.at;
           return typeof at === "number" ? { ...p, publishedAt: at } : p;
         }
       : undefined);
