@@ -6,6 +6,7 @@ Repo: Confluence-mgmt/BuildParty ONLY. Set BP_TASK=T-50. Allowed protected paths
 Start now. Runs alongside T-47, T-48 and the UI tasks.
 
 Files you own:
+
 - app/web/party/src/voice/ (new)
 - server/voice/ (new)
 - a voice section in the buddy runtime: the input and output hooks only, not the buddy's logic
@@ -15,9 +16,11 @@ Files you own:
 UI: put the mic control into the buddy dock through a single slot component. If UI-1 or UI-2 is merged, use their primitives; otherwise keep it minimal, and the UI tasks restyle it later.
 
 ## Goal
+
 Friends can talk to their buddy instead of typing, and hear it answer in its own voice, on phones as well. This is a big part of the party feel.
 
 ## Do
+
 1. **Borrow first.** Research how the leading voice-agent stacks do browser voice today: realtime speech-to-speech APIs, LiveKit Agents (Apache 2.0), Pipecat (BSD), browser Web Speech. Record the choice in docs/decisions/<n>-voice.md, with the costs per minute for each option.
 2. **Provider interface.**
    - `SpeechToText`: streaming transcription.
@@ -35,6 +38,7 @@ Friends can talk to their buddy instead of typing, and hear it answer in its own
 5. **Call-outs by voice.** While in call-out mode (T-21), a spoken description fills the text box.
 
 ## Tests
+
 - Provider selection matrix (Web Speech present or absent; keys present or absent, using mocked adapters).
 - A transcript flows to chat-to-buddy, and a buddy-say plays TTS (mocked).
 - Barge-in stops playback.
@@ -42,6 +46,7 @@ Friends can talk to their buddy instead of typing, and hear it answer in its own
 - Live (optional, within the $200 line): none needed for the default provider.
 
 ## Done when
+
 - `ci` is green. docs/features/voice.md and the decision doc are written.
 - The PR has a short screen recording of push-to-talk on phone size.
 - PROGRESS.md marks T-50 done.
