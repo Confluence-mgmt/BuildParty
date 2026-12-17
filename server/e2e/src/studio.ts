@@ -183,7 +183,10 @@ const tail = (s: string, n = 30) => s.trim().split("\n").slice(-n).join("\n");
 export function feedbackHead(feedback: string, n = 80): string {
   const cut = feedback.indexOf("\nHow to fix it:");
   const head = (cut >= 0 ? feedback.slice(0, cut) : feedback).trim().split("\n");
-  return head.length > n ? [...head.slice(0, n), `... (${head.length - n} more lines)`].join("\n") : head.join("\n");
+  // Over the cap: keep the opening reason and the end, where build errors usually are.
+  if (head.length <= n) return head.join("\n");
+  const top = Math.min(10, n);
+  return [...head.slice(0, top), `... (${head.length - n} lines left out)`, ...head.slice(head.length - (n - top))].join("\n");
 }
 
 export async function studioNew(opts: StudioOptions, deps: StudioDeps): Promise<StudioSummary> {

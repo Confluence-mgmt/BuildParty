@@ -159,9 +159,9 @@ test("a build-gate failure logs the build log, not just the debugger instruction
 test("feedbackHead keeps what broke and caps the length", () => {
   assert.equal(feedbackHead("Rejected at the build gate: x\nBuild log tail:\nERR\nHow to fix it:\nstep 1"), "Rejected at the build gate: x\nBuild log tail:\nERR");
   const long = Array.from({ length: 100 }, (_, i) => `l${i}`).join("\n");
-  const h = feedbackHead(long, 10).split("\n");
-  assert.equal(h.length, 11);
-  assert.equal(h[10], "... (90 more lines)");
+  const h = feedbackHead(long, 20).split("\n");
+  assert.equal(h.length, 21);
+  assert.deepEqual([h[0], h[9], h[10], h[11], h[20]], ["l0", "l9", "... (80 lines left out)", "l90", "l99"]);
 });
 
 /** Baseline with injected fake gates: no Godot, checks the result mapping and the cleanup. */
@@ -214,7 +214,7 @@ test("baseline: a playtest failure stops the run; exports stay out of the report
 test("baseline: a reviewer rejection still counts as a pass (the kit's look is not judged)", async () => {
   const { r, scratchDir } = await baselineWith({ reviewerFails: true });
   assert.deepEqual(r, { ok: true });
-  assert.ok(!existsSync(scratchDir));
+  assert.ok(scratchDir && !existsSync(scratchDir), "the scratch copy is removed");
 });
 
 function readdirRec(dir: string): string[] {
