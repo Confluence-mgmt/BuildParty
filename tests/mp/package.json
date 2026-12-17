@@ -1,0 +1,12 @@
+{
+  "name": "buildparty-mp-web-check",
+  "private": true,
+  "description": "T-18: two browsers join one headless mp-smoke server (web_check.mjs).",
+  "type": "module",
+  "scripts": {
+    "check": "node web_check.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}
