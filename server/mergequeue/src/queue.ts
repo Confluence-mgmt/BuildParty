@@ -36,6 +36,8 @@ interface Item {
   batch?: string[];
   /** Retry alone (its batch could not go live). */
   alone?: boolean;
+  /** A newer change for the same task arrived while this one was gating. */
+  replaced?: boolean;
   /** A Director case in progress (the item is not a head meanwhile). */
   deciding?: Promise<void>;
   /** The Director's decision, valid while the moved files still have the bytes it saw. */
@@ -68,20 +70,31 @@ function readOrNull(p: string): Buffer | null {
   return existsSync(p) ? readFileSync(p) : null;
 }
 
-/** Write a file map onto a folder (null deletes). */
-export function applyFiles(dir: string, files: FileMap): void {
-  // Check every path before writing any, so a bad one leaves the folder untouched.
-  for (const f of files.keys()) {
+const isLink = (p: string) => lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+
+/**
+ * Why these paths may not be written into `dir`, or undefined when they may:
+ * normalized, relative, inside the game, and no symlink on the way (dangling
+ * ones included: writing through one would create its target outside).
+ */
+export function badPath(dir: string, paths: Iterable<string>): string | undefined {
+  for (const f of paths) {
     const parts = f.split("/");
     if (f.startsWith("/") || f.includes("\\") || parts.some((x) => x === "" || x === "." || x === "..")) {
-      throw new Error(`refusing path outside the game or not normalized: ${JSON.stringify(f)}`);
+      return `refusing path outside the game or not normalized: ${JSON.stringify(f)}`;
     }
     for (let k = 1; k < parts.length; k++) {
-      const parent = join(dir, ...parts.slice(0, k));
-      if (existsSync(parent) && lstatSync(parent).isSymbolicLink()) throw new Error(`refusing to write through a symlinked folder: ${parts.slice(0, k).join("/")}`);
+      if (isLink(join(dir, ...parts.slice(0, k)))) return `refusing to write through a symlinked folder: ${parts.slice(0, k).join("/")}`;
     }
-    if (existsSync(join(dir, f)) && lstatSync(join(dir, f)).isSymbolicLink()) throw new Error(`refusing to overwrite a symlink: ${f}`);
+    if (isLink(join(dir, f))) return `refusing to overwrite a symlink: ${f}`;
   }
+  return undefined;
+}
+
+/** Write a file map onto a folder (null deletes). Every path is checked before any byte is written. */
+export function applyFiles(dir: string, files: FileMap): void {
+  const bad = badPath(dir, files.keys());
+  if (bad) throw new Error(bad);
   for (const [f, data] of files) {
     const p = join(dir, f);
     if (data === null) rmSync(p, { force: true });
@@ -111,6 +124,8 @@ export class MergeQueue {
   private stats = { merged: 0, rejected: 0, conflicts: 0, reworked: 0, rounds: 0, batches: 0, gateRuns: 0, gateCacheHits: 0 };
   private idleWaiters: (() => void)[] = [];
   private wake?: () => void;
+  /** This round's head and batch (for the error fallback). */
+  private current?: { head: Item; batch: Item[] };
   private readonly o: Required<Pick<MergeQueueOptions, "maxBatch" | "smallFiles" | "maxOvertaken" | "gateConcurrency" | "roundEstimateMs">> & MergeQueueOptions;
 
   constructor(opts: MergeQueueOptions) {
@@ -144,10 +159,20 @@ export class MergeQueue {
 
   /** Queue a change. Resolves when it is live, rejected, lost a conflict or must be redone. */
   enqueue(change: Change): Promise<Outcome> {
-    const old = this.items.find((i) => i.change.id === change.id);
-    if (old && old.state === "waiting") {
-      this.items = this.items.filter((i) => i !== old);
-      old.resolve({ status: "superseded", reason: "a newer change for the same task replaced it" });
+    const bad = badPath(this.o.liveDir, change.files.keys());
+    if (bad) {
+      this.log(`${change.id}: rejected at the door (${bad})`);
+      return Promise.resolve({ status: "rejected", reason: bad });
+    }
+    for (const old of this.items.filter((i) => i.change.id === change.id)) {
+      if (old.state === "waiting" || old.state === "director") {
+        // A pending Director case ignores items that left the queue.
+        this.items = this.items.filter((i) => i !== old);
+        old.resolve({ status: "superseded", reason: "a newer change for the same task replaced it" });
+      } else if (old.state === "gating") {
+        old.replaced = true; // dropped before the merge (round() checks it)
+      }
+      // merging or going live: it lands first; the new change rebases on it.
     }
     const p = new Promise<Outcome>((resolve) => {
       this.items.push({ change, seq: ++this.seq, overtaken: 0, state: "waiting", resolve });
@@ -195,12 +220,18 @@ export class MergeQueue {
         const t0 = this.now();
         let worked = true;
         try {
+          this.current = undefined;
           worked = await this.round();
         } catch (e) {
           // A bug or an I/O error must not wedge the queue: reject the head and go on.
-          const head = this.ordered().find((i) => !i.deciding);
+          const cur = this.current;
           this.log(`round error: ${(e as Error).stack ?? e}`);
-          if (head) this.settle([head], { status: "rejected", reason: `merge queue error: ${(e as Error).message}` });
+          for (const it of cur?.batch ?? []) {
+            it.state = "waiting";
+            delete it.gate;
+            delete it.batch;
+          }
+          if (cur) this.settle([cur.head], { status: "rejected", reason: `merge queue error: ${(e as Error).message}` });
         }
         if (worked) this.roundsMs.push(this.now() - t0);
         this.stats.rounds++;
@@ -234,6 +265,7 @@ export class MergeQueue {
       return false;
     }
 
+    this.current = { head, batch: [] };
     // 2. Rebase the head (a Director case starts in the background).
     const files = this.rebase(head);
     if (!files) return true;
@@ -252,12 +284,25 @@ export class MergeQueue {
     }
 
     // Candidates: live + batch[0..i]. Beyond the head, each must stay patch-safe.
+    this.current.batch = batch.map((b) => b.it);
     const cands: string[] = [];
     for (let i = 0; i < batch.length; i++) {
       const dir = join(this.o.workDir, `cand-${this.stats.rounds}-${i}`);
-      rmSync(dir, { recursive: true, force: true });
-      cpSync(this.o.liveDir, dir, { recursive: true });
-      for (let k = 0; k <= i; k++) applyFiles(dir, batch[k]!.files);
+      try {
+        rmSync(dir, { recursive: true, force: true });
+        cpSync(this.o.liveDir, dir, { recursive: true });
+        for (let k = 0; k <= i; k++) applyFiles(dir, batch[k]!.files);
+      } catch (e) {
+        rmSync(dir, { recursive: true, force: true });
+        if (i === 0) {
+          this.settle([head], { status: "rejected", reason: `could not build the candidate: ${(e as Error).message}` });
+          return true;
+        }
+        // A member behind the head can't be applied: it goes alone next round, where it fails on its own.
+        batch[i]!.it.alone = true;
+        batch.length = i;
+        break;
+      }
       if (i > 0 && !(this.o.patchSafe ?? livePatchable)(this.o.liveDir, dir)) {
         rmSync(dir, { recursive: true, force: true });
         batch.length = i;
@@ -303,14 +348,18 @@ export class MergeQueue {
     } finally {
       for (const d of cands) rmSync(d, { recursive: true, force: true });
     }
-    const k = reports.findIndex((r) => !r || !r.report.accepted);
+    // A member replaced by a newer change while gating stops the prefix too.
+    const k = reports.findIndex((r, i) => !r || !r.report.accepted || batch[i]!.it.replaced);
     const pass = k === -1 ? batch.length : k;
+    const replaced = batch.filter((b) => b.it.replaced).map((b) => b.it);
+    if (replaced.length) this.settle(replaced, { status: "superseded", reason: "a newer change for the same task replaced it" });
     for (const b of batch.slice(pass)) {
       b.it.state = "waiting";
       delete b.it.gate;
       delete b.it.batch;
     }
     if (pass === 0) {
+      if (head.replaced) return true;
       const r = reports[0]!.report;
       this.settle([head], { status: "rejected", reason: r.reason ?? `failed the ${r.failedGate ?? "build"} gate`, gate: r.failedGate, report: r });
       return true;
@@ -410,7 +459,7 @@ export class MergeQueue {
     if (!moved.length) return c.files;
     const live = (f: string) => readOrNull(join(this.o.liveDir, f));
     // A decision stays good while the moved files still hold what the Director saw.
-    if (it.resolved && moved.every((f) => it.resolved!.seen.has(f) && eq(it.resolved!.seen.get(f), live(f)))) return it.resolved.files;
+    if (it.resolved && [...it.resolved.seen].every(([f, b]) => eq(live(f), b)) && moved.every((f) => it.resolved!.seen.has(f))) return it.resolved.files;
     delete it.resolved;
     const newBase = this.version;
     const rework = (reason: string) => {

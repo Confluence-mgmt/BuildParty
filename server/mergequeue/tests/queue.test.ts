@@ -350,3 +350,51 @@ test("applyFiles checks every path before writing any", () => {
   assert.throws(() => applyFiles(s.live, new Map([["linked/x.gd", Buffer.from("x")]])), /symlinked folder/);
   s.done();
 });
+
+// ---------------------------------------------------------------- review round 2
+
+test("a change with a path through a symlinked folder is rejected at the door; the head it would stack behind merges", async () => {
+  const s = setup();
+  symlinkSync(tmp(), join(s.live, "assets"));
+  let release!: () => void;
+  s.gates.hold = new Promise((r) => (release = r));
+  const p0 = s.q.enqueue(change(s.v0, "v0", "t0", "l0", { "scripts/coin.gd": "extends Node\nconst VALUE := 4\n" }));
+  await sleep(10);
+  const p1 = s.q.enqueue(change(s.v0, "v0", "t1", "l1", { "scripts/spike.gd": "extends Node\nconst DAMAGE := 4\n" }));
+  const p2 = s.q.enqueue(change(s.v0, "v0", "t2", "l2", { "assets/x.txt": "evil" }));
+  release();
+  s.gates.hold = undefined;
+  const [o0, o1, o2] = await Promise.all([p0, p1, p2]);
+  assert.equal(o0.status, "merged");
+  assert.equal(o1.status, "merged");
+  assert.equal(o2.status, "rejected");
+  assert.match((o2 as Extract<Outcome, { status: "rejected" }>).reason, /symlinked folder: assets/);
+  s.done();
+});
+
+test("a task re-queued during its Director case supersedes the old change, which never merges", async () => {
+  const s = setup();
+  let release!: (r: { winner: "change"; reason: string }) => void;
+  const director = { resolve: () => new Promise<{ winner: "change"; reason: string }>((r) => (release = r)) };
+  const q = new MergeQueue({ game: "g", liveDir: s.live, liveVersion: "v0", workDir: join(s.root, "w"), gates: s.gates, live: s.world, director, patchSafe: () => true });
+  assert.equal((await q.enqueue(change(s.v0, "v0", "x", "l1", { "scripts/coin.gd": "extends Node\nconst VALUE := 5\n" }))).status, "merged");
+  const old = q.enqueue(change(s.v0, "v0", "y", "l2", { "scripts/coin.gd": "extends Node\nconst VALUE := 6\n" }));
+  for (let i = 0; i < 100 && !release; i++) await sleep(5);
+  const newer = await q.enqueue(change(s.live, q.liveVersion, "y", "l2", { "scripts/spike.gd": "extends Node\nconst DAMAGE := 6\n" }));
+  assert.equal(newer.status, "merged");
+  assert.equal((await old).status, "superseded");
+  release({ winner: "change", reason: "owners agree" });
+  await sleep(30);
+  await q.idle();
+  assert.match(read(s.live, "scripts/coin.gd"), /VALUE := 5/, "the stale change never landed");
+  s.done();
+});
+
+test("applyFiles refuses a dangling symlink (it would create a file outside the game)", () => {
+  const s = setup();
+  const outside = join(tmp(), "outside.txt");
+  symlinkSync(outside, join(s.live, "f.txt"));
+  assert.throws(() => applyFiles(s.live, new Map([["f.txt", Buffer.from("x")]])), /symlink/);
+  assert.equal(existsSync(outside), false);
+  s.done();
+});

@@ -66,7 +66,11 @@ export interface ConflictResolver {
   resolve(c: ConflictCase): Promise<Resolution>;
 }
 
-/** Puts a merged tree into the running world (T-20's LiveReload.apply). */
+/**
+ * Puts a merged tree into the running world (T-20's LiveReload.apply). Runs
+ * under the queue's live-folder lock: it must never call the queue's
+ * copyLive (that would wait for itself).
+ */
 export interface LiveTarget {
   apply(req: { gameDir: string; version: string; who: string; task: string; changes: Change[] }): Promise<{ ok: boolean; error?: string; ms?: number; lagging?: number }>;
 }
