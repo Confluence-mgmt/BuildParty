@@ -41,13 +41,28 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): () => v
 
   function handle(req: IncomingMessage, client: Duplex, head: Buffer): void {
     const m = PLAY_PATH.exec(req.url ?? "");
-    const partyId = m ? decodeURIComponent(m[1]!) : "";
+    let partyId = "";
+    try {
+      partyId = m ? decodeURIComponent(m[1]!) : "";
+    } catch {
+      return refuse(client, 404, "no such party");
+    }
     if (!SAFE_ID.test(partyId)) return refuse(client, 404, "no such party");
     if ((req.headers.upgrade ?? "").toLowerCase() !== "websocket") return refuse(client, 400, "WebSocket only");
     const target = opts.target(partyId);
     if (!target) return refuse(client, 503, "the world is not running; press Join world");
     if ((open.get(partyId) ?? 0) >= max) return refuse(client, 503, "too many connections to this world");
 
+    // The slot is taken now, so a burst cannot get past the cap while connecting.
+    open.set(partyId, (open.get(partyId) ?? 0) + 1);
+    let slot = true;
+    const freeSlot = () => {
+      if (!slot) return;
+      slot = false;
+      const n = (open.get(partyId) ?? 1) - 1;
+      if (n <= 0) open.delete(partyId);
+      else open.set(partyId, n);
+    };
     const upstream: Socket = connect({ host: target.host, port: target.port });
     let counted = false;
     let ended = false;
@@ -56,18 +71,13 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): () => v
       ended = true;
       client.destroy();
       upstream.destroy();
-      if (counted) {
-        const n = (open.get(partyId) ?? 1) - 1;
-        if (n <= 0) open.delete(partyId);
-        else open.set(partyId, n);
-        opts.closed?.(partyId);
-      }
+      freeSlot();
+      if (counted) opts.closed?.(partyId);
     };
     upstream.setNoDelay(true);
     upstream.once("connect", () => {
       if (ended) return;
       counted = true;
-      open.set(partyId, (open.get(partyId) ?? 0) + 1);
       opts.opened?.(partyId);
       // Same request, path rewritten to "/" (plus the query) for the game server.
       const query = m?.[2] ?? "";
@@ -101,7 +111,12 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): () => v
     if (event === "upgrade") {
       const req = args[0] as IncomingMessage;
       if (PLAY_PATH.test(req.url ?? "") || (req.url ?? "").startsWith("/play/")) {
-        handle(req, args[1] as Duplex, args[2] as Buffer);
+        try {
+          handle(req, args[1] as Duplex, args[2] as Buffer);
+        } catch (e) {
+          console.error("[gamehost] /play proxy", e);
+          refuse(args[1] as Duplex, 500, "proxy error");
+        }
         return true;
       }
     }

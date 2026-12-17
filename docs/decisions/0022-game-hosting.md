@@ -55,5 +55,9 @@ to one environment variable.
 - Worlds do not survive an app restart (T-24 persists world state).
 - The watchdog's CPU cap kills rather than throttles (no cgroups in the
   container); a busy world restarts instead of slowing down.
+- The local world gets its token as `--token=` (T-18's Net flags), so other
+  processes in the container can read it in `/proc/<pid>/cmdline`. Follow-up
+  (touches `games/_shared/net`, outside T-22): let Net read `BP_GAME_TOKEN`
+  from the environment, as the Edgegap image already does.
 - Game servers run as the same user as the party server; the sandbox for
   untrusted game code is still the open security follow-up from 0004.

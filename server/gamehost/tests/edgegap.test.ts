@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { describe, test } from "node:test";
-import { createGameManagerFromEnv, EdgegapGameHost, edgegapVersionName, type FetchLike } from "../src/index.ts";
+import { createGameManagerFromEnv, EdgegapGameHost, GameManager, edgegapVersionName, type FetchLike } from "../src/index.ts";
 import { until } from "./helpers.ts";
 
 interface Call {
@@ -102,6 +102,17 @@ describe("edgegap adapter (mocked API)", () => {
     await host.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
     await until("crashed", () => host.status("p1")?.status === "crashed");
     assert.ok(api.calls.some((c) => c.method === "DELETE"));
+  });
+
+  test("no idle stop for Edgegap worlds (players connect there, not through the proxy)", async () => {
+    const api = mockApi({ statuses: [READY] });
+    const host = new EdgegapGameHost({ token: "tok", app: "a", fetch: api.fetch, pollMs: 10 });
+    const manager = new GameManager(host, { idleMs: 50 });
+    await manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await until("running", () => manager.view("p1")?.status === "running");
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(manager.view("p1")?.status, "running");
+    await manager.close();
   });
 
   test("version names keep only safe characters", () => {

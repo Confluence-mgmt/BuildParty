@@ -192,4 +192,50 @@ describe("local game host", () => {
     assert.equal(await upgradeStatus(r.port, "/play/..%2F..%2Fetc"), 404);
     assert.equal(await upgradeStatus(r.port, "/play/nobody"), 503);
   });
+
+  test("friends pressing Join together get one world, not two", async () => {
+    const r = await make({ portCount: 3 });
+    const starts = await Promise.all([1, 2, 3].map(() => r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" })));
+    assert.equal(new Set(starts.map((s) => s.token)).size, 1, "one token");
+    // Directly on the host too (no manager in front).
+    const direct = await Promise.all([1, 2].map(() => r.host.start({ partyId: "p2", gameSlug: "mp-smoke", version: "main" })));
+    assert.equal(direct[0]!.token, direct[1]!.token);
+    await until("both running", () => r.manager.view("p1")?.status === "running" && r.manager.view("p2")?.status === "running");
+    // 3 ports: p1, p2 and one free; a third party still fits.
+    await r.manager.start({ partyId: "p3", gameSlug: "mp-smoke", version: "main" });
+    const pids = [r.host.pid("p1"), r.host.pid("p2"), r.host.pid("p3")];
+    open.splice(open.indexOf(r), 1);
+    await r.close();
+    for (const pid of pids) assert.throws(() => process.kill(pid!, 0), "no orphan game server after close");
+  });
+
+  test("start right after stop: the new world keeps its status and its data folder", async () => {
+    const r = await make({}, { idleMs: 0 });
+    await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await until("running", () => r.manager.view("p1")?.status === "running");
+    const seen: string[] = [];
+    r.manager.onChange((v) => seen.push(v.status));
+    const stopping = r.manager.stop("p1");
+    const { token } = await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await stopping;
+    await until("running again", () => r.manager.view("p1")?.status === "running");
+    await new Promise((res) => setTimeout(res, 200));
+    assert.equal(r.manager.view("p1")?.status, "running");
+    assert.equal(seen.at(-1), "running", `last status is the new world's: ${seen.join(",")}`);
+    const p = await Player.join(r.port, "p1", token);
+    assert.equal(await p.bump(), 1);
+    p.close();
+  });
+
+  test("the proxy survives malformed URLs and holds the per-party cap under a burst", async () => {
+    const r = await make();
+    assert.equal(await upgradeStatus(r.port, "/play/%E0%A4%A"), 404);
+    assert.equal(await upgradeStatus(r.port, "/play/%"), 404);
+    assert.equal(await upgradeStatus(r.port, "/play/nobody"), 503, "still serving after bad input");
+    await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await until("running", () => r.manager.view("p1")?.status === "running");
+    const codes = await Promise.all(Array.from({ length: 24 }, () => upgradeStatus(r.port, "/play/p1")));
+    assert.equal(codes.filter((c) => c === 101).length, 16, `cap of 16 holds: ${codes.join(",")}`);
+  });
 });
+

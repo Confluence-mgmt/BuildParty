@@ -59,6 +59,8 @@ export interface LocalOptions {
 
 interface Entry {
   info: GameInfo;
+  /** This start's own user:// folder (never shared with a later start). */
+  dataDir: string;
   port?: number;
   child?: ChildProcess;
   stopping: boolean;
@@ -75,6 +77,9 @@ const CLK_TCK = 100;
 export class LocalGameHost implements GameHost {
   readonly kind = "local" as const;
   private entries = new Map<string, Entry>();
+  /** Per party: the start or stop in flight, so concurrent calls run one after another. */
+  private queue = new Map<string, Promise<unknown>>();
+  private launches = 0;
   private changes = new Emitter<GameInfo>();
   private readonly logBook: LogBook;
   private readonly o: Required<Omit<LocalOptions, "logs">>;
@@ -96,16 +101,36 @@ export class LocalGameHost implements GameHost {
     } as Required<Omit<LocalOptions, "logs">>;
   }
 
-  async start(req: StartRequest): Promise<StartResult> {
+  /** Runs start/stop for one party one at a time (friends pressing Join together). */
+  private serial<T>(partyId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.queue.get(partyId) ?? Promise.resolve();
+    const run = prev.then(fn, fn);
+    const tail = run.catch(() => {});
+    this.queue.set(partyId, tail);
+    void tail.then(() => {
+      if (this.queue.get(partyId) === tail) this.queue.delete(partyId);
+    });
+    return run;
+  }
+
+  start(req: StartRequest): Promise<StartResult> {
     checkId("party id", req.partyId);
     checkId("game", req.gameSlug);
+    return this.serial(req.partyId, () => this.startNow(req));
+  }
+
+  stop(partyId: string, reason = "stopped"): Promise<void> {
+    return this.serial(partyId, () => this.stopNow(partyId, reason));
+  }
+
+  private async startNow(req: StartRequest): Promise<StartResult> {
     const cur = this.entries.get(req.partyId);
     if (cur && !cur.stopping && (cur.info.status === "starting" || cur.info.status === "running")) {
       if (cur.info.gameSlug === req.gameSlug && cur.info.version === req.version) return { url: cur.info.url, token: cur.info.token };
-      await this.stop(req.partyId, `switching to ${req.gameSlug} ${req.version}`);
+      await this.stopNow(req.partyId, `switching to ${req.gameSlug} ${req.version}`);
     }
     const token = newGameToken();
-    const dataDir = join(this.o.dataRoot, req.partyId);
+    const dataDir = join(this.o.dataRoot, `${req.partyId}-${++this.launches}`);
     const probe = this.o.launch({ ...req, port: 0, token, maxPlayers: this.o.maxPlayers, dataDir });
     if (!probe) throw new Error(`game ${req.gameSlug} is not installed on this server`);
     const port = await this.o.ports.take();
@@ -121,6 +146,7 @@ export class LocalGameHost implements GameHost {
         token,
         restarts: 0,
       },
+      dataDir,
       port,
       stopping: false,
       cpu: [],
@@ -132,7 +158,7 @@ export class LocalGameHost implements GameHost {
     return { url: entry.info.url, token };
   }
 
-  async stop(partyId: string, reason = "stopped"): Promise<void> {
+  private async stopNow(partyId: string, reason: string): Promise<void> {
     const e = this.entries.get(partyId);
     if (!e || e.info.status === "stopped" || e.info.status === "crashed") return;
     e.stopping = true;
@@ -184,13 +210,14 @@ export class LocalGameHost implements GameHost {
   private set(e: Entry, patch: Partial<GameInfo>): void {
     Object.assign(e.info, patch);
     if (patch.error === undefined && "error" in patch) delete e.info.error;
-    this.changes.emit(copyInfo(e.info));
+    // A replaced world's late events must not overwrite the new world's status.
+    if (this.entries.get(e.info.partyId) === e) this.changes.emit(copyInfo(e.info));
   }
 
   private launch(e: Entry): void {
     const gen = ++e.gen;
     const { partyId, gameSlug, version, token } = e.info;
-    const dataDir = join(this.o.dataRoot, partyId);
+    const dataDir = e.dataDir;
     mkdirSync(dataDir, { recursive: true });
     const spec = this.o.launch({ partyId, gameSlug, version, port: e.port!, token, maxPlayers: this.o.maxPlayers, dataDir });
     if (!spec) return this.crashed(e, gen, `game ${gameSlug} is not installed`);
@@ -271,7 +298,7 @@ export class LocalGameHost implements GameHost {
     if (e.port !== undefined) this.o.ports.release(e.port);
     e.port = undefined;
     e.child = undefined;
-    if (status === "stopped") rmSync(join(this.o.dataRoot, e.info.partyId), { recursive: true, force: true });
+    if (status === "stopped") rmSync(e.dataDir, { recursive: true, force: true });
     this.set(e, { status, error });
   }
 

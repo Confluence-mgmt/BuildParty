@@ -39,10 +39,20 @@ export class GameManager {
     return this.host.kind;
   }
 
+  private starting = new Map<string, Promise<StartResult>>();
+
+  /** Starts a party's world; concurrent starts for one party share one call (any host). */
   async start(req: StartRequest): Promise<StartResult> {
-    const r = await this.host.start(req);
-    this.armIdle(req.partyId);
-    return r;
+    const prev = this.starting.get(req.partyId) ?? Promise.resolve(undefined);
+    const run = prev.catch(() => undefined).then(() => this.host.start(req));
+    this.starting.set(req.partyId, run);
+    try {
+      const r = await run;
+      this.armIdle(req.partyId);
+      return r;
+    } finally {
+      if (this.starting.get(req.partyId) === run) this.starting.delete(req.partyId);
+    }
   }
 
   stop(partyId: string, reason?: string): Promise<void> {
@@ -113,7 +123,9 @@ export class GameManager {
 
   private armIdle(partyId: string): void {
     this.clearIdle(partyId);
-    if (!this.idleMs || (this.players.get(partyId) ?? 0) > 0) return;
+    // Players are counted at the /play proxy; Edgegap clients connect straight
+    // to Edgegap, so there is no count and no idle stop (its max_duration applies).
+    if (!this.idleMs || this.host.kind !== "local" || (this.players.get(partyId) ?? 0) > 0) return;
     const t = setTimeout(() => {
       this.idle.delete(partyId);
       const s = this.host.status(partyId)?.status;

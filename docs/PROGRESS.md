@@ -164,7 +164,8 @@ from one sentence.
   (import must be error-free). Follow-ups: Edgegap was never run live (no
   token; app-version field names are from the docs); on Edgegap idle stop
   does not apply (no proxy, so no player counts); the CPU cap kills rather
-  than throttles; game servers share the app's user (the worker-sandbox
+  than throttles; the local token is on the Godot command line (let Net read
+  `BP_GAME_TOKEN` from the environment instead); game servers share the app's user (the worker-sandbox
   security follow-up from 0004 applies to game code too); all caps are
   guesses (decision 0022).
 
