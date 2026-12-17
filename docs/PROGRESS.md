@@ -307,7 +307,7 @@ from one sentence.
   | restart to a build that crashes at start, back on the old one | 1.2 s | |
 
   A friend who joins on the current version while a patch is being prepared
-  is sent to catch up before the swap (covered by its own test).
+  is sent to catch up before the swap (its own Godot test, 8 tests in all).
 
   Follow-ups: (1) wire it in `server/app`: a `LiveReload` per app with
   `reload: lr.hook()` on the local host, a route serving `patchDir`, `track()`
@@ -330,7 +330,9 @@ from one sentence.
   `lr.version(partyId).base` (the app starts worlds as "main" today).
   (8) With (1), pass `onUpdated` to call `agents.callouts.worldUpdated()` and
   build the party's call-out router with `waitForWorld: true` (T-21), so
-  "Fixed, take a look!" waits for the world. (9) A failed undo or a timed-out
+  "Fixed, take a look!" waits for the world; a reload queued while the world
+  is off does not call `onUpdated` when the world next starts (call
+  `worldUpdated()` on world start too). (9) A failed undo or a timed-out
   patch request marks the world's version unknown: the next change restarts.
 
 - **Call-outs (T-21).** `server/agents/callout/README.md`, decision 0021.

@@ -112,7 +112,7 @@ export interface LiveReloadOptions {
    * `agents.callouts.worldUpdated()` here, with the call-out router's
    * `waitForWorld: true`, so "Fixed, take a look!" waits for the world (T-21).
    */
-  onUpdated?: (partyId: string, req: ReloadRequest, result: ReloadResult) => void;
+  onUpdated?: (partyId: string, req: ReloadRequest, result: ReloadResult) => unknown;
   /** Called when a reload fails (mark the task failed). */
   onFailed?: (partyId: string, req: ReloadRequest, result: ReloadResult) => void;
   /** How long the game server may take to apply a patch (clients included). Default 45 s. */
@@ -313,7 +313,8 @@ export class LiveReload {
     if (up || this.o.host.status(req.partyId)?.status === "running") {
       if (!up) out.lagging = players;
       const restored = restoredFile() ? readJson<{ ok: boolean }>(restoredFile()) : undefined;
-      if (restored?.ok === false) out.stateLost = true;
+      // No answer counts as lost: the new build never restored the snapshot.
+      if (restored?.ok !== true) out.stateLost = true;
       commit();
       return { ...out, ms: Date.now() - t0 };
     }
@@ -384,7 +385,14 @@ export class LiveReload {
             : "";
       this.o.notice?.(req.partyId, `${how} in ${secs(r.ms)}: ${what}${by}${tail}.`);
       this.o.statusLine?.(req.partyId, `${how}: ${what} in ${secs(r.ms)}`);
-      if (!r.queued) this.o.onUpdated?.(req.partyId, req, r);
+      if (!r.queued) {
+        // A failing hook never turns a reload that went live into a failure.
+        try {
+          void Promise.resolve(this.o.onUpdated?.(req.partyId, req, r)).catch(() => undefined);
+        } catch {
+          /* ignored */
+        }
+      }
       return;
     }
     const kept = r.rolledBack ? "The world went back to the version before it" : "The world kept running";

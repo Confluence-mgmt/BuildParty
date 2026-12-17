@@ -493,7 +493,7 @@ test("a friend who joins on the current version while a patch is prepared still 
   holdUntil = () => deeInAt > 0 || (deeStarted > 0 && Date.now() - deeStarted > 8000);
   const watch = setInterval(() => {
     for (const f of listPatches()) if (!old.has(f)) old.add(f) && held.add(f);
-    if (deeStarted && !deeInAt && seen("server")?.players.Dee && (worldStatus()?.current ?? 0) >= 4) deeInAt = Date.now();
+    if (deeStarted && !deeInAt && seen("server")?.players.Dee && (worldStatus()?.current ?? 0) >= 4 && worldStatus()?.version?.patches.length === 0) deeInAt = Date.now();
   }, 10);
   let r: ReloadResult;
   try {
