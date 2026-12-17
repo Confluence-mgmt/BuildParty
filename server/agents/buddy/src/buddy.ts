@@ -13,7 +13,7 @@ import { explainEvent, explainNotice } from "./explain.ts";
 import { addTurn, note, type BuddyRecord, type Draft, type Relay, type Stage } from "./memory.ts";
 import type { BuddyModel, ModelContext, RouteIntent, SpendMeter } from "./model.ts";
 import type { BoardEvent, BoardPort, BuddyAction, NoticeInput } from "./types.ts";
-import { changeOf, fit, guessIntent, isDone, isDrop, isQuestion, quickReaction, readConsent } from "./words.ts";
+import { changeOf, fit, guessIntent, isDone, isDrop, isKeep, isQuestion, looksLikeDescription, quickReaction, readConsent, renameOf } from "./words.ts";
 
 /** The T-06 ideate steps the buddy interviews with (tone, scope and realize come later, as a group). */
 export const IDEATE_STEPS: StepId[] = ["pitch", "vibe", "genre", "coreLoop", "mechanics"];
@@ -251,13 +251,13 @@ export class Buddy {
     if (isDrop(text)) return this.drop(draft);
     const c = readConsent(text);
     if (c === "yes") return this.post(draft);
+    // A concrete change ("call it Moon Farm", "no, make it about dragons") edits the draft.
+    if (renameOf(text) !== null || changeOf(text) !== null) return this.edit(text);
     if (c === "no") {
       this.set("editing");
       await this.say(`No problem, nothing's posted. What should I change? (Or say "drop it".)`);
       return;
     }
-    // A change request ("make it about...", "can you add...") edits the draft.
-    if (changeOf(text) !== null) return this.edit(text);
     // A question gets an answer and the same ask again. Never post.
     if (isQuestion(text)) {
       this.rec.data.asks++;
@@ -266,11 +266,17 @@ export class Buddy {
       );
       return;
     }
-    // Anything else ("I love it, post it", "sounds good to me"): ask again, leave the draft alone. Never post.
+    // Anything else ("I love it, post it", "keep it"): ask again, leave the draft alone. Never post.
     this.rec.data.asks++;
     await this.say(`Just checking: may I post "${draft.title}" to the Board? Yes or no.`);
   }
 
+  /**
+   * The friend said no and is telling us what to change. The draft only changes
+   * on a concrete request: a rename, a change ("make it about..."), or a new
+   * description (`looksLikeDescription`; any real sentence for worries and add-ons). A yes, "keep it" or "undo" re-shows the
+   * card for a fresh yes; nothing is ever posted from here.
+   */
   private async edit(text: string): Promise<void> {
     const draft = this.rec.data.draft;
     if (!draft) {
@@ -278,9 +284,21 @@ export class Buddy {
       return this.idle(text);
     }
     if (isDrop(text)) return this.drop(draft);
-    if (changeOf(text) === null && text.includes("?")) {
-      await this.say(`Tell me what to change on "${draft.title}" in your own words, like "make it about a sleepy dragon", or say "drop it".`);
-      return;
+    const rename = renameOf(text);
+    const change = rename === null ? changeOf(text) : null;
+    if (rename === null && change === null) {
+      if (/^(?:undo|go back|put it back|the old one|the first one|the original)\b/i.test(text.trim()) && draft.prev) {
+        return this.showDraft({ ...draft, ...draft.prev, prev: undefined });
+      }
+      if (readConsent(text) === "yes" || isKeep(text)) return this.showDraft(draft);
+      // A new line only from a real description (pitches) or a real sentence (worries, add-ons).
+      const isPitch = draft.purpose === "pitch" || draft.purpose === "idea";
+      const usable = isPitch ? looksLikeDescription(text) : text.trim().split(/\s+/).length >= 4 && !/\b(post|original|as is|already)\b/i.test(text);
+      if (text.includes("?") || readConsent(text) === "no" || !usable) {
+        this.set("editing");
+        await this.say(`Tell me what to change on "${draft.title}", like "make it about a sleepy dragon" or "call it Moon Farm". Or say "keep it" or "drop it".`);
+        return;
+      }
     }
     const ip = findIp(text);
     if (ip) {
@@ -288,15 +306,20 @@ export class Buddy {
       this.set("editing");
       return;
     }
+    const prev = { title: draft.title, oneLine: draft.oneLine };
     let next: Draft;
-    if (draft.purpose === "pitch" || draft.purpose === "idea") {
+    if (rename !== null) {
+      next = { ...draft, title: fit(rename.charAt(0).toUpperCase() + rename.slice(1), 60) };
+    } else if (draft.purpose === "pitch" || draft.purpose === "idea") {
       const a = this.answers();
-      const fromModel = await this.ask((m) => m.writePitch({ ...a, change: text, current: { title: draft.title, oneLine: draft.oneLine } }));
+      const fromModel = await this.ask((m) => m.writePitch({ ...a, change: text, current: prev }));
       const card = checkCard(fromModel) ?? { title: draft.title, oneLine: applyChange(draft.oneLine, text) };
       next = { ...draft, ...card };
     } else {
-      next = { ...draft, oneLine: fit(text, 200) };
+      // Worries and add-ons: a change adds to the line; a new description replaces it.
+      next = { ...draft, oneLine: change !== null ? applyChange(draft.oneLine, text) : fit(text, 200) };
     }
+    next.prev = prev;
     // A title that inherited a named game (from the card it reacts to) is rebuilt, or the card could never post.
     if (findIp(next.title)) next = { ...next, title: draft.purpose === "objection" ? "A worry" : "An add-on", aboutTitle: undefined };
     await this.showDraft(next);
@@ -304,8 +327,9 @@ export class Buddy {
 
   private async drop(draft: Draft): Promise<void> {
     this.rec.data.draft = undefined;
+    if (draft.purpose === "pitch" || draft.purpose === "idea") this.rec.data.dropped = draft;
     this.set(draft.then);
-    await this.say("Okay, dropped it. Nothing was posted.");
+    await this.say(`Okay, dropped it. Nothing was posted.${this.rec.data.dropped === draft ? ` (Say "bring my pitch back" if you change your mind.)` : ""}`);
     await this.afterCard();
   }
 
@@ -470,6 +494,11 @@ export class Buddy {
   // ------------------------------------------------------------ idle chat
 
   private async idle(text: string): Promise<void> {
+    const dropped = this.rec.data.dropped;
+    if (dropped && /\b(pitch|card|idea)\b/i.test(text) && /\b(back|again|restore|redo|undo|bring)\b/i.test(text)) {
+      this.rec.data.dropped = undefined;
+      return this.showDraft({ ...dropped, then: this.stage === "collect" ? "collect" : dropped.then });
+    }
     const r = await this.ask((m) => m.route({ ...this.ctx(), text, situation: "idle" }));
     const intent = r?.intent ?? guessIntent(text, "idle");
     if (intent === "status") {
@@ -547,7 +576,7 @@ export function renderQuestion(q: Question): string {
 export function applyChange(current: string, change: string): string {
   const c = change.replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
   const ch = changeOf(c);
-  if (ch === null || !ch.trim()) return ch === null ? fit(c.charAt(0).toUpperCase() + c.slice(1) + ".", 200) : current;
+  if (ch === null) return fit(c.charAt(0).toUpperCase() + c.slice(1) + ".", 200);
   const twist = ch.charAt(0).toUpperCase() + ch.slice(1);
   return fit(`${current.replace(/[.!\s]+$/, "")}. Twist: ${twist}.`, 200);
 }

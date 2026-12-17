@@ -180,6 +180,53 @@ describe("friend says no", () => {
     assert.equal(p.posts().length, 1);
   });
 
+  it("a yes or 'it's fine' after a no keeps the pitch and asks again", async () => {
+    for (const after of [["yes"], ["actually it's fine"], ["ok post it as is"], ["keep it the same"], ["nevermind, it's fine"]]) {
+      const p = new TestParty([MIKE, ANA]);
+      await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+      await p.chat("m1", "no", ...after);
+      assert.equal(p.posts().length, 0, after[0]);
+      assert.match(p.last("m1"), /glowing mushrooms[\s\S]*May I post/, after[0]);
+      await p.chat("m1", "yes");
+      assert.equal(p.posts().length, 1, after[0]);
+      assert.match(p.cardsBy("m1")[0].oneLine, /^A cozy game where you grow glowing mushrooms in a cave\.?$/, after[0]);
+    }
+  });
+
+  it("'keep it' phrases are not drops, and a dropped pitch can come back", async () => {
+    const p = new TestParty([MIKE, ANA]);
+    await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+    await p.chat("m1", "leave it as is");
+    assert.doesNotMatch(p.last("m1"), /dropped/);
+    await p.chat("m1", "drop it");
+    assert.match(p.last("m1"), /dropped/);
+    await p.chat("m1", "bring my pitch back");
+    assert.match(p.last("m1"), /glowing mushrooms[\s\S]*May I post/);
+    await p.chat("m1", "yes");
+    assert.equal(p.posts().length, 1);
+  });
+
+  it("empty 'changes' do not touch the card; renames set the title; undo restores", async () => {
+    const p = new TestParty([MIKE, ANA]);
+    await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+    for (const t of ["add it to the board", "use it", "make it so", "make sure it's short"]) {
+      await p.chat("m1", t);
+      assert.doesNotMatch(p.last("m1"), /Twist/, t);
+    }
+    await p.chat("m1", "call it Moon Farm");
+    assert.match(p.last("m1"), /"Moon Farm": A cozy game/);
+    await p.chat("m1", "change the title to Spore Song");
+    assert.match(p.last("m1"), /"Spore Song": A cozy game/);
+    await p.chat("m1", "ok make it about dragons");
+    assert.match(p.last("m1"), /Twist: Dragons/);
+    await p.chat("m1", "no", "undo");
+    assert.doesNotMatch(p.last("m1"), /Twist/);
+    assert.match(p.last("m1"), /"Spore Song"/);
+    assert.equal(p.posts().length, 0);
+    await p.chat("m1", "yes");
+    assert.deepEqual([p.cardsBy("m1")[0].title, p.cardsBy("m1")[0].oneLine], ["Spore Song", "A cozy game where you grow glowing mushrooms in a cave"]);
+  });
+
   it("an edit then a yes posts the edited card", async () => {
     const p = new TestParty([MIKE, ANA]);
     await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");

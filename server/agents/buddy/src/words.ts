@@ -35,14 +35,33 @@ export function readConsent(text: string): Consent {
   return "unclear";
 }
 
-/** An instruction to change a draft: "make it about...", "can you add...", "change the title to...". */
-export const CHANGE_RE =
-  /^(?:can you |could you |would you |please |pls )?(?:please )?(?:make it|make|change it so|change it to|change it|change the \w+ to|change the \w+|turn it into|add|use|swap in|replace it with|rename it to|rename it|call it|shorten it|shorten the \w+)\b\s*(?:about\s+|so\s+(?:that\s+)?)?(.*)$/i;
+/** Optional lead-in before a request: "ok, ", "no, ", "can you ", "please ". */
+const LEAD = String.raw`(?:(?:yes|yeah|ok|okay|sure|no|nope|nah|hmm)[,!.]?\s+)?(?:(?:can|could|would) you\s+|please\s+|pls\s+)?(?:please\s+)?`;
 
+/** "call it Moon Farm", "rename it to ...", "change the title to ...": the new title, or null. */
+export function renameOf(text: string): string | null {
+  const c = text.replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
+  const m = new RegExp(String.raw`^${LEAD}(?:call it|name it|title it|rename it(?: to)?|change the (?:title|name) to|make the (?:title|name))\s+(.+)$`, "i").exec(c);
+  if (!m) return null;
+  const name = m[1].replace(/^["“'‘]|["”'’]$/g, "").trim();
+  return name.length >= 2 ? name : null;
+}
+
+const CHANGE_RE = new RegExp(
+  String.raw`^${LEAD}(?:make it(?: about| so(?: that)?| into)?|make the \w+|change it(?: so(?: that)?| to| into)?|change the \w+(?: so(?: that)?)?|turn it into|add|use|swap in|replace it with|shorten it|shorten the \w+|i want it to|let it|give it)\s+(.+)$`,
+  "i",
+);
+/** Words that say nothing about what to change ("use it", "add it to the board", "make it so"). */
+const EMPTY = /^(it|that|this|so|them|one|this one|that one|it so|it to the board|it to board|to the board|the board|it please|it now|sure.*|as is|it as is)$/i;
+
+/** An instruction to change a draft: what to change ("dragons" for "make it about dragons"), or null. */
 export function changeOf(text: string): string | null {
   const c = text.replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
   const m = CHANGE_RE.exec(c);
-  return m ? m[1] || c : null;
+  if (!m) return null;
+  const what = m[1].trim();
+  if (EMPTY.test(what) || !/[a-z]{3,}/i.test(what)) return null;
+  return what;
 }
 
 /** A question to the buddy (not an answer). */
@@ -50,9 +69,16 @@ export function isQuestion(text: string): boolean {
   return text.includes("?") || /^(what|why|how|who|where|when|can|could|is|are|do|does|explain)\b/.test(NORM(text));
 }
 
-/** Dropping a draft entirely. */
+const POLITE = String.raw`(?: (?:please|pls|thanks|thank you))?`;
+
+/** Dropping a draft: the whole message is a drop phrase ("drop it", "forget it", "don't post it"). */
 export function isDrop(text: string): boolean {
-  return /^(drop it|forget it|never ?mind|scrap it|skip it|cancel|don't post( it)?|dont post( it)?|delete it|leave it)\b/.test(NORM(text));
+  return new RegExp(String.raw`^(?:drop it|forget it|forget about it|scrap it|skip it|cancel|cancel it|don't post it|dont post it|do not post it|delete it|bin it|never ?mind|throw it away)${POLITE}$`).test(NORM(text));
+}
+
+/** Keep the draft as it is ("it's fine", "keep it", "leave it as is", "go back"). */
+export function isKeep(text: string): boolean {
+  return /^(?:(?:no|nah|nope|actually|never ?mind|hmm|ok|okay|oh)[ ,]+)*(?:it's fine|its fine|it is fine|that's fine|thats fine|fine|keep it|keep it as is|post it as is|post it like that|post it as it is|post the old one|it's fine as is|its fine as is|fine as is|keep it the same|keep the same|leave it|leave it as is|leave it the same|as is|it's good|its good|it's ok|its ok|all good|same|same as before|undo|go back|put it back|the old one|the first one|the original)(?: (?:actually|then|thanks|please|as is))*$/.test(NORM(text));
 }
 
 /** "That's all" in collect mode. */
@@ -90,4 +116,15 @@ export function fit(s: string, max: number): string {
   const cut = one.slice(0, max - 1);
   const sp = cut.lastIndexOf(" ");
   return `${(sp > max / 2 ? cut.slice(0, sp) : cut).replace(/[,;:.\s]+$/, "")}…`;
+}
+
+/**
+ * A new description of the game (to replace a card's line), as opposed to
+ * chatter about the card ("just post it already", "the original is better").
+ */
+export function looksLikeDescription(text: string): boolean {
+  const t = NORM(text);
+  if (t.split(" ").length < 4) return false;
+  if (/\b(post|posted|original|before|better|worse|old one|first one|as is|already|yes|yeah|okay|ok|fine|whatever|same|keep|undo)\b/.test(t)) return false;
+  return /^(a|an|it's a|its a|it is a|my game|this game|the game|you|players?|we)\b/.test(t) || /\b(game|where you|you play|you have to|you can|players?|level|hero)\b/.test(t);
 }

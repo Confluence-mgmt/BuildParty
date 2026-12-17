@@ -31,6 +31,8 @@ export interface Draft {
   purpose: "pitch" | "addon" | "objection" | "idea";
   /** The card this reacts to, for add-ons and objections. */
   aboutTitle?: string;
+  /** The version before the last edit, for "undo" / "go back". */
+  prev?: { title: string; oneLine: string };
 }
 
 export interface Relay {
@@ -51,6 +53,8 @@ export interface BuddyData {
   reactingTo?: Relay & { then: "idle" | "collect" };
   /** Ids of cards this buddy posted. */
   posted: string[];
+  /** The last pitch the friend dropped, so "bring my pitch back" can restore it. */
+  dropped?: Draft;
   /** How many times the friend has been asked the current consent question. */
   asks: number;
 }
