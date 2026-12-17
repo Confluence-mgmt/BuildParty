@@ -47,7 +47,10 @@
   browser never sends to a server; kits read the fragment, then the query.
   Call-outs go to `window.opener` by `postMessage` (target: the app origin);
   the party tab takes origin-`null` messages only from a window it opened
-  with `openWorld()` or a frame of its own page. "Play here" frames carry
+  with `openWorld()` or a frame of its own page. T-24e's fresh world tickets
+  use the same path (the answer goes to that checked window with targetOrigin
+  `*`, since an opaque origin cannot be named; BroadcastChannel cannot cross
+  from an opaque origin). "Play here" frames carry
   `sandbox="allow-scripts allow-pointer-lock"`.
 - **No credentialed CORS anywhere.** Colyseus put `Access-Control-Allow-Origin:
   <request origin>` plus `Allow-Credentials: true` on every response of the app

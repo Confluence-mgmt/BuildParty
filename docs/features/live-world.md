@@ -48,7 +48,11 @@ phone or desktop, while the game keeps changing under them.
     ticket, game token, name, base) are in the URL **fragment**, never the query
     or storage. Call-outs reach the party tab by `postMessage` to the opener;
     origin-`null` messages count only from a window the tab opened or one of its
-    own frames (`app/web/party/src/lib/callout.ts`). "Play here" frames are
+    own frames (`app/web/party/src/lib/callout.ts`). T-24e's fresh-ticket
+    requests (`bp_net` Net, `app/web/party/src/lib/worldTickets.ts`) take the
+    same road: the world asks its opener (or parent), the party tab answers
+    only a window it opened or its own frame, with targetOrigin `*` (an opaque
+    origin cannot be named). "Play here" frames are
     `sandbox="allow-scripts allow-pointer-lock"`.
   - `bp_session` is `SameSite=Strict`; the `/play` WebSocket takes a ticket only.
 - Decisions: [0018](../decisions/0018-m3-live-world.md),
