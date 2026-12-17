@@ -3,7 +3,7 @@
  *
  *   GET  /games/:id/remix-info     200 {gameId, version, title, pitch, authors, chain, remixCount, remixes,
  *                                  blockers, blocked?, hasWorld}; 404 when the game isn't published
- *                                  (friends or public)
+ *                                  (public only, decision 0030)
  *   POST /games/:id/remix          {hostName?, mode?, budgetUsd?, start?: "fresh" | "world", version?}
  *                                  201 = POST /parties' answer plus {gameId, remixOf, worldSave?};
  *                                  404 not published, 400 a version that isn't the published one,
@@ -29,7 +29,7 @@ import type { PartyRoom } from "./room.ts";
 export interface RemixDeps {
   store: Store;
   games: GameStore;
-  /** Is a game published, at which version (T-29's gallery store; a file stand-in until then). */
+  /** Is a game published, at which version: the gallery's live published version (T-29). */
   published: PublishedLookup;
   /** T-24 world saves, for "start from their world". */
   worlds?: WorldsLike;

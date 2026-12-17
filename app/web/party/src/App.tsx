@@ -5,22 +5,27 @@ import { AccountPage, MyGamesPage } from "./components/AccountPage";
 import { RemixPage } from "./components/RemixPage";
 import { httpAccountApi, type AccountApi } from "./net/account";
 import { httpApi, type PartyApi } from "./net/api";
+import { GalleryPage, GamePage, PublishPage } from "./components/GalleryPages";
+import { httpGalleryApi, type GalleryApi } from "./net/gallery";
 import { connectColyseus, type Connect } from "./net/connection";
 import { AdminPage } from "./components/Safety";
 import { httpSafetyApi, type SafetyApi } from "./net/safety";
 
 const defaultAccounts = httpAccountApi();
+const defaultGallery = httpGalleryApi();
 const defaultSafety = httpSafetyApi();
 
 export function App({
   api = httpApi(),
   connect = connectColyseus,
   accounts = defaultAccounts,
+  gallery = defaultGallery,
   safety = defaultSafety,
 }: {
   api?: PartyApi;
   connect?: Connect;
   accounts?: AccountApi;
+  gallery?: GalleryApi;
   safety?: SafetyApi;
 }) {
   return (
@@ -32,6 +37,9 @@ export function App({
         <Route path="/account" element={<AccountPage api={accounts} />} />
         <Route path="/me/games" element={<MyGamesPage api={accounts} />} />
         <Route path="/remix/:gameId" element={<RemixPage />} />
+        <Route path="/me/publish" element={<PublishPage api={gallery} />} />
+        <Route path="/gallery" element={<GalleryPage api={gallery} />} />
+        <Route path="/gallery/:slug" element={<GamePage api={gallery} />} />
         <Route path="/admin" element={<AdminPage api={safety} />} />
         <Route path="*" element={<p className="page">Nothing here. Open your invite link again.</p>} />
       </Routes>

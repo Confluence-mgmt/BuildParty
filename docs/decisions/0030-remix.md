@@ -29,8 +29,9 @@ Status: accepted. Builds on 0027 (M4 identity, storage, sharing) and 0028
   repo, and a remix made for a request that then fails is removed for good
   (not to `.trash`), so failed requests can't fill the disk.
 - "Is it published, which version, which title" is asked through
-  `PublishedLookup` (T-29's gallery store). Until T-29 merges, a file
-  (`<gamesDir>/.publications.json`, `FilePublications`) stands in.
+  `PublishedLookup`: the gallery's (T-29) live published version, not
+  unpublished and not hidden. The gallery shows its Remix button only for
+  public games. `FilePublications` (a JSON file) remains for unit tests.
 
 ## Credit chain display
 

@@ -8,8 +8,9 @@ import { defineConfig } from "@playwright/test";
 // built client from the same origin, as the Docker image does.
 const PORT = Number(process.env.BP_PARTY_PORT ?? 2577);
 const BASE = `http://localhost:${PORT}`;
-// One data folder for the runner and its workers (T-30's remix test seeds a game into it).
-const data = process.env.BP_PARTY_E2E_DATA || (process.env.BP_PARTY_E2E_DATA = mkdtempSync(join(tmpdir(), "bp-party-e2e-")));
+const data = mkdtempSync(join(tmpdir(), "bp-party-e2e-"));
+// T-29: the gallery test's seed (a hosted game with a playtest version) lands here.
+export const GALLERY_SEED = resolve("test-results/party-e2e/gallery-seed.json");
 
 export default defineConfig({
   testDir: "tests/party-e2e",
@@ -23,7 +24,7 @@ export default defineConfig({
   outputDir: "test-results/party-e2e",
   use: { baseURL: BASE, trace: "off" },
   webServer: {
-    command: `npx vite build && cd ../../server/app && npx tsx src/main.ts`,
+    command: `npx vite build && cd ../../server/app && npx tsx tests/gallery-e2e-seed.ts && npx tsx tests/remix-e2e-seed.ts && npx tsx src/main.ts`,
     env: {
       VITE_PARTY_SERVER: "",
       PORT: String(PORT),
@@ -33,6 +34,7 @@ export default defineConfig({
       GAMES_DIR: join(data, "games"),
       PLAY_DIR: join(data, "play"),
       WEB_DIR: resolve("dist"),
+      GALLERY_SEED,
       BUILDPARTY_MODELS: "fake",
       ANTHROPIC_API_KEY: "",
       // Waits long enough for people in a browser, short enough that a stuck step fails fast.

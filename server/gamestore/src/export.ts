@@ -88,6 +88,8 @@ export interface ExportOptions {
    * marked "(original removed)" in the README.
    */
   creditLive?: (link: CreditLink) => boolean;
+  /** T-29: rewrites each recipe file (a download by someone outside the party gets the scrubbed recipe). */
+  recipeFile?: (path: string, body: Buffer) => Buffer;
 }
 
 export async function exportGame(store: GameStore, id: string, version: string = MAIN, o: ExportOptions = {}): Promise<ExportResult> {
@@ -102,7 +104,8 @@ export async function exportGame(store: GameStore, id: string, version: string =
       const rel = f.slice(".buildparty/".length);
       const local = join(tmp, "recipe", rel);
       mkdirSync(dirname(local), { recursive: true });
-      writeFileSync(local, store.read(id, f, version));
+      const body = store.read(id, f, version);
+      writeFileSync(local, o.recipeFile ? o.recipeFile(f, body) : body);
       const dir = posix.dirname(rel);
       add.push(`--prefix=${id}/recipe/${dir === "." ? "" : dir + "/"}`, `--add-file=${local}`);
     }

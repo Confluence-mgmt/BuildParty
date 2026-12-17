@@ -13,7 +13,7 @@ import { NotFoundError, type CreditLink, type GameMeta, type GameStore, type Rem
 import { blockMessage, remixBlockers, type Blocker } from "./licenses.ts";
 import { readSoul } from "./soul.ts";
 
-export type Visibility = "private" | "friends" | "public";
+export type Visibility = "private" | "link" | "public";
 
 /** A game's current publication (T-29). Undefined = not published (never, unpublished, or taken down). */
 export interface Publication {

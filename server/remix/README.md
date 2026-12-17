@@ -6,7 +6,7 @@ Decision: `docs/decisions/0030-remix.md`.
 
 ```ts
 import { createRemix, creditChain, remixesOf, remixInfo, copyWorld, FilePublications } from "../remix/src/index.ts";
-const published = new FilePublications(gamesDir).get; // T-29's gallery lookup replaces this
+const published = new FilePublications(gamesDir).get; // in tests; the party server passes gallery.published
 remixInfo(games, "crate-quest", published);           // page data: chain, remixCount, remixes, blockers
 const { gameId } = createRemix(games, published, { gameId: "crate-quest" });
 creditChain(games, gameId, published);                // [{ gameId, title, authors, status: "ok" | "removed" }]

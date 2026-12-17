@@ -242,6 +242,9 @@ export function MyGamesPage({ api }: { api: AccountApi }) {
           No games yet. <Link to="/">Start a party</Link> or open a friend's invite link.
         </p>
       )}
+      <p className="home-links">
+        <Link to="/gallery">Browse games friends made</Link>
+      </p>
       <ul className="game-list">
         {games?.map((g) => (
           <li key={g.partyId} className="card game-row" aria-label={g.title}>
@@ -257,6 +260,11 @@ export function MyGamesPage({ api }: { api: AccountApi }) {
                 <a className="button secondary" href={g.playUrl}>
                   Play
                 </a>
+              )}
+              {g.role === "host" && g.gameSlug && (
+                <Link className="button secondary" to={`/me/publish?game=${encodeURIComponent(g.gameSlug)}`}>
+                  Publish
+                </Link>
               )}
               <button
                 type="button"

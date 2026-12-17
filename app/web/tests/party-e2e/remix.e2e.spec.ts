@@ -1,27 +1,26 @@
-// T-30 acceptance: a published game's remix page (where the gallery's Remix
-// button leads), Remix, then the new party's lobby with the original's pitch
-// loaded; starting ideate puts the original on the Board as the base pitch.
-// Real party server, real agents, fake models ($0). The published game is
-// seeded into the server's games folder (T-29's publish flow replaces that).
-import { spawnSync } from "node:child_process";
+// T-30 acceptance: gallery -> Remix -> lobby with the original's pitch. A
+// public game in the gallery (T-29), its Remix button, the remix page, Remix,
+// then the new party's lobby with the original's pitch loaded; starting
+// ideate puts the original on the Board as the base pitch. Real party server,
+// real agents, fake models ($0). The published game comes from
+// server/app/tests/remix-e2e-seed.ts (run before the server boots).
 import { mkdirSync } from "node:fs";
-import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 
 const SHOTS = "test-results/party-e2e/screens";
 mkdirSync(SHOTS, { recursive: true });
 const PITCH = "A puzzle game where you push crates onto plates to open the doors before the timer runs out";
 
-test("remix a published game: remix page, Remix, lobby with the original's pitch, then the Director's base card", async ({ browser }) => {
+test("remix a published game: gallery, Remix, lobby with the original's pitch, then the Director's base card", async ({ browser }) => {
   test.setTimeout(180_000);
-  const data = process.env.BP_PARTY_E2E_DATA;
-  expect(data, "playwright.party.config.ts sets the shared data folder").toBeTruthy();
-  const seeded = spawnSync("node", ["--import", "tsx", "bin/seed-demo.ts", join(data!, "games")], { cwd: resolve("../../server/remix"), encoding: "utf8" });
-  expect(seeded.status, seeded.stderr).toBe(0);
-
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();
-  await page.goto("/remix/crate-quest?version=bp-v1");
+  await page.goto("/gallery?q=crate");
+  await page.getByRole("list", { name: "Games" }).getByRole("link", { name: "Crate Quest" }).click();
+  await expect(page.getByRole("heading", { name: "Crate Quest" })).toBeVisible();
+  await page.screenshot({ path: `${SHOTS}/29-remix-gallery-gus-phone.png`, fullPage: true });
+  await page.getByRole("link", { name: "Remix" }).click();
+  await expect(page).toHaveURL(/\/remix\/crate-quest\?version=bp-v1$/);
   await expect(page.getByRole("heading", { name: "Crate Quest" })).toBeVisible();
   await expect(page.getByText(PITCH)).toBeVisible();
   await expect(page.getByText("Made by Ana, Ben")).toBeVisible();

@@ -15,12 +15,15 @@
  * - POST /parties/:id/callouts         T-21 call-outs (member token), GET /callout-shots/:id/:file (src/callouts.ts)
  * - /auth/...                           accounts (T-27): passkeys, guest claim, My games (server/auth)
  * - GET /games/:id/remix-info, POST /games/:id/remix, GET /parties/:id/remix   T-30 remix (src/remix.ts)
+ * - /api/gallery/..., /gallery/:slug, /gallery-files/..., /gallery-covers/...   the gallery (T-29, server/gallery), with a game store
  * - /safety/...                         T-31 publish safety: policy, content levels, reports, admin queue (server/safety)
  * - opts.routes (main.ts: server/worlds' "Continue a world" routes under /parties/:id/worlds, T-24)
  * - static WEB_DIR at / (SPA fallback to index.html), when set
  */
 import type { GameStore } from "../../gamestore/src/index.ts";
 import { mountExport } from "./export.ts";
+import { createGallery, scrubFile, type Gallery, type GalleryDeps } from "../../gallery/src/index.ts";
+import { clientAddress, parseTrustedProxy } from "../../auth/src/index.ts";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import express, { type Request, type Response } from "express";
@@ -68,6 +71,8 @@ const InviteBody = z.object({ ttlSeconds: z.number().int().min(60).max(60 * 60 *
 export interface PartyServer {
   server: Server;
   store: Store;
+  /** T-29: the gallery (when a game store is set); T-30 and T-31 drive it. */
+  gallery?: Gallery;
   /** Resolves once the server listens; returns the bound port. */
   listen(): Promise<number>;
   /** Room for a party, created (restored from storage) if needed. */
@@ -109,8 +114,14 @@ export interface PartyServerOptions {
   gameStore?: GameStore;
   /** World for join-world when the party has no gameSlug yet. Default BP_DEFAULT_WORLD or mp-smoke. */
   defaultWorld?: string;
-  /** T-30: remix published games (needs gameStore). `published` is T-29's gallery lookup; `worlds` copies a save. */
-  remix?: { published: PublishedLookup; worlds?: WorldsLike };
+  /**
+   * T-30: remix public games (needs gameStore). `published` defaults to the
+   * gallery's (T-29) live published version; tests may bring their own.
+   * `worlds` copies a save for "start from their world".
+   */
+  remix?: { published?: PublishedLookup; worlds?: WorldsLike };
+  /** T-29 gallery hooks: T-31's publish checks and report handler, T-30's remix link, covers. */
+  gallery?: Pick<GalleryDeps, "checks" | "report" | "remixUrl" | "screenshot" | "generateCover">;
   /**
    * T-20b hot reload: a party's own game runs as a tracked build, merged
    * changes go into the running world, `world` events and notices go to the
@@ -182,8 +193,54 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     lastPlayed: opts.lastPlayed,
   });
 
+  const trustedProxy = parseTrustedProxy(process.env.TRUSTED_PROXY);
+  // T-29: the gallery, on the same database; who made a game comes from its parties.
+  const boardOf = (partyId: string) =>
+    (matchMaker.getLocalRoomById(partyId) as PartyRoom | undefined)?.party.state ?? Party.restore(store, partyId, config.snapshotEvery)?.state;
+  const gallery = opts.gameStore
+    ? createGallery({
+        sqlite: store.sqlite as unknown as GalleryDeps["sqlite"],
+        games: opts.gameStore,
+        auth: {
+          accountFor: (req) => accounts.accountFor(req),
+          requireAccount: (req, res) => accounts.requireAccount(req, res),
+          seatsOf: (accountId) => accounts.store.membersOf(accountId).map((m) => ({ partyId: m.partyId, memberId: m.memberId, role: m.role as "host" | "member" })),
+          hostAccounts: (partyIds) => [...new Set(partyIds.flatMap((p) => accounts.store.hostAccountsOf(p)))],
+        },
+        parties: {
+          seatToken: (partyId, token) => store.hasParty(partyId) && (store.isHostToken(partyId, token) || store.memberForToken(partyId, token) !== undefined),
+          memberName(partyIds, memberId) {
+            for (const p of partyIds) {
+              const m = store.hasParty(p) ? boardOf(p)?.members.find((x) => x.id === memberId) : undefined;
+              if (m) return m.name;
+            }
+            return undefined;
+          },
+        },
+        playDir: config.playDir,
+        clientKey: (req) => clientAddress(req, trustedProxy),
+        playtestsDir: join(config.gamesDir, "..", "playtests"),
+        webDir: config.webDir ? resolve(config.webDir) : undefined,
+        publicUrl: config.publicUrl,
+        // T-31's checks and reports (safety is made below; these run per request).
+        checks: { run: (i) => safety.checks.run({ ...i, publisherId: i.publisherId ?? "" }) },
+        report: (req, res, slug) => safety.report(req, res, slug),
+        // T-30: the game page's Remix button opens the remix page at the published version.
+        remixUrl: opts.remix ? (slug, version) => `/remix/${encodeURIComponent(slug)}?version=${encodeURIComponent(version)}` : undefined,
+        ...opts.gallery,
+      })
+    : undefined;
+  // T-30: "is this game published" = the gallery's live published version (not unpublished, not hidden).
+  const published: PublishedLookup | undefined = opts.remix?.published ?? (gallery ? (id) => gallery.published(id) : undefined);
   // T-31: publish safety shares the party database and the accounts.
-  const safety = createSafetyFor({ config, store, accounts, gallery: opts.moderation?.gallery, describe: opts.moderation?.describe });
+  // Moderation hides and unpublishes through the gallery (T-29) unless a test brings its own.
+  const safety = createSafetyFor({
+    config,
+    store,
+    accounts,
+    gallery: opts.moderation?.gallery ?? gallery?.control,
+    describe: opts.moderation?.describe ?? (gallery ? (id) => gallery.control.describe(id) : undefined),
+  });
 
   const createLimiter = new RateLimiter((opts.createPerMinute ?? 10) / 60, opts.createPerMinute ?? 10);
 
@@ -224,8 +281,14 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       mountCallouts(app, { store, gamesDir: config.gamesDir, ensureRoom, rate: opts.calloutRate });
       if (opts.gameStore) {
         const g = opts.gameStore;
-        const published = opts.remix?.published;
-        mountExport(app, { store, games: g, ensureRoom, creditLive: published ? (l) => linkLive(g, l, published) : undefined });
+        mountExport(app, {
+          store,
+          games: g,
+          ensureRoom,
+          allow: gallery ? (id, req) => gallery.allowExport(id, req) : undefined,
+          publicRecipe: (_path, body) => scrubFile(body),
+          creditLive: published ? (l) => linkLive(g, l, published) : undefined,
+        });
       }
       app.use(express.json({ limit: "16kb" }));
       // T-20b: patch files for the worlds' Reload addon, members only.
@@ -239,6 +302,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
 
       app.use("/auth", accounts.router as unknown as express.RequestHandler);
       app.use("/safety", safety.router as unknown as express.RequestHandler);
+      if (gallery) app.use(gallery.router as unknown as express.RequestHandler);
 
       app.get("/health", (_req, res) => {
         res.json({ ok: true, protocol: PROTOCOL_VERSION, parties: store.partyIds().length });
@@ -274,11 +338,11 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         res.status(r.status).json(r.json);
       });
 
-      if (opts.gameStore && opts.remix) {
+      if (opts.gameStore && opts.remix && published) {
         mountRemix(app, {
           store,
           games: opts.gameStore,
-          published: opts.remix.published,
+          published,
           worlds: opts.remix.worlds,
           ensureRoom,
           allowCreate,
@@ -377,6 +441,17 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
 
       opts.routes?.(app, store);
 
+      // /play alone is the old way in; the games friends published are in the gallery (T-29).
+      app.get(["/play", "/play/"], (_req, res) => void res.redirect(302, "/gallery"));
+      // T-29: a game in the gallery is played by strangers, so its party builds
+      // (/play/<slug>/ and /play/<slug>--v<n>/) never run with the site's origin either.
+      if (gallery) {
+        app.use("/play/:folder", (req, res, next) => {
+          const slug = String(req.params.folder).replace(/--v\d+$/, "");
+          if (gallery.store.get(slug)) res.set(gallery.buildHeaders);
+          next();
+        });
+      }
       // A party's build (T-15). Plain files; nothing here is secret (the party's own game).
       app.use("/play", express.static(config.playDir, { index: "index.html" }));
       // An unknown play link is a 404, not the web app.
@@ -411,6 +486,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
   return {
     server,
     store,
+    gallery,
     ensureRoom,
     safety,
     async listen() {

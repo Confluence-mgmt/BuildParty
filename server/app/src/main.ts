@@ -5,7 +5,7 @@ import { loadConfig } from "./config.ts";
 import { createPartyServer } from "./server.ts";
 import { createGameManagerFromEnv, worldLauncher } from "./game.ts";
 import { partyAgents } from "./agents.ts";
-import { FilePublications } from "../../remix/src/index.ts";
+import { assetCover, worldScreenshot } from "./gallery.ts";
 import { LiveWorlds } from "./live.ts";
 import { adoptFolders, GameStore, objectStoreFromEnv, storeProjects } from "../../gamestore/src/index.ts";
 
@@ -42,10 +42,12 @@ const app = createPartyServer(config, {
   gameStore,
   agents: (store) => partyAgents({ config, store, gameStore, live }),
   live,
-  // T-30 remix. "Is it published" comes from a small file until T-29's gallery store replaces it.
-  remix: { published: new FilePublications(config.gamesDir).get, worlds },
+  // T-30 remix: "is it published" comes from the gallery (T-29); a save is copied for "start from their world".
+  remix: { worlds },
   // T-27 My games: last played = the newest world of the party (T-24).
   lastPlayed: (partyId) => worlds.listWorlds(partyId)[0]?.lastPlayedAt,
+  // T-29: a game's default cover is its newest world screenshot; "new cover" goes through T-25.
+  gallery: { screenshot: worldScreenshot(worlds), generateCover: assetCover() },
   routes: (express, store) =>
     express.use(
       worldsRouter({

@@ -173,7 +173,7 @@ test("only the published version of a public game can be remixed (friends-only g
   pubs.publish("crate-quest", { version: "bp-v1", title: "Crate Quest", visibility: "private" });
   assert.throws(() => createRemix(store, pubs.get, { gameId: "crate-quest" }), (e: unknown) => e instanceof RemixError && e.code === "not-published");
   assert.throws(() => remixInfo(store, "crate-quest", pubs.get), (e: unknown) => e instanceof RemixError && e.code === "not-published");
-  pubs.publish("crate-quest", { version: "bp-v1", title: "Crate Quest", visibility: "friends" });
+  pubs.publish("crate-quest", { version: "bp-v1", title: "Crate Quest", visibility: "link" });
   assert.throws(() => createRemix(store, pubs.get, { gameId: "crate-quest" }), (e: unknown) => e instanceof RemixError && e.code === "not-published");
   assert.throws(() => remixInfo(store, "crate-quest", pubs.get), (e: unknown) => e instanceof RemixError && e.code === "not-published");
   pubs.publish("crate-quest", { version: "bp-v1", title: "Crate Quest", visibility: "public" });

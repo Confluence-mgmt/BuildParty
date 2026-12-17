@@ -51,5 +51,5 @@ original's GameSoul), `app/web` (the remix page, the lobby banner);
 ## Out of scope
 
 Merging remixes back into the original. Publishing itself and the gallery
-(T-29): until it merges, `server/remix` has a small file-backed stand-in for
-"is this game published".
+(T-29). T-29 merged first, so this PR wires the gallery in as "is this game
+published" and points its Remix button at the remix page.

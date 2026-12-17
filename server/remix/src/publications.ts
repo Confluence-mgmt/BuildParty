@@ -1,7 +1,7 @@
 /**
- * A small file-backed "is it published" record (T-30). It stands in for
- * T-29's gallery store until that merges (the party server then passes the
- * gallery's lookup instead). One JSON file next to the games.
+ * A small file-backed "is it published" record (T-30), for unit tests and
+ * scripts. The party server asks T-29's gallery instead. One JSON file next
+ * to the games.
  */
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
