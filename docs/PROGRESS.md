@@ -174,7 +174,7 @@ from one sentence.
   thumbnail yet (T-20 or T-26: upload a canvas snapshot when a player leaves);
   the list shows the game's first letter until then. Autosave 30 s, keep 10
   and the 512 KiB thumbnail cap are guesses. Saves are not tied to a party
-  member, so a restore can't say who was there.
+  member, so a restore can't say who was there. When T-22 wires the launcher: if a restart after a restore fails, warn the host (the running world's saves are dropped until it restarts). `worlds.db` has no column migrations yet (fine while no deployed data exists).
 - **M2 wiring (T-15).** `server/app/src/agents.ts` is the one place the
   agents meet the room: `PartyAgents` implements `BuddyGateway` (Board
   events in a serial chain after each action, `routes()` decides which

@@ -14,7 +14,7 @@
  * server killed mid-session loses at most one autosave interval.
  */
 import { EventEmitter } from "node:events";
-import { existsSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { IngestResult, LaunchSpec, LoadReport, SaveRow, WorldRow, WorldStore } from "./store.ts";
 
@@ -98,8 +98,12 @@ export class WorldSession extends EventEmitter<WorldSessionEvents> {
   async stop(proc: GameProcess, timeoutMs = 5000): Promise<void> {
     if (proc.exitCode === null && !proc.signalCode) {
       const exited = new Promise<void>((resolve) => proc.once("exit", () => resolve()));
-      this.request("quit");
       const t = setTimeout(() => proc.kill("SIGKILL"), timeoutMs);
+      try {
+        this.request("quit");
+      } catch {
+        proc.kill("SIGKILL"); // can't ask it to quit: stop it now (the last autosave stands)
+      }
       await exited;
       clearTimeout(t);
     }
@@ -133,6 +137,7 @@ export class WorldSession extends EventEmitter<WorldSessionEvents> {
 
   /** Written through a temp file and a rename, so the game never reads half a request. */
   private request(what: "save" | "quit"): void {
+    mkdirSync(this.launch.outDir, { recursive: true });
     const tmp = join(this.launch.outDir, "request.tmp");
     writeFileSync(tmp, what);
     renameSync(tmp, join(this.launch.outDir, "request"));

@@ -160,3 +160,33 @@ test("requests are written whole (temp file and rename)", () => {
     t.done();
   }
 });
+
+test("stop still stops a server whose out dir a newer launch removed", async () => {
+  const t = tempStore();
+  try {
+    const w = t.store.world("p1", "mp-smoke");
+    const old = t.store.addSave(w.id, makeSave({ counter: 1 }))!;
+    const s = t.store.session("p1", "mp-smoke");
+    const game = new FakeGame(s.launch.outDir, true);
+    s.attach(game);
+    t.store.restore(w.id, old.id, { isHost: true });
+    t.store.session("p1", "mp-smoke"); // new launch first: removes the old out dir
+    await s.stop(game, 2000);
+    assert.equal(game.exitCode !== null || game.signalCode !== null, true);
+    assert.equal(game.killed.length <= 1, true);
+  } finally {
+    t.done();
+  }
+});
+
+test("a failed restore leaves the launch generation alone", () => {
+  const t = tempStore();
+  try {
+    const w = t.store.world("p1", "mp-smoke");
+    const out = t.store.outDir(w.id);
+    assert.throws(() => t.store.restore(w.id, "s_0000000000000000", { isHost: true }));
+    assert.equal(t.store.outDir(w.id), out);
+  } finally {
+    t.done();
+  }
+});

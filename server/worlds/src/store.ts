@@ -298,10 +298,12 @@ export class WorldStore {
     if (!who.isHost) throw new NotHostError();
     const s = this.getSave(saveId);
     if (!s || s.worldId !== worldId) throw new Error(`no save ${saveId} in this world`);
+    const text = this.readSave(saveId);
+    const row = this.addSave(worldId, text, { restoredFrom: saveId, reason: "restore" })!;
+    // Only once the restore save exists: a failed restore must not orphan a running server's saves.
     const w = this.mustWorld(worldId);
     this.db.update(worlds).set({ gen: w.gen + 1 }).where(eq(worlds.id, worldId)).run();
-    const row = this.addSave(worldId, this.readSave(saveId), { restoredFrom: saveId, reason: "restore" });
-    return row!;
+    return row;
   }
 
   /** Stores the last screenshot (PNG, at most MAX_THUMBNAIL_BYTES). */
