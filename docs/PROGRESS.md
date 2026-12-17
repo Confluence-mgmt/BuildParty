@@ -355,6 +355,12 @@ Optional; accounts work without any of these.
    anywhere; an admin view or a log line per day would make it visible.
 2. Image jobs (AssetRouter) are charged from `assets.json` after the fact,
    not estimated before (T-32b follow-up 4).
+3. Test gaps from the review: no call-out router test that its budget hold
+   is released (fix ran, threw, or `setTaskStatus` failed); the hold-expiry
+   timer (`armExpiry`) is not exercised with mocked timers; no server/app test
+   that `scopedModels` charges a sprint or consent call to the party.
+4. The `_global` cost list in memory grows while the server runs (small
+   amounts); trim it or show it with follow-up 1.
 
 ## T-30: remix follow-ups
 
