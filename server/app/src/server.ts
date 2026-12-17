@@ -462,6 +462,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       // T-31b: and they follow the gallery's view rule (canView): private, link without
       // its key, hidden, unpublished, taken down or above the viewer's level are 404/403;
       // strangers get the frozen, hash-checked build of a published version, the party its own folder.
+      // With a gallery, gallery.play answers every /play request itself (the static
+      // handler below then only runs on servers without a gallery).
       if (gallery) app.use("/play", gallery.play);
       // A party's build (T-15). Plain files; nothing here is secret (the party's own game).
       app.use("/play", express.static(config.playDir, { index: "index.html" }));

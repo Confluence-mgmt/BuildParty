@@ -221,6 +221,12 @@ test("the audit head is anchored: rewriting the chain or cutting rows off the en
   s3.audit({ actor: "a", action: "restore", targetKind: "game", targetId: "g" });
   assert.throws(() => t3.prepare("UPDATE safety_audit_head SET seq = 1").run(), /only moves forward/);
   assert.throws(() => t3.prepare("DELETE FROM safety_audit_head").run(), /append-only/);
+  // REPLACE deletes without firing DELETE triggers: refused by the insert triggers instead.
+  assert.throws(() => t3.prepare("INSERT OR REPLACE INTO safety_audit_head (id, seq, hash, at) VALUES (1, 1, 'forged', 0)").run(), /only moves forward/);
+  assert.throws(() => t3.prepare("INSERT OR REPLACE INTO safety_audit (seq, at, actor, action, target_kind, target_id, note, prev_hash, hash) VALUES (2, 0, 'x', 'x', 'game', 'g', '', 'p', 'h')").run(), /append-only/);
+  assert.equal(s3.verifyAudit(), true);
+  s3.audit({ actor: "a", action: "hide", targetKind: "game", targetId: "g" });
+  assert.equal(s3.auditHead()!.seq, 3, "the head still moves forward");
 });
 
 test("boot: a broken audit log is logged; a log from before the anchor gets its head once", () => {

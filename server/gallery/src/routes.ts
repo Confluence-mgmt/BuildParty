@@ -128,10 +128,10 @@ export interface Gallery {
   /** T-28 export `allow`: the published version of a public game, or of a link game with its key. */
   allowExport(gameId: string, req: Request): boolean;
   /**
-   * T-31b: mount at /play before the party builds' static files. A
-   * gallery game's /play/<slug>[--v<n>]/ follows `canView`: its makers get the
-   * party's folder (next), other allowed viewers the frozen, verified build of a
-   * published version, everyone else 404. Games not in the gallery: next.
+   * T-31b: mount at /play; it answers every /play request. A gallery game's
+   * /play/<slug>[--v<n>]/ follows `canView`: its makers get the party's folder,
+   * other allowed viewers the frozen, verified build of a published version (or
+   * a public game's party folder), everyone else 404. Other games: the party folder.
    */
   play: express.RequestHandler;
   /** T-31b: may this request see the game at all (visibility, not level)? Safety's direct report route uses it. */
@@ -459,27 +459,41 @@ export function createGallery(d: GalleryDeps): Gallery {
     res.end(body);
   }
 
-  /** /play (mounted by the party server): see Gallery.play. */
+  /** The party builds, served only by `play` on the path it checked. */
+  const partyFiles = express.static(d.playDir, { index: "index.html", dotfiles: "ignore", redirect: false });
+  const noGame = (res: Response) => void res.status(404).type("text/plain").send("No game here yet.\n");
+
+  /**
+   * /play (mounted by the party server): see Gallery.play. It answers every
+   * /play request itself: the path is decoded and normalised first (so /play//x,
+   * /play/./x, /play/%2E/x and /play/x%2F/ can't get past the check), and the
+   * files come from the folder that was checked, never from a later handler
+   * that could read the URL differently (absolute-form request targets).
+   */
   const play: express.RequestHandler = (req, res, next) => {
-    // Decide on the same folder the static files would be served from: decode and
-    // normalise the path first (so /play//x, /play/./x, /play/%2E/x and /play/x%2F/
-    // can't get past the check), then hand on only that canonical path.
+    if (!req.originalUrl.startsWith("/")) return void res.status(400).end();
     let rel: string;
     try {
       rel = decodeURIComponent(req.path);
     } catch {
-      return void res.status(404).end();
+      return noGame(res);
     }
-    if (rel.includes("\0") || rel.includes("\\")) return void res.status(404).end();
+    if (rel.includes("\0") || rel.includes("\\")) return noGame(res);
     rel = posix.normalize(`/${rel}`).replace(/^\/+/, "");
-    if (rel === "" || rel.startsWith("..")) return next();
+    if (rel === "" || rel.startsWith("..")) return noGame(res);
     const segments = rel.split("/");
     const folder = segments[0]!;
     const q = req.url.indexOf("?");
-    req.url = "/" + segments.map(encodeURIComponent).join("/") + (q >= 0 ? req.url.slice(q) : "");
+    const canonical = "/" + segments.map(encodeURIComponent).join("/") + (q >= 0 ? req.url.slice(q) : "");
+    const serveParty = () => {
+      if (segments.length === 1) return void res.redirect(302, `${req.baseUrl}/${encodeURIComponent(folder)}/${q >= 0 ? req.url.slice(q) : ""}`);
+      req.url = canonical;
+      partyFiles(req, res, (err?: unknown) => (err ? next(err) : noGame(res)));
+    };
     const m = /^(.*?)(?:--v(\d+))?$/.exec(folder)!;
     const p = store.get(m[1]!);
-    if (!p) return next();
+    // Not a gallery game: the party's own build, as before (T-15).
+    if (!p) return serveParty();
     // "" = the party's current, unversioned build.
     const version = m[2] ? `bp-v${Number(m[2])}` : "";
     const a = access(req, p, version);
@@ -489,7 +503,7 @@ export function createGallery(d: GalleryDeps): Gallery {
       return void res.status(a.access.why === "level" ? 403 : 404).type("text/plain").send(a.access.why === "level" ? `This game is rated ${p.contentLevel}.\n` : "No game here yet.\n");
     }
     // The party that made it plays its own folder; so does anyone for a public game's builds nobody published.
-    if (a.role || !p.versions.some((v) => v.version === version)) return next();
+    if (a.role || !p.versions.some((v) => v.version === version)) return serveParty();
     if (req.method !== "GET" && req.method !== "HEAD") return void res.status(405).end();
     let file = segments.slice(1).join("/");
     if (file === "" || file.endsWith("/")) file += "index.html";

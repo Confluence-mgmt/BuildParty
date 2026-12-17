@@ -189,6 +189,11 @@ test("1. /play follows the gallery page's rule: private, link, public, hidden an
       assert.equal(await rawStatus(path), 404, path);
     }
   }
+  // Absolute-form request targets (the router would cut the host off a rewritten URL): refused.
+  for (const target of [`http://h/play/aaaaaaa/priv-game--v2/index.html`, `http://127.0.0.1:${config.port}/play/${"a".repeat(`http://127.0.0.1:${config.port}`.length - 1)}/priv-game--v2/index.html`]) {
+    const st = await rawStatus(target);
+    assert.ok(st === 400 || st === 404, `${target}: ${st}`);
+  }
   // A game that isn't in the gallery is the party's own, as before.
   madeGame(games, "party-only", { playDir: config.playDir, parties: [partyId] });
   assert.equal(await as("logged-out", "/play/party-only--v2/index.html"), 200);

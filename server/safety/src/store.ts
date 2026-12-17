@@ -61,6 +61,10 @@ CREATE TABLE IF NOT EXISTS safety_audit_head (
   hash TEXT NOT NULL,
   at INTEGER NOT NULL
 );
+CREATE TRIGGER IF NOT EXISTS safety_audit_head_no_replace BEFORE INSERT ON safety_audit_head
+WHEN EXISTS (SELECT 1 FROM safety_audit_head) BEGIN SELECT RAISE(ABORT, 'safety_audit_head only moves forward'); END;
+CREATE TRIGGER IF NOT EXISTS safety_audit_no_replace BEFORE INSERT ON safety_audit
+WHEN NEW.seq IS NOT NULL AND EXISTS (SELECT 1 FROM safety_audit WHERE seq = NEW.seq) BEGIN SELECT RAISE(ABORT, 'safety_audit is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS safety_audit_head_forward BEFORE UPDATE ON safety_audit_head
 WHEN NEW.seq <= OLD.seq BEGIN SELECT RAISE(ABORT, 'safety_audit_head only moves forward'); END;
 CREATE TRIGGER IF NOT EXISTS safety_audit_head_no_delete BEFORE DELETE ON safety_audit_head
@@ -343,9 +347,9 @@ export class SafetyStore {
   }
 
   private setHead(seq: number, hash: string): void {
-    this.sqlite
-      .prepare("INSERT INTO safety_audit_head (id, seq, hash, at) VALUES (1, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET seq = excluded.seq, hash = excluded.hash, at = excluded.at")
-      .run(seq, hash, this.now());
+    // UPDATE first: INSERT (and INSERT OR REPLACE) onto an existing head is refused by a trigger.
+    const r = this.sqlite.prepare("UPDATE safety_audit_head SET seq = ?, hash = ?, at = ? WHERE id = 1").run(seq, hash, this.now());
+    if (!r.changes) this.sqlite.prepare("INSERT INTO safety_audit_head (id, seq, hash, at) VALUES (1, ?, ?, ?)").run(seq, hash, this.now());
   }
 
   auditHead(): { seq: number; hash: string } | undefined {
