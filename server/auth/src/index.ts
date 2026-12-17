@@ -3,3 +3,4 @@ export { createAuth, Seat, SESSION_COOKIE, type Auth, type AuthOptions, type Gam
 export { AuthStore, AUTH_DDL } from "./store.ts";
 export { DiscordProvider, providersFromEnv, type AuthProvider, type ProviderProfile } from "./providers.ts";
 export { avatarSvg, avatarUrl } from "./avatar.ts";
+export { clientAddress, deployOriginFromEnv, parsePublicUrl, parseTrustedProxy, requestOrigin, type DeployOrigin, type TrustedProxy } from "./origin.ts";
