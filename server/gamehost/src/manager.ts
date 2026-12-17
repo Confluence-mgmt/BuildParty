@@ -43,8 +43,12 @@ export class GameManager {
 
   /** Starts a party's world; concurrent starts for one party share one call (any host). */
   async start(req: StartRequest): Promise<StartResult> {
+    if (this.closed) throw new Error("the game host is shutting down");
     const prev = this.starting.get(req.partyId) ?? Promise.resolve(undefined);
-    const run = prev.catch(() => undefined).then(() => this.host.start(req));
+    const run = prev.catch(() => undefined).then(() => {
+      if (this.closed) throw new Error("the game host is shutting down");
+      return this.host.start(req);
+    });
     this.starting.set(req.partyId, run);
     try {
       const r = await run;
@@ -62,6 +66,7 @@ export class GameManager {
    * host's game switch that lands first.
    */
   async startIfIdle(req: StartRequest): Promise<GameView | undefined> {
+    if (this.closed) throw new Error("the game host is shutting down");
     const prev = this.starting.get(req.partyId) ?? Promise.resolve(undefined);
     const run = prev
       .catch(() => undefined)
@@ -71,6 +76,7 @@ export class GameManager {
           if (cur.gameSlug !== req.gameSlug) throw new Error(`another game (${cur.gameSlug}) is running; the host can switch it from the lobby`);
           return undefined;
         }
+        if (this.closed) throw new Error("the game host is shutting down");
         return this.host.start(req);
       });
     this.starting.set(req.partyId, run);
@@ -84,14 +90,24 @@ export class GameManager {
 
   /** Bumped by every stop, so a restart in flight knows not to bring the world back. */
   private stops = new Map<string, number>();
-  private bumpStops(partyId: string): void {
+  /** Stops still saving and quitting, per party. */
+  private stopping = new Map<string, number>();
+  private closed = false;
+
+  /** Every stop that is not a restart's own goes through here. */
+  private hostStop(partyId: string, reason?: string): Promise<void> {
     this.stops.set(partyId, (this.stops.get(partyId) ?? 0) + 1);
+    this.stopping.set(partyId, (this.stopping.get(partyId) ?? 0) + 1);
+    return this.host.stop(partyId, reason).finally(() => {
+      const n = (this.stopping.get(partyId) ?? 1) - 1;
+      if (n > 0) this.stopping.set(partyId, n);
+      else this.stopping.delete(partyId);
+    });
   }
 
   stop(partyId: string, reason?: string): Promise<void> {
     this.clearIdle(partyId);
-    this.bumpStops(partyId);
-    return this.host.stop(partyId, reason);
+    return this.hostStop(partyId, reason);
   }
 
   /**
@@ -104,6 +120,10 @@ export class GameManager {
     // Runs in the party's start queue, so a Join world that comes in
     // meanwhile happens before or after it, never in the middle (a restart
     // must not bring back a game the host just switched away from).
+    // A stop (host's Stop, idle, shutdown) from now on, or one still saving
+    // and quitting, wins: the world stays off.
+    const stopsBefore = this.stops.get(partyId) ?? 0;
+    const stoppedSince = () => this.closed || (this.stops.get(partyId) ?? 0) !== stopsBefore || this.stopping.has(partyId);
     const prev = this.starting.get(partyId) ?? Promise.resolve(undefined);
     const run = prev
       .catch(() => undefined)
@@ -111,11 +131,10 @@ export class GameManager {
         const cur = this.view(partyId);
         if (!cur || (cur.status !== "running" && cur.status !== "starting")) return undefined;
         if (onlyGame !== undefined && cur.gameSlug !== onlyGame) return undefined;
+        if (stoppedSince()) return undefined;
         this.clearIdle(partyId);
-        const stopsBefore = this.stops.get(partyId) ?? 0;
         await this.host.stop(partyId, reason);
-        // Someone stopped the world meanwhile (host's Stop, idle): it stays off.
-        if ((this.stops.get(partyId) ?? 0) !== stopsBefore) return undefined;
+        if (stoppedSince()) return undefined;
         return this.host.start({ partyId, gameSlug: cur.gameSlug, version: cur.version });
       });
     this.starting.set(partyId, run);
@@ -173,6 +192,7 @@ export class GameManager {
   }
 
   async close(): Promise<void> {
+    this.closed = true;
     for (const t of this.idle.values()) clearTimeout(t);
     this.idle.clear();
     this.unsubscribe();
@@ -201,8 +221,7 @@ export class GameManager {
       this.idle.delete(partyId);
       const s = this.host.status(partyId)?.status;
       if ((this.players.get(partyId) ?? 0) === 0 && (s === "running" || s === "starting")) {
-        this.bumpStops(partyId);
-        void this.host.stop(partyId, `idle: no players for ${Math.round(this.idleMs / 1000)} s`);
+        void this.hostStop(partyId, `idle: no players for ${Math.round(this.idleMs / 1000)} s`);
       }
     }, this.idleMs);
     t.unref();

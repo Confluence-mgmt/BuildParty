@@ -184,4 +184,38 @@ describe("world saves on the local host", () => {
     await Promise.all([restart, r.manager.stop("p1", "host stop")]);
     assert.equal(r.manager.view("p1")?.status, "stopped");
   });
+
+  test("a Stop before the restart runs, or one still saving, also wins", async () => {
+    const r = await rig();
+    open.push(r);
+    // (a) restart queued behind a start that has reached the host, then Stop.
+    const st = r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await until("starting", () => r.manager.view("p1") !== undefined);
+    const rs = r.manager.restart("p1", "restore", "mp-smoke");
+    const sp = r.manager.stop("p1", "host stop");
+    await Promise.allSettled([st, rs, sp]);
+    await until("stopped (a)", () => r.manager.view("p1")?.status === "stopped");
+    await new Promise((res) => setTimeout(res, 300));
+    assert.equal(r.manager.view("p1")?.status, "stopped");
+    // (b) Stop under way, then Restore.
+    await r.manager.start({ partyId: "p2", gameSlug: "mp-smoke", version: "main" });
+    await until("running", () => r.manager.view("p2")?.status === "running");
+    const sp2 = r.manager.stop("p2", "host stop");
+    const rs2 = r.manager.restart("p2", "restore", "mp-smoke");
+    await Promise.all([sp2, rs2]);
+    assert.equal(r.manager.view("p2")?.status, "stopped");
+  });
+
+  test("close during a restart leaves no world running and refuses new starts", async () => {
+    const r = await rig();
+    await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await until("running", () => r.manager.view("p1")?.status === "running");
+    const rs = r.manager.restart("p1", "restore", "mp-smoke");
+    await new Promise((res) => setImmediate(res));
+    await r.close();
+    await rs.catch(() => undefined);
+    assert.notEqual(r.manager.view("p1")?.status, "running");
+    assert.notEqual(r.manager.view("p1")?.status, "starting");
+    await assert.rejects(r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" }), /shutting down/);
+  });
 });
