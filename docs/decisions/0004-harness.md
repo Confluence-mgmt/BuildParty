@@ -62,8 +62,11 @@ writes it with diffs and logs to `build/harness/<run id>/`.
   file ownership. Read-only mounts, the minimal `/dev`, read-only `/sys` and
   `/proc/sys`, and dropped capabilities cover what we found; running the
   harness as a non-root user is still the safer default for hosting.
-- In `allowlist` network mode there is no network namespace, so host abstract
-  Unix sockets stay reachable.
+- Host Unix sockets: `/run` is replaced by an empty read-only tmpfs and every
+  other socket file found at start gets `/dev/null` bound over it. A socket
+  the host creates after that scan, outside `/run`, would still be
+  reachable. In `allowlist` network mode there is no network namespace, so
+  host abstract Unix sockets stay reachable too.
 - Workers can edit tests. CLAUDE.md forbids weakening tests; a later gate
   (T-07 reviewer) should flag deleted or weakened tests in the diff.
 - Judge cost is priced from token usage at list prices; lead and worker cost

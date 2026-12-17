@@ -82,6 +82,9 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
     const lead = await deps.lead.plan({ task: opts.task, gameDir, acceptance: opts.acceptance });
     budget.add("lead", lead.usage);
     plan = lead.plan;
+    // One entry per distinct criterion, so the judge's verdict can be matched 1:1.
+    const seen = new Set<string>();
+    plan.acceptance = plan.acceptance.filter((a) => !seen.has(normCriterion(a)) && seen.add(normCriterion(a)) && a.trim() !== "");
     log(`[lead] ${plan.summary} | acceptance: ${plan.acceptance.join(" / ")}`);
     if (plan.acceptance.length === 0) throw new Error("lead returned no acceptance criteria");
 
@@ -203,10 +206,14 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
  * skips one, does not count.
  */
 export function verdictPasses(v: Verdict, acceptance: string[]): boolean {
-  if (!v.pass || v.criteria.length !== acceptance.length || !v.criteria.every((c) => c.pass)) return false;
-  const norm = (t: string) => t.trim().toLowerCase();
-  const named = new Set(v.criteria.map((c) => norm(c.criterion)));
-  return acceptance.every((a) => named.has(norm(a)));
+  if (!v.pass || !v.criteria.every((c) => c.pass)) return false;
+  const want = new Set(acceptance.map(normCriterion));
+  const named = new Set(v.criteria.map((c) => normCriterion(c.criterion)));
+  return want.size > 0 && want.size === named.size && [...want].every((a) => named.has(a));
+}
+
+export function normCriterion(t: string): string {
+  return t.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 function failureReport(status: string, attempts: AttemptRecord[], error?: string): string {

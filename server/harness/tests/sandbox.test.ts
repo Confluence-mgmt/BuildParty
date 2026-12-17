@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -164,6 +164,40 @@ test("a timed-out process that left its process group is still killed", { skip: 
   assert.equal(r.timedOut, true);
   await new Promise((res) => setTimeout(res, 4000));
   assert.equal(existsSync(marker), false, "setsid child died with the pid namespace");
+});
+
+test("host Unix sockets are unreachable from confined code", { skip: !netnsAvailable() && "no unprivileged namespaces here" }, async () => {
+  const { createServer: netServer } = await import("node:net");
+  // Outside /tmp on purpose: the private /tmp would hide a socket there anyway.
+  const root = mkdtempSync(join(existsSync("/var/tmp") ? "/var/tmp" : tmpdir(), "bp-sock-"));
+  const sockDir = join(root, "host-only");
+  mkdirSync(sockDir);
+  const sock = join(sockDir, "host.sock");
+  const srv = netServer((c) => c.end("HOST_SOCKET_REACHED\n"));
+  await new Promise<void>((r) => srv.listen(sock, r));
+  try {
+    const py = `import socket\ns=socket.socket(socket.AF_UNIX)\ntry:\n  s.connect(${JSON.stringify(sock)}); print(s.recv(64).decode())\nexcept Exception as e:\n  print("BLOCKED", type(e).__name__)`;
+    const r = await runSandboxed("python3", ["-c", py], {
+      ...base,
+      filesystem: { writable: [join(root, "copy")], tmpDir: join(root, "tmp") },
+      requireIsolation: true,
+    });
+    assert.doesNotMatch(r.stdout, /HOST_SOCKET_REACHED/);
+    assert.match(r.stdout, /BLOCKED/);
+  } finally {
+    srv.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("prlimit missing: refused when isolation is required", async () => {
+  const saved = process.env.PATH;
+  process.env.PATH = "/nonexistent-bp";
+  try {
+    await assert.rejects(runSandboxed("true", [], { ...base, requireIsolation: true }), /isolation required|prlimit/);
+  } finally {
+    process.env.PATH = saved;
+  }
 });
 
 test("filesystem policy without namespaces: refused when required", { skip: netnsAvailable() && "namespaces available here" }, async () => {

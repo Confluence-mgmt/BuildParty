@@ -111,7 +111,8 @@ export async function runSandboxed(cmd: string, args: string[], opts: SandboxOpt
     argv = ["bash", CONFINE, opts.filesystem.tmpDir, ...opts.filesystem.writable, "--", ...argv];
     filesystem = "confined";
   }
-  if (ns && (wantNet || filesystem === "confined")) {
+  if (ns) {
+    // Always a pid namespace when available, so nothing outlives a timeout.
     argv = ["unshare", ...NS_FLAGS, ...(wantNet ? ["-n"] : []), "--", ...argv];
   }
 

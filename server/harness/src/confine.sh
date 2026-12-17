@@ -7,6 +7,8 @@
 #    /tmp and /dev/shm). /sys is read-only; /proc/sys and /proc/sysrq-trigger
 #    are read-only; /dev is a fresh tmpfs with only null, zero, full, random,
 #    urandom and tty.
+#    Host Unix sockets are cut off: /run (and /var/run) become an empty tmpfs
+#    and every other socket file gets /dev/null bound over it.
 # 2. The command runs with every capability dropped and no-new-privs, so it
 #    cannot remount, unmount or mount anything to undo step 1.
 # Any setup step that fails aborts the run (exit 70): never fail open.
@@ -45,10 +47,23 @@ ln -s /proc/self/fd/2 /dev/stderr
 umount -l "$stage" || fail "drop staged /dev"
 mount -t tmpfs -o nosuid,nodev,size=256m tmpfs /dev/shm || fail "tmpfs /dev/shm"
 
+# Host Unix sockets (docker.sock, D-Bus, systemd) are reachable by path even on
+# a read-only mount. Hide /run, then cover every other socket file.
+for r in /run /var/run; do
+  [ -d "$r" ] && [ ! -L "$r" ] || continue
+  mount -t tmpfs -o ro,mode=755,nosuid,nodev,noexec,size=1m tmpfs "$r" || fail "tmpfs $r"
+done
+while IFS= read -r -d '' sock; do
+  mount --bind /dev/null "$sock" || fail "cover socket $sock"
+done < <(find / \( -path /proc -o -path /sys -o -path /dev -o -path /run -o -path /var/run -o -path "$priv_tmp" \) -prune \
+  -o -type s -print0 2>/dev/null)
+
 # Read-only every mount except /proc (fresh, ours) and the new /dev.
 while read -r _ _ _ _ mp opts _; do
   mp=$(printf '%b' "$mp")
-  case "$mp" in /proc|/proc/*|/dev|/dev/*) continue ;; esac
+  # /proc is fresh and ours, /dev is the new tmpfs, /run is an empty read-only
+  # tmpfs that hides the host mounts below it.
+  case "$mp" in /proc|/proc/*|/dev|/dev/*|/run|/run/*|/var/run|/var/run/*) continue ;; esac
   case ",$opts," in *,ro,*) continue ;; esac
   keep=""
   for o in ${opts//,/ }; do

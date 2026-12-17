@@ -201,3 +201,14 @@ test("a verdict that repeats one criterion instead of covering all is not a pass
   assert.equal(r.merged, false);
   assert.equal(r.status, "failed");
 });
+
+test("acceptance criteria are matched by name, not count, after de-duplication", async () => {
+  const { verdictPasses } = await import("../src/harness.ts");
+  const crit = (c: string, pass = true) => ({ criterion: c, pass, reason: "" });
+  const v = (criteria: ReturnType<typeof crit>[]) => ({ pass: true, score: 9, reasons: [], criteria });
+  assert.equal(verdictPasses(v([crit("Sprite is red "), crit("speed test passes")]), ["sprite is red", "Speed test passes"]), true);
+  assert.equal(verdictPasses(v([crit("sprite is red"), crit("something else")]), ["sprite is red", "speed test passes"]), false);
+  assert.equal(verdictPasses(v([crit("sprite is red")]), ["sprite is red", "sprite  is red"]), true);
+  assert.equal(verdictPasses(v([crit("sprite is red"), crit("anything")]), ["sprite is red", "Sprite is red"]), false);
+  assert.equal(verdictPasses(v([]), []), false);
+});
