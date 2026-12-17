@@ -13,4 +13,4 @@ func _process(delta: float) -> void:
 
 func step(delta: float, pressed: bool) -> void:
 	var speed := SPEED if pressed else IDLE_SPEED
-	position.x = wrapf(position.x + speed * delta, 0.0, WIDTH)
+	position.x = wrapf(position.x + speed * delta, 0.0, WIDTH
