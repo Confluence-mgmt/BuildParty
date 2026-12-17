@@ -1,0 +1,232 @@
+import { useEffect, useId, useState } from "react";
+import { PROTOCOL_VERSION, type BoardState, type ClientMessage, type Phase, type Session } from "@buildparty/protocol";
+import { canSteer, memberName } from "../lib/board";
+import { partyServerUrl } from "../net/config";
+
+const v = PROTOCOL_VERSION;
+type Send = (msg: ClientMessage) => void;
+
+const PHASE_LABEL: Record<Phase, string> = {
+  lobby: "Lobby",
+  ideate: "Ideate together",
+  realize: "Realize together",
+  implement: "Implement together",
+  play: "Play",
+};
+
+/** One line on what is happening now, for everyone (T-15). */
+export function phaseLine(board: BoardState, session?: Session): string {
+  const s = session?.stage;
+  if (s === "built") return "Your game is built. Play it together!";
+  if (s === "building") return session?.build?.detail ? `Building: ${session.build.detail}` : "The studio is building the game, lane by lane.";
+  if (s === "failed") return session?.build?.detail ?? "Something went wrong; the host can try again.";
+  if (s === "questions") return "Quick group votes: how the game looks, sounds and plays.";
+  if (s === "approval") return "The plan is on the Board. Approve it, or send it back with a reason.";
+  if (s === "revising") return "The Producer is revising the plan.";
+  if (s === "approved") return "Plan approved. The build starts now.";
+  switch (board.party.phase) {
+    case "lobby":
+      return "Waiting for friends. The host starts ideating when everyone is in.";
+    case "ideate": {
+      const d = session?.director?.stage;
+      if (d === "vote") return "Vote for the game you want to make (tap the arrows on the cards).";
+      if (d === "review") return "The leader picks which suggestions to take.";
+      if (d === "vibes") return "Vote for a vibe; the Director turns it into pitches.";
+      return "Tell your buddy your game idea; it puts your pitch on the Board.";
+    }
+    default:
+      return "";
+  }
+}
+
+/** The phase banner: phase, game, what to do now, the host's skip, and the play link once built. */
+export function PhaseBanner({ board, me, session, send }: { board: BoardState; me?: string; session?: Session; send: Send }) {
+  // The play link is a path on the party server (or absolute): resolve it against the server, not the client.
+  const play = session?.build?.playUrl ? new URL(session.build.playUrl, `${partyServerUrl()}/`).href : undefined;
+  const steer = canSteer(board, me);
+  return (
+    <header className="phase-banner" aria-label="Phase">
+      <div className="phase-row">
+        <span className="phase-name">{PHASE_LABEL[board.party.phase]}</span>
+        {board.party.gameSlug && <span className="game-name">{board.party.gameSlug}</span>}
+      </div>
+      <p className="phase-line">{phaseLine(board, session)}</p>
+      <div className="row">
+        {play && (
+          <a className="play-link button" href={play} target="_blank" rel="noopener">
+            Play the game
+          </a>
+        )}
+        {steer && session?.director?.canSkip && board.party.phase === "ideate" && (
+          <button type="button" className="secondary" onClick={() => send({ v, type: "skip-wait" })}>
+            Skip the wait
+          </button>
+        )}
+      </div>
+    </header>
+  );
+}
+
+function useNow(ms = 1000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), ms);
+    return () => clearInterval(t);
+  }, [ms]);
+  return now;
+}
+
+/** The open realize question as a quick vote; the recommended answer is preselected for anyone who does not vote. */
+export function RealizeVote({ board, me, session, send }: { board: BoardState; me?: string; session: Session; send: Send }) {
+  const q = session.question;
+  const id = useId();
+  const [own, setOwn] = useState("");
+  const now = useNow();
+  if (!q) return null;
+  const mine = me ? q.votes[me] : undefined;
+  const counts: Record<string, number> = {};
+  for (const val of Object.values(q.votes)) counts[val] = (counts[val] ?? 0) + 1;
+  const left = Math.max(0, Math.ceil((q.deadline - now) / 1000));
+  const steer = canSteer(board, me);
+  const frames = q.step === "artStyle" ? board.cards.filter((c) => c.id.startsWith("style-") && c.imageUrl) : [];
+  const frameFor = (optId: string) => frames.find((c) => c.id === `style-${optId}` || c.id.startsWith(`style-${optId}-`));
+  return (
+    <section className="section realize-vote" aria-labelledby={id}>
+      <h2 id={id}>Group vote</h2>
+      <p className="question">{q.text}</p>
+      <ul className={`options${frames.length ? " with-frames" : ""}`}>
+        {q.options.map((o, i) => {
+          const letter = String.fromCharCode(97 + i);
+          const frame = frameFor(o.id);
+          const picked = mine === o.id || (!mine && o.id === q.recommended);
+          return (
+            <li key={o.id}>
+              <button
+                type="button"
+                className={`option${mine === o.id ? " mine" : ""}`}
+                aria-pressed={mine === o.id}
+                aria-label={`Vote ${letter}: ${o.label}${o.id === q.recommended ? " (recommended)" : ""}`}
+                onClick={() => send({ v, type: "realize-vote", answer: o.id })}
+              >
+                {frame?.imageUrl && <img src={frame.imageUrl} alt={`Style ${letter}`} loading="lazy" />}
+                <span className="letter" aria-hidden="true">
+                  {letter}
+                </span>
+                <span className="label">{o.label}</span>
+                {o.id === q.recommended && <span className="tag">recommended</span>}
+                <span className="count" aria-hidden="true">
+                  {counts[o.id] ?? 0}
+                </span>
+                {picked && !mine && <span className="visually-hidden">(yours unless you vote)</span>}
+              </button>
+              {steer && (
+                <button type="button" className="link lock" aria-label={`Lock ${letter}: ${o.label}`} onClick={() => send({ v, type: "realize-vote", answer: o.id, lock: true })}>
+                  lock
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <form
+        className="row own-words"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const t = own.trim();
+          if (t) send({ v, type: "realize-vote", answer: t.slice(0, 200) });
+          setOwn("");
+        }}
+      >
+        <label htmlFor={`${id}-own`} className="visually-hidden">
+          Your own answer
+        </label>
+        <input id={`${id}-own`} placeholder="…or in your own words" value={own} maxLength={200} onChange={(e) => setOwn(e.target.value)} />
+        <button type="submit" className="secondary" disabled={!own.trim()}>
+          Vote
+        </button>
+      </form>
+      <p className="hint">
+        {Object.keys(q.votes).length} of {board.members.filter((m) => m.connected).length} voted · {left > 0 ? `${left}s left, then the rest take the recommended answer` : "settling…"}
+      </p>
+    </section>
+  );
+}
+
+/** The plan approval screen: who approved, approve, or send it back with a reason. */
+export function PlanApproval({ board, me, session, send }: { board: BoardState; me?: string; session: Session; send: Send }) {
+  const id = useId();
+  const [reason, setReason] = useState("");
+  const [rejecting, setRejecting] = useState(false);
+  const plan = session.plan;
+  if (!plan || (session.stage !== "approval" && session.stage !== "revising")) return null;
+  const approved = !!me && plan.approvals.includes(me);
+  const rule =
+    plan.rule === "majority" ? `Most of the group approves (${Math.floor(board.members.length / 2) + 1} of ${board.members.length}).` : plan.rule === "leader" ? "The leader (or host) approves." : "The host approves.";
+  const tasks = board.tasks.filter((t) => t.status === "todo");
+  return (
+    <section className="section plan-approval" aria-labelledby={id}>
+      <h2 id={id}>Approve the plan{plan.revision > 1 ? ` (revision ${plan.revision})` : ""}</h2>
+      <p className="hint">{rule} Nothing gets built until then.</p>
+      <ul className="plan-lanes">
+        {board.lanes.map((l) => (
+          <li key={l.id}>
+            <strong>{l.name}</strong> · {l.ownerId ? memberName(board, l.ownerId) : "Director"} · {tasks.filter((t) => t.laneId === l.id).length} tasks
+          </li>
+        ))}
+      </ul>
+      {plan.approvals.length > 0 && <p className="approvals">Approved by {plan.approvals.map((m) => memberName(board, m)).join(", ")}</p>}
+      {plan.rejections.length > 0 && (
+        <ul className="rejections" aria-label="Worries">
+          {plan.rejections.map((r) => (
+            <li key={r.memberId}>
+              {memberName(board, r.memberId)}: {r.reason}
+            </li>
+          ))}
+        </ul>
+      )}
+      {session.stage === "revising" ? (
+        <p className="hint">The Producer is writing the next revision…</p>
+      ) : (
+        <div className="row actions">
+          <button type="button" disabled={approved} onClick={() => send({ v, type: "approve-plan" })}>
+            {approved ? "You approved" : "Approve plan"}
+          </button>
+          <button type="button" className="secondary" onClick={() => setRejecting(!rejecting)} aria-expanded={rejecting}>
+            Send it back
+          </button>
+        </div>
+      )}
+      {rejecting && session.stage === "approval" && (
+        <form
+          className="row reject"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const t = reason.trim();
+            if (!t) return;
+            send({ v, type: "reject-plan", reason: t.slice(0, 4000) });
+            setReason("");
+            setRejecting(false);
+          }}
+        >
+          <label htmlFor={`${id}-why`}>What should change?</label>
+          <input id={`${id}-why`} value={reason} maxLength={4000} onChange={(e) => setReason(e.target.value)} />
+          <button type="submit" disabled={!reason.trim()}>
+            Send back
+          </button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+/** What needs everyone now: the open realize vote or the plan approval. Shown on top of the Board. */
+export function NowPanel({ board, me, session, send }: { board: BoardState; me?: string; session?: Session; send: Send }) {
+  if (!session) return null;
+  return (
+    <div className="now">
+      {session.question && <RealizeVote board={board} me={me} session={session} send={send} />}
+      <PlanApproval board={board} me={me} session={session} send={send} />
+      {session.answers && session.answers.length > 0 && !session.question && session.stage === "questions" && <p className="hint">Settling the answers…</p>}
+    </div>
+  );
+}

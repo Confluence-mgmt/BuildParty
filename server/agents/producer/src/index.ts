@@ -5,4 +5,5 @@ export * from "./art-director.ts";
 export * from "./producer.ts";
 export * from "./adapter.ts";
 export * from "./realize.ts";
+export * from "./handoff.ts";
 export * from "./fake.ts";

@@ -263,10 +263,73 @@ jobs:
 
   # Required status check. Branch protection requires a check named "ci".
   # Every new job must be added to needs below.
+  # T-15: the M2 group flow in three browsers (desktop host, two phones) on the
+  # real party server with fake models. Uploads the videos and screenshots.
+  party-e2e:
+    name: party-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: make party-e2e
+      - name: Print the play-link screenshot as base64 (for agents without artifact access)
+        if: always()
+        run: |
+          f=app/web/test-results/party-e2e/screens/08-built-ana-desktop.png
+          if [ -f "$f" ]; then
+            echo "::group::08-built-ana-desktop.png base64"; base64 -w0 "$f"; echo; echo "::endgroup::"
+          fi
+      - id: upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: party-e2e
+          path: |
+            app/web/test-results/party-e2e/screens/
+            app/web/test-results/party-e2e/videos/
+          if-no-files-found: warn
+      - name: Post or update the party e2e comment on the PR
+        if: >-
+          success() && github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v7
+        env:
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        with:
+          script: |
+            const marker = '<!-- buildparty-party-e2e -->';
+            const head = context.payload.pull_request.head.sha.slice(0, 7);
+            const { owner, repo } = context.repo;
+            const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const body = [
+              marker,
+              '### Party e2e: three friends, pitches to a play link',
+              '',
+              `Desktop host plus two phones on the real party server (fake models), commit ${head}.`,
+              'A video per browser and a screenshot per step.',
+              '',
+              `[Download party-e2e.zip](${process.env.ARTIFACT_URL}) · [CI run](${run})`,
+            ].join('\n');
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(
+              github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
+            const mine = comments.find(c => c.body && c.body.includes(marker));
+            if (mine) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
+
   ci:
     name: ci
     if: always()
-    needs: [lint, test, games, godot-import, godot-test, web-export, screenshot, check-local, image]
+    needs: [lint, test, games, godot-import, godot-test, web-export, screenshot, check-local, image, party-e2e]
     runs-on: ubuntu-latest
     steps:
       - name: All gates passed

@@ -5,8 +5,8 @@
  * (a buddy talks to its own person). T-12 provides the real gateway (Claude
  * models) and T-15 wires it in; until then the stub below answers.
  */
-import type { BoardState } from "@buildparty/protocol";
-import type { ActionResult } from "@buildparty/board";
+import type { BoardState, ClientMessage, Session } from "@buildparty/protocol";
+import type { ActionResult, BoardEvent } from "@buildparty/board";
 import type { ServerActionName } from "./party.ts";
 
 /** What a gateway can do in its party. Given once, before any other call. */
@@ -18,6 +18,10 @@ export interface PartyLink {
   say(memberId: string, text: string): void;
   /** Runs a Board action as an agent (e.g. addCard for a pitch); accepted ones are saved and broadcast. */
   act(action: ServerActionName, input: unknown): ActionResult;
+  /** T-15: a protocol notice to one member's connections, or everyone's (null). */
+  notice?(memberId: string | null, level: "info" | "warn" | "error", text: string, code?: string): void;
+  /** T-15: the gateway's `session()` changed; the room sends it to everyone. */
+  sessionChanged?(): void;
 }
 
 export interface BuddyGateway {
@@ -27,6 +31,17 @@ export interface BuddyGateway {
   say(memberId: string, text: string): void;
   /** Called when the room closes. */
   close?(): void | Promise<void>;
+  /**
+   * T-15: every accepted Board action's events, members' and agents' own,
+   * delivered after the action returns (never inside `act`), in order.
+   */
+  onBoardEvents?(events: BoardEvent[]): void | Promise<void>;
+  /** T-15: true when the gateway handles this client message instead of the Board. */
+  routes?(msg: ClientMessage): boolean;
+  /** T-15: a routed client message from a member. */
+  onClientMessage?(memberId: string, msg: ClientMessage): void | Promise<void>;
+  /** T-15: agent state outside the Board, sent on join and on every change. */
+  session?(): Session;
 }
 
 export type BuddyGatewayFactory = (partyId: string) => BuddyGateway;

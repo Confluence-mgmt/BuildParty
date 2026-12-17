@@ -112,13 +112,26 @@ class M2LiveSuitesTest(unittest.TestCase):
 
     def test_m2_suites_run_their_make_targets(self) -> None:
         makefile = (ROOT / "Makefile").read_text()
-        for suite in ("buddy", "director", "producer"):
+        for suite in ("buddy", "director", "producer", "party"):
             self.assertRegex(triggers(self.text), rf"options: \[[^\]]*\b{suite}\b")
             self.assertRegex(self.text, rf'{suite}\) targets="{suite}-live"')
             self.assertRegex(makefile, rf"(?m)^{suite}-live:$")
 
     def test_only_godot_suites_install_godot(self) -> None:
         self.assertIn("""NEEDS_GODOT: ${{ contains(fromJSON('["gates", "harness", "all"]'), inputs.suite) }}""", self.text)
+
+
+class PartyE2eJobTest(unittest.TestCase):
+    """T-15: the three-browser party e2e is a CI job inside the `ci` gate, with video and screenshots."""
+
+    def test_party_e2e_job_feeds_ci(self) -> None:
+        ci = (WF / "ci.yml").read_text()
+        self.assertRegex(ci, r"(?m)^  party-e2e:$")
+        self.assertIn("run: make party-e2e", ci)
+        self.assertRegex(ci, r"needs: \[[^\]]*\bparty-e2e\b[^\]]*\]")
+        self.assertIn("app/web/test-results/party-e2e/videos/", ci)
+        makefile = (ROOT / "Makefile").read_text()
+        self.assertIn("playwright.party.config.ts", makefile)
 
 
 class StudioPageTest(unittest.TestCase):
