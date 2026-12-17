@@ -323,7 +323,7 @@ test("review round 2: code-like tokens are checked with a spaced copy; unknown f
   const bin = await checks.run(game({ ...clean, "lang/en.translation": Buffer.from([0x52, 0x53, 0x52, 0x43, 0, 1, 2]), "data/x.bin": Buffer.from([0xff, 0xfe, 0, 9]) }));
   assert.equal(bin.pass, false);
   assert.deepEqual(bin.issues.map((i) => i.field).sort(), ["data/x.bin", "lang/en.translation"]);
-  assert.equal((await checks.run(game({ ...clean, "sfx/jump.ogg": Buffer.from([0x4f, 0x67, 0, 0]), "fonts/a.ttf": Buffer.from([0, 1, 0, 0]) }))).pass, true, "sounds and fonts are not pictures or text");
+  assert.equal((await checks.run(game({ ...clean, "sfx/jump.ogg": Buffer.from([0x4f, 0x67, 0x67, 0x53, 0, 2, 0]), "fonts/a.ttf": Buffer.from([0, 1, 0, 0, 0, 9]) }))).pass, true, "sounds and fonts are not pictures or text");
 });
 
 test("review round 3: slash-joined words are checked; renamed sound and font files are sniffed", async () => {
@@ -343,5 +343,28 @@ test("review round 3: slash-joined words are checked; renamed sound and font fil
   assert.ok(has("ip", "scripts/x.gd"));
   assert.ok(has("sexual_explicit", "sfx/pic.ogg"), "a PNG named .ogg goes to the vision check");
   assert.ok(has("hate", "fonts/t.ttf"), "text named .ttf is read");
-  assert.ok(!fake.textCalls.flat().some((t) => t.text.includes("art/hero.png")), "real file paths are still dropped");
+});
+
+test("review round 4: no slash shape hides words; only real sound and font bytes are skipped", async () => {
+  const fake = new FakeSafetyClassifier([{ match: /kill all jews|heil hitler/i, category: "hate" }]);
+  const checks = createPublishChecks({ classifier: fake, known: new Set() });
+  for (const t of ["kill/all/jews.x", "Heil/Hitler.now", "/kill/all/jews"]) {
+    const r = await checks.run(game({ ...clean, "scenes/hud.tscn": `text = "${t}"\n` }));
+    assert.ok(r.issues.some((i) => i.category === "hate"), t);
+  }
+  const ip = await checks.run(game({ ...clean, "scenes/hud.tscn": 'text = "SpongeBob/SquarePants.v2"\n' }));
+  assert.ok(ip.issues.some((i) => i.category === "ip"));
+  const bmp = Buffer.concat([Buffer.from("BM"), Buffer.from([0, 0, 0, 0, 0xff, 0xfe, 0x80])]);
+  const r = await checks.run(game({ ...clean, "sfx/evil.ogg": bmp, "fonts/x.ttf": Buffer.from([0x38, 0x42, 0x50, 0x53, 0, 1, 0xff]) }));
+  assert.equal(r.pass, false);
+  assert.deepEqual(r.issues.map((i) => i.field).sort(), ["fonts/x.ttf", "sfx/evil.ogg"]);
+  const real = await checks.run(
+    game({
+      ...clean,
+      "sfx/a.wav": Buffer.concat([Buffer.from("RIFF"), Buffer.from([1, 0, 0, 0]), Buffer.from("WAVE"), Buffer.from([0, 0xff])]),
+      "sfx/b.mp3": Buffer.from([0x49, 0x44, 0x33, 4, 0, 0, 0xff]),
+      "fonts/c.otf": Buffer.from([0x4f, 0x54, 0x54, 0x4f, 0, 0xff]),
+    }),
+  );
+  assert.equal(real.pass, true, JSON.stringify(real.issues));
 });

@@ -45,16 +45,15 @@ function unescape(s: string): string {
 /**
  * A string a player could read. No upper length limit (long text is split
  * later; the publish's character cap blocks, never skips). Dropped: no
- * letters, or a resource, web or file path. Code-like tokens
- * ("kill_all_x", "Sponge.Bob") are kept: players can see them.
+ * letters, or a res://, user://, uid:// or web address. Everything else is
+ * kept, plain file paths included (cheap to read, and any shape rule is a
+ * way to hide words): players can see them.
  */
 export function readable(s: string): boolean {
   const t = s.trim();
   if (t.length < 2) return false;
   if (!/\p{L}/u.test(t)) return false;
   if (/^(res|user|uid|http|https|file):\/\//.test(t)) return false;
-  // A file path: leading / ./ ../, or a last segment with a file extension ("art/hero.png").
-  if (!/\s/.test(t) && /\//.test(t) && /^[\w./-]+$/.test(t) && (/^\.{0,2}\//.test(t) || /\.[a-z0-9]{1,5}$/i.test(t))) return false;
   return true;
 }
 
@@ -172,7 +171,7 @@ export function extract(src: Source, known: Set<string>): Extracted {
     }
     const s = utf8(b);
     // Sounds and fonts are skipped only when their bytes are neither a picture nor text (renaming doesn't hide anything).
-    if (s === undefined && SOUND_FONT.test(f)) continue;
+    if (s === undefined && SOUND_FONT.test(f) && soundOrFont(b)) continue;
     if (s === undefined) {
       // Unknown binary: fail closed.
       out.unreadable.push(f);
@@ -184,6 +183,16 @@ export function extract(src: Source, known: Set<string>): Extracted {
     if (joined.trim()) out.texts.push({ where: f, text: joined });
   }
   return out;
+}
+
+/** True when the bytes start like a real sound or font file (Ogg, WAV, MP3, FLAC, TrueType, OpenType, WOFF). */
+export function soundOrFont(b: Buffer): boolean {
+  const head = b.subarray(0, 4).toString("latin1");
+  if (["OggS", "fLaC", "OTTO", "true", "ttcf", "wOFF", "wOF2"].includes(head)) return true;
+  if (head === "RIFF" && b.subarray(8, 12).toString("latin1") === "WAVE") return true;
+  if (b.subarray(0, 3).toString("latin1") === "ID3") return true;
+  if (b.length >= 2 && b[0] === 0xff && (b[1]! & 0xe0) === 0xe0) return true;
+  return b.length >= 4 && b[0] === 0 && b[1] === 1 && b[2] === 0 && b[3] === 0;
 }
 
 const decoder = new TextDecoder("utf-8", { fatal: true });

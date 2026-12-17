@@ -22,11 +22,12 @@ Status: accepted (T-31, orchestrator call, reversible). Revisit before a public 
   (`.tscn`, `.tres`, `project.godot`, `.cfg`): every string, multi-line ones
   included. GDScript, C# and shaders: string literals (triple-quoted too).
   JSON: every string value. Any other UTF-8 file (`.md`, `.txt`, `.csv`,
-  `.po`, `.dialogue`, `.ink`, `.import`...): the whole text. Only resource,
-  web and file paths are dropped; single words, code-like tokens and long
+  `.po`, `.dialogue`, `.ink`, `.import`...): the whole text. Only `res://`,
+  `user://`, `uid://` and web addresses are dropped (plain paths are read); single words, code-like tokens and long
   texts are kept, and a token like `Sponge_Bob` is also sent as
   `Sponge Bob` so word checks match (also for `/`). Sound and font files
-  are skipped only when their bytes are neither a picture nor text. Pictures
+  are skipped only when their bytes start with a real sound or font
+  signature; anything else under those names is sniffed like any file. Pictures
   the vision API can't take (SVG, BMP, TGA...), 3D models, binary
   `.scn`/`.res`/`.translation` and any other binary block with what to do
   (fail closed). Files byte-identical to our kit and vendored files
