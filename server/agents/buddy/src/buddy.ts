@@ -13,7 +13,7 @@ import { explainEvent, explainNotice } from "./explain.ts";
 import { addTurn, note, type BuddyRecord, type Draft, type Relay, type Stage } from "./memory.ts";
 import type { BuddyModel, ModelContext, RouteIntent, SpendMeter } from "./model.ts";
 import type { BoardEvent, BoardPort, BuddyAction, NoticeInput } from "./types.ts";
-import { fit, guessIntent, isDone, isDrop, isQuestion, quickReaction, readConsent } from "./words.ts";
+import { changeOf, fit, guessIntent, isDone, isDrop, isQuestion, quickReaction, readConsent } from "./words.ts";
 
 /** The T-06 ideate steps the buddy interviews with (tone, scope and realize come later, as a group). */
 export const IDEATE_STEPS: StepId[] = ["pitch", "vibe", "genre", "coreLoop", "mechanics"];
@@ -256,6 +256,8 @@ export class Buddy {
       await this.say(`No problem, nothing's posted. What should I change? (Or say "drop it".)`);
       return;
     }
+    // A change request ("make it about...", "can you add...") edits the draft.
+    if (changeOf(text) !== null) return this.edit(text);
     // A question gets an answer and the same ask again. Never post.
     if (isQuestion(text)) {
       this.rec.data.asks++;
@@ -264,8 +266,7 @@ export class Buddy {
       );
       return;
     }
-    // Unclear: a real sentence is a change request; anything else, ask again. Never post.
-    if (text.trim().split(/\s+/).length >= 3) return this.edit(text);
+    // Anything else ("I love it, post it", "sounds good to me"): ask again, leave the draft alone. Never post.
     this.rec.data.asks++;
     await this.say(`Just checking: may I post "${draft.title}" to the Board? Yes or no.`);
   }
@@ -277,7 +278,7 @@ export class Buddy {
       return this.idle(text);
     }
     if (isDrop(text)) return this.drop(draft);
-    if (text.includes("?")) {
+    if (changeOf(text) === null && text.includes("?")) {
       await this.say(`Tell me what to change on "${draft.title}" in your own words, like "make it about a sleepy dragon", or say "drop it".`);
       return;
     }
@@ -544,10 +545,10 @@ export function renderQuestion(q: Question): string {
  * the line; an instruction ("make it about...", "add...") becomes a twist.
  */
 export function applyChange(current: string, change: string): string {
-  const c = change.replace(/\s+/g, " ").trim().replace(/[.!]+$/, "");
-  const m = /^(?:can you |please |could you )?(?:make it|make|change it so|change it to|change it|turn it into|add|use|swap in|replace it with|have)\s+(?:about\s+|so\s+(?:that\s+)?)?(.+)$/i.exec(c);
-  if (!m) return fit(c.charAt(0).toUpperCase() + c.slice(1) + ".", 200);
-  const twist = m[1].charAt(0).toUpperCase() + m[1].slice(1);
+  const c = change.replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
+  const ch = changeOf(c);
+  if (ch === null || !ch.trim()) return ch === null ? fit(c.charAt(0).toUpperCase() + c.slice(1) + ".", 200) : current;
+  const twist = ch.charAt(0).toUpperCase() + ch.slice(1);
   return fit(`${current.replace(/[.!\s]+$/, "")}. Twist: ${twist}.`, 200);
 }
 

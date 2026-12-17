@@ -156,6 +156,30 @@ describe("friend says no", () => {
     assert.match(p.cardsBy("m2")[0].oneLine, /kitchen table/);
   });
 
+  it("praise that is not a plain yes keeps the pitch and asks again", async () => {
+    const p = new TestParty([MIKE, ANA]);
+    await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+    for (const t of ["I love it, post it", "sounds good to me", "yes, thank you so much", "post it tomorrow"]) {
+      await p.chat("m1", t);
+      assert.match(p.last("m1"), /Just checking/, t);
+    }
+    assert.equal(p.posts().length, 0);
+    await p.chat("m1", "yes");
+    assert.match(p.cardsBy("m1")[0].oneLine, /glowing mushrooms/);
+  });
+
+  it("a change asked as a question edits the draft", async () => {
+    const p = new TestParty([MIKE, ANA]);
+    await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+    await p.chat("m1", "can you make it about dragons");
+    assert.match(p.last("m1"), /Twist: Dragons/);
+    await p.chat("m1", "could you add a sleepy cat?");
+    assert.match(p.last("m1"), /Twist: A sleepy cat/);
+    assert.equal(p.posts().length, 0);
+    await p.chat("m1", "sure why not");
+    assert.equal(p.posts().length, 1);
+  });
+
   it("an edit then a yes posts the edited card", async () => {
     const p = new TestParty([MIKE, ANA]);
     await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");

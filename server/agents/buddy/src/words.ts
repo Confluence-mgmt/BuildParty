@@ -10,7 +10,7 @@ const NORM = (s: string) =>
     .trim();
 
 const YES_PHRASE =
-  "(?:yes|y|yep|yeah|yup|ya|sure|ok|okay|k|go ahead|go for it|post it|do it|please do|sounds good|looks good|perfect|great|ship it|absolutely|definitely|of course|send it|yes post it|ok post it|sure post it|yes go ahead|ok go ahead|sure go ahead|yes do it|ok do it)";
+  "(?:yes|y|yep|yeah|yup|ya|sure|ok|okay|k|go ahead|go for it|post it|do it|please do|sounds good|looks good|perfect|great|ship it|absolutely|definitely|of course|send it|sure why not|why not|yes post it|ok post it|sure post it|yes go ahead|ok go ahead|sure go ahead|yes do it|ok do it)";
 /** The whole message is a yes phrase, optionally with "please"/"thanks" around it. Nothing else. */
 const YES_ONLY = new RegExp(`^(?:(?:please|pls) )?${YES_PHRASE}(?: (?:please|pls|thanks|thank you|now))?$`);
 const NO_START = /^(no|n|nope|nah|not yet|not really|wait|hold on|hold off|stop|don't|dont|do not|cancel|rather not|change|edit|tweak)\b/;
@@ -33,6 +33,16 @@ export function readConsent(text: string): Consent {
   const first = new RegExp(`^${YES_PHRASE}\\b`).test(t);
   if (first && NEG.test(t)) return "no";
   return "unclear";
+}
+
+/** An instruction to change a draft: "make it about...", "can you add...", "change the title to...". */
+export const CHANGE_RE =
+  /^(?:can you |could you |would you |please |pls )?(?:please )?(?:make it|make|change it so|change it to|change it|change the \w+ to|change the \w+|turn it into|add|use|swap in|replace it with|rename it to|rename it|call it|shorten it|shorten the \w+)\b\s*(?:about\s+|so\s+(?:that\s+)?)?(.*)$/i;
+
+export function changeOf(text: string): string | null {
+  const c = text.replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
+  const m = CHANGE_RE.exec(c);
+  return m ? m[1] || c : null;
 }
 
 /** A question to the buddy (not an answer). */
