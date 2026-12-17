@@ -16,7 +16,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-05 | Studio harness: `harness run` CLI, lead and workers on the Claude Agent SDK, worker copies, ProcessSandbox, Godot health check, code-blind judge, 3-attempt stuck rule, budgets (`server/harness/`, `docs/decisions/0004-harness.md`). Live acceptance: run `harness-live` by hand (T-05b added the workflow) | T-05 harness PR |
 | T-06 | Solo question flow: one question at a time with a recommended default and why, IP and scope guardrails, writes `.buildparty/GameSoul.md`, `style-bible.md` and `plan.json` (`server/flow/`, `app/flow/`, `docs/decisions/0006-question-flow.md`). Live model test not yet run: needs the API key | T-06 flow PR |
 | T-09 | M2 wave 1: shared protocol (`packages/protocol`: zod schemas, types, client and server messages, version 1, generated `docs/protocol.md`) and Board logic (`packages/board`: pure actions for cards, votes, tie-breaks per mode, lanes, plan, tasks, path claims, status; 100% line coverage); root npm workspace; decision 0009 (M2 app server) | T-09 PR |
-| T-10 | M2 wave 2: party server in `server/app/` (Colyseus `party` room per party, roomId = partyId; HTTP parties, invites, health; invite, host and member tokens hashed in SQLite via Drizzle; append-only event log plus snapshots, restore at boot; `BuddyGateway` with a stub; per-member rate limits; 6 people, 8 connections); decision 0010; 3-client integration test with restart and a SIGKILL crash test (`make app-test`) | T-10 PR |
+| T-10 | M2 wave 2: party server in `server/app/` (Colyseus `party` room per party, roomId = partyId; HTTP parties, invites, health; invite, host and member tokens hashed in SQLite via Drizzle; append-only event log plus snapshots, restore at boot; `BuddyGateway` with a stub; per-member rate limits; 6 people, 2 tabs each; private rooms made only by the server); decision 0010; 3-client integration test with restart and a SIGKILL crash test (`make app-test`) | T-10 PR |
 
 ## In progress
 
@@ -247,8 +247,10 @@ from one sentence.
   `hostToken`/`memberToken` join fields to `packages/protocol` (small protocol
   PR); unload idle party rooms (all saved parties load at boot today);
   drizzle-kit migrations once a column changes; a way for the host to remove
-  a member (Board `leave` exists, no client message yet); per-IP join limits
-  behind a proxy need `trust proxy` set to the real hop count.
+  a member (Board `leave` exists, no client message yet); invite join limits
+  are one bucket per party today, because Colyseus reads the client address
+  from proxy headers it does not verify (a trusted-proxy setting would allow a
+  per-address limit).
 
 ## Repo settings
 

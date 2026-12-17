@@ -56,6 +56,10 @@ test("applyPatch rejects bad paths and does not mutate its input", () => {
   assert.throws(() => applyPatch(doc, [{ op: "remove", path: "" }]));
   assert.throws(() => applyPatch(doc, [{ op: "replace", path: "/a/1", value: 2 }]));
   assert.throws(() => applyPatch(doc, [{ op: "replace", path: "/b", value: 2 }]));
+  assert.throws(() => applyPatch(doc, [{ op: "remove", path: "/a/1" }]));
+  assert.throws(() => applyPatch(doc, [{ op: "remove", path: "/toString" }]));
+  assert.throws(() => applyPatch(doc, [{ op: "add", path: "/__proto__/x", value: 1 }]));
+  assert.equal(({} as any).x, undefined);
   assert.deepEqual(applyPatch(doc, [{ op: "add", path: "/a/-", value: 2 }]), { a: [1, 2] });
   assert.deepEqual(applyPatch(doc, [{ op: "replace", path: "", value: { z: 1 } }]), { z: 1 });
   assert.deepEqual(doc, { a: [1] });

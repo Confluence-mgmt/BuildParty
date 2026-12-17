@@ -11,7 +11,7 @@
  *   also after a server restart). A short drop reconnects with Colyseus's own
  *   reconnection token (`client.reconnect`) and keeps the same session.
  */
-import { matchMaker, Room, ServerError, type AuthContext, type Client } from "@colyseus/core";
+import { matchMaker, Room, ServerError, type Client } from "@colyseus/core";
 import { ClientMessage, JoinMsg, PROTOCOL_VERSION, type BoardState } from "@buildparty/protocol";
 import { MAX_MEMBERS, type ActionResult, type BoardError } from "@buildparty/board";
 import type { Store } from "./db.ts";
@@ -89,7 +89,7 @@ export class PartyRoom extends Room {
   private seq = 0;
   private memberOf = new Map<string, string>(); // sessionId -> memberId
   /** Sessions that dropped and may still reconnect: not counted as live. */
-  private dropped = new Set<string>();
+  private dropped = new Map<string, { at: number; reject: () => void }>();
   // Buckets are kept after a member leaves, so leaving and rejoining does not refill them.
   private limiter!: RateLimiter;
   private chatLimiter!: RateLimiter;
@@ -122,7 +122,7 @@ export class PartyRoom extends Room {
     this.onMessage("*", (client: Client, type: string | number, message: unknown) => this.handle(client, type, message));
   }
 
-  onAuth(_client: Client, options: unknown, context?: AuthContext): AuthResult {
+  onAuth(_client: Client, options: unknown): AuthResult {
     const opts = (options ?? {}) as Record<string, unknown>;
     const parsed = JoinMsg.safeParse({ ...opts, v: opts.v ?? PROTOCOL_VERSION, type: "join" });
     const creds = ["inviteToken", "hostToken", "memberToken"].filter((k) => typeof opts[k] === "string" && opts[k] !== "");
@@ -139,7 +139,10 @@ export class PartyRoom extends Room {
       this.checkJoin(this.party.state.party.hostId);
       return { memberId: this.party.state.party.hostId };
     }
-    if (!this.joinLimiter.take(`ip:${context?.ip ?? "?"}`)) throw new ServerError(429, "too many joins, wait a moment");
+    // One bucket for all invite joins of this party: Colyseus takes the client
+    // address from spoofable proxy headers, so a per-address key could be dodged.
+    // Bounded anyway: a party holds at most MAX_MEMBERS people.
+    if (!this.joinLimiter.take("invite")) throw new ServerError(429, "too many joins, wait a moment");
     const check = store.checkInvite(opts.inviteToken as string);
     if (!check.ok) throw new ServerError(check.reason === "unknown" ? 401 : 410, `invite ${check.reason}`);
     if (check.partyId !== this.party.id) throw new ServerError(401, "invite is for another party");
@@ -171,13 +174,14 @@ export class PartyRoom extends Room {
   }
 
   async onDrop(client: Client): Promise<void> {
-    this.dropped.add(client.sessionId);
     const memberId = this.memberOf.get(client.sessionId);
     if (memberId && !this.otherConnection(client.sessionId, memberId)) this.publish(this.party.setConnected(memberId, false));
+    const wait = this.allowReconnection(client, this.d.reconnectSeconds);
+    this.dropped.set(client.sessionId, { at: Date.now(), reject: () => wait.reject(new Error("replaced by a new tab")) });
     try {
-      await this.allowReconnection(client, this.d.reconnectSeconds);
+      await wait;
     } catch {
-      /* timed out: onLeave follows */
+      /* timed out or replaced: onLeave follows */
     }
   }
 
@@ -197,7 +201,7 @@ export class PartyRoom extends Room {
   }
 
   async onDispose(): Promise<void> {
-    await this.gateway.close?.();
+    await this.gateway?.close?.();
   }
 
   /** Runs a Board action for an agent (Director, buddy). Accepted changes are saved and broadcast. */
@@ -214,12 +218,29 @@ export class PartyRoom extends Room {
     return false;
   }
 
-  /** Token joins: per-member join rate and at most MAX_TABS_PER_MEMBER sessions (dropped ones included). */
+  /**
+   * Token joins: per-member join rate and at most MAX_TABS_PER_MEMBER live
+   * sessions. A dropped session (e.g. a page reload) waiting to reconnect gives
+   * its seat to the new join: the oldest one is ended.
+   */
   private checkJoin(memberId: string): void {
     if (!this.joinLimiter.take(`m:${memberId}`)) throw new ServerError(429, "too many joins, wait a moment");
-    let n = 0;
-    for (const mid of this.memberOf.values()) if (mid === memberId) n++;
-    if (n >= MAX_TABS_PER_MEMBER) throw new ServerError(403, `at most ${MAX_TABS_PER_MEMBER} tabs per person`);
+    const live: string[] = [];
+    const waiting: [string, { at: number; reject: () => void }][] = [];
+    for (const [sid, mid] of this.memberOf) {
+      if (mid !== memberId) continue;
+      const d = this.dropped.get(sid);
+      if (d) waiting.push([sid, d]);
+      else live.push(sid);
+    }
+    if (live.length >= MAX_TABS_PER_MEMBER) throw new ServerError(403, `at most ${MAX_TABS_PER_MEMBER} tabs per person`);
+    waiting.sort((a, b) => a[1].at - b[1].at);
+    while (live.length + waiting.length >= MAX_TABS_PER_MEMBER && waiting.length) {
+      const [sid, d] = waiting.shift()!;
+      this.dropped.delete(sid);
+      this.memberOf.delete(sid);
+      d.reject();
+    }
   }
 
   private notice(client: Client, level: "info" | "warn" | "error", text: string, code?: string): void {

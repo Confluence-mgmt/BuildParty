@@ -131,6 +131,25 @@ test("rate limits: Board messages and buddy chat", async () => {
   await bo.room.leave(true);
 });
 
+test("reloading a tab (drop without consent) never locks a member out", async () => {
+  const { json: p } = await postJson(base, "/parties", { hostName: "Rae" });
+  const host = await (await Friend.join(ws, p.partyId, { name: "Rae", hostToken: p.hostToken })).ready();
+  let tab = await (await Friend.join(ws, p.partyId, { name: "Guy", inviteToken: p.inviteToken })).ready();
+  const { memberId, memberToken } = tab.welcome!;
+  for (let i = 0; i < 4; i++) {
+    await tab.room.leave(false); // like a page reload: the socket just goes away
+    tab = await (await Friend.join(ws, p.partyId, { memberToken })).ready();
+    assert.equal(tab.welcome!.memberId, memberId);
+  }
+  // With two live tabs and a third reloading, the reload still gets back in.
+  const other = await (await Friend.join(ws, p.partyId, { memberToken })).ready();
+  await other.room.leave(false);
+  const back = await (await Friend.join(ws, p.partyId, { memberToken })).ready();
+  await assert.rejects(Friend.join(ws, p.partyId, { memberToken }), "a third live tab is refused");
+  await until(() => host.board!.members.find((m) => m.id === memberId)?.connected === true, "shown connected");
+  for (const f of [host, tab, back]) await f.room.leave(true);
+});
+
 test("leaving and rejoining does not refill the chat limit", async () => {
   const { json: p } = await postJson(base, "/parties", { hostName: "Cat" });
   const a = await (await Friend.join(ws, p.partyId, { name: "Cat", hostToken: p.hostToken })).ready();

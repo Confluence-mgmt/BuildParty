@@ -52,6 +52,7 @@ export function applyPatch<T>(doc: T, ops: readonly JsonPatchOp[]): T {
       continue;
     }
     const keys = op.path.slice(1).split("/").map(unesc);
+    if (keys.includes("__proto__")) throw new Error(`bad key in ${op.path}`);
     const last = keys.pop()!;
     let parent: any = root;
     for (const k of keys) {
@@ -60,7 +61,7 @@ export function applyPatch<T>(doc: T, ops: readonly JsonPatchOp[]): T {
     }
     if (Array.isArray(parent)) {
       const i = last === "-" ? parent.length : Number(last);
-      if (!Number.isInteger(i) || i < 0 || i > parent.length) throw new Error(`bad index in ${op.path}`);
+      if (!Number.isInteger(i) || i < 0 || i > parent.length || (op.op !== "add" && i >= parent.length)) throw new Error(`bad index in ${op.path}`);
       if (op.op === "add") parent.splice(i, 0, structuredClone(op.value));
       else if (op.op === "remove") parent.splice(i, 1);
       else {
@@ -68,11 +69,12 @@ export function applyPatch<T>(doc: T, ops: readonly JsonPatchOp[]): T {
         parent[i] = structuredClone(op.value);
       }
     } else {
+      if (last === "__proto__") throw new Error(`bad key in ${op.path}`);
       if (op.op === "remove") {
-        if (!(last in parent)) throw new Error(`nothing to remove at ${op.path}`);
+        if (!Object.hasOwn(parent, last)) throw new Error(`nothing to remove at ${op.path}`);
         delete parent[last];
       } else {
-        if (op.op === "replace" && !(last in parent)) throw new Error(`nothing to replace at ${op.path}`);
+        if (op.op === "replace" && !Object.hasOwn(parent, last)) throw new Error(`nothing to replace at ${op.path}`);
         parent[last] = structuredClone(op.value);
       }
     }
