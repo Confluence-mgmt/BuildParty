@@ -6,7 +6,8 @@
 //   client -> {"bump": true}              server -> {"counter": n}  (one counter per process = per world)
 // Behaviour switches (environment): FAKE_EXIT_AFTER_MS (exit 3 after that long),
 // FAKE_NO_LISTEN=1 (never listens), FAKE_EAT_MB (hold that much memory),
-// FAKE_BUSY=1 (spin one core).
+// FAKE_BUSY=1 (spin one core), FAKE_PRINT_ENV=A,B (print those env vars, as a
+// careless game might; T-24d checks the ticket key is redacted from the logs).
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 
@@ -26,6 +27,11 @@ console.log(`fake server: party ${process.env.FAKE_PARTY ?? "?"} port ${port}`);
 console.error("fake server: stderr works");
 console.log(`fake server: args ${process.argv.slice(2).join(" ")}`);
 
+for (const name of (process.env.FAKE_PRINT_ENV ?? "").split(",").filter(Boolean)) {
+  const v = process.env[name] ?? "";
+  console.log(`fake server: env ${name}=${v}`);
+  if (v) console.error(`fake server: ${name} as hex ${Buffer.from(v, "base64url").toString("hex")} and base64 ${Buffer.from(v, "base64url").toString("base64")}`);
+}
 if (process.env.FAKE_EXIT_AFTER_MS) setTimeout(() => process.exit(3), Number(process.env.FAKE_EXIT_AFTER_MS));
 if (process.env.FAKE_EAT_MB) {
   const hold = Buffer.alloc(Number(process.env.FAKE_EAT_MB) * 1024 * 1024, 1);

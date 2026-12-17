@@ -55,6 +55,9 @@ func _ready() -> void:
 
 
 func _setup_player(node: Node, peer_id: int, slot: int) -> void:
+	# T-24d: who this hero is comes from the server (the verified world ticket),
+	# never from the client; PlayerRoster restores their save by it.
+	node.member_id = Net.member_of(peer_id)
 	node.slot = slot
 	node.spawn_point = Vector2.from_angle(slot * TAU / 6.0) * SPAWN_RADIUS
 	node.position = node.spawn_point
@@ -99,12 +102,15 @@ func freeze() -> void:
 
 func state() -> Dictionary:
 	var positions := {}
+	var members := {}
 	for p in player_nodes():
 		positions[String(p.name)] = KitUtil.vec_to_array(p.position)
+		members[String(p.name)] = String(p.member_id)
 	return {
 		"mode": Net.mode(),
 		"me": Net.my_id(),
 		"players": positions.size(),
 		"positions": positions,
+		"members": members,
 		"world": world_state.get_state(),
 	}

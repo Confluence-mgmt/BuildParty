@@ -29,7 +29,8 @@ Every kit has, and `tests/games/test_kits.py` checks:
   `migrate_state(from_version, state)` (T-24b). States carry `kit` and
   `version`; `set_state` refuses another kit's state. Players are keyed by
   member id (`addons/bp_kit/player_roster.gd`, never by display name: two
-  "Sam"s keep their own saves), each entry has `name`, and a hero gets their
+  "Sam"s keep their own saves; the server sets it at spawn from
+  `Net.member_of`, the player's verified world ticket, T-24d), each entry has `name`, and a hero gets their
   saved state back when they join. The `Persist` autoload (right after `Net`)
   saves and loads it on the game server (`games/_shared/persist/`).
 - A `bp_id` meta on every node a player might point at (T-21 call-outs).
@@ -53,5 +54,6 @@ Every kit has, and `tests/games/test_kits.py` checks:
 `scripts/ci/check.sh games/_kits/<kit>` imports, runs GUT, the convergence
 check, the web export and the screenshot. Play: start a server with
 `godot --headless --path games/_kits/<kit> -- --server --port=9080 --token=T`,
-then each client with `godot --path games/_kits/<kit> -- --url=ws://127.0.0.1:9080 --token=T --name=Ana --member=ana`
-(see `addons/bp_kit/kit_boot.gd`). No flags plays offline, alone.
+then each client with `godot --path games/_kits/<kit> -- --url=ws://127.0.0.1:9080 --token=T --name=Ana`
+(see `addons/bp_kit/kit_boot.gd`; a keyless local server names players
+`peer-<id>`, a party world takes ids from world tickets). No flags plays offline, alone.

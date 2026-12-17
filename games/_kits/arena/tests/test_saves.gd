@@ -4,6 +4,7 @@ extends GutTest
 ## their own saves), friends who left stay in the save, the version 1 save
 ## (players by name) migrates, refused or newer saves fail the load.
 
+const NetUtilLib := preload("res://addons/bp_net/net_util.gd")
 const WORLD := preload("res://kit/world.tscn")
 const KitUtil := preload("res://addons/bp_kit/kit_util.gd")
 const PersistLib := preload("res://addons/bp_persist/persist.gd")
@@ -155,8 +156,9 @@ func test_a_reconnect_before_the_old_connection_drops_keeps_the_save() -> void:
 
 func test_ids_with_a_tilde_are_the_servers_and_never_saved() -> void:
 	var friend := _add_friend(2, "", "Sam")
-	friend.set_member_id("x~1")
-	assert_eq(friend.member_id, "", "a client may not claim a ~ id")
+	# T-24d: a client cannot name itself at all (no RPC); the server sets the id from the ticket.
+	assert_false(friend.has_method("set_member_id"), "no client-set member id")
+	assert_eq(friend.member_id, "")
 	# Even if one slips in (or comes from an old save), it takes and keeps nothing.
 	var v2: Dictionary = world.world_state.get_state()
 	v2["legacy_players"] = {"Sam": _entry_with(6)}
@@ -226,8 +228,8 @@ func test_bad_member_ids_are_refused() -> void:
 		t["players"] = {bad: _entry_with(1)}
 		assert_false(world.world_state.set_state(t), "member id %s" % bad)
 	var friend := _add_friend(2, "", "Dee")
-	friend.set_member_id("../../root")
+	# T-24d: nothing a client sends sets the id (the RPC is gone); Net's ticket check refuses bad ids.
+	assert_false(friend.has_method("set_member_id"), "no client-set member id")
 	assert_eq(friend.member_id, "", "a bad id is not taken")
-	friend.set_member_id("m-dee")
-	friend.set_member_id("m-ana")
-	assert_eq(friend.member_id, "m-dee", "set once only")
+	for bad in ["../../root", "m~2", "a b"]:
+		assert_false(NetUtilLib.is_member_id(bad), bad)

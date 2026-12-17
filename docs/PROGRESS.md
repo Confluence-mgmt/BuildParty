@@ -51,6 +51,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-32c | Budget accounting gaps from the T-32b spot-check closed: every model client's spend reaches the meter (T-06 question flow `ClaudeModel` wraps its SDK client in `meterClient`, `server/budget/src/spend.ts`; publish safety check calls `recordSpend`), checked by a test that walks every file importing an Anthropic SDK; spend outside a cost scope goes to the party's `unscoped` bucket or the global bucket `_global` with a warning, never dropped; admission control is estimate + spent + running estimates <= budget (a job that does not fit waits and the host is told what it needs and what is left; running jobs hold their estimate until their cost is in); `runParked()` re-estimates parked tasks and asks the host again when the per-task cost moved more than 20%. Review fixes: realize meters inside `admitted` (real cost in before the hold ends), the call-out router releases its hold, an expired hold wakes the line, and `server/app` wraps every party model in `partyScoped` (T-16 sprint and consent calls charge the party). Tests: `server/budget/tests/gaps.test.ts`, `server/agents/producer/tests/parked-estimate.test.ts`; the T-32b 100% test now expects the 3rd task to wait instead of overshooting; decision 0032c ([task](tasks/T-32c-budget-gaps.md)) | T-32c PR |
 | T-32a | M4 security hardening ([task](tasks/T-32a-security.md), decision 0032a). (a) one member token per device (`bp_device` cookie): Continue on the same device replaces its token, past 5 per member the least recently used goes, never one a live connection holds; "My devices" (`GET`/`DELETE /auth/me/devices`, page `/account/devices`) signs a device out and drops its connections. (b) claiming a member seat revokes its guest tokens and returns a device token for the claiming browser (the web client stores it). (c) was T-27b. (d) the `/play` proxy checks a signed member ticket before it takes a slot or counts a player, failed attempts limited per client, ticket stripped before the game server; a half-closed client frees its slot. (e) worlds bind `127.0.0.1` (`--bind=`, Edgegap image `--bind=0.0.0.0`). (f) `POST /parties` limited per client (`clientAddress`, `TRUSTED_PROXY`). (g) call-out screenshots: 50 MB per party, resolved ones evicted oldest first, deleted 30 days after resolution (hourly sweep), 5 MB burst and 10 MB an hour per member (`server/app/src/shots.ts`). (h) `/callout-shots/` members only: a member or host token, or a signed link (rounded to 12 h, so it stays the same) that the session adds. (i) signed `/play` tickets (`server/auth/src/ticket.ts`, HMAC, 12 h, `TICKET_SECRET` or a key kept in SQLite), bound to the token they came from (revoke the token, the ticket dies) and accepted at `/play` only: `POST /parties/:id/ticket`, each member's `game` URL carries their own (reused while valid, so the world frame does not reload), and `Store.seatOf` (the one seat check for worlds, patches, export, call-outs, screenshots) refuses tickets. A revoke (claim, My devices, eviction) drops the token's live connections (4401), denies Colyseus reconnects on it, and closes its open world connections. (j) `GameStore.create` claims ids with exclusive mkdirs, `createUnique`, and the Director's `reserveSlug`. Tests: `server/app/tests/security.test.ts` (a, b, d, g, h, i), `security-proxy.test.ts` (f), `server/gamehost/tests/proxy-auth.test.ts`, the real-Godot bind test in `server/gamehost/tests/godot/godot.test.ts` (e), `server/gamestore/tests/race.test.ts` (j: 10 processes), web `devices.test.tsx`; `deploy/worlds-check.sh` checks `/play` without a ticket is 401 | T-32a PR |
 | T-42 | M5 wave 1: legal and licence pages (**drafts for Mike's lawyer**). `docs/legal/`: Terms of Service, Privacy Policy (what we store: accounts, passkeys, sessions, seats, chats, game content, saves, screenshots, published games, moderation records, costs, logs, backups; retention placeholders; Anthropic and the optional image, hosting, storage, game-server, error and Discord providers as processors; no ad tracking), AI-generated content notice, Acceptable Use, Cookies (essential only); Content Policy is T-31's `docs/policy/content.md` as is; every page says "DRAFT, needs lawyer review. Not legal advice", no compliance claims, placeholders like `[Company legal name]` left visible; `docs/legal/QUESTIONS.md` lists 29 questions for the lawyer. `tools/licenses/` (plain Node): one report from `vendor/LICENSES.md`, production packages of every `package-lock.json` (294 today), `tools.json` (Godot, export templates, GUT, Rojo, Lune, Selene, StyLua, luau-lsp, Roblox terms), kit attribution and game asset manifests; `make licenses-test` (in `make test`, so in `ci`) fails on a licence not in `policy.json` or none (MPL-2.0 for tools only; reviewed exceptions: sharp's libvips LGPL, Claude Agent SDK). Web (`app/web/legal/`): `/legal`, `/legal/:page`, `/legal/licenses` (built from the same report by a Vite plugin at build time, lazy chunk, package search), footer on every page, cookie notice in the footer (OK remembered in local storage, no cookie), consent line under passkey "Save my stuff", "Licences" section on each game page from its asset manifest (recipe `assets`). Tests: `tools/licenses/test/` (13), `app/web/tests/unit/legal.test.tsx` (24), Playwright `tests/e2e/legal.spec.ts` (phone and desktop, screenshots `screenshots/T-42/`); decision 0042 ([task](tasks/T-42-legal.md)). **Mike: lawyer review of docs/legal/ before launch** | T-42 PR |
+| T-24d | Game servers take who a player is from the world ticket, never from the client ([task](tasks/T-24d-ticket-identity.md), decision 0024d). Net protocol 2: the client sends its `/play` URL's signed world ticket (or the party token when it has none) and no member field; a world started by the party server's game host (env `BP_TICKET_KEY` from `ticketKey(store.sqlite)`, never an argument; `--party=<id>`) verifies the T-32a ticket itself (exact signature, kind `world`, expiry, party, member id shape) before `complete_auth`, so nothing spawns for a forged, expired, other-party, play-link or token-only join; `Net.member_of(peer_id)` / `peer_of(member)` (keyless local server `peer-<id>`, offline `local`); one connection per member (a second join drops the older peer, state carries over). Kits set `member_id` at spawn from `Net.member_of` (the `set_member_id` RPC, `--member`, `?member=` and device ids are gone; `worldLink` no longer adds `member`); mp-smoke saves each member's place (optional `places` in state 2). Game host: `setTicketKey` (local adapter only; Edgegap gets no key), the key redacted from every world log line in base64url, base64, hex and raw form, the app's `TICKET_SECRET` not inherited. Tests: `server/worlds/tests/godot/identity.test.ts` (real Godot, 3 kits + mp-smoke: bad tickets refused before spawn, two "Sam"s each claiming the other keep separate saves, a returning Sam gets their own save and leaves the other's alone, same member twice), `server/gamehost/tests/godot/tickets.test.ts` (the world refuses bad joins with no proxy check; the key is in no Web export file even when the build ran with it in the env), `local.test.ts` (env, command line, logs), GUT `test_tickets.gd`, `kit_check.py` (client claims ignored), `deploy/worlds-check.sh` (A's ticket straight to B's world: `wrong-party`); `kits.test.ts` joins with tickets | T-24d PR |
 
 ## In progress
 
@@ -422,13 +423,27 @@ Optional; accounts work without any of these.
    route, `allowedLevels(viewer)` for the filter, and show `PolicyNotice` and
    `ReportButton` (`app/web/party/src/components/Safety.tsx`).
 
+## T-24d: follow-ups
+
+1. Edgegap worlds get no ticket key (the adapter is off until
+   `EDGEGAP_TOKEN`): they keep T-22's token check and name players
+   `peer-<id>`, so kit saves there do not follow a friend across reconnects.
+   Sending the party server's master key to a third-party machine is not
+   acceptable; a per-world key needs a ticket signed with a derived key (a
+   `server/auth` change).
+2. The ticket has no game id (one world per party binds it today). If a
+   party ever runs two worlds, add a game field to world tickets.
+3. Worlds inherit the app's environment (other provider keys) and share its
+   user (T-22 follow-up). Net drops `BP_TICKET_KEY` from its env after
+   reading it, but agent-written game code runs in the same process: give
+   worlds their own user and a minimal env.
+4. A world checks the ticket on join only; revoking a token closes its world
+   connections through the `/play` proxy's `recheck` (T-32a), not in the world.
+
 ## T-32a: security follow-ups
 
-1. Kits still take the member id a client sends (`set_member_id`), so a
-   member could load another member's hero save inside the same party. The
-   `/play` proxy knows each connection's member from its ticket; handing that
-   to `Net` (for example a `bp_member` query the server reads from the
-   handshake) and using it in `player_roster.gd` is a kits plus Net task.
+1. **Done in T-24d**: game servers check the world ticket themselves and
+   take the member id from it (`Net.member_of`); clients no longer send one.
 2. A world ticket is checked when the connection opens and lives 12 hours. A
    world that runs longer with no `game` update keeps old links; a reconnect
    after that needs a page reload.
@@ -1066,14 +1081,11 @@ from one sentence.
   `legacy_players`; a reload keeps saves of friends who are offline. For
   T-26/whoever builds kits into the image: the kits already have
   `addons/bp_persist`, so `server/worlds` sessions work on them as on
-  mp-smoke. Follow-ups: (1) the member id is the client's word (anyone with
-  the party's game token can claim a friend's id and their hero's save);
-  the `/play` proxy could pass a signed member ticket that Net's auth step
-  checks. More urgent since the reconnect takeover: a claimed id takes an
-  online friend's hero mid-session. (2) Two tabs of one friend: the newest tab plays the saved hero, the
-  older one becomes `<id>~2` and its progress is not saved. Device ids
-  (`dev-...`) count toward the 32-player cap like member ids; evict them
-  first if anonymous players ever crowd out friends. (3) Arena's spawn timer and open-world drones' patrol phase
+  mp-smoke. Follow-ups: (1) **done in T-24d**: the member id comes from
+  the verified world ticket (`Net.member_of`), never the client. (2) Two tabs
+  of one friend: since T-24d the newest tab plays and the older connection is
+  dropped by Net (one connection per member); the `<id>~2` path is only a
+  fallback for the frame before the old node is freed. Device ids are gone. (3) Arena's spawn timer and open-world drones' patrol phase
   restart from zero after a load (under a few seconds; not saved on
   purpose).
 - **Kit follow-ups (not done in T-19).** Platformer: boss tile skipped (not
