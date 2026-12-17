@@ -76,8 +76,9 @@ export interface PackMeta {
   pack: string;
   title: string;
   pageUrl: string;
-  author: string;
-  /** Licence words from the source's config; the pack's own licence file wins when present. */
+  /** Who to credit; missing = only an "Author:" line in the licence file names one. */
+  author?: string;
+  /** Licence words from the source's config; the pack's own licence files win when present. */
   licence?: string;
   styleTags?: string[];
   /** Kind for loose images: "2d" (sprites, default) or "texture". */
@@ -91,15 +92,23 @@ export interface PackResult {
   refused?: string;
 }
 
+/** Folders that only sort formats (Kenney: "Models/GLB format", Quaternius: "glTF", "FBX"). */
+const FORMAT_DIR = /^(models?|(glb|gltf|fbx|obj|blend|png|ogg|wav|mp3)( ?format)?|.* format)$/i;
+
 const ext = (p: string) => p.split(".").pop()!.toLowerCase();
 
 /** Cards for every asset in the pack, files put in the store; or the reason the pack is refused. */
 export async function indexPack(files: PackFiles, meta: PackMeta, store: ObjectStore): Promise<PackResult> {
-  const licPath = [...files.keys()].filter((p) => LICENCE_FILE.test(p)).sort((a, b) => a.split("/").length - b.split("/").length)[0];
-  const licText = licPath ? files.get(licPath)!.toString("utf8") : meta.licence;
-  const author = (licText?.match(/^\s*author:\s*(.+)$/im)?.[1] ?? meta.author).trim();
-  const lic = classifyLicence({ licence: licText, author });
-  if (lic.class === "X") return { cards: [], refused: lic.reason };
+  // Every licence file counts: one that refuses, or two that disagree, refuse the pack.
+  const licPaths = [...files.keys()].filter((p) => LICENCE_FILE.test(p)).sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b));
+  const texts = licPaths.length ? licPaths.map((p) => files.get(p)!.toString("utf8")) : [meta.licence];
+  const authorOf = (t: string | undefined) => (t?.match(/^\s*author:\s*(.+)$/im)?.[1] ?? meta.author ?? "").trim();
+  const all = texts.map((t) => classifyLicence({ licence: t, author: authorOf(t) }));
+  const bad = all.findIndex((c) => c.class === "X");
+  if (bad >= 0) return { cards: [], refused: `${licPaths[bad] ?? "licence"}: ${all[bad].reason}` };
+  if (new Set(all.map((c) => `${c.class} ${c.spdx}`)).size > 1) return { cards: [], refused: `licence files disagree (${licPaths.join(", ")}): split the pack` };
+  const lic = all[0] as ReturnType<typeof classifyLicence> & { class: "A" | "B" | "C" };
+  const author = authorOf(texts[0]) || "unknown";
 
   const prefix = `catalog/files/${meta.source}/${meta.pack}`;
   const keyFor = (p: string) => `${prefix}/${p.split("/").map((s) => s.replace(/[^A-Za-z0-9._-]+/g, "_")).join("/")}`;
@@ -127,16 +136,18 @@ export async function indexPack(files: PackFiles, meta: PackMeta, store: ObjectS
   const groups = new Map<string, string[]>();
   for (const p of [...files.keys()].sort()) {
     const e = ext(p);
-    if (!KIND_OF[e] || isDep.has(p) || p === licPath || previews.includes(p)) continue;
+    if (!KIND_OF[e] || isDep.has(p) || licPaths.includes(p) || previews.includes(p)) continue;
     const stem = slug(p.split("/").pop()!.replace(/\.[^.]+$/, ""));
-    const k = `${KIND_OF[e] === "3d" ? "3d" : e}:${stem}`;
+    // Same name in two real folders = two assets; format folders ("GLB format") do not count.
+    const folder = p.split("/").slice(0, -1).filter((d) => !FORMAT_DIR.test(d)).map(slug).join("/");
+    const k = `${KIND_OF[e] === "3d" ? "3d" : e}:${folder}:${stem}`;
     groups.set(k, [...(groups.get(k) ?? []), p]);
   }
 
   const cards: AssetCard[] = [];
   const ids = new Set<string>();
   for (const [k, paths] of groups) {
-    const stem = k.slice(k.indexOf(":") + 1);
+    const stem = k.slice(k.lastIndexOf(":") + 1);
     paths.sort((a, b) => FORMAT_ORDER.indexOf(ext(a)) - FORMAT_ORDER.indexOf(ext(b)));
     const main = paths[0];
     let kind = KIND_OF[ext(main)];

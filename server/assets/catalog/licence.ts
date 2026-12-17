@@ -24,8 +24,9 @@ export interface ClassifyInput {
 const norm = (s: string) => ` ${s.toLowerCase().replace(/[_]+/g, "-").replace(/\s+/g, " ")} `;
 
 const REFUSE: [RegExp, string][] = [
-  [/(by-?nc|noncommercial|non-commercial|\bnc\b)/, "non-commercial (NC) licence"],
-  [/(by-?nd|noderivatives|no-derivatives|no derivatives|\bnd\b)/, "no-derivatives (ND) licence"],
+  [/(all rights reserved|not (in the )?public domain|\bproprietary\b|not cc0|cc0 not)/, "rights reserved, not an open licence"],
+  [/(by-?nc|noncommercial|non-commercial|non commercial|not for commercial|no commercial|personal use|editorial use|\bnc\b)/, "non-commercial (NC) licence"],
+  [/(by-?nd|noderivatives|no-derivatives|no derivatives|noderivs|no-?derivs?\b|no derivs|\bnd\b)/, "no-derivatives (ND) licence"],
   [/(by-?sa|sharealike|share-alike|share alike|\bsa\b)/, "share-alike (SA) licence would bind the whole game"],
   [/(\bgpl|\blgpl|\bagpl|gnu general public)/, "GPL art would bind the whole game"],
   [/(\bnoai\b|no-ai|no ai training|not for ai)/, "NoAI asset"],
@@ -48,6 +49,15 @@ export function classifyLicence(i: ClassifyInput): Classified {
       return { class: "X", spdx: "NOASSERTION", reason: why };
     }
   }
+  // One text naming two licence families ("CC0 models, CC-BY textures") is
+  // ambiguous per file: refuse it rather than drop a required credit.
+  const families = [
+    /(cc0|cc-0|publicdomain\/zero|public domain|creative commons zero)/.test(t) && "CC0",
+    /(ofl|open font licen[cs]e)/.test(t) && "OFL",
+    /(cc-?by|creative commons attribution|licenses\/by\/)/.test(t) && "CC-BY",
+    PRIVATE.some(([re]) => re.test(t)) && "private",
+  ].filter(Boolean);
+  if (families.length > 1) return { class: "X", spdx: "NOASSERTION", reason: `mixed licences (${families.join(" and ")}) in one text: split the pack` };
   if (/(cc0|cc-0|publicdomain\/zero|public domain|creative commons zero)/.test(t)) return { class: "A", spdx: "CC0-1.0", reason: "CC0" };
   if (/(ofl|open font licen[cs]e)/.test(t)) {
     if (i.kind && i.kind !== "font") return { class: "X", spdx: "OFL-1.1", reason: "OFL is accepted for fonts only" };
@@ -57,7 +67,7 @@ export function classifyLicence(i: ClassifyInput): Classified {
   if (by || /\bcc-?by\b/.test(t)) {
     const v = by?.[2];
     if (!v) return { class: "X", spdx: "NOASSERTION", reason: "CC-BY without a version (3.0 or 4.0 accepted)" };
-    if (!i.author?.trim()) return { class: "X", spdx: `CC-BY-${v}.0`, reason: "CC-BY with no author to credit" };
+    if (!i.author?.trim() || /^(unknown|n\/?a|none|anonymous)$/i.test(i.author.trim())) return { class: "X", spdx: `CC-BY-${v}.0`, reason: "CC-BY with no author to credit" };
     return { class: "B", spdx: `CC-BY-${v}.0`, reason: `CC-BY ${v}.0, credit required` };
   }
   for (const [re, spdx] of PRIVATE) if (re.test(t)) return { class: "C", spdx, reason: "private-only licence (no redistribution)" };

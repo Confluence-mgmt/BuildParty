@@ -1,7 +1,7 @@
 // T-52: the six fixes from Rosebud's asset pipeline write-up
 // (lab.rosebud.ai/engineering/building-ai-asset-pipeline) on the image router.
 import { strict as assert } from "node:assert";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import sharp from "sharp";
@@ -40,7 +40,13 @@ test('every transparent prompt says "no drop shadows"', () => {
 test("blank outputs are rejected: the router retries, then moves on", async () => {
   const clear = await sharp({ create: { width: 256, height: 256, channels: 4, background: "#00000000" } }).png().toBuffer();
   const flat = await sharp({ create: { width: 256, height: 256, channels: 3, background: "#336699" } }).png().toBuffer();
-  assert.match((await isBlank(clear, true))!, /alpha mean/);
+  assert.match((await isBlank(clear, true))!, /pixels are visible/);
+  // A 64x64 coin on a 256x256 transparent canvas (6% coverage) is a real sprite.
+  const coin = await sharp({ create: { width: 256, height: 256, channels: 4, background: "#00000000" } })
+    .composite([{ input: await sharp({ create: { width: 64, height: 64, channels: 4, background: "#f2c14e" } }).png().toBuffer(), left: 96, top: 96 }])
+    .png()
+    .toBuffer();
+  assert.equal(await isBlank(coin, true), undefined, "small sprite kept");
   assert.match((await isBlank(flat, false))!, /one flat colour/);
   assert.equal(await isBlank(await flatSprite(), false), undefined);
 
@@ -50,13 +56,14 @@ test("blank outputs are rejected: the router retries, then moves on", async () =
       return { ...r, bytes: clear, alpha: true };
     }
   }
-  const blank = new Blank("blank", { alpha: true });
-  const good = new FakeProvider("good");
+  const blank = new Blank("blank", { alpha: true, cost: 0.05 });
+  const good = new FakeProvider("good", { cost: 0.02 });
   const router = new AssetRouter({ gameDir: tempGame(), providers: [blank, good], log: () => {}, retryDelayMs: 0, only: "" });
   const r = await router.generate({ kind: "sprite", prompt: "knight", styleBible: BIBLE });
   assert.equal(blank.calls.length, 2, "one try plus one retry");
   assert.equal(r.provider, "good");
   assert.match(r.note!, /blank output/);
+  assert.equal(Math.round(router.budget.spent * 100) / 100, 0.12, "blank answers are paid for: 2 x $0.05 + $0.02");
 });
 
 test("references go to the provider as URLs: game files are flattened and served, base64 is refused", async () => {
@@ -74,6 +81,16 @@ test("references go to the provider as URLs: game files are flattened and served
   assert.ok(existsSync(join(game, ".buildparty/refs/.gdignore")), "Godot skips the refs folder");
   await assert.rejects(router.generate({ kind: "sprite", prompt: "x", styleBible: BIBLE, references: ["data:image/png;base64,AAAA"] }), /https URLs/);
   await assert.rejects(router.generate({ kind: "sprite", prompt: "x", styleBible: BIBLE, references: ["../../etc/passwd"] }), /not a file in the game/);
+  const outside = join(tempGame("outside"), "secret.png");
+  mkdirSync(join(outside, ".."), { recursive: true });
+  writeFileSync(outside, readFileSync(join(game, "assets/hero.png")));
+  symlinkSync(outside, join(game, "assets/link.png"));
+  await assert.rejects(router.generate({ kind: "sprite", prompt: "y", styleBible: BIBLE, references: ["assets/link.png"] }), /not a file in the game/, "symlink out of the game refused");
+  // No public https base URL: local references are dropped with a note, not sent.
+  const local = new FakeProvider("local");
+  const r2 = await new AssetRouter({ gameDir: game, providers: [local], log: () => {}, only: "", baseUrl: "http://localhost:2567/game-files/glow-caves/" }).generate({ kind: "sprite", prompt: "z", styleBible: BIBLE, references: ["assets/hero.png"] });
+  assert.equal(local.calls[0].references, undefined);
+  assert.match(r2.note!, /BP_ASSET_BASE_URL/);
 
   // OpenAI gets them on the edits endpoint as image_url objects.
   const sent: { url: string; body: { images?: { image_url: string }[] } }[] = [];

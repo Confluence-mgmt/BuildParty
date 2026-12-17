@@ -64,16 +64,23 @@ export async function flattenToWhite(bytes: Buffer): Promise<Buffer> {
 
 /**
  * A provider answer that is blank (Rosebud's fix): one flat colour, or, when
- * transparency was asked, almost nothing visible (alpha mean under 0.1).
+ * transparency was asked, almost nothing visible (under 0.5% of pixels with
+ * alpha above 16, so a small coin on a big transparent canvas still counts).
  * Rosebud also requires 5 KB; flat-colour pixel art compresses below that, so
  * we test the pixels instead of the byte count.
  */
 export async function isBlank(bytes: Buffer, transparent: boolean): Promise<string | undefined> {
-  const s = await sharp(bytes).ensureAlpha().stats();
-  const [r, g, b, a] = s.channels;
-  if (transparent && a.mean / 255 < 0.1) return `blank output: alpha mean ${(a.mean / 255).toFixed(3)} is under 0.1`;
-  const visible = transparent ? [r, g, b, a] : [r, g, b];
-  if (visible.every((c) => c.stdev < 1)) return "blank output: the image is one flat colour";
+  const { data, info } = await sharp(bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const n = info.width * info.height;
+  let visible = 0;
+  const first = [data[0], data[1], data[2], data[3]];
+  let flat = true;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] > 16) visible++;
+    if (flat && (Math.abs(data[i] - first[0]) > 2 || Math.abs(data[i + 1] - first[1]) > 2 || Math.abs(data[i + 2] - first[2]) > 2 || (transparent && Math.abs(data[i + 3] - first[3]) > 2))) flat = false;
+  }
+  if (transparent && visible / n < 0.005) return `blank output: only ${((100 * visible) / n).toFixed(2)}% of pixels are visible`;
+  if (flat) return "blank output: the image is one flat colour";
   return undefined;
 }
 

@@ -19,7 +19,10 @@ may be used. Every catalog card and every imported asset carries one class.
 | **X**, refused | Any NC, ND, SA, GPL/LGPL/AGPL art, no or unknown licence, NoAI when a model would edit the asset | Never imported or indexed |
 
 Rules the classifier (`server/assets/catalog/licence.ts`) follows: refusal
-wins (a "CC0, NonCommercial" text is X); anything it does not recognise is X;
+wins (a "CC0, NonCommercial" text is X, and so are "all rights reserved",
+"personal use", "no derivs" wordings); a text naming two licence families
+("CC0 models, CC-BY textures") is X, and so is a pack whose licence files
+disagree; anything it does not recognise is X;
 CC-BY needs a version (3.0 or 4.0) and an author to credit; OFL outside a
 font is X. SA is refused because share-alike would bind the whole game and
 every remix to that licence.
@@ -35,7 +38,8 @@ every remix to that licence.
 
 The User-Agent names the product and its docs page, never a person, party or
 email. Downloads are cached by URL and their sha256 is pinned in
-`catalog.lock.json`; a later different answer is refused until a person
+`server/assets/catalog/catalog.lock.json`, committed, so every machine
+checks the same bytes; a later different answer is refused until a person
 deletes the pin.
 
 ## Search

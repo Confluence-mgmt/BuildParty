@@ -3,7 +3,8 @@
 // npm run catalog -- stats
 // Builds the catalog from catalog/sources.json into the local ObjectStore
 // (BP_ASSET_CATALOG_DIR, default <repo>/data/asset-catalog, git-ignored), downloads cached under
-// --cache (default <store>/../asset-cache) and pinned in its catalog.lock.json.
+// --cache (default <store>/../asset-cache) and pinned in the committed
+// server/assets/catalog/catalog.lock.json (commit it after a real mirror).
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,7 +28,8 @@ async function main() {
   const cmd = args[0];
   if (cmd === "build") {
     const sources = JSON.parse(readFileSync(flag("sources") ?? join(dirname(fileURLToPath(import.meta.url)), "sources.json"), "utf8")) as SourcesConfig;
-    const fetcher = new CachedFetcher({ cacheDir: flag("cache") ?? join(storeDir, "..", "asset-cache"), log: (l) => console.error(l) });
+    // Pins live in the repo (catalog.lock.json, committed), so every machine checks the same bytes.
+    const fetcher = new CachedFetcher({ cacheDir: flag("cache") ?? join(storeDir, "..", "asset-cache"), lockFile: flag("lock") ?? join(dirname(fileURLToPath(import.meta.url)), "catalog.lock.json"), log: (l) => console.error(l) });
     const idx = await buildCatalog({ store, fetcher, sources, only: flag("only")?.split(","), log: (l) => console.error(l) });
     console.log(JSON.stringify({ cards: idx.cards.length, refused: idx.refused.length, sources: [...new Set(idx.cards.map((c) => c.source))] }));
   } else if (cmd === "search") {

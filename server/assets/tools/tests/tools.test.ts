@@ -135,6 +135,14 @@ test("credits come from the manifest: CC-BY lines are required, Poly Haven attri
   assert.deepEqual(cr.required, [{ id: "community/cc-by-pack/lantern", line: '"lantern" by Ada Pixel, https://example.org/cc-by-pack, CC-BY-4.0' }]);
   assert.equal(cr.thanks.length, 2);
   assert.deepEqual(cr.sources, ["Assets from Poly Haven (polyhaven.com), CC0"]);
+  // Material maps: mipmaps on, the normal map marked as one.
+  const maps = readManifest(g).library!.find((l) => l.id === "polyhaven/rocky-terrain/rocky-terrain")!.files;
+  const imp = (f: string) => readFileSync(join(g, `${f}.import`), "utf8");
+  const nor = maps.find((f) => /nor/.test(f))!;
+  const diff = maps.find((f) => /diffuse/.test(f))!;
+  assert.match(imp(nor), /compress\/normal_map=1/);
+  assert.match(imp(diff), /mipmaps\/generate=true/);
+  assert.match(imp(diff), /compress\/normal_map=0/);
   assert.deepEqual(JSON.parse(readFileSync(join(g, ".buildparty/credits.json"), "utf8")), cr, "credits.json written on import");
 });
 

@@ -36,8 +36,14 @@ placeholder. Everything works with no keys.
   (game files flattened onto white and served from `.buildparty/refs/`;
   base64 refused; OpenAI gets them on the edits endpoint as `image_url`),
   background removal by flood fill from the four corners, "No drop shadows"
-  in every transparent prompt, blank answers rejected (retry, next provider,
-  placeholder), unique temp files for every write.
+  in every transparent prompt, blank answers rejected (under 0.5% visible
+  pixels or one flat colour; retry, next provider, placeholder; a blank
+  answer still counts against the budget, and each retry is reserved),
+  unique temp files for every write. Local references need a public https
+  `BP_ASSET_BASE_URL`; without one they are dropped with a note instead of
+  sent to a paid call. A reference that is a symlink out of the game is
+  refused. Material maps (kind `texture`) import with mipmaps, normal maps
+  marked as normal maps.
 
 Layout inside a game: `server/assets/catalog/LIBRARY.md`.
 
@@ -48,10 +54,15 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`.
    (`BP_ASSET_CATALOG_DIR`, default `data/asset-catalog`, git-ignored;
    T-28's `LocalObjectStore`, R2 later). Downloads go through
    `CachedFetcher`: one generic User-Agent, 250 ms between requests, cached
-   by URL, sha256 pinned in `catalog.lock.json` (a changed file is refused).
+   by URL, sha256 pinned in the committed `server/assets/catalog/catalog.lock.json`
+   (a changed file is refused; commit the lock after a real mirror). Redirects
+   must stay on https; bodies are capped while streaming.
    Packs are zips (fflate, MIT); zip entries that leave the pack are refused.
-2. Each pack is classified from its own licence file (else the source's
-   stated licence), split into assets (same model in GLB and OBJ = one card,
+2. Each pack is classified from every licence file in it (else the source's
+   stated licence): one refused file, two that disagree, or one text naming
+   two licence families refuses the whole pack. It is split into assets
+   (same model in GLB and OBJ = one card; same name in two real folders =
+   two cards;
    glTF `.bin` and textures go with their model, previews are not assets),
    and stored. Refused packs are listed with the reason in the index.
 3. `catalog/index.json` in the store holds every card. `Catalog.open(store)`

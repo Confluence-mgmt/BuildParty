@@ -50,7 +50,7 @@ export async function buildCatalog(o: BuildOptions): Promise<CatalogIndex> {
   for (const l of s.local ?? []) {
     if (!want(l.source)) continue;
     const pack = l.pack ?? slug(l.dir.split("/").filter(Boolean).pop()!);
-    const r = await indexPack(readDir(l.dir), { source: l.source, pack, title: l.title ?? pack, pageUrl: l.page ?? `local:${pack}`, author: l.author ?? "unknown", licence: l.licence, styleTags: l.styleTags }, o.store);
+    const r = await indexPack(readDir(l.dir), { source: l.source, pack, title: l.title ?? pack, pageUrl: l.page ?? `local:${pack}`, author: l.author, licence: l.licence, styleTags: l.styleTags }, o.store);
     add(l.source, [{ pack, result: r }]);
   }
 

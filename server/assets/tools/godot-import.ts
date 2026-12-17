@@ -16,8 +16,18 @@ function generic(importer: string, type: string, resPath: string, ext: string, p
   return [`[remap]`, ``, `importer="${importer}"`, ...extra, `type="${type}"`, `path="${d}"`, ``, `[deps]`, ``, `source_file="${resPath}"`, `dest_files=["${d}"]`, ``, `[params]`, ``, ...params, ``].join("\n");
 }
 
+/**
+ * A 3D material map (Poly Haven, ambientCG): mipmaps on, lossless (so web
+ * exports need no VRAM-compression setting), normal maps marked as such.
+ */
+export function materialImport(resPath: string): string {
+  const normal = /(nor(_gl|mal)?|normalgl)[^/]*\.png$/i.test(resPath) ? 1 : 0;
+  return importConfig(resPath).replace("mipmaps/generate=false", "mipmaps/generate=true").replace("compress/normal_map=0", `compress/normal_map=${normal}`).replace("detect_3d/compress_to=0", "detect_3d/compress_to=1");
+}
+
 /** The .import text for a file Godot loads by resPath, or undefined when Godot needs none (.bin). */
-export function libraryImport(resPath: string): string | undefined {
+export function libraryImport(resPath: string, kind?: string): string | undefined {
+  if (kind === "texture" && /\.(png|jpg|webp)$/i.test(resPath)) return materialImport(resPath);
   const e = resPath.split(".").pop()!.toLowerCase();
   switch (e) {
     case "glb":

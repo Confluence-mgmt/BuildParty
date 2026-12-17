@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -11,7 +11,7 @@ import { classifyLicence } from "../licence.ts";
 import { buildCatalog, readIndex } from "../mirror.ts";
 import { readZip } from "../pack.ts";
 import { zipLink } from "../sources/packs.ts";
-import { fixtureCatalog, fixtureFetch, fixtureSources, type Seen } from "./helpers.ts";
+import { FIX, fixtureCatalog, fixtureFetch, fixtureSources, type Seen } from "./helpers.ts";
 
 test("licence classes: A CC0 and OFL fonts, B CC-BY with an author, C private, X refused", () => {
   const c = (licence: string | undefined, extra: object = {}) => classifyLicence({ licence, ...extra });
@@ -27,6 +27,10 @@ test("licence classes: A CC0 and OFL fonts, B CC-BY with an author, C private, X
   assert.equal(c("Mixamo").class, "C");
   assert.equal(c("LicenseRef-Upload").class, "C");
   for (const bad of ["CC BY-NC 4.0", "CC-BY-SA-4.0", "Attribution-NoDerivatives 4.0", "GPL-3.0", "GNU General Public License", "CC0 but NonCommercial", "some custom terms", "", undefined]) assert.equal(c(bad, { author: "x" }).class, "X", `${bad} refused`);
+  // Review round 1: wordings that slipped through.
+  for (const bad of ["CC-BY 4.0, NoDerivs", "CC-BY 4.0 (no derivs)", "Creative Commons Attribution 4.0 NoDerivs", "CC-BY 4.0, non commercial use only", "CC-BY 4.0, Not for commercial use", "CC-BY 4.0, personal use only", "CC-BY 4.0, editorial use", "All rights reserved. This is not public domain.", "Royalty free, purchased from itch, CC0 not", "CC0 models, CC-BY 4.0 textures", "CC0, Mixamo animations", "Proprietary"])
+    assert.equal(c(bad, { author: "Ada" }).class, "X", `${bad} refused`);
+  assert.equal(c("CC-BY 4.0", { author: "unknown" }).class, "X", "unknown is no author");
   assert.equal(c("CC0, NoAI").class, "A", "NoAI is fine when no model edits it");
   assert.equal(c("CC0, NoAI", { modelEdit: true }).class, "X", "NoAI refused for a model edit");
 });
@@ -118,4 +122,45 @@ test("Catalog.open reads the stored index; get returns the card", async () => {
   assert.equal(cat.get("kenney/mini-dungeon/barrel")?.name, "barrel");
   assert.deepEqual(cat.sources(), ["ambientcg", "community", "kenney", "polyhaven", "quaternius"]);
   await assert.rejects(Catalog.open(new LocalObjectStore(mkdtempSync(join(tmpdir(), "bp-empty-")))), /no asset catalog/);
+});
+
+test("a pack whose licence files disagree, or a local CC-BY pack with no author, is refused; same names in two folders stay two assets", async () => {
+  const mk = (files: Record<string, string | Buffer>) => {
+    const d = mkdtempSync(join(tmpdir(), "bp-pack-"));
+    for (const [p, b] of Object.entries(files)) {
+      mkdirSync(join(d, p, ".."), { recursive: true });
+      writeFileSync(join(d, p), b);
+    }
+    return d;
+  };
+  const glb = readFileSync(join(FIX, "packs/kenney/mini-dungeon/Models/GLB format/barrel.glb"));
+  const mixed = mk({ "License.txt": "CC0 1.0", "extra/LICENSE": "CC BY-SA 4.0", "a.glb": glb, "extra/b.glb": glb });
+  const noAuthor = mk({ "LICENSE.txt": "CC-BY 4.0", "a.png": readFileSync(join(FIX, "packs/community/cc-by-pack/lantern.png")) });
+  const twins = mk({ "License.txt": "CC0 1.0", "dungeon/barrel.glb": glb, "castle/barrel.glb": glb, "Models/GLB format/crate.glb": glb, "Models/OBJ format/crate.obj": "o crate\n" });
+  const root = mkdtempSync(join(tmpdir(), "bp-cat-"));
+  const store = new LocalObjectStore(join(root, "s"));
+  const fetcher = new CachedFetcher({ cacheDir: join(root, "c"), fetch: fixtureFetch(), delayMs: 0 });
+  const idx = await buildCatalog({ store, fetcher, sources: { local: [{ source: "community", dir: mixed, pack: "mixed" }, { source: "community", dir: noAuthor, pack: "no-author" }, { source: "community", dir: twins, pack: "twins", author: "Ada" }] } });
+  const why = Object.fromEntries(idx.refused.map((r) => [r.pack, r.reason]));
+  assert.match(why.mixed, /share-alike/);
+  assert.match(why["no-author"], /no author/);
+  assert.deepEqual(idx.cards.map((c) => c.id).sort(), ["community/twins/barrel", "community/twins/barrel-2", "community/twins/crate"]);
+  assert.deepEqual(idx.cards.find((c) => c.id === "community/twins/crate")!.formats, ["glb", "obj"], "format folders still group one model");
+});
+
+test("downloads must stay on https through redirects, are capped while streaming, and a sources.json pin wins", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-f-"));
+  const redirected = (async () => {
+    const r = new Response("x", { status: 200 });
+    Object.defineProperty(r, "url", { value: "http://kenney.nl/x.zip" });
+    return r;
+  }) as unknown as typeof fetch;
+  await assert.rejects(new CachedFetcher({ cacheDir: dir, fetch: redirected, delayMs: 0 }).file("https://kenney.nl/x.zip"), /off https/);
+  const big = (async () => new Response(new Uint8Array(2048), { status: 200 })) as unknown as typeof fetch;
+  await assert.rejects(new CachedFetcher({ cacheDir: dir, fetch: big, delayMs: 0, maxBytes: 1024 }).file("https://kenney.nl/big.zip"), /limit/);
+  const one = (async () => new Response("one", { status: 200 })) as unknown as typeof fetch;
+  const f = new CachedFetcher({ cacheDir: dir, fetch: one, delayMs: 0 });
+  await f.file("https://kenney.nl/a.zip");
+  await assert.rejects(f.file("https://kenney.nl/a.zip", sha256("two")), /checksum mismatch/, "the given pin is checked, not the old one");
+  assert.ok((await f.file("https://kenney.nl/a.zip", sha256("one"))).equals(Buffer.from("one")));
 });

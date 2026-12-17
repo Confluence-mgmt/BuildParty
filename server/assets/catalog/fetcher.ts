@@ -60,6 +60,8 @@ export class CachedFetcher {
 
   /** A file: from cache when its pin matches, else downloaded, checked and pinned. */
   async file(url: string, expectSha256?: string): Promise<Buffer> {
+    // A pin given by sources.json wins over an older one in the lock.
+    if (expectSha256 && this.lock.files[url] && this.lock.files[url].sha256 !== expectSha256) delete this.lock.files[url];
     const pin = expectSha256 ?? this.lock.files[url]?.sha256;
     const p = this.cachePath(url);
     if (existsSync(p)) {
@@ -98,9 +100,32 @@ export class CachedFetcher {
     this.requests++;
     const res = await this.fetchFn(url, { headers: { "User-Agent": USER_AGENT, Accept: "*/*" }, redirect: "follow", signal: AbortSignal.timeout(300_000) });
     if (!res.ok) throw new Error(`GET ${url}: HTTP ${res.status}`);
-    const b = Buffer.from(await res.arrayBuffer());
-    if (b.length > (this.o.maxBytes ?? 512 * 1024 * 1024)) throw new Error(`GET ${url}: ${b.length} bytes is over the limit`);
+    // Redirects are followed, but must stay on https.
+    if (res.url && !/^https:\/\//.test(res.url)) throw new Error(`GET ${url}: redirected off https to ${res.url}`);
+    const max = this.o.maxBytes ?? 512 * 1024 * 1024;
+    const declared = Number(res.headers.get("content-length"));
+    if (Number.isFinite(declared) && declared > max) throw new Error(`GET ${url}: ${declared} bytes is over the limit`);
+    const b = await readCapped(res, max, url);
     this.o.log?.(`GET ${url} ${b.length} bytes`);
     return b;
   }
+}
+
+/** The body, stopping as soon as it passes `max` bytes. */
+async function readCapped(res: Response, max: number, url: string): Promise<Buffer> {
+  if (!res.body) return Buffer.alloc(0);
+  const parts: Buffer[] = [];
+  let n = 0;
+  const reader = res.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) {
+      await reader.cancel();
+      throw new Error(`GET ${url}: over the ${max} byte limit`);
+    }
+    parts.push(Buffer.from(value));
+  }
+  return Buffer.concat(parts);
 }

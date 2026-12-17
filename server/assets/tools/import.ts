@@ -88,7 +88,7 @@ export async function importAsset(o: ImportOptions): Promise<ImportResult> {
     if (!abs.startsWith(gameRoot + sep)) throw new Error(`bad path ${f.path}`);
     atomicWrite(abs, await o.catalog.bytes(f.key));
     written.push(abs);
-    const imp = libraryImport(`res://${r}`);
+    const imp = libraryImport(`res://${r}`, card.kind);
     // glTF buffers need no .import; glTF textures are imported with the scene by Godot itself.
     if (imp && (!f.dependency || card.kind === "texture")) {
       atomicWrite(`${abs}.import`, imp);
