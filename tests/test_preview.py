@@ -167,6 +167,46 @@ class LargeFileTest(unittest.TestCase):
             self.assertIn("index.pck.gz.2", manifest)
             self.assertNotIn("index.pck", manifest)
 
+    def test_shim_joins_parts_back_to_the_original_bytes(self) -> None:
+        """Runs the real shim (Node; Chromium too when Playwright is installed) against a local server."""
+        import functools
+        import hashlib
+        import random
+        import shutil
+        import threading
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            web = fake_export(tmp, "kit")
+            rng = random.Random(2)
+            pck = bytes(rng.getrandbits(8) for _ in range(40000))
+            wasm = b"\0asm" + bytes(range(256)) * 200
+            (web / "index.pck").write_bytes(pck)
+            (web / "index.wasm").write_bytes(wasm)
+            site = tmp / "site"
+            res = build_site(site, f"kit={web}", env={"BP_PREVIEW_GZIP_OVER_BYTES": "1000", "BP_PREVIEW_PART_BYTES": "15000"})
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertTrue((site / "kit/index.pck.gz.2").is_file())
+            self.assertTrue((site / "kit/index.wasm.gz").is_file())
+            handler = functools.partial(_Quiet, directory=str(site))
+            srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            self.addCleanup(srv.shutdown)
+            base = f"http://127.0.0.1:{srv.server_address[1]}"
+            check = str(SCRIPTS / "shim_check.mjs")
+            for name, data in (("index.pck", pck), ("index.wasm", wasm)):
+                want = hashlib.sha256(data).hexdigest()
+                r = subprocess.run([node, check, base, "kit", name, want], capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertEqual(r.stdout.count("OK"), 4, r.stdout)
+            # A missing part makes the shim return the failed response, not wrong bytes.
+            (site / "kit/index.pck.gz.1").unlink()
+            r = subprocess.run([node, check, base, "kit", "index.pck", "0" * 64], capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("HTTP 404", r.stderr)
+
     def test_bad_part_size_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             web = fake_export(Path(tmp), "kit")
