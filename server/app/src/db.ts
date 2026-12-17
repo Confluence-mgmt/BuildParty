@@ -18,7 +18,7 @@ import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3"
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type { BoardState } from "@buildparty/protocol";
-import { isTicket, ticketKey, Tickets } from "../../auth/src/ticket.ts";
+import { isTicket, ticketKey, Tickets, type TicketUse } from "../../auth/src/ticket.ts";
 
 export const parties = sqliteTable("parties", {
   id: text("id").primaryKey(),
@@ -217,8 +217,8 @@ export class Store {
    * T-32a: a /play ticket for a seat, bound to the token it came from (the
    * host token or a member token). Revoking that token voids the ticket.
    */
-  issueTicket(partyId: string, memberId: string, sourceToken: string, ttlSeconds?: number): { ticket: string; expiresAt: number } {
-    return this.tickets.issue(partyId, memberId, ttlSeconds, ticketSource(sourceToken));
+  issueTicket(partyId: string, memberId: string, sourceToken: string, ttlSeconds?: number, use: TicketUse = "world"): { ticket: string; expiresAt: number } {
+    return this.tickets.issue(partyId, memberId, ttlSeconds, ticketSource(sourceToken), use);
   }
 
   /**
@@ -226,15 +226,15 @@ export class Store {
    * source token is still live (a member token of that member, or the host
    * token). Used by the /play proxy only.
    */
-  /** T-32a: the party of a live /play ticket (see playTicket), else undefined. */
+  /** T-32a: the party of a live play-link ("build") ticket, else undefined. */
   ticketParty(ticket: string): string | undefined {
     const t = this.tickets.verify(ticket);
-    return t.ok && this.hasParty(t.ticket.partyId) && this.playTicket(t.ticket.partyId, ticket) ? t.ticket.partyId : undefined;
+    return t.ok && this.hasParty(t.ticket.partyId) && this.playTicket(t.ticket.partyId, ticket, "build") ? t.ticket.partyId : undefined;
   }
 
-  playTicket(partyId: string, ticket: string): boolean {
+  playTicket(partyId: string, ticket: string, use: TicketUse = "world"): boolean {
     const t = this.tickets.verify(ticket, partyId);
-    if (!t.ok || !t.ticket.source) return false;
+    if (!t.ok || !t.ticket.source || t.ticket.use !== use) return false;
     const src = t.ticket.source;
     const host = this.db.select({ h: parties.hostTokenHash }).from(parties).where(eq(parties.id, partyId)).get();
     if (host && host.h.startsWith(src)) return true;

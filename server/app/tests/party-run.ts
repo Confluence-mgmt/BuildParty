@@ -58,7 +58,7 @@ async function answer(f: F, lines: string[], k: number): Promise<void> {
  * queued: a second build runs. A friend cannot roll back; the host can.
  */
 /** T-32a: a play link without the member's ticket segment. */
-const plainPlay = (url: string) => url.replace(/\/_t\/[^/]+\//, "/");
+const plainPlay = (url: string | undefined) => (url ?? "").replace(/\/_t\/[^/]+\//, "/");
 
 async function playtestRound(friends: [F, F, F], base: string, gamesDir: string, slug: string, k: number): Promise<void> {
   const [ana, ben, cy] = friends;

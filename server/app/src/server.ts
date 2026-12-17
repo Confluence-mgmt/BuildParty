@@ -13,7 +13,7 @@
  * - GET  /play/:slug/...                a party's build (T-15), from PLAY_DIR
  *                                      (a gallery game's follow the gallery's canView, T-31b)
  * - GET  /game-files/:slug/.buildparty/style-frames/:file   style frame images for the Board (T-15, T-25)
- * - POST /parties/:id/ticket           T-32a: a signed /play ticket (Bearer member or host token) {ticket, memberId, expiresAt}
+ * - POST /parties/:id/ticket[?use=build] T-32a: a signed /play ticket (Bearer member or host token) {ticket, memberId, expiresAt}
  * - WS   /play/:partyId?ticket=...      T-32a: the world proxy checks the ticket before it takes a slot
  * - POST /parties/:id/callouts         T-21 call-outs (member token), GET /callout-shots/:id/:file (src/callouts.ts)
  * - /auth/...                           accounts (T-27): passkeys, guest claim, My games (server/auth)
@@ -40,7 +40,7 @@ import { newToken, Store } from "./db.ts";
 import { Party } from "./party.ts";
 import { internalCreateOptions, PartyRoom, setRoomDeps, type RoomDeps } from "./room.ts";
 import { stubBuddyFactory, type BuddyGatewayFactory } from "./buddy.ts";
-import { RateLimiter } from "./ratelimit.ts";
+import { addressKey, RateLimiter } from "./ratelimit.ts";
 import { attachPlayProxy, createGameManagerFromEnv, defaultWorldsDir, publicGame, type GameManager } from "./game.ts";
 import { createAccounts } from "./accounts.ts";
 import { mountCallouts } from "./callouts.ts";
@@ -320,7 +320,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       closed: (id) => g.playerClosed(id),
       // T-32a: only a member's signed ticket for this party gets a slot; failures are limited per client.
       authorize: (partyId, ticket) => store.playTicket(partyId, ticket),
-      clientKey: (req) => clientAddress(expressLike(req), trustedProxy),
+      clientKey: (req) => addressKey(clientAddress(expressLike(req), trustedProxy)),
     });
     // T-32a: a revoked token (device signed out, evicted, claimed) closes the world connections its tickets opened.
     offPlayRevoke = store.onRevoke((partyId) => proxy.recheck(partyId));
@@ -365,7 +365,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
 
       // POST /parties, and T-30's remix (same limit, same answer).
       // T-32a: per client; behind Fly the forwarded address counts only from TRUSTED_PROXY.
-      const allowCreate = (req: Request) => createLimiter.take(clientAddress(req, trustedProxy));
+      const allowCreate = (req: Request) => createLimiter.take(addressKey(clientAddress(req, trustedProxy)));
       const TOO_MANY = { status: 429, json: { error: "too many parties, try again in a minute" } };
       // The remix route takes its slot from the limiter before it makes anything (limited: false here).
       const newParty = async (req: Request, input: unknown, limited = true): Promise<{ status: number; json: Record<string, unknown> }> => {
@@ -404,9 +404,11 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         if (!seat) return void res.status(401).json({ error: "member or host token required" });
         const memberId = seat.host ? (await ensureRoom(partyId))?.party.state.party.hostId : seat.memberId;
         if (!memberId) return void res.status(404).json({ error: "no such party" });
-        const t = store.issueTicket(partyId, memberId, token);
+        // ?use=build: a play-link ticket (the party's builds); default: a world seat.
+        const use = req.query.use === "build" ? "build" : "world";
+        const t = store.issueTicket(partyId, memberId, token, undefined, use);
         res.set("cache-control", "no-store");
-        res.status(201).json({ ticket: t.ticket, memberId, expiresAt: t.expiresAt });
+        res.status(201).json({ ticket: t.ticket, memberId, expiresAt: t.expiresAt, use });
       });
 
       if (opts.gameStore && opts.remix && published) {
@@ -547,6 +549,9 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         if (!store.tickets.checkForever(styleFramePath(slug, file), req.query.sig) && !gallery?.viewable(req as never, slug)) {
           return void res.status(404).end();
         }
+        // A game an admin hid or took down shows nothing to anyone but its owner and admins (T-31b), Board links included.
+        const listed = gallery?.store.get(slug);
+        if (listed && (listed.hidden || listed.takenDownAt !== undefined) && !gallery!.viewable(req as never, slug)) return void res.status(404).end();
         const path = join(config.gamesDir, slug, ".buildparty", "style-frames", file);
         if (!existsSync(path)) return void res.status(404).end();
         res.sendFile(path, { dotfiles: "allow", headers: { "cache-control": "no-cache" } });

@@ -20,6 +20,7 @@ import { Party, randomId, type ApplyOutcome, type ServerActionName } from "./par
 import { diff } from "./patch.ts";
 import { signShotUrl } from "./shots.ts";
 import { withPlayTicket } from "../../gallery/src/access.ts";
+import type { TicketUse } from "../../auth/src/ticket.ts";
 import { RateLimiter } from "./ratelimit.ts";
 import type { BuddyGateway, BuddyGatewayFactory, CalloutResult } from "./buddy.ts";
 import { gameMessage, type GameManager, type GameView } from "./game.ts";
@@ -135,7 +136,7 @@ export class PartyRoom extends Room {
       const gone = new Set(hashes);
       for (const [sid, t] of this.tokenOf) {
         if (!gone.has(hashToken(t))) continue;
-        this.ticketOf.delete(t);
+        this.dropTickets(t);
         this.revokedSessions.add(sid);
         // A dropped session waiting to reconnect loses that chance.
         this.dropped.get(sid)?.reject();
@@ -238,7 +239,7 @@ export class PartyRoom extends Room {
     if (token !== undefined) {
       this.tokenOf.delete(client.sessionId);
       this.d.store.markActive(token, false);
-      if (![...this.tokenOf.values()].includes(token)) this.ticketOf.delete(token);
+      if (![...this.tokenOf.values()].includes(token)) this.dropTickets(token);
     }
     const memberId = this.memberOf.get(client.sessionId);
     this.memberOf.delete(client.sessionId);
@@ -415,13 +416,20 @@ export class PartyRoom extends Room {
     return t === undefined || this.d.store.memberForToken(this.party.id, t) !== undefined;
   }
 
-  private ticketFor(memberId: string, token: string): string {
+  /** A world-seat or play-link ticket for this token (separate kinds: a shared play link is no world seat). */
+  private ticketFor(memberId: string, token: string, use: TicketUse = "world"): string {
     const nowS = Math.floor(Date.now() / 1000);
-    const had = this.ticketOf.get(token);
+    const key = `${use}\0${token}`;
+    const had = this.ticketOf.get(key);
     if (had && had.expiresAt - nowS > 3600) return had.ticket;
-    const t = this.d.store.issueTicket(this.party.id, memberId, token);
-    this.ticketOf.set(token, t);
+    const t = this.d.store.issueTicket(this.party.id, memberId, token, undefined, use);
+    this.ticketOf.set(key, t);
     return t.ticket;
+  }
+
+  private dropTickets(token: string): void {
+    this.ticketOf.delete(`world\0${token}`);
+    this.ticketOf.delete(`build\0${token}`);
   }
 
   /**
@@ -492,7 +500,7 @@ export class PartyRoom extends Room {
     const memberId = this.memberOf.get(client.sessionId);
     const token = this.tokenOf.get(client.sessionId);
     if (!memberId || !token) return m;
-    const ticket = this.ticketFor(memberId, token);
+    const ticket = this.ticketFor(memberId, token, "build");
     const origin = this.d.publicUrl;
     const sign = (v: unknown): unknown => {
       if (Array.isArray(v)) return v.map(sign);

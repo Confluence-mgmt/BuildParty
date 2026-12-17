@@ -213,8 +213,12 @@ test("1b. a party guest without an account plays a public game's builds from a p
 
 test("1c. T-32a: a party guest without an account plays a private game's builds from their own ticket link; strangers and revoked links can't", async () => {
   // priv-game and link-game were published in test 1.
-  const ticketOf = async (token: string, party = partyId) => (await postJson(base, `/parties/${party}/ticket`, {}, { authorization: `Bearer ${token}` })).json.ticket as string;
+  const ticketOf = async (token: string, party = partyId, use = "build") => (await postJson(base, `/parties/${party}/ticket?use=${use}`, {}, { authorization: `Bearer ${token}` })).json.ticket as string;
   const t = await ticketOf(guestToken);
+  // A play-link ticket is no world seat, and a world ticket opens no builds (shared links stay links).
+  assert.equal(app.store.playTicket(partyId, t), false);
+  const worldTicket = await ticketOf(guestToken, partyId, "world");
+  assert.equal(app.store.playTicket(partyId, worldTicket), true);
   const link = (folder: string, ticket: string, rest = "index.html") => `/play/${folder}/_t/${encodeURIComponent(ticket)}/${rest}`;
   mkdirSync(join(config.playDir, "priv-game--v2"), { recursive: true });
   writeFileSync(join(config.playDir, "priv-game--v2", "game.js"), "1");
@@ -231,7 +235,7 @@ test("1c. T-32a: a party guest without an account plays a private game's builds 
   // No ticket, someone else's party, a forged one: 404, as before.
   const other = (await postJson(base, "/parties", { hostName: "Zed" }, { "x-forwarded-for": "198.51.100.200" })).json;
   const otherTicket = await ticketOf(other.hostToken, other.partyId);
-  for (const bad of [otherTicket, "bpt1.forged.x", `${t.slice(0, -2)}xx`]) {
+  for (const bad of [otherTicket, worldTicket, "bpt1.forged.x", `${t.slice(0, -2)}xx`]) {
     assert.equal((await anon(link("priv-game--v2", bad))).status, 404, bad.slice(0, 20));
   }
   assert.equal((await anon("/play/priv-game--v2/index.html")).status, 404);
@@ -248,7 +252,7 @@ test("1c. T-32a: a party guest without an account plays a private game's builds 
 });
 
 test("1d. T-32a: style frames of a party's game: a signed Board link or a viewer the gallery lets in; nobody else", async () => {
-  for (const slug of ["priv-game", "pub-game", "party-only"]) {
+  for (const slug of ["priv-game", "pub-game", "party-only", "hid-game"]) {
     const dir = join(config.gamesDir, slug, ".buildparty", "style-frames");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "f1.png"), "png");
@@ -262,6 +266,9 @@ test("1d. T-32a: style frames of a party's game: a signed Board link or a viewer
   assert.equal((await anon(`${path("priv-game")}?sig=${app.store.tickets.signForever(path("pub-game"))}`)).status, 404, "a link is for one file");
   assert.equal((await ana.req("GET", path("priv-game"))).status, 200, "the owner");
   assert.equal((await anon(path("pub-game"))).status, 200, "a public game's frame");
+  // An admin hid hid-game: its Board link stops working; its owner still sees it.
+  assert.equal((await anon(signed("hid-game"))).status, 404, "a hidden game's frame, even signed");
+  assert.equal((await ana.req("GET", path("hid-game"))).status, 200, "the owner");
 });
 
 test("2. content level: a default viewer can't list or open mature games; a confirmed guest toggle or an account setting can", async () => {

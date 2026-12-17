@@ -184,6 +184,11 @@ export interface ListQuery {
   offset?: number;
 }
 
+/** T-32a: does a republish show the game to fewer people, or rate it higher, than before? */
+function narrows(old: Published, i: { visibility: Visibility; contentLevel: ContentLevel }): boolean {
+  return VISIBILITIES.indexOf(i.visibility) < VISIBILITIES.indexOf(old.visibility) || CONTENT_LEVELS.indexOf(i.contentLevel) > CONTENT_LEVELS.indexOf(old.contentLevel);
+}
+
 export class GalleryStore {
   constructor(
     readonly sqlite: Database.Database,
@@ -228,7 +233,9 @@ export class GalleryStore {
       commit_sha: i.commit,
       versions: JSON.stringify(versions),
       link_key: old?.linkKey ?? newKey(),
-      build_key: old?.buildKey ?? newKey(),
+      // T-32a: narrower visibility or a higher content level retires the old file URLs
+      // (/gallery-files/ checks only the key), as setVisibility does.
+      build_key: old && !narrows(old, i) ? old.buildKey : newKey(),
       cover: i.cover ?? old?.cover ?? null,
       recipe: JSON.stringify(i.recipe),
       published_by: i.publishedBy,
@@ -240,7 +247,7 @@ export class GalleryStore {
         `INSERT INTO gallery_games (slug, title, pitch, tags, genre, visibility, content_level, version, commit_sha, versions, link_key, build_key, cover, recipe, published_by, published_at, updated_at, unpublished_at, hidden, plays)
          VALUES (@slug, @title, @pitch, @tags, @genre, @visibility, @content_level, @version, @commit_sha, @versions, @link_key, @build_key, @cover, @recipe, @published_by, @published_at, @updated_at, NULL, 0, 0)
          ON CONFLICT(slug) DO UPDATE SET title = @title, pitch = @pitch, tags = @tags, genre = @genre, visibility = @visibility, content_level = @content_level,
-           version = @version, commit_sha = @commit_sha, versions = @versions, cover = @cover, recipe = @recipe, published_by = @published_by,
+           version = @version, commit_sha = @commit_sha, versions = @versions, build_key = @build_key, cover = @cover, recipe = @recipe, published_by = @published_by,
            published_at = @published_at, updated_at = @updated_at, unpublished_at = NULL
          WHERE gallery_games.taken_down_at IS NULL`,
       )

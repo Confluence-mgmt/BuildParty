@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { diff, applyPatch } from "../src/patch.ts";
-import { RateLimiter } from "../src/ratelimit.ts";
+import { addressKey, RateLimiter } from "../src/ratelimit.ts";
 import { loadConfig } from "../src/config.ts";
 import { Store, hashToken, newToken, events } from "../src/db.ts";
 import { Party, isServerAction, SERVER_ACTIONS } from "../src/party.ts";
@@ -82,6 +82,31 @@ test("rate limiter: burst, refill, per key", () => {
 });
 
 // ---------------------------------------------------------------- config
+
+test("T-32a rate-limit keys: IPv6 per /64, IPv4 per address", () => {
+  assert.equal(addressKey("2001:db8:1:2:aaaa::1"), "2001:db8:1:2::/64");
+  assert.equal(addressKey("2001:0db8:0001:0002:ffff:ffff:ffff:ffff"), "2001:db8:1:2::/64", "any address in the /64 is one client");
+  assert.equal(addressKey("2001:db8::1"), "2001:db8:0:0::/64");
+  assert.equal(addressKey("2001:db8:1:3::1"), "2001:db8:1:3::/64", "the next /64 is another client");
+  assert.equal(addressKey("::1"), "0:0:0:0::/64");
+  assert.equal(addressKey("fe80::1%eth0"), "fe80:0:0:0::/64");
+  assert.equal(addressKey("203.0.113.7"), "203.0.113.7");
+  assert.equal(addressKey("::ffff:203.0.113.7"), "203.0.113.7");
+});
+
+test("T-32a rate limiter: the key map stays bounded under a flood of new keys", () => {
+  let t = 0;
+  const rl = new RateLimiter(1, 2, () => t, 100);
+  assert.equal(rl.take("busy"), true);
+  assert.equal(rl.take("busy"), true);
+  assert.equal(rl.take("busy"), false);
+  for (let i = 0; i < 1000; i++) rl.take(`k${i}`);
+  assert.ok(rl.size <= 100, `bounded: ${rl.size}`);
+  // Idle keys that refilled are dropped first.
+  t += 10_000;
+  for (let i = 0; i < 99; i++) rl.take(`n${i}`);
+  assert.ok(rl.size <= 100);
+});
 
 test("config defaults and env", () => {
   const d = loadConfig({});

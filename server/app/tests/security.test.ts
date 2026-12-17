@@ -243,10 +243,11 @@ test("d: 20 bad-ticket connects to /play leave all slots free and count no playe
   assert.equal(games.view(p.partyId)?.players, 0, "no player counted");
   // Another client's failures have their own budget (the limit is per client, not global).
   assert.equal((await upgrade(`/play/${p.partyId}`, { "x-forwarded-for": "203.0.113.67" })).status, 401);
-  // All 16 slots are free: 16 holders of a real ticket get in at once.
+  // All 16 slots are free: 16 holders of real tickets get in at once (4 per ticket at most).
   const url = game.url;
   assert.match(url, new RegExp(`^/play/${p.partyId}\\?ticket=bpt1\\.`));
-  const held = await Promise.all(Array.from({ length: 16 }, () => upgrade(url)));
+  const tickets = [0, 1, 2, 3].map((i) => app.store.issueTicket(p.partyId, host.welcome!.memberId, host.welcome!.memberToken, 3600 + i).ticket);
+  const held = await Promise.all(tickets.flatMap((t) => Array.from({ length: 4 }, () => upgrade(`/play/${p.partyId}?ticket=${encodeURIComponent(t)}`))));
   assert.deepEqual(held.map((h) => h.status), Array(16).fill(101));
   for (const h of held) h.sock.destroy();
   await until(() => games.view(p.partyId)?.players === 0, "slots freed", 5000);

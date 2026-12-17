@@ -8,9 +8,11 @@
  * proxy checks before it takes a connection slot.
  *
  * Format: `bpt1.<payload>.<mac>`, both base64url; payload is JSON
- * {p: partyId, m: memberId, e: expiry in epoch seconds, s: source}. `s` names
- * the token the ticket was made from (the start of its hash), so the party
- * server can refuse a ticket once that token is revoked.
+ * {p: partyId, m: memberId, e: expiry in epoch seconds, s: source, u: use}.
+ * `s` names the token the ticket was made from (the start of its hash), so the
+ * party server can refuse a ticket once that token is revoked. `u` is what it
+ * opens: "world" (the world's WebSocket seat) or "build" (the party's play
+ * links, which people copy and share), so one never works as the other.
  *
  * Signed links (`signPath`): `?exp=<epoch s>&sig=<mac>` for a path, so an
  * <img> can load a members-only file (call-out screenshots) without a header.
@@ -32,7 +34,11 @@ export interface Ticket {
   expiresAt: number;
   /** The token it was made from (prefix of its SHA-256 hash); "" for none. */
   source: string;
+  /** What it opens: "world" (the /play WebSocket seat) or "build" (a party's play links). */
+  use: TicketUse;
 }
+
+export type TicketUse = "world" | "build";
 
 export type TicketCheck = { ok: true; ticket: Ticket } | { ok: false; reason: "malformed" | "bad-signature" | "expired" | "wrong-party" };
 
@@ -78,9 +84,9 @@ export class Tickets {
     return Math.floor(this.now() / 1000);
   }
 
-  issue(partyId: string, memberId: string, ttlSeconds = TICKET_TTL_SECONDS, source = ""): { ticket: string; expiresAt: number } {
+  issue(partyId: string, memberId: string, ttlSeconds = TICKET_TTL_SECONDS, source = "", use: TicketUse = "world"): { ticket: string; expiresAt: number } {
     const expiresAt = this.nowSeconds() + Math.max(1, Math.floor(ttlSeconds));
-    const payload = b64(JSON.stringify({ p: partyId, m: memberId, e: expiresAt, s: source }));
+    const payload = b64(JSON.stringify({ p: partyId, m: memberId, e: expiresAt, s: source, u: use }));
     return { ticket: `${TICKET_PREFIX}${payload}.${b64(mac(this.key, "ticket", payload))}`, expiresAt };
   }
 
@@ -90,7 +96,7 @@ export class Tickets {
     const [payload, sig, ...rest] = ticket.slice(TICKET_PREFIX.length).split(".");
     if (!payload || !sig || rest.length) return { ok: false, reason: "malformed" };
     if (!sameMac(mac(this.key, "ticket", payload), sig)) return { ok: false, reason: "bad-signature" };
-    let body: { p?: unknown; m?: unknown; e?: unknown; s?: unknown };
+    let body: { p?: unknown; m?: unknown; e?: unknown; s?: unknown; u?: unknown };
     try {
       body = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as typeof body;
     } catch {
@@ -99,7 +105,7 @@ export class Tickets {
     if (typeof body.p !== "string" || typeof body.m !== "string" || typeof body.e !== "number") return { ok: false, reason: "malformed" };
     if (body.e <= this.nowSeconds()) return { ok: false, reason: "expired" };
     if (partyId !== undefined && body.p !== partyId) return { ok: false, reason: "wrong-party" };
-    return { ok: true, ticket: { partyId: body.p, memberId: body.m, expiresAt: body.e, source: typeof body.s === "string" ? body.s : "" } };
+    return { ok: true, ticket: { partyId: body.p, memberId: body.m, expiresAt: body.e, source: typeof body.s === "string" ? body.s : "", use: body.u === "build" ? "build" : "world" } };
   }
 
   /**

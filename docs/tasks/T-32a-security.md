@@ -60,3 +60,8 @@ Item c is already done by T-27b (PUBLIC_URL / trusted proxy). Verify its tests e
   their own `/play` ticket (`/play/<folder>/_t/<ticket>/`).
 - l. `GET /game-files/<slug>/.buildparty/style-frames/<file>` answers a signed
   Board link, or a viewer the gallery lets see the game; nobody else.
+- m. (spot-check of PRs 55/56) A republish that narrows visibility or raises
+  the content level issues a new build key, so old `/gallery-files/` links
+  stop serving the new version.
+- n. Rate limits key IPv6 clients per /64, and limiter maps stay bounded.
+- o. One `/play` ticket holds at most 4 world connections (it cannot fill all 16 slots).

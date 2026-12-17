@@ -141,3 +141,17 @@ test("T-32a play links: splits the ticket off the path", () => {
     assert.deepEqual(splitPlayTicket(["g", "index.html"]), { segments: ["g", "index.html"], ticket: "" });
     assert.deepEqual(splitPlayTicket(["g", "_t"]), { segments: ["g", "_t"], ticket: "" });
 });
+
+test("T-32a: a republish that narrows visibility or raises the level retires the old file URLs (build key)", () => {
+  const store = new GalleryStore(new Database(":memory:"));
+  const k0 = store.publish(input("vis", { visibility: "public" })).buildKey;
+  assert.equal(store.publish(input("vis", { visibility: "public", version: "bp-v3" })).buildKey, k0, "same audience: same key");
+  const k1 = store.publish(input("vis", { visibility: "link" })).buildKey;
+  assert.notEqual(k1, k0, "public to link-only");
+  const k2 = store.publish(input("vis", { visibility: "private" })).buildKey;
+  assert.notEqual(k2, k1, "link-only to private");
+  assert.equal(store.publish(input("vis", { visibility: "public" })).buildKey, k2, "widening keeps the key");
+  const k3 = store.publish(input("vis", { visibility: "public", contentLevel: "mature" })).buildKey;
+  assert.notEqual(k3, k2, "a higher content level");
+  assert.equal(store.get("vis")!.buildKey, k3, "stored");
+});
