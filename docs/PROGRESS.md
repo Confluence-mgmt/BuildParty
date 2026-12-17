@@ -591,6 +591,12 @@ Optional; accounts work without any of these.
 
 ## T-26b: follow-ups
 
+Note: T-33's gallery web export (`server/app/src/webbuild.ts`) now also runs
+on godotEnv() and checkPartyProject() before Godot opens the copy; its own
+user and PID namespace stays. The spawn lint counts any non-literal spawn in
+a file that runs Godot (a `[cmd, ...argv]` wrapper hid it). The game repo's
+root `.git` (worktree pointer) is allowed by the check; nothing can load from it.
+
 0. **HIGH, proposed T-26c (needs planning): isolate game processes.** Game
    code can still read the app's secrets without its env: a script can
    `OS.execute` a shell that reads `/proc/<party server pid>/environ` or the

@@ -5,7 +5,11 @@
  * a missing env and one built from process.env fail.
  *
  * A Godot spawn is a spawn/execFile call (sync or not) whose command mentions
- * godot (a variable, `this.o.godot`, ...) or is a launch spec's `spec.cmd`.
+ * godot (a variable, `this.o.godot`, ...) or is a launch spec's `spec.cmd`,
+ * and, in a file whose code mentions Godot at all, any spawn whose command is
+ * not a string literal (a wrapper such as `[cmd, ...argv] = [...UNSHARE,
+ * "prlimit", godot, ...]` hides Godot behind a plain variable; T-33's export
+ * did exactly that).
  * Shell scripts that only install Godot (install-godot.sh) run no party code
  * and are skipped. Godot runs through the harness's ProcessSandbox
  * (runSandboxed) are not spawn calls: the sandbox builds its own clean env.
@@ -62,6 +66,15 @@ function firstArg(args: string): string {
   return args.trim();
 }
 
+/**
+ * Known spawns that are not party-app Godot launches, each with its reason.
+ * studio.ts: the M1 studio pipeline's generic shell runner (CI only, runs our
+ * check scripts); logged as T-26b follow-up 5 in PROGRESS.
+ */
+const KNOWN: Record<string, { cmd: string; why: string }> = {
+  "server/e2e/src/studio.ts": { cmd: "cmd", why: "M1 studio shell runner, T-26b follow-up 5" },
+};
+
 function isGodotCommand(cmd: string): boolean {
   if (/install-godot|\.sh\b/.test(cmd)) return false;
   return /godot/i.test(cmd) || /^spec\.cmd$/.test(cmd);
@@ -72,13 +85,17 @@ export function lintSource(file: string, text: string): SpawnFinding[] {
   const out: SpawnFinding[] = [];
   // Comments (kept as blank lines, so line numbers stay right) are not calls.
   const src = text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " ")).replace(/^\s*\/\/.*$/gm, "");
+  const mentionsGodot = /godot/i.test(src.replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, (q) => (/godot/i.test(q) && !/install-godot|\.sh\b/.test(q) ? "godot" : "")));
   for (const m of src.matchAll(CALL)) {
     const before = src.slice(Math.max(0, m.index! - 1), m.index!);
     if (before === "." && m[1] === "exec") continue; // regex.exec(...)
     const open = m.index! + m[0].length - 1;
     const args = argsAt(src, open);
     const cmd = firstArg(args);
-    if (!isGodotCommand(cmd)) continue;
+    const literal = /^(["'`])[^"'`]*\1$/.test(cmd);
+    const script = /install-godot|install-gut|\.sh\b/.test(cmd);
+    if (!isGodotCommand(cmd) && !(mentionsGodot && !literal && !script)) continue;
+    if (KNOWN[file] && cmd === KNOWN[file]!.cmd) continue;
     const line = src.slice(0, m.index!).split("\n").length;
     const call = `${m[1]}(${cmd}, ...)`;
     if (/process\.env/.test(args)) out.push({ file, line, call, problem: "passes process.env to Godot (use godotEnv())" });
