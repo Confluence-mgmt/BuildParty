@@ -1,6 +1,7 @@
 // Types for the gate pipeline. The harness-facing ones (GateRunner,
 // GateReport, GateInput) live in server/harness/src/types.ts.
 import type { CheckResult, Usage, Verdict } from "../../harness/src/types.ts";
+import type { Demo, DemoResult } from "./demo.ts";
 
 export type { GateInput, GateName, GateOutcome, GateReport, GateRunner } from "../../harness/src/types.ts";
 
@@ -10,7 +11,7 @@ export interface BuildGate {
 }
 
 export interface PlaytestCheck {
-  name: "report-intact" | "started" | "no-crash" | "no-errors" | "main-loop" | "player-moves";
+  name: "report-intact" | "started" | "no-crash" | "no-errors" | "main-loop" | "player-moves" | "demo";
   ok: boolean;
   detail: string;
   /** Not applicable to this game (no player node, no movement actions). */
@@ -51,9 +52,16 @@ export interface PlaytestReport {
   logTail: string;
 }
 
+/** A demo run (T-08c): the basics plus the demo's expectation results. */
+export interface DemoReport extends PlaytestReport {
+  demo: DemoResult;
+}
+
 /** Gate 2: play the change. */
 export interface Playtester {
   run(copyDir: string, outDir: string): Promise<PlaytestReport>;
+  /** Replay a validated input demo (T-08c). Playtesters without it can't check mechanic tasks. */
+  demo?(copyDir: string, outDir: string, demo: Demo, file: string): Promise<DemoReport>;
 }
 
 /**
@@ -72,6 +80,12 @@ export interface ReviewerInput {
   playtest: string;
   /** Error lines the playtester extracted from the run (untrusted program output). Not the raw log. */
   runLog: string;
+  /**
+   * T-08c: the input demo's evidence in plain words (inputs, each expectation
+   * and its measured value). Its frames come first in `screenshots`. Absent
+   * when the task had no demo.
+   */
+  demo?: string;
 }
 
 /** Gate 3: does it match the task, the GameSoul and the look? */

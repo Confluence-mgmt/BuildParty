@@ -22,6 +22,7 @@ run: the studio harness (lead, workers) with the gate order build check,
 playtest, reviewer, merge. check: run the gates once on the game as it is.
 
   --accept <text>     acceptance criterion (repeatable)
+  --task-id <id>      plan task id: replay .buildparty/demos/<id>.json (T-08c); mechanic tasks need one
   --attempts <n>      worker attempts, at most 3 (run)
   --task-usd <n>      spend cap for the whole task (run, default 5)
   --worker-usd <n>    spend cap per worker attempt (run, default 1.5)
@@ -47,6 +48,7 @@ export async function main(argv: string[]): Promise<number> {
       options: {
         game: { type: "string" },
         task: { type: "string" },
+        "task-id": { type: "string" },
         accept: { type: "string", multiple: true },
         attempts: { type: "string" },
         "task-usd": { type: "string" },
@@ -104,7 +106,7 @@ export async function main(argv: string[]): Promise<number> {
   if (cmd === "check") {
     const out = resolve(values.out ?? join(REPO_ROOT, "build/gates", `${basename(game)}-${Date.now()}`));
     const copy = createWorkerCopy(game, join(mkdtempSync(join(tmpdir(), "bp-gates-")), basename(game)));
-    const report = await gates.run({ task: values.task, acceptance: values.accept ?? [values.task], gameDir: game, copyDir: copy, outDir: out });
+    const report = await gates.run({ task: values.task, taskId: values["task-id"], acceptance: values.accept ?? [values.task], gameDir: game, copyDir: copy, outDir: out });
     process.stdout.write(JSON.stringify(report, null, 2) + "\n");
     return report.accepted ? 0 : 1;
   }
@@ -125,6 +127,7 @@ export async function main(argv: string[]): Promise<number> {
     {
       gameDir: game,
       task: values.task,
+      taskId: values["task-id"],
       acceptance: values.accept,
       maxAttempts: num(values.attempts),
       caps,

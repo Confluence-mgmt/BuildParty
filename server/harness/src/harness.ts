@@ -16,6 +16,12 @@ import type {
 export interface HarnessOptions {
   gameDir: string;
   task: string;
+  /**
+   * T-08c: the plan task's id. The gates then replay the worker's input demo
+   * (.buildparty/demos/<taskId>.json) and require one for mechanic tasks; the
+   * worker is told the file name.
+   */
+  taskId?: string;
   acceptance?: string[];
   maxAttempts?: number;
   caps?: Partial<BudgetCaps>;
@@ -109,7 +115,7 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
       mkdirSync(attemptDir, { recursive: true });
       log(`[harness] attempt ${n}/${maxAttempts} copy=${copyDir} caps=${JSON.stringify(caps)}`);
 
-      const out = await deps.worker.run({ task: opts.task, plan, copyDir, attempt: n, feedback, caps, log });
+      const out = await deps.worker.run({ task: workerTask(opts), plan, copyDir, attempt: n, feedback, caps, log });
       budget.add("worker", out.usage);
       const over = overCaps(out.usage, caps);
       const stop = over ?? out.stop;
@@ -159,7 +165,7 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
 
       if (deps.gates) {
         // Gate order: build check, playtest, reviewer; merge only when all pass.
-        const g = await deps.gates.run({ task: opts.task, acceptance: plan.acceptance, gameDir, copyDir, outDir: join(attemptDir, "gates") });
+        const g = await deps.gates.run({ task: opts.task, taskId: opts.taskId, acceptance: plan.acceptance, gameDir, copyDir, outDir: join(attemptDir, "gates") });
         budget.add("reviewer", g.usage);
         rec.gates = g.gates;
         if (g.verdict) rec.verdict = verdict = g.verdict;
@@ -267,4 +273,13 @@ function failureReport(status: string, attempts: AttemptRecord[], error?: string
     if (a.feedback) lines.push(`  ${a.feedback.split("\n")[0]}`);
   }
   return lines.join("\n");
+}
+
+/** The task as the worker reads it: with a task id, where its input demo goes (T-08c). */
+export function workerTask(opts: Pick<HarnessOptions, "task" | "taskId">): string {
+  if (!opts.taskId) return opts.task;
+  return (
+    `${opts.task}\n\nTask id: ${opts.taskId}. If this task adds or changes a mechanic, also write the input demo ` +
+    `.buildparty/demos/${opts.taskId}.json that proves it works (format in your instructions); the playtester replays it.`
+  );
 }

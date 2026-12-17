@@ -152,6 +152,13 @@ export interface GateInput {
   /** The worker copy holding the change. Gates run code from here, sandboxed. */
   copyDir: string;
   outDir: string;
+  /**
+   * T-08c: the plan task's id. With it the playtest gate replays the input
+   * demo at .buildparty/demos/<taskId>.json and requires one for mechanic tasks.
+   */
+  taskId?: string;
+  /** Does the task add or change a mechanic? Default: a word check on the task text. */
+  mechanic?: boolean;
 }
 
 export interface GateReport {
@@ -170,6 +177,8 @@ export interface GateReport {
   usage: Usage;
   /** Short log tail of the failing gate. */
   logTail?: string;
+  /** T-08c: the input demo's outcome, when the task had one. */
+  demo?: { file: string; ok: boolean; passed: number; failed: number; results: { label: string; ok: boolean; detail: string }[] };
 }
 
 export interface GateRunner {
