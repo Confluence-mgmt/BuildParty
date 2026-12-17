@@ -349,9 +349,17 @@ export function accountKey(req: IncomingMessage, accountId?: (req: IncomingMessa
   return undefined;
 }
 
-/** Bucket set per class: address and account limiters. */
+/**
+ * T-24e: an IPv6 /48 (a site; tunnel brokers hand them out free) holds 65,536
+ * /64 clients. Each class also has a bucket per /48 at this many times the
+ * per-client rate and burst, as party creation does.
+ */
+export const PREFIX48_FACTOR = 8;
+
+/** Bucket set per class: address, IPv6 /48 and account limiters. */
 class ClassBuckets {
   readonly byAddress: RateLimiter;
+  readonly byPrefix48: RateLimiter;
   readonly byAccount?: RateLimiter;
   constructor(
     readonly limit: ClassLimit,
@@ -359,6 +367,7 @@ class ClassBuckets {
     maxKeys: number,
   ) {
     this.byAddress = new RateLimiter(limit.perMinute / 60, limit.burst, now, maxKeys);
+    this.byPrefix48 = new RateLimiter((limit.perMinute * PREFIX48_FACTOR) / 60, limit.burst * PREFIX48_FACTOR, now, maxKeys);
     if (limit.perAccount) this.byAccount = new RateLimiter(limit.perAccount.perMinute / 60, limit.perAccount.burst, now, maxKeys);
   }
 }
@@ -374,12 +383,15 @@ export interface GuardOptions {
   maxKeys?: number;
   now?: () => number;
   /**
-   * Rate-limit loopback clients too (default false): on this machine only (dev,
-   * tests, e2e browsers, the image's healthcheck). Behind a proxy on the same
-   * host, set TRUSTED_PROXY=loopback so the forwarded address counts instead.
-   * Body caps and deadlines apply to everyone.
+   * Rate-limit loopback clients too. T-24e: default true in production
+   * (NODE_ENV=production: party game servers run party-written code on this
+   * machine and could reach the app on 127.0.0.1), false elsewhere (dev, tests,
+   * e2e browsers). Behind a proxy on the same host, set TRUSTED_PROXY=loopback
+   * so the forwarded address counts instead. Body caps and deadlines apply to everyone.
    */
   limitLoopback?: boolean;
+  /** T-24e: the environment that picks the loopback default (default process.env). */
+  env?: { NODE_ENV?: string };
   /** Counts every refusal (T-39 metrics), by class and status. */
   onRefuse?(cls: RouteClass, status: number): void;
 }
@@ -398,7 +410,9 @@ export interface Refusal {
 export class RequestGuard {
   readonly limits: Record<RouteClass, ClassLimit>;
   private buckets: Record<RouteClass, ClassBuckets>;
+  private readonly limitLoopback: boolean;
   constructor(private o: GuardOptions) {
+    this.limitLoopback = o.limitLoopback ?? (o.env ?? process.env).NODE_ENV === "production";
     const now = o.now ?? Date.now;
     const maxKeys = o.maxKeys ?? 10_000;
     this.limits = Object.fromEntries(ROUTE_CLASSES.map((c) => [c, { ...DEFAULT_LIMITS[c], ...o.limits?.[c] }])) as Record<RouteClass, ClassLimit>;
@@ -407,7 +421,7 @@ export class RequestGuard {
 
   /** Keys held by the biggest limiter (tests: bounded maps). */
   get size(): number {
-    return Math.max(...ROUTE_CLASSES.flatMap((c) => [this.buckets[c].byAddress.size, this.buckets[c].byAccount?.size ?? 0]));
+    return Math.max(...ROUTE_CLASSES.flatMap((c) => [this.buckets[c].byAddress.size, this.buckets[c].byPrefix48.size, this.buckets[c].byAccount?.size ?? 0]));
   }
 
   /** The refusal for this request, or undefined when it may go on. Spends tokens. */
@@ -423,9 +437,14 @@ export class RequestGuard {
     const b = this.buckets[cls];
     const per = (perMinute: number) => Math.max(1, Math.ceil(60 / perMinute));
     const address = this.o.clientAddress(req);
-    if (!this.o.limitLoopback && isLoopback(address)) return undefined;
+    if (!this.limitLoopback && isLoopback(address)) return undefined;
     if (!b.byAddress.take(`${cls}:${addressKey(address)}`)) {
       return this.refuse(cls, { status: 429, error: "too many requests, slow down", retryAfter: per(limit.perMinute) });
+    }
+    // T-24e: the client's IPv6 /48 shares one bigger bucket (rotating /64s inside it buys nothing).
+    const p48 = prefix48(address);
+    if (p48 && !b.byPrefix48.take(`${cls}:${p48}`)) {
+      return this.refuse(cls, { status: 429, error: "too many requests from your network, slow down", retryAfter: per(limit.perMinute * PREFIX48_FACTOR) });
     }
     const acct = b.byAccount ? accountKey(req, this.o.accountId) : undefined;
     if (acct && !b.byAccount!.take(`${cls}:${acct}`)) {

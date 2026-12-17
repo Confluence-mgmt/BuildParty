@@ -9,6 +9,7 @@ import type { WorldsApi } from "../net/worlds";
 import type { PartyLevelApi } from "../net/safety";
 import type { CalloutsApi } from "../net/callouts";
 import { calloutIsOurs, listenForCallouts, type GameCallout } from "../lib/callout";
+import { withoutTicket } from "../lib/world";
 import { CalloutSheet } from "./CalloutSheet";
 import { CalloutsPanel } from "./CalloutsPanel";
 import { RemixBanner } from "./RemixPage";
@@ -64,7 +65,11 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
     recentParty.current = view.board.party.id;
     recent.current = [];
   }
-  if (view.game?.url && !recent.current.some((g) => g.url === view.game!.url)) recent.current = [view.game, ...recent.current].slice(0, 3);
+  // T-24e: one world, whatever ticket its URL carries this minute (the newest entry keeps the newest URL).
+  if (view.game?.url) {
+    const url = withoutTicket(view.game.url);
+    recent.current = [view.game, ...recent.current.filter((g) => withoutTicket(g.url) !== url)].slice(0, 3);
+  }
   useEffect(
     () => (callouts ? listenForCallouts(setDraft, window, (c) => calloutIsOurs(c, [game.current, ...recent.current], window.location)) : undefined),
     [callouts],

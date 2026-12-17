@@ -27,7 +27,7 @@
 import type { GameStore } from "../../gamestore/src/index.ts";
 import { mountExport } from "./export.ts";
 import { createGallery, scrubFile, splitPlayTicket, type Gallery, type GalleryDeps } from "../../gallery/src/index.ts";
-import { clientAddress, isTicket, parseTrustedProxy } from "../../auth/src/index.ts";
+import { clientAddress, isTicket, parseTrustedProxy, WORLD_TICKET_TTL_SECONDS } from "../../auth/src/index.ts";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import express, { type Request, type Response } from "express";
@@ -352,7 +352,9 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       closed: (id) => g.playerClosed(id),
       // T-32a: only a member's signed ticket for this party gets a slot; failures are limited per client.
       // The member it seats: connections are capped per member, however many tickets they hold.
-      authorize: (partyId, ticket) => store.worldSeat(partyId, ticket) ?? false,
+      // T-24e: a new connection needs an unexpired ticket (two minutes); the revoke recheck
+      // (no request) looks past expiry, so only a revoked token closes a seat already in.
+      authorize: (partyId, ticket, req) => store.worldSeat(partyId, ticket, { ignoreExpiry: !req }) ?? false,
       clientKey: (req) => addressKey(clientAddress(expressLike(req), trustedProxy)),
       // T-41: per-connection message size and rate caps (client to game server).
       messages: { maxBytes: WS_LIMITS.playMaxMessage, perSecond: WS_LIMITS.playPerSecond, burst: WS_LIMITS.playBurst, ...opts.playMessages },
@@ -461,7 +463,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         if (!memberId) return void res.status(404).json({ error: "no such party" });
         // ?use=build: a play-link ticket (the party's builds); default: a world seat.
         const use = req.query.use === "build" ? "build" : "world";
-        const t = store.issueTicket(partyId, memberId, token, undefined, use);
+        // T-24e: a world seat ticket lasts two minutes: the client fetches one before every join and retry.
+        const t = store.issueTicket(partyId, memberId, token, use === "world" ? WORLD_TICKET_TTL_SECONDS : undefined, use);
         res.set("cache-control", "no-store");
         res.status(201).json({ ticket: t.ticket, memberId, expiresAt: t.expiresAt, use });
       });
