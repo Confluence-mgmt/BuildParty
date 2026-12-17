@@ -18,11 +18,21 @@ fail() { echo "confine.sh: $*" >&2; exit 70; }
 priv_tmp=$1
 shift
 writable=()
-while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do writable+=("$(realpath -m "$1")"); shift; done
+# Each writable dir must resolve to one absolute path with no newline (a
+# newline would let one argument act as two binds). The "x" keeps $(...)
+# from silently dropping a trailing newline before the check sees it.
+while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do
+  case "$1" in *$'\n'*) fail "writable path with a newline" ;; esac
+  case "$1" in /*) ;; *) fail "writable path must be absolute: $1" ;; esac
+  p=$(realpath -m -- "$1"; echo x); p=${p%x}; p=${p%$'\n'}
+  case "$p" in /*) ;; *) fail "writable path is not absolute after resolving" ;; esac
+  case "$p" in *$'\n'*) fail "writable path resolves to a name with a newline" ;; esac
+  writable+=("$p"); shift
+done
 [ "$#" -gt 0 ] && shift
 [ "$#" -gt 0 ] || { echo "confine.sh: no command" >&2; exit 64; }
 
-priv_tmp=$(realpath -m "$priv_tmp")
+priv_tmp=$(realpath -m -- "$priv_tmp")
 target_of() { case "$1" in /tmp/*) echo "$priv_tmp${1#/tmp}" ;; *) echo "$1" ;; esac; }
 # Make every mount point we need while the file systems are still writable.
 stage=$priv_tmp/.bp-dev
@@ -107,8 +117,13 @@ done
 
 # Writable dirs: bind each real dir again and make that bind writable. Dirs
 # under /tmp are bound into the private tmp at the same path, because the
-# private tmp replaces /tmp below.
-for w in "${writable[@]}"; do
+# private tmp replaces /tmp below. Bind shallow targets first: a later
+# (non-recursive) bind of a parent would hide a bind made inside it, e.g. a
+# /tmp worker copy bound under <outDir>/tmp, then outDir itself bound again,
+# left the copy looking empty (every task gate on GitHub runners).
+mapfile -d '' -t ordered < <(for w in "${writable[@]}"; do t=$(target_of "$w"); printf '%s\t%s\0' "$(tr -cd / <<<"$t" | wc -c)" "$w"; done | sort -z -n -s -k1,1 | cut -z -f2-)
+[ "${#ordered[@]}" -eq "${#writable[@]}" ] || fail "order writable dirs"
+for w in "${ordered[@]}"; do
   target=$(target_of "$w")
   mount --bind "$w" "$target" || fail "bind $w"
   mount -T "$nofstab" -o remount,bind,rw "$target" || fail "writable $w"

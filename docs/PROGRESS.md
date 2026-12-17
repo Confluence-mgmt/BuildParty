@@ -24,10 +24,24 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-14 | M2 wave 3: realize together in `server/agents/producer/`: the group answers T-06's realize questions as quick votes (default preselected, host or leader lock, timeout takes the default), the Art Director (Sonnet) offers 3 style options and writes `style-bible.md` from the winner (style frames: interface plus stub), the Producer (Opus) splits the brief into 3 to 6 lanes with owners proposed from friends' interests, `plan.json` = T-06's plan plus lanes and `laneId`, approval by mode (majority, leader, host), rejections revised, then `HarnessAdapter` queues one harness run per lane task with Board status and StatusLines; `agents/producer/`, `agents/art-director/`, decision 0014; `make producer-test` (5 scenarios plus a real `harness run --fake` on games/smoke), `make producer-live` | T-14 PR |
 | T-18 | M3 wave 1: game netcode foundation. `Net` autoload in `games/_shared/net/` (Godot WebSocket multiplayer: `start_server`, `join` (the brief's `connect`), `start_offline`, join and leave signals, spawn helper, sync helper, `send_to_server` and `sender_owns` for server authority, party token checked in the auth step, `--server` flag), copied into games by `scripts/game/sync_net.py`; `games/mp-smoke/` (squares that move, a shared counter, phone fit); `make mp-test` in `make test`: headless server plus 2 scripted clients agree 1 s after the last change (wrong token refused, screenshot per client), then 2 browsers (desktop and phone) on the Web export see 2 players; decision 0018 | T-18 PR |
 | T-25 | M3 wave 1: asset router in `server/assets/`: one `AssetRouter.generate()` for style frames, sprites, tiles, UI and icons; providers `openai-images` (GPT Image `gpt-image-2.5-flare`), `fal` (FLUX.1 schnell) active only with their key, and a deterministic keyless placeholder (palette-only shapes plus a label); per-party budget with reserve and settle, one retry per provider, fallback to the placeholder; reuse by key; key-out, trim, power-of-two tiles; Godot `.import` (real `godot --import` test); manifest `.buildparty/assets.json`; CLI `server/assets/bin/assets.mjs`; `agents/asset-maker/AGENT.md`; `AssetStyleFrames` fills T-14's `StyleFrameProvider` and the realize step posts 3 Director image cards for the style vote; `make assets-test` (in `make test`), `make assets-live` and harness-live suite `assets`; decision 0025. Needs from Mike (optional): OPENAI_API_KEY or FAL_KEY | T-25 PR |
+| T-24 | M3 wave 2: persistent worlds. `Persist` autoload and helper in `games/_shared/persist/` (copied by `scripts/game/sync_persist.py`): versioned JSON envelope with Godot's typed `from_native` state, `STATE_VERSION` plus `migrate_state()` steps, load the newest save that works and report it (`loaded.json`), autosave while players are in, save on last leave and on a stop request, never before loading. `server/worlds/`: `WorldStore` (SQLite via Drizzle, save files on the data volume, last 10 per world, unchanged state not stored twice, host-only restore that keeps history, thumbnails), `WorldSession` (the hook for T-22's game host: args, collect every 2 s and on exit, stop = save and quit), routes for "Continue a world" mounted on the party server, and the Party panel section in `app/web`. mp-smoke has a WorldState (state 2, with a state-1 migration example). `make worlds-test` (in `make test`): real mp-smoke server round trip, last-leave save, `kill -9` restore within one autosave interval, migration, fallback to the last compatible save, host restore; decision 0024 | T-24 PR |
 | T-15 | **M2 done.** The party server runs the real agents (`server/app/src/agents.ts`, `BUILDPARTY_MODELS` live, fake or none): buddies with memory in SQLite (`buddy_memory`), the Director on Board events, realize together on the Director's whole GameSoul.md (`ideateFromGameDir`: genre, loop, mechanics, tone, scope and Later survive), T-25's three style frames on the style vote (served at `/game-files/<slug>/.buildparty/style-frames/`), lanes, plan approval or send-back, then a dry harness build on a stand-in kit and a play link at `/play/<slug>/` for everyone. Protocol 2 (`welcome`, `session`, `realize-vote`, `reject-plan`, `skip-wait`, typed card links), Board `setGameSlug`, party scope guard, buddy cap from the host's budget. Client: phase banner with play link and host skip, group vote with style frames and lock, plan approval with send-back, mode picked at creation. Tests: `party-flow.test.ts` and `handoff.test.ts` (in `make app-test`), the three-browser e2e (`make party-e2e`, CI job `party-e2e` in `ci`, video plus screenshots on desktop and phone), harness-live suites `buddy`, `director`, `producer`, `party` (manual, never run yet); decision 0015 | PR #26 + T-15 part 2 PR |
 | T-27 | M4 wave 1: accounts with passkeys in `server/auth/` (SimpleWebAuthn 14, mounted at `/auth`, same SQLite): accounts (generated avatar, `isAdmin` only from `ADMIN_ACCOUNT_IDS`), several passkeys per account (Add a device), httpOnly Secure SameSite=Lax session cookie with a fresh id at every sign-in, CSRF (JSON + Origin + Sec-Fetch-Site on every mutating route, `X-CSRF-Token` for signed-in ones); "Save my stuff" makes the account and claims every seat the browser holds (member or host token as proof, one account per member record); My games (`/me/games`: hosted or joined, last played, Continue issues a fresh member token for any device); `AuthProvider` with Discord (on only with `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`). Web: `/account`, `/me/games`, links on the home page and party panel. Tests: `make auth-test` (in `make test`: software passkey, session fixation, CSRF, claim race, isAdmin escalation, Discord on a mocked OAuth server), `server/app/tests/accounts.test.ts`, and the virtual-authenticator browser test in `party-e2e`; screenshots `docs/screenshots/T-27/`; decision 0027 | T-27 PR |
 
 ## In progress
+
+- T-16 (playtest feedback loop and rollback, [task](tasks/T-16-feedback.md)).
+  Part 1 (this PR): item 5, unclear consent replies go to a Haiku classifier
+  (`server/agents/buddy/src/consent.ts`): the regex stays the fast path for
+  clear replies, a model yes on a hedged reply ("fine, after lunch") is
+  dropped to unsure, questions, change requests and replies over 120
+  characters never reach the model, unsure re-asks once in simpler words.
+  A model yes counts only when every word of the reply is on a yes/filler
+  allowlist, with no hedge and no emoji (decision 0016). Follow-up (T-12
+  fast path, not this PR): `readConsent` strips emoji, so "yes 👎" and
+  "sounds good 🚫" (and "oké") read as a clear yes.
+  Live check added to the `buddy` suite (a few cents). Part 2: playtest,
+  notes, next sprint, versions and rollback, UI and e2e.
 
 - T-08 (end to end). Done so far: the lead's plan fix (PR #10; the first
   live harness runs ended at $0 because the lead's guard denied the Agent
@@ -102,9 +116,19 @@ Every PR updates this file. Workers: read this first, then your task file in
   stopped at $0 as expected (`main.tscn` references a missing Dialogic
   `.dtl` file). `2d-vampire-survivor-roguelike` stopped at $0 because the
   playtest gate also counted the exit leak report; `errorLines` in
-  `server/gates/src/playtest.ts` now skips it with the same exact rule. The game PRs were not opened: the
-  repo setting "Allow GitHub Actions to create and approve pull requests" is
-  off (needs Mike; the play links work without it).
+  `server/gates/src/playtest.ts` now skips it with the same exact rule.
+- Third live batch (crate-plates run 50024940369, robot-arena-2 run
+  50029843991): both baselines pass, but every task failed at the build gate
+  with `usage: import.sh games/<name>` and `GENEX_CHECKED 0`: inside the
+  sandbox the worker copy looked empty. confine.sh bound the /tmp worker copy
+  into the private tmp (under the gate out dir in `build/`), then bound the
+  out dir over itself, which hid the first bind. The baseline never saw it
+  because its out dir is under /tmp too. Fix: bind writable dirs shallow
+  targets first; a sandbox test with that exact layout fails on the old
+  script. Spend so far this batch: crate $4.73, robots $3.36.
+- The game PRs were not opened: the repo setting "Allow GitHub Actions to
+  create and approve pull requests" is off (needs Mike; the play links work
+  without it).
 
 ## M4: what needs Mike
 
@@ -119,8 +143,7 @@ Optional; accounts work without any of these.
    your id on the account page (`/account`), and set
    `ADMIN_ACCOUNT_IDS=<id>` on the party server.
 3. Guesses to confirm: sessions last 30 days; "last played" in My games is
-   the last Board activity until T-24's world times are wired into
-   `server/app/src/accounts.ts` (`lastPlayed` hook).
+   the newest of the party's world times (T-24) and its last Board activity.
 
 ## M2: what needs Mike
 
@@ -172,6 +195,25 @@ from one sentence.
 
 ## Notes for the next worker
 
+- **Worlds (T-24).** `server/worlds/README.md`, `games/_shared/persist/README.md`,
+  decision 0024. For T-22: wrap each game server in `worlds.session(partyId,
+  gameSlug, { gameVersion })`: append `session.args()` to the server's user
+  args, `session.attach(child)`, `await session.stop(child)` on idle or
+  shutdown, restart after a restore = old session's `stop`, then a new
+  `worlds.session(...)`, forward `session.on("notice")` to the Board, and pass a
+  `launcher` to `worldsRouter` in `server/app/src/main.ts` (Continue answers
+  503 until then). For T-19: every kit needs a WorldState node in the group
+  `bp_world_state` plus `python3 scripts/game/sync_persist.py games/_kits/<kit>`
+  and the `Persist` autoload after `Net`; `tests/games/test_persist_copies.py`
+  checks games that have the copy. For T-20: `Persist`'s helper
+  (`persist.gd` snapshot and restore) is the hot-reload snapshot too.
+- **Worlds follow-ups (not done in T-24).** Round trip on a kit: T-19 had not
+  merged, so only mp-smoke is tested; task
+  [T-24b](tasks/T-24b-kit-worlds.md) adds each kit to the `test:godot` suite. No client uploads a
+  thumbnail yet (T-20 or T-26: upload a canvas snapshot when a player leaves);
+  the list shows the game's first letter until then. Autosave 30 s, keep 10
+  and the 512 KiB thumbnail cap are guesses. Saves are not tied to a party
+  member, so a restore can't say who was there. When T-22 wires the launcher: if a restart after a restore fails, warn the host (the running world's saves are dropped until it restarts). `worlds.db` has no column migrations yet (fine while no deployed data exists).
 - **M2 wiring (T-15).** `server/app/src/agents.ts` is the one place the
   agents meet the room: `PartyAgents` implements `BuddyGateway` (Board
   events in a serial chain after each action, `routes()` decides which

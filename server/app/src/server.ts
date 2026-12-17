@@ -13,6 +13,7 @@
  * - GET  /play/:slug/...                a party's build (T-15), from PLAY_DIR
  * - GET  /game-files/:slug/.buildparty/style-frames/:file   style frame images for the Board (T-15, T-25)
  * - /auth/...                           accounts (T-27): passkeys, guest claim, My games (server/auth)
+ * - opts.routes (main.ts: server/worlds' "Continue a world" routes under /parties/:id/worlds, T-24)
  * - static WEB_DIR at / (SPA fallback to index.html), when set
  */
 import { existsSync } from "node:fs";
@@ -56,6 +57,14 @@ export interface PartyServer {
 }
 
 export interface PartyServerOptions {
+  /**
+   * Extra HTTP routes, mounted after the party routes and before the web
+   * client's static files (T-24: "Continue a world", see server/worlds). Gets
+   * the party store for token checks.
+   */
+  routes?: (app: express.Application, store: Store) => void;
+  /** T-27 My games: a party's last-played time from its game worlds (T-24), when it has any. */
+  lastPlayed?: (partyId: string) => number | undefined;
   /** The agents per party. Default: the stub buddy (tests). */
   buddies?: BuddyGatewayFactory;
   /** Agents that need the server's store (buddy memory): `npm start` passes the real ones (src/agents.ts). Wins over `buddies`. */
@@ -102,6 +111,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     store,
     ensureRoom,
     loadedRoom: (id) => matchMaker.getLocalRoomById(id) as PartyRoom | undefined,
+    lastPlayed: opts.lastPlayed,
   });
 
   const createLimiter = new RateLimiter((opts.createPerMinute ?? 10) / 60, opts.createPerMinute ?? 10);
@@ -200,6 +210,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         const s = room.party.state;
         res.json({ partyId: s.party.id, roomName: ROOM_NAME, phase: s.party.phase, members: s.members.length, maxMembers: MAX_MEMBERS });
       });
+
+      opts.routes?.(app, store);
 
       // A party's build (T-15). Plain files; nothing here is secret (the party's own game).
       app.use("/play", express.static(config.playDir, { index: "index.html" }));

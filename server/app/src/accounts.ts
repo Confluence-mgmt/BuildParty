@@ -59,8 +59,8 @@ export function partyDirectory(d: AccountsDeps): PartyDirectory {
         gameSlug: slug,
         memberName: me?.name ?? "You",
         members: s.members.length,
-        // [guess] Until T-24's worlds are wired in, the last Board activity counts as last played.
-        lastPlayedAt: d.lastPlayed?.(partyId) ?? ev ?? made,
+        // The newest of: the party's game worlds (T-24) and its last Board activity.
+        lastPlayedAt: Math.max(d.lastPlayed?.(partyId) ?? 0, ev ?? made),
         playUrl: built ? `/play/${slug}/` : undefined,
       };
     },

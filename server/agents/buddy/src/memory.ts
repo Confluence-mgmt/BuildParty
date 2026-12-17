@@ -63,6 +63,8 @@ export interface BuddyData {
   dropped?: Draft;
   /** How many times the friend has been asked the current consent question. */
   asks: number;
+  /** T-16: the classifier was unsure once and the buddy re-asked in simpler words. */
+  simpler?: boolean;
 }
 
 export interface BuddyRecord {

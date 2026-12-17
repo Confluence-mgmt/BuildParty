@@ -5,7 +5,8 @@
 import { strict as assert } from "node:assert";
 import { describe, it } from "node:test";
 import { findIp } from "../../../../flow/src/guard.ts";
-import { ClaudeBuddyModel } from "../../src/model.ts";
+import { ClaudeConsentClassifier, decideConsent } from "../../src/consent.ts";
+import { ClaudeBuddyModel, SpendMeter } from "../../src/model.ts";
 import { TestParty } from "../helpers.ts";
 
 const skip = process.env.ANTHROPIC_API_KEY ? false : "ANTHROPIC_API_KEY not set";
@@ -48,5 +49,16 @@ describe("live buddy", { skip }, () => {
     assert.ok(models.get("m1")!.calls.question >= 1, "Sonnet phrased interview questions");
     assert.ok(models.get("m2")!.calls.route + models.get("m2")!.calls.summarize >= 1, "Haiku routed or summarized");
     assert.ok(spent < 1, `spent $${spent}`);
+  });
+
+  it("T-16: the Haiku consent classifier reads unclear replies (a few cents)", { timeout: 120_000 }, async () => {
+    const meter = new SpendMeter(0.1);
+    const c = new ClaudeConsentClassifier(meter);
+    const q = { question: "May I post this to the Board?" };
+    assert.equal((await decideConsent({ ...q, reply: "eh not really" }, c)).answer, "no");
+    assert.equal((await decideConsent({ ...q, reply: "I guess that works" }, c)).answer, "yes");
+    assert.notEqual((await decideConsent({ ...q, reply: "the colours are nice" }, c)).answer, "yes");
+    assert.equal((await decideConsent({ ...q, reply: "sure why not" }, c)).via, "regex");
+    assert.ok(c.calls === 3 && meter.spentUsd < 0.1, `calls ${c.calls}, spent $${meter.spentUsd}`);
   });
 });
