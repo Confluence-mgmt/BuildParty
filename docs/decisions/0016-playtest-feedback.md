@@ -18,7 +18,8 @@ reuse the consent reader), T-22 (real builds replace the dry play page).
    then, post, sure, ok, I, guess, that, me...), at least one is a real yes
    word, and none is a hedge (but, if, later, keep, decide...). Anything
    else ("post it next week", "ok, Ana decides", "go away", "in theory") is
-   unsure. A model no always counts (it only holds a post back). The
+   unsure, and so is any reply with an emoji or symbol ("cool 👎"). Sarcasm
+   ("oh great") is left to the model: a known limit. A model no always counts (it only holds a post back). The
    friend's text is escaped inside the prompt's tags.
 3. **Unsure re-asks once in simpler words** ("Just say yes or no"), then
    the buddy falls back to T-12's re-ask showing the whole card. Without a

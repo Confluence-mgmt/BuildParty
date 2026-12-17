@@ -43,7 +43,7 @@ const HEDGE =
  */
 export const YES_WORDS = new Set(
   (
-    "i guess that thats it its this works work worked sounds sound looks look good fine great go on then ahead post do it sure ok okay k " +
+    "i guess that thats that's it its it's let's this works work worked sounds sound looks look good fine great go on then ahead post do it sure ok okay k " +
     "yes yeah yep yup ya love like to me alright cool perfect fair enough suppose so please pls thanks thank you just lets the card " +
     "board by with done deal whynot oh well alrighty totally absolutely definitely"
   ).split(" "),
@@ -64,6 +64,8 @@ export function consentWords(text: string): string[] {
 
 /** True when a model yes may stand: only yes words and filler, at least one real yes word, no hedge. */
 export function plainAgreement(text: string): boolean {
+  // Emoji and other symbols can flip the meaning ("cool 👎"): only letters, spaces and plain punctuation.
+  if (/[^A-Za-z\s.,!'’‘`-]/.test(text)) return false;
   const words = consentWords(text);
   if (!words.length || !words.every((w) => YES_WORDS.has(w))) return false;
   if (HEDGE.test(words.join(" ").replace(/\bwhynot\b/g, ""))) return false;

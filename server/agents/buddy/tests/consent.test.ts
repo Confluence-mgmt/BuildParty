@@ -174,7 +174,7 @@ describe("buddy consent with the classifier", () => {
       "post it whenever", "ok sometime", "yes eventually", "ok brb", "ok gtg", "ok pause", "ok, ana decides", "ok ana's call", "yes, in theory",
       "yes hypothetically", "post it privately", "post it just for me", "go away", "go home", "great, now go away", "good grief", "good night",
       "good question", "good one", "ok bye", "great, another card", "ok nvm", "nvm post it", "nooo post it", "please don’t post", "don’t post it yet",
-      "that's it", "the card",
+      "that's it", "the card", "cool 👎", "oké",
     ];
     for (const t of NEVER) {
       const p = new TestParty([MIKE, ANA], { modelFor: (_id, meter) => new FakeBuddyModel(meter, { consent: () => "yes" }) });
@@ -183,7 +183,7 @@ describe("buddy consent with the classifier", () => {
       assert.equal(p.posts().length, 0, t);
     }
     // Deliberate change from T-12: plain agreement with a yes word of its own posts through the model.
-    for (const t of ["I love it, post it", "sounds good to me", "I guess that works", "go on then"]) {
+    for (const t of ["I love it, post it", "sounds good to me", "I guess that works", "go on then", "that’s fine", "it's good"]) {
       const p = new TestParty([MIKE, ANA], { modelFor: (_id, meter) => new FakeBuddyModel(meter, { consent: () => "yes" }) });
       await toConsent(p);
       await p.chat("m1", t);
