@@ -189,9 +189,9 @@ Every PR updates this file. Workers: read this first, then your task file in
 - **Recommended next batch (needs Mike's go):** after T-08c lands at $0
   and the mushroom idea has a working kit (fix `2d-rpg` or pick another),
   run one $0 dry run, then the three acceptance ideas at budget $8 each.
-  That is at most $24 plus about $3 for the flow, so **about $27, which
-  takes metered spend to about $68, past the $50 line.** A cheaper check is
-  crate and robots at budget $4: **about $9, to about $50.** Both month
+  That is at most $24 plus about $3 for the flow, so about $27, which
+  takes metered spend to about $68, past the $50 line. A cheaper check is
+  crate and robots at budget $4: about $9, to about $50. Both month
   figures are metered spend only; the unmetered question flow so far may
   add up to about $9.
 - The game PRs were not opened: the repo setting "Allow GitHub Actions to
