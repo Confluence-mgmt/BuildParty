@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, type Room } from "@colyseus/sdk";
-import { ServerMessage, type BoardState } from "@buildparty/protocol";
+import { ServerMessage, type BoardState, type PartyGame, type WorldReload } from "@buildparty/protocol";
 import { applyPatch } from "../src/patch.ts";
 import { loadConfig, type Config } from "../src/config.ts";
 
@@ -53,6 +53,10 @@ export class Friend {
   gaps = 0;
   /** Server messages that failed protocol validation. */
   invalid: unknown[] = [];
+  /** T-20b: hot-reload events, oldest first. */
+  world: WorldReload[] = [];
+  /** T-22: the party's game world, newest. */
+  game?: PartyGame | null;
 
   private constructor(readonly room: Room) {}
 
@@ -70,7 +74,9 @@ export class Friend {
   private static wrap(room: Room): Friend {
     const f = new Friend(room);
     room.onMessage("welcome", (m: Welcome) => (f.welcome = m));
-    for (const t of ["state", "notice", "buddy-say", "welcome", "session"]) room.onMessage(t, (m: unknown) => {
+    room.onMessage("world", (m: { reload: WorldReload }) => f.world.push(m.reload));
+    room.onMessage("game", (m: { game: PartyGame | null }) => (f.game = m.game));
+    for (const t of ["state", "notice", "buddy-say", "welcome", "session", "world", "game"]) room.onMessage(t, (m: unknown) => {
       if (!ServerMessage.safeParse(m).success) f.invalid.push(m);
     });
     room.onMessage("notice", (m: Notice) => f.notices.push(m));

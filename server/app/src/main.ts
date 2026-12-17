@@ -5,6 +5,7 @@ import { loadConfig } from "./config.ts";
 import { createPartyServer } from "./server.ts";
 import { createGameManagerFromEnv, worldLauncher } from "./game.ts";
 import { partyAgents } from "./agents.ts";
+import { LiveWorlds } from "./live.ts";
 
 const config = loadConfig();
 // The real agents (T-15): buddies, Director, realize together, the dry build to a play link.
@@ -13,11 +14,25 @@ const config = loadConfig();
 // and the launcher starts a server on "Continue" and restarts it on "Restore".
 const worldsDir = process.env.WORLDS_DIR || join(dirname(config.databasePath), "worlds");
 const worlds = new WorldStore({ dataDir: worldsDir });
-const { manager: games, summary } = createGameManagerFromEnv(process.env, { worlds });
-console.log(`[buildparty] ${summary}`);
+// T-20b: hot reload into parties' worlds (local game host only; BP_HOT_RELOAD=off turns it off).
+const dataDir = dirname(config.databasePath);
+const liveWorlds =
+  (process.env.BP_HOT_RELOAD ?? "on").toLowerCase() === "off"
+    ? undefined
+    : new LiveWorlds({
+        godot: process.env.GODOT || process.env.BP_GODOT || "godot",
+        gamesDir: config.gamesDir,
+        workDir: join(dataDir, "live"),
+        patchDir: join(dataDir, "live-patches"),
+        failureLog: join(dataDir, "live", "reload-failures.jsonl"),
+      });
+const { manager: games, summary } = createGameManagerFromEnv(process.env, { worlds, ...(liveWorlds ? { reload: liveWorlds.hook() } : {}) });
+const live = games?.kind === "local" ? liveWorlds : undefined;
+console.log(`[buildparty] ${summary}${live ? ", hot reload on" : ""}`);
 const app = createPartyServer(config, {
   games,
-  agents: (store) => partyAgents({ config, store }),
+  agents: (store) => partyAgents({ config, store, live }),
+  live,
   // T-27 My games: last played = the newest world of the party (T-24).
   lastPlayed: (partyId) => worlds.listWorlds(partyId)[0]?.lastPlayedAt,
   routes: (express, store) =>

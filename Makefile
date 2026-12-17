@@ -143,6 +143,8 @@ app-test:
 	test -d server/gamehost/node_modules || (cd server/gamehost && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/auth/node_modules || (cd server/auth && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/worlds/node_modules || (cd server/worlds && npm ci --no-audit --no-fund --loglevel=error)
+	for d in server/gates server/livereload server/mergequeue; do \
+	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
 	cd server/app && npm ci --no-audit --no-fund --loglevel=error
 	cd server/app && npm run typecheck && npm test
 

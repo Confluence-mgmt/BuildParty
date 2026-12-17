@@ -750,7 +750,13 @@ func _download(info: Dictionary) -> String:
 	req.download_file = path
 	req.timeout = 20.0
 	add_child(req)
-	if req.request(url) != OK:
+	# T-20b: the party server serves patches to members only; the party's
+	# game token (what Net joined with) says so.
+	var headers := PackedStringArray()
+	var tok: Variant = Net.get("_token")
+	if tok is String and not str(tok).is_empty():
+		headers.append("X-BP-Game-Token: " + str(tok))
+	if req.request(url, headers) != OK:
 		req.queue_free()
 		return ""
 	var res: Array = await req.request_completed
