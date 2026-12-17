@@ -84,6 +84,56 @@ function guardHooks(guard: Guard, log: (l: string) => void = () => {}): Options[
   };
 }
 
+/** Name of the Agent SDK's structured-output tool (outputFormat json_schema). */
+export const OUTPUT_TOOL = "StructuredOutput";
+
+/** The lead's plan: the structured output, else the last JSON object in its reply text. */
+export function leadPlan(structured: unknown, text: string | undefined): Plan {
+  if (structured !== undefined && structured !== null) return PlanSchema.parse(structured);
+  const found = lastJsonObject(text ?? "");
+  if (found === undefined) {
+    throw new Error(`lead returned no plan (no structured output and no JSON in its reply: ${JSON.stringify((text ?? "").slice(0, 200))})`);
+  }
+  return PlanSchema.parse(found);
+}
+
+/** The last parseable top-level {...} in a text (fenced or bare). */
+export function lastJsonObject(text: string): unknown {
+  const fenced = [...text.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/g)].map((m) => m[1]);
+  for (const c of fenced.reverse()) {
+    try {
+      const v = JSON.parse(c);
+      if (v && typeof v === "object" && !Array.isArray(v)) return v;
+    } catch {
+      /* not JSON */
+    }
+  }
+  // Bare: try each "{" from the end, matched to its closing brace.
+  for (let i = text.lastIndexOf("{"); i >= 0; i = text.lastIndexOf("{", i - 1)) {
+    let depth = 0;
+    let inStr = false;
+    for (let j = i; j < text.length; j++) {
+      const ch = text[j];
+      if (inStr) {
+        if (ch === "\\") j++;
+        else if (ch === '"') inStr = false;
+      } else if (ch === '"') inStr = true;
+      else if (ch === "{") depth++;
+      else if (ch === "}" && --depth === 0) {
+        try {
+          const v = JSON.parse(text.slice(i, j + 1));
+          if (v && typeof v === "object" && !Array.isArray(v) && "summary" in v) return v;
+        } catch {
+          /* keep looking */
+        }
+        break;
+      }
+    }
+    if (i === 0) break;
+  }
+  return undefined;
+}
+
 export class ClaudeLead implements LeadAgent {
   constructor(private maxTurns = 15, private maxUsd = 1, private q: QueryFn = query) {}
 
@@ -92,12 +142,21 @@ export class ClaudeLead implements LeadAgent {
     // The lead reads only the game folder and the skills: the task text comes
     // from players, and the game holds earlier worker output.
     const guard = makeWorkerGuard(input.gameDir, [SKILLS_DIR]);
+    // StructuredOutput is the SDK's own end-turn tool for outputFormat: it
+    // only carries the plan back, touches no files, and must not be denied
+    // (the first live runs ended "success" with no plan because it was).
     const readOnly = (tool: string, toolInput: Record<string, unknown>) =>
-      ["Read", "Glob", "Grep"].includes(tool) ? guard(tool, toolInput) : ({ allow: false, reason: `lead cannot use ${tool}` } as const);
+      tool === OUTPUT_TOOL
+        ? ({ allow: true } as const)
+        : ["Read", "Glob", "Grep"].includes(tool)
+          ? guard(tool, toolInput)
+          : ({ allow: false, reason: `lead cannot use ${tool}` } as const);
     const given = input.acceptance?.length ? `\nAcceptance criteria from the caller (keep all):\n- ${input.acceptance.join("\n- ")}` : "";
     const r = await collect(
       this.q({
-        prompt: `Task: ${input.task}${given}\n\nThe game folder is your current directory. Read it, then return the plan.`,
+        prompt:
+          `Task: ${input.task}${given}\n\nThe game folder is your current directory. Read it, then return the plan ` +
+          `(summary, steps, acceptance). If no output tool is offered, end your reply with the plan as one JSON object.`,
         options: {
           ...baseOptions(),
           model: profile.model || MODELS.lead,
@@ -117,7 +176,7 @@ export class ClaudeLead implements LeadAgent {
       }),
     );
     if (r.subtype !== "success") throw new Error(`lead failed: ${r.subtype}`);
-    const plan = PlanSchema.parse(r.structured_output);
+    const plan = leadPlan(r.structured_output, r.result);
     // The caller's criteria always survive, whatever the lead returned.
     for (const a of input.acceptance ?? []) if (!plan.acceptance.includes(a)) plan.acceptance.unshift(a);
     return { plan, usage: usageOf(r) };

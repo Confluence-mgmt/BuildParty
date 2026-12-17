@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ClaudeJudge, ClaudeLead, ClaudeWorker, type JudgeClient, type QueryFn } from "../src/claude.ts";
+import { ClaudeJudge, ClaudeLead, ClaudeWorker, lastJsonObject, leadPlan, OUTPUT_TOOL, type JudgeClient, type QueryFn } from "../src/claude.ts";
 import { PNG_1PX } from "../src/fake.ts";
 
 type Captured = { prompt: string; options: Record<string, any> };
@@ -43,6 +43,33 @@ test("lead: Opus, read-only tools, structured plan, caller criteria kept", async
   const h = await o.hooks.PreToolUse[0].hooks[0]({ hook_event_name: "PreToolUse", tool_name: "Grep", tool_input: { pattern: "KEY", path: "/home" } }, "id", sig);
   assert.equal(h.hookSpecificOutput.permissionDecision, "deny");
   assert.deepEqual(r.usage, { costUsd: 0.12, turns: 4 });
+});
+
+test("lead: the SDK's StructuredOutput tool is allowed (first live run: success with no plan)", async () => {
+  const seen: Captured[] = [];
+  const lead = new ClaudeLead(10, 0.5, fakeQuery({ subtype: "success", result: "", structured_output: plan }, seen));
+  await lead.plan({ task: "t", gameDir: "/g" });
+  const o = seen[0].options;
+  const sig = { signal: new AbortController().signal };
+  assert.equal(OUTPUT_TOOL, "StructuredOutput");
+  assert.equal((await o.canUseTool(OUTPUT_TOOL, plan, sig)).behavior, "allow");
+  const h = await o.hooks.PreToolUse[0].hooks[0]({ hook_event_name: "PreToolUse", tool_name: OUTPUT_TOOL, tool_input: plan }, "id", sig);
+  assert.notEqual(h.hookSpecificOutput?.permissionDecision, "deny");
+  assert.match(seen[0].prompt, /JSON object/);
+});
+
+test("lead: no structured output falls back to the JSON in its reply", async () => {
+  const text = "I read the project.\n\n```json\n" + JSON.stringify(plan) + "\n```";
+  const lead = new ClaudeLead(10, 0.5, fakeQuery({ subtype: "success", result: text }, []));
+  const r = await lead.plan({ task: "t", gameDir: "/g" });
+  assert.deepEqual(r.plan, plan);
+  // Bare JSON with braces inside strings, after other braces.
+  const bare = `Notes {not json}. Plan: {"summary": "a {b} c", "steps": ["x \\"}\\" y"], "acceptance": ["z"]}`;
+  assert.deepEqual(lastJsonObject(bare), { summary: "a {b} c", steps: ['x "}" y'], acceptance: ["z"] });
+  assert.deepEqual(leadPlan(undefined, bare).acceptance, ["z"]);
+  assert.throws(() => leadPlan(undefined, "I could not decide."), /lead returned no plan/);
+  assert.throws(() => leadPlan(undefined, '{"summary": 1}'));
+  assert.equal(lastJsonObject("{"), undefined);
 });
 
 test("worker: Sonnet, caps passed to the SDK, no shell, guard denies writes outside the copy", async () => {

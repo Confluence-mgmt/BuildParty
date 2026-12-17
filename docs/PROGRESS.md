@@ -18,7 +18,13 @@ Every PR updates this file. Workers: read this first, then your task file in
 
 ## In progress
 
-None.
+- T-08 (end to end). First step, own small PR: the lead's plan fix. The
+  first live harness runs (runs 49991714174, 49996587344) ended at $0
+  because the lead session finished "success" with no plan: the Agent SDK
+  returns `outputFormat` results through its `StructuredOutput` tool, which
+  the lead's read-only guard denied. The lead now allows that tool and, if
+  no structured output arrives, parses the plan from the JSON in its reply
+  (`leadPlan` in `server/harness/src/claude.ts`).
 
 ## Next (M0 and M1)
 
