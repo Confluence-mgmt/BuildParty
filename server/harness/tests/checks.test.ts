@@ -212,6 +212,7 @@ test("provideGut replaces a cache folder left without a stamp and keeps a ready 
     writeFileSync(join(f.repo, "scripts/ci/install-gut.sh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
     rmSync(join(f.copy, "addons"), { recursive: true, force: true });
     assert.equal(provideGut(f.copy, f.repo, f.cache), "");
+    assert.ok(existsSync(join(f.copy, "addons/gut/.bp-version")), "GUT copied from the ready cache");
   } finally {
     rmSync(f.root, { recursive: true, force: true });
   }

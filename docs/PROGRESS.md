@@ -186,11 +186,14 @@ Every PR updates this file. Workers: read this first, then your task file in
   only acceptance criteria that can be seen or measured, never log lines
   like "music started". Also, the `2d-rpg` kit is still broken headless, so
   the mushroom idea needs another kit or a fixed `2d-rpg`.
-- **Recommended next batch (needs Mike's go):** after T-08c lands at $0,
+- **Recommended next batch (needs Mike's go):** after T-08c lands at $0
+  and the mushroom idea has a working kit (fix `2d-rpg` or pick another),
   run one $0 dry run, then the three acceptance ideas at budget $8 each.
   That is at most $24 plus about $3 for the flow, so **about $27, which
-  takes the month to about $68, past the $50 line.** A cheaper check is
-  crate and robots at budget $4: **about $9, to about $50.**
+  takes metered spend to about $68, past the $50 line.** A cheaper check is
+  crate and robots at budget $4: **about $9, to about $50.** Both month
+  figures are metered spend only; the unmetered question flow so far may
+  add up to about $9.
 - The game PRs were not opened: the repo setting "Allow GitHub Actions to
   create and approve pull requests" is off (needs Mike; the play links work
   without it).
