@@ -13,7 +13,7 @@ import { explainEvent, explainNotice } from "./explain.ts";
 import { addTurn, note, type BuddyRecord, type Draft, type Relay, type Stage } from "./memory.ts";
 import type { BuddyModel, ModelContext, RouteIntent, SpendMeter } from "./model.ts";
 import type { BoardEvent, BoardPort, BuddyAction, NoticeInput } from "./types.ts";
-import { fit, guessIntent, isDone, isDrop, quickReaction, readConsent } from "./words.ts";
+import { fit, guessIntent, isDone, isDrop, isQuestion, quickReaction, readConsent } from "./words.ts";
 
 /** The T-06 ideate steps the buddy interviews with (tone, scope and realize come later, as a group). */
 export const IDEATE_STEPS: StepId[] = ["pitch", "vibe", "genre", "coreLoop", "mechanics"];
@@ -256,6 +256,14 @@ export class Buddy {
       await this.say(`No problem, nothing's posted. What should I change? (Or say "drop it".)`);
       return;
     }
+    // A question gets an answer and the same ask again. Never post.
+    if (isQuestion(text)) {
+      this.rec.data.asks++;
+      await this.say(
+        `${this.phaseLine()} The Board is where everyone's cards go so the group can vote; nothing goes there unless you say yes.\nMay I post "${draft.title}" to the Board? Yes, no, or tell me what to change.`,
+      );
+      return;
+    }
     // Unclear: a real sentence is a change request; anything else, ask again. Never post.
     if (text.trim().split(/\s+/).length >= 3) return this.edit(text);
     this.rec.data.asks++;
@@ -269,6 +277,10 @@ export class Buddy {
       return this.idle(text);
     }
     if (isDrop(text)) return this.drop(draft);
+    if (text.includes("?")) {
+      await this.say(`Tell me what to change on "${draft.title}" in your own words, like "make it about a sleepy dragon", or say "drop it".`);
+      return;
+    }
     const ip = findIp(text);
     if (ip) {
       await this.say(`I can't put "${ip.name}" on a card: we keep everything original. How about: ${ip.take} Tell me what to change, in your own words.`);
@@ -284,6 +296,8 @@ export class Buddy {
     } else {
       next = { ...draft, oneLine: fit(text, 200) };
     }
+    // A title that inherited a named game (from the card it reacts to) is rebuilt, or the card could never post.
+    if (findIp(next.title)) next = { ...next, title: draft.purpose === "objection" ? "A worry" : "An add-on", aboutTitle: undefined };
     await this.showDraft(next);
   }
 
@@ -394,12 +408,12 @@ export class Buddy {
       const isWorry = intent === "objection";
       const draft: Draft = {
         kind: isWorry ? "objection" : "idea",
-        title: fit(`${isWorry ? "Worry about" : "Add to"} ${about.title}`, 60),
+        title: findIp(about.title) ? (isWorry ? "A worry" : "An add-on") : fit(`${isWorry ? "Worry about" : "Add to"} ${about.title}`, 60),
         oneLine: line,
         refs,
         then: about.then,
         purpose: isWorry ? "objection" : "addon",
-        aboutTitle: about.title,
+        aboutTitle: findIp(about.title) ? undefined : about.title,
       };
       this.set(about.then);
       return this.showDraft(draft);

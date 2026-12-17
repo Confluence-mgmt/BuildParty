@@ -66,12 +66,14 @@ export class BuddyHub implements BuddyGateway {
         const model = this.o.modelFor?.(memberId, meter);
         return new Buddy(memberId, rec, { port: this.board, model, meter, maxTurns: this.o.maxTurns ?? DEFAULT_MAX_TURNS });
       })();
+      // A failed start (no port yet) must not stick: the next call tries again.
+      b.catch(() => this.buddies.delete(memberId));
       this.buddies.set(memberId, b);
     }
     return b;
   }
 
-  /** Members other than the director, from the live Board. */
+  /** Every member on the live Board (the Director is never a member). */
   private memberIds(): string[] {
     return this.board.state().members.map((m) => m.id);
   }

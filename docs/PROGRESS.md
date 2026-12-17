@@ -243,7 +243,7 @@ from one sentence.
   words). Dispatch events after `act` returns, not inside it. Give the hub a
   SQLite `MemoryStore` so buddies survive restarts. `BuddyGateway` and
   `PartyLink` are copied from T-10's branch into `src/types.ts`: switch the
-  import once T-10 merges.
+  import once T-10 merges, and confirm `act` takes the names `addCard` and `vote` (`portFromLink`).
 - **Buddy follow-ups (not done in T-12).** Add `suite: buddy` to
   `.github/workflows/harness-live.yml` running `make buddy-live` (under $1;
   T-12 had no `.github` access), and run it once. The T-06 flow still parks

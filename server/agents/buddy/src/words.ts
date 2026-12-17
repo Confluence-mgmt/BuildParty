@@ -9,23 +9,35 @@ const NORM = (s: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-const NEG = /\b(no|nope|nah|not|don't|dont|do not|never|wait|hold on|hold off|stop|cancel|change|edit|tweak|rather not)\b/;
-const YES_START = /^(yes|y|yep|yeah|yup|ya|sure|ok|okay|k|go ahead|go for it|post it|post|do it|please do|please|sounds good|looks good|perfect|great|ship it|absolutely|definitely|of course|yes please|send it)\b/;
+const YES_PHRASE =
+  "(?:yes|y|yep|yeah|yup|ya|sure|ok|okay|k|go ahead|go for it|post it|do it|please do|sounds good|looks good|perfect|great|ship it|absolutely|definitely|of course|send it|yes post it|ok post it|sure post it|yes go ahead|ok go ahead|sure go ahead|yes do it|ok do it)";
+/** The whole message is a yes phrase, optionally with "please"/"thanks" around it. Nothing else. */
+const YES_ONLY = new RegExp(`^(?:(?:please|pls) )?${YES_PHRASE}(?: (?:please|pls|thanks|thank you|now))?$`);
 const NO_START = /^(no|n|nope|nah|not yet|not really|wait|hold on|hold off|stop|don't|dont|do not|cancel|rather not|change|edit|tweak)\b/;
+const NEG = /\b(no|nope|nah|not|don't|dont|do not|never|wait|hold|stop|cancel|change|edit|tweak|but|except|if|unless|later|instead|shorter|longer)\b/;
 
 export type Consent = "yes" | "no" | "unclear";
 
-/** "yes", "no" or "unclear". A yes with any hedge ("yes but change...") is a no. */
+/**
+ * "yes" only when the whole message is a yes phrase ("yes", "sure", "ok post
+ * it", "yes please"). A question, a hedge or any extra content is never a
+ * yes: "no" when it starts with a no or carries a change ("yes but...",
+ * "ok, just make the title shorter"), else "unclear".
+ */
 export function readConsent(text: string): Consent {
+  if (text.includes("?")) return /^\s*(no|nope|nah)\b/i.test(text) ? "no" : "unclear";
   const t = NORM(text);
   if (!t) return "unclear";
-  if (YES_START.test(t)) {
-    const rest = t.replace(YES_START, "");
-    if (NEG.test(rest) || /\bbut\b/.test(rest)) return "no";
-    return "yes";
-  }
+  if (YES_ONLY.test(t)) return "yes";
   if (NO_START.test(t)) return "no";
+  const first = new RegExp(`^${YES_PHRASE}\\b`).test(t);
+  if (first && NEG.test(t)) return "no";
   return "unclear";
+}
+
+/** A question to the buddy (not an answer). */
+export function isQuestion(text: string): boolean {
+  return text.includes("?") || /^(what|why|how|who|where|when|can|could|is|are|do|does|explain)\b/.test(NORM(text));
 }
 
 /** Dropping a draft entirely. */

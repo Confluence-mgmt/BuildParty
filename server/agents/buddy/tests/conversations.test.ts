@@ -135,6 +135,27 @@ describe("friend says no", () => {
     assert.equal(p.posts().length, 0);
   });
 
+  it("a hedged ok or a question at the consent step never posts", async () => {
+    const p = new TestParty([MIKE, ANA]);
+    await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+    await p.chat("m1", "ok, just make the title shorter");
+    assert.equal(p.posts().length, 0);
+    assert.match(p.last("m1"), /What should I change/);
+    await p.chat("m1", "drop it");
+
+    await interview(p, "m2", "A tiny racing game on a kitchen table");
+    await p.chat("m2", "what is the board?");
+    assert.equal(p.posts().length, 0);
+    assert.match(p.last("m2"), /nothing goes there unless you say yes/);
+    assert.match(p.last("m2"), /May I post/);
+    assert.doesNotMatch(p.last("m2"), /What is the board/, "the question did not become the card");
+    await p.chat("m2", "yes?", "okay so what happens next?", "sure, what's a pitch card?");
+    assert.equal(p.posts().length, 0);
+    await p.chat("m2", "yes");
+    assert.equal(p.posts().length, 1);
+    assert.match(p.cardsBy("m2")[0].oneLine, /kitchen table/);
+  });
+
   it("an edit then a yes posts the edited card", async () => {
     const p = new TestParty([MIKE, ANA]);
     await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
@@ -179,6 +200,22 @@ describe("IP request", () => {
     assert.doesNotMatch(p.last("m1"), /May I post/);
     await p.chat("m1", "yes");
     assert.equal(p.posts().length, 1, "only the first pitch");
+  });
+});
+
+describe("reacting to a card that names IP", () => {
+  it("the worry card gets an original title and can still be posted", async () => {
+    const p = new TestParty([MIKE, ANA]);
+    await interview(p, "m2", "A tiny racing game on a kitchen table");
+    await p.chat("m2", "yes");
+    p.postAs("m1", "Mario kart vibes", "Race tiny cars around a kitchen table.");
+    await p.settle();
+    await p.chat("m2", "I'm worried the table is too small to race on");
+    noIp(p.last("m2"));
+    await p.chat("m2", "yes");
+    const worry = p.cardsBy("m2").find((c) => c.kind === "objection");
+    assert.ok(worry, "posted");
+    noIp(worry!.title);
   });
 });
 

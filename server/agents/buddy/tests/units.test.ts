@@ -15,13 +15,19 @@ import { TestParty, must } from "./helpers.ts";
 
 describe("consent", () => {
   it("only a clear yes is a yes", () => {
-    for (const y of ["yes", "Yes!", "yep", "sure", "ok", "Okay.", "go ahead", "post it", "yes please", "sounds good", "do it"]) {
+    for (const y of ["yes", "Yes!", "yep", "sure", "ok", "Okay.", "go ahead", "post it", "yes please", "sounds good", "do it", "ok post it", "please do", "yes 🎉"]) {
       assert.equal(readConsent(y), "yes", y);
     }
     for (const n of ["no", "nope", "not yet", "wait", "yes but change the title", "ok but shorter", "sure, don't post yet", "don't", "hold on", "yes, no wait"]) {
       assert.equal(readConsent(n), "no", n);
     }
     for (const u of ["", "hmm", "maybe", "what?", "🤔", "the title is fun"]) assert.equal(readConsent(u), "unclear", u);
+    // Hedges, questions and extra content are never a yes (review of PR 15).
+    for (const t of [
+      "ok, just make the title shorter", "sounds good except the title", "yes if it stays short", "okay so what happens next?",
+      "sure, what's a pitch card?", "please explain", "great question, what is the board", "yes?", "ok?", "post it later",
+      "yes and also add a dragon", "sure thing but later", "k whatever",
+    ]) assert.notEqual(readConsent(t), "yes", t);
   });
 
   it("quick reactions and model-free intents", () => {
@@ -169,6 +175,18 @@ describe("ClaudeBuddyModel (fake client)", () => {
     await new ClaudeBuddyModel(new SpendMeter(1), client).chat({ buddyName: "b", friendName: "f", summary: [], turns: [], purpose: "greet", draft: "hi" });
     assert.match(system, /May I\.\.\.\?/);
     assert.match(system, /Originals only/);
+  });
+});
+
+describe("hub start-up", () => {
+  it("a call before attach() fails, and the buddy works once the link is attached", async () => {
+    const helper = new TestParty([{ id: "m1", name: "Mike" }, { id: "m2", name: "Ana" }]);
+    const hub = new BuddyHub();
+    await assert.rejects(hub.onMemberJoined("m1"), /attach/);
+    const said: string[] = [];
+    hub.attach({ partyId: "p1", board: () => helper.board, say: (_id, t) => void said.push(t), act: () => ({ ok: false, error: { code: "not-allowed", message: "x" } }) });
+    await hub.onMemberJoined("m1");
+    assert.match(said[0], /Mike/);
   });
 });
 
