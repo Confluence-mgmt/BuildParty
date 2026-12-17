@@ -19,7 +19,7 @@ export function PartyPanel({ board, me, send, inviteUrl, game, worlds }: { board
         <a href="/account">Save my stuff</a> to keep this party on any device.
       </p>
       <Members board={board} me={me} />
-      <WorldPanel game={game} send={send} />
+      <WorldPanel game={game} send={send} who={me ? { id: me, name: board.members.find((m) => m.id === me)?.name } : undefined} />
       {canSteer(board, me) && <HostControls board={board} me={me!} send={send} />}
       {worlds && <ContinueWorlds api={worlds} isHost={me === board.party.hostId} />}
       <StatusLines board={board} />

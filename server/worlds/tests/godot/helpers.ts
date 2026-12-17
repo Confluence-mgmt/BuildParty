@@ -23,9 +23,9 @@ export function godot(): string {
   return (godotPath = r.stdout.trim());
 }
 
-/** A scratch copy of a game, imported. Remove with rmSync when done. */
+/** A scratch copy of a game (a folder under games/, e.g. "mp-smoke" or "_kits/arena"), imported. Remove with rmSync when done. */
 export function gameCopy(name = "mp-smoke"): string {
-  const dir = mkdtempSync(join(tmpdir(), `bp-world-${name}-`));
+  const dir = mkdtempSync(join(tmpdir(), `bp-world-${name.replace(/[^\w-]/g, "-")}-`));
   const src = join(REPO, "games", name);
   cpSync(src, dir, {
     recursive: true,
