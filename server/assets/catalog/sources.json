@@ -1,0 +1,34 @@
+{
+  "$comment": "Real CC0 sources mirrored by `npm run catalog -- build`. Licences checked on each site 2026-12-17 (docs/decisions/0052-asset-licences.md). Pin `sha256` (or let the first download pin it in catalog.lock.json). Quaternius serves packs from its own site through external download buttons: add a `download` zip URL per pack after checking it, or the pack is skipped with a note.",
+  "kenney": {
+    "source": "kenney",
+    "author": "Kenney",
+    "licence": "CC0 1.0 Universal",
+    "hosts": ["kenney.nl"],
+    "packs": [
+      { "pack": "pixel-platformer", "title": "Pixel Platformer", "page": "https://kenney.nl/assets/pixel-platformer", "styleTags": ["pixel-art", "2d", "platformer"] },
+      { "pack": "tiny-dungeon", "title": "Tiny Dungeon", "page": "https://kenney.nl/assets/tiny-dungeon", "styleTags": ["pixel-art", "2d", "top-down"] },
+      { "pack": "tiny-town", "title": "Tiny Town", "page": "https://kenney.nl/assets/tiny-town", "styleTags": ["pixel-art", "2d", "top-down"] },
+      { "pack": "ui-pack", "title": "UI Pack", "page": "https://kenney.nl/assets/ui-pack", "styleTags": ["flat", "ui"] },
+      { "pack": "interface-sounds", "title": "Interface Sounds", "page": "https://kenney.nl/assets/interface-sounds", "styleTags": ["sfx", "ui"] },
+      { "pack": "impact-sounds", "title": "Impact Sounds", "page": "https://kenney.nl/assets/impact-sounds", "styleTags": ["sfx"] },
+      { "pack": "platformer-kit", "title": "Platformer Kit", "page": "https://kenney.nl/assets/platformer-kit", "styleTags": ["low-poly", "3d", "platformer"] },
+      { "pack": "nature-kit", "title": "Nature Kit", "page": "https://kenney.nl/assets/nature-kit", "styleTags": ["low-poly", "3d", "nature"] },
+      { "pack": "mini-dungeon", "title": "Mini Dungeon", "page": "https://kenney.nl/assets/mini-dungeon", "styleTags": ["low-poly", "3d", "dungeon"] },
+      { "pack": "blaster-kit", "title": "Blaster Kit", "page": "https://kenney.nl/assets/blaster-kit", "styleTags": ["low-poly", "3d", "sci-fi"] }
+    ]
+  },
+  "quaternius": {
+    "source": "quaternius",
+    "author": "Quaternius",
+    "licence": "CC0 1.0 Universal",
+    "hosts": ["quaternius.com"],
+    "packs": [
+      { "pack": "ultimate-monsters", "title": "Ultimate Monsters", "page": "https://quaternius.com/packs/ultimatemonsters.html", "styleTags": ["low-poly", "3d", "animated", "characters"] },
+      { "pack": "ultimate-platformer", "title": "Ultimate Platformer Pack", "page": "https://quaternius.com/packs/ultimateplatformer.html", "styleTags": ["low-poly", "3d", "platformer"] },
+      { "pack": "stylized-nature", "title": "Stylized Nature MegaKit", "page": "https://quaternius.com/packs/stylizednaturemegakit.html", "styleTags": ["low-poly", "3d", "nature"] }
+    ]
+  },
+  "polyhaven": { "limit": 200, "resolution": "1k" },
+  "ambientcg": { "limit": 100, "attribute": "1K-PNG" }
+}

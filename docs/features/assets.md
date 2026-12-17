@@ -1,0 +1,123 @@
+# Assets
+
+Free library first, generation second. Nobody builds art from scratch. A party's agents search a catalog of free
+game assets (models, sprites, textures, sounds, fonts) from Kenney,
+Quaternius, Poly Haven and ambientCG, pick one, and import it into the game
+with its licence and credit tracked. Only when nothing fits does the asset
+router (T-25) generate an image, and with no image key it draws a
+placeholder. Everything works with no keys.
+
+## What it does
+
+- **Catalog** (`server/assets/catalog/`): one card per asset with id,
+  source, page URL, SPDX licence, licence class, author, credit line, kind
+  (`2d`, `3d`, `audio`, `font`, `texture`), tags, style tags, formats,
+  preview, size (triangles, pixels, bytes) and sprite-sheet frames.
+- **Licence classes** (decision 0052): A remixable (CC0, OFL fonts), B
+  credit (CC-BY 3.0/4.0), C private only (Fab, Mixamo, paid, uploads), X
+  refused (NC, ND, SA, GPL art, unknown, NoAI for model edits). X never
+  enters the catalog.
+- **Tools** (`server/assets/tools/`), plain functions plus tool specs
+  (`ASSET_TOOL_SPECS`: `assets_search`, `assets_get`, `assets_import`):
+  - `search(query, filters)`: keyword plus synonyms; Haiku 5.5 expands the
+    query and re-ranks the top 20 when `BUILDPARTY_MODELS=live` and a key
+    exist. Filters: kind, source, licence classes (default A and B), style
+    tags, formats, limit.
+  - `get(id)`: the full card.
+  - `import(id, gameDir, game)`: copies the files into
+    `assets/library/<source>/<pack>/`, writes Godot `.import` files (GLB and
+    glTF scenes, OBJ meshes, PNG textures, OGG/WAV/MP3 audio, fonts), a
+    `SpriteFrames` `.tres` for sprite sheets, a `library` line in
+    `.buildparty/assets.json` and `.buildparty/credits.json`. Class C is
+    refused unless the game is private, not remixable and not in the gallery
+    (unknown = strictest).
+  - `credits(gameDir)`: credits screen data from the manifest only.
+- **Router fixes from Rosebud** (`server/assets/src/`): references as URLs
+  (game files flattened onto white and served from `.buildparty/refs/`;
+  base64 refused; OpenAI gets them on the edits endpoint as `image_url`),
+  background removal by flood fill from the four corners, "No drop shadows"
+  in every transparent prompt, blank answers rejected (under 0.5% visible
+  pixels or one flat colour; retry, next provider, placeholder; a blank
+  answer still counts against the budget, and each retry is reserved),
+  unique temp files for every write. Local references need a public https
+  `BP_ASSET_BASE_URL`; without one they are dropped with a note instead of
+  sent to a paid call. A reference that is a symlink out of the game is
+  refused. Material maps (kind `texture`) import with mipmaps, normal maps
+  marked as normal maps.
+
+Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
+[0025](../decisions/0025-asset-router.md) (router),
+[0052](../decisions/0052-asset-licences.md) (licence classes, sources).
+
+## How it works
+
+1. `npm run catalog -- build` (in `server/assets`) reads
+   `catalog/sources.json` and mirrors each source into the ObjectStore
+   (`BP_ASSET_CATALOG_DIR`, default `data/asset-catalog`, git-ignored;
+   T-28's `LocalObjectStore`, R2 later). Downloads go through
+   `CachedFetcher`: one generic User-Agent, 250 ms between requests, cached
+   by URL, sha256 pinned in the committed `server/assets/catalog/catalog.lock.json`
+   (a changed file is refused; commit the lock after a real mirror). Redirects
+   must stay on https; bodies are capped while streaming.
+   Packs are zips (fflate, MIT); zip entries that leave the pack are refused.
+2. Each pack is classified from every licence file in it (else the source's
+   stated licence): one refused file, two that disagree, or one text naming
+   two licence families refuses the whole pack. It is split into assets
+   (same model in GLB and OBJ = one card; same name in two real folders =
+   two cards;
+   glTF `.bin` and textures go with their model, previews are not assets),
+   and stored. Refused packs are listed with the reason in the index.
+3. `catalog/index.json` in the store holds every card. `Catalog.open(store)`
+   loads it; `openAssetTools()` gives the tool object.
+4. `npm run catalog -- search "wooden crate" --kind 3d` and `-- stats` for a
+   quick look.
+
+## How to test it
+
+- `make assets-test` (in `make test`, so in `ci`, all dry, $0):
+  - `server/assets/catalog/tests/`: licence table; fixture packs for the 4
+    CC0 sources are indexed through the real adapters (a fixture network
+    answers the real URLs); NC, SA and no-licence packs refused; CC-BY gets
+    class B and a credit line; User-Agent on every request; cache and pin;
+    changed file refused; zip escape refused.
+  - `server/assets/tools/tests/`: search relevance and filters, mocked Haiku
+    expand and re-rank, fallback when it fails, Messages API call shape,
+    import of GLB, glTF with `.bin`, PNG sheet, OGG, WAV, OBJ; manifest
+    credit; credits data; class C refused for gallery, public, link and
+    remixable games.
+  - `server/assets/tests/rosebud-fixes.test.ts`: one test per router fix.
+  - `server/assets/tools/tests/godot/`: real `godot --import` of an imported
+    GLB, glTF, PNG sheet (4-frame SpriteFrames), OGG and WAV in a copy of
+    `games/smoke`, then each loads as the right type.
+- Fixture packs: `server/assets/catalog/fixtures/` (made by
+  `fixtures/make.ts`, tiny, CC0, ours).
+
+## Limits
+
+- The real mirror has not run yet: this sandbox's network allows none of
+  the four sites, and `ci` stays dry. It runs wherever those hosts are
+  reachable (a dev machine, the hosted server); nothing needs Mike.
+- Quaternius packs link to external download buttons; a pack with no zip
+  link on its page needs a checked `download` URL in `sources.json`.
+- Poly Haven HDRIs and ambientCG non-material types are skipped for now.
+- Search is keyword plus Haiku, no embeddings: fine for thousands of cards.
+- Licence enforcement at publish and remix, and bring-your-own (class C),
+  are T-52b. The asset browser in the Party Room is UI-8. Worker
+  registration of the tools is T-54b / T-53.
+
+## Borrowed from
+
+- Summer Engine's agent asset tools (`summer_assets_search`, `assets_get`,
+  `import_asset`; docs.summerengine.com/ai-tools/mcp-asset-search): the
+  search, get, import tool shape and a `license` field per asset.
+- Rosebud's asset pipeline write-up
+  (lab.rosebud.ai/engineering/building-ai-asset-pipeline): the six router
+  fixes (URL references, flatten to white, corner flood fill, no drop
+  shadows, blank rejection, unique temp files).
+- SceneAgent (arXiv 2611.17821): agents retrieve from an offline-indexed
+  catalog and inspect before placing, instead of generating.
+- Creative Commons "TASL" attribution practice (title, author, source,
+  licence) for credit lines.
+- Poly Haven public API docs (polyhaven.com/our-api) and ambientCG API v3
+  docs (docs.ambientcg.com/api/v3) for request shapes and terms.
+- fflate (MIT) for zips; T-28's ObjectStore; T-25's texture `.import` writer.

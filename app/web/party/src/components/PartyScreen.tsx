@@ -43,12 +43,14 @@ export interface PartyScreenProps {
   remix?: RemixApi;
   /** T-31: the party's content level (host only). */
   level?: PartyLevelApi;
-  /** T-32b: the host's budget meter. */
+  /** T-48: the host's usage meter (T-32b's meter, worded as usage). */
   budget?: BudgetApi;
+  /** T-48: an admin account also sees dollars. */
+  admin?: boolean;
 }
 
 /** The lobby: Board, buddy chat and party panel; pure over the view. */
-export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds, callouts, remix, level, budget }: PartyScreenProps) {
+export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds, callouts, remix, level, budget, admin }: PartyScreenProps) {
   const [tab, setTab] = useState<TabKey>("chat");
   const id = useId();
   // T-21: a call-out from the game (a "Play here" frame or a game tab of this site) opens the sheet.
@@ -90,7 +92,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
     board: (
       <>
         <CatchUpCard board={board} me={me} send={send} onChat={() => setTab("chat")} />
-        <NowPanel board={board} me={me} session={view.session} send={send} />
+        <NowPanel board={board} me={me} session={view.session} send={send} usage={budget} />
         <CalloutsPanel board={board} callouts={view.session?.callouts} />
         <BoardPanel board={board} me={me} send={send} onChat={layout === "phone" ? () => setTab("chat") : focusChat} />
       </>
@@ -105,6 +107,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
         worlds={worlds}
         level={level}
         budget={budget}
+        admin={admin}
         onChat={layout === "phone" ? () => setTab("chat") : focusChat}
       />
     ),

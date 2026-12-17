@@ -11,6 +11,9 @@ import { chatAsks } from "../../buddy/src/asks.ts";
 import type { HarnessCall, HarnessOutcome } from "../src/adapter.ts";
 import { allVote, FRIENDS, newSession, TestLink } from "./helpers.ts";
 
+// T-48: what players and hosts read never talks money.
+const MONEY = /\bbudget|\bcosts?\b|\bspen[dt]|\bdollar|\$\s?\d/i;
+
 /** A harness that can hold one task in flight until the test lets it finish. */
 function heldHarness(holdTaskId?: string, costUsd = 0) {
   const calls: HarnessCall[] = [];
@@ -137,14 +140,17 @@ test("Cost runaway: a big build states its cost estimate first and waits for the
   const build = s.build().then(() => (done = true));
   await tick();
   assert.equal(h.calls.length, 0, "nothing runs before the yes");
-  assert.match(link.last("m1"), /Before the studio starts: this build is 8 tasks, about \$8\.00 \(around \$1\.00 each\)\. Go ahead\?/);
-  assert.match(link.last("m2"), /The build is about \$8\.00 for 8 tasks\. Waiting for Mike's OK/);
+  // T-48: plain words before a big job, never money (the estimate stays on the meter).
+  assert.match(link.last("m1"), /Before the studio starts: this is a big one, 8 tasks, so it'll take a while \(about (\d+ minutes|an hour|\d+ hours)\)\. Go ahead\?/);
+  assert.match(link.last("m2"), /This build is a big one \(8 tasks\)\. Waiting for Mike's OK/);
+  for (const m of ["m1", "m2"]) assert.doesNotMatch(link.last(m), MONEY, "no money words in the buddy's lines");
   const v = budgets.party("p1").view();
   assert.equal(v.asks.length, 1);
   assert.equal(v.asks[0].usd, 8);
   const [a] = hostAsk();
   assert.equal(await a.hear("not now"), true);
   assert.match(link.last("m1"), /OK, holding the build/);
+  assert.doesNotMatch(link.last("m1"), MONEY);
   await tick();
   assert.equal(h.calls.length, 0, "not now keeps it waiting");
   assert.equal(budgets.party("p1").view().asks[0].held, true);
@@ -198,7 +204,8 @@ test("budget threshold: at 100% the next task queues until the host raises the b
   assert.equal(h.calls.length, 2, "$4 spent of $5: the 3rd task ($2 estimate) waits");
   assert.equal(done, false);
   assert.equal(budgets.party("p1").view().waiting.length, 1);
-  assert.ok(link.state.status.some((l) => /waiting for budget/.test(l.text)));
+  assert.ok(link.state.status.some((l) => /paused until building resumes/.test(l.text)));
+  assert.ok(link.state.status.every((l) => !MONEY.test(l.text)), "status lines never talk money");
   budgets.party("p1").raise(30);
   await build;
   assert.equal(h.calls.length, 8);

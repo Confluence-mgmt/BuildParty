@@ -7,7 +7,7 @@ import { ContinueWorlds } from "./ContinueWorlds";
 import { ContentLevelPicker } from "./Safety";
 import type { PartyLevelApi } from "../net/safety";
 import type { BudgetApi } from "../lib/budget";
-import { BudgetMeter } from "./BudgetMeter";
+import { UsageMeter } from "./UsageMeter";
 import { ShareSheet } from "./ShareSheet";
 
 const v = PROTOCOL_VERSION;
@@ -22,6 +22,7 @@ export function PartyPanel({
   worlds,
   level,
   budget,
+  admin,
   onChat,
 }: {
   board: BoardState;
@@ -31,8 +32,10 @@ export function PartyPanel({
   game?: PartyGame;
   worlds?: WorldsApi;
   level?: PartyLevelApi;
-  /** T-32b: the host's budget meter (host token). */
+  /** T-48: the host's "Building this month" meter (host token). */
   budget?: BudgetApi;
+  /** T-48: the signed-in account is an admin: the meter also shows dollars. */
+  admin?: boolean;
   /** T-43: "Go solo" also opens the buddy chat. */
   onChat?: () => void;
 }) {
@@ -49,7 +52,7 @@ export function PartyPanel({
       </p>
       <Members board={board} me={me} />
       <WorldPanel game={game} send={send} who={me ? { id: me, name: board.members.find((m) => m.id === me)?.name } : undefined} />
-      {budget && me === board.party.hostId && <BudgetMeter api={budget} />}
+      {budget && me === board.party.hostId && <UsageMeter api={budget} admin={admin} />}
       {canSteer(board, me) && <HostControls board={board} me={me!} send={send} />}
       {level && me === board.party.hostId && <ContentLevelPicker api={level} />}
       {worlds && <ContinueWorlds api={worlds} isHost={me === board.party.hostId} />}
