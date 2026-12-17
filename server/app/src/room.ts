@@ -346,8 +346,14 @@ export class PartyRoom extends Room {
   private handle(client: Client, type: string | number, message: unknown): void {
     const memberId = this.memberOf.get(client.sessionId);
     if (!memberId) return;
-    // T-41: per member and per connection; a connection that keeps going past the limit is closed.
-    if (!this.connLimiter.take(client.sessionId) || !this.limiter.take(memberId)) return this.overLimit(client);
+    // T-41: per connection first: a connection that keeps going past its own limit is closed.
+    if (!this.connLimiter.take(client.sessionId)) return this.overLimit(client);
+    // The member's shared limit (several tabs): refused with a notice (at most the flood allowance), never closed,
+    // so one flooding tab cannot get the member's other tab closed.
+    if (!this.limiter.take(memberId)) {
+      if (this.floodLimiter.take(`m:${memberId}`)) this.notice(client, "warn", "slow down: too many messages", "rate-limited");
+      return;
+    }
     const parsed = ClientMessage.safeParse(message);
     if (!parsed.success) return this.notice(client, "warn", "invalid message", "invalid-input");
     const msg = parsed.data;

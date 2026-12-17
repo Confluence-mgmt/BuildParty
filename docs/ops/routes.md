@@ -21,7 +21,7 @@ Generated from `server/app/src/limits.ts` by `npm run routes` (in `server/app`).
 | write | 120/min, burst 40 | 60/min, burst 30 | 64 KB | 15 s |
 | read | 600/min, burst 200 | 600/min, burst 200 | 16 KB | 10 s |
 | static | 3000/min, burst 600 | none | 16 KB | 10 s |
-| upload | 20/min, burst 8 | 12/min, burst 6 | 2 MB | 60 s |
+| upload | 20/min, burst 8 | 12/min, burst 6 | 2 MB | 90 s |
 | admin | 120/min, burst 60 | 120/min, burst 60 | 16 KB | 15 s |
 | ws | 60/min, burst 30 | 60/min, burst 30 | n/a | 10 s |
 

@@ -145,6 +145,23 @@ test("each route class answers 429 with Retry-After past its per-client limit, a
   assert.equal((await req("GET", "/health", { ip: "192.0.2.99" })).status, 200);
 });
 
+test("upper-case paths and absolute-form request lines get their route's class (Express matches both)", async () => {
+  const g = new RequestGuard({ clientAddress: () => "192.0.2.70", limits: { admin: { perMinute: 1, burst: 2 }, read: { perMinute: 1, burst: 2 } } });
+  const at = (url: string, method = "GET") => g.check({ method, url, headers: {} } as never)?.status;
+  assert.deepEqual([at("/safety/admin/queue"), at("/SAFETY/Admin/Queue"), at("http://evil/safety/admin/queue")], [undefined, undefined, 429], "admin bucket shared by all spellings");
+  assert.deepEqual([at("/Parties/x/Game/Logs?limit=5"), at("/x/../parties/x/game/logs"), at("http://h/PARTIES/x/game/logs")], [undefined, undefined, 429], "read class");
+  // Route body caps hold for any spelling.
+  const big = (url: string) => new RequestGuard({ clientAddress: () => "192.0.2.71" }).check({ method: "POST", url, headers: { "content-length": "50000" } } as never)?.status;
+  assert.equal(big(`/PARTIES/p/worlds/w_0000000000000000/restore`), 413);
+  assert.equal(big(`http://h/parties/p/worlds/w_0000000000000000/RESTORE`), 413);
+  // Over HTTP too: the auth class (burst 3) is shared between spellings.
+  const codes = [];
+  for (const p of ["/auth/passkey/login/options", "/AUTH/passkey/login/options", "/Auth/Passkey/Login/Options", "/AUTH/PASSKEY/LOGIN/OPTIONS"]) {
+    codes.push((await post(p, {}, { origin: base }, "192.0.2.72")).status);
+  }
+  assert.equal(codes.at(-1), 429, `${codes}`);
+});
+
 test("the write class: 429 per client past its limit", async () => {
   const g = new RequestGuard({ clientAddress: () => "192.0.2.50", limits: { write: { perMinute: 1, burst: 2 } } });
   const fake = (h: Record<string, string> = {}) => ({ method: "POST", url: "/parties/p/invites", headers: h }) as never;
@@ -276,12 +293,22 @@ test("party room: a connection that keeps flooding is closed (4429); an oversize
   const p = (await post("/parties", { hostName: "Flo" }, {}, "192.0.2.60")).json;
   // The ws class allows 3 upgrades per address; the SDK connects from 127.0.0.1 without X-Forwarded-For.
   const ana = await (await Friend.join(ws, p.partyId, { name: "Flo", hostToken: p.hostToken })).ready();
+  // The same member's second tab: refused while the member's bucket is empty, but never closed.
+  const tab2 = await (await Friend.join(ws, p.partyId, { memberToken: ana.welcome!.memberToken })).ready();
+  let tab2Code = 0;
+  tab2.room.onLeave((c: number) => (tab2Code = c));
   let code = 0;
   ana.room.onLeave((c: number) => (code = c));
-  for (let i = 0; i < 200; i++) ana.send({ type: "set-mode", mode: i % 2 ? "everyone" : "inspire" });
+  for (let i = 0; i < 200; i++) {
+    ana.send({ type: "set-mode", mode: i % 2 ? "everyone" : "inspire" });
+    if (i % 13 === 0) tab2.send({ type: "set-mode", mode: "inspire" });
+  }
   await until(() => code !== 0, "closed for flooding");
   assert.equal(code, 4429);
-  assert.ok(ana.notices.filter((n) => n.code === "rate-limited").length <= 41, "notices stop at the flood allowance");
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(tab2Code, 0, "the innocent tab stays open");
+  await tab2.room.leave(true);
+  assert.ok(ana.notices.filter((n) => n.code === "rate-limited").length <= 82, "notices stop at the two flood allowances (connection, member)");
 
   const bo = await (await Friend.join(ws, p.partyId, { memberToken: ana.welcome!.memberToken })).ready();
   let gone = false;

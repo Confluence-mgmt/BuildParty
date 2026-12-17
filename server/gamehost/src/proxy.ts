@@ -208,6 +208,8 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): PlayPro
         const v = meter.feed(chunk);
         if (v) {
           // Stop forwarding, send the client a close frame, then drop both sides.
+          // If the game server was mid-frame, the close frame lands inside it and the
+          // browser reports 1006 instead of 1009/1008; either way the connection ends.
           client.off("data", forward);
           upstream.unpipe(client);
           if (client.writable) client.end(closeFrame(v.code, v.reason), () => end());

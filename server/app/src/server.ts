@@ -191,7 +191,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     snapshotEvery: config.snapshotEvery,
     reconnectSeconds: config.reconnectSeconds,
     buddies: opts.agents ? opts.agents(store) : (opts.buddies ?? stubBuddyFactory),
-    rate: opts.rate ?? { perSecond: 10, burst: 20 },
+    rate: opts.rate ?? { perSecond: WS_LIMITS.partyPerSecond, burst: WS_LIMITS.partyBurst },
     chatRate: opts.chatRate ?? { perSecond: 0.5, burst: 3 },
     joinRate: opts.joinRate ?? { perSecond: 0.2, burst: 10 },
     games,
@@ -365,7 +365,9 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     limitLoopback: opts.limitLoopback,
     onRefuse: (cls, status) => refused?.(cls, status),
   });
-  const detachGuard = httpServer ? guard.attach(httpServer, opts.timeouts) : undefined;
+  // Without the HTTP server there is nothing to guard: refuse to start rather than run unlimited.
+  if (!httpServer) throw new Error("T-41: the WebSocket transport has no HTTP server to put the request guard on");
+  const detachGuard = guard.attach(httpServer, opts.timeouts);
 
   const server = new Server({
     transport,

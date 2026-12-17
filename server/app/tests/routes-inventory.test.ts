@@ -13,6 +13,8 @@ import { classify, findRoute, pathRegex, ROUTES, WS_MESSAGES } from "../src/limi
 import { ROUTES_DOC, routesMarkdown } from "../src/routes-doc.ts";
 
 const REPO = join(import.meta.dirname, "..", "..", "..");
+/** Param names do not matter when matching code to inventory. */
+const norm = (p: string) => p.replace(/:[^/]+/g, ":").toLowerCase();
 
 /** Where each router is mounted (files not listed mount at the root). */
 const MOUNTS: Record<string, string> = {
@@ -44,7 +46,7 @@ interface Found {
 export function scanRoutes(): Found[] {
   const found: Found[] = [];
   const files = sources(join(REPO, "server")).filter((f) => /\/src\//.test(f));
-  const call = /\.(get|post|put|patch|delete|all|use)\(\s*(\[[^\]]*\]|"\/[^"]*"|'\/[^']*'|\/\^\\\/[^\n]*?\/,)/g;
+  const call = /\.(get|post|put|patch|delete|all|use)\(\s*(\[[^\]]*\]|"\/[^"]*"|'\/[^']*'|`\/[^`]*`|\/\^\\\/[^\n]*?\/,)/g;
   for (const abs of files) {
     const file = relative(REPO, abs);
     const text = readFileSync(abs, "utf8");
@@ -58,7 +60,8 @@ export function scanRoutes(): Found[] {
         found.push({ file, line, method, path: prefix, regex: true });
         continue;
       }
-      const paths = arg.startsWith("[") ? [...arg.matchAll(/["']([^"']+)["']/g)].map((x) => x[1]!) : [arg.slice(1, -1)];
+      // A template literal's ${...} parts are path parameters.
+      const paths = (arg.startsWith("[") ? [...arg.matchAll(/["'`]([^"'`]+)["'`]/g)].map((x) => x[1]!) : [arg.slice(1, -1)]).map((p) => p.replace(/\$\{[^}]*\}/g, ":param"));
       for (const p of paths) if (p.startsWith("/")) found.push({ file, line, method, path: p, regex: false });
     }
   }
@@ -82,9 +85,18 @@ test("every HTTP route in the server code has an inventory entry", () => {
       if (!ROUTES.some((r) => r.method === f.method && r.path.startsWith(full))) missing.push(where);
       continue;
     }
-    if (!ROUTES.some((r) => r.method === f.method && r.path === full)) missing.push(where);
+    if (!ROUTES.some((r) => r.method === f.method && norm(r.path) === norm(full))) missing.push(where);
   }
   assert.deepEqual(missing, [], `routes without an entry in server/app/src/limits.ts ROUTES (then run npm run routes):\n${missing.join("\n")}`);
+});
+
+test("routes are defined only in forms the scanner reads (no router.route() chains)", () => {
+  const offenders: string[] = [];
+  for (const abs of sources(join(REPO, "server")).filter((f) => /\/src\//.test(f))) {
+    const text = readFileSync(abs, "utf8");
+    for (const m of text.matchAll(/\.route\(\s*["'`]\//g)) offenders.push(`${relative(REPO, abs)}:${text.slice(0, m.index).split("\n").length}`);
+  }
+  assert.deepEqual(offenders, [], "write each method as app.get(\"/path\") etc. so the inventory test sees it");
 });
 
 test("every inventory entry is a real route (no stale entries)", () => {

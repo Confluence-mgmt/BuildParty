@@ -57,7 +57,7 @@ export const DEFAULT_LIMITS: Record<RouteClass, ClassLimit> = {
   // Game builds, images, the web app (a Godot web build is a dozen files, the gallery many covers).
   static: { perMinute: 3000, burst: 600, bodyBytes: 16 * KB, bodyTimeoutMs: 10_000 },
   // Screenshots and thumbnails.
-  upload: { perMinute: 20, burst: 8, perAccount: { perMinute: 12, burst: 6 }, bodyBytes: 2048 * KB, bodyTimeoutMs: 60_000 },
+  upload: { perMinute: 20, burst: 8, perAccount: { perMinute: 12, burst: 6 }, bodyBytes: 2048 * KB, bodyTimeoutMs: 90_000 },
   // Admin pages and metrics.
   admin: { perMinute: 120, burst: 60, perAccount: { perMinute: 120, burst: 60 }, bodyBytes: 16 * KB, bodyTimeoutMs: 15_000 },
   // WebSocket upgrades (party room, /play worlds); messages are capped per connection elsewhere.
@@ -248,10 +248,24 @@ export function pathRegex(path: string): RegExp {
     else if (p.startsWith(":")) body += "/[^/]+";
     else body += "/" + p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   });
-  return new RegExp(`^${body || "/"}/?$`);
+  // Case-insensitive, as Express routes are (no router sets caseSensitive).
+  return new RegExp(`^${body || "/"}/?$`, "i");
 }
 
 const compiled = ROUTES.map((r) => ({ r, re: pathRegex(r.path) }));
+
+/**
+ * The path a router sees: absolute-form request lines (`GET http://h/x`) and
+ * dot segments resolved, query dropped. Express accepts both forms, so the
+ * guard must classify them the same way.
+ */
+export function requestPath(url: string | undefined): string {
+  try {
+    return new URL(url ?? "/", "http://x").pathname || "/";
+  } catch {
+    return "/";
+  }
+}
 
 /** The inventory entry a request falls under (first match), or undefined (no such route). */
 export function findRoute(method: string, path: string): RouteEntry | undefined {
@@ -365,7 +379,7 @@ export class RequestGuard {
 
   /** The refusal for this request, or undefined when it may go on. Spends tokens. */
   check(req: IncomingMessage, upgrade = false): Refusal | undefined {
-    const path = (req.url ?? "/").split("?")[0]!;
+    const path = requestPath(req.url);
     const route = upgrade ? undefined : findRoute(req.method ?? "GET", path);
     const cls: RouteClass = upgrade ? "ws" : (route?.class ?? classify(req.method ?? "GET", path));
     const limit = this.limits[cls];
@@ -392,8 +406,7 @@ export class RequestGuard {
 
   /** Body deadline for a request that passed `check`. */
   bodyTimeout(req: IncomingMessage): number {
-    const path = (req.url ?? "/").split("?")[0]!;
-    return this.limits[classify(req.method ?? "GET", path)].bodyTimeoutMs;
+    return this.limits[classify(req.method ?? "GET", requestPath(req.url))].bodyTimeoutMs;
   }
 
   private refuse(cls: RouteClass, r: Refusal): Refusal {
@@ -451,7 +464,7 @@ export class RequestGuard {
       const ms = this.bodyTimeout(req);
       const timer = setTimeout(() => {
         if (req.complete) return;
-        this.o.onRefuse?.(classify(req.method ?? "GET", (req.url ?? "/").split("?")[0]!), 408);
+        this.o.onRefuse?.(classify(req.method ?? "GET", requestPath(req.url)), 408);
         if (!res.headersSent) {
           const body = JSON.stringify({ error: "request body too slow" });
           res.writeHead(408, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(body), connection: "close" });
