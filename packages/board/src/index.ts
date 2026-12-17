@@ -540,7 +540,7 @@ export function setTaskStatus(state: BoardState, input: z.input<typeof TaskStatu
     return fail("plan-not-approved", "approve the plan before work starts");
   }
   // Rework (back to todo or doing) wipes old gate results: new work must pass again.
-  const rework = status === "todo" || status === "doing";
+  const rework = previous !== status && (status === "todo" || status === "doing");
   const kept = rework ? undefined : task.gate;
   const merged: z.infer<typeof Gate> | undefined = gate || kept
     ? { build: "pending", playtest: "pending", reviewer: "pending", ...kept, ...gate }

@@ -117,6 +117,8 @@ test("setTaskStatus: rework after passing gates must pass them again", () => {
   s = ok(setTaskStatus(s, { taskId: "t1", status: "doing", gate: { build: "pass" } })).state;
   assert.deepEqual(s.tasks[0].gate, { build: "pass", playtest: "pending", reviewer: "pending" }, "a gate given with the move is kept");
   ok(setTaskStatus(s, { taskId: "t1", status: "review", gate: PASS }));
+  s = ok(setTaskStatus(s, { taskId: "t1", status: "doing", gate: { playtest: "pass" } })).state;
+  assert.deepEqual(s.tasks[0].gate, { build: "pass", playtest: "pass", reviewer: "pending" }, "gate updates while staying in doing add up");
 });
 
 test("claimPath: another lane holding the path is a conflict", () => {
