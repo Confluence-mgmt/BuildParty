@@ -17,11 +17,12 @@ import { LiveWorlds } from "../src/live.ts";
 const root = mkdtempSync(join(tmpdir(), "bp-live-web-"));
 const live = new LiveWorlds({ godot: "/nonexistent/godot", gamesDir: join(root, "games"), workDir: join(root, "work"), patchDir: join(root, "patches"), log: () => undefined });
 const lr = live.lr as unknown as Record<string, unknown>;
-const bases: Record<string, string> = { p_a: "v1", p_b: "v1" };
+const bases: Record<string, string> = { p_a: "v1", p_b: "v1", p_c: "v2" };
 lr.version = (p: string) => (bases[p] ? { base: bases[p], patches: [] } : undefined);
 /** The bases each party's world has run (LiveReload keeps a build dir for each). */
-const ran: Record<string, Set<string>> = { p_a: new Set(["v1", "v3"]), p_b: new Set(["v1", "v2", "v4", "v5", "v6"]) };
-lr.bases = (p: string) => [...(ran[p] ?? [])].filter((b) => Number(b.slice(1)) <= Number((bases[p] ?? "v0").slice(1)));
+const ran: Record<string, Set<string>> = { p_a: new Set(["v1", "v3"]), p_b: new Set(["v1", "v2", "v4", "v5", "v6"]), p_c: new Set(["v1", "v2", "v3", "v4"]) };
+// Every build LiveReload made, in order, failed restarts included (the world's base is version()).
+lr.bases = (p: string) => [...(ran[p] ?? [])];
 lr.forget = () => undefined;
 lr.settled = async () => undefined;
 lr.buildDir = (p: string, b?: string) => {
@@ -44,6 +45,7 @@ let hold: Promise<void> | undefined;
 const keys = (live as unknown as { webKeys: Map<string, string> }).webKeys;
 keys.set("p_a", "a".repeat(32));
 keys.set("p_b", "b".repeat(32));
+keys.set("p_c", "c".repeat(32));
 
 let base = "";
 let server: ReturnType<express.Express["listen"]>;
@@ -134,8 +136,11 @@ test("forget waits for a running export, then drops the party's web builds", asy
   lr.game = (p: string) => (p === "p_b" ? "old-game" : undefined);
   const forgotten = live.resolve({ partyId: "p_b", gameSlug: "other-game" } as Parameters<LiveWorlds["resolve"]>[0]);
   await new Promise((r) => setTimeout(r, 50));
-  assert.ok(keys.has("p_b"), "still there while the export runs");
+  const stillThere = existsSync(join(root, "work", "web", "p_b"));
+  const keyGone = !keys.has("p_b");
   release();
+  assert.ok(stillThere, "the web folder stays while the export runs");
+  assert.ok(keyGone, "no new page or export starts meanwhile");
   hold = undefined;
   await exporting;
   await forgotten;
@@ -143,4 +148,31 @@ test("forget waits for a running export, then drops the party's web builds", asy
   assert.equal(keys.has("p_b"), false);
   assert.equal(existsSync(join(root, "work", "web", "p_b")), false, "the party's web folder is gone");
   assert.equal(live.webPath("p_b"), undefined);
+});
+
+test("after restarts that failed (their builds stay listed), the base the world runs is still served and kept", async () => {
+  // p_c runs v2; v3 and v4 were restarts that rolled back.
+  const url = live.webPath("p_c")!;
+  assert.match(url, /\/v2\/index\.html$/);
+  assert.equal(await live.webBuild("p_c", "v2"), true);
+  assert.equal((await get(url)).status, 200, "the running base is served");
+  assert.equal((await get(`/party-worlds/p_c/${"c".repeat(32)}/v1/index.html`)).status, 200, "and the one before it");
+  assert.equal((await get(`/party-worlds/p_c/${"c".repeat(32)}/v4/index.html`)).status, 404, "a failed restart's build is not");
+  assert.ok(existsSync(join(root, "work", "web", "p_c", "v2")), "the running base's export stays on disk");
+});
+
+test("after the backoff, the link starts one new export and comes back once it is built", async () => {
+  failNext = true;
+  bases.p_c = "v3";
+  assert.equal(await live.webBuild("p_c", "v3"), false);
+  assert.equal(live.webPath("p_c"), undefined, "inside the backoff: no link, no export");
+  failNext = false;
+  const failed = (live as unknown as { webFailed: Map<string, number> }).webFailed;
+  failed.set("p_c/v3", Date.now() - 11 * 60_000);
+  const n = exports;
+  assert.equal(live.webPath("p_c"), undefined, "the retry starts; the link waits for it");
+  assert.equal(live.webPath("p_c"), undefined);
+  await live.webBuild("p_c", "v3");
+  assert.equal(exports, n + 1, "one export, however often the link is asked for");
+  assert.match(live.webPath("p_c") ?? "", /\/v3\/index\.html$/);
 });

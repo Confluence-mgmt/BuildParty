@@ -46,6 +46,11 @@ Status: accepted (T-26). Builds on 0020 and 0020b (hot reload), 0021
   the image job already proves the image boots and runs worlds; the e2e
   needs a scripted lane agent the image does not ship.
 
+Added in review: a game's merge queue serves one party at a time (the
+party whose runs last used it); another party's runs on that game fail with
+a clear reason until the first party's world no longer runs it. Web builds
+are served for the base the world runs and the one before it only.
+
 ## Why
 
 The spec's core promise is friends inside a running world watching it

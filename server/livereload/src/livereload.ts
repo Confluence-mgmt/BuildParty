@@ -254,7 +254,7 @@ export class LiveReload {
     return p ? p.dirs.get(version ?? p.base) : undefined;
   }
 
-  /** T-26: the party's base builds, oldest first (the last is the one the world runs). */
+  /** T-26: the party's base builds in the order they were made (a failed restart's build stays listed: see version() for the one the world runs). */
   bases(partyId: string): string[] {
     return [...(this.parties.get(partyId)?.dirs.keys() ?? [])];
   }

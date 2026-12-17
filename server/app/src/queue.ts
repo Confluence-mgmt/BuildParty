@@ -64,7 +64,12 @@ export interface QueuedOutcome extends HarnessOutcome {
 export function queuedRunner(o: QueuedRunnerOptions): HarnessRunner {
   const log = (l: string) => (o.log ?? (() => undefined))(`[queue ${o.partyId}] ${l}`);
   return async (call) => {
-    const { queue, routes } = queueFor(o, call.gameDir, log);
+    const q = queueFor(o, call.gameDir, log);
+    if ("busy" in q) {
+      log(`${call.taskId}: ${q.busy}`);
+      return { status: "failed", error: q.busy, failureReport: q.busy };
+    }
+    const { queue } = q;
     let rework = o.reworks ?? 1;
     for (;;) {
       const dir = mkdtempSync(join(o.workDir, "run-"));
@@ -85,13 +90,7 @@ export function queuedRunner(o: QueuedRunnerOptions): HarnessRunner {
           acceptance: call.acceptance, baseVersion, files, base: before,
           ...(o.owner(call.laneId) ? { ownerId: o.owner(call.laneId) } : {}),
         };
-        routes.changes.set(change.id, o.partyId);
-        let outcome: Outcome;
-        try {
-          outcome = await queue.enqueue(change);
-        } finally {
-          if (routes.changes.get(change.id) === o.partyId) routes.changes.delete(change.id);
-        }
+        const outcome = await queue.enqueue(change);
         const paths = [...files.keys()];
         log(`${call.taskId}: ${outcome.status}${"reason" in outcome ? ` (${outcome.reason})` : ""}`);
         if (outcome.status === "merged") {
@@ -116,35 +115,28 @@ export function queuedRunner(o: QueuedRunnerOptions): HarnessRunner {
 
 /**
  * Who the game's queue reports to. The queue lives as long as the app (T-20b's
- * registry), one per game folder, but a party's agents can be closed and made
- * again (room disposed and recreated), and two parties can track the same
- * game. So every party's newest runner options are kept per game, each
- * change is remembered with its party, and the queue's callbacks go to the
- * change's own party (status, claims, merged ids) or to every party that
- * runs the game (the live step and the queue's Board lines).
+ * registry), one per game folder, and it serves one party: the newest
+ * runner options of that party (its agents can be closed and made again
+ * when the room is disposed and recreated), never a closed Board link or
+ * call-out router. A second party may take a game's queue over only once
+ * the first party's world no longer runs that game; until then its runs
+ * fail with a clear reason (two parties writing one folder is T-32's race).
  */
-interface GameRoutes {
-  parties: Map<string, QueuedRunnerOptions>;
-  /** change id (Board task id) -> party id, while the change is in the queue. */
-  changes: Map<string, string>;
-}
-const routes = new WeakMap<object, Map<string, GameRoutes>>();
+const owners = new WeakMap<object, Map<string, QueuedRunnerOptions>>();
 
-function routesFor(o: QueuedRunnerOptions, slug: string): GameRoutes {
-  const games = routes.get(o.live.queues) ?? new Map<string, GameRoutes>();
-  routes.set(o.live.queues, games);
-  const r = games.get(slug) ?? { parties: new Map(), changes: new Map() };
-  games.set(slug, r);
-  return r;
-}
-
-/** The game's one queue (T-20b's registry), made on first use. */
-function queueFor(o: QueuedRunnerOptions, gameDir: string, log: (l: string) => void): { queue: MergeQueue; routes: GameRoutes } {
+/** The game's one queue, or why this party can't use it now. */
+function queueFor(o: QueuedRunnerOptions, gameDir: string, log: (l: string) => void): { queue: MergeQueue } | { busy: string } {
   const slug = gameDir.replace(/\/+$/, "").split("/").at(-1)!;
-  const r = routesFor(o, slug);
-  r.parties.set(o.partyId, { ...o, log });
-  const all = () => [...r.parties.values()];
-  const of = (changeId: string) => r.parties.get(r.changes.get(changeId) ?? "") ?? r.parties.get(o.partyId) ?? o;
+  const games = owners.get(o.live.queues) ?? new Map<string, QueuedRunnerOptions>();
+  owners.set(o.live.queues, games);
+  const owner = games.get(slug);
+  if (owner && owner.partyId !== o.partyId && owner.live.lr.game(owner.partyId) === slug) {
+    return { busy: `the game ${slug} is open in another party's world; only one party at a time can change it` };
+  }
+  // This party now owns this game, and no other one (it switched games).
+  for (const [g, p] of games) if (p.partyId === o.partyId && g !== slug) games.delete(g);
+  games.set(slug, { ...o, log });
+  const cur = () => games.get(slug) ?? o;
   const queue = o.live.queues.get(slug, () => {
     mkdirSync(o.workDir, { recursive: true });
     return {
@@ -153,53 +145,29 @@ function queueFor(o: QueuedRunnerOptions, gameDir: string, log: (l: string) => v
       liveVersion: "v0",
       workDir: join(o.workDir, "queue", slug),
       gates: rebaseGate(o.godot, gameDir, () => {
-        for (const p of all()) {
-          const b = p.live.lr.buildDir(p.partyId);
-          if (b) return join(b, ".godot", "global_script_class_cache.cfg");
-        }
-        return undefined;
+        const p = cur();
+        const b = p.live.lr.game(p.partyId) === slug ? p.live.lr.buildDir(p.partyId) : undefined;
+        return b ? join(b, ".godot", "global_script_class_cache.cfg") : undefined;
       }),
-      // Every party whose world runs this game gets the new version.
-      live: {
-        apply: async (req) => {
-          let out: Awaited<ReturnType<LiveTarget["apply"]>> = { ok: true, ms: 0 };
-          for (const p of all()) {
-            const one = await named(p.live.liveTarget(p.partyId), p.who).apply(req);
-            if (!one.ok) return one;
-            out = { ...one, ms: Math.max(out.ms ?? 0, one.ms ?? 0) };
-          }
-          return out;
-        },
-      },
-      claims: () => all().flatMap((p) => p.claims()),
-      laneOwner: (laneId) => all().map((p) => p.owner(laneId)).find((x) => x !== undefined),
+      live: { apply: (req) => named(cur().live.liveTarget(cur().partyId), cur().who).apply(req) },
+      claims: () => cur().claims(),
+      laneOwner: (laneId) => cur().owner(laneId),
       onView: (v: QueueView) => {
-        // The queue's summary line goes to every party; a change's own line only to its party.
-        for (const l of boardLines(v)) {
-          const id = l.agent.startsWith("queue:") ? l.agent.slice("queue:".length) : undefined;
-          for (const p of id === undefined ? all() : [of(id)]) p.status(l.agent, l.text, l.pct);
-        }
+        for (const l of boardLines(v)) cur().status(l.agent, l.text, l.pct);
       },
-      onMerged: (_version, changes) => {
-        const byParty = new Map<QueuedRunnerOptions, string[]>();
-        for (const c of changes) {
-          const p = of(c.id);
-          byParty.set(p, [...(byParty.get(p) ?? []), c.id]);
-        }
-        for (const [p, ids] of byParty) p.onMerged?.(ids);
-      },
+      onMerged: (_version, changes) => cur().onMerged?.(changes.map((c) => c.id)),
       onOutcome: (c, out) => {
         const l = outcomeLine(c, out);
-        of(c.id).status(l.agent, l.text, l.pct);
+        cur().status(l.agent, l.text, l.pct);
       },
       versionName: (n) => `m${n}`,
       // A party's lanes are a handful of friends: batch little, keep it moving.
       maxBatch: 3,
       roundEstimateMs: 20_000,
-      log: (l) => (all()[0]?.log ?? log)(l),
+      log: (l) => (cur().log ?? log)(l),
     };
   });
-  return { queue, routes: r };
+  return { queue };
 }
 
 /** The queue names a version's askers by owner id; the world's notices say their names. */

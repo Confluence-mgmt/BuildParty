@@ -163,22 +163,64 @@ test("a gate rejection that mentions the world is not a live failure; a failed l
   assert.match(lv.live?.error ?? "", /^could not go live: the world rolled back/);
 });
 
-test("two parties on one game folder: each party hears about its own changes, both worlds get every version", async () => {
+test("one party at a time changes a game: another party waits until the first one's world leaves it", async () => {
   const s = setup("two-parties");
-  const applied: string[] = [];
-  (s.live as unknown as { liveTarget: (p: string) => unknown }).liveTarget = (p: string) => ({ apply: async (req: { version: string }) => (applied.push(`${p}:${req.version}`), { ok: true, ms: 1 }) });
+  let worldOf: Record<string, string | undefined> = { p_a: "jumpy" };
+  (s.live.lr as unknown as { game: (p: string) => string | undefined }).game = (p) => worldOf[p];
   const a = { ...s, status: [] as string[], claims: [] as typeof s.claims, merged: [] as string[][] };
   const b = { ...s, status: [] as string[], claims: [] as typeof s.claims, merged: [] as string[][] };
-  const runA = runner(a, jumpEdit("-560.0", "-700.0"), { partyId: "p_a" });
-  const runB = runner(b, jumpEdit("200.0", "260.0"), { partyId: "p_b" });
-  const [ra, rb] = await Promise.all([runA(call(s.gameDir, "t-a", "callouts", "make jumps higher")), runB(call(s.gameDir, "t-b", "callouts", "run faster"))]);
-  assert.equal(ra.status, "passed", ra.error);
-  assert.equal(rb.status, "passed", rb.error);
-  assert.deepEqual(a.merged.flat(), ["t-a"]);
-  assert.deepEqual(b.merged.flat(), ["t-b"]);
-  assert.deepEqual(a.claims.map((c) => c.taskId), ["t-a"]);
-  assert.deepEqual(b.claims.map((c) => c.taskId), ["t-b"]);
-  assert.ok(a.status.some((l) => l.startsWith("queue:t-a")) && !a.status.some((l) => l.startsWith("queue:t-b")), a.status.join("\n"));
-  for (const p of ["p_a", "p_b"]) assert.ok(applied.filter((x) => x.startsWith(`${p}:`)).length >= 1, `${p}'s world got the new versions: ${applied}`);
-  assert.equal(applied.filter((x) => x.startsWith("p_a:")).length, applied.filter((x) => x.startsWith("p_b:")).length);
+  assert.equal((await runner(a, jumpEdit("-560.0", "-700.0"), { partyId: "p_a" })(call(s.gameDir, "t1", "callouts", "make jumps higher"))).status, "passed");
+  const refused = await runner(b, jumpEdit("200.0", "260.0"), { partyId: "p_b" })(call(s.gameDir, "t1", "callouts", "run faster"));
+  assert.equal(refused.status, "failed");
+  assert.match(refused.error ?? "", /open in another party's world/);
+  assert.match(readFileSync(join(s.gameDir, "scripts/player.gd"), "utf8"), /SPEED := 200\.0/, "party B changed nothing");
+  // Party A's world moved on to another game: B may take this one over, and only B hears about it.
+  worldOf = { p_a: "other-game" };
+  const before = { status: a.status.length, merged: a.merged.length };
+  assert.equal((await runner(b, jumpEdit("200.0", "260.0"), { partyId: "p_b" })(call(s.gameDir, "t1", "callouts", "run faster"))).status, "passed");
+  assert.deepEqual(b.merged.flat(), ["t1"]);
+  assert.deepEqual({ status: a.status.length, merged: a.merged.length }, before, "party A hears nothing of B's changes");
 });
+
+test("the parse gate runs at most 4 Godots at once, and imports when the class cache lacks a class", async () => {
+  const { chmodSync, cpSync, mkdirSync: mk } = await import("node:fs");
+  const { rebaseGate } = await import("../src/queue.ts");
+  const dir = join(root, "gate-cap");
+  const liveDir = join(dir, "live");
+  mk(join(liveDir, "scripts"), { recursive: true });
+  writeFileSync(join(liveDir, "project.godot"), "config_version=5\n");
+  writeFileSync(join(liveDir, "scripts/util.gd"), "class_name Util\nextends RefCounted\n");
+  for (let i = 0; i < 10; i++) writeFileSync(join(liveDir, `scripts/s${i}.gd`), "extends Node\n");
+  const copyDir = join(dir, "copy");
+  cpSync(liveDir, copyDir, { recursive: true });
+  for (let i = 0; i < 10; i++) writeFileSync(join(copyDir, `scripts/s${i}.gd`), "extends Node\n# changed\n");
+  // A stand-in Godot that counts how many checks run at once and logs imports.
+  const fake = join(dir, "godot.sh");
+  const runs = join(dir, "runs");
+  mk(runs, { recursive: true });
+  writeFileSync(fake, `#!/bin/sh\ncase "$*" in *--import*) echo import >> ${dir}/imports;; *) f=${runs}/$$; touch $f; ls ${runs} | wc -l >> ${dir}/counts; sleep 0.2; rm -f $f;; esac\n`);
+  chmodSync(fake, 0o755);
+  const cache = join(dir, "cache.cfg");
+  writeFileSync(cache, 'list=[{ "class": &"Other", "path": "res://other.gd" }]\n');
+  const r = await rebaseGate(fake, liveDir, () => cache).run({ copyDir, outDir: join(dir, "out") } as Parameters<ReturnType<typeof rebaseGate>["run"]>[0]);
+  assert.equal(r.accepted, true);
+  const counts = readFileSync(join(dir, "counts"), "utf8").trim().split("\n").map(Number);
+  assert.equal(counts.length, 10, "every changed script checked");
+  assert.ok(Math.max(...counts) <= 4, `at most 4 at once: ${counts}`);
+  assert.equal(readFileSync(join(dir, "imports"), "utf8").trim(), "import", "the cache lacks Util: the copy is imported once");
+  // With a cache that knows every class, no import.
+  writeFileSync(cache, 'list=[{ "class": &"Util", "path": "res://scripts/util.gd" }]\n');
+  rmSync(join(dir, "imports"));
+  rmSync(join(copyDir, ".godot"), { recursive: true, force: true });
+  await rebaseGate(fake, liveDir, () => cache).run({ copyDir, outDir: join(dir, "out2") } as Parameters<ReturnType<typeof rebaseGate>["run"]>[0]);
+  assert.equal(existsSyncLocal(join(dir, "imports")), false, "a complete cache is copied, nothing imported");
+});
+
+function existsSyncLocal(p: string): boolean {
+  try {
+    readFileSync(p);
+    return true;
+  } catch {
+    return false;
+  }
+}

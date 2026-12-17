@@ -278,9 +278,12 @@ each, 2 attempts) is under $10 and has never run: Mike-funded follow-up.
    Board" failed once locally (a Director status line changed between the
    snapshot and the kill), then passed 3 of 3; likely a race in the test
    already on main: compare the Board without status lines.
-9. Two parties on one game folder share its merge queue: each hears about
-   its own changes, every version goes live in both worlds (T-32 still
-   owns the "two parties name the same game" race).
+9. A game's merge queue serves one party at a time: another party's runs
+   on that game fail ("open in another party's world") until the first
+   party's world leaves it (T-32 still owns the "two parties name the same
+   game" race).
+10. Godot runs are capped at 4 per parse-gate run only; web exports and
+    other games' gates are not capped together (one app-wide semaphore).
 
 ## M4: what needs Mike
 

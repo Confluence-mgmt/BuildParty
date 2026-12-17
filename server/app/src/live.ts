@@ -181,9 +181,10 @@ export class LiveWorlds {
     await this.lr.settled(partyId);
     // Exports still running write into the party's web folder: let them finish first.
     const mine = (id: string) => id.startsWith(`${partyId}/`);
+    // No new page or export starts once the key is gone.
+    this.webKeys.delete(partyId);
     await Promise.allSettled([...this.webs].filter(([id]) => mine(id)).map(([, p]) => p));
     this.lr.forget(partyId);
-    this.webKeys.delete(partyId);
     for (const m of [this.webs, this.webFailed]) for (const id of [...m.keys()]) if (mine(id)) m.delete(id);
     rmSync(this.webDir(partyId), { recursive: true, force: true });
   }
@@ -369,7 +370,11 @@ export class LiveWorlds {
    * 404s, so nobody can make the server export old builds again.
    */
   private webBasesServed(partyId: string): string[] {
-    return this.lr.bases(partyId).slice(-2);
+    // By the world's current base, not the newest build: a restart that failed leaves its build behind.
+    const cur = this.lr.version(partyId)?.base;
+    const all = this.lr.bases(partyId);
+    const i = cur === undefined ? -1 : all.indexOf(cur);
+    return i < 0 ? [] : all.slice(Math.max(0, i - 1), i + 1);
   }
 
   /** Deletes the party's web exports of bases that are no longer served (by build order, not export order). */
