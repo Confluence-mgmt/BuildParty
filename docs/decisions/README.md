@@ -52,4 +52,5 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0042-legal-and-licences.md](0042-legal-and-licences.md): 0042: legal pages and the licence check
 - [0048-usage-not-budget.md](0048-usage-not-budget.md): 0048: usage, not budget (T-48)
 - [0049-docs-rule.md](0049-docs-rule.md): 0049: Documentation is a repo rule
+- [0051-lane-disagreements.md](0051-lane-disagreements.md): 0051: lane disagreements: owners, then leader or vote
 - [0052-asset-licences.md](0052-asset-licences.md): 0052: asset licence classes and the library-first catalog

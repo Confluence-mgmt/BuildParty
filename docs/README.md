@@ -30,6 +30,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [Harness](features/harness.md)
 - [Hot reload](features/hot-reload.md)
 - [Kits](features/kits.md)
+- [Merge queue and lane disagreements](features/merge-queue.md)
 - [Live world](features/live-world.md)
 - [Game isolation](features/game-isolation.md)
 - [Observability](features/observability.md)

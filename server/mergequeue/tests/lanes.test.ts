@@ -155,6 +155,18 @@ test("4 lanes, 12 changes: conflicts through the Director, the broken one reject
   assert.deepEqual(asked.map((a) => a.owner).sort(), ["ana", "ben"]);
   const decided = director.decisions.find((d) => d.change === "c2")!;
   assert.deepEqual(decided.answers, { ben: "theirs", ana: "mine" });
+  // T-51: decided by the owners, recorded, and the losing change parked (never dropped).
+  assert.equal(decided.by, "owners");
+  assert.equal(c2.decisionId, decided.id);
+  const parked = director.parking.get(c2.parkedId)!;
+  assert.equal(parked.taskId, "c2");
+  assert.ok(parked.files.size > 0, "the losing change's files are kept");
+  // Every change that left the queue as lost has a decision record and a parked copy.
+  for (const [id, o] of outcomes) {
+    if (o.status !== "conflict-lost") continue;
+    assert.ok(director.decisions.some((d) => d.id === o.decisionId && d.change === id), `${id}: decision record`);
+    assert.ok(director.parking.get(o.parkedId), `${id}: parked`);
+  }
 
   // The broken change was rejected at the build gate on top of the live game.
   const h2 = outcomes.get("h2") as Extract<Outcome, { status: "rejected" }>;
