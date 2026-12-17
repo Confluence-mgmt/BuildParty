@@ -143,6 +143,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 > /dev/null
       - run: scripts/ci/screenshot.sh games/${{ matrix.game }}
+      - name: Print screenshot as base64 (for reviewers and agents without artifact access)
+        run: |
+          echo "::group::screenshot.png base64"
+          base64 -w0 build/ci/${{ matrix.game }}/screenshot.png
+          echo
+          echo "::endgroup::"
       - id: upload
         uses: actions/upload-artifact@v4
         with:
