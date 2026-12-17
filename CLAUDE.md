@@ -37,8 +37,9 @@ each with their own AI buddy, then play it on hosted servers. The full spec is
 ## Stack (decided, see docs/decisions/0001-stack.md)
 
 - **Engine:** Godot 4.x, GDScript. Roblox, Three.js and Unity adapters later.
-- **Real-time server:** Colyseus (TypeScript, Node) plus the Colyseus Godot
-  GDExtension. Hosting on Edgegap.
+- **Real-time:** Colyseus (TypeScript, Node) for the party room only.
+  Games use Godot's built-in WebSocket multiplayer behind `Net`
+  (`docs/architecture.md`, decision 0018). Hosting on Edgegap later.
 - **Party service:** TypeScript backend (Board, votes, lanes, call-outs).
 - **Models:** Claude only. Opus for Director and Reviewer, Sonnet for
   workers, Haiku for buddy small talk and routing. No custom models.
@@ -58,9 +59,22 @@ copies. Changes pass gates (build check, headless playtest, Reviewer judge,
 merge queue) before hot-reloading into the live world server (headless Godot
 plus a Colyseus room). Games are git repos with a `.buildparty/` folder.
 
+## Standing rules (Mike, Dec 17; decision 0049)
+
+- **Document everything in the repo**; memory and chat are not docs. Each
+  task updates `docs/features/<area>.md`, `docs/decisions/` for a choice and
+  `docs/PROGRESS.md`, and links new docs from `docs/README.md` or its
+  folder's README (`tests/test_docs.py`). No docs = changes requested.
+- **Mike is always away.** Park Mike-only items in `docs/launch.md` "Needs
+  Mike" and carry on.
+- **Live spend:** log each paid run in `docs/spend-log.md`; stop at $180 of
+  the $200 line and tell the coordinator. `ci` stays dry.
+- **Borrow first** (MIT/Apache, competitors); cite it in the feature page.
+
 ## Repo map
 
-- `docs/spec.md` spec · `docs/PROGRESS.md` status · `docs/tasks/` one file
+- `docs/README.md` index of every doc · `docs/spec.md` spec ·
+  `docs/PROGRESS.md` status · `docs/tasks/` one file
   per task · `docs/decisions/` why we chose things
 - `.claude/agents/` reviewer, playtester, debugger · `.claude/skills/`
   borrowed skills (T3) · `.claude/settings.json` + `.claude/hooks/` guards

@@ -10,6 +10,7 @@ import { httpPartyLevelApi } from "../net/safety";
 import { httpCalloutsApi } from "../net/callouts";
 import { httpRemixApi } from "../net/remix";
 import { httpBudgetApi } from "../lib/budget";
+import { httpAccountApi } from "../net/account";
 
 const remixApi = httpRemixApi();
 
@@ -122,6 +123,19 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
 
   // T-32b: the host's budget meter (host token).
   const budget = useMemo(() => (seat.hostToken ? httpBudgetApi(partyId, seat.hostToken) : undefined), [partyId, seat.hostToken]);
+  // T-48: only an admin account sees the meter in dollars.
+  const [admin, setAdmin] = useState(false);
+  useEffect(() => {
+    if (!seat.hostToken) return;
+    let live = true;
+    httpAccountApi()
+      .me()
+      .then((r) => live && setAdmin(!!r.account?.isAdmin))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [seat.hostToken]);
 
   return (
     <PartyScreen
@@ -134,6 +148,7 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
       remix={remixApi}
       level={level}
       budget={budget}
+      admin={admin}
       onDismissNotice={(id) => dispatch({ type: "dismiss-notice", id })}
       onRetry={() => setGeneration((g) => g + 1)}
     />

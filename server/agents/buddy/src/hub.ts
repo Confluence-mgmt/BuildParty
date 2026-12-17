@@ -124,7 +124,7 @@ export class BuddyHub implements BuddyGateway {
     budgets.attach(link.partyId, {
       board: () => link.board(),
       say: (memberId, text) => void this.say(memberId, text).catch(() => undefined),
-      status: (text, pct) => void link.act("pushStatus", { agent: "Budget", text: text.slice(0, 280), pct }),
+      status: (text, pct) => void link.act("pushStatus", { agent: "Usage", text: text.slice(0, 280), pct }),
     });
   }
 
