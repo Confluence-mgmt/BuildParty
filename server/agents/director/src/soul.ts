@@ -116,20 +116,24 @@ export function flowStateFor(input: SoulInput, slug: string): FlowState {
   const ip = findIp(winnerText);
   if (ip) pitch = ip.take;
 
+  const genre = genreFor([winnerText, ...parentTexts], vibeId);
+  // The kit must be one we have (KITS); kitFor falls back to the default genre's kit.
+  // A party gets the genre's shared-world kit first (T-19): that kit plays online
+  // from the first build, so online play is not parked.
+  const kit = kitFor(genre.id, { party: true }) ?? kitBySlug(genre.kit) ?? kitFor(DEFAULT_GENRE);
+  const shared = kit.policy === "multiplayer";
+
   // Scope check: cut what won't fit one sitting; park it in Later.
-  // Inside a party co-op and multiplayer are expected (T-15): the pitch keeps them,
-  // and online play is noted as the next step because the first build plays solo.
+  // Inside a party co-op and multiplayer are expected (T-15): the pitch keeps them.
+  // With a solo kit, online play is noted as the next step because the first build plays solo.
   const trimmed = trimCreep(pitch, { party: true });
-  for (const c of trimmed.cut) later.push(PARTY_LATER[c] ?? c);
-  if (findCreep(pitch).some((c) => PARTY_LATER[c.later])) later.push(PARTY_LATER["Multiplayer (comes with the party layer in M2)"]);
+  for (const c of trimmed.cut) if (!(shared && PARTY_LATER[c])) later.push(PARTY_LATER[c] ?? c);
+  if (!shared && findCreep(pitch).some((c) => PARTY_LATER[c.later])) later.push(PARTY_LATER["Multiplayer (comes with the party layer in M2)"]);
   if (trimmed.kept.length >= 8) pitch = trimmed.kept;
   else if (trimmed.cut.length) pitch = `${clip(winner.title, 120)}: a small game for one sitting.`;
   pitch = clip(pitch, 300);
   if (pitch.length < 8) pitch = `${pitch} A small game for one sitting.`;
 
-  const genre = genreFor([winnerText, ...parentTexts], vibeId);
-  // The kit must be one we have (KITS); kitFor falls back to the default genre's kit.
-  const kit = kitBySlug(genre.kit) ?? kitFor(DEFAULT_GENRE);
   const { mechanics, later: parked } = mechanicsFor(addOns, genre);
   later.push(...parked);
 
@@ -151,7 +155,7 @@ export function flowStateFor(input: SoulInput, slug: string): FlowState {
     controls: "kit",
     artStyle: art.id,
     audioMood: audio.id,
-    players: "solo",
+    players: shared ? "online" : "solo",
     target: "web",
   };
   if (vibe) answers.vibe = vibe.id;

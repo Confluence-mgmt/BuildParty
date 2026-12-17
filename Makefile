@@ -1,4 +1,4 @@
-.PHONY: check lint test packages-test web-test app-test app buddy-test buddy-live director-test director-live producer-test producer-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test
+.PHONY: check lint test kits-test packages-test web-test app-test app buddy-test buddy-live director-test director-live producer-test producer-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test
 
 check: lint test
 
@@ -24,6 +24,12 @@ mp-test:
 	@if [ "$$CI" = "true" ]; then cd tests/mp && npx playwright install --with-deps chromium >/dev/null; fi
 	GODOT=$$(scripts/ci/install-godot.sh) node tests/mp/web_check.mjs build/ci/mp-smoke/web games/mp-smoke build/ci/mp-smoke/web-check
 	@if [ "$$CI" = "true" ]; then scripts/ci/mp-shots.sh build/ci/mp-smoke; fi
+
+# T-19 multiplayer kits: every Godot check per kit (import, GUT, Web export,
+# screenshot, and kit_check.py: a server, 2 clients and a late joiner converge).
+# Needs Godot plus Xvfb; CI runs the same per kit in the games matrix jobs.
+kits-test:
+	for kit in games/_kits/*/; do scripts/ci/check.sh "$${kit%/}" || exit 1; done
 
 # T-09 shared packages (root npm workspace): protocol schemas and Board logic.
 # Build, typecheck, tests (protocol doc freshness; Board coverage >= 90%).

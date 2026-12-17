@@ -1,0 +1,79 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://kit/world.gd" id="1_world"]
+[ext_resource type="Script" path="res://scripts/ground_splat_setup.gd" id="2_ground"]
+[ext_resource type="Script" path="res://scripts/ground_scatter.gd" id="3_scatter"]
+[ext_resource type="Texture2D" path="res://assets/sand_dark.png" id="4_sand"]
+[ext_resource type="Script" path="res://kit/spawner.gd" id="5_spawner"]
+[ext_resource type="Script" path="res://kit/world_state.gd" id="6_state"]
+
+[sub_resource type="RectangleShape2D" id="h_wall"]
+size = Vector2(3200, 40)
+
+[sub_resource type="RectangleShape2D" id="v_wall"]
+size = Vector2(40, 3200)
+
+[node name="World" type="Node2D"]
+script = ExtResource("1_world")
+
+[node name="Ground" type="Sprite2D" parent="."]
+texture_repeat = 2
+texture = ExtResource("4_sand")
+region_enabled = true
+region_rect = Rect2(-2400, -2400, 4800, 4800)
+script = ExtResource("2_ground")
+
+[node name="Scatter" type="Node2D" parent="."]
+script = ExtResource("3_scatter")
+
+[node name="Walls" type="StaticBody2D" parent="."]
+collision_layer = 4
+collision_mask = 0
+
+[node name="Top" type="CollisionShape2D" parent="Walls"]
+position = Vector2(0, -1500)
+shape = SubResource("h_wall")
+
+[node name="Bottom" type="CollisionShape2D" parent="Walls"]
+position = Vector2(0, 1500)
+shape = SubResource("h_wall")
+
+[node name="Left" type="CollisionShape2D" parent="Walls"]
+position = Vector2(-1500, 0)
+shape = SubResource("v_wall")
+
+[node name="Right" type="CollisionShape2D" parent="Walls"]
+position = Vector2(1500, 0)
+shape = SubResource("v_wall")
+
+[node name="Pickups" type="Node2D" parent="."]
+
+[node name="Enemies" type="Node2D" parent="."]
+
+[node name="Players" type="Node2D" parent="."]
+
+[node name="Spawner" type="Node" parent="."]
+script = ExtResource("5_spawner")
+
+[node name="WorldState" type="Node" parent="."]
+script = ExtResource("6_state")
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Status" type="Label" parent="HUD"]
+offset_left = 16.0
+offset_top = 10.0
+offset_right = 900.0
+offset_bottom = 36.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 5
+text = "starting"
+
+[node name="Stats" type="Label" parent="HUD"]
+offset_left = 16.0
+offset_top = 38.0
+offset_right = 900.0
+offset_bottom = 70.0
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 5
+theme_override_font_sizes/font_size = 22

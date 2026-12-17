@@ -56,7 +56,9 @@ renderer/rendering_method="gl_compatibility"
 
 class ProjectSettingsTest(unittest.TestCase):
     def test_every_game_fits_a_phone_and_exports_to_web(self) -> None:
-        games = sorted(p.parent for p in (ROOT / "games").glob("*/project.godot"))
+        # Games and the multiplayer kits (T-19) alike.
+        games = sorted(p.parent for p in [*(ROOT / "games").glob("*/project.godot"),
+                                           *(ROOT / "games").glob("_kits/*/project.godot")])
         self.assertIn(ROOT / "games/smoke", games)
         for game in games:
             with self.subTest(game=game.name):
