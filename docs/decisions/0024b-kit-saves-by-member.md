@@ -37,6 +37,10 @@ real progress.
 The member id is the client's word, checked only for shape and set once per
 connection. Anyone holding the party's game token could claim another
 member's id and take over their hero's save. Party members already share
-that token, so the risk is a friend playing as a friend. Follow-up: the
+that token, so the risk is a friend playing as a friend. Because a new
+connection takes over an online hero (so a reconnect keeps its save), a
+claimed id also takes the real friend's hero mid-session and demotes them to
+an unsaved `~2`, which makes the follow-up below more urgent. Ids with `~`
+are reserved for the server: clients can't claim one. Follow-up: the
 `/play` proxy (T-22) knows the member from their party token and could pass a
 signed member ticket that the game server checks in Net's auth step.

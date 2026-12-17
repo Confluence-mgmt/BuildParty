@@ -29,7 +29,11 @@ var _bound := {}  # member id -> player node holding that entry now
 
 ## Replace everything with a loaded state's sections (already validated).
 func load_from(players: Variant, legacy_players: Variant) -> void:
-	saved = players.duplicate(true) if players is Dictionary else {}
+	saved = {}
+	if players is Dictionary:
+		for id in players:
+			if not _is_extra(String(id)):  # saves made before "~N" was never saved
+				saved[id] = players[id].duplicate(true)
 	legacy = legacy_players.duplicate(true) if legacy_players is Dictionary else {}
 	_bound.clear()
 
@@ -45,11 +49,14 @@ func bind(nodes: Array) -> void:
 			continue  # not identified yet
 		var older: Node = _bound.get(id)
 		if older != null:
-			_store(id, older)  # the newest connection carries on from the live hero
+			if not _is_extra(id):
+				_store(id, older)  # the newest connection carries on from the live hero
 			var alt := _free_id(id)
 			older.set("member_id", alt)
 			_bound[alt] = older
 		_bound[id] = node
+		if _is_extra(id):
+			continue  # extra connections never take or keep a save
 		if saved.get(id) is Dictionary:
 			node.set_state(saved[id])
 		elif legacy.get(String(node.get("display_name"))) is Dictionary:
@@ -84,7 +91,8 @@ func snapshot(nodes: Array, authority: bool) -> Dictionary:
 	return saved.duplicate(true)
 
 
-## "<id>~N": an older extra connection of someone online under <id>.
+## "<id>~N": an older extra connection of someone online under <id>. "~" is
+## the server's: players refuse a client's id with it (set_member_id).
 static func _is_extra(id: String) -> bool:
 	return id.contains("~")
 

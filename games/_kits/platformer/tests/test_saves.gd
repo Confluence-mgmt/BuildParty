@@ -151,6 +151,36 @@ func test_a_reconnect_before_the_old_connection_drops_keeps_the_save() -> void:
 	assert_false(players.has("m-cy~2"))
 
 
+func test_ids_with_a_tilde_are_the_servers_and_never_saved() -> void:
+	var friend := _add_friend(2, "", "Sam")
+	friend.set_member_id("x~1")
+	assert_eq(friend.member_id, "", "a client may not claim a ~ id")
+	# Even if one slips in (or comes from an old save), it takes and keeps nothing.
+	var v2: Dictionary = world.world_state.get_state()
+	v2["legacy_players"] = {"Sam": _entry_with(6)}
+	v2["players"] = {"m-cy~2": _entry_with(5)}
+	assert_true(world.world_state.set_state(v2))
+	var odd := _add_friend(3, "m-cy~2", "Sam")
+	world.freeze()
+	await wait_process_frames(2)
+	assert_eq(_stat_of(odd), 0, "no save for a ~ id")
+	var now: Dictionary = world.world_state.get_state()
+	assert_false(now["players"].has("m-cy~2"))
+	assert_true(now["legacy_players"].has("Sam"), "the old save waits for the real Sam")
+	# A third connection of one friend becomes ~3; set_state with both online works.
+	var a := _add_friend(4, "m-cy", "Cy")
+	await wait_process_frames(1)
+	var b := _add_friend(5, "m-cy", "Cy")
+	await wait_process_frames(1)
+	var c := _add_friend(6, "m-cy", "Cy")
+	await wait_process_frames(2)
+	assert_eq([a.member_id, b.member_id, c.member_id], ["m-cy~3", "m-cy~4", "m-cy"], "~2 is taken by the odd one")
+	assert_true(world.world_state.set_state(world.world_state.get_state()))
+	await wait_process_frames(1)
+	assert_eq(c.member_id, "m-cy")
+	assert_false(world.world_state.get_state()["players"].keys().any(func(k): return String(k).contains("~")))
+
+
 func test_an_old_name_keyed_save_migrates_and_matches_by_name() -> void:
 	var v2: Dictionary = world.world_state.get_state()
 	var v1 := v2.duplicate(true)

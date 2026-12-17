@@ -574,7 +574,8 @@ from one sentence.
   mp-smoke. Follow-ups: (1) the member id is the client's word (anyone with
   the party's game token can claim a friend's id and their hero's save);
   the `/play` proxy could pass a signed member ticket that Net's auth step
-  checks. (2) Two tabs of one friend: the newest tab plays the saved hero, the
+  checks. More urgent since the reconnect takeover: a claimed id takes an
+  online friend's hero mid-session. (2) Two tabs of one friend: the newest tab plays the saved hero, the
   older one becomes `<id>~2` and its progress is not saved. Device ids
   (`dev-...`) count toward the 32-player cap like member ids; evict them
   first if anonymous players ever crowd out friends. (3) Arena's spawn timer and open-world drones' patrol phase
