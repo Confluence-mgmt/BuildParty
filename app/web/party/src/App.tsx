@@ -1,5 +1,7 @@
 import { BrowserRouter, Route, Routes } from "react-router";
-import { HomePage, JoinPage } from "./components/JoinPage";
+import { JoinPage } from "./components/JoinPage";
+import { HomePage } from "./components/Landing";
+import { ErrorPage, ErrorRoute } from "./components/ErrorPage";
 import { PartyPage } from "./components/PartyPage";
 import { AccountPage, MyGamesPage } from "./components/AccountPage";
 import { RemixPage } from "./components/RemixPage";
@@ -41,7 +43,7 @@ export function App({
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<HomePage api={api} />} />
+        <Route path="/" element={<HomePage api={api} gallery={gallery} />} />
         <Route path="/join/:token" element={<JoinPage api={api} />} />
         <Route path="/party/:id" element={<PartyPage connect={connect} />} />
         <Route path="/account" element={<AccountPage api={accounts} />} />
@@ -49,14 +51,15 @@ export function App({
         <Route path="/account/devices" element={<DevicesPage api={devices} />} />
         <Route path="/remix/:gameId" element={<RemixPage />} />
         <Route path="/me/publish" element={<PublishPage api={gallery} />} />
-        <Route path="/gallery" element={<GalleryPage api={gallery} />} />
-        <Route path="/gallery/:slug" element={<GamePage api={gallery} />} />
+        <Route path="/gallery" element={<GalleryPage api={gallery} levels={safety} />} />
+        <Route path="/gallery/:slug" element={<GamePage api={gallery} levels={safety} />} />
         <Route path="/admin" element={<AdminPage api={safety} />} />
         <Route path="/legal" element={<LegalIndex />} />
         <Route path="/legal/licenses" element={<LicencesPage />} />
         <Route path="/legal/:page" element={<LegalDoc />} />
         <Route path="/admin/health" element={<HealthPage api={health} />} />
-        <Route path="*" element={<p className="page">Nothing here. Open your invite link again.</p>} />
+        <Route path="/oops/:kind" element={<ErrorRoute />} />
+        <Route path="*" element={<ErrorPage kind="not-found" />} />
       </Routes>
       <SiteFooter />
     </BrowserRouter>

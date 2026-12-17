@@ -196,7 +196,10 @@ describe("game page", () => {
   it("a missing or private game says so", async () => {
     const e = Object.assign(new Error("no such game"), { status: 404 });
     at("/gallery/nope", api({ game: vi.fn(async () => Promise.reject(e)) }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("isn't here");
+    // T-43: the friendly "game hidden" page with one next step.
+    expect(await screen.findByRole("heading", { name: "This game is hidden" })).toBeInTheDocument();
+    expect(screen.getByText(/may be private/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Browse games" })).toHaveAttribute("href", "/gallery");
   });
 });
 

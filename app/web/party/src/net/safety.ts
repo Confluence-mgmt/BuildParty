@@ -38,7 +38,8 @@ export interface SafetyApi {
   /** Signed in: report a game (reason id from the policy, text up to 500). */
   report(gameId: string, reason: string, text: string): Promise<{ hidden: boolean; already: boolean }>;
   viewerLevel(): Promise<ContentLevel>;
-  setViewerLevel(level: ContentLevel): Promise<ContentLevel>;
+  /** `confirm`: the viewer said yes to "show teen/mature games" (a guest needs it, T-31b). */
+  setViewerLevel(level: ContentLevel, confirm?: boolean): Promise<ContentLevel>;
   /** Admins only. */
   queue(): Promise<{ threshold: number; games: QueueGame[] }>;
   audit(): Promise<{ entries: AuditEntry[]; intact: boolean }>;
@@ -94,7 +95,8 @@ export function httpSafetyApi(base = partyServerUrl()): SafetyApi {
     policy: () => get<Policy>("/policy"),
     report: (gameId, reason, text) => send("POST", "/reports", { gameId, reason, text }),
     viewerLevel: async () => (await get<{ level: ContentLevel }>("/me/level")).level,
-    setViewerLevel: async (level) => (await send<{ level: ContentLevel }>("PUT", "/me/level", { level })).level,
+    setViewerLevel: async (level, confirm) =>
+      (await send<{ level: ContentLevel }>("PUT", "/me/level", confirm && level !== "everyone" ? { level, confirm: true } : { level })).level,
     queue: () => get("/admin/queue"),
     audit: () => get("/admin/audit"),
     act: async (gameId, action, note) => void (await send("POST", `/admin/games/${encodeURIComponent(gameId)}/${action}`, note ? { note } : {})),

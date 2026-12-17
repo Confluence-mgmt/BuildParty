@@ -4,13 +4,16 @@ import { useNavigate, useParams } from "react-router";
 import type { InviteInfo, PartyApi } from "../net/api";
 import { inviteLink } from "../net/api";
 import { loadSeat, saveSeat } from "../lib/seat";
+import { inviteErrorKind } from "../lib/errors";
+import { lastName, rememberName } from "../lib/firstRun";
+import { ErrorPage } from "./ErrorPage";
 
 /** /join/:token: a friend picks a name and lands in the party. */
 export function JoinPage({ api }: { api: PartyApi }) {
   const { token = "" } = useParams();
   const navigate = useNavigate();
   const [info, setInfo] = useState<InviteInfo>();
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<unknown>();
   useEffect(() => {
     let live = true;
     api.resolveInvite(token).then(
@@ -22,72 +25,32 @@ export function JoinPage({ api }: { api: PartyApi }) {
         if (seat?.memberToken || seat?.hostToken) navigate(`/party/${encodeURIComponent(i.partyId)}`, { replace: true });
         else setInfo(i);
       },
-      (e: unknown) => live && setError(e instanceof Error ? e.message : String(e)),
+      (e: unknown) => live && setError(e),
     );
     return () => {
       live = false;
     };
   }, [api, token, navigate]);
 
+  // T-43: a friendly page with one next step instead of a raw error.
+  if (error !== undefined) return <ErrorPage kind={inviteErrorKind(error)} detail={error instanceof Error ? error.message : String(error)} />;
+  if (info?.full) return <ErrorPage kind="party-full" />;
   const title = info?.hostName ? `Join ${info.hostName}'s party` : "Join the party";
   return (
     <div className="page narrow">
       <h1>{title}</h1>
       <p className="lead">Build a game together. You get your own AI buddy who turns your ideas into pitches.</p>
-      {error ? (
-        <p role="alert" className="notice notice-error">
-          This invite does not work: {error}. Ask your host for a new link.
-        </p>
-      ) : (
-        <NameForm
-          busy={!info}
-          submitLabel="Join"
-          onSubmit={(name) => {
-            if (!info) return;
-            saveSeat(info.partyId, { ...loadSeat(info.partyId), name, inviteToken: token, inviteUrl: inviteLink({ inviteToken: token }) });
-            navigate(`/party/${encodeURIComponent(info.partyId)}`);
-          }}
-        />
-      )}
-    </div>
-  );
-}
-
-/** /: the host names themselves and starts a party. */
-export function HomePage({ api }: { api: PartyApi }) {
-  const navigate = useNavigate();
-  const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const [mode, setMode] = useState<PartyMode>("everyone");
-  return (
-    <div className="page narrow">
-      <h1>BuildParty</h1>
-      <p className="lead">Start a party, send the link to 1 to 5 friends, and build a game together with your AI buddies.</p>
       <NameForm
-        busy={busy}
-        submitLabel="Start a party"
-        extra={<ModePicker mode={mode} onChange={setMode} />}
-        onSubmit={async (name) => {
-          setBusy(true);
-          setError(undefined);
-          try {
-            const p = await api.createParty(name, mode);
-            saveSeat(p.partyId, { name, hostToken: p.hostToken, inviteUrl: inviteLink(p) });
-            navigate(`/party/${encodeURIComponent(p.partyId)}`);
-          } catch (e) {
-            setError(e instanceof Error ? e.message : String(e));
-            setBusy(false);
-          }
+        busy={!info}
+        initial={lastName() ?? ""}
+        submitLabel="Join"
+        onSubmit={(name) => {
+          if (!info) return;
+          rememberName(name);
+          saveSeat(info.partyId, { ...loadSeat(info.partyId), name, inviteToken: token, inviteUrl: inviteLink({ inviteToken: token }) });
+          navigate(`/party/${encodeURIComponent(info.partyId)}`);
         }}
       />
-      {error && (
-        <p role="alert" className="notice notice-error">
-          Could not start a party: {error}
-        </p>
-      )}
-      <p className="home-links">
-        <a href="/gallery">Browse games</a> · <a href="/me/games">My games</a> · <a href="/account">Save my stuff or sign in</a>
-      </p>
     </div>
   );
 }
@@ -121,18 +84,23 @@ export function NameForm({
   submitLabel,
   onSubmit,
   extra,
+  initial = "",
+  autoFocus = true,
 }: {
   busy: boolean;
   submitLabel: string;
   onSubmit: (name: string) => void | Promise<void>;
   extra?: ReactNode;
+  /** T-43: a prefilled name (the last one used, or a suggestion). */
+  initial?: string;
+  autoFocus?: boolean;
 }) {
   const id = useId();
-  const [name, setName] = useState("");
+  const [name, setName] = useState(initial);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    input.current?.focus();
-  }, []);
+    if (autoFocus) input.current?.focus();
+  }, [autoFocus]);
   const clean = name.trim();
   return (
     <form

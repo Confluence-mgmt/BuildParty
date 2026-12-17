@@ -9,8 +9,10 @@ export async function hostStarts(browser: Browser, name = "Mike") {
   const ctx = await browser.newContext({ viewport: DESKTOP });
   const page = await ctx.newPage();
   await page.goto("/");
-  await page.getByLabel("Your name").fill(name);
+  // T-43: "Start a party" opens the start sheet (name prefilled), "Open my lobby" opens the lobby.
   await page.getByRole("button", { name: "Start a party" }).click();
+  await page.getByLabel("Your name").fill(name);
+  await page.getByRole("button", { name: "Open my lobby" }).click();
   await expect(page).toHaveURL(/\/party\/p[0-9a-f]+$/);
   const invite = await page.getByLabel("Invite link").inputValue();
   expect(invite).toMatch(/\/join\/[\w-]+$/);

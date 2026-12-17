@@ -69,5 +69,7 @@ test("works at 360 px wide: no sideways scroll on any tab, keyboard reaches the 
 
 test("a bad invite says so", async ({ page }) => {
   await page.goto("/join/not-a-real-token");
-  await expect(page.getByRole("alert")).toContainText("does not work");
+  // T-43: the friendly "invite expired" page with one next step.
+  await expect(page.getByRole("heading", { name: "This invite has expired" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Start your own party" })).toBeVisible();
 });

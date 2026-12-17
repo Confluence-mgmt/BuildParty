@@ -15,6 +15,9 @@ import { RemixBanner } from "./RemixPage";
 import type { RemixApi } from "../net/remix";
 import { WorldToast } from "./WorldToast";
 import { CatchUpCard } from "./CatchUpCard";
+import { ErrorPage } from "./ErrorPage";
+import { isPartyFull } from "../lib/errors";
+import { Tour } from "./Tour";
 import type { BudgetApi } from "../lib/budget";
 
 export type Layout = "phone" | "desktop";
@@ -58,6 +61,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
     [callouts],
   );
   const board = view.board;
+  if (!board && view.status === "error" && isPartyFull(view.error)) return <ErrorPage kind="party-full" />;
   if (!board) {
     return (
       <div className="screen loading">
@@ -69,17 +73,32 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
   const me = view.me;
   const remixLine = remix && (board.party.phase === "lobby" || board.party.phase === "ideate") ? <RemixBanner partyId={board.party.id} api={remix} /> : null;
   const buddyName = board.members.find((m) => m.id === me)?.buddy.name ?? "your buddy";
+  // T-43: the first-run tour, while the group is still at the start.
+  const tour = board.party.phase === "lobby" || board.party.phase === "ideate" ? <Tour /> : null;
+  const focusChat = () => (document.querySelector(".col-chat .composer input") as HTMLInputElement | null)?.focus();
   const panels: Record<TabKey, ReactNode> = {
-    chat: <ChatPanel buddyName={buddyName} chat={view.chat} typing={view.buddyTyping} send={send} />,
+    chat: <ChatPanel buddyName={buddyName} chat={view.chat} typing={view.buddyTyping} send={send} greet={board.party.phase === "lobby" || board.party.phase === "ideate"} />,
     board: (
       <>
         <CatchUpCard board={board} me={me} send={send} onChat={() => setTab("chat")} />
         <NowPanel board={board} me={me} session={view.session} send={send} />
         <CalloutsPanel board={board} callouts={view.session?.callouts} />
-        <BoardPanel board={board} me={me} send={send} />
+        <BoardPanel board={board} me={me} send={send} onChat={layout === "phone" ? () => setTab("chat") : focusChat} />
       </>
     ),
-    party: <PartyPanel board={board} me={me} send={send} inviteUrl={inviteUrl} game={view.game} worlds={worlds} level={level} budget={budget} />,
+    party: (
+      <PartyPanel
+        board={board}
+        me={me}
+        send={send}
+        inviteUrl={inviteUrl}
+        game={view.game}
+        worlds={worlds}
+        level={level}
+        budget={budget}
+        onChat={layout === "phone" ? () => setTab("chat") : focusChat}
+      />
+    ),
   };
 
   const sheet =
@@ -106,6 +125,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
             {panels.party}
           </aside>
           <main aria-label="Board" className="col col-board">
+            {tour}
             {panels.board}
           </main>
           <aside aria-label="Buddy chat" className="col col-chat">
@@ -131,6 +151,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
       <WorldToast reload={view.reload} />
       <PhaseBanner board={board} me={me} session={view.session} send={send} />
       {remixLine}
+      {tour}
       <div
         role="tablist"
         aria-label="Party views"
