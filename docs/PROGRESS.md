@@ -259,7 +259,9 @@ Every PR updates this file. Workers: read this first, then your task file in
     builds still use the word check.
 - **T-08b batch 7 (after the planner fix, budget $4 each, 2026-12-17).**
   Mike raised the live test budget to $200 of API credits at 22:06 UTC
-  (keep testing while each batch teaches something, stop at $190).
+  (stop at $180, see CLAUDE.md and [spend-log](spend-log.md)). After
+  batch 7, paid batches are paused until T-54b (worker eyes) and T-54c
+  (code-first reviewer) merge; then they run through the T-54 eval suite.
 
   | Idea | Result | Minutes | Cost | Link |
   |---|---|---|---|---|
@@ -268,7 +270,7 @@ Every PR updates this file. Workers: read this first, then your task file in
   | robot-swarm-6 (run 50167746876) | 0 of 5 accepted (baseline passed: PR #69's Xvfb retry) | 19 | $3.65 | <https://studio-50167746876.buildparty.pages.dev/robot-swarm-6/> |
 
   Batch 7 metered spend: $10.82. T-08b total: $63.01 metered over 14 paid
-  runs, plus the unmetered question flow (at most about $14).
+  runs, plus the unmetered question flow (about $14).
 
   Why tasks failed, and the $0 fix in the next PR:
   1. The task lead (server/harness/agents/lead) still added criteria like

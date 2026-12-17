@@ -74,4 +74,5 @@ Every new task file adds a line here, or `ci` fails (`tests/test_docs.py`).
 - [T-41-rate-limits.md](T-41-rate-limits.md): T-41: rate-limit and abuse audit across all routes
 - [T-42-legal.md](T-42-legal.md): T-42: legal and licence pages (drafts for Mike's lawyer)
 - [T-43-onboarding.md](T-43-onboarding.md): T-43: onboarding and first-run polish
+- [T-48-usage-not-budget.md](T-48-usage-not-budget.md): T-48: usage, not budget
 - [T-49-docs-rule.md](T-49-docs-rule.md): T-49: make "document everything" a repo rule

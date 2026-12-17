@@ -369,8 +369,14 @@ test("unseeableCriterion: log lines, prints and test results are unseeable; scre
     "The test suite passes",
     "The test for undo passes",
     "stdout contains 'win'",
-    "Godot output shows no errors",
-    "The debugger shows no errors",
+    "The debugger shows the door state",
+    "The run log shows 'You win' on screen",
+    "The log says the win banner appeared",
+    "The tests pass and the score label shows 3",
+    "Tests are green",
+    "Running the tests shows 5 passed",
+    "The door_opened signal is emitted",
+    "The run log contains the line \"Lantern Fox: player spawned at\" and no script errors",
     "The script defines a speed variable",
     "speed is set to 400 in player.gd",
   ]) assert.equal(unseeableCriterion(a), true, a);
@@ -386,6 +392,10 @@ test("unseeableCriterion: log lines, prints and test results are unseeable; scre
     "A Test Passed banner is shown",
     "The score text says 'Tests passed: 3' on screen",
     "The log line of trees fills the screen",
+    "The arcade console shows a high score",
+    "Godot output shows no errors",
+    "The run log shows no script errors",
+    "No errors in the log",
   ]) assert.equal(unseeableCriterion(a), false, a);
 });
 

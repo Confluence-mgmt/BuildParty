@@ -425,13 +425,23 @@ function baseContentsOf(baseDir: string, changes: Changes): Map<string, Buffer |
  */
 export function unseeableCriterion(a: string): boolean {
   if (/\bGUT\b/.test(a)) return true; // the test framework, never "gut the fish"
-  return [
-    /\b(run log|log (shows|says|contains)|test suite|unit tests?|test_\w+|in the code|script contains|debugger)\b/i,
-    /\b(the )?(tests?|test for [\w ]+) (pass|passes|passing|passed)\b(?!\s+banner)/i,
-    /\b(console|stdout|stderr|output) (shows|says|contains|prints|logs?)\b|\bin the console\b/i,
-    /\blogs?\s*["'“]|\bprint(s|ed)?\s*["'“(]|\bprint(s|ed)? (a |the )?(line|message)|\bis printed\b/i,
+  // The reviewer does see error lines, so a pure "no errors" criterion stays.
+  if (/\bno\b[^.]*\berrors?\b/i.test(a) && !/["'“‘]|\btests?\b|\bline\b|\bprint/i.test(a)) return false;
+  // About the log, tests or code: dropped whatever else the sentence says.
+  const strong = [
+    /\b(run log|in the logs?|the logs? (show|shows|say|says|contain|contains|has|have)|log (shows|says|contains|has)|test suite|unit tests?|test_\w+|running the tests|in the code|script contains|debugger)\b/i,
     /\bthe (code|script|function) (sets|defines|has|calls|uses)\b|\b\w+\.gd\b/i,
-  ].some((r) => r.test(a)) && !/\bon screen\b|\bbanner\b|\b(text|label) (says|reads|shows)\b/i.test(a);
+    /\bsignal is emitted\b|\bemits? ["'“\w]+ signal\b/i,
+  ];
+  if (strong.some((r) => r.test(a))) return true;
+  // Tests passing, unless it is a sign or banner the game shows.
+  if (/\btests? (pass|passes|passing|passed|are green)\b|\bthe test for [\w ]+ (pass|passes|passed)\b/i.test(a) && !/\bon screen\b|\bbanner\b|\bsign\b/i.test(a)) return true;
+  // Printed or logged text: dropped unless the sentence says it is on screen.
+  const weak = [
+    /(^|\bthe |\bgodot |\bin the )(console|stdout|stderr|output)\b( (shows|says|contains|prints|logs?))?/i,
+    /\blogs?\s*["'“]|\bprint(s|ed)?\s*["'“(]|\bprint(s|ed)? (a |the )?(line|message)|\bis printed\b/i,
+  ];
+  return weak.some((r) => r.test(a)) && !/\bon screen\b|\bbanner\b|\b(text|label) (says|reads|shows)\b/i.test(a);
 }
 
 /**
