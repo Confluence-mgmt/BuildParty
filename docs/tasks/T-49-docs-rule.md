@@ -9,7 +9,8 @@ Files you own:
 - CLAUDE.md (the docs section only; keep it under about 100 lines)
 - docs/README.md, docs/features/, docs/architecture.md, docs/spend-log.md
 - docs/launch.md: only the "Needs Mike" section, created if missing; T-44 owns the rest
-- .claude/agents/reviewer.md, plus the in-product reviewer prompt's docs-check line
+- .claude/agents/reviewer.md (the in-product reviewer prompt's docs-check
+  line was in the brief; see the amendment below)
 - tests/test_docs.py (the docs checks), docs/tasks/README.md and
   docs/decisions/README.md (sub-indexes)
 
@@ -58,6 +59,14 @@ Files you own:
 - Every listed feature page exists and is accurate (the reviewer spot-checks 3
   of them against the code).
 - PROGRESS.md marks T-49 done.
+
+## Amendment (worker, pending the orchestrator's OK)
+
+The brief also asked for a docs-check line in the in-product reviewer prompt
+(`server/gates/agents/reviewer/AGENT.md`). That gate is code-blind (decision
+0007) and never sees files, so it cannot check docs, and the line would only
+fail more party tasks. Decision 0049 records this; the orchestrator was asked
+to confirm. If it says no, a follow-up adds the line.
 
 ## Out of scope
 

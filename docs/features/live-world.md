@@ -19,7 +19,7 @@ phone or desktop, while the game keeps changing under them.
   signed member tickets), `godot-env.ts` (environment allowlist: game code
   never sees the app's secrets).
 - Worlds bind `127.0.0.1`; the per-party web build is served at
-  `/party-worlds/<party>/<key>/...` (`server/app/src/live.ts`, `webbuild.ts`).
+  `/party-worlds/<party>/<key>/...` (`server/app/src/live.ts`).
 - Decisions: [0018](../decisions/0018-m3-live-world.md),
   [0022](../decisions/0022-game-hosting.md),
   [0024d](../decisions/0024d-world-ticket-identity.md),

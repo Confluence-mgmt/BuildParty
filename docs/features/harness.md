@@ -14,12 +14,14 @@ reviewer scores what a player would see, and only passing work lands. At most
   Sonnet with file tools only, Claude Agent SDK), `workspace.ts` (worker
   copies, tree hashes), `guard.ts` (writes only inside the copy),
   `sandbox.ts` plus `confine.sh` (ProcessSandbox: timeouts, `prlimit`,
-  minimal environment, no network, namespaces, capabilities dropped),
+  minimal environment, network off by default or limited to
+  allowlisted hosts (`netproxy.ts`), namespaces, capabilities dropped),
   `checks.ts` (Godot health check), `budget.ts` (USD and turn caps),
   `fake.ts` (no-model runs), `cli.ts` (`harness run`).
 - Prompts `server/harness/agents/{lead,gameplay-programmer,judge}/AGENT.md`.
-- Hooks for the party: `submit` (the merge queue), `onMerged` and
-  `revertOnFailure` (hot reload); the app runs party tasks through
+- Hooks for the party: `submit` (the merge queue) and `onMerged` (hot
+  reload, which takes a change back out when it can't go live:
+  `revertOnFailure` in `server/livereload`); the app runs party tasks through
   `server/app/src/queue.ts` (`queuedRunner`).
 - Decision: [0004](../decisions/0004-harness.md).
 

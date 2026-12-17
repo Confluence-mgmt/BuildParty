@@ -113,7 +113,9 @@ class RulesTest(unittest.TestCase):
         self.assertRegex(text, r"\*\*Docs \(decision 0049\)\.\*\*")
         self.assertRegex(text, r"name the missing page")
         decision = (DOCS / "decisions/0049-docs-rule.md").read_text(encoding="utf-8")
-        self.assertIn("in-product reviewer", decision)
+        self.assertRegex(decision, r"in-product reviewer gate")
+        self.assertRegex(decision, r"code-blind")
+        self.assertRegex(decision, r"not\s+given a docs check")
 
 
 if __name__ == "__main__":

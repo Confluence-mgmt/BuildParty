@@ -39,12 +39,12 @@ to Colyseus. This is a deliberate choice, not a gap: GDExtensions such as the
 Colyseus Godot SDK need special web export templates and a native build per
 platform, the main risk for phones, while Godot's WebSocket peer works on web
 and desktop with stock templates. All game netcode sits behind `Net`, so a
-later swap (Colyseus, ENet, Steam) touches one module. Recorded in
+later swap (Colyseus or ENet) touches one module. Recorded in
 [decision 0018](decisions/0018-m3-live-world.md) (M3) and built by T-18.
 
 ## Lane disagreements
 
-When two lanes change the same lines, the merge queue's `DirectorResolver`
+When two lanes change the same file, the merge queue's `DirectorResolver`
 (`server/mergequeue/src/director.ts`) first tries a line three-way merge
 when the edits are apart, else asks both lane owners (mine, theirs or
 either). Today, if the owners disagree, the live version wins
