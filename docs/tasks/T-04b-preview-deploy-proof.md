@@ -12,7 +12,7 @@ record the production link.
 ## Needs Mike
 
 Repo secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (custom token,
-Account, Cloudflare Pages, Edit). See `docs/decisions/0003-preview-hosting.md`.
+Account, Cloudflare Pages, Edit). See `docs/decisions/0005-preview-hosting.md`.
 The worker asks the orchestrator, never Mike directly.
 
 ## Files

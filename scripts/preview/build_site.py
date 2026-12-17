@@ -9,7 +9,7 @@ index.pck (what scripts/ci/export-web.sh writes). The site gets:
   site/index.html      list of games, links to ./<game>/
   site/<game>/...      the export, unchanged
   site/_headers        Cloudflare Pages headers (COOP/COEP off unless
-                       BP_PREVIEW_COOP_COEP=1, see docs/decisions/0003)
+                       BP_PREVIEW_COOP_COEP=1, see docs/decisions/0005)
 """
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ HEADERS_OFF = """\
 #   Cross-Origin-Opener-Policy: same-origin
 #   Cross-Origin-Embedder-Policy: require-corp
 #
-# See docs/decisions/0003-preview-hosting.md.
+# See docs/decisions/0005-preview-hosting.md.
 /*
   X-Content-Type-Options: nosniff
 """
@@ -44,7 +44,7 @@ HEADERS_OFF = """\
 HEADERS_ON = """\
 # Cloudflare Pages headers for the BuildParty preview site.
 # COOP/COEP ON (BP_PREVIEW_COOP_COEP=1): needed by threaded Godot web exports.
-# See docs/decisions/0003-preview-hosting.md.
+# See docs/decisions/0005-preview-hosting.md.
 /*
   X-Content-Type-Options: nosniff
   Cross-Origin-Opener-Policy: same-origin

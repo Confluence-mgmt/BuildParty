@@ -11,7 +11,7 @@ link Mike can open on his phone; PRs get their own preview link.
 ## Files
 
 - `.github/workflows/preview.yml`: deploy job on push to main and on PRs.
-- `docs/decisions/0003-preview-hosting.md`: host choice (guess: GitHub Pages
+- `docs/decisions/0005-preview-hosting.md`: host choice (guess: GitHub Pages
   is not available for private repos on free plans, so likely Cloudflare
   Pages or Netlify free tier; needs Mike to create an account or token).
 

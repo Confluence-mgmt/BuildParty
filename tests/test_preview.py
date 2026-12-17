@@ -203,7 +203,7 @@ class PreviewWorkflowTest(unittest.TestCase):
 
 class DocsTest(unittest.TestCase):
     def test_decision_recorded(self) -> None:
-        text = (ROOT / "docs" / "decisions" / "0003-preview-hosting.md").read_text()
+        text = (ROOT / "docs" / "decisions" / "0005-preview-hosting.md").read_text()
         self.assertIn("Cloudflare Pages", text)
         self.assertRegex(text, r"(?i)single-threaded")
 

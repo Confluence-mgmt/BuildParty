@@ -1,4 +1,4 @@
-# 0003: Preview hosting on Cloudflare Pages
+# 0005: Preview hosting on Cloudflare Pages
 
 - Status: accepted
 - Date: 2026-12-17

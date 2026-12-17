@@ -1,6 +1,6 @@
 name: preview
 
-# T-04: hosted web preview on Cloudflare Pages (docs/decisions/0003-preview-hosting.md).
+# T-04: hosted web preview on Cloudflare Pages (docs/decisions/0005-preview-hosting.md).
 # PRs deploy to a branch preview (pr-<number>) and get one comment with the links;
 # main deploys to production. Without the CLOUDFLARE_* secrets the deploy job skips
 # with a notice. This workflow is separate from ci.yml on purpose: a failed deploy
@@ -140,7 +140,7 @@ jobs:
             echo "Cloudflare secrets found: deploying."
           else
             msg="Preview deploy skipped: repo secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not set"
-            msg="$msg (or this PR is from a fork). See docs/decisions/0003-preview-hosting.md."
+            msg="$msg (or this PR is from a fork). See docs/decisions/0005-preview-hosting.md."
             echo "::notice title=Preview deploy skipped::$msg"
             echo "$msg" >> "$GITHUB_STEP_SUMMARY"
             echo "enabled=false" >> "$GITHUB_OUTPUT"
