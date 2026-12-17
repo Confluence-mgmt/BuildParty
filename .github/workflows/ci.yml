@@ -1,0 +1,67 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install yamllint==1.35.1
+      - run: make lint
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: make test
+
+  # TODO(T-02): Godot headless job. Replace this placeholder with:
+  #   - install a pinned Godot 4.x headless build (cached)
+  #   - godot --headless --import on games/hello
+  #   - run GDScript tests (GUT or gdUnit4)
+  #   - web export, upload as artifact
+  #   - headless screenshot, upload and link on the PR
+  godot:
+    name: godot (TODO T-02)
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Godot headless import/test/web-export/screenshot lands in T-02"
+
+  # Required status check. Branch protection requires a check named "ci".
+  # Every new job must be added to needs below.
+  ci:
+    name: ci
+    if: always()
+    needs: [lint, test, godot]
+    runs-on: ubuntu-latest
+    steps:
+      - name: All gates passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Job results: $RESULTS"
+          for r in $RESULTS; do
+            if [ "$r" != "success" ]; then echo "A required job did not pass ($r)."; exit 1; fi
+          done
