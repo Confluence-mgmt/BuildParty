@@ -41,6 +41,8 @@ export interface PlaytestReport {
   screenshots: string[];
   /** Contact sheet of frames across the input probe (motion). */
   sequence?: string;
+  /** Start-menu buttons the playtester pressed before play, in order (labels as the game showed them). */
+  menuPresses?: string[];
   player?: string;
   probes: MoveProbe[];
   logPath: string;

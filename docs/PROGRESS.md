@@ -138,8 +138,32 @@ Every PR updates this file. Workers: read this first, then your task file in
   presses), a player that polls keys, a spawned player with an engine name.
   Not yet looked at: two worker build failures in batch 4 (a worker-added
   .mp3 missing from the import cache; a parse error `Visuals` not declared).
-- Live spend for T-08b so far: about $32. Next: one $0 dry run, then rerun
-  crate and robots once.
+- Fifth live batch, after PR #36 (crate-doors-4 run 50047031291, 28 min,
+  $5.37; robot-swarm-4 run 50047034870, 22 min, $3.95): menus now pressed
+  and the player found, play links work
+  (<https://studio-50047031291.buildparty.pages.dev/crate-doors-4/>,
+  <https://studio-50047034870.buildparty.pages.dev/robot-swarm-4/>), but no
+  task was accepted. Three causes:
+  1. Every build-gate failure (crate "Visuals not declared", robots
+     "Failed loading resource ...mp3str") was a task whose worker added
+     `tests/`: import.sh then tries to download GUT inside the no-network
+     sandbox, fails before Godot imports, and the whole-project load runs on
+     an unimported project. Fix (this PR): `provideGut` copies the pinned GUT
+     from a host cache into such a copy before the sandboxed check (never
+     through a symlinked addons/ or addons/gut; addons/gut stays copy-only).
+  2. The reviewer was asked about the title screen but only saw the game
+     after the playtester's menu presses. Fix (this PR): the first screen is
+     shot before the first press, goes to the reviewer first (5 images now),
+     and the findings say which buttons were pressed.
+  3. Not fixed, needs a re-plan (new pipeline feature, out of T-08b scope):
+     the reviewer rejects mechanic tasks (push a crate onto a plate, a door
+     opens, level-up cards, win screen) because 10 s of scripted and random
+     input never shows them. Workers need a way to prove a mechanic, for
+     example a per-task demo input script or a scene the playtester runs.
+     Also: acceptance criteria that ask for log lines ("music started") can't
+     pass, since the reviewer only sees error lines.
+- Live spend for T-08b: about $41 (batches 1-5). Close to Mike's $50/month
+  line, so no more live runs until the mechanic proof exists and Mike says go.
 - The game PRs were not opened: the repo setting "Allow GitHub Actions to
   create and approve pull requests" is off (needs Mike; the play links work
   without it).

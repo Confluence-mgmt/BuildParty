@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { genexCheckOk, genexFailure, parseSteps, quiet } from "../src/checks.ts";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { genexCheckOk, genexFailure, parseSteps, provideGut, quiet } from "../src/checks.ts";
+import { listFiles } from "../src/workspace.ts";
 
 test("check.sh summary lines are parsed", () => {
   const out = "noise\nPASS import.sh\nFAIL test.sh\nPASS export-web.sh\nPASS screenshot.sh\nOutputs in /x";
@@ -49,4 +53,98 @@ test("Godot's exit leak report is not a load error", () => {
   assert.match(genexFailure(0, null, false, 1000, out + "\nSCRIPT ERROR: boom"), /1 error line/);
   assert.equal(genexCheckOk(0, "GENEX_CHECKED 1\nSCRIPT ERROR: x (resources still in use at exit)"), false, "an error quoting the phrase still counts");
   assert.equal(genexCheckOk(0, "GENEX_CHECKED 1\nERROR: 1 resources still in use at exit; SCRIPT ERROR: boom"), false, "nothing may ride after the report");
+});
+
+// A worker that adds tests/ needs GUT inside the no-network sandbox (studio
+// batch 5: every such task failed the build gate before Godot imported).
+function gutFixture() {
+  const root = mkdtempSync(join(tmpdir(), "bp-gut-"));
+  const repo = join(root, "repo");
+  mkdirSync(join(repo, "scripts/ci"), { recursive: true });
+  writeFileSync(join(repo, "scripts/ci/gut-version"), "9.6.1\n");
+  writeFileSync(join(repo, "scripts/ci/install-gut.sh"), "#!/bin/sh\necho 'curl: (6) Could not resolve host: github.com' >&2\nexit 1\n", { mode: 0o755 });
+  const cache = join(root, "cache");
+  const copy = join(root, "copy");
+  mkdirSync(copy, { recursive: true });
+  writeFileSync(join(copy, "project.godot"), "config_version=5\n");
+  const seed = () => {
+    mkdirSync(join(cache, "9.6.1/addons/gut"), { recursive: true });
+    writeFileSync(join(cache, "9.6.1/addons/gut/.bp-version"), "9.6.1\n");
+    writeFileSync(join(cache, "9.6.1/addons/gut/gut.gd"), "extends Node\n");
+  };
+  return { root, repo, cache, copy, seed };
+}
+
+test("provideGut does nothing for a copy without tests/", () => {
+  const f = gutFixture();
+  try {
+    f.seed();
+    assert.equal(provideGut(f.copy, f.repo, f.cache), "");
+    assert.equal(existsSync(join(f.copy, "addons")), false);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("provideGut copies the cached GUT into a copy that gained tests/", () => {
+  const f = gutFixture();
+  try {
+    f.seed();
+    mkdirSync(join(f.copy, "tests"));
+    assert.equal(provideGut(f.copy, f.repo, f.cache), "");
+    assert.equal(readFileSync(join(f.copy, "addons/gut/.bp-version"), "utf8").trim(), "9.6.1");
+    assert.ok(existsSync(join(f.copy, "addons/gut/gut.gd")));
+    // addons/gut is copy-only: never part of the worker's change.
+    assert.ok(!listFiles(f.copy).some((p) => p.startsWith("addons/gut")));
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("provideGut replaces a stale GUT and keeps a current one", () => {
+  const f = gutFixture();
+  try {
+    f.seed();
+    mkdirSync(join(f.copy, "tests"));
+    mkdirSync(join(f.copy, "addons/gut"), { recursive: true });
+    writeFileSync(join(f.copy, "addons/gut/.bp-version"), "9.0.0\n");
+    writeFileSync(join(f.copy, "addons/gut/old.gd"), "x");
+    assert.equal(provideGut(f.copy, f.repo, f.cache), "");
+    assert.equal(existsSync(join(f.copy, "addons/gut/old.gd")), false);
+    writeFileSync(join(f.copy, "addons/gut/mine.gd"), "x");
+    assert.equal(provideGut(f.copy, f.repo, f.cache), "");
+    assert.ok(existsSync(join(f.copy, "addons/gut/mine.gd")), "a current GUT is left alone");
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test("provideGut never follows a worker's symlinked addons or gut folder", () => {
+  for (const which of ["addons", "addons/gut"]) {
+    const f = gutFixture();
+    try {
+      f.seed();
+      mkdirSync(join(f.copy, "tests"));
+      const outside = join(f.root, "outside");
+      mkdirSync(outside);
+      writeFileSync(join(outside, "keep.txt"), "keep");
+      if (which === "addons/gut") mkdirSync(join(f.copy, "addons"));
+      symlinkSync(outside, join(f.copy, which));
+      assert.match(provideGut(f.copy, f.repo, f.cache), new RegExp(`GUT not installed: ${which} is a symlink`));
+      assert.deepEqual(readdirSync(outside), ["keep.txt"], "nothing written or removed outside the copy");
+    } finally {
+      rmSync(f.root, { recursive: true, force: true });
+    }
+  }
+});
+
+test("provideGut says why when GUT can't be fetched", () => {
+  const f = gutFixture();
+  try {
+    mkdirSync(join(f.copy, "tests"));
+    assert.match(provideGut(f.copy, f.repo, f.cache), /^ERROR: GUT 9\.6\.1 could not be fetched .*Could not resolve host/);
+    assert.equal(existsSync(join(f.copy, "addons/gut")), false);
+  } finally {
+    rmSync(f.root, { recursive: true, force: true });
+  }
 });

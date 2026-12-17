@@ -52,8 +52,11 @@ for (const f of FIXTURES) {
       const presses = events.filter((e) => e.event === "menu");
       if (f.name.includes("title menu")) {
         assert.deepEqual(presses.map((e) => e.pressed), ["Play"], "pressed Play, never Quit");
+        assert.ok(r.screenshots[0]?.endsWith("shot-0.png"), "the first screen (the menu) goes to the reviewer first");
+        assert.ok(reviewer.calls.at(-1)?.playtest.includes('pressed "Play" to start playing'), "the reviewer is told about the menu");
       } else {
         assert.equal(presses.length, 0, "only start buttons are pressed: no menu, no presses");
+        assert.ok(!r.screenshots.some((p) => p.endsWith("shot-0.png")), "no first-screen shot without a menu");
       }
       const setup = events.find((e) => e.event === "setup");
       if (f.name.includes("no findable player")) {

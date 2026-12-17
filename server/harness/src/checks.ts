@@ -3,7 +3,7 @@
 // installed once by prepare() with network on (trusted harness step); the
 // checks themselves run in the sandbox with no network.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,6 +33,8 @@ export interface GodotCheckOptions {
    */
   mode?: "check" | "import";
   log?: (line: string) => void;
+  /** Where GUT is cached for copies that gained tests/ (default ~/.cache/buildparty/gut). */
+  gutCache?: string;
 }
 
 export class GodotChecks implements CheckRunner {
@@ -100,6 +102,8 @@ export class GodotChecks implements CheckRunner {
     const logPath = join(outDir, "checks.log");
     const started = Date.now();
     const box = this.sandbox(copyDir, outDir, logPath);
+    // A worker that adds tests/ needs GUT, but the sandbox has no network.
+    const gutNote = provideGut(copyDir, this.root, this.opts.gutCache ?? defaultGutCache());
     const script = this.opts.mode === "import" ? "import.sh" : "check.sh";
     // screenshot.sh falls back to xvfb-run, which hangs in the sandbox's pid
     // namespace: give the whole check a display from with-display.sh instead.
@@ -109,7 +113,7 @@ export class GodotChecks implements CheckRunner {
       cwd: copyDir,
       timeoutMs: this.opts.timeoutMs ?? 10 * 60_000,
     });
-    let out = r.stdout + "\n" + r.stderr;
+    let out = (gutNote ? gutNote + "\n" : "") + r.stdout + "\n" + r.stderr;
     const steps = parseSteps(out);
     // import.sh prints no summary line of its own: its exit code is the step.
     if (script === "import.sh") steps.push({ name: "import", ok: r.code === 0 && !r.timedOut });
@@ -147,6 +151,46 @@ export class GodotChecks implements CheckRunner {
 }
 
 /** No DISPLAY, but Xvfb is installed: run under scripts/ci/with-display.sh. */
+export function defaultGutCache(): string {
+  return join(process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "buildparty/gut");
+}
+
+/**
+ * Put the pinned GUT into copyDir/addons/gut when the copy has tests/ (a worker
+ * added them) and no GUT of that version. A trusted step outside the sandbox:
+ * GUT is fetched once into cacheDir (network on), then copied in. The copy is
+ * worker-written, so addons/ and addons/gut must be real folders, never
+ * symlinks. addons/gut is COPY_ONLY: never diffed or merged. Returns a note
+ * for the log when GUT could not be provided ("" when fine or not needed).
+ */
+export function provideGut(copyDir: string, repoRoot: string, cacheDir: string): string {
+  if (!existsSync(join(copyDir, "tests"))) return "";
+  const version = readFileSync(join(repoRoot, "scripts/ci/gut-version"), "utf8").trim();
+  const addons = join(copyDir, "addons");
+  const gut = join(addons, "gut");
+  const stamp = join(gut, ".bp-version");
+  for (const p of [addons, gut, stamp]) {
+    const st = lstatSync(p, { throwIfNoEntry: false });
+    if (st?.isSymbolicLink()) return `ERROR: GUT not installed: ${relativeTo(copyDir, p)} is a symlink.`;
+  }
+  if (existsSync(stamp) && readFileSync(stamp, "utf8").trim() === version) return "";
+  const cached = join(cacheDir, version);
+  if (!existsSync(join(cached, "addons/gut/.bp-version"))) {
+    mkdirSync(cached, { recursive: true });
+    if (!existsSync(join(cached, "project.godot"))) writeFileSync(join(cached, "project.godot"), "config_version=5\n");
+    const r = spawnSync(join(repoRoot, "scripts/ci/install-gut.sh"), [cached], { encoding: "utf8", env: { ...process.env, BP_CI_OUT: join(cached, ".out") } });
+    if (r.status !== 0) return `ERROR: GUT ${version} could not be fetched for the copy's tests/: ${(r.stderr || r.stdout).trim().split("\n").pop()}`;
+  }
+  rmSync(gut, { recursive: true, force: true });
+  mkdirSync(addons, { recursive: true });
+  cpSync(join(cached, "addons/gut"), gut, { recursive: true });
+  return "";
+}
+
+function relativeTo(root: string, p: string): string {
+  return p.startsWith(root + "/") ? p.slice(root.length + 1) : p;
+}
+
 export function needsVirtualDisplay(): boolean {
   return !process.env.DISPLAY && spawnSync("which", ["Xvfb"], { stdio: "ignore" }).status === 0;
 }

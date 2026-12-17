@@ -136,9 +136,22 @@ func _enter_game() -> void:
 		if _menu_presses == 0:
 			_begin()  # no start menu: set up as before
 		return  # a scene change may still be under way: look again next time
+	if _menu_presses == 0:
+		_first_screen()
 	_menu_presses += 1
 	_emit({"event": "menu", "t": snappedf(_t, 0.01), "frame": _frame, "pressed": _button_label(b), "path": str(b.get_path())})
 	b.pressed.emit()
+
+
+## The title screen as a player first sees it, before any press: task
+## criteria often ask about it, and the later shots are all in the game.
+func _first_screen() -> void:
+	if _no_render:
+		return
+	var file := _out.path_join("shot-0.png")
+	var img := _grab()
+	if img != null and img.save_png(file) == OK:
+		_emit({"event": "shot", "t": snappedf(_t, 0.01), "frame": _frame, "path": file, "first_screen": true})
 
 
 func _begin() -> void:

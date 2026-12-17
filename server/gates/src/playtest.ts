@@ -215,6 +215,7 @@ export function evaluate(
     errors,
     screenshots,
     sequence: seq && existsSync(String(seq.path)) ? String(seq.path) : undefined,
+    menuPresses: events.filter((e) => e.event === "menu").slice(0, 4).map((e) => String(e.pressed ?? "").replace(/[^\w !?'.-]/g, "").slice(0, 40)),
     player: player || undefined,
     probes,
     logPath: o.logPath,
