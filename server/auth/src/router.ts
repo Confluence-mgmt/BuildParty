@@ -40,6 +40,7 @@ import type Database from "better-sqlite3";
 import { AuthStore, newAccountId, newSecret, safeEqual, type Account } from "./store.ts";
 import { avatarSvg, avatarUrl, newAvatarSeed } from "./avatar.ts";
 import type { AuthProvider } from "./providers.ts";
+import { clientAddress, parsePublicUrl, requestOrigin, type TrustedProxy } from "./origin.ts";
 
 export const SESSION_COOKIE = "bp_session";
 export const OAUTH_COOKIE = "bp_oauth";
@@ -89,15 +90,29 @@ export interface AuthOptions {
   /** The party server's SQLite connection (better-sqlite3). */
   sqlite: Database.Database;
   parties: PartyDirectory;
-  /** Allowed browser origins, e.g. ["https://party.example.com"]. Default: the request's own origin. */
+  /** Allowed browser origins, e.g. ["https://party.example.com"]. Default: [publicUrl], else the request's own origin. */
   origins?: string[];
+  /**
+   * T-27b: the site's public origin (PUBLIC_URL). The origin check, the passkey
+   * domain and the cookie's Secure flag come from it. Required in production
+   * (see deployOriginFromEnv).
+   */
+  publicUrl?: string;
+  /**
+   * T-27b: peers whose X-Forwarded-Proto, -Host and -For are believed
+   * (TRUSTED_PROXY). From anyone else those headers are ignored.
+   */
+  trustedProxy?: TrustedProxy;
   /** WebAuthn relying party id. Default: the hostname of the first allowed origin. */
   rpID?: string;
   rpName?: string;
   /** Account ids that are admins (ADMIN_ACCOUNT_IDS). Nothing else can set isAdmin. */
   adminIds?: string[];
   providers?: AuthProvider[];
-  /** Cookie Secure flag; default true (browsers accept Secure cookies on http://localhost). */
+  /**
+   * Cookie Secure flag. Default: true, except for an http:// publicUrl that is
+   * not localhost (browsers accept Secure cookies on http://localhost only).
+   */
   secureCookies?: boolean;
   sessionTtlMs?: number;
   /** Passkey ceremonies one client may start per minute. */
@@ -158,13 +173,14 @@ export function createAuth(o: AuthOptions): Auth {
   const store = new AuthStore(o.sqlite, now);
   store.syncAdmins(o.adminIds ?? []);
   const providers = o.providers ?? [];
-  const secure = o.secureCookies ?? true;
+  const publicUrl = o.publicUrl ? parsePublicUrl(o.publicUrl) : undefined;
+  const secure = o.secureCookies ?? (publicUrl ? publicUrl.startsWith("https:") || new URL(publicUrl).hostname === "localhost" : true);
   const ttl = o.sessionTtlMs ?? 30 * 24 * 3600_000; // [guess] 30 days
   const ceremonies = new Map<string, Ceremony>();
   const starts = new Map<string, { n: number; windowStart: number }>();
   /** A fixed one-minute window per client address; false when over the limit. */
   const allowStart = (req: Request): boolean => {
-    const key = req.ip ?? req.socket.remoteAddress ?? "?";
+    const key = clientAddress(req, o.trustedProxy);
     const t = now();
     const w = starts.get(key);
     if (!w || t - w.windowStart >= 60_000) {
@@ -176,7 +192,9 @@ export function createAuth(o: AuthOptions): Auth {
     return w.n <= (o.ceremoniesPerMinute ?? CEREMONIES_PER_MINUTE);
   };
 
-  const originsFor = (req: Request): string[] => o.origins ?? [`${req.protocol}://${req.get("host")}`];
+  // T-27b: fixed origins, else PUBLIC_URL, else (dev) the request's own origin,
+  // read from forwarded headers only when a trusted proxy sent them.
+  const originsFor = (req: Request): string[] => o.origins ?? (publicUrl ? [publicUrl] : [requestOrigin(req, o.trustedProxy)]);
   const rpIdFor = (origins: string[]): string => o.rpID ?? new URL(origins[0]!).hostname;
 
   const cookie = (name: string, value: string, maxAgeS: number, path = "/") =>

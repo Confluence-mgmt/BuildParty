@@ -13,8 +13,13 @@ primary_region = "gru"
   HOST = "0.0.0.0"
   PORT = "2567"
   DATABASE_PATH = "/data/buildparty.sqlite"
-  # Keep in step with `app` above.
+  # REQUIRED (T-27b): the site's public origin. The server refuses to start
+  # in production without it. Placeholder: keep in step with `app` above, or
+  # set your custom domain (e.g. https://play.example.com) here.
   PUBLIC_URL = "https://buildparty.fly.dev"
+  # Fly's proxy reaches the machine over the private network, so trust
+  # X-Forwarded-* only from private addresses. See docs/deploy.md.
+  TRUSTED_PROXY = "private"
 
 [[mounts]]
   source = "buildparty_data"
