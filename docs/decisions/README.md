@@ -1,0 +1,53 @@
+# Decisions
+
+One page per choice a later task depends on. Every new decision adds a line here, or `ci` fails (`tests/test_docs.py`).
+
+- [0001-stack.md](0001-stack.md): 0001: Stack and borrowed agent harness
+- [0002-godot-version.md](0002-godot-version.md): 0002: Godot version, test runner and CI layout
+- [0003-debug-protocol.md](0003-debug-protocol.md): 0003: Debug protocol (borrowed from OpenGame's Debug Skill)
+- [0004-harness.md](0004-harness.md): 0004: Studio harness (lead, workers, sandbox, judge)
+- [0004-vendoring.md](0004-vendoring.md): 0004: How borrowed code is vendored, pinned and checked
+- [0005-preview-hosting.md](0005-preview-hosting.md): 0005: Preview hosting on Cloudflare Pages
+- [0006-question-flow.md](0006-question-flow.md): 0006: Solo question flow and the `.buildparty/` brief
+- [0007-gates.md](0007-gates.md): 0007: Quality gates (build, playtest, reviewer, merge)
+- [0008-m1-backend.md](0008-m1-backend.md): 0008: M1 backend is a GitHub Actions workflow
+- [0008c-input-demos.md](0008c-input-demos.md): 0008c: Input demos prove mechanics to the gates
+- [0009-m2-app-server.md](0009-m2-app-server.md): 0009: M2 app server and hosting
+- [0010-party-server.md](0010-party-server.md): 0010: party server wire format and storage (T-10)
+- [0011-web-client.md](0011-web-client.md): 0011: web client (T-11)
+- [0012-buddy-agent.md](0012-buddy-agent.md): 0012: Buddy agent
+- [0013-director.md](0013-director.md): 0013: Director agent and group modes (T-13)
+- [0014-realize-together.md](0014-realize-together.md): 0014: Realize together
+- [0015-m2-wiring.md](0015-m2-wiring.md): 0015: M2 wiring (one party, every agent)
+- [0016-playtest-feedback.md](0016-playtest-feedback.md): 0016: playtest feedback and consent replies
+- [0018-m3-live-world.md](0018-m3-live-world.md): 0018: M3 live world netcode and game-server hosting
+- [0019-kit-contract.md](0019-kit-contract.md): 0019: Multiplayer game kits and their contract
+- [0020-hot-reload.md](0020-hot-reload.md): 0020: Hot reload into the live world
+- [0020b-live-wiring.md](0020b-live-wiring.md): 0020b: Hot reload wired into the party server
+- [0021-callouts.md](0021-callouts.md): 0021: Call-outs from the live world (T-21)
+- [0022-game-hosting.md](0022-game-hosting.md): 0022: Game world hosting (one game server per party)
+- [0023-merge-queue.md](0023-merge-queue.md): 0023: Live merge queue for many lanes
+- [0024-persistent-worlds.md](0024-persistent-worlds.md): 0024: Persistent worlds (T-24)
+- [0024b-kit-saves-by-member.md](0024b-kit-saves-by-member.md): 0024b: Kit saves key players by member id (T-24b)
+- [0024d-world-ticket-identity.md](0024d-world-ticket-identity.md): 0024d: game servers take who a player is from the world ticket
+- [0025-asset-router.md](0025-asset-router.md): 0025: Asset router for 2D images (T-25)
+- [0026-live-world-e2e.md](0026-live-world-e2e.md): 0026: Three friends build live (M3 integration)
+- [0026b-game-secrets.md](0026b-game-secrets.md): 0026b: party game code never sees the app's secrets
+- [0027-m4-keep-share-remix.md](0027-m4-keep-share-remix.md): Decision: M4 identity, game storage and sharing (made by orchestrator, reversible)
+- [0028-game-store.md](0028-game-store.md): 0028: game store, builds and export (T-28)
+- [0029-gallery.md](0029-gallery.md): 0029: gallery, publishing and recipes (T-29)
+- [0030-remix.md](0030-remix.md): 0030: remix a published game (T-30)
+- [0030b-remix-snapshot.md](0030b-remix-snapshot.md): 0030b: a remix starts from one scrubbed snapshot
+- [0031-publish-safety.md](0031-publish-safety.md): 0031: publish safety, content levels, reports
+- [0031b-gallery-access.md](0031b-gallery-access.md): 0031b: one view rule, takedowns, counted reporters, anchored audit, build hashes
+- [0032a-security.md](0032a-security.md): 0032a: security hardening for accounts, worlds, call-outs and game ids
+- [0032b-budget-meter.md](0032b-budget-meter.md): 0032b: budget meter and session edge cases
+- [0032c-budget-gaps.md](0032c-budget-gaps.md): 0032c: closing the budget accounting gaps
+- [0033-party-web-builds.md](0033-party-web-builds.md): 0033: party builds are the real web export; freezes rebuild first
+- [0039-observability.md](0039-observability.md): 0039: observability
+- [0040-backups.md](0040-backups.md): 0040: backups and the restore drill
+- [0041-rate-limits.md](0041-rate-limits.md): 0041: one limiter in front of every route (T-41)
+- [0042-legal-and-licences.md](0042-legal-and-licences.md): 0042: legal pages and the licence check
+- [0048-usage-not-budget.md](0048-usage-not-budget.md): 0048: usage, not budget (T-48)
+- [0049-docs-rule.md](0049-docs-rule.md): 0049: Documentation is a repo rule
+- [0054c-code-first-reviewer.md](0054c-code-first-reviewer.md): 0054c: code decides first, the reviewer judges per criterion

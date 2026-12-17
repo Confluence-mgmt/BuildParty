@@ -1,4 +1,12 @@
-# Gates: the code-first reviewer (T-54c)
+# Gates
+
+## What it does
+
+Every change passes four gates before a friend sees it: build check, headless
+playtest, a code-blind reviewer, then merge. A failure goes to the debugger
+loop, which records the error signature and fix.
+
+### Code-first verdict (T-54c)
 
 The gates (`server/gates/`, overview in its README and decision 0007)
 decide whether a worker's change reaches a friend's game. T-54c adds a
@@ -9,8 +17,6 @@ Status: **part 1 merged as standalone modules, not wired yet.** The live
 gates still use the T-07 reviewer (`src/reviewer.ts`). Part 2 adds the one
 call site in `src/pipeline.ts` after T-34 merges, then calibrates on T-54's
 stored bundles.
-
-## What it does
 
 1. **Hard facts (code, before the model).** Any failed *must* rejects here
    and the reviewer is never called ($0, same answer every time):
@@ -52,14 +58,29 @@ The output is a harness `Verdict` with one criterion per acceptance item, so
 `verdictPasses` and the merge path work unchanged. It also carries `notes`,
 `checks`, `decidedBy` (`code` or `reviewer`), `look` and the palette facts.
 
-## How to use it
+## How it works
+
+- `server/gates/src/`: `pipeline.ts` (gate order), `playtest.ts` plus
+  `godot/playtest.gd` (10 game seconds, movement probe, seeded random input,
+  menu presses, screenshots and a frame sheet), `demo.ts` (input demos: a
+  mechanic task must ship `.buildparty/demos/<taskId>.json` with timed inputs
+  and state checks, replayed at a fixed 30 fps), `reviewer.ts` (Opus,
+  code-blind: task, acceptance, GameSoul, style bible, images, findings),
+  `debuglog.ts` ([debug-log](../debug-log.md)).
+- Agent folders `server/gates/agents/{reviewer,playtester,debugger}/`
+  (AGENT.md, skills, checklists, examples).
+- Decisions: [0003](../decisions/0003-debug-protocol.md),
+  [0007](../decisions/0007-gates.md), [0008c](../decisions/0008c-input-demos.md).
+- T-54c: `src/verdict.ts` (`decide`), `src/rubric.ts`, `src/color.ts`, `src/rejudge.ts`, prompt `server/gates/agents/judge/AGENT.md`; decision [0054c](../decisions/0054c-code-first-reviewer.md).
+
+### Using the code-first verdict
 
 ```ts
 import { ClaudeJudge, decide } from "./src/verdict.ts";
 const v = await decide({ task, acceptance, styleBible, gameSoul, frames, demo, mutant, errors }, new ClaudeJudge());
 ```
 
-## Evidence bundles (format agreed for T-54)
+### Evidence bundles (format agreed for T-54)
 
 A bundle is a folder. `make reviewer-rejudge` (T-54) calls
 `rejudge(findBundles(dir), () => new ClaudeJudge())` from `src/rejudge.ts`.
@@ -80,6 +101,11 @@ the gate passed), and the cost.
 
 ## How to test it
 
+- `make gates-test` (mocked reviewer, request snapshot); input demos on real
+  Godot in `server/gates/tests/godot/demos.test.ts`. Live: `make gates-live` (paid).
+
+Code-first verdict:
+
 `cd server/gates && npm test` (all dry, mocked reviewer, in `make gates-test`):
 
 - `tests/color.test.ts`: CIEDE2000 against the Sharma (2005) reference
@@ -96,7 +122,7 @@ the gate passed), and the cost.
   fixtures); it is **not** calibration, which needs T-54's real bundles.
   A symlinked frame that points outside its bundle is refused.
 
-## Batch 6 rejections: would a person agree?
+### Batch 6 rejections: would a person agree?
 
 The per-task reviewer replies are in the studio-run artifacts of runs
 50149207286 and 50149213885, which this worker's sandbox could not
@@ -116,6 +142,13 @@ records each calibration round in `docs/worker-eval-results.md`.
 
 ## Limits
 
+- The reviewer sees pictures and measured findings, never code, so it cannot
+  judge code quality or docs.
+- Live runs showed tasks failing the reviewer even after build and playtest
+  passed (T-08b batch 6).
+
+Code-first verdict:
+
 - Not wired yet (part 2). Thresholds (12, 30, 0.25, 0.5) are first guesses
   from the fixtures until calibration on real bundles.
 - Dominant colours ignore the smallest 10% of the frame, so a small neon
@@ -123,6 +156,11 @@ records each calibration round in `docs/worker-eval-results.md`.
 - Contact sheets (`source: "sheet"`) are not pixel-checked.
 
 ## Borrowed from
+
+OpenGame Debug Skill protocol (Apache-2.0, `vendor/opengame`), Genex check
+tool (MIT).
+
+Code-first verdict (T-54c):
 
 - **PlayProof (AWS builder post)**, "agents create, code decides": hard
   gates in code before any model opinion, and the two-run controls versus

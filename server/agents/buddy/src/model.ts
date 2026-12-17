@@ -53,7 +53,7 @@ export class SpendMeter {
 
 export class SpendCapError extends Error {
   constructor() {
-    super("buddy spend cap reached");
+    super("buddy usage cap reached");
   }
 }
 
