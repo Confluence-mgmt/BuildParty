@@ -1,0 +1,17 @@
+# Docker build context for the BuildParty image (T-17).
+.git
+.github
+**/node_modules
+**/dist
+build
+coverage
+**/.godot
+**/__pycache__
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+.claude/settings.local.json
+.claude/current-task

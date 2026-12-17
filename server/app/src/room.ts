@@ -1,0 +1,302 @@
+/**
+ * PartyRoom (T-10): one Colyseus room per party; roomId = partyId.
+ *
+ * Wire format (T-11 matches it):
+ * - client to server: `room.send(msg.type, msg)` with a protocol ClientMessage.
+ * - server to client: `client.send(msg.type, msg)` for protocol `state`
+ *   (full on join or reconnect, then JSON patches with seq), `buddy-say` and
+ *   `notice`, plus one `welcome` per join (see WelcomeMsg below).
+ * - join options: a protocol JoinMsg plus exactly one credential: `inviteToken`
+ *   (a new guest), `hostToken`, or `memberToken` (rejoin as the same member,
+ *   also after a server restart). A short drop reconnects with Colyseus's own
+ *   reconnection token (`client.reconnect`) and keeps the same session.
+ */
+import { matchMaker, Room, ServerError, type Client } from "@colyseus/core";
+import { ClientMessage, JoinMsg, PROTOCOL_VERSION, type BoardState } from "@buildparty/protocol";
+import { MAX_MEMBERS, type ActionResult, type BoardError } from "@buildparty/board";
+import type { Store } from "./db.ts";
+import { newToken } from "./db.ts";
+import { Party, randomId, type ApplyOutcome, type ServerActionName } from "./party.ts";
+import { diff } from "./patch.ts";
+import { RateLimiter } from "./ratelimit.ts";
+import type { BuddyGateway, BuddyGatewayFactory } from "./buddy.ts";
+
+/**
+ * Sent once to a client after it joins: who it is in the party and the token
+ * to rejoin as that member later. Not in packages/protocol yet [follow-up:
+ * add it there in a small protocol PR].
+ */
+export interface WelcomeMsg {
+  v: typeof PROTOCOL_VERSION;
+  type: "welcome";
+  partyId: string;
+  memberId: string;
+  memberToken: string;
+  maxMembers: number;
+}
+
+export interface RoomDeps {
+  store: Store;
+  snapshotEvery: number;
+  reconnectSeconds: number;
+  buddies: BuddyGatewayFactory;
+  /** Per member: Board messages per second and burst. */
+  rate: { perSecond: number; burst: number };
+  /** Per member: chat-to-buddy messages per second and burst (model calls cost money). */
+  chatRate: { perSecond: number; burst: number };
+  /** Joins per member (token joins) or one bucket per party (valid invite joins). */
+  joinRate: { perSecond: number; burst: number };
+}
+
+/** Set once by `createPartyServer` before any room is created (single process). */
+let deps: RoomDeps | undefined;
+
+/**
+ * Rooms are created only by the server itself (`ensureRoom`), never through
+ * Colyseus's public matchmake routes: those run onCreate before any auth.
+ */
+const INTERNAL = newToken();
+export function internalCreateOptions(partyId: string): { partyId: string; internal: string } {
+  return { partyId, internal: INTERNAL };
+}
+export function setRoomDeps(d: RoomDeps | undefined): void {
+  deps = d;
+}
+
+/** Connections (tabs) per member, and per room; people are capped by the Board (MAX_MEMBERS). */
+export const MAX_TABS_PER_MEMBER = 2;
+export const MAX_CONNECTIONS = MAX_MEMBERS * MAX_TABS_PER_MEMBER;
+
+interface AuthResult {
+  memberId?: string;
+  /** The member token the client joined with; reused instead of issuing a new one. */
+  memberToken?: string;
+  /** For a new guest: name and buddy to add with Board `join`. */
+  guest?: { name: string; buddy?: { name: string; voice?: string } };
+}
+
+function errorText(e: BoardError): string {
+  return e.message.length > 4000 ? e.message.slice(0, 4000) : e.message;
+}
+
+export class PartyRoom extends Room {
+  maxClients = MAX_CONNECTIONS;
+  autoDispose = false;
+
+  party!: Party;
+  private d!: RoomDeps;
+  private gateway!: BuddyGateway;
+  private seq = 0;
+  private memberOf = new Map<string, string>(); // sessionId -> memberId
+  /** Sessions that dropped and may still reconnect: not counted as live. */
+  private dropped = new Map<string, { at: number; reject: () => void }>();
+  // Buckets are kept after a member leaves, so leaving and rejoining does not refill them.
+  private limiter!: RateLimiter;
+  private chatLimiter!: RateLimiter;
+  private joinLimiter!: RateLimiter;
+
+  onCreate(options: { partyId?: unknown; internal?: unknown }): void {
+    if (!deps) throw new Error("PartyRoom deps are not set");
+    if (options?.internal !== INTERNAL || typeof options.partyId !== "string") throw new ServerError(403, "parties are created over HTTP");
+    if (matchMaker.getLocalRoomById(options.partyId)) throw new ServerError(409, "party room already open");
+    this.d = deps;
+    const party = Party.restore(this.d.store, options.partyId, this.d.snapshotEvery);
+    if (!party) throw new ServerError(404, `no party ${options.partyId}`);
+    if (party.replayErrors.length) {
+      console.warn(`[party ${party.id}] ${party.replayErrors.length} event(s) did not replay`, party.replayErrors);
+    }
+    this.party = party;
+    this.roomId = party.id;
+    // Private: join only by id (joinById), never through join/joinOrCreate matchmaking.
+    void this.setPrivate(true);
+    this.limiter = new RateLimiter(this.d.rate.perSecond, this.d.rate.burst);
+    this.chatLimiter = new RateLimiter(this.d.chatRate.perSecond, this.d.chatRate.burst);
+    this.joinLimiter = new RateLimiter(this.d.joinRate.perSecond, this.d.joinRate.burst);
+    this.gateway = this.d.buddies(party.id);
+    this.gateway.attach({
+      partyId: party.id,
+      board: () => structuredClone(this.party.state),
+      say: (memberId, text) => this.buddySay(memberId, text),
+      act: (action, input) => this.act(action, input),
+    });
+    this.onMessage("*", (client: Client, type: string | number, message: unknown) => this.handle(client, type, message));
+  }
+
+  onAuth(_client: Client, options: unknown): AuthResult {
+    const opts = (options ?? {}) as Record<string, unknown>;
+    const parsed = JoinMsg.safeParse({ ...opts, v: opts.v ?? PROTOCOL_VERSION, type: "join" });
+    const creds = ["inviteToken", "hostToken", "memberToken"].filter((k) => typeof opts[k] === "string" && opts[k] !== "");
+    if (creds.length !== 1) throw new ServerError(400, "join with exactly one of inviteToken, hostToken or memberToken");
+    const { store } = this.d;
+    if (typeof opts.memberToken === "string") {
+      const memberId = store.memberForToken(this.party.id, opts.memberToken);
+      if (!memberId || !this.party.state.members.some((m) => m.id === memberId)) throw new ServerError(401, "unknown member token");
+      this.checkJoin(memberId);
+      return { memberId, memberToken: opts.memberToken };
+    }
+    if (typeof opts.hostToken === "string") {
+      if (!store.isHostToken(this.party.id, opts.hostToken)) throw new ServerError(401, "wrong host token");
+      this.checkJoin(this.party.state.party.hostId);
+      return { memberId: this.party.state.party.hostId };
+    }
+    const check = store.checkInvite(opts.inviteToken as string);
+    if (!check.ok) throw new ServerError(check.reason === "unknown" ? 401 : 410, `invite ${check.reason}`);
+    if (check.partyId !== this.party.id) throw new ServerError(401, "invite is for another party");
+    // Taken only for a valid invite, so bad guesses cannot drain it. One bucket for all invite joins of this party: Colyseus takes the client
+    // address from spoofable proxy headers, so a per-address key could be dodged.
+    // Bounded anyway: a party holds at most MAX_MEMBERS people.
+    if (!this.joinLimiter.take("invite")) throw new ServerError(429, "too many joins, wait a moment");
+    if (!parsed.success) throw new ServerError(400, "join needs a name (1 to 200 characters)");
+    if (this.party.state.members.length >= MAX_MEMBERS) throw new ServerError(403, `party is full (${MAX_MEMBERS} people)`);
+    return { guest: { name: parsed.data.name, buddy: parsed.data.buddy } };
+  }
+
+  onJoin(client: Client, _options: unknown, auth: AuthResult): void {
+    let memberId = auth.memberId;
+    if (!memberId && auth.guest) {
+      memberId = randomId("m", 10);
+      const r = this.party.apply("join", { id: memberId, name: auth.guest.name, ...(auth.guest.buddy ? { buddy: auth.guest.buddy } : {}) });
+      if (!r.ok) throw new ServerError(r.error.code === "party-full" ? 403 : 400, errorText(r.error));
+      this.publish(r);
+    }
+    if (!memberId) throw new ServerError(400, "no member");
+    this.memberOf.set(client.sessionId, memberId);
+    let memberToken = auth.memberToken;
+    if (!memberToken) {
+      memberToken = newToken();
+      this.d.store.createMemberToken(this.party.id, memberId, memberToken);
+    }
+    const welcome: WelcomeMsg = { v: PROTOCOL_VERSION, type: "welcome", partyId: this.party.id, memberId, memberToken, maxMembers: MAX_MEMBERS };
+    client.send("welcome", welcome);
+    this.publish(this.party.setConnected(memberId, true));
+    this.sendFull(client);
+    void Promise.resolve(this.gateway.onMemberJoined(memberId)).catch((e) => console.error("buddy onMemberJoined", e));
+  }
+
+  async onDrop(client: Client): Promise<void> {
+    const memberId = this.memberOf.get(client.sessionId);
+    if (memberId && !this.otherConnection(client.sessionId, memberId)) this.publish(this.party.setConnected(memberId, false));
+    const wait = this.allowReconnection(client, this.d.reconnectSeconds);
+    // A plain rejected Promise (room closing, join never finished) has no .reject: nothing to evict.
+    if (typeof (wait as { reject?: unknown }).reject === "function") {
+      this.dropped.set(client.sessionId, { at: Date.now(), reject: () => wait.reject(new Error("replaced by a new tab")) });
+    }
+    try {
+      await wait;
+    } catch {
+      /* timed out or replaced: onLeave follows */
+    }
+  }
+
+  onReconnect(client: Client): void {
+    this.dropped.delete(client.sessionId);
+    const memberId = this.memberOf.get(client.sessionId);
+    if (memberId) this.publish(this.party.setConnected(memberId, true));
+    this.sendFull(client);
+  }
+
+  onLeave(client: Client): void {
+    const memberId = this.memberOf.get(client.sessionId);
+    this.memberOf.delete(client.sessionId);
+    this.dropped.delete(client.sessionId);
+    if (!memberId) return;
+    if (!this.otherConnection(client.sessionId, memberId)) this.publish(this.party.setConnected(memberId, false));
+  }
+
+  async onDispose(): Promise<void> {
+    await this.gateway?.close?.();
+  }
+
+  /** Runs a Board action for an agent (Director, buddy). Accepted changes are saved and broadcast. */
+  act(action: ServerActionName, input: unknown): ActionResult {
+    const r = this.party.apply(action, input);
+    this.publish(r);
+    const { before: _b, ...result } = r;
+    return result;
+  }
+
+  /** A live (not dropped) connection of this member other than `sessionId`. */
+  private otherConnection(sessionId: string, memberId: string): boolean {
+    for (const [sid, mid] of this.memberOf) if (sid !== sessionId && mid === memberId && !this.dropped.has(sid)) return true;
+    return false;
+  }
+
+  /**
+   * Token joins: per-member join rate and at most MAX_TABS_PER_MEMBER live
+   * sessions. A dropped session (e.g. a page reload) waiting to reconnect gives
+   * its seat to the new join: the oldest one is ended. This runs in onAuth, so
+   * if the new socket then fails the dropped tab is lost anyway (rare: that
+   * person is reconnecting at that moment).
+   */
+  private checkJoin(memberId: string): void {
+    if (!this.joinLimiter.take(`m:${memberId}`)) throw new ServerError(429, "too many joins, wait a moment");
+    const live: string[] = [];
+    const waiting: [string, { at: number; reject: () => void }][] = [];
+    for (const [sid, mid] of this.memberOf) {
+      if (mid !== memberId) continue;
+      const d = this.dropped.get(sid);
+      if (d) waiting.push([sid, d]);
+      else live.push(sid);
+    }
+    if (live.length >= MAX_TABS_PER_MEMBER) throw new ServerError(403, `at most ${MAX_TABS_PER_MEMBER} tabs per person`);
+    waiting.sort((a, b) => a[1].at - b[1].at);
+    while (live.length + waiting.length >= MAX_TABS_PER_MEMBER && waiting.length) {
+      const [sid, d] = waiting.shift()!;
+      this.dropped.delete(sid);
+      this.memberOf.delete(sid);
+      d.reject();
+    }
+  }
+
+  private notice(client: Client, level: "info" | "warn" | "error", text: string, code?: string): void {
+    client.send("notice", { v: PROTOCOL_VERSION, type: "notice", level, text: text.slice(0, 4000) || "error", ...(code ? { code } : {}) });
+  }
+
+  private handle(client: Client, type: string | number, message: unknown): void {
+    const memberId = this.memberOf.get(client.sessionId);
+    if (!memberId) return;
+    if (!this.limiter.take(memberId)) return this.notice(client, "warn", "slow down: too many messages", "rate-limited");
+    const parsed = ClientMessage.safeParse(message);
+    if (!parsed.success) return this.notice(client, "warn", "invalid message", "invalid-input");
+    const msg = parsed.data;
+    if (msg.type !== type) return this.notice(client, "warn", `message type ${String(type)} does not match ${msg.type}`, "invalid-input");
+    switch (msg.type) {
+      case "join":
+        return this.notice(client, "warn", "already joined", "not-allowed");
+      case "chat-to-buddy":
+        if (!this.chatLimiter.take(memberId)) return this.notice(client, "warn", "your buddy needs a moment", "rate-limited");
+        void Promise.resolve(this.gateway.onChat(memberId, msg.text)).catch((e) => console.error("buddy onChat", e));
+        return;
+      case "playtest": {
+        this.publish(this.party.apply("note", { kind: "playtest", memberId, fun: msg.fun, note: msg.note }));
+        return this.notice(client, "info", "playtest note saved", "noted");
+      }
+      default: {
+        const r = this.party.apply("client", { actorId: memberId, message: msg });
+        if (!r.ok) return this.notice(client, "warn", errorText(r.error), r.error.code);
+        this.publish(r);
+      }
+    }
+  }
+
+  /** Broadcasts the change between `before` and the new state as one patch. */
+  private publish(r: ApplyOutcome): void {
+    if (!r.ok) return;
+    const patch = diff(r.before, r.state);
+    if (patch.length === 0) return;
+    this.seq += 1;
+    this.broadcast("state", { v: PROTOCOL_VERSION, type: "state", seq: this.seq, patch });
+  }
+
+  private sendFull(client: Client): void {
+    const full: BoardState = this.party.state;
+    client.send("state", { v: PROTOCOL_VERSION, type: "state", seq: this.seq, full });
+  }
+
+  private buddySay(memberId: string, text: string): void {
+    const m = this.party.state.members.find((x) => x.id === memberId);
+    if (!m) return;
+    const msg = { v: PROTOCOL_VERSION, type: "buddy-say", memberId, buddyName: m.buddy.name, text: text.slice(0, 4000) };
+    for (const c of this.clients) if (this.memberOf.get(c.sessionId) === memberId) c.send("buddy-say", msg);
+  }
+}

@@ -1,0 +1,220 @@
+/**
+ * The party server (T-10): Colyseus (WebSocket transport) plus HTTP routes.
+ *
+ * HTTP:
+ * - GET  /health                       200 {ok, protocol, parties}
+ * - POST /parties                      {hostName?, budgetUsd?, mode?, inviteTtlSeconds?}
+ *                                      201 {partyId, inviteUrl, inviteToken, hostToken, hostMemberId, inviteExpiresAt}
+ * - GET  /invite/:token                200 join info, 404 unknown, 410 revoked or expired
+ * - POST /parties/:id/invites          host only (Authorization: Bearer <hostToken>), {ttlSeconds?}
+ *                                      201 {inviteToken, inviteUrl, expiresAt}
+ * - DELETE /parties/:id/invites/:token host only; 204, or 404 when not a live invite of this party
+ * - GET  /parties/:id                  200 {partyId, phase, members, maxMembers}; loads the room if needed
+ * - static WEB_DIR at / (SPA fallback to index.html), when set
+ */
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import express, { type Request, type Response } from "express";
+import { matchMaker, Server } from "@colyseus/core";
+import { WebSocketTransport } from "@colyseus/ws-transport";
+import { z } from "zod";
+import { PartyMode, PROTOCOL_VERSION } from "@buildparty/protocol";
+import { MAX_MEMBERS } from "@buildparty/board";
+import type { Config } from "./config.ts";
+import { newToken, Store } from "./db.ts";
+import { Party } from "./party.ts";
+import { internalCreateOptions, PartyRoom, setRoomDeps, type RoomDeps } from "./room.ts";
+import { stubBuddyFactory, type BuddyGatewayFactory } from "./buddy.ts";
+import { RateLimiter } from "./ratelimit.ts";
+
+export const ROOM_NAME = "party";
+export const MAX_WS_PAYLOAD = 32 * 1024;
+
+const CreateBody = z
+  .object({
+    hostName: z.string().trim().min(1).max(200).optional(),
+    budgetUsd: z.number().nonnegative().max(10_000).optional(),
+    mode: PartyMode.optional(),
+    inviteTtlSeconds: z.number().int().min(60).max(60 * 60 * 24 * 30).optional(),
+  })
+  .strict();
+
+const InviteBody = z.object({ ttlSeconds: z.number().int().min(60).max(60 * 60 * 24 * 30).optional() }).strict();
+
+export interface PartyServer {
+  server: Server;
+  store: Store;
+  /** Resolves once the server listens; returns the bound port. */
+  listen(): Promise<number>;
+  /** Room for a party, created (restored from storage) if needed. */
+  ensureRoom(partyId: string): Promise<PartyRoom | undefined>;
+  close(): Promise<void>;
+}
+
+export interface PartyServerOptions {
+  buddies?: BuddyGatewayFactory;
+  /** Override per-member rate limits (tests). */
+  rate?: RoomDeps["rate"];
+  chatRate?: RoomDeps["chatRate"];
+  joinRate?: RoomDeps["joinRate"];
+  /** POST /parties per client IP per minute. */
+  createPerMinute?: number;
+}
+
+export function createPartyServer(config: Config, opts: PartyServerOptions = {}): PartyServer {
+  const store = new Store(config.databasePath);
+  setRoomDeps({
+    store,
+    snapshotEvery: config.snapshotEvery,
+    reconnectSeconds: config.reconnectSeconds,
+    buddies: opts.buddies ?? stubBuddyFactory,
+    rate: opts.rate ?? { perSecond: 10, burst: 20 },
+    chatRate: opts.chatRate ?? { perSecond: 0.5, burst: 3 },
+    joinRate: opts.joinRate ?? { perSecond: 0.2, burst: 10 },
+  });
+
+  const pending = new Map<string, Promise<PartyRoom | undefined>>();
+  async function ensureRoom(partyId: string): Promise<PartyRoom | undefined> {
+    const local = matchMaker.getLocalRoomById(partyId) as PartyRoom | undefined;
+    if (local) return local;
+    if (!store.hasParty(partyId)) return undefined;
+    let p = pending.get(partyId);
+    if (!p) {
+      p = matchMaker
+        .createRoom(ROOM_NAME, internalCreateOptions(partyId))
+        .then(() => matchMaker.getLocalRoomById(partyId) as PartyRoom | undefined)
+        .finally(() => pending.delete(partyId));
+      pending.set(partyId, p);
+    }
+    return p;
+  }
+
+  const createLimiter = new RateLimiter((opts.createPerMinute ?? 10) / 60, opts.createPerMinute ?? 10);
+
+  const origin = (req: Request) => config.publicUrl ?? `${req.protocol}://${req.get("host")}`;
+  const inviteUrl = (req: Request, token: string) => `${origin(req)}/join/${encodeURIComponent(token)}`;
+  const bearer = (req: Request) => {
+    const h = req.get("authorization") ?? "";
+    return h.startsWith("Bearer ") ? h.slice(7).trim() : "";
+  };
+  const hostOnly = (req: Request, res: Response): string | undefined => {
+    const partyId = String(req.params.id);
+    if (!store.hasParty(partyId)) {
+      res.status(404).json({ error: "no such party" });
+      return undefined;
+    }
+    if (!store.isHostToken(partyId, bearer(req))) {
+      res.status(403).json({ error: "host token required" });
+      return undefined;
+    }
+    return partyId;
+  };
+
+  const server = new Server({
+    // 4000-character protocol texts can be ~12 KB in UTF-8; the default cap is 4 KB.
+    transport: new WebSocketTransport({ maxPayload: MAX_WS_PAYLOAD }),
+    greet: false,
+    gracefullyShutdown: false,
+    express: (app) => {
+      app.use(express.json({ limit: "16kb" }));
+
+      app.get("/health", (_req, res) => {
+        res.json({ ok: true, protocol: PROTOCOL_VERSION, parties: store.partyIds().length });
+      });
+
+      app.post("/parties", async (req, res) => {
+        if (!createLimiter.take(req.ip ?? "?")) return void res.status(429).json({ error: "too many parties, try again in a minute" });
+        const body = CreateBody.safeParse(req.body ?? {});
+        if (!body.success) return void res.status(400).json({ error: z.prettifyError(body.error) });
+        const created = Party.create(store, { inviteTtlSeconds: config.inviteTtlSeconds || undefined, ...body.data }, config.snapshotEvery);
+        if ("error" in created) return void res.status(400).json({ error: created.error.message });
+        await ensureRoom(created.party.id);
+        res.status(201).json({
+          partyId: created.party.id,
+          inviteUrl: inviteUrl(req, created.inviteToken),
+          inviteToken: created.inviteToken,
+          inviteExpiresAt: created.inviteExpiresAt,
+          hostToken: created.hostToken,
+          hostMemberId: created.hostMemberId,
+          maxMembers: MAX_MEMBERS,
+        });
+      });
+
+      app.get("/invite/:token", async (req, res) => {
+        const check = store.checkInvite(String(req.params.token));
+        if (!check.ok) return void res.status(check.reason === "unknown" ? 404 : 410).json({ error: `invite ${check.reason}` });
+        const room = await ensureRoom(check.partyId);
+        if (!room) return void res.status(404).json({ error: "party is gone" });
+        const s = room.party.state;
+        const host = s.members.find((m) => m.id === s.party.hostId);
+        res.json({
+          partyId: check.partyId,
+          roomName: ROOM_NAME,
+          hostName: host?.name ?? "Host",
+          phase: s.party.phase,
+          mode: s.party.mode,
+          members: s.members.length,
+          maxMembers: MAX_MEMBERS,
+          full: s.members.length >= MAX_MEMBERS,
+          expiresAt: check.expiresAt,
+        });
+      });
+
+      app.post("/parties/:id/invites", (req, res) => {
+        const partyId = hostOnly(req, res);
+        if (!partyId) return;
+        const body = InviteBody.safeParse(req.body ?? {});
+        if (!body.success) return void res.status(400).json({ error: z.prettifyError(body.error) });
+        const token = newToken();
+        const info = store.createInvite(partyId, token, body.data.ttlSeconds);
+        res.status(201).json({ inviteToken: token, inviteUrl: inviteUrl(req, token), expiresAt: info.expiresAt });
+      });
+
+      app.delete("/parties/:id/invites/:token", (req, res) => {
+        const partyId = hostOnly(req, res);
+        if (!partyId) return;
+        if (!store.revokeInvite(partyId, String(req.params.token))) return void res.status(404).json({ error: "not a live invite of this party" });
+        res.status(204).end();
+      });
+
+      app.get("/parties/:id", async (req, res) => {
+        const room = await ensureRoom(String(req.params.id));
+        if (!room) return void res.status(404).json({ error: "no such party" });
+        const s = room.party.state;
+        res.json({ partyId: s.party.id, roomName: ROOM_NAME, phase: s.party.phase, members: s.members.length, maxMembers: MAX_MEMBERS });
+      });
+
+      if (config.webDir) {
+        const dir = resolve(config.webDir);
+        app.use(express.static(dir));
+        const index = join(dir, "index.html");
+        app.use((req, res, next) => {
+          if (req.method !== "GET" || !existsSync(index)) return next();
+          res.sendFile(index);
+        });
+      }
+    },
+  });
+  server.define(ROOM_NAME, PartyRoom);
+
+  let closed = false;
+  return {
+    server,
+    store,
+    ensureRoom,
+    async listen() {
+      await server.listen(config.port, config.host);
+      // Restore every saved party so members can rejoin by id after a restart.
+      for (const id of store.partyIds()) await ensureRoom(id);
+      const addr = (server.transport as WebSocketTransport & { server?: { address(): unknown } }).server?.address?.();
+      return typeof addr === "object" && addr && "port" in addr ? Number((addr as { port: number }).port) : config.port;
+    },
+    async close() {
+      if (closed) return;
+      closed = true;
+      await server.gracefullyShutdown(false);
+      setRoomDeps(undefined);
+      store.close();
+    },
+  };
+}
