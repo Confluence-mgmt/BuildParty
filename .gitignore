@@ -9,3 +9,5 @@ build/
 dist/
 .claude/settings.local.json
 .claude/current-task
+games/*/addons/gut/
+games/*/addons/buildparty_ci/
