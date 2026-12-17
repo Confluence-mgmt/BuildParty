@@ -56,11 +56,13 @@ before(async () => {
   const config = await testConfig({ databasePath: join(root, "data", "party.sqlite"), gamesDir: join(root, "data", "games"), playDir: join(root, "data", "play") });
   mkdirSync(join(root, "data", "games", "glow-cave"), { recursive: true });
   writeFileSync(join(root, "data", "games", "glow-cave", "main.gd"), "extends Node\n".repeat(100));
-  // Hot reload stand-in: the three calls the server makes on LiveWorlds.
+  // Hot reload stand-in: the calls the server makes on LiveWorlds.
   const live = {
     attach: () => undefined,
     onEvent: (fn: LiveFn) => (liveListeners.push(fn), () => undefined),
     patchRouter: () => (_req: unknown, _res: unknown, next: () => void) => next(),
+    webRouter: () => (_req: unknown, _res: unknown, next: () => void) => next(), // T-26: per-party web builds
+    webPath: () => undefined,
   };
   app = createPartyServer(config, { games, worldsDir: worlds, defaultWorld: "mp-smoke", live: live as never, rate: { perSecond: 100, burst: 100 } });
   const port = await app.listen();
