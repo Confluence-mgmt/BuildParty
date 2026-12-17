@@ -30,8 +30,10 @@ in its page, its stored build or the gallery.
 2. Game code is agent-written (and, after a remix, another party's), and a
    headless export runs `@tool` scripts and editor plugins. So the export
    runs in its own user and PID namespace (`unshare --user --map-root-user
-   --pid --fork --mount-proc`: the server's process, whose environment holds
-   every secret, is out of sight), with a minimal environment (PATH, its own
+   --pid --fork --mount-proc`, then `setpriv` drops every capability so its
+   /proc stays private: the server's process, whose environment holds every
+   secret, is out of sight; even with the host's /proc, the kernel refuses a
+   child user namespace reading it), with a minimal environment (PATH, its own
    HOME and config, the real data home for the templates), `prlimit` caps
    (900 CPU seconds, 2 GiB files) where `prlimit` exists, in its own process
    group killed whole after 5 min (a leftover child cannot hold the queue),

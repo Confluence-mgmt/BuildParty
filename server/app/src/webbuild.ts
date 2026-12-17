@@ -13,7 +13,8 @@
  * party), and a headless export opens the project in the editor, which runs
  * `@tool` scripts and editor plugins. So the export runs with a minimal
  * environment (no server secrets) in its own user and PID namespace (the
- * server's process is out of sight), under `prlimit` caps when it exists,
+ * server's process is out of sight; no capabilities, so its /proc stays
+ * private), under `prlimit` caps when it exists,
  * one at a time per server, killed with everything it started after 5 min,
  * and its log goes outside the served play folder.
  *
@@ -113,12 +114,20 @@ const HAS_PRLIMIT = spawnSync("prlimit", ["--version"], { stdio: "ignore" }).sta
  * namespaces the export still runs with the scrubbed environment, and the
  * server says so at the first export (PROGRESS: a blocker before going public).
  */
-const UNSHARE = ["unshare", "--user", "--map-root-user", "--pid", "--fork", "--mount-proc", "--"];
+// setpriv drops every capability after the private /proc is mounted: without it the namespace's root could
+// unmount that /proc and see the host's again (and the server's environ, same uid on the host).
+const UNSHARE = ["unshare", "--user", "--map-root-user", "--pid", "--fork", "--mount-proc", "--", "setpriv", "--bounding-set=-all", "--inh-caps=-all", "--"];
 let isolated: boolean | undefined;
+/** Whether exports run in their own namespace on this host (probed on first use). */
+export function exportIsolated(): boolean {
+  return canIsolate();
+}
+const warned = new WeakSet<(l: string) => void>();
 function canIsolate(log?: (l: string) => void): boolean {
-  if (isolated === undefined) {
-    isolated = spawnSync(UNSHARE[0]!, [...UNSHARE.slice(1), "true"], { stdio: "ignore", timeout: 10_000 }).status === 0;
-    if (!isolated) log?.("WARNING: web exports run without a private PID namespace (unshare refused): game code can read the server's process");
+  if (isolated === undefined) isolated = spawnSync(UNSHARE[0]!, [...UNSHARE.slice(1), "true"], { stdio: "ignore", timeout: 10_000 }).status === 0;
+  if (!isolated && log && !warned.has(log)) {
+    warned.add(log);
+    log("WARNING: web exports run without a private PID namespace (unshare refused): game code can read the server's process");
   }
   return isolated;
 }

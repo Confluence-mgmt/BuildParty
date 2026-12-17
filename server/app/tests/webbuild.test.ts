@@ -5,14 +5,14 @@
  * export here; the remix e2e (make remix-e2e) runs the real one.
  */
 import { test } from "node:test";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BoardState } from "@buildparty/protocol";
 import { DryPlayBuilder, rebuiltPreview } from "../src/agents.ts";
-import { playBuilderFromEnv, WebPlayBuilder } from "../src/webbuild.ts";
+import { exportIsolated, playBuilderFromEnv, WebPlayBuilder } from "../src/webbuild.ts";
 
 const board = { tasks: [{ id: "t1", title: "Coins", status: "done" }], cards: [] } as unknown as BoardState;
 
@@ -179,7 +179,16 @@ test("a freeze rebuilds from the frozen tag's files, not the live folder", async
   assert.equal(existsSync(dir), false, "the temporary checkout is removed");
 });
 
-test("game code in the export cannot find the server's secrets in any process it can see", async () => {
+test("game code in the export cannot find the server's secrets in any process it can see, even after unmounting /proc", async (t) => {
+  if (!exportIsolated()) {
+    // A host that refuses user namespaces: the export runs unisolated, and the server must say so (checked, not skipped).
+    const lines: string[] = [];
+    const root = mkdtempSync(join(tmpdir(), "bp-webbuild-"));
+    await new WebPlayBuilder({ godot: fakeGodot(root, "ok"), log: (l) => lines.push(l) }).publish({ gameDir: game(root), slug: "w", board, playDir: join(root, "play") });
+    assert.match(lines.join("\n"), /WARNING: web exports run without a private PID namespace/);
+    t.diagnostic("user namespaces refused on this host: checked the WARNING instead");
+    return;
+  }
   const root = mkdtempSync(join(tmpdir(), "bp-webbuild-"));
   const bin = join(root, "godot-snoop");
   writeFileSync(
@@ -187,17 +196,19 @@ test("game code in the export cannot find the server's secrets in any process it
     `#!/bin/sh
 out=""
 while [ $# -gt 0 ]; do case "$1" in --export-release) out="$3"; shift 3;; *) shift;; esac; done
+umount /proc 2>/dev/null || umount -l /proc 2>/dev/null
 for f in /proc/[0-9]*/environ; do grep -q "sk-test-snoop" "$f" 2>/dev/null && { echo "found in $f" >&2; exit 7; }; done
 d=$(dirname "$out"); for f in index.html index.js index.wasm index.pck; do echo x > "$d/$f"; done
 `,
   );
   chmodSync(bin, 0o755);
-  process.env.SNOOP_SECRET = "sk-test-snoop";
+  // /proc/<pid>/environ shows a process's environment from its start, so the "server" is a process started with the secret.
+  const server = spawn("sleep", ["60"], { env: { ...process.env, SNOOP_SECRET: "sk-test-snoop" }, stdio: "ignore" });
   try {
     const r = await new WebPlayBuilder({ godot: bin }).publish({ gameDir: game(root), slug: "s", board, playDir: join(root, "play") });
     assert.equal(r.ok, true, `${r.detail} ${existsSync(join(root, "build-logs", "s.export.log")) ? readFileSync(join(root, "build-logs", "s.export.log"), "utf8") : ""}`);
   } finally {
-    delete process.env.SNOOP_SECRET;
+    server.kill("SIGKILL");
   }
 });
 
