@@ -1,5 +1,5 @@
 import type { CalloutChip, CalloutRequest, PartyGame } from "@buildparty/protocol";
-import { isWorldWindow, worldSocketUrl } from "./world";
+import { isOurWorldSource, withoutTicket, worldSocketUrl } from "./world";
 
 /**
  * T-21: what the game's call-out picker (games/_shared/callout) sends to the
@@ -71,7 +71,8 @@ export function calloutIsOurs(c: GameCallout, game: GameLike | readonly GameLike
   // T-26b: the party's current world, or one it ran a moment ago (view.game is briefly empty or
   // replaced while a world restarts after a live change, and the friend's tab still names it).
   const games = (Array.isArray(game) ? game : [game]) as readonly GameLike[];
-  return games.some((g) => !!g?.url && c.world === worldSocketUrl(g, page));
+  // T-24e: compared without the ticket: it changes every minute, and the game asks for its own fresh one.
+  return games.some((g) => !!g?.url && withoutTicket(c.world!) === withoutTicket(worldSocketUrl(g, page)));
 }
 
 /** T-26b: call-outs dropped as "not from this party's world", counted (window.__bpCalloutDrops) and logged, never silent. */
@@ -117,14 +118,6 @@ export function thingName(c: Pick<GameCallout, "objectId" | "label">): string {
   return words || "this spot";
 }
 
-/** A frame of this page, or a world tab it opened (src/lib/world.ts openWorld). */
-function fromOurWorld(source: MessageEventSource | null, win: Window): boolean {
-  if (!source) return false;
-  if (isWorldWindow(source)) return true;
-  for (const f of Array.from(win.document.querySelectorAll("iframe"))) if (f.contentWindow === source) return true;
-  return false;
-}
-
 /**
  * Calls `on` for every call-out the game sends: from a "Play here" frame
  * (postMessage: same origin, or T-26d a sandboxed frame or world tab of ours), from this window, or from a game tab of
@@ -145,7 +138,7 @@ export function listenForCallouts(
   const onMessage = (e: MessageEvent) => {
     // T-26d: builds are sandboxed (opaque origin "null"): only from a world tab this page opened or a frame of
     // this page; any other "null" sender (some other site's sandboxed frame) is not a world of ours.
-    if (e.origin !== win.location.origin && !(e.origin === "null" && fromOurWorld(e.source, win))) return;
+    if (e.origin !== win.location.origin && !(e.origin === "null" && isOurWorldSource(e.source, win))) return;
     take(e.data);
   };
   win.addEventListener("message", onMessage);

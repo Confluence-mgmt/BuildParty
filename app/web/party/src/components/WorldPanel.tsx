@@ -1,6 +1,6 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { PROTOCOL_VERSION, type ClientMessage, type PartyGame } from "@buildparty/protocol";
-import { openWorld, worldLink } from "../lib/world";
+import { openWorld, sameWorldLink, worldLink } from "../lib/world";
 
 type Send = (msg: ClientMessage) => void;
 
@@ -21,6 +21,11 @@ export function WorldPanel({ game, send, who }: { game?: PartyGame; send: Send; 
   const [here, setHere] = useState(false);
   const running = game?.status === "running";
   const starting = game?.status === "starting";
+  // T-24e: the link keeps its first ticket while only the ticket changes (two-minute tickets
+  // renew every minute), so an open "Play here" frame is not reloaded; the game fetches its own fresh one.
+  const link = useRef("");
+  const next = game && running ? worldLink(game, window.location, who) : "";
+  if (!next || !link.current || !sameWorldLink(link.current, next)) link.current = next;
   return (
     <section aria-labelledby={id} className="section game-world">
       <h2 id={id}>Game world</h2>
@@ -33,7 +38,7 @@ export function WorldPanel({ game, send, who }: { game?: PartyGame; send: Send; 
         <div className="row">
           <a
             className="button"
-            href={worldLink(game, window.location, who)}
+            href={link.current}
             target="_blank"
             rel="noopener"
             onClick={(e) => {
@@ -56,7 +61,7 @@ export function WorldPanel({ game, send, who }: { game?: PartyGame; send: Send; 
       {here && running && game && (
         <div className="world-frame" role="dialog" aria-label="Game world">
           {/* T-26d: sandboxed like the build's own CSP: scripts, no same origin (no app storage or cookies). */}
-          <iframe src={worldLink(game, window.location, who)} title="Game world" allow="fullscreen; gamepad" sandbox="allow-scripts allow-pointer-lock" />
+          <iframe src={link.current} title="Game world" allow="fullscreen; gamepad" sandbox="allow-scripts allow-pointer-lock" />
           <button type="button" className="secondary world-close" onClick={() => setHere(false)}>
             Close
           </button>

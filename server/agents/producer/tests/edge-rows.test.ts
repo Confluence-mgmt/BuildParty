@@ -18,7 +18,7 @@ import { creditChain, createRemix, FilePublications } from "../../../remix/src/i
 
 const PLAYER = 'extends Node\nconst SPEED := 200\n\n\n\nconst HEARTS := 3\nfunc hit():\n\tpass\n';
 
-test("Two friends ask for opposite changes: the lane owner wins inside their lane; across lanes the Director asks both owners", async () => {
+test("Two friends ask for opposite changes: the lane owner wins inside their lane; across lanes the Director asks both, then the leader or a vote decides", async () => {
   const root = tmp();
   try {
     const live = writeTree(join(root, "live"), { "project.godot": '[application]\nconfig/name="q"\n', "scripts/player.gd": PLAYER });
@@ -28,11 +28,15 @@ test("Two friends ask for opposite changes: the lane owner wins inside their lan
     world.start(live, "v0");
     const asked: { owner: string; q: OwnerQuestion }[] = [];
     // Ana directs Movement; Ben directs Enemies. Each wants their own version.
+    const leaderAsked: string[] = [];
+    // T-51: leader mode, Cy leads (and owns neither lane).
     const director = new DirectorResolver({
       ask: async (owner, q) => {
         asked.push({ owner, q });
         return "mine";
       },
+      party: () => ({ mode: "leader", leaderId: "cy", members: ["ana", "ben", "cy"] }),
+      leaderPick: async (leader) => (leaderAsked.push(leader), "change"),
     });
     const q = new MergeQueue({ game: "g", liveDir: live, liveVersion: "v0", workDir: join(root, "work"), gates: new FakeGates(2), live: world, director, patchSafe: () => true });
     const speed = (n: number) => PLAYER.replace("200", String(n));
@@ -45,10 +49,14 @@ test("Two friends ask for opposite changes: the lane owner wins inside their lan
     const ben = await q.enqueue(change(v0, "v0", "ben-slower", "enemies", { "scripts/player.gd": speed(150) }, { ownerId: "ben", title: "Slower hero" }));
     assert.deepEqual(asked.map((a) => a.owner).sort(), ["ana", "ben"], "both friends are asked");
     assert.match(asked[0]!.q.text, /Which version should the game keep: yours, theirs, or either\?/);
-    // They disagree: the version players already have stays, and the Board says why.
-    assert.equal(ben.status, "conflict-lost");
-    assert.match((ben as { reason: string }).reason, /the owners disagreed/);
-    assert.match(read(live, "scripts/player.gd"), /SPEED := 260/);
+    // They disagree: the leader decides (Ben's slower hero), and Ana's version is parked, not dropped.
+    assert.deepEqual(leaderAsked, ["cy"]);
+    assert.equal(ben.status, "merged");
+    assert.match(read(live, "scripts/player.gd"), /SPEED := 150/);
+    const d = director.decisions.at(-1)!;
+    assert.equal(d.by, "leader");
+    assert.match(d.why, /the owners disagreed and cy \(the leader\) picked it/);
+    assert.equal(director.parking.get(d.undo!)!.taskId, "ana-faster");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -26,6 +26,9 @@ export function worldLink(
 ): string {
   const q = new URLSearchParams({ server: worldSocketUrl(game, page), token: game.token });
   if (who?.name) q.set("name", who.name);
+  // T-24e: the game asks this party page for a fresh world ticket before every join and retry
+  // (serveWorldTickets); the one in `server` only stands in when the page does not answer.
+  if (game.url.startsWith("/play/")) q.set("fresh", "1");
   // T-26: the party's own game, built for the web at the base the world runs; the Reload
   // addon reads `base` to catch up on live patches and to move to the next base on a restart.
   if (game.web?.startsWith("/party-worlds/")) {
@@ -53,6 +56,14 @@ export function openWorld(href: string, win: Window = window): boolean {
   return true;
 }
 
+/** A frame of this page, or a world tab it opened with openWorld (messages from origin "null"). */
+export function isOurWorldSource(source: MessageEventSource | null, win: Window = window): boolean {
+  if (!source) return false;
+  if (isWorldWindow(source)) return true;
+  for (const f of Array.from(win.document.querySelectorAll("iframe"))) if (f.contentWindow === source) return true;
+  return false;
+}
+
 /** A window this page opened with openWorld, still open. */
 export function isWorldWindow(source: unknown): boolean {
   for (const w of opened) {
@@ -60,4 +71,28 @@ export function isWorldWindow(source: unknown): boolean {
     else if (w === source) return true;
   }
   return false;
+}
+
+/** T-24e: a URL without its `ticket` query parameter (world tickets change every minute; the world does not). */
+export function withoutTicket(url: string): string {
+  const q = url.indexOf("?");
+  if (q < 0) return url;
+  const hash = url.indexOf("#", q);
+  const query = url.slice(q + 1, hash < 0 ? undefined : hash);
+  const kept = query.split("&").filter((p) => p && p.split("=")[0] !== "ticket");
+  return url.slice(0, q) + (kept.length ? `?${kept.join("&")}` : "") + (hash < 0 ? "" : url.slice(hash));
+}
+
+/** T-24e: the same world link, whatever ticket each one carries (also inside its encoded `server`); T-26d: in the fragment or the query. */
+export function sameWorldLink(a: string, b: string): boolean {
+  const norm = (u: string) => {
+    const i = u.search(/[?#]/);
+    if (i < 0) return u;
+    const params = new URLSearchParams(u.slice(i + 1));
+    params.delete("ticket");
+    const server = params.get("server");
+    if (server !== null) params.set("server", withoutTicket(server));
+    return `${u.slice(0, i)}${u[i]}${params.toString()}`;
+  };
+  return norm(a) === norm(b);
 }
