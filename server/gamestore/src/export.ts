@@ -18,7 +18,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { git, gitRawAsync } from "./git.ts";
-import { MAIN, type GameStore } from "./store.ts";
+import { MAIN, type CreditLink, type GameStore } from "./store.ts";
 
 /** Files under .buildparty/ that are the recipe (everything else there stays private). */
 export const RECIPE = [
@@ -82,6 +82,12 @@ interface AssetLine {
  * so nothing is included by a pattern that missed a case.
  */
 export interface ExportOptions {
+  /**
+   * T-30: is an ancestor in a remix's credit chain still live (the same game,
+   * still published)? Default: it still exists. A link that isn't live is
+   * marked "(original removed)" in the README.
+   */
+  creditLive?: (link: CreditLink) => boolean;
   /** T-29: rewrites each recipe file (a download by someone outside the party gets the scrubbed recipe). */
   recipeFile?: (path: string, body: Buffer) => Buffer;
 }
@@ -108,7 +114,7 @@ export async function exportGame(store: GameStore, id: string, version: string =
     const readmeName = files.includes("README.md") ? "BUILDPARTY.md" : "README.md";
     const readmeDir = join(tmp, "readme");
     mkdirSync(readmeDir);
-    writeFileSync(join(readmeDir, readmeName), readme(store, id, version, commit, files, recipe));
+    writeFileSync(join(readmeDir, readmeName), readme(store, id, version, commit, files, recipe, o));
     add.push(`--prefix=${id}/`, `--add-file=${join(readmeDir, readmeName)}`);
     const keep = files.filter(isExported).map((f) => `:(literal)${f}`);
     if (keep.reduce((n, f) => n + f.length + 1, 0) > 1_500_000) throw new Error(`${id} has too many files to export`);
@@ -133,11 +139,14 @@ function section(md: string, heading: RegExp): string | undefined {
     .trim();
 }
 
-function readme(store: GameStore, id: string, version: string, commit: string, files: string[], recipe: string[]): string {
+function readme(store: GameStore, id: string, version: string, commit: string, files: string[], recipe: string[], o: ExportOptions): string {
   const meta = store.meta(id);
   const text = (f: string) => (files.includes(f) ? store.read(id, f, version).toString("utf8") : undefined);
   const date = git(["show", "-s", "--format=%cI", commit], { gitDir: store.repoDir(id) });
-  const authors = git(["log", "--format=%aN", commit], { gitDir: store.repoDir(id) })
+  // T-30: a remix's history starts with the original's commits; only work after the remix point is credited here
+  // (the original's makers are in the "Remix of" section).
+  const since = meta.remixOf?.commit && /^[0-9a-f]{40,64}$/.test(meta.remixOf.commit) ? meta.remixOf.commit : undefined;
+  const authors = git(["log", "--format=%aN", since ? `${since}..${commit}` : commit], { gitDir: store.repoDir(id) })
     .split("\n")
     .map((s) => s.trim())
     .filter((s) => s && s !== "BuildParty");
@@ -164,8 +173,25 @@ function readme(store: GameStore, id: string, version: string, commit: string, f
   out.push("3. Press Play (F5). Multiplayer games start offline when no server is given.", "");
   out.push("## Kit", "");
   out.push(meta.kit ? `Started from the \`${meta.kit.name}\` kit.` : "No kit recorded.");
-  if (meta.fromTag) out.push("", `Made from \`${meta.fromTag.gameId}\` version \`${meta.fromTag.version}\`.`);
+  // A remix's origin is in "Remix of" below, which hides a removed original's name.
+  if (meta.fromTag && !meta.remixOf) out.push("", `Made from \`${meta.fromTag.gameId}\` version \`${meta.fromTag.version}\`.`);
   if (attribution) out.push("", attribution);
+  if (meta.remixOf) {
+    // T-30: the credit chain, frozen when the remix was made (nearest first).
+    out.push("", "## Remix of", "");
+    for (const [i, l] of [meta.remixOf, ...meta.remixOf.chain].entries()) {
+      const by = l.authors.length ? ` by ${l.authors.map(cell).join(", ")}` : "";
+      let live = false;
+      try {
+        live = o.creditLive ? o.creditLive(l) : store.exists(l.gameId);
+      } catch {
+        live = false;
+      }
+      const lead = i === 0 ? "- Remix of" : "- which remixed";
+      // Decision 0030: a removed original keeps its makers' credit but loses its title, id and version (it may have been taken down).
+      out.push(live ? `${lead} "${cell(l.title)}"${by} (\`${cell(l.gameId)}\` version \`${cell(l.version)}\`)` : `${lead} a game that was removed${by} (original removed)`);
+    }
+  }
   out.push("", "## Credits", "");
   out.push(credits.length ? credits.map((c) => `- ${cell(c)}`).join("\n") : "- The party that made it with BuildParty.");
   out.push("", "## Licenses", "");

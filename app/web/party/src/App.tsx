@@ -2,6 +2,7 @@ import { BrowserRouter, Route, Routes } from "react-router";
 import { HomePage, JoinPage } from "./components/JoinPage";
 import { PartyPage } from "./components/PartyPage";
 import { AccountPage, MyGamesPage } from "./components/AccountPage";
+import { RemixPage } from "./components/RemixPage";
 import { httpAccountApi, type AccountApi } from "./net/account";
 import { httpApi, type PartyApi } from "./net/api";
 import { GalleryPage, GamePage, PublishPage } from "./components/GalleryPages";
@@ -35,6 +36,7 @@ export function App({
         <Route path="/party/:id" element={<PartyPage connect={connect} />} />
         <Route path="/account" element={<AccountPage api={accounts} />} />
         <Route path="/me/games" element={<MyGamesPage api={accounts} />} />
+        <Route path="/remix/:gameId" element={<RemixPage />} />
         <Route path="/me/publish" element={<PublishPage api={gallery} />} />
         <Route path="/gallery" element={<GalleryPage api={gallery} />} />
         <Route path="/gallery/:slug" element={<GamePage api={gallery} />} />
