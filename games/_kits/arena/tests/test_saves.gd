@@ -131,14 +131,26 @@ func test_a_friend_who_left_is_still_in_the_next_save() -> void:
 	assert_eq(_stat(world.world_state.get_state()["players"]["m-ben"]), 4)
 
 
-func test_same_member_in_two_tabs_is_kept_apart() -> void:
-	var one := _add_friend(2, "m-cy", "Cy")
-	var two := _add_friend(3, "m-cy", "Cy")
+func test_a_reconnect_before_the_old_connection_drops_keeps_the_save() -> void:
+	var old := _add_friend(2, "m-cy", "Cy")
+	world.freeze()
 	await wait_process_frames(2)
-	assert_eq(one.member_id, "m-cy")
-	assert_eq(two.member_id, "m-cy~2")
+	_give(old, 7)
+	# The phone reconnects; the server has not dropped the old connection yet.
+	var fresh := _add_friend(3, "m-cy", "Cy")
+	fresh.frozen = true
+	await wait_process_frames(2)
+	assert_eq(fresh.member_id, "m-cy", "the newest connection keeps the id")
+	assert_eq(old.member_id, "m-cy~2")
+	assert_eq(_stat_of(fresh), 7, "and carries on from the live hero")
 	var players: Dictionary = world.world_state.get_state()["players"]
-	assert_true(players.has("m-cy") and players.has("m-cy~2"))
+	assert_false(players.has("m-cy~2"), "extra connections are never saved")
+	old.queue_free()
+	await wait_process_frames(2)
+	_give(fresh, 9)
+	players = world.world_state.get_state()["players"]
+	assert_eq(_stat(players["m-cy"]), 9)
+	assert_false(players.has("m-cy~2"))
 
 
 func test_an_old_name_keyed_save_migrates_and_matches_by_name() -> void:

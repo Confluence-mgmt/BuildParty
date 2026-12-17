@@ -20,8 +20,10 @@ real progress.
   stays in each entry as `name`, for display only.
 - **One shared roster** (`games/_shared/kit/player_roster.gd`) for every kit:
   restore a hero when their id is known, keep friends who left (a save while
-  Ben is offline still holds Ben), cap at 32 players, keep a second
-  connection with the same id apart as `<id>~2`.
+  Ben is offline still holds Ben), cap at 32 players. A new connection
+  with an id already online takes over the live hero (a phone that
+  reconnects before its old connection dropped keeps its progress); the
+  older connection becomes `<id>~2`, which is never saved.
 - **State version 2 with a migration.** A version 1 save's name-keyed players
   move to `legacy_players`; a joining player with no saved entry takes the
   legacy entry with their name once (best effort), and from then on it is
