@@ -47,7 +47,10 @@ SHIM_JS = """\
     var path = url.split(/[?#]/)[0];
     var base = path.substring(path.lastIndexOf("/") + 1);
     if (gz.indexOf(base) < 0) return orig(input, init);
-    return orig(path + ".gz", init).then(function (res) {
+    var query = url.slice(path.length);
+    var target = path + ".gz" + query;
+    var req = typeof input === "string" || !(input instanceof Request) ? target : new Request(target, input);
+    return orig(req, init).then(function (res) {
       if (!res.ok) return res;
       return res.arrayBuffer().then(function (buf) {
         var head = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));

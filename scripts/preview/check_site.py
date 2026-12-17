@@ -5,8 +5,8 @@ Usage: check_site.py BASE_URL game [game...] [--attempts N] [--delay S]
 
 Fetches BASE_URL/, then for each game /<game>/ and every file that
 BASE_URL/manifest.json lists for it (written by build_site.py; big files are
-<name>.gz there). Without a manifest it checks index.js, index.wasm and
-index.pck. Any non-200 fails. Retries cover the few seconds a fresh
+<name>.gz there). A missing manifest counts as a failure (retried), since
+build_site.py always writes one. Any non-200 fails. Retries cover the few seconds a fresh
 Cloudflare Pages deployment can take to reach every edge.
 """
 from __future__ import annotations
@@ -51,15 +51,16 @@ def main() -> None:
     ap.add_argument("--delay", type=float, default=10)
     args = ap.parse_args()
     base = args.base.rstrip("/")
-    manifest = load_manifest(f"{base}/manifest.json")
-    urls = [f"{base}/"]
-    for g in args.games:
-        files = manifest.get(g) if manifest else None
-        urls += [f"{base}/{g}/"] + [f"{base}/{g}/{f}" for f in (files or FILES[1:])]
-
     bad: list[str] = []
     for attempt in range(1, args.attempts + 1):
-        bad = []
+        # Read the manifest on every attempt: right after a deploy it may not
+        # have reached this edge yet, and without it the gzipped names are unknown.
+        manifest = load_manifest(f"{base}/manifest.json")
+        urls = [f"{base}/", f"{base}/manifest.json"] if manifest is not None else [f"{base}/"]
+        for g in args.games:
+            files = manifest.get(g) if manifest else None
+            urls += [f"{base}/{g}/"] + [f"{base}/{g}/{f}" for f in (files or FILES[1:])]
+        bad = [] if manifest is not None else [f"no manifest {base}/manifest.json"]
         for url in urls:
             code = status(url)
             print(f"  {code} {url}")

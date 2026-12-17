@@ -103,7 +103,7 @@ from one sentence.
   like T-03's template test). Roles take fakes from `src/fake.ts`; T-06 and
   T-07 call `runHarness()` from `src/harness.ts`.
 - **Harness live test needs Mike.** `make harness-live` needs the
-  `ANTHROPIC_API_KEY` repo secret (a Console key with a monthly spend limit).
+  `ANTHROPIC_API_KEY` repo secret (set; prepaid credits, see Repo settings).
   Its workflow is drafted at `server/harness/ci/harness-live.yml`; T-05 could
   not add it because its task file does not allow `.github/`. A task that lists
   `.github/workflows/`, or Mike, copies it in. Until both, the live acceptance
@@ -119,16 +119,15 @@ from one sentence.
 
 ## Repo settings
 
-**Not set yet (needs Mike).** The Claude GitHub proxy refuses repository
-settings writes, so T-01 could not set these. Mike sets them once in GitHub:
+Set by Mike on 2026-12-17 (the Claude GitHub proxy cannot write settings):
 
-1. Settings, General, Pull Requests: tick **Allow auto-merge** and
-   **Automatically delete head branches**.
-2. Settings, Branches (or Rules, Rulesets), add a rule for `main`:
-   require a pull request before merging (0 approvals, because reviewer
-   sessions run as the same GitHub account and GitHub does not let an author
-   approve their own PR), require status check `ci`, block force pushes,
-   block deletions.
-
-Until then the guard hook and CLAUDE.md rule 5 are the only protection, and
-the orchestrator merges green, reviewer-approved PRs itself.
+- Ruleset "Protect main" (active, empty bypass list): pull request required
+  (0 approvals, because reviewer sessions run as the same GitHub account),
+  status check `ci` required ("up to date" off), force pushes blocked,
+  deletions restricted.
+- Allow auto-merge on; automatically delete head branches on; merge, squash
+  and rebase all allowed (workers squash).
+- Actions secrets: `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` (Pages
+  Edit, proven by T-04b), `ANTHROPIC_API_KEY` (prepaid org credits, no
+  monthly limit: keep live tests cheap and tell Mike before passing about
+  $50 a month).
