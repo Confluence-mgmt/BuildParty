@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "duration_ms": 2000,
+  "inputs": [],
+  "shots": [{"t_ms": 1000, "label": "styled screen in the style-bible palette"}],
+  "expect": [
+    {"label": "the scene still runs with the player present",
+     "subject": "player", "property": "global_position:y",
+     "from_ms": 500, "to_ms": 1500, "reduce": "max", "relative": true,
+     "op": "lt", "value": 5}
+  ]
+}
