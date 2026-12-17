@@ -39,6 +39,8 @@ var _players: Array[int] = []
 ## connecting yet. They count toward the cap, so a client that delays its own
 ## half of the handshake cannot squeeze in past max_players.
 var _approved: Dictionary = {}
+## Server: peers refused but not yet gone; further auth messages are ignored.
+var _refused: Dictionary = {}
 ## Spawn slot per player (NetUtil.free_slot), handed to spawn_players' setup.
 var _slots: Dictionary = {}
 var _was_connected := false
@@ -132,6 +134,7 @@ func leave() -> void:
 	_mode = "none"
 	_players.clear()
 	_approved.clear()
+	_refused.clear()
 	_slots.clear()
 	_was_connected = false
 
@@ -192,7 +195,7 @@ func send_to_server(node: Node, method: StringName, args: Array = []) -> void:
 ## setup(node, peer_id, slot) runs on the authority before the node enters
 ## the tree: set spawn position, color, etc. there (they sync on spawn). slot
 ## is the player's place (0, 1, 2...); a free place is reused after a leave.
-## The connections end when the spawner leaves the tree (scene change, reload).
+## The connections live while the spawner is in the tree (scene change, reload).
 func spawn_players(scene: PackedScene, parent: Node, setup: Callable = Callable()) -> MultiplayerSpawner:
 	var spawner := MultiplayerSpawner.new()
 	spawner.name = "PlayerSpawner"
@@ -210,11 +213,21 @@ func spawn_players(scene: PackedScene, parent: Node, setup: Callable = Callable(
 	var remove := func(peer_id: int) -> void:
 		if is_server() and is_instance_valid(parent) and parent.has_node(str(peer_id)):
 			parent.get_node(str(peer_id)).queue_free()
-	player_joined.connect(add)
-	player_left.connect(remove)
-	spawner.tree_exiting.connect(func() -> void:
-		player_joined.disconnect(add)
-		player_left.disconnect(remove))
+	var attach := func() -> void:
+		if not player_joined.is_connected(add):
+			player_joined.connect(add)
+		if not player_left.is_connected(remove):
+			player_left.connect(remove)
+	var detach := func() -> void:
+		if player_joined.is_connected(add):
+			player_joined.disconnect(add)
+		if player_left.is_connected(remove):
+			player_left.disconnect(remove)
+	attach.call()
+	# Handlers live only while the spawner is in the tree (re-added worlds
+	# reconnect; freed worlds leave nothing behind on this autoload).
+	spawner.tree_entered.connect(attach)
+	spawner.tree_exiting.connect(detach)
 	for peer_id in _players:
 		add.call(peer_id)
 	return spawner
@@ -237,7 +250,7 @@ func sync(node: Node, props: Array, on_change: bool = false) -> MultiplayerSynch
 # --- auth -----------------------------------------------------------------
 
 func _server_auth(peer_id: int, data: PackedByteArray) -> void:
-	if _approved.has(peer_id):
+	if _approved.has(peer_id) or _refused.has(peer_id):
 		return  # one auth message per peer
 	var result := NetUtil.check_auth(_expected_token, data)
 	if result == NetUtil.AUTH_OK and _seats_taken() >= _max_players:
@@ -256,6 +269,7 @@ func _seats_taken() -> int:
 func _refuse(peer_id: int, reason: String) -> void:
 	print("Net: refused peer %d: %s" % [peer_id, reason])
 	_approved.erase(peer_id)
+	_refused[peer_id] = true
 	if multiplayer.multiplayer_peer != null:
 		multiplayer.multiplayer_peer.disconnect_peer(peer_id)
 
@@ -275,6 +289,7 @@ func _on_peer_authentication_failed(peer_id: int) -> void:
 		_fail("refused")
 	else:
 		_approved.erase(peer_id)
+		_refused.erase(peer_id)
 		print("Net: peer %d did not authenticate" % peer_id)
 
 
@@ -295,6 +310,7 @@ func _on_peer_connected(peer_id: int) -> void:
 
 func _on_peer_disconnected(peer_id: int) -> void:
 	_approved.erase(peer_id)
+	_refused.erase(peer_id)
 	if _mode == "server" and _players.has(peer_id):
 		_remove_player(peer_id)
 

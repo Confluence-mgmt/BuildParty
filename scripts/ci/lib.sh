@@ -30,9 +30,19 @@ bp_ensure_imported() {
   fi
 }
 
-# Fail if a Godot log shows an engine or script error.
+# Godot's shutdown leak report, exactly as Godot prints it on its own line
+# ("ERROR: 1 resources still in use at exit (run with --verbose ...)"), comes
+# after the game has quit and says nothing about whether it ran; unmodified
+# Summer kits print it. Anchored after grep -n's "N:" so an error that merely
+# quotes the phrase still fails.
+BP_EXIT_LEAK='^[0-9]+:ERROR: [0-9]+ resources still in use at exit( \(run with --verbose for details\)\.)?$'
+
+# Fail if a Godot log shows an engine or script error (the exit leak report aside).
 bp_fail_on_errors() {
-  if grep -nE '(^|[[:space:]])(ERROR|SCRIPT ERROR|USER ERROR|USER SCRIPT ERROR|Parse Error):' "$1"; then
+  local hits
+  hits=$(grep -nE '(^|[[:space:]])(ERROR|SCRIPT ERROR|USER ERROR|USER SCRIPT ERROR|Parse Error):' "$1" | grep -vE "$BP_EXIT_LEAK" || true)
+  if [ -n "$hits" ]; then
+    printf '%s\n' "$hits"
     echo "FAIL: errors in $1 (lines above)" >&2
     return 1
   fi

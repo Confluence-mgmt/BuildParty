@@ -227,8 +227,8 @@ def main(argv: list[str]) -> int:
         fail(f"server has {srv.get('players')} players, want 2: {srv}")
     if srv.get("counter") != EXPECTED_COUNTER:
         fail(f"server counter is {srv.get('counter')}, want {EXPECTED_COUNTER}")
-    # The schedule runs on the physics clock; allow a slow runner some slack.
-    if not 0 <= srv.get("stop_to_snapshot_ms", -1) <= 1500:
+    # ci_driver snapshots 1000 ms of wall time after the stop (one frame of slack).
+    if not 1000 <= srv.get("stop_to_snapshot_ms", -1) <= 1100:
         fail(f"snapshot not taken about 1 s after the stop: {srv.get('stop_to_snapshot_ms')} ms")
     positions = srv["positions"]
     xs = [tuple(v) for v in positions.values()]

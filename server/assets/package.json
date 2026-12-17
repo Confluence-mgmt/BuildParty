@@ -1,0 +1,28 @@
+{
+  "name": "@buildparty/assets",
+  "version": "0.1.0",
+  "description": "BuildParty asset router (T-25): 2D image providers behind one interface, placeholder without keys, post-processing, Godot import, asset manifest, style frames",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "bin": {
+    "assets": "./bin/assets.mjs"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:godot": "node --import tsx --test tests/godot/*.test.ts",
+    "test:live": "node --import tsx --test tests/live/*.test.ts"
+  },
+  "dependencies": {
+    "sharp": "0.35.6",
+    "tsx": "^4.23.16"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -23,6 +23,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-13 | Director and group modes: everyone pitches (wait for every connected pitch or a timeout or host skip, overlap and conflict lines as Director idea cards, 2 or 3 merged cards with parentIds, vote, tally, runoff), one leader (leader's pitch is the base, others' pitches, ideas and a fix card per objection are suggestions the leader takes with +1 or passes with -1), inspire us (4 vibe chips, vote, 3 pitch cards, vote); mode switch keeps cards and votes; on a winner writes `games/<slug>/.buildparty/GameSoul.md` with T-06's writer and moves the party to realize; Opus with checks and built-in fallbacks, $1 per party cap (`server/agents/director/`, `agents/director/AGENT.md`, decision 0013) | T-13 PR |
 | T-14 | M2 wave 3: realize together in `server/agents/producer/`: the group answers T-06's realize questions as quick votes (default preselected, host or leader lock, timeout takes the default), the Art Director (Sonnet) offers 3 style options and writes `style-bible.md` from the winner (style frames: interface plus stub), the Producer (Opus) splits the brief into 3 to 6 lanes with owners proposed from friends' interests, `plan.json` = T-06's plan plus lanes and `laneId`, approval by mode (majority, leader, host), rejections revised, then `HarnessAdapter` queues one harness run per lane task with Board status and StatusLines; `agents/producer/`, `agents/art-director/`, decision 0014; `make producer-test` (5 scenarios plus a real `harness run --fake` on games/smoke), `make producer-live` | T-14 PR |
 | T-18 | M3 wave 1: game netcode foundation. `Net` autoload in `games/_shared/net/` (Godot WebSocket multiplayer: `start_server`, `join` (the brief's `connect`), `start_offline`, join and leave signals, spawn helper, sync helper, `send_to_server` and `sender_owns` for server authority, party token checked in the auth step, `--server` flag), copied into games by `scripts/game/sync_net.py`; `games/mp-smoke/` (squares that move, a shared counter, phone fit); `make mp-test` in `make test`: headless server plus 2 scripted clients agree 1 s after the last change (wrong token refused, screenshot per client), then 2 browsers (desktop and phone) on the Web export see 2 players; decision 0018 | T-18 PR |
+| T-25 | M3 wave 1: asset router in `server/assets/`: one `AssetRouter.generate()` for style frames, sprites, tiles, UI and icons; providers `openai-images` (GPT Image `gpt-image-2.5-flare`), `fal` (FLUX.1 schnell) active only with their key, and a deterministic keyless placeholder (palette-only shapes plus a label); per-party budget with reserve and settle, one retry per provider, fallback to the placeholder; reuse by key; key-out, trim, power-of-two tiles; Godot `.import` (real `godot --import` test); manifest `.buildparty/assets.json`; CLI `server/assets/bin/assets.mjs`; `agents/asset-maker/AGENT.md`; `AssetStyleFrames` fills T-14's `StyleFrameProvider` and the realize step posts 3 Director image cards for the style vote; `make assets-test` (in `make test`), `make assets-live` and harness-live suite `assets`; decision 0025. Needs from Mike (optional): OPENAI_API_KEY or FAL_KEY | T-25 PR |
 
 ## In progress
 
@@ -83,7 +84,18 @@ Every PR updates this file. Workers: read this first, then your task file in
   `/etc/fstab` (`UUID=... /`) and could not resolve it, because the
   sandbox's `/dev` is its own tmpfs. Fix: every remount passes `-T` with an
   empty fstab. A sandbox test binds a UUID fstab over `/etc/fstab` and fails
-  on the old confine.sh. The game PRs were not opened: the
+  on the old confine.sh.
+- $0 dry runs after PR #20: `2d-grid-puzzle` passes end to end (baseline,
+  8 fake tasks, export, play link
+  <https://studio-50020665590.buildparty.pages.dev/dry2-crates/>, run
+  50020665590). `2d-vampire-survivor-roguelike` failed only on Godot's exit
+  leak report (`ERROR: 1 resources still in use at exit`), printed after
+  the game quits; `bp_fail_on_errors`, genex-check and the gate's error
+  summary now ignore that one report (tests cover both sides). `2d-rpg`
+  is broken headless on its own: its Dialogic editor plugin calls
+  `get_editor_interface()` during import and the whole-project load pulls in
+  Dialogic's editor scripts. Follow-up (not in T-08b): fix or retire that
+  kit; until then the baseline stops it at $0. The game PRs were not opened: the
   repo setting "Allow GitHub Actions to create and approve pull requests" is
   off (needs Mike; the play links work without it).
 
@@ -113,6 +125,23 @@ from one sentence.
   <https://pr-6.buildparty.pages.dev/smoke/>).
 
 ## Notes for the next worker
+
+- **Assets (T-25).** `server/assets/README.md`, decision 0025. For T-15:
+  pass `frames: new AssetStyleFrames({ router, gameDir })` to
+  `RealizeSession` (router = `new AssetRouter({ gameDir, budget })`), serve
+  the game folder's `.buildparty/style-frames/` over HTTP and set
+  `BP_ASSET_BASE_URL` (default `http://localhost:2567/game-files/<game>/`)
+  so the Board's image cards load, add `server/assets` to
+  `deploy/build-app.sh`, and carve the image budget from the host's party
+  budget (default $1, `BP_ASSET_BUDGET_USD`, a guess). Workers make images
+  with `server/assets/bin/assets.mjs generate --game games/<slug> --kind
+  sprite --prompt "..."`; without keys they get placeholders, so nothing
+  blocks. Needs from Mike (optional): OPENAI_API_KEY or FAL_KEY as repo
+  secrets, then run harness-live with suite `assets` (under $0.10) to see 3
+  real frames. Follow-ups: OpenAI per-image cost is a guess until a live run
+  (`OPENAI_IMAGE_COST_USD` overrides); corner-colour key-out only handles flat
+  backgrounds (a matting model if busy backgrounds show up); provider order
+  per kind is a guess.
 
 - **Realize together (T-14).** `server/agents/producer/README.md`. T-15
   wires `RealizeSession` into the PartyRoom: build it with the room's

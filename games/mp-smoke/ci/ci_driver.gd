@@ -76,7 +76,9 @@ func _server_tick() -> void:
 		_stopped_at_ms = Time.get_ticks_msec()
 		for p in get_tree().get_nodes_in_group(&"player"):
 			p.frozen = true
-	if t >= SNAPSHOT_AT:
+	# The snapshot follows the stop by 1 s of wall time, not physics time, so
+	# a slow runner cannot stretch the convergence window.
+	if _stopped_at_ms >= 0 and Time.get_ticks_msec() - _stopped_at_ms >= int((SNAPSHOT_AT - STOP_AT) * 1000.0):
 		ci_snapshot.rpc()
 		var state: Dictionary = _main().state()
 		state["stop_to_snapshot_ms"] = Time.get_ticks_msec() - _stopped_at_ms

@@ -92,6 +92,17 @@ func test_spawner_disconnects_when_world_is_freed() -> void:
 	main = null
 
 
+func test_spawner_reconnects_when_world_is_re_added() -> void:
+	var parent := main.get_parent()
+	parent.remove_child(main)
+	assert_eq(Net.player_left.get_connections().size(), 0)
+	parent.add_child(main)
+	assert_eq(Net.player_left.get_connections().size(), 1)
+	Net.leave()
+	await wait_physics_frames(2)
+	assert_eq(get_tree().get_nodes_in_group(&"player").size(), 0)
+
+
 func test_counter_bumps_on_the_authority() -> void:
 	var counter = main.get_node("Counter")
 	assert_eq(counter.value, 0)
