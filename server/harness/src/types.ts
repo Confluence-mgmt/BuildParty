@@ -121,7 +121,9 @@ export interface AttemptRecord {
   diffPath?: string;
   checks?: { ok: boolean; steps: CheckStep[]; logPath: string };
   verdict?: Verdict;
-  outcome: "passed" | "no_changes" | "worker_stopped" | "checks_failed" | "playtest_failed" | "judge_failed" | "budget_exceeded";
+  outcome: "passed" | "no_changes" | "worker_stopped" | "checks_failed" | "playtest_failed" | "judge_failed" | "budget_exceeded"
+    // T-23 merge queue: base moved (redo on the new base), or not merged (rejected on the live version, or lost a conflict).
+    | "queue_rework" | "queue_rejected";
   /** With gates (T-07): which gate stopped this attempt. */
   failedGate?: GateName;
   /** With gates: what each gate decided, in order. */
@@ -159,6 +161,8 @@ export interface GateInput {
   taskId?: string;
   /** Does the task add or change a mechanic? Default: a word check on the task text. */
   mechanic?: boolean;
+  /** T-23: called as each gate starts (the merge queue shows it on the Board). Optional. */
+  onGate?: (gate: GateName) => void;
 }
 
 export interface GateReport {

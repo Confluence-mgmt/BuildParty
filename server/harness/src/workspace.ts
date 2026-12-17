@@ -51,6 +51,17 @@ function hashFile(p: string): string {
   return createHash("sha256").update(readFileSync(p)).digest("hex");
 }
 
+/**
+ * T-23: one hash for a game tree (every tracked file's path and content, the
+ * same files listFiles sees). The merge queue reuses a gate result only when
+ * its candidate has the same tree the gates ran on.
+ */
+export function treeHash(root: string): string {
+  const h = createHash("sha256");
+  for (const f of listFiles(root)) h.update(f).update("\0").update(hashFile(join(root, f))).update("\n");
+  return h.digest("hex");
+}
+
 export interface Changes {
   added: string[];
   modified: string[];

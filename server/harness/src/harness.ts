@@ -2,13 +2,13 @@
 // run in the sandbox, the code-blind judge scores screenshots, and only a
 // passing copy is merged back. At most maxAttempts workers per task.
 import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { Budget, overCaps } from "./budget.ts";
 import { readGameSoul, REPO_ROOT, tail } from "./checks.ts";
 import { log as logLine } from "./sandbox.ts";
-import { allChanged, changedFiles, changedSymlinks, createWorkerCopy, diffText, isGameDir, mergeBack, snapshot, type Snapshot } from "./workspace.ts";
+import { allChanged, changedFiles, changedSymlinks, createWorkerCopy, diffText, isGameDir, mergeBack, snapshot, treeHash, type Changes, type Snapshot } from "./workspace.ts";
 import type {
   AttemptRecord, BudgetCaps, CheckRunner, GateName, GateReport, GateRunner, HarnessResult, JudgeAgent, LeadAgent, Plan, Verdict, WorkerAgent,
 } from "./types.ts";
@@ -40,6 +40,38 @@ export interface HarnessOptions {
    * merge itself stays.
    */
   onMerged?: (info: { gameDir: string; task: string; changedFiles: string[] }) => Promise<{ ok: boolean; error?: string } | void>;
+  /**
+   * T-23 merge queue (server/mergequeue): many lanes share one live game.
+   * Each attempt starts from `copyBase` (a consistent copy of the live game
+   * and its version), and a change the gates accepted is handed to `enqueue`
+   * instead of being merged here: the queue rebases, re-gates, merges and
+   * hot-reloads it. `retry` (its base moved and it no longer applies) sends
+   * the worker round again on the new base, with `feedback`. Needs gates.
+   * `onMerged` is not called: the queue puts the change live itself.
+   */
+  submit?: HarnessSubmit;
+}
+
+/** What the harness hands the merge queue for one accepted change. */
+export interface Submission {
+  task: string;
+  taskId?: string;
+  acceptance: string[];
+  /** The live version the attempt started from (copyBase's answer). */
+  baseVersion: string;
+  changes: Changes;
+  /** New bytes of every added or modified file (exactly what was gated). */
+  contents: Map<string, Buffer>;
+  /** The same files at the base (null: did not exist). Deleted files included. */
+  baseContents: Map<string, Buffer | null>;
+  /** workspace.treeHash of the copy the gates ran on. */
+  tree: string;
+  report: GateReport;
+}
+
+export interface HarnessSubmit {
+  copyBase(dest: string): Promise<string>;
+  enqueue(s: Submission): Promise<{ ok: boolean; merged: boolean; error?: string; retry?: boolean; feedback?: string }>;
 }
 
 export interface HarnessDeps {
@@ -99,6 +131,7 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
 
   try {
     if (!isGameDir(gameDir)) throw new Error(`${gameDir} is not a Godot game folder (no project.godot)`);
+    if (opts.submit && !deps.gates) throw new Error("the merge queue (submit) needs the gate pipeline (deps.gates)");
     log(`[harness] run ${runId} game=${gameDir} task=${JSON.stringify(opts.task)}`);
 
     const lead = await deps.lead.plan({ task: opts.task, gameDir, acceptance: opts.acceptance });
@@ -118,7 +151,16 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
         break;
       }
       const caps = budget.workerCaps();
-      const copyDir = createWorkerCopy(gameDir, join(workRoot, `attempt-${n}`, basename(gameDir)));
+      // With the merge queue, the live game moves while workers work: each
+      // attempt starts from a frozen copy of it (baseDir), and diffs and gates
+      // compare against that copy, never against the moving live folder.
+      let baseDir = gameDir;
+      let baseVersion = "";
+      if (opts.submit) {
+        baseDir = join(workRoot, `attempt-${n}`, "base", basename(gameDir));
+        baseVersion = await opts.submit.copyBase(baseDir);
+      }
+      const copyDir = createWorkerCopy(baseDir, join(workRoot, `attempt-${n}`, basename(gameDir)));
       const attemptDir = join(artifactsDir, `attempt-${n}`);
       mkdirSync(attemptDir, { recursive: true });
       log(`[harness] attempt ${n}/${maxAttempts} copy=${copyDir} caps=${JSON.stringify(caps)}`);
@@ -135,14 +177,16 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
       };
       attempts.push(rec);
 
-      const changes = changedFiles(gameDir, copyDir);
+      const changes = changedFiles(baseDir, copyDir);
       rec.changedFiles = allChanged(changes);
       const links = changedSymlinks(copyDir, changes);
       let snap: Snapshot | undefined;
+      let tree = "";
       if (rec.changedFiles.length && !links.length) {
         // Freeze the worker's changes before any check runs code in the copy.
         snap = snapshot(copyDir, changes);
-        const diff = diffText(gameDir, copyDir, changes);
+        if (opts.submit) tree = treeHash(copyDir);
+        const diff = diffText(baseDir, copyDir, changes);
         rec.diffPath = lastDiff = join(attemptDir, "changes.diff");
         writeFileSync(rec.diffPath, diff);
       }
@@ -173,12 +217,31 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
 
       if (deps.gates) {
         // Gate order: build check, playtest, reviewer; merge only when all pass.
-        const g = await deps.gates.run({ task: opts.task, taskId: opts.taskId, acceptance: plan.acceptance, gameDir, copyDir, outDir: join(attemptDir, "gates") });
+        const g = await deps.gates.run({ task: opts.task, taskId: opts.taskId, acceptance: plan.acceptance, gameDir: baseDir, copyDir, outDir: join(attemptDir, "gates") });
         budget.add("reviewer", g.usage);
         rec.gates = g.gates;
         if (g.verdict) rec.verdict = verdict = g.verdict;
         if (g.screenshot) lastShot = g.screenshot;
         log(`[gates] attempt ${n}: ${g.gates.map((x) => `${x.skipped ? "SKIP" : x.ok ? "PASS" : "FAIL"} ${x.gate}`).join(", ")}`);
+        if (g.accepted && (!g.verdict || verdictPasses(g.verdict, plan.acceptance)) && opts.submit) {
+          // T-23: the merge queue takes it from here (rebase, re-gate, merge, hot reload).
+          const q = await opts.submit.enqueue({
+            task: opts.task, taskId: opts.taskId, acceptance: plan.acceptance, baseVersion, changes,
+            contents: snap.contents, baseContents: baseContentsOf(baseDir, changes), tree, report: g,
+          });
+          log(`[queue] attempt ${n}: ${q.merged ? "merged and live" : q.retry ? "base moved, redo on the new base" : `not merged: ${q.error ?? ""}`}`);
+          if (q.retry && !q.merged) {
+            rec.outcome = "queue_rework";
+            rec.feedback = feedback = q.feedback ?? q.error ?? "The live game changed under this change; redo it on the new base.";
+            if (n === maxAttempts) error = q.error;
+            continue;
+          }
+          merged = q.merged;
+          rec.outcome = q.ok ? "passed" : "queue_rejected";
+          status = q.ok ? "passed" : "failed";
+          if (!q.ok) error = q.error ?? "the merge queue did not merge the change";
+          break;
+        }
         if (g.accepted && (!g.verdict || verdictPasses(g.verdict, plan.acceptance))) {
           rec.outcome = "passed";
           if (opts.merge !== false) {
@@ -248,7 +311,7 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
         ...j.verdict.reasons,
       ].join("\n- ")}`;
     }
-    if (merged && status === "passed" && opts.onMerged) {
+    if (merged && status === "passed" && opts.onMerged && !opts.submit) {
       const files = attempts[attempts.length - 1]?.changedFiles ?? [];
       const r = await opts.onMerged({ gameDir, task: opts.task, changedFiles: files });
       if (r && !r.ok) {
@@ -265,6 +328,16 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
     log(`[harness] error: ${error}`);
   }
   return finish();
+}
+
+/** The base bytes of every file a change touches (null: the file is new). */
+function baseContentsOf(baseDir: string, changes: Changes): Map<string, Buffer | null> {
+  const out = new Map<string, Buffer | null>();
+  for (const f of allChanged(changes)) {
+    const p = join(baseDir, f);
+    out.set(f, existsSync(p) ? readFileSync(p) : null);
+  }
+  return out;
 }
 
 /**

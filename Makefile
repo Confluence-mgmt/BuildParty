@@ -1,4 +1,4 @@
-.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test
+.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test
+test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
@@ -51,6 +51,26 @@ livereload-test:
 	@if [ "$$CI" = "true" ]; then for f in build/livereload/shots/*.png; do \
 	  if [ -f "$$f" ]; then echo "::group::$$f base64"; base64 -w0 "$$f"; echo; echo "::endgroup::"; fi; done; \
 	  cat build/livereload/timings.json; fi
+
+# T-23 live merge queue (server/mergequeue): typecheck, unit tests (rebase,
+# gate cache, stacked batches, call-outs first and fairness, Director
+# conflicts, rework, a live step that fails or throws), the 4-lane / 12-change
+# simulation through the real harness, then the same on real Godot: the
+# platformer kit live under the real game host with 2 headless friends, every
+# merge hot-reloaded (T-20) and converged. Throughput in
+# build/mergequeue/throughput.json, a late friend's screenshot in
+# build/mergequeue/shots/ (printed as base64 on CI).
+mergequeue-test:
+	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
+	  scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt; fi
+	for d in server/harness server/gates server/gamehost server/livereload; do \
+	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
+	cd server/mergequeue && npm ci --no-audit --no-fund --loglevel=error
+	cd server/mergequeue && npm run typecheck && npm test
+	cd server/mergequeue && GODOT=$$(../../scripts/ci/install-godot.sh) ../../scripts/ci/with-display.sh npm run test:godot
+	@if [ "$$CI" = "true" ]; then for f in build/mergequeue/shots/*.png; do \
+	  if [ -f "$$f" ]; then echo "::group::$$f base64"; base64 -w0 "$$f"; echo; echo "::endgroup::"; fi; done; \
+	  cat build/mergequeue/throughput.json; fi
 
 # T-21 call-outs (server/agents/callout): typecheck, router tests with mocked
 # models (an owned lane, an unowned lane, an unknown object, confirm and
