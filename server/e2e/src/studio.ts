@@ -175,6 +175,17 @@ function defaultSh(cmd: string, args: string[], cwd: string) {
 const round = (n: number) => Math.round(n * 100) / 100;
 const tail = (s: string, n = 30) => s.trim().split("\n").slice(-n).join("\n");
 
+/**
+ * The part of a gate's feedback that says what broke: the gate's reason, the
+ * build log tail and known debug-log entries. The debugger instructions that
+ * follow ("How to fix it:") are the same every time, so they are left out.
+ */
+export function feedbackHead(feedback: string, n = 80): string {
+  const cut = feedback.indexOf("\nHow to fix it:");
+  const head = (cut >= 0 ? feedback.slice(0, cut) : feedback).trim().split("\n");
+  return head.length > n ? [...head.slice(0, n), `... (${head.length - n} more lines)`].join("\n") : head.join("\n");
+}
+
 export async function studioNew(opts: StudioOptions, deps: StudioDeps): Promise<StudioSummary> {
   const repo = resolve(opts.repoRoot ?? REPO_ROOT);
   const now = deps.now ?? Date.now;
@@ -319,7 +330,8 @@ export async function studioNew(opts: StudioOptions, deps: StudioDeps): Promise<
       // The whole report (each attempt, gate and reason) goes to the run log; the summary keeps one line.
       const last = r?.attempts.at(-1);
       log(`[studio] ${t.id} failure report:\n${err ?? r?.failureReport ?? r?.error ?? ""}` +
-        (last?.feedback ? `\n[studio] ${t.id} last feedback:\n${tail(last.feedback, 40)}` : ""));
+        (last?.gates?.length ? `\n[studio] ${t.id} gates: ${last.gates.map((g) => `${g.gate} ${g.skipped ? "skip" : g.ok ? "pass" : `FAIL (${g.reason ?? ""})`}`).join("; ")}` : "") +
+        (last?.feedback ? `\n[studio] ${t.id} last feedback:\n${feedbackHead(last.feedback)}` : ""));
       const gateReason = last?.feedback?.split("\n")[0];
       ts.reason = err ?? (gateReason ? `${firstLine(gateReason)}` : firstLine(r?.failureReport ?? r?.error ?? r?.status ?? "failed"));
       if (failedDeps.length) ts.reason += ` (it builds on ${failedDeps.join(", ")}, which did not pass)`;

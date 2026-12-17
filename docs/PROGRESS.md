@@ -52,10 +52,15 @@ Every PR updates this file. Workers: read this first, then your task file in
   All 24 tasks failed at the build gate, on three different kits, so the
   untouched kits likely fail it. The run log only had the first line of each
   report and artifacts cannot be read from here. Fix: a $0 baseline (full
-  build check and playtest on the untouched kit, real Godot, palette
-  reviewer) before any task; a failing kit stops the run with the gate's log
-  tail before any spend, and dry runs keep it. Failed tasks now log their
-  whole report and last gate feedback. The game PRs were not opened: the
+  build check and playtest on the untouched kit, real Godot, a free
+  always-pass reviewer) before any task; a failing kit stops the run with
+  the gate's log tail before any spend, and dry runs keep it. The baseline
+  runs the strict `check` mode (GUT + Web export) on purpose, stricter than
+  the tasks' quick `import` mode, because the run must end in a Web export.
+  It works in a scratch folder that is removed; only logs, JSON and
+  screenshots land in `build/studio/run/baseline/`. Failed tasks now log
+  their whole report, each gate's verdict and the head of the last gate
+  feedback (reason and build log, not the fixed debugger instructions). The game PRs were not opened: the
   repo setting "Allow GitHub Actions to create and approve pull requests" is
   off (needs Mike; the play links work without it).
 

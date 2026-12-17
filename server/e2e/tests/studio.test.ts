@@ -2,13 +2,16 @@
 // budget, deadline and failure reports, with no API key and no Godot.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { fakeDeps } from "../src/deps.ts";
+import { FakeChecks } from "../../harness/src/fake.ts";
+import { FakePlaytester, FakeReviewer } from "../../gates/src/fake.ts";
+import { GatePipeline } from "../../gates/src/pipeline.ts";
+import { fakeDeps, liveBaseline } from "../src/deps.ts";
 import { main } from "../src/cli.ts";
-import { checkKitSetup, freeSlug, REPO_ROOT, slugify, studioNew, type StudioDeps } from "../src/studio.ts";
+import { checkKitSetup, feedbackHead, freeSlug, REPO_ROOT, slugify, studioNew, type StudioDeps } from "../src/studio.ts";
 
 /** A scratch repo root; the kit copy is games/smoke, normalize is the real script, export writes a stub. */
 function scratch(opts: { exportFails?: boolean; kitFails?: boolean } = {}) {
@@ -137,6 +140,87 @@ test("a failed task's summary line names the gate's reason; the log gets the who
   assert.ok(lines.some((l) => /P-01 failure report:\nStatus: failed after 2 attempt/.test(l)), lines.join("\n"));
   assert.ok(lines.some((l) => /P-01 last feedback:/.test(l)));
 });
+
+test("a build-gate failure logs the build log, not just the debugger instructions", async () => {
+  const s0 = scratch();
+  const lines: string[] = [];
+  const buildLog = "ERROR: res://player.gd:12 - Parse Error: Identifier \"speeed\" not declared";
+  const s = await studioNew({ idea: IDEA, repoRoot: s0.root, slug: "rooftop-f", maxTasks: 1 },
+    { ...fakeDeps({ failTask: /Make the kit yours|Sky|title/, buildFails: buildLog }), sh: s0.sh, log: (l) => lines.push(l) });
+  assert.equal(s.tasks[0].failedGate, "build");
+  const fb = lines.find((l) => /P-01 last feedback:/.test(l));
+  assert.ok(fb, lines.join("\n"));
+  assert.match(fb!, /Rejected at the build gate/);
+  assert.ok(fb!.includes(buildLog), fb);
+  assert.ok(!fb!.includes("How to fix it:"), "the fixed debugger instructions stay out of the log");
+  assert.ok(lines.some((l) => /P-01 gates: build FAIL \(/.test(l)), lines.join("\n"));
+});
+
+test("feedbackHead keeps what broke and caps the length", () => {
+  assert.equal(feedbackHead("Rejected at the build gate: x\nBuild log tail:\nERR\nHow to fix it:\nstep 1"), "Rejected at the build gate: x\nBuild log tail:\nERR");
+  const long = Array.from({ length: 100 }, (_, i) => `l${i}`).join("\n");
+  const h = feedbackHead(long, 10).split("\n");
+  assert.equal(h.length, 11);
+  assert.equal(h[10], "... (90 more lines)");
+});
+
+/** Baseline with injected fake gates: no Godot, checks the result mapping and the cleanup. */
+async function baselineWith(gates: { buildFails?: string; playtestFails?: boolean; reviewerFails?: boolean }) {
+  const s0 = scratch();
+  const game = join(s0.root, "games", "kit");
+  cpSync(join(REPO_ROOT, "games/smoke"), game, { recursive: true });
+  const outDir = join(s0.root, "out", "baseline");
+  let scratchDir = "";
+  const b = liveBaseline({}, () => new GatePipeline({
+    build: new FakeChecks((copy) => {
+      scratchDir = dirname(copy);
+      return gates.buildFails;
+    }),
+    playtest: new FakePlaytester((_copy, out) => {
+      mkdirSync(join(out, "build", "kit", "web"), { recursive: true });
+      writeFileSync(join(out, "build", "kit", "web", "index.pck"), "big export");
+      writeFileSync(join(out, "playtest.log"), "frames: 300");
+      return {
+        ok: !gates.playtestFails, reason: gates.playtestFails ? "the game crashed at frame 3" : "ran 10 s", checks: [], seconds: 10, frames: 300,
+        errors: [], screenshots: [], probes: [], logPath: join(out, "playtest.log"), logTail: gates.playtestFails ? "SCRIPT ERROR: boom" : "",
+      };
+    }),
+    reviewer: new FakeReviewer(() => !gates.reviewerFails, { costUsd: 0, turns: 0 }),
+  }));
+  const r = await b(game, outDir);
+  return { r, scratchDir, outDir };
+}
+
+test("baseline: a build failure stops the run with the gate and the log tail; scratch is removed", async () => {
+  const { r, scratchDir, outDir } = await baselineWith({ buildFails: "import" });
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /^build gate:/);
+  assert.match(r.details!, /FAIL import/);
+  assert.ok(scratchDir && !existsSync(scratchDir), "the scratch copy is removed");
+  assert.ok(readdirRec(outDir).some((f) => f.endsWith("checks.log")), "the build log is kept for the run artifact");
+});
+
+test("baseline: a playtest failure stops the run; exports stay out of the report folder", async () => {
+  const { r, scratchDir, outDir } = await baselineWith({ playtestFails: true });
+  assert.equal(r.ok, false);
+  assert.match(r.reason!, /^playtest gate: the game crashed/);
+  assert.match(r.details!, /SCRIPT ERROR/);
+  assert.ok(!existsSync(scratchDir));
+  const kept = readdirRec(outDir);
+  assert.ok(kept.some((f) => f.endsWith("playtest.log")), kept.join(","));
+  assert.ok(!kept.some((f) => f.endsWith("index.pck") || f.includes("/web/")), kept.join(","));
+});
+
+test("baseline: a reviewer rejection still counts as a pass (the kit's look is not judged)", async () => {
+  const { r, scratchDir } = await baselineWith({ reviewerFails: true });
+  assert.deepEqual(r, { ok: true });
+  assert.ok(!existsSync(scratchDir));
+});
+
+function readdirRec(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { recursive: true, encoding: "utf8" }).map((f) => join(dir, f));
+}
 
 test("the game budget stops new tasks and says why", async () => {
   const s0 = scratch();
