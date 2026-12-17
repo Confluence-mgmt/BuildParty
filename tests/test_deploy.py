@@ -91,7 +91,7 @@ class DockerfileTest(unittest.TestCase):
 
     def test_dockerignore_keeps_secrets_and_junk_out(self) -> None:
         ignore = (ROOT / ".dockerignore").read_text().split()
-        for entry in (".git", "**/node_modules", ".env", ".env.*", "build"):
+        for entry in (".git", "**/node_modules", ".env", ".env.*", "**/.env", "**/.env.*", "build"):
             self.assertIn(entry, ignore)
 
 
@@ -146,9 +146,23 @@ class DeployWorkflowTest(unittest.TestCase):
 
     def test_triggers_and_token(self) -> None:
         self.assertRegex(self.text, r"(?ms)^on:\n  push:\n    branches: \[main\]")
-        self.assertIn("FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}", self.text)
-        self.assertIn("if: env.FLY_API_TOKEN == ''", self.text)
         self.assertNotIn("pull_request", self.text, "never deploys from a PR")
+
+    def test_main_only_and_token_scoped_to_deploy_step(self) -> None:
+        job = job_block(self.text, "deploy")
+        self.assertIn("if: github.ref == 'refs/heads/main'", job, "manual runs on other branches must not deploy")
+        self.assertIn("environment: production", job, "token lives in a main-only environment")
+        # The token appears only in step-level env blocks: the token check and Deploy.
+        steps = re.split(r"(?m)^      - ", job)
+        with_token = [st.splitlines()[0] for st in steps if "secrets.FLY_API_TOKEN" in st]
+        self.assertEqual(len(with_token), 2, with_token)
+        self.assertTrue(any("Deploy" in st for st in with_token))
+        head = steps[0]
+        self.assertNotIn("FLY_API_TOKEN", head, "no job-level token env")
+        install = next(st for st in steps if "setup-flyctl" in st)
+        self.assertNotIn("FLY_API_TOKEN", install)
+        live = next(st for st in steps if "live health" in st)
+        self.assertIn('BP_SKIP_PARTY: "1"', live, "never create parties in production")
 
     def test_not_part_of_ci_gate(self) -> None:
         self.assertNotIn("deploy", job_block((WF / "ci.yml").read_text(), "ci"))
@@ -219,6 +233,16 @@ class FallbackServerTest(unittest.TestCase):
         self.assertIn("spa", get(self.base + "/join/abc")[1], "SPA routes fall back to index.html")
         self.assertEqual(get(self.base + "/missing.js")[0], 404)
         self.assertEqual(get(self.base + "/parties", "POST")[0], 404)
+
+    def test_unreadable_file_does_not_crash(self) -> None:
+        if os.geteuid() == 0:
+            self.skipTest("root reads mode-000 files")
+        locked = Path(self.tmp.name) / "web" / "locked.js"
+        locked.write_text("x")
+        locked.chmod(0)
+        code, _ = get(self.base + "/locked.js")
+        self.assertEqual(code, 500)
+        self.assertEqual(get(self.base + "/health")[0], 200, "server still up")
 
     def test_no_path_traversal(self) -> None:
         for path in ("/../secret.txt", "/%2e%2e/secret.txt", "/assets/..%2f..%2fsecret.txt"):
@@ -304,6 +328,11 @@ class SmokePartyTest(unittest.TestCase):
         r = self.smoke(BP_CHECK_PARTY_FILE=str(party))
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("after restart", r.stderr)
+
+    def test_skip_party_never_posts(self) -> None:
+        r = self.smoke(BP_SKIP_PARTY="1")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(FakeParty.invites, set())
 
     def test_unhealthy_fails(self) -> None:
         FakeParty.healthy = False

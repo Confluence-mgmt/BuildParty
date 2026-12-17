@@ -10,7 +10,7 @@ web client, which the party server serves as static files. SQLite lives in
 
 | Part | Where | Notes |
 |---|---|---|
-| Party server | `/app/server/app`, started with `npm start` | Before T-10 merged, a small fallback (`deploy/fallback-server.mjs`) served `/health` and the web build |
+| Party server | `/app/server/app`, started with `npm start` | Until `server/app` (T-10) is in the repo, a small fallback (`deploy/fallback-server.mjs`) serves `/health` and the web build |
 | Web client | `/app/app/web/dist` (or `/app/app/web` without a build) | Served at `/` with SPA fallback; `WEB_DIR` overrides |
 | Harness | `/app/server/harness`, `gates`, `flow` | Needs `ANTHROPIC_API_KEY` only for live builds |
 | Godot | `$GODOT`, templates in `~node/.local/share/godot` | Same version and SHA-256 pins as CI (`scripts/ci/`) |
@@ -63,16 +63,30 @@ so it costs close to nothing when nobody plays.
    flyctl volumes create buildparty_data --app buildparty --region gru --size 1 --yes
    ```
 
-3. Make a deploy token scoped to that app only, and add it as the repo secret
-   `FLY_API_TOKEN` (Settings, Secrets and variables, Actions):
+3. Make a deploy token scoped to that app only:
 
    ```sh
    fly tokens create deploy --app buildparty --expiry 8760h
    ```
 
+4. In GitHub, Settings, Environments, open `production` (the first
+   deploy-app run creates it; or click New environment). Under Deployment
+   branches and tags choose Selected branches and add `main`. Add the token
+   there as the environment secret `FLY_API_TOKEN`. An environment secret
+   limited to `main` can't be read by a workflow on any other branch, which
+   matters because worker sessions push branches unattended.
+
 The next merge to `main` deploys to `https://buildparty.fly.dev/`, and the
-workflow smoke-tests the live URL. With an org-scoped token instead, the
-workflow also creates the app and the volume itself on its first run.
+workflow checks the live `/health` and web page (it never creates a party
+in production). With an org-scoped token instead, the workflow also creates
+the app and the volume itself on its first run.
+
+The workflow runs only on `main` (a manual run on another branch is
+skipped). The flyctl installer is Fly's own
+`superfly/flyctl-actions/setup-flyctl@master`, as Fly's docs show; it is
+unpinned, runs before the token is in any step's env, and only the Deploy
+step receives the token. Pin it to a commit SHA for stricter supply-chain
+control.
 
 ## Render
 

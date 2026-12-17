@@ -5,7 +5,8 @@
 # Checks /health and the web build. Creates a party through the API when the
 # party server is in the repo (server/app, T-10) or BP_REQUIRE_PARTY=1; with
 # BP_PARTY_FILE it saves the created party, and BP_CHECK_PARTY_FILE checks a
-# saved party still resolves (persistence across a restart).
+# saved party still resolves (persistence across a restart). BP_SKIP_PARTY=1
+# never creates a party (for checks against production).
 set -euo pipefail
 BASE=${1:-http://localhost:2567}
 BASE=${BASE%/}
@@ -35,7 +36,9 @@ if [ -n "${BP_CHECK_PARTY_FILE:-}" ]; then
   echo "ok   GET /invite/<token> -> party survived the restart"
 fi
 
-if [ "${BP_REQUIRE_PARTY:-}" = 1 ] || [ -f "$ROOT/server/app/package.json" ]; then
+if [ "${BP_SKIP_PARTY:-}" = 1 ]; then
+  echo "skip POST /parties (BP_SKIP_PARTY=1)"
+elif [ "${BP_REQUIRE_PARTY:-}" = 1 ] || [ -f "$ROOT/server/app/package.json" ]; then
   c=$(code -X POST -H 'content-type: application/json' -d '{"hostName":"Smoke"}' "$BASE/parties")
   case "$c" in 200|201) ;; *) fail "POST /parties returned $c: $(cat "$tmp/body")" ;; esac
   node -e 'const b=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); for (const k of ["partyId","inviteUrl","hostToken"]) if (!b[k]) { console.error("missing "+k); process.exit(1) }' "$tmp/body" \

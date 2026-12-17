@@ -63,9 +63,22 @@ const server = createServer((req, res) => {
     res.end("not found");
     return;
   }
-  res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
-  if (req.method === "HEAD") res.end();
-  else createReadStream(file).pipe(res);
+  const headers = { "content-type": TYPES[extname(file)] ?? "application/octet-stream" };
+  if (req.method === "HEAD") {
+    res.writeHead(200, headers);
+    res.end();
+    return;
+  }
+  // Headers go out only once the file opened, so a read error is a 500.
+  const stream = createReadStream(file);
+  stream.on("open", () => {
+    res.writeHead(200, headers);
+    stream.pipe(res);
+  });
+  stream.on("error", () => {
+    if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain" });
+    res.end();
+  });
 });
 
 server.listen(port, host, () => {

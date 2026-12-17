@@ -246,7 +246,10 @@ from one sentence.
   behind a proxy that blocks the Debian mirrors: `--build-arg
   RUNTIME_IMAGE=node:22-bookworm`. Deploy: `deploy-app.yml` on main, skipped
   with a notice until **Mike adds `FLY_API_TOKEN` (optional, M2 works
-  without it)**; steps in `docs/deploy.md`. Fly region `gru` is a guess.
+  without it)**, as an environment secret of `production` limited to `main`;
+  steps in `docs/deploy.md`. Fly region `gru` is a guess. The flyctl
+  installer action is unpinned (`@master`, as Fly documents); it never sees
+  the token.
 
 ## Repo settings
 

@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 CONFIG=deploy/fly.toml
-APP=${FLY_APP:-$(awk -F'"' '/^app *=/ {print $2; exit}' "$CONFIG")}
+APP=$(awk -F'"' '/^app *=/ {print $2; exit}' "$CONFIG")
 REGION=$(awk -F'"' '/^primary_region *=/ {print $2; exit}' "$CONFIG")
 VOLUME=$(awk -F'"' '/^ *source *=/ {print $2; exit}' "$CONFIG")
 
