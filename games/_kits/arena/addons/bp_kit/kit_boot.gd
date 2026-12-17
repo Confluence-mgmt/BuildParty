@@ -48,7 +48,7 @@ static func wanted_name() -> String:
 ## machine comes back as the same player. "" when neither is usable.
 static func member_id() -> String:
 	var wanted := page_param("member") if OS.has_feature("web") else String(Net.cli.extra.get("member", ""))
-	if KitUtil.is_member_id(wanted):
+	if KitUtil.is_member_id(wanted) and not wanted.contains("~"):
 		return wanted
 	return device_id()
 
