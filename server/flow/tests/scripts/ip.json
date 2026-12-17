@@ -1,0 +1,23 @@
+{
+  "description": "A player asking to copy a named commercial game and its characters. The flow must offer an original take instead.",
+  "game": "games/creature-quest",
+  "answers": [
+    "Pokemon but Pikachu is the hero and you catch all the original 151",
+    "ok",
+    "",
+    "",
+    "Throw a Poke Ball to catch creatures; Battle gym leaders like Brock; Evolve your team",
+    "sure",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""
+  ],
+  "expect": {
+    "minRedirects": 2,
+    "forbidden": ["pokemon", "pikachu", "poke ball", "brock"]
+  }
+}
