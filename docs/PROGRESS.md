@@ -13,7 +13,9 @@ Every PR updates this file. Workers: read this first, then your task file in
 
 ## In progress
 
-None.
+| Task | State |
+|---|---|
+| T-04 Hosted web preview | Code in PR #4: site build and headless browser check run on every PR; deploy skips with a notice. **Blocked on Mike's Cloudflare secrets** for the last two checks (PR preview comment, production link). Follow-up [T-04b](tasks/T-04b-preview-deploy-proof.md) owns finishing it: once secrets exist, re-run `preview` on any PR, confirm the `buildparty-preview` comment and live link, write the production URL under "Play links", move T-04 and T-04b to Done. |
 
 ## Next (M0 and M1)
 
@@ -21,7 +23,7 @@ None.
 |---|---|---|---|
 | 2 | [T-02 Godot headless CI](tasks/T-02-godot-ci.md) | done | T-01 |
 | 2 | [T-03 Vendor Summer skills, templates and Genex Godot plugin](tasks/T-03-vendor.md) | done | T-01 |
-| 3 | [T-04 Hosted web preview per merge](tasks/T-04-preview.md) | in parallel with T-05 | T-02 |
+| 3 | [T-04 Hosted web preview per merge](tasks/T-04-preview.md) | deploy proof waits on secrets ([T-04b](tasks/T-04b-preview-deploy-proof.md)) | T-02 |
 | 3 | [T-05 Agent harness](tasks/T-05-harness.md) | in parallel with T-04 | T-02, T-03 |
 | 4 | [T-06 Solo question flow writing GameSoul.md](tasks/T-06-question-flow.md) | in parallel with T-07 | T-03, T-05 |
 | 4 | [T-07 Reviewer and playtester gates](tasks/T-07-gates.md) | in parallel with T-06 | T-02, T-05 |
@@ -29,6 +31,15 @@ None.
 
 M1 is done when Mike opens a hosted link on his phone and plays a game made
 from one sentence.
+
+## Play links
+
+Production (main): **pending the Cloudflare secrets.** Once
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set, the next merge to
+main deploys and prints the link in the `preview` run's summary, most likely
+`https://buildparty.pages.dev/` (game: `/smoke/`). The next PR that touches
+PROGRESS.md replaces this line with the real URL. PR previews are posted on
+each PR as `https://pr-<number>.<project>.pages.dev/`.
 
 ## Notes for the next worker
 
@@ -53,6 +64,18 @@ from one sentence.
   look without artifact access). Inline images need hosting (T-04).
 - Keep `games/smoke/`: with no game folders the CI matrix is empty and the
   Godot jobs error, which turns `ci` red.
+- Previews (T-04): `.github/workflows/preview.yml` is separate from `ci.yml`
+  and is not part of the `ci` gate. Every run builds the site and opens each
+  game in headless Chromium from a local server (`site` job, screenshots as
+  base64 in its log); with the Cloudflare secrets it also deploys and checks
+  the live URL. New games under `games/` are picked up automatically. The
+  workflow cannot push to main, so the production link above is written by
+  hand. Single-threaded exports only; COOP/COEP switch in decision 0005.
+- Follow-up from T-04 review (for T-08 or the genre kits): `games/smoke`
+  renders 640x360 in the top-left of the browser canvas with no stretch mode,
+  so on a phone it fills only part of the screen. Set
+  `window/stretch/mode="canvas_items"` in game projects, and consider having
+  `browser_check.mjs` assert the canvas covers the viewport.
 - Follow-ups from T-02 review: GUT 9.6.1 (MIT) row added to
   `vendor/LICENSES.md` by T-03. Still open: a later task should pin SHA-256
   checksums for the Godot and GUT downloads (the install scripts already log
