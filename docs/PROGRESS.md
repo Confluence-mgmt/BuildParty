@@ -10,13 +10,12 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-01 | Repo scaffold: CLAUDE.md, spec, tasks, hooks, CI `ci` gate, test skeleton | T1 scaffold PR |
 | T-02 | Godot 4.6.3 headless CI: import, GUT tests, Web export, screenshot per game; `games/smoke` canary; `scripts/ci/` | T-02 PR |
 | T-03 | Vendored Summer skills and templates, Genex Godot plugin, OpenGame debug protocol, with pins, licenses and checks | T-03 vendor PR |
+| T-04 + T-04b | Cloudflare Pages previews: one site, game per `/<game>/`, PR preview `pr-<n>` with a PR comment, production on main; headless browser check local and live; files over 20 MiB gzipped plus fetch shim (25 MiB Pages limit); decision 0005 | PR #4, T-04b PR |
 | T-05 | Studio harness: `harness run` CLI, lead and workers on the Claude Agent SDK, worker copies, ProcessSandbox, Godot health check, code-blind judge, 3-attempt stuck rule, budgets (`server/harness/`, `docs/decisions/0004-harness.md`). Live acceptance not yet run: needs the API key secret and the live workflow | T-05 harness PR |
 
 ## In progress
 
-| Task | State |
-|---|---|
-| T-04 Hosted web preview | Code merged in PR #4. Secrets set by Mike 2026-12-17; [T-04b](tasks/T-04b-preview-deploy-proof.md) is proving the live deploy now. First deploy created the Pages project and hit the 25 MiB file limit (36 MiB wasm); fixed by gzipping big files plus a fetch shim (decision 0005). Remaining: the last two checks (PR preview comment, production link). Follow-up [T-04b](tasks/T-04b-preview-deploy-proof.md) owns finishing it: once secrets exist, re-run `preview` on any PR, confirm the `buildparty-preview` comment and live link, write the production URL under "Play links", move T-04 and T-04b to Done. |
+None.
 
 ## Next (M0 and M1)
 
@@ -24,7 +23,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 |---|---|---|---|
 | 2 | [T-02 Godot headless CI](tasks/T-02-godot-ci.md) | done | T-01 |
 | 2 | [T-03 Vendor Summer skills, templates and Genex Godot plugin](tasks/T-03-vendor.md) | done | T-01 |
-| 3 | [T-04 Hosted web preview per merge](tasks/T-04-preview.md) | deploy proof waits on secrets ([T-04b](tasks/T-04b-preview-deploy-proof.md)) | T-02 |
+| 3 | [T-04 Hosted web preview per merge](tasks/T-04-preview.md) | done (with [T-04b](tasks/T-04b-preview-deploy-proof.md)) | T-02 |
 | 3 | [T-05 Agent harness](tasks/T-05-harness.md) | done (live test waits on API key and workflow) | T-02, T-03 |
 | 4 | [T-06 Solo question flow writing GameSoul.md](tasks/T-06-question-flow.md) | in parallel with T-07 | T-03, T-05 |
 | 4 | [T-07 Reviewer and playtester gates](tasks/T-07-gates.md) | in parallel with T-06 | T-02, T-05 |
@@ -35,12 +34,11 @@ from one sentence.
 
 ## Play links
 
-Production (main): **pending the Cloudflare secrets.** Once
-`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set, the next merge to
-main deploys and prints the link in the `preview` run's summary, most likely
-`https://buildparty.pages.dev/` (game: `/smoke/`). The next PR that touches
-PROGRESS.md replaces this line with the real URL. PR previews are posted on
-each PR as `https://pr-<number>.<project>.pages.dev/`.
+- Production (main): **https://buildparty.pages.dev/** (smoke game:
+  https://buildparty.pages.dev/smoke/). Redeployed on every merge to main.
+- PR previews: `https://pr-<number>.buildparty.pages.dev/`, posted as a
+  comment on each PR (first proven on the T-04b PR,
+  https://pr-6.buildparty.pages.dev/smoke/).
 
 ## Notes for the next worker
 
