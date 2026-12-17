@@ -20,15 +20,16 @@
  *   only to that party's members (the party's game token, or a member or host
  *   token), 403 otherwise.
  */
-import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join, normalize, resolve as resolvePath } from "node:path";
 import express from "express";
 import type { WorldReload } from "@buildparty/protocol";
-import { checkPartyProject, godotEnv, type GameManager, type ReloadHook, type StartRequest } from "../../gamehost/src/index.ts";
+import { BUILD_HEADERS } from "../../gallery/src/build-headers.ts";
+import { type GameManager, type ReloadHook, type StartRequest } from "../../gamehost/src/index.ts";
 import { LiveReload, type ReloadRequest, type ReloadResult } from "../../livereload/src/index.ts";
 import { GameQueues, liveReloadTarget, type LiveTarget } from "../../mergequeue/src/index.ts";
+import { exportWeb, oneAtATime } from "./webbuild.ts";
 
 export type LiveEvent =
   | { kind: "reload"; reload: WorldReload }
@@ -77,6 +78,8 @@ export interface LiveWorldsOptions {
   webBuilds?: boolean;
   /** Longest a web export may take (ms). Default 5 min. */
   webExportTimeoutMs?: number;
+  /** T-26d: the export (default webbuild's `exportWeb`; tests pass a spy). */
+  exportWeb?: typeof exportWeb;
   log?: (line: string) => void;
 }
 
@@ -86,6 +89,8 @@ export function reloadable(dir: string): boolean {
 }
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** T-26d: patch downloads from a sandboxed world page (no credentials: "*" never allows them). */
+const PATCH_CORS = { "access-control-allow-origin": "*", "cross-origin-resource-policy": "cross-origin", "x-content-type-options": "nosniff" } as const;
 const PATCH = /^p\d+-[0-9a-f]{32}\.pck$/;
 
 export class LiveWorlds {
@@ -254,7 +259,15 @@ export class LiveWorlds {
    */
   patchRouter(auth: { isMember(partyId: string, token: string): boolean }): express.Router {
     const r = express.Router();
+    // T-26d: worlds run sandboxed (opaque origin), so a patch download is a cross-origin fetch with the
+    // X-BP-Game-Token header: CORS for any origin, never with credentials (the token is the only key).
+    r.options("/patches/:partyId/:file", (_req, res) => {
+      res.set(PATCH_CORS);
+      res.set({ "access-control-allow-methods": "GET", "access-control-allow-headers": "x-bp-game-token, authorization", "access-control-max-age": "600" });
+      res.status(204).end();
+    });
     r.get("/patches/:partyId/:file", (req, res) => {
+      res.set(PATCH_CORS);
       const { partyId, file } = req.params;
       if (!partyId || !file || !PATCH.test(file) || partyId.includes("/") || partyId.includes("..")) return void res.status(404).end();
       const gameToken = req.get("x-bp-game-token") ?? "";
@@ -334,6 +347,9 @@ export class LiveWorlds {
   webRouter(): express.Router {
     const r = express.Router();
     r.get("/party-worlds/:partyId/:key/:base/:file", async (req, res) => {
+      // T-26d: party code never runs with the app's origin: every response (the wait and failure pages too)
+      // carries the sandbox CSP, so the page is an opaque origin even opened top-level, plus CORS for its own fetches.
+      res.set(BUILD_HEADERS);
       const { partyId, key, base, file } = req.params;
       const want = this.webKeys.get(partyId);
       if (!want || !safeEqual(key, want) || !/^[\w.+-]{1,64}$/.test(base) || !/^[\w.-]{1,128}$/.test(file) || file.startsWith(".")) return void res.status(404).end();
@@ -383,6 +399,8 @@ export class LiveWorlds {
     const dir = this.webDir(partyId);
     if (!existsSync(dir)) return;
     for (const name of readdirSync(dir)) {
+      // An export in progress (exportWeb's `.<base>.build-*` scratch folder) cleans up after itself.
+      if (name.startsWith(".")) continue;
       const b = name.replace(/\.export\.log$/, "").replace(/\.src-[0-9a-f]+$/, "");
       if (keep.has(b)) continue;
       this.webs.delete(`${partyId}/${b}`);
@@ -390,44 +408,21 @@ export class LiveWorlds {
     }
   }
 
-  /** godot --export-release Web on a copy of the build (the running world keeps its folder to itself). */
+  /**
+   * T-26d: the live world's build goes through the one hardened export path
+   * (`exportWeb` in webbuild.ts: a copy without .git, build/ or .godot/, the
+   * editor-code check, the server's own Web preset, a scrubbed environment in
+   * its own namespaces, prlimit, the whole process group killed on timeout),
+   * one export at a time with party builds. `exportWeb` swaps the result into
+   * `out` only when every file is there.
+   */
   private async exportWeb(src: string, out: string): Promise<boolean> {
     const t0 = Date.now();
-    const tmp = `${out}.src-${randomBytes(4).toString("hex")}`;
-    rmSync(out, { recursive: true, force: true });
-    mkdirSync(out, { recursive: true });
-    cpSync(src, tmp, { recursive: true });
-    const log = join(`${out}.export.log`);
-    // T-26b: an export is an editor run (@tool scripts and editor plugins execute): refuse those, and no app secrets.
-    const safe = checkPartyProject(tmp);
-    if (!safe.ok) {
-      writeFileSync(log, `${safe.reason}\n`);
-      this.log(`web export ${out}: refused: ${safe.reason}`);
-      rmSync(tmp, { recursive: true, force: true });
-      return false;
-    }
-    const genv = godotEnv();
-    try {
-      const code = await new Promise<number | null>((done) => {
-        const child = spawn(this.o.godot, ["--headless", "--path", tmp, "--export-release", "Web", join(out, "index.html")], { stdio: ["ignore", "pipe", "pipe"], env: genv.env });
-        let text = "";
-        child.stdout.on("data", (d) => (text += d));
-        child.stderr.on("data", (d) => (text += d));
-        const timer = setTimeout(() => child.kill("SIGKILL"), this.o.webExportTimeoutMs ?? 300_000);
-        child.on("close", (c) => {
-          clearTimeout(timer);
-          writeFileSync(log, text);
-          done(c);
-        });
-        child.on("error", () => done(-1));
-      });
-      const ok = code === 0 && ["index.html", "index.js", "index.wasm", "index.pck"].every((f) => existsSync(join(out, f)));
-      this.log(`web export ${out}: ${ok ? "ok" : `failed (exit ${code}, see ${log})`} in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-      return ok;
-    } finally {
-      rmSync(tmp, { recursive: true, force: true });
-      genv.dispose();
-    }
+    const log = `${out}.export.log`;
+    const run = this.o.exportWeb ?? exportWeb;
+    const r = await oneAtATime(() => run(this.o.godot, src, out, this.o.webExportTimeoutMs ?? 300_000, log, (l) => this.log(l)));
+    this.log(`web export ${out}: ${r.ok ? "ok" : `failed (${r.detail}, see ${log})`} in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+    return r.ok;
   }
 
   private nextBuild(partyId: string): string {

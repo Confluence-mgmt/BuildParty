@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { PROTOCOL_VERSION, type ClientMessage, type PartyGame } from "@buildparty/protocol";
-import { worldLink } from "../lib/world";
+import { openWorld, worldLink } from "../lib/world";
 
 type Send = (msg: ClientMessage) => void;
 
@@ -31,7 +31,16 @@ export function WorldPanel({ game, send, who }: { game?: PartyGame; send: Send; 
       </p>
       {running && game ? (
         <div className="row">
-          <a className="button" href={worldLink(game, window.location, who)} target="_blank" rel="noopener">
+          <a
+            className="button"
+            href={worldLink(game, window.location, who)}
+            target="_blank"
+            rel="noopener"
+            onClick={(e) => {
+              // T-26d: opened by script so its call-outs (from a sandboxed, opaque-origin page) can be told apart.
+              if (openWorld(e.currentTarget.href)) e.preventDefault();
+            }}
+          >
             Join world
           </a>
           <button type="button" className="secondary" onClick={() => setHere(true)}>
@@ -46,7 +55,8 @@ export function WorldPanel({ game, send, who }: { game?: PartyGame; send: Send; 
       {running && game && <p className="world-hint">Something off? Press C or long-press, then tap it.</p>}
       {here && running && game && (
         <div className="world-frame" role="dialog" aria-label="Game world">
-          <iframe src={worldLink(game, window.location, who)} title="Game world" allow="fullscreen; gamepad" />
+          {/* T-26d: sandboxed like the build's own CSP: scripts, no same origin (no app storage or cookies). */}
+          <iframe src={worldLink(game, window.location, who)} title="Game world" allow="fullscreen; gamepad" sandbox="allow-scripts allow-pointer-lock" />
           <button type="button" className="secondary world-close" onClick={() => setHere(false)}>
             Close
           </button>

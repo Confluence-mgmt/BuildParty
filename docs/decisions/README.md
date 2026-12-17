@@ -33,6 +33,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0025-asset-router.md](0025-asset-router.md): 0025: Asset router for 2D images (T-25)
 - [0026-live-world-e2e.md](0026-live-world-e2e.md): 0026: Three friends build live (M3 integration)
 - [0026b-game-secrets.md](0026b-game-secrets.md): 0026b: party game code never sees the app's secrets
+- [0026d-build-origin.md](0026d-build-origin.md): 0026d: the server owns the export preset; party builds never run on the app origin
 - [0027-m4-keep-share-remix.md](0027-m4-keep-share-remix.md): Decision: M4 identity, game storage and sharing (made by orchestrator, reversible)
 - [0028-game-store.md](0028-game-store.md): 0028: game store, builds and export (T-28)
 - [0029-gallery.md](0029-gallery.md): 0029: gallery, publishing and recipes (T-29)

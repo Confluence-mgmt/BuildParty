@@ -655,6 +655,42 @@ root `.git` (worktree pointer) is allowed by the check; nothing can load from it
    env and no editor-code check: route it through `godotEnv()` and
    `checkPartyProject()`.
 
+## T-26d: export presets and build origin (DONE)
+
+Fixes the 3 HIGH findings of the PR 67/68 spot-check
+(`/mnt/project-files/build-process/spot-checks/pr67-pr68.md`, findings 1, 2,
+3, 5a, 6; [task](tasks/T-26d-export-presets.md),
+[decision 0026d](decisions/0026d-build-origin.md),
+[feature page](features/live-world.md)).
+
+- Every web export uses the server's own Web preset
+  (`server/engines/godot/presets/web.ts`); party presets naming templates,
+  shells, head includes or PWA files are refused. The zip-slip and HTML-shell
+  attacks are reproduced in a control run and shown gone
+  (`server/app/tests/godot/export-presets.test.ts`, real Godot; `make live-world-test`
+  now installs the Web templates).
+- The live world exports through `exportWeb()` (one hardened path, one at a time);
+  `.godot/` never reaches an export.
+- `/party-worlds/*`, `/play/*` (gallery or not) and `/worlds/*` carry the
+  sandbox CSP + CORS (`BUILD_HEADERS`, now `server/gallery/src/build-headers.ts`).
+  World settings ride in the URL fragment (kits read `#`, then `?`); call-outs go
+  to the opener. `bp_session` is SameSite=Strict.
+- Found while testing: Colyseus answered every app response with the caller's
+  Origin plus `Allow-Credentials: true`; now `*` without credentials (server.ts).
+
+Notes for the next worker:
+- T-26c: put `sandbox.runGodot` inside `exportWeb()` (webbuild.ts); both export
+  paths then get it. Findings 4 and 5b are yours.
+- `livereload/src/pack.ts` still exports patches with the party's file plus the
+  `bp-patch` preset. A pack export reads no template or shell, but replacing the
+  file with only `bp-patch` would be tidier (livereload owner).
+- Old party games keep their old kit addons (query-string readers): the server
+  link is now a fragment, so a party game made before this PR needs its
+  `addons/bp_kit`, `bp_reload`, `bp_callout` refreshed from `games/_kits`. None
+  exist outside tests (not hosted yet).
+- Builds on an opaque origin have no persistent `user://`.
+- Parked in launch.md: a separate domain for builds.
+
 ## T-24d: follow-ups
 
 1. Edgegap worlds get no ticket key (the adapter is off until

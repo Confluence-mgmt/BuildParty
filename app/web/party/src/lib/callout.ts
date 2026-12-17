@@ -1,5 +1,5 @@
 import type { CalloutChip, CalloutRequest, PartyGame } from "@buildparty/protocol";
-import { worldSocketUrl } from "./world";
+import { isWorldWindow, worldSocketUrl } from "./world";
 
 /**
  * T-21: what the game's call-out picker (games/_shared/callout) sends to the
@@ -117,9 +117,17 @@ export function thingName(c: Pick<GameCallout, "objectId" | "label">): string {
   return words || "this spot";
 }
 
+/** A frame of this page, or a world tab it opened (src/lib/world.ts openWorld). */
+function fromOurWorld(source: MessageEventSource | null, win: Window): boolean {
+  if (!source) return false;
+  if (isWorldWindow(source)) return true;
+  for (const f of Array.from(win.document.querySelectorAll("iframe"))) if (f.contentWindow === source) return true;
+  return false;
+}
+
 /**
  * Calls `on` for every call-out the game sends: from a "Play here" frame
- * (postMessage, same origin only), from this window, or from a game tab of
+ * (postMessage: same origin, or T-26d a sandboxed frame or world tab of ours), from this window, or from a game tab of
  * the same site (BroadcastChannel "bp-callout"). Returns a stop function.
  */
 export function listenForCallouts(
@@ -135,7 +143,9 @@ export function listenForCallouts(
     else onDrop(c);
   };
   const onMessage = (e: MessageEvent) => {
-    if (e.origin !== win.location.origin) return;
+    // T-26d: builds are sandboxed (opaque origin "null"): only from a world tab this page opened or a frame of
+    // this page; any other "null" sender (some other site's sandboxed frame) is not a world of ours.
+    if (e.origin !== win.location.origin && !(e.origin === "null" && fromOurWorld(e.source, win))) return;
     take(e.data);
   };
   win.addEventListener("message", onMessage);

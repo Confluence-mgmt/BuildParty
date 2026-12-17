@@ -27,6 +27,7 @@
 import type { GameStore } from "../../gamestore/src/index.ts";
 import { mountExport } from "./export.ts";
 import { createGallery, scrubFile, splitPlayTicket, type Gallery, type GalleryDeps } from "../../gallery/src/index.ts";
+import { BUILD_HEADERS } from "../../gallery/src/build-headers.ts";
 import { clientAddress, isTicket, parseTrustedProxy } from "../../auth/src/index.ts";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -374,6 +375,20 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
   });
   const detachGuard = guard.attach(httpServer, opts.timeouts);
 
+  // T-26d: Colyseus puts its CORS headers on EVERY response of this server and answers every OPTIONS
+  // itself: by default the request's own Origin reflected plus Allow-Credentials: true, which lets any
+  // origin (a sandboxed game build is origin "null") read the API's answers with the browser's cookies.
+  // The web client is same-origin and needs none of it: any origin may read only what needs no
+  // credentials (what curl gets anyway), never reflected, never with credentials. The game-token header
+  // is allowed for the sandboxed worlds' patch downloads.
+  matchMaker.controller.DEFAULT_CORS_HEADERS = {
+    "Access-Control-Allow-Headers": "Origin, X-Requested-With, Content-Type, Accept, Authorization, X-BP-Game-Token",
+    "Access-Control-Allow-Methods": "GET,HEAD,PUT,PATCH,POST,DELETE",
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Max-Age": "600",
+  } as typeof matchMaker.controller.DEFAULT_CORS_HEADERS; // no Allow-Credentials at all
+  matchMaker.controller.getCorsHeaders = () => ({});
+
   const server = new Server({
     transport,
     greet: false,
@@ -564,6 +579,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       app.use("/worlds/:slug", (req, res) => {
         const slug = String(req.params.slug);
         if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(slug)) return void res.status(404).end();
+        // T-26d: a world page holds the member's world ticket: it runs sandboxed (opaque origin) like every build.
+        res.set(BUILD_HEADERS);
         express.static(join(worldsDir, slug, "web"))(req, res, () => void res.status(404).end());
       });
 
@@ -581,7 +598,9 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       if (gallery) app.use("/play", gallery.play);
       // A party's build (T-15). Plain files; nothing here is secret (the party's own game).
       // T-32a: without a gallery the member's play-link ticket segment is just dropped.
-      app.use("/play", (req, _res, next) => {
+      app.use("/play", (req, res, next) => {
+        // T-26d: party builds never run with the site's origin, with or without a gallery.
+        res.set(BUILD_HEADERS);
         const q = req.url.indexOf("?");
         const path = q >= 0 ? req.url.slice(0, q) : req.url;
         const split = splitPlayTicket(path.split("/").slice(1));

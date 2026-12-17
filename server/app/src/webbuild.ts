@@ -24,6 +24,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
+import { applyServerWebPreset, WEB_PRESET } from "../../engines/godot/presets/web.ts";
 import { checkPartyProject, godotEnv } from "../../gamehost/src/index.ts";
 import { DryPlayBuilder, type PlayBuilder } from "./agents.ts";
 
@@ -39,9 +40,9 @@ export interface WebPlayBuilderOptions {
 /** Files a Web export must leave, else it failed. */
 const EXPORTED = ["index.html", "index.js", "index.wasm", "index.pck"];
 
-/** One export at a time per server (each is a full Godot editor process). */
+/** One export at a time per server (each is a full Godot editor process): party builds and live-world builds share it. */
 let queue: Promise<unknown> = Promise.resolve();
-function oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
+export function oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
   const run = queue.then(fn, fn);
   queue = run.catch(() => undefined);
   return run;
@@ -86,10 +87,16 @@ export class WebPlayBuilder implements PlayBuilder {
   }
 }
 
-/** Only the folder's own `.git` and `build/`, not any file or folder of that name deeper down. */
+/**
+ * Only the folder's own `.git`, `build/` and `.godot/`, not any file or folder of that name deeper down.
+ * T-26d: `.godot/` is the editor's cache (imported .scn/.res, uid_cache.bin, the class cache, export
+ * credentials); a live world's folder has one written by the running game, so it never reaches the editor
+ * run. Godot imports the copy afresh.
+ */
+const TOP_SKIP = [".git", "build", ".godot"];
 const skipTop = (root: string) => (p: string) => {
   const rel = relative(root, p);
-  return rel !== ".git" && rel !== "build" && !rel.startsWith(`.git${sep}`) && !rel.startsWith(`build${sep}`);
+  return !TOP_SKIP.some((d) => rel === d || rel.startsWith(`${d}${sep}`));
 };
 
 const HAS_PRLIMIT = spawnSync("prlimit", ["--version"], { stdio: "ignore" }).status === 0;
@@ -150,11 +157,19 @@ export async function exportWeb(godot: string, gameDir: string, out: string, tim
       writeFileSync(logFile, `${check.reason}\n`);
       return { ok: false, detail: check.reason };
     }
+    // T-26d: the party's export_presets.cfg never reaches Godot: custom templates zip-slip files anywhere
+    // the server can write, custom HTML shells and head includes publish server files. The server's own preset.
+    const preset = applyServerWebPreset(src);
+    if (!preset.ok) {
+      mkdirSync(dirname(logFile), { recursive: true });
+      writeFileSync(logFile, `${preset.reason}\n`);
+      return { ok: false, detail: preset.reason };
+    }
     mkdirSync(dest, { recursive: true });
     mkdirSync(join(scratch, "home"), { recursive: true });
     // No server secrets: only PATH from the host, its own home, the host's export templates linked in (T-26b godotEnv).
     const genv = godotEnv({ LANG: "C.UTF-8" }, { home: join(scratch, "home") });
-    const args = ["--headless", "--path", src, "--export-release", "Web", join(dest, "index.html")];
+    const args = ["--headless", "--path", src, "--export-release", WEB_PRESET, join(dest, "index.html")];
     // CPU seconds and file size caps (memory caps break Godot's large address-space reservations).
     const capped = HAS_PRLIMIT ? ["prlimit", "--cpu=900", `--fsize=${2 * 1024 ** 3}`, "--", godot, ...args] : [godot, ...args];
     const [cmd, ...argv] = canIsolate(log) ? [...UNSHARE, ...capped] : capped;

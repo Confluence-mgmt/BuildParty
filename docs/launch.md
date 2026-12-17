@@ -13,6 +13,7 @@ here (keys, accounts, domain, purchases, legal review) and carry on.
 | `ADMIN_ACCOUNT_IDS` (his admin account id) | the `/admin` moderation queue | waits for "go hosted" |
 | `FLY_API_TOKEN` | hosted party server ([deploy.md](deploy.md)) | parked |
 | `EDGEGAP_TOKEN` | game servers at scale | parked |
+| A separate domain for game builds (e.g. `buildparty-games.<tld>`, T-26d) | party and gallery builds on their own origin, not only an opaque CSP sandbox on the app's | waits for "go hosted" |
 | `OPENAI_API_KEY` or `FAL_KEY` | real image assets | not now (free asset libraries first, T-52) |
 | R2 keys | game builds and backups off the data volume | parked |
 | `SENTRY_DSN`, `METRICS_TOKEN` | error reports, a metrics scraper | optional |

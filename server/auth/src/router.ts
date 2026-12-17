@@ -227,8 +227,11 @@ export function createAuth(o: AuthOptions): Auth {
   const originsFor = (req: Request): string[] => o.origins ?? (publicUrl ? [publicUrl] : [requestOrigin(req, o.trustedProxy)]);
   const rpIdFor = (origins: string[]): string => o.rpID ?? new URL(origins[0]!).hostname;
 
+  // T-26d: the session cookie is SameSite=Strict, so no request a page of another site (or a sandboxed,
+  // opaque-origin game build) starts carries it, top-level navigations included. The OAuth state cookie
+  // stays Lax (the provider's redirect back is a cross-site navigation) and so does the device id.
   const cookie = (name: string, value: string, maxAgeS: number, path = "/") =>
-    `${name}=${encodeURIComponent(value)}; Path=${path}; Max-Age=${maxAgeS}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
+    `${name}=${encodeURIComponent(value)}; Path=${path}; Max-Age=${maxAgeS}; HttpOnly; SameSite=${name === SESSION_COOKIE ? "Strict" : "Lax"}${secure ? "; Secure" : ""}`;
 
   const sessionOf = (req: Request) => {
     const token = parseCookies(req.headers.cookie)[SESSION_COOKIE] ?? "";
