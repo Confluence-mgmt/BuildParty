@@ -92,7 +92,7 @@ while read -r _ _ _ _ mp opts _; do
   rest=$(printf '%s' "$opts" | sed -e 's/\(^\|,\)rw\(,\|$\)/\1/' -e 's/,$//')
   err=$(mount -o "remount,bind,ro$keep" "$mp" 2>&1) ||
     err2=$(mount -o "remount,bind,ro${rest:+,$rest}" "$mp" 2>&1) ||
-    fail "read-only $mp ($err; retry: $err2; mount flags: $opts)"
+    fail "read-only $mp (${err//$'\n'/ }; retry: ${err2//$'\n'/ }; mount flags: $opts)"
 done < /proc/self/mountinfo
 for p in /proc/sys /proc/sysrq-trigger; do
   [ -e "$p" ] || continue
