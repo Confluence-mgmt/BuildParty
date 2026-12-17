@@ -49,7 +49,9 @@ built game), M3 (style frame images).
    when more than half reject; otherwise it is passed to the host as a worry.
    A carried rejection retires the open tasks of that revision (`failed`: the
    Board cannot delete tasks) [guess] and the Producer writes the next
-   revision; claimed lanes keep their owners.
+   revision; claimed lanes keep their owners. While it is written, approvals and
+   rejections are refused. A lane the new revision drops stays on the Board
+   with its owner but has no tasks (the Board cannot delete lanes) [guess].
 8. **Harness handoff.** `HarnessAdapter` queues every task of the approved
    plan with a `lane:<id>` status line per lane, then runs one harness call
    per task in plan order: Board task `doing`, then `done` with all three

@@ -44,6 +44,8 @@ const STYLES: Omit<StyleOption, "id">[] = [
   },
 ];
 
+const plan2Lanes = (s: { plan?: { lanes: { id: string }[] } }) => s.plan!.lanes.map((l) => l.id);
+
 describe("realize together scenarios", () => {
   it("everyone accepts the defaults", async () => {
     const link = new TestLink(FRIENDS);
@@ -214,7 +216,7 @@ describe("realize together scenarios", () => {
 
     assert.equal(s.claim("m3", "audio").ok, true);
     await s.reject("m1", "skip audio, we want more caves");
-    assert.equal(link.owner("audio"), "m3", "a claimed lane keeps its owner across a revision");
+    assert.equal(link.owner("audio"), "m3", "a claimed lane keeps its owner on the Board across a revision, even one the new plan drops");
     assert.ok(s.events.some((e) => e.type === "plan-rejected" && e.revision === 1 && /more caves/.test(e.reason)));
     assert.equal(producer.requests.length, 2);
     assert.match(producer.requests[1].rejected!.reason, /more caves/);
@@ -227,6 +229,7 @@ describe("realize together scenarios", () => {
     assert.equal(link.owner("player"), "m1", "the Producer's proposed owner is claimed");
     assert.equal(link.owner("art"), DIRECTOR, "an unknown proposed owner leaves the lane with the Director");
 
+    assert.equal(plan2Lanes(s).includes("audio"), false, "revision 2 has no audio lane");
     await s.approve("m1");
     await s.approve("m2");
     const plan = assertEnd(link, s, gameDir);

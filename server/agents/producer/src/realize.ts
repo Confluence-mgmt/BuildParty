@@ -24,7 +24,7 @@ import type { ActionResult, IdeateResult, RealizeEvent, RealizeLink, Settled } f
 export const REALIZE_STEPS: StepId[] = ["kit", "controls", "artStyle", "audioMood", "players", "target"];
 const IDEATE_STEPS = STEP_ORDER.filter((s) => !REALIZE_STEPS.includes(s));
 
-export type Stage = "idle" | "questions" | "approval" | "approved" | "building" | "built";
+export type Stage = "idle" | "questions" | "approval" | "revising" | "approved" | "building" | "built";
 
 export interface RealizeOptions {
   link: RealizeLink;
@@ -413,6 +413,7 @@ export class RealizeSession {
 
   private async revise(reason: string): Promise<void> {
     const prev = this.plan!;
+    this.stage = "revising"; // approve/reject wait for the next revision
     this.emit({ type: "plan-rejected", revision: prev.revision, reason });
     // Retire the rejected revision's open tasks (the Board has no delete): they show as failed, replaced below.
     for (const t of prev.tasks) {
