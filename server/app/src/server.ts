@@ -336,6 +336,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
   const transport = new WebSocketTransport({ maxPayload: MAX_WS_PAYLOAD });
   // T-22: /play/:partyId goes to the party's game server, before Colyseus sees it.
   const httpServer = (transport as WebSocketTransport & { server?: import("node:http").Server }).server;
+  // T-41: without the HTTP server there is nothing to guard: refuse to start rather than run unlimited.
+  if (!httpServer) throw new Error("T-41: the WebSocket transport has no HTTP server to put the request guard on");
   let offPlayRevoke: (() => void) | undefined;
   if (games && httpServer) {
     const g = games;
@@ -365,8 +367,6 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     limitLoopback: opts.limitLoopback,
     onRefuse: (cls, status) => refused?.(cls, status),
   });
-  // Without the HTTP server there is nothing to guard: refuse to start rather than run unlimited.
-  if (!httpServer) throw new Error("T-41: the WebSocket transport has no HTTP server to put the request guard on");
   const detachGuard = guard.attach(httpServer, opts.timeouts);
 
   const server = new Server({

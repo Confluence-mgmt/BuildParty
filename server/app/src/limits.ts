@@ -255,16 +255,31 @@ export function pathRegex(path: string): RegExp {
 const compiled = ROUTES.map((r) => ({ r, re: pathRegex(r.path) }));
 
 /**
- * The path a router sees: absolute-form request lines (`GET http://h/x`) and
- * dot segments resolved, query dropped. Express accepts both forms, so the
- * guard must classify them the same way.
+ * The path Express routes on (parseurl): origin form up to `?` or `#`,
+ * absolute form (`GET http://h/x`) its path; dot segments are NOT resolved
+ * (Express treats `..` as text, e.g. a `:param` value).
  */
-export function requestPath(url: string | undefined): string {
+export function expressPath(url: string | undefined): string {
+  const u = url ?? "/";
+  const abs = /^[a-z][a-z0-9+.-]*:\/\/[^/?#]*([^?#]*)/i.exec(u);
+  const p = abs ? abs[1]! : u.split(/[?#]/)[0]!;
+  return p.startsWith("/") ? p : "/" + p;
+}
+
+/** The path WHATWG URL parsing gives (dot segments resolved): what Colyseus's /matchmake router sees. */
+export function whatwgPath(url: string | undefined): string {
   try {
     return new URL(url ?? "/", "http://x").pathname || "/";
   } catch {
     return "/";
   }
+}
+
+/** Both readings of a request's path (one when they agree): the guard applies the stricter. */
+export function requestPaths(url: string | undefined): string[] {
+  const a = expressPath(url);
+  const b = whatwgPath(url);
+  return a === b ? [a] : [a, b];
 }
 
 /** The inventory entry a request falls under (first match), or undefined (no such route). */
@@ -379,14 +394,11 @@ export class RequestGuard {
 
   /** The refusal for this request, or undefined when it may go on. Spends tokens. */
   check(req: IncomingMessage, upgrade = false): Refusal | undefined {
-    const path = requestPath(req.url);
-    const route = upgrade ? undefined : findRoute(req.method ?? "GET", path);
-    const cls: RouteClass = upgrade ? "ws" : (route?.class ?? classify(req.method ?? "GET", path));
+    const { cls, cap } = upgrade ? { cls: "ws" as RouteClass, cap: 0 } : this.classOf(req);
     const limit = this.limits[cls];
     if (!upgrade) {
       const te = req.headers["transfer-encoding"];
       const len = req.headers["content-length"];
-      const cap = route?.bodyBytes ?? limit.bodyBytes;
       if (te !== undefined && len === undefined) return this.refuse(cls, { status: 411, error: "send a Content-Length" });
       if (len !== undefined && Number(len) > cap) return this.refuse(cls, { status: 413, error: `body too large (at most ${cap} bytes here)` });
     }
@@ -406,7 +418,28 @@ export class RequestGuard {
 
   /** Body deadline for a request that passed `check`. */
   bodyTimeout(req: IncomingMessage): number {
-    return this.limits[classify(req.method ?? "GET", requestPath(req.url))].bodyTimeoutMs;
+    return this.limits[this.classOf(req).cls].bodyTimeoutMs;
+  }
+
+  /**
+   * The class and body cap of a request. Express and Colyseus read paths
+   * differently (dot segments), so both readings are classified and the
+   * stricter wins: the lower per-client rate, the smaller body cap.
+   */
+  classOf(req: IncomingMessage): { cls: RouteClass; cap: number } {
+    const method = req.method ?? "GET";
+    let best: { cls: RouteClass; cap: number } | undefined;
+    for (const p of requestPaths(req.url)) {
+      const route = findRoute(method, p);
+      const cls = route?.class ?? classify(method, p);
+      const cap = route?.bodyBytes ?? this.limits[cls].bodyBytes;
+      if (!best) best = { cls, cap };
+      else {
+        if (this.limits[cls].perMinute < this.limits[best.cls].perMinute) best.cls = cls;
+        best.cap = Math.min(best.cap, cap);
+      }
+    }
+    return best!;
   }
 
   private refuse(cls: RouteClass, r: Refusal): Refusal {
@@ -464,7 +497,7 @@ export class RequestGuard {
       const ms = this.bodyTimeout(req);
       const timer = setTimeout(() => {
         if (req.complete) return;
-        this.o.onRefuse?.(classify(req.method ?? "GET", requestPath(req.url)), 408);
+        this.o.onRefuse?.(this.classOf(req).cls, 408);
         if (!res.headersSent) {
           const body = JSON.stringify({ error: "request body too slow" });
           res.writeHead(408, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(body), connection: "close" });

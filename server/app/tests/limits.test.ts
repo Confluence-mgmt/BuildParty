@@ -149,7 +149,18 @@ test("upper-case paths and absolute-form request lines get their route's class (
   const g = new RequestGuard({ clientAddress: () => "192.0.2.70", limits: { admin: { perMinute: 1, burst: 2 }, read: { perMinute: 1, burst: 2 } } });
   const at = (url: string, method = "GET") => g.check({ method, url, headers: {} } as never)?.status;
   assert.deepEqual([at("/safety/admin/queue"), at("/SAFETY/Admin/Queue"), at("http://evil/safety/admin/queue")], [undefined, undefined, 429], "admin bucket shared by all spellings");
-  assert.deepEqual([at("/Parties/x/Game/Logs?limit=5"), at("/x/../parties/x/game/logs"), at("http://h/PARTIES/x/game/logs")], [undefined, undefined, 429], "read class");
+  assert.deepEqual([at("/Parties/x/Game/Logs?limit=5"), at("/parties/x/game/logs#f"), at("http://h/PARTIES/x/game/logs")], [undefined, undefined, 429], "read class");
+  // Dot segments: Express keeps them as text (a :param value), so the route's class still applies.
+  const cls = (method: string, url: string) => g.classOf({ method, url, headers: {} } as never);
+  assert.equal(cls("POST", "/parties/%2e%2e/ticket").cls, "auth");
+  assert.equal(cls("POST", "/parties/../ticket").cls, "auth");
+  assert.equal(cls("GET", "/auth/oauth/./start").cls, "auth");
+  assert.equal(cls("PUT", "/parties/p/worlds/../thumbnail").cls, "upload");
+  assert.equal(cls("POST", "/parties/../callouts").cls, "upload");
+  assert.equal(cls("POST", "/safety/admin/accounts/%2e/ban").cls, "admin");
+  assert.equal(cls("POST", "http://h/parties/../ticket").cls, "auth", "absolute form keeps dots too");
+  // The stricter reading wins the body cap as well.
+  assert.equal(cls("POST", "/parties/p/worlds/../restore").cap, 1024);
   // Route body caps hold for any spelling.
   const big = (url: string) => new RequestGuard({ clientAddress: () => "192.0.2.71" }).check({ method: "POST", url, headers: { "content-length": "50000" } } as never)?.status;
   assert.equal(big(`/PARTIES/p/worlds/w_0000000000000000/restore`), 413);
@@ -308,7 +319,8 @@ test("party room: a connection that keeps flooding is closed (4429); an oversize
   await new Promise((r) => setTimeout(r, 300));
   assert.equal(tab2Code, 0, "the innocent tab stays open");
   await tab2.room.leave(true);
-  assert.ok(ana.notices.filter((n) => n.code === "rate-limited").length <= 82, "notices stop at the two flood allowances (connection, member)");
+  // Two allowances (connection, member), each about 40 notices plus refill: never one per message.
+  assert.ok(ana.notices.filter((n) => n.code === "rate-limited").length <= 82, "notices stop at the flood allowances");
 
   const bo = await (await Friend.join(ws, p.partyId, { memberToken: ana.welcome!.memberToken })).ready();
   let gone = false;
