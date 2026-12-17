@@ -8,7 +8,7 @@ Blocks:
   * git push to main, or any force push
   * edits under vendor/ or .github/ unless the current task file allows it
   * deleting files under tests/
-  * writing files that look like secrets (.env, *key*, credentials, ...)
+  * writing files that look like secrets (.env, *.key, *.pem, api_key.json, credentials, ...)
 
 The current task is found from, in order: $BP_TASK (e.g. "T-02"), the git
 branch name (any "T-02" / "t02" in it), or the file .claude/current-task.
@@ -35,8 +35,7 @@ SECRET_NAME = re.compile(
     r"|credentials"
     r"|service[-_]account[^/]*\.json"
     r"|[^/]*secrets?[^/]*\.(json|ya?ml|txt|env|toml|ini|cfg)"
-    r"|[^/]*(api[-_]?key|access[-_]?key|private[-_]?key|[-_]key)[^/]*\.(json|ya?ml|txt|env|toml|ini|cfg|pem)"
-    r"|[^/]*(api[-_]?key|apikey)[^/]*"
+    r"|[^/]*(api[-_]?key|access[-_]?key|private[-_]?key)[^/]*\.(json|ya?ml|txt|env|toml|ini|cfg|pem)"
     r")$",
     re.IGNORECASE,
 )
@@ -254,8 +253,11 @@ def check_bash(root: Path, cmd: str) -> str | None:
             reason = check_path_write(root, pos[-1], cwd)
         elif name in ("tee", "touch", "truncate"):
             reason = next((r for p in pos if (r := check_path_write(root, p, cwd))), None)
-        elif name in ("sed", "perl") and any(a == "-i" or a.startswith("-i") or a.startswith("--in-place")
-                                             for a in args[1:]):
+        elif name in ("sed", "perl") and any(
+            a.startswith("-i") or a.startswith("--in-place")
+            or (name == "perl" and re.fullmatch(r"-[a-zA-Z]*i\S*", a))
+            for a in args[1:]
+        ):
             files = pos if any(a in ("-e", "-f") for a in args[1:]) else pos[1:]
             reason = next((r for p in files if (r := check_path_write(root, p, cwd))), None)
         if reason:

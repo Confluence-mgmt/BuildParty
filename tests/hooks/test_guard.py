@@ -129,6 +129,7 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(self.bash("git rm .github/workflows/ci.yml"), 2)
         self.assertEqual(self.bash("rm vendor/LICENSES.md"), 2)
         self.assertEqual(self.bash("cp /tmp/x vendor/y"), 2)
+        self.assertEqual(self.bash("perl -pi -e 's/a/b/' .github/workflows/ci.yml"), 2)
 
     def test_blocks_test_deletes_in_other_forms(self) -> None:
         (self.root / "tests").mkdir()
@@ -142,7 +143,8 @@ class GuardTest(unittest.TestCase):
         self.assertEqual(self.bash("rm tests/hooks/x.pyc"), 0)
 
     def test_secret_patterns_do_not_block_source_files(self) -> None:
-        for path in ["server/src/secrets.ts", "games/kit/keymap.json", "app/src/keyboard.ts",
+        for path in ["server/src/secrets.ts", "games/kit/keymap.json", "app/src/keyboard.ts", "server/src/apiKeys.ts",
+                     "app/src/useApiKey.ts", "games/kit/hot_key.json",
                      "server/src/apiKeys.md"]:
             with self.subTest(path=path):
                 self.assertEqual(self.run_guard("Write", {"file_path": path}), 0)
