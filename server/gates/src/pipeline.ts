@@ -88,7 +88,9 @@ export class GatePipeline implements GateRunner {
       styleBible: readStyleBible(input.gameDir),
       screenshots: images,
       playtest: describePlaytest(play),
-      runLog: play.logTail.slice(-4000),
+      // Only the error lines the playtester extracted, not raw game output: the
+      // game writes stdout and could print its own source or instructions.
+      runLog: play.errors.join("\n"),
     });
     usage.costUsd += rv.usage.costUsd;
     usage.turns += rv.usage.turns;

@@ -66,6 +66,7 @@ for (const f of FIXTURES) {
       assert.match(r.reason!, /crashed after about 5 s/);
     }
     if (f.name.startsWith("runtime error")) assert.match(r.reason!, /error line/);
+    if (f.name.startsWith("spoofed")) assert.match(r.reason!, /tampered/);
     if (f.name.startsWith("wrong palette")) assert.match(r.reason!, /Off palette/);
   });
 }

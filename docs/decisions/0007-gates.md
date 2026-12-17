@@ -33,14 +33,21 @@ with a playtester and a debugger loop.
 4. **Any error line fails the playtest** (threshold 0, the same rule as the
    CI screenshot step). A crash or hang is detected from the exit status
    and the last heartbeat (every 0.25 s of game time).
-5. **The reviewer is the T-05 judge grown up**: still one structured
+5. **The game can print the playtester's own report lines** (same
+   process). A nonce does not help: autoloads run before `playtest.gd`
+   and can read any env var, file or argument handed to it (checked on
+   4.6.3). So the report is trusted only when it is intact: exactly one
+   start, setup and end, heartbeats strictly in order and leading up to the
+   end, clean exit. A game that prints our tag fails closed.
+6. **The reviewer is the T-05 judge grown up**: still one structured
    Messages API call, still code-blind, now also given the style bible,
-   the frame contact sheet and the playtester's measured findings. It reads
+   the frame contact sheet and the playtester's measured findings. Of the
+   log it sees only the extracted error lines, never raw game output. It reads
    GameSoul and style bible from the untouched game, never the worker copy.
-6. **Debugger loop on `docs/debug-log.md`**: rejections carry the matching
+7. **Debugger loop on `docs/debug-log.md`**: rejections carry the matching
    entries (by gate and signature regex); a verified fix bumps the matching
    entry or appends a new one (opt-in, `--record-fixes`).
-7. **Virtual display**: `scripts/ci/with-display.sh` starts Xvfb itself.
+8. **Virtual display**: `scripts/ci/with-display.sh` starts Xvfb itself.
    `xvfb-run` waits for a SIGUSR1 that never arrives inside the harness
    sandbox's pid namespace and hangs; `GodotChecks` full mode now uses the
    wrapper too.

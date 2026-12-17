@@ -57,8 +57,22 @@ test("no player node or no movement actions: movement is skipped, not failed", (
 });
 
 test("a game that prints our tag itself cannot fake a pass", () => {
-  const r = evaluate([start, setup, ticks(10), "BP_PLAYTEST {not json", end()].join("\n"), { code: 134, signal: null, timedOut: false }, opts);
-  assert.equal(r.ok, false, "a non-zero exit still fails");
+  // A valid spoofed end (player "moves" 50 px) before the real end (0 px), clean exit.
+  const spoof = ev({ event: "end", t: 10, frame: 300, player: "/root/Main/Player", probes: probes(200) });
+  let r = evaluate([start, setup, spoof, ticks(10), end(30)].join("\n"), ok, opts);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /tampered with: 2 "end" lines/);
+  // A spoofed end on its own, then an early clean quit: no heartbeats lead up to it.
+  r = evaluate([start, setup, ticks(1), spoof].join("\n"), ok, opts);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /tampered with: it ends without the heartbeats/);
+  // Fake heartbeats interleaved with the real ones break the order.
+  r = evaluate([start, setup, ticks(2), ev({ event: "tick", t: 9.75, frame: 290 }), ticks(10), end()].join("\n"), ok, opts);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /out of order/);
+  // Broken JSON after our tag is ignored, and a crash still fails.
+  r = evaluate([start, setup, ticks(10), "BP_PLAYTEST {not json", end()].join("\n"), { code: 134, signal: null, timedOut: false }, opts);
+  assert.equal(r.ok, false);
 });
 
 function png(w: number, h: number, rgb: [number, number, number]): Buffer {

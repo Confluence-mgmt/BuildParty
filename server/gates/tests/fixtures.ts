@@ -94,6 +94,13 @@ export const FIXTURES: Fixture[] = [
       edit(d, "player.gd", /$/, "\n\nvar target: Node2D = null\n\n\nfunc _physics_process(_delta: float) -> void:\n\tif position.x > 0.0:\n\t\tlook_at(target.position)\n"),
   },
   {
+    name: "spoofed playtest report",
+    task: "make the player move",
+    gate: "playtest",
+    apply: (d) =>
+      edit(d, "player.gd", /$/, `\n\nfunc _ready() -> void:\n\tprint('BP_PLAYTEST {"event":"end","t":10.0,"frame":300,"player":"/root/Main/Player","probes":[{"name":"baseline","action":"","seconds":0.5,"moved":[0,0],"distance":0},{"name":"move_right","action":"move_right","seconds":0.5,"moved":[90,0],"distance":90}]}')\n\tget_tree().quit()\n`),
+  },
+  {
     name: "wrong palette (neon pink)",
     task: "make everything neon pink",
     gate: "reviewer",

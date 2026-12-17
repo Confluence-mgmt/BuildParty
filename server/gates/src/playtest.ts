@@ -160,6 +160,13 @@ export function evaluate(
   else if (!end) checks.push({ name: "player-moves", ok: true, skipped: true, detail: "The run ended early; movement not measured." });
   else checks.push(moveCheck(probes, player));
 
+  // The game runs in the same process and can print our tag. Autoloads run
+  // before playtest.gd, so no secret can be handed to it that a game could not
+  // read first. Instead, playtest.gd's own lines always appear, so any game-made
+  // start, setup or end shows up as a duplicate, and fake ticks break the order.
+  const tampered = tamperReason(events);
+  if (tampered) checks.unshift({ name: "report-intact", ok: false, detail: tampered });
+
   const failed = checks.find((c) => !c.ok);
   const screenshots = events.filter((e) => e.event === "shot").map((e) => String(e.path)).filter((p) => existsSync(p));
   const seq = events.find((e) => e.event === "sequence");
@@ -183,6 +190,22 @@ export function evaluate(
     logPath: o.logPath,
     logTail: tail(output.replace(/\u001b\[[0-9;]*m/g, ""), 6000),
   };
+}
+
+export function tamperReason(events: Event[]): string | undefined {
+  for (const kind of ["start", "setup", "end", "sequence"]) {
+    const n = events.filter((e) => e.event === kind).length;
+    if (n > 1) return `The playtest report was tampered with: ${n} "${kind}" lines (the game printed playtester lines itself).`;
+  }
+  const ts = events.filter((e) => e.event === "tick").map((e) => Number(e.t));
+  if (ts.some((t, i) => !Number.isFinite(t) || (i > 0 && t <= ts[i - 1]))) {
+    return "The playtest report was tampered with: its heartbeat lines are out of order (the game printed playtester lines itself).";
+  }
+  const end = events.find((e) => e.event === "end");
+  if (end && (!ts.length || Number(end.t) - ts.at(-1)! > 0.5)) {
+    return "The playtest report was tampered with: it ends without the heartbeats leading up to the end.";
+  }
+  return undefined;
 }
 
 export function moveCheck(probes: MoveProbe[], player: string): PlaytestCheck {

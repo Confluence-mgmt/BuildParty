@@ -10,7 +10,7 @@ export interface BuildGate {
 }
 
 export interface PlaytestCheck {
-  name: "started" | "no-crash" | "no-errors" | "main-loop" | "player-moves";
+  name: "report-intact" | "started" | "no-crash" | "no-errors" | "main-loop" | "player-moves";
   ok: boolean;
   detail: string;
   /** Not applicable to this game (no player node, no movement actions). */
@@ -66,7 +66,7 @@ export interface ReviewerInput {
   screenshots: string[];
   /** The playtester's findings in plain words (checks, probes, numbers). */
   playtest: string;
-  /** Tail of the playtest log: untrusted program output. */
+  /** Error lines the playtester extracted from the run (untrusted program output). Not the raw log. */
   runLog: string;
 }
 
