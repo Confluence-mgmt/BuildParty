@@ -5,13 +5,16 @@
 #   flow     make flow-live          question flow: Sonnet questions, Opus brief   under $1
 #   gates    make gates-live         code-blind reviewer (neon pink rejected)        about $0.50
 #   harness  make harness-live-core  lead, workers, judge on a scratch game          up to about $20
-#   all      flow, gates and harness                                                 up to about $21
+#   assets   make assets-live        3 style frames with OPENAI_API_KEY or FAL_KEY    under $0.10
+#   all      flow, gates and harness                                 up to about $21
 #   buddy    make buddy-live         two friends' buddies: Haiku and Sonnet         under $1
 #   director make director-live      Director merges, inspire pitches, GameSoul     under $2
 #   producer make producer-live      realize together: Art Director and Producer    under $1
 #
 # Not a required check. Each suite skips with a notice when the
-# ANTHROPIC_API_KEY repo secret is missing.
+# ANTHROPIC_API_KEY repo secret is missing. The assets suite also skips (and
+# spends nothing) when neither OPENAI_API_KEY nor FAL_KEY is set; like every
+# suite here it also needs the ANTHROPIC_API_KEY secret to start.
 name: harness-live
 
 on:
@@ -21,7 +24,7 @@ on:
         description: "Which live suite (flow is cheapest)"
         type: choice
         default: flow
-        options: [flow, gates, harness, all, buddy, director, producer]
+        options: [flow, gates, harness, assets, all, buddy, director, producer]
 
 permissions:
   contents: read
@@ -37,6 +40,8 @@ jobs:
     timeout-minutes: 60
     env:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      FAL_KEY: ${{ secrets.FAL_KEY }}
       SUITE: ${{ inputs.suite }}
       NEEDS_GODOT: ${{ contains(fromJSON('["gates", "harness", "all"]'), inputs.suite) }}
     steps:
@@ -47,6 +52,7 @@ jobs:
             flow) targets="flow-live"; cost="under \$1" ;;
             gates) targets="gates-live"; cost="about \$0.50" ;;
             harness) targets="harness-live-core"; cost="up to about \$20" ;;
+            assets) targets="assets-live"; cost="under \$0.10" ;;
             all) targets="flow-live harness-live"; cost="up to about \$21" ;;
             buddy) targets="buddy-live"; cost="under \$1" ;;
             director) targets="director-live"; cost="under \$2" ;;
@@ -62,6 +68,7 @@ jobs:
             echo "| flow | \`make flow-live\` | under \$1 |"
             echo "| gates | \`make gates-live\` | about \$0.50 |"
             echo "| harness | \`make harness-live-core\` | up to about \$20 |"
+            echo "| assets | \`make assets-live\` (needs OPENAI_API_KEY or FAL_KEY) | under \$0.10 |"
             echo "| all | \`make flow-live harness-live\` (all three) | up to about \$21 |"
             echo "| buddy | \`make buddy-live\` | under \$1 |"
             echo "| director | \`make director-live\` | under \$2 |"
@@ -104,6 +111,13 @@ jobs:
           set -o pipefail
           # shellcheck disable=SC2086
           make $TARGETS 2>&1 | tee "$RUNNER_TEMP/live.log"
+      - name: Upload the style frames and manifest
+        if: always() && env.ANTHROPIC_API_KEY != '' && env.SUITE == 'assets'
+        uses: actions/upload-artifact@v4
+        with:
+          name: assets-live
+          path: build/assets-live/
+          if-no-files-found: ignore
       - name: Spend seen in the logs
         if: always() && env.ANTHROPIC_API_KEY != ''
         run: |
@@ -111,6 +125,6 @@ jobs:
             echo ""
             echo "Cost lines from the run (harness results report \`usd\`):"
             echo '```text'
-            grep -Eo '"usd": [0-9.]+|cost[^,]{0,40}\$[0-9.]+' "$RUNNER_TEMP/live.log" | tail -20 || true
+            grep -Eo '"usd": [0-9.]+|"cost": [0-9.]+|cost[^,]{0,40}\$[0-9.]+' "$RUNNER_TEMP/live.log" | tail -20 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

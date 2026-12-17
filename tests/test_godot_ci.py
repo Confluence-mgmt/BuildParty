@@ -132,5 +132,35 @@ class SmokeProjectTest(unittest.TestCase):
         self.assertIn("games/*/addons/gut/", (ROOT / ".gitignore").read_text())
 
 
+class FailOnErrorsTest(unittest.TestCase):
+    """bp_fail_on_errors: real errors fail, Godot's exit leak report does not."""
+
+    def run_check(self, log: str) -> int:
+        import subprocess
+        import tempfile
+
+        with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as f:
+            f.write(log)
+        r = subprocess.run(
+            ["bash", "-c", f'source "{SCRIPTS / "lib.sh"}" >/dev/null 2>&1 || true; bp_fail_on_errors "{f.name}"'],
+            capture_output=True, text=True,
+        )
+        os.unlink(f.name)
+        return r.returncode
+
+    def test_exit_leak_report_passes(self) -> None:
+        log = "Godot Engine v4.6.3\nERROR: 1 resources still in use at exit (run with --verbose for details).\n" \
+              "WARNING: ObjectDB instances leaked at exit (run with --verbose for details).\n"
+        self.assertEqual(self.run_check(log), 0)
+
+    def test_real_errors_still_fail(self) -> None:
+        for line in ("SCRIPT ERROR: Invalid call.", "ERROR: Cannot load res://x.tscn", "   Parse Error: bad",
+                     "SCRIPT ERROR: Invalid get index (resources still in use at exit)",
+                     "USER ERROR: ObjectDB instances leaked at exit",
+                     "ERROR: res://a.gd: 2 resources still in use at exit",
+                     "ERROR: 1 resources still in use at exit; SCRIPT ERROR: boom"):
+            self.assertEqual(self.run_check(f"ok\n{line}\nERROR: 1 resources still in use at exit\n"), 1, line)
+
+
 if __name__ == "__main__":
     unittest.main()

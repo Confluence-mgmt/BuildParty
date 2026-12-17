@@ -95,8 +95,9 @@ class HarnessLiveSuitesTest(unittest.TestCase):
 
     def test_suite_choice_defaults_to_flow(self) -> None:
         on = triggers(self.text)
-        self.assertRegex(on, r"suite:[\s\S]*type: choice[\s\S]*default: flow[\s\S]*options: \[flow, gates, harness, all(, [a-z]+)*\]")
-        for target in ("flow-live", "gates-live", "harness-live-core"):
+        self.assertRegex(on, r"suite:[\s\S]*type: choice[\s\S]*default: flow[\s\S]*options: \[flow, gates, harness(, [a-z]+)*, all(, [a-z]+)*\]")
+        self.assertRegex(on, r"options: \[[^\]]*\bassets\b[^\]]*\]", "T-25's assets suite")
+        for target in ("flow-live", "gates-live", "harness-live-core", "assets-live"):
             self.assertIn(target, self.text)
         self.assertIn("Rough cost", self.text)
         makefile = (ROOT / "Makefile").read_text()

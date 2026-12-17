@@ -1,4 +1,4 @@
-.PHONY: check lint test packages-test web-test app-test app buddy-test buddy-live director-test director-live producer-test producer-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core
+.PHONY: check lint test packages-test web-test app-test app buddy-test buddy-live director-test director-live producer-test producer-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: packages-test web-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test
+test: packages-test web-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test assets-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-09 shared packages (root npm workspace): protocol schemas and Board logic.
@@ -155,3 +155,22 @@ producer-live:
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/agents/producer && npm ci --no-audit --no-fund --loglevel=error
 	cd server/agents/producer && npm run test:live
+
+# T-25 asset router: typecheck, router/budget/manifest/provider/placeholder
+# tests, a keyless realize run with three style frames on the Board (imports
+# the T-14 producer, T-06 flow and T-09 packages), and a real Godot import of
+# every asset kind (installs the pinned Godot when CI=true or BP_GODOT_TESTS=1).
+assets-test:
+	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
+	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
+	test -d server/harness/node_modules || (cd server/harness && npm ci --no-audit --no-fund --loglevel=error)
+	test -d server/agents/producer/node_modules || (cd server/agents/producer && npm ci --no-audit --no-fund --loglevel=error)
+	cd server/assets && npm ci --no-audit --no-fund --loglevel=error
+	cd server/assets && npm run typecheck && npm test && npm run test:godot
+
+# Live: three real style frames with whichever image key exists (OPENAI_API_KEY,
+# else FAL_KEY), under $1. Skips without either key. harness-live suite `assets`.
+assets-live:
+	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
+	cd server/assets && npm ci --no-audit --no-fund --loglevel=error
+	cd server/assets && npm run test:live
