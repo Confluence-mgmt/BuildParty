@@ -75,6 +75,8 @@ Every new task file adds a line here, or `ci` fails (`tests/test_docs.py`).
 - [T-41-rate-limits.md](T-41-rate-limits.md): T-41: rate-limit and abuse audit across all routes
 - [T-42-legal.md](T-42-legal.md): T-42: legal and licence pages (drafts for Mike's lawyer)
 - [T-43-onboarding.md](T-43-onboarding.md): T-43: onboarding and first-run polish
+- [T-48-usage-not-budget.md](T-48-usage-not-budget.md): T-48: show usage, not budget (no money talk to players)
 - [T-49-docs-rule.md](T-49-docs-rule.md): T-49: make "document everything" a repo rule
+- [T-51-lane-disagreements.md](T-51-lane-disagreements.md): T-51: lane disagreements follow the spec (owners, then leader or vote)
 - [T-52-asset-catalog.md](T-52-asset-catalog.md): T-52: free asset catalog + search and import tools (library first, no keys)
 - [UI-1-design-system.md](UI-1-design-system.md): UI-1: design system + Party Room shell
