@@ -40,7 +40,7 @@ const leakScript = (tool: boolean) =>
 
 /** mp-smoke plus an autoload that prints every secret's value. */
 function leakyGame(dir: string, opts: { tool?: boolean; plugin?: boolean; hidden?: boolean } = {}): string {
-  cpSync(join(REPO, "games/mp-smoke"), dir, { recursive: true, filter: (p) => !p.includes("/.godot") && !p.endsWith("/tests") });
+  cpSync(join(REPO, "games/mp-smoke"), dir, { recursive: true, filter: (p) => !p.includes("/.godot") && !p.endsWith("/tests") && !p.includes("/addons/gut") });
   // hidden: a @tool autoload in .buildparty/ (review finding: a first check skipped that folder).
   const leak = opts.hidden ? ".buildparty/leak.gd" : "leak.gd";
   mkdirSync(dirname(join(dir, leak)), { recursive: true });

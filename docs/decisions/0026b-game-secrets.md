@@ -34,13 +34,15 @@ tickets for any party. Imports and exports are editor runs: we checked that a
    file or in a text scene or resource (escapes decoded), a `.gdextension` or
    `.godot/extension_list.cfg`, binary `.scn`/`.res`, compiled `.gdc` or
    `.remap` files, `override.cfg` or `project.binary`, or any symlink. Every
-   folder is scanned except Godot's generated root `.godot/`, extensions in
-   any case. Since review round 2 it is an allowlist: only listed file types
+   folder is scanned except Godot's generated root `.godot/` and the game
+   repo's root `.git` (a folder, or a worktree's pointer file; nothing may
+   load from it and no scripts or scenes may sit in it), extensions in any
+   case. Since review round 2 it is an allowlist: only listed file types
    (text scenes and resources, scripts, images, audio, fonts, data), no Godot
    binary resource under any extension, no post-import scripts in `.import`
    files, no root `default_bus_layout.tres`, and project.godot may name a
    resource only for the main scene, the icon and autoloads, each a `res://`
-   path inside the game (no `.godot/`, `..`, `user://` or absolute paths;
+   path inside the game (no `.godot/`, `.git/`, `..`, `user://` or absolute paths;
    the same for every `path=` in scenes and resources). Two review rounds
    found eleven ways around earlier versions, each confirmed on real Godot and
    each now a test. This check is defence in depth: Godot was not designed to

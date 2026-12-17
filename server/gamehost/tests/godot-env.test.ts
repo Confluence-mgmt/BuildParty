@@ -2,7 +2,7 @@
 // games with editor code are refused, and a lint keeps every Godot spawn on
 // godotEnv(). Real-Godot checks of all three spawn paths: tests/godot/secrets.test.ts.
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { after, describe, test } from "node:test";
@@ -218,6 +218,16 @@ describe("checkPartyProject", () => {
     assert.match(!scene.ok ? scene.reason : "", /level\.tscn: \/tmp\/outside\/o\.gd/);
   });
 
+  test("a game repo's git metadata (folder or worktree pointer) is allowed, but nothing can load from it or hide scripts in it", () => {
+    assert.deepEqual(checkPartyProject(project({ ".git": "gitdir: /data/games/x/.git/worktrees/live\n" })), { ok: true }, "worktree pointer");
+    assert.deepEqual(checkPartyProject(project({ ".git/HEAD": "ref: refs/heads/main\n", ".git/objects/pack/p.pack": "PACK", ".git/index": "DIRC" })), { ok: true }, "git folder");
+    assert.equal(checkPartyProject(project({ ".git/hooks/x.gd": "extends Node\n" })).ok, false, "a script under .git");
+    const dir = project({ ".git/x.gd": "extends Node\n" });
+    writeFileSync(join(dir, "project.godot"), 'config_version=5\n\n[autoload]\n\nO="*res://.git/x.gd"\n');
+    assert.equal(checkPartyProject(dir).ok, false, "an autoload from .git");
+    assert.equal(checkPartyProject(project({ "sub/.git": "gitdir: x\n" })).ok, false, "only the root's .git is git metadata");
+  });
+
   test("native GDExtensions are refused", () => {
     const r = checkPartyProject(project({ "bin/x.gdextension": "[configuration]\nentry_symbol=\"x\"\n" }));
     assert.equal(r.ok, false);
@@ -231,8 +241,12 @@ describe("checkPartyProject", () => {
   });
 
   test("the shipped kits and sample games pass", () => {
+    // CI installs GUT (a vetted @tool test addon, gitignored) into the checkout,
+    // and imports leave .godot/: check only what a party would actually ship.
     for (const g of ["_kits/platformer", "_kits/arena", "_kits/open-world", "mp-smoke", "smoke"]) {
-      assert.deepEqual(checkPartyProject(join(REPO, "games", g)), { ok: true }, g);
+      const copy = join(tmp, `shipped-${g.replace("/", "-")}`);
+      cpSync(join(REPO, "games", g), copy, { recursive: true, filter: (p) => !/[\\/](\.godot|addons[\\/]gut)([\\/]|$)/.test(p) });
+      assert.deepEqual(checkPartyProject(copy), { ok: true }, g);
     }
   });
 });

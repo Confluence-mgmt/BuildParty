@@ -144,26 +144,26 @@ interface Entry {
   link: boolean;
 }
 
-/** Every file and symlink under root, except Godot's own generated .godot/ at the root. */
+/** Every file and symlink under root, except Godot's own generated .godot/ and the game repo's git metadata (.git, a folder or a worktree's pointer file) at the root. */
 function walk(root: string, dir = root, out: Entry[] = []): Entry[] {
   for (const ent of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, ent.name);
     const rel = relative(root, p).split(sep).join("/");
     if (ent.isSymbolicLink()) out.push({ rel, link: true });
     else if (ent.isDirectory()) {
-      if (dir === root && ent.name === ".godot") continue;
+      if (dir === root && (ent.name === ".godot" || ent.name === ".git")) continue;
       walk(root, p, out);
-    } else if (ent.isFile()) out.push({ rel, link: false });
+    } else if (ent.isFile() && !(dir === root && ent.name === ".git")) out.push({ rel, link: false });
   }
   return out;
 }
 
-/** res:// (or uid://) inside the game: not .godot/, no "..". */
+/** res:// (or uid://) inside the game: not .godot/ or .git/, no "..". */
 function safeResPath(p: string): boolean {
   if (p.startsWith("uid://")) return true;
   if (!p.startsWith("res://")) return false;
   const rest = p.slice("res://".length);
-  return !rest.split("/").includes("..") && !/^\.godot(\/|$)/i.test(rest);
+  return !rest.split("/").includes("..") && !/^\.(godot|git)(\/|$)/i.test(rest);
 }
 
 /** A Godot binary resource (RSRC, or RSCC compressed), whatever its extension. */
@@ -234,6 +234,10 @@ export function checkPartyProject(dir: string, opts: { testRun?: boolean } = {})
   if (existsSync(join(dir, ".godot", "extension_list.cfg"))) natives.push(".godot/extension_list.cfg");
   if (existsSync(join(dir, ".godot"))) {
     for (const { rel } of walk(join(dir, ".godot"))) if (/\.(gd|tscn|tres|escn)$/i.test(rel)) banned.push(`.godot/${rel}`);
+  }
+  // Git metadata is never loaded by Godot (hidden folder, res:// refs into it are refused above), but no scripts or scenes may hide there either.
+  if (existsSync(join(dir, ".git")) && lstatSync(join(dir, ".git")).isDirectory()) {
+    for (const { rel } of walk(join(dir, ".git"))) if (/\.(gd|tscn|tres|escn)$/i.test(rel)) banned.push(`.git/${rel}`);
   }
   // Resource paths in project.godot: only the main scene, the icon and autoloads, all res:// inside the game.
   const project = readFileSync(join(dir, "project.godot"), "utf8").split("\n");
