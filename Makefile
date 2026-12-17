@@ -16,12 +16,12 @@ test: packages-test web-test auth-test app-test harness-test gates-test flow-tes
 # On CI the screenshots are also printed as base64 (scripts/ci/mp-shots.sh).
 mp-test:
 	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
-	  sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 >/dev/null; fi
+	  scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt; fi
 	scripts/ci/import.sh games/mp-smoke
 	python3 scripts/ci/mp_check.py games/mp-smoke
 	scripts/ci/export-web.sh games/mp-smoke
 	cd tests/mp && npm ci --no-audit --no-fund --loglevel=error
-	@if [ "$$CI" = "true" ]; then cd tests/mp && npx playwright install --with-deps chromium >/dev/null; fi
+	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd tests/mp && npx playwright install --with-deps chromium >/dev/null; fi
 	GODOT=$$(scripts/ci/install-godot.sh) node tests/mp/web_check.mjs build/ci/mp-smoke/web games/mp-smoke build/ci/mp-smoke/web-check
 	@if [ "$$CI" = "true" ]; then scripts/ci/mp-shots.sh build/ci/mp-smoke; fi
 
@@ -63,7 +63,7 @@ packages-test:
 web-test: packages-test
 	cd app/web && npm ci --no-audit --no-fund --loglevel=error
 	cd app/web && npm run typecheck && npm test && npm run build
-	@if [ "$$CI" = "true" ]; then cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
+	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
 	cd app/web && npx playwright test
 
 # T-27 accounts (server/auth): passkeys with a software authenticator, cookie
@@ -101,7 +101,7 @@ party-e2e:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	for d in server/flow server/harness server/assets server/auth server/worlds server/agents/buddy server/agents/director server/agents/producer server/agents/feedback server/app app/web; do \
 	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
-	@if [ "$$CI" = "true" ]; then cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
+	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
 	cd app/web && npx playwright test -c playwright.party.config.ts --trace off
 
 # Run the party server locally on :2567 (SQLite in server/app/data/).
@@ -133,7 +133,7 @@ gates-test:
 	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
 	cd server/gates && npm ci --no-audit --no-fund --loglevel=error
 	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
-	  sudo apt-get update -qq && sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 >/dev/null; fi
+	  scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt; fi
 	cd server/gates && npm run typecheck && npm test && npm run test:godot
 
 # Live reviewer with real Claude: neon pink against a muted style bible is
