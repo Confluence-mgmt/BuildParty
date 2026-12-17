@@ -53,11 +53,11 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/buildparty/godot
-          key: godot-editor-${{ hashFiles('scripts/ci/godot-version') }}
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
       - uses: actions/cache@v4
         with:
           path: ~/.local/share/godot/export_templates
-          key: godot-web-templates-${{ hashFiles('scripts/ci/godot-version') }}
+          key: godot-web-templates-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
       - env:
           GAME: ${{ matrix.game }}
         run: scripts/ci/export-web.sh "games/$GAME"
