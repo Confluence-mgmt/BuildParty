@@ -1,0 +1,23 @@
+{
+  "name": "@buildparty/livereload",
+  "version": "0.1.0",
+  "description": "BuildParty hot reload (T-20): diff a merged game against the live world, build a .pck patch or restart, and put it in front of every player",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test --test-concurrency=1 tests/*.test.ts",
+    "test:godot": "node --import tsx --test --test-concurrency=1 tests/godot/*.test.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "tsx": "^4.23.16"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}

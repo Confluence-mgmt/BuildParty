@@ -24,6 +24,7 @@ const token = String(args.token ?? "");
 let counter = 0;
 console.log(`fake server: party ${process.env.FAKE_PARTY ?? "?"} port ${port}`);
 console.error("fake server: stderr works");
+console.log(`fake server: args ${process.argv.slice(2).join(" ")}`);
 
 if (process.env.FAKE_EXIT_AFTER_MS) setTimeout(() => process.exit(3), Number(process.env.FAKE_EXIT_AFTER_MS));
 if (process.env.FAKE_EAT_MB) {

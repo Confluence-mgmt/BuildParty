@@ -14,6 +14,11 @@ export interface StartRequest {
   gameSlug: string;
   /** Free-form build label shown to players, e.g. "main" or a commit. */
   version: string;
+  /**
+   * T-20 hot-reload restart: a new version of the same game keeps the party's
+   * game token, so connected players can come back on their own (local host).
+   */
+  keepToken?: boolean;
 }
 
 export interface StartResult {

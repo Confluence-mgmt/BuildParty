@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
-import { Player, rig, until, upgradeStatus, type Rig } from "./helpers.ts";
+import { FAKE, Player, rig, until, upgradeStatus, type Rig } from "./helpers.ts";
 
 const open: Rig[] = [];
 after(async () => {
@@ -239,3 +239,34 @@ describe("local game host", () => {
   });
 });
 
+
+test("T-20 reload hook: a version's project folder and the Reload flags on every launch", async () => {
+  const seen: (string | undefined)[] = [];
+  const asked: string[] = [];
+  const r = await rig({
+    reload: {
+      projectDir: (partyId, gameSlug, version) => (version === "v2" ? `/live/${partyId}/${gameSlug}/v2` : undefined),
+      args: ({ partyId, version, dataDir }) => {
+        asked.push(`${partyId}:${version}`);
+        return [`--reload-dir=${dataDir}/reload`, `--reload-base=${version}`];
+      },
+    },
+    launch: (i) => {
+      seen.push(i.projectDir);
+      return { cmd: process.execPath, args: [FAKE, "--", "--server", `--port=${i.port}`, `--token=${i.token}`] };
+    },
+  });
+  try {
+    const one = await r.manager.start({ partyId: "p1", gameSlug: "g", version: "v1" });
+    await until("v1 running", () => r.host.status("p1")?.status === "running");
+    const two = await r.manager.start({ partyId: "p1", gameSlug: "g", version: "v2", keepToken: true });
+    assert.equal(two.token, one.token, "a hot-reload restart keeps the party's game token");
+    await until("v2 running", () => r.host.status("p1")?.status === "running" && r.host.status("p1")?.version === "v2");
+    assert.deepEqual(seen, [undefined, undefined, "/live/p1/g/v2", "/live/p1/g/v2"], "probe and launch both get the folder");
+    assert.deepEqual(asked, ["p1:v1", "p1:v2"], "flags once per launch");
+    const lines = r.host.logs("p1").map((l) => l.line).filter((l) => l.startsWith("fake server: args"));
+    assert.match(lines.at(-1) ?? "", /--reload-dir=\S+\/reload --reload-base=v2$/);
+  } finally {
+    await r.close();
+  }
+});
