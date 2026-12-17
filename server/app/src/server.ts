@@ -12,6 +12,7 @@
  * - GET  /parties/:id                  200 {partyId, phase, members, maxMembers}; loads the room if needed
  * - GET  /play/:slug/...                a party's build (T-15), from PLAY_DIR
  * - GET  /game-files/:slug/.buildparty/style-frames/:file   style frame images for the Board (T-15, T-25)
+ * - POST /parties/:id/callouts         T-21 call-outs (member token), GET /callout-shots/:id/:file (src/callouts.ts)
  * - /auth/...                           accounts (T-27): passkeys, guest claim, My games (server/auth)
  * - opts.routes (main.ts: server/worlds' "Continue a world" routes under /parties/:id/worlds, T-24)
  * - static WEB_DIR at / (SPA fallback to index.html), when set
@@ -32,6 +33,7 @@ import { stubBuddyFactory, type BuddyGatewayFactory } from "./buddy.ts";
 import { RateLimiter } from "./ratelimit.ts";
 import { attachPlayProxy, createGameManagerFromEnv, defaultWorldsDir, publicGame, type GameManager } from "./game.ts";
 import { createAccounts } from "./accounts.ts";
+import { mountCallouts } from "./callouts.ts";
 
 export const ROOM_NAME = "party";
 export const MAX_WS_PAYLOAD = 32 * 1024;
@@ -81,6 +83,8 @@ export interface PartyServerOptions {
   rate?: RoomDeps["rate"];
   chatRate?: RoomDeps["chatRate"];
   joinRate?: RoomDeps["joinRate"];
+  /** T-21: call-outs per member (default one every 3 s, burst 3). */
+  calloutRate?: { perSecond: number; burst: number };
   /** POST /parties per client IP per minute. */
   createPerMinute?: number;
   /**
@@ -181,6 +185,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     greet: false,
     gracefullyShutdown: false,
     express: (app) => {
+      // T-21: call-outs carry a screenshot, so they have their own body limit (before the 16 KB parser).
+      mountCallouts(app, { store, gamesDir: config.gamesDir, ensureRoom, rate: opts.calloutRate });
       app.use(express.json({ limit: "16kb" }));
 
       app.use("/auth", accounts.router as unknown as express.RequestHandler);

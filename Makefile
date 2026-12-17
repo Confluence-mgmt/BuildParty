@@ -84,6 +84,7 @@ app-test:
 	test -d server/agents/director/node_modules || (cd server/agents/director && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/agents/producer/node_modules || (cd server/agents/producer && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/agents/feedback/node_modules || (cd server/agents/feedback && npm ci --no-audit --no-fund --loglevel=error)
+	test -d server/agents/callout/node_modules || (cd server/agents/callout && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/harness/node_modules || (cd server/harness && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/assets/node_modules || (cd server/assets && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/gamehost/node_modules || (cd server/gamehost && npm ci --no-audit --no-fund --loglevel=error)
@@ -99,7 +100,7 @@ app-test:
 # in app/web/test-results/party-e2e/. CI job `party-e2e`.
 party-e2e:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
-	for d in server/flow server/harness server/assets server/auth server/worlds server/agents/buddy server/agents/director server/agents/producer server/agents/feedback server/app app/web; do \
+	for d in server/flow server/harness server/assets server/auth server/worlds server/agents/buddy server/agents/director server/agents/producer server/agents/feedback server/agents/callout server/app app/web; do \
 	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
 	@if [ "$$CI" = "true" ]; then cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
 	cd app/web && npx playwright test -c playwright.party.config.ts --trace off
