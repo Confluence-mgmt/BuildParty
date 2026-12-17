@@ -100,6 +100,19 @@ var _overlay_text := ""
 var _last_prepare_info := {}  # patch id -> public info, from _prepare
 
 
+## T-20b: a restarted server maps its live patches here, when the autoload is
+## made: Godot loads the main scene before any autoload's _ready runs, so
+## patches mapped in _ready came too late for the scripts the world uses.
+func _init() -> void:
+	var flags := _parse(OS.get_cmdline_user_args())
+	var b := str(flags.get("reload-base", ""))
+	if not b.is_empty():
+		base = b
+	var applied := str(flags.get("reload-patches", ""))
+	if not applied.is_empty():
+		_load_applied(applied)
+
+
 func _ready() -> void:
 	var flags := _parse(OS.get_cmdline_user_args())
 	control_dir = str(flags.get("reload-dir", ""))
@@ -112,9 +125,6 @@ func _ready() -> void:
 		b = _page_param("base")
 	if not b.is_empty():
 		base = b
-	var applied := str(flags.get("reload-patches", ""))
-	if not applied.is_empty():
-		_load_applied(applied)
 	if not control_dir.is_empty():
 		DirAccess.make_dir_recursive_absolute(control_dir)
 		if status_file.is_empty():
@@ -132,7 +142,8 @@ func _ready() -> void:
 
 
 ## A restarted server takes the patches that were live on its base, before
-## the main scene loads (autoloads are ready before it).
+## the main scene loads (from _init: autoloads are made before it, but their
+## _ready runs after it).
 func _load_applied(path: String) -> void:
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not data is Dictionary or str(data.get("base", "")) != base or not data.get("patches") is Array:

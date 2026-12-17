@@ -389,6 +389,9 @@ test("crash restart: the server comes back with its live patches, once; clients 
   assert.deepEqual(seen("server")!.version, want, "the old request.json was not replayed");
   assert.match(readFileSync(join(root, "server.log"), "utf8"), /Reload: loaded 2 live patch\(es\) on base v1/);
   assert.deepEqual(lr.version(PARTY), want);
+  // T-20b: the patches are not only listed but run (they were mapped after the main scene loaded before).
+  const speeds = await runSpeed();
+  assert.ok(speeds.every((v) => Math.abs(v - 400) < 0.5), `the restarted server runs its live patches: ${speeds}`);
 });
 
 test("restart path: an autoload change restarts the world with its state; clients come back", { skip: !GODOT, timeout: 240_000 }, async () => {
