@@ -2,6 +2,7 @@
 // charges a fixed fake cost per call to the member's meter, so spend caps can be tested.
 import { FakeModel } from "../../../flow/src/fake.ts";
 import type { FlowModel } from "../../../flow/src/model.ts";
+import type { ConsentAnswer, ConsentRequest } from "./consent.ts";
 import type { BuddyModel, ChatRequest, ModelContext, PitchDraft, PitchRequest, Route, RouteRequest, SpendMeter } from "./model.ts";
 
 export interface FakeBuddyScript {
@@ -9,6 +10,8 @@ export interface FakeBuddyScript {
   route?: (req: RouteRequest) => Route | null;
   summarize?: (req: ModelContext & { authorName: string; title: string; oneLine: string }) => string | null;
   pitch?: (req: PitchRequest) => PitchDraft | null;
+  /** T-16 consent classifier; absent: null (unsure, so the built-in re-ask runs). */
+  consent?: (req: ConsentRequest) => ConsentAnswer | null;
   /** Fake cost per call in USD (default 0.001). */
   costUsd?: number;
 }
@@ -46,5 +49,9 @@ export class FakeBuddyModel implements BuddyModel {
   }
   flowModel(): FlowModel | undefined {
     return this.flow;
+  }
+  async consent(req: ConsentRequest): Promise<ConsentAnswer | null> {
+    this.charge("consent", req);
+    return this.script.consent ? this.script.consent(req) : null;
   }
 }
