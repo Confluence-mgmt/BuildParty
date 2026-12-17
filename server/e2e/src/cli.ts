@@ -2,7 +2,7 @@
 // Prints the summary (markdown) on stdout; exit 0 when playable (passed or
 // partial), 1 when there is no playable build, 2 on a usage error.
 import { parseArgs } from "node:util";
-import { fakeDeps, liveDeps } from "./deps.ts";
+import { fakeDeps, liveBaseline, liveDeps } from "./deps.ts";
 import { DEFAULTS, renderSummary, studioNew } from "./studio.ts";
 
 const USAGE = `usage: studio new "<one sentence>" [options]
@@ -20,7 +20,7 @@ harness and the gates, then exports for the web. Outputs in build/studio/<slug>/
   --max-tasks <n>        run only the first n plan tasks
   --out <dir>            artifacts folder
   --full-build           full build gate (GUT and Web export) on every task; default is import + load
-  --fake                 no models, no Godot in the tasks ($0; kit copy and export are real)
+  --fake                 no models, no Godot in the tasks ($0; kit copy, baseline gates and export are real)
   --allow-unisolated     run Godot where Linux namespaces are unavailable
 `;
 
@@ -83,7 +83,10 @@ export async function main(argv: string[]): Promise<number> {
     process.stderr.write("ANTHROPIC_API_KEY is not set. Use --fake for a $0 dry run.\n");
     return 2;
   }
-  const deps = v.fake ? fakeDeps() : liveDeps({ quick: !v["full-build"], allowUnisolated: v["allow-unisolated"] });
+  // --fake keeps the real $0 baseline (Godot on the untouched kit), so a dry run proves the kit passes the gates.
+  const deps = v.fake
+    ? { ...fakeDeps(), baseline: liveBaseline({ allowUnisolated: v["allow-unisolated"] }) }
+    : liveDeps({ quick: !v["full-build"], allowUnisolated: v["allow-unisolated"] });
   const s = await studioNew(opts, deps);
   process.stdout.write(renderSummary(s));
   return s.status === "failed" ? 1 : 0;

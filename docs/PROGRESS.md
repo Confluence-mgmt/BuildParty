@@ -40,7 +40,31 @@ Every PR updates this file. Workers: read this first, then your task file in
   42 MiB even gzipped, over the 25 MiB Pages file cap. Fix: a gzip over
   20 MiB ships in parts (`index.pck.gz.0`, `.1`, ...) that the shim joins.
   The nightly run (50002938552) and the flow live suite (50002941695) were
-  green.
+  green. After PR #12 the $0 dry run went green end to end: play link
+  <https://studio-50006291091.buildparty.pages.dev/dry-crate-check/>,
+  browser check passed (run 50006291091).
+- First three live runs (budget $8 each, $13.78 in all plus the flow):
+
+  | Idea | Kit | Result | Minutes | Cost | Link |
+  |---|---|---|---|---|---|
+  | a cozy game where you grow glowing mushrooms | `2d-rpg` | no build: every task failed at the build gate, then the kit's Web export failed (fonts not imported) | 21 | $6.54 | none |
+  | a puzzle game where you push crates onto plates to open doors | `2d-grid-puzzle` | kit only: every task failed at the build gate | 18 | $3.78 | <https://studio-50008466831.buildparty.pages.dev/crate-doors/> |
+  | a top-down arena shooter where you hold off a swarm of robots | `2d-vampire-survivor-roguelike` | kit only: every task failed at the build gate | 16 | $3.46 | <https://studio-50008470073.buildparty.pages.dev/robot-swarm/> |
+
+  All 24 tasks failed at the build gate, on three different kits, so the
+  untouched kits likely fail it. The run log only had the first line of each
+  report and artifacts cannot be read from here. Fix: a $0 baseline (full
+  build check and playtest on the untouched kit, real Godot, a free
+  always-pass reviewer) before any task; a failing kit stops the run with
+  the gate's log tail before any spend, and dry runs keep it. The baseline
+  runs the strict `check` mode (GUT + Web export) on purpose, stricter than
+  the tasks' quick `import` mode, because the run must end in a Web export.
+  It works in a scratch folder that is removed; only logs, JSON and
+  screenshots land in `build/studio/run/baseline/`. Failed tasks now log
+  their whole report, each gate's verdict and the head of the last gate
+  feedback (reason and build log, not the fixed debugger instructions). The game PRs were not opened: the
+  repo setting "Allow GitHub Actions to create and approve pull requests" is
+  off (needs Mike; the play links work without it).
 
 ## Next (M0 and M1)
 
