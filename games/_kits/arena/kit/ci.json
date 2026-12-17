@@ -1,0 +1,5 @@
+{
+  "dirs": ["right", "down"],
+  "min_move_px": 100,
+  "expect_nonempty": ["world.enemies"]
+}

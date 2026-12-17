@@ -339,14 +339,48 @@ describe("party flow (T-15)", () => {
     const { r } = await pitch(false);
     assert.ok(r.redirect, "solo flow redirects multiplayer scope");
   });
-  it("inside a party, asking for online players keeps a solo first build and parks online play for M3", async () => {
+  async function toPlayers(firstAnswer: string) {
     const s = new FlowSession("games/party-test");
     s.state.party = true;
+    await s.question();
+    await s.answer(firstAnswer);
     while (s.state.current !== "players") {
       await s.question();
       await s.answer("ok");
     }
-    await s.question();
+    return { s, q: await s.question() };
+  }
+  it("inside a party with a shared-world kit, the flow recommends and keeps online play (T-19)", async () => {
+    const { s, q } = await toPlayers("A platformer about a frog");
+    assert.equal(s.state.answers.kit, "mp-platformer");
+    assert.equal(q?.recommended, "online");
+    const r = await s.answer("c");
+    assert.equal(s.state.answers.players, "online");
+    assert.equal(r.cut, undefined);
+    while (!s.done) await s.answer("");
+    const out = await s.finish();
+    assert.deepEqual(out.gameSoul.playerCount, { min: 1, max: 6 });
+    assert.deepEqual(validate("gamesoul", out.gameSoul), []);
+    assert.equal(out.plan.kit.policy, "multiplayer");
+    assert.match(out.plan.kit.setup, /games\/_kits\/platformer\/\. /);
+  });
+  it("the schema allows more than 1 player only on a shared-world kit", async () => {
+    const run = await runScript(loadScript("normal"), {});
+    const soul = run.outputs.gameSoul;
+    assert.notEqual(soul.kit.slug.slice(0, 3), "mp-");
+    assert.notDeepEqual(validate("gamesoul", { ...soul, playerCount: { min: 1, max: 6 } }), []);
+    assert.deepEqual(validate("gamesoul", { ...soul, kit: { slug: "mp-platformer", label: "Shared platformer" }, playerCount: { min: 1, max: 6 } }), []);
+    assert.notDeepEqual(validate("gamesoul", { ...soul, kit: { slug: "mp-platformer", label: "Shared platformer" }, playerCount: { min: 1, max: 7 } }), []);
+  });
+  it("inside a party, local play on one screen still keeps a solo first build", async () => {
+    const { s } = await toPlayers("A platformer about a frog");
+    const r = await s.answer("b");
+    assert.equal(s.state.answers.players, "solo");
+    assert.deepEqual(r.cut, ["Local multiplayer on one screen (the live world, M3)"]);
+  });
+  it("inside a party, a genre with no shared-world kit keeps a solo first build and parks online play for M3", async () => {
+    const { s, q } = await toPlayers("A sokoban puzzle about crates");
+    assert.notEqual(q?.recommended, "online");
     const r = await s.answer("c");
     assert.equal(s.state.answers.players, "solo");
     assert.deepEqual(r.cut, ["Online play with friends (the live world, M3)"]);

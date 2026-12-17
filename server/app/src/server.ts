@@ -12,6 +12,7 @@
  * - GET  /parties/:id                  200 {partyId, phase, members, maxMembers}; loads the room if needed
  * - GET  /play/:slug/...                a party's build (T-15), from PLAY_DIR
  * - GET  /game-files/:slug/.buildparty/style-frames/:file   style frame images for the Board (T-15, T-25)
+ * - /auth/...                           accounts (T-27): passkeys, guest claim, My games (server/auth)
  * - opts.routes (main.ts: server/worlds' "Continue a world" routes under /parties/:id/worlds, T-24)
  * - static WEB_DIR at / (SPA fallback to index.html), when set
  */
@@ -30,6 +31,7 @@ import { internalCreateOptions, PartyRoom, setRoomDeps, type RoomDeps } from "./
 import { stubBuddyFactory, type BuddyGatewayFactory } from "./buddy.ts";
 import { RateLimiter } from "./ratelimit.ts";
 import { attachPlayProxy, createGameManagerFromEnv, defaultWorldsDir, publicGame, type GameManager } from "./game.ts";
+import { createAccounts } from "./accounts.ts";
 
 export const ROOM_NAME = "party";
 export const MAX_WS_PAYLOAD = 32 * 1024;
@@ -69,6 +71,8 @@ export interface PartyServerOptions {
    * the party store for token checks.
    */
   routes?: (app: express.Application, store: Store) => void;
+  /** T-27 My games: a party's last-played time from its game worlds (T-24), when it has any. */
+  lastPlayed?: (partyId: string) => number | undefined;
   /** The agents per party. Default: the stub buddy (tests). */
   buddies?: BuddyGatewayFactory;
   /** Agents that need the server's store (buddy memory): `npm start` passes the real ones (src/agents.ts). Wins over `buddies`. */
@@ -134,6 +138,14 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     return p;
   }
 
+  // T-27: accounts share the party database.
+  const accounts = createAccounts({
+    config,
+    store,
+    loadedRoom: (id) => matchMaker.getLocalRoomById(id) as PartyRoom | undefined,
+    lastPlayed: opts.lastPlayed,
+  });
+
   const createLimiter = new RateLimiter((opts.createPerMinute ?? 10) / 60, opts.createPerMinute ?? 10);
 
   const origin = (req: Request) => config.publicUrl ?? `${req.protocol}://${req.get("host")}`;
@@ -170,6 +182,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     gracefullyShutdown: false,
     express: (app) => {
       app.use(express.json({ limit: "16kb" }));
+
+      app.use("/auth", accounts.router as unknown as express.RequestHandler);
 
       app.get("/health", (_req, res) => {
         res.json({ ok: true, protocol: PROTOCOL_VERSION, parties: store.partyIds().length });

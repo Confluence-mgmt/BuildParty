@@ -2,8 +2,12 @@
 // that runs on our pinned stock Godot (vendor/summer/TEMPLATES.md). Labels are
 // our own words: they never name the commercial games the templates imitate.
 // tests/kits.test.ts checks every slug against TEMPLATES.md and sources.json.
+// Multiplayer kits (T-19, policy "multiplayer") are Summer templates we made
+// into shared worlds in games/_kits/<name>/: a party (T-14, T-15) is offered
+// these first, so the first build is already played together.
 
 export type Dim = "2d" | "3d";
+export type KitPolicy = "vendored" | "on-demand" | "multiplayer";
 
 export interface Kit {
   slug: string;
@@ -11,12 +15,30 @@ export interface Kit {
   dim: Dim;
   camera: string;
   controls: string;
-  /** From TEMPLATES.md: committed in the repo, or fetched with scripts/vendor/sync.sh. */
-  policy: "vendored" | "on-demand";
+  /** From TEMPLATES.md: committed in the repo, or fetched with scripts/vendor/sync.sh;
+   * "multiplayer": a shared-world kit in games/_kits/<slug without "mp-">/ (T-19). */
+  policy: KitPolicy;
+  /** Multiplayer kits: the Summer template they were made from. */
+  base?: string;
   note?: string;
 }
 
 export const KITS: Kit[] = [
+  {
+    slug: "mp-platformer", label: "Shared side-scrolling platformer: friends run, jump and stomp in one level together", dim: "2d",
+    camera: "Side view that follows your hero", controls: "Arrow keys or A/D to move, Space to jump; stick and Jump button on phones",
+    policy: "multiplayer", base: "2d-brario-platformer",
+  },
+  {
+    slug: "mp-arena", label: "Shared arena survivor: friends hold off one swarm together, saws spin on their own", dim: "2d",
+    camera: "Top-down view centred on your hero", controls: "Arrow keys or WASD to move, attacks are automatic; stick on phones",
+    policy: "multiplayer", base: "2d-vampire-survivor-roguelike",
+  },
+  {
+    slug: "mp-open-world", label: "Shared 3D road world: friends explore together, grab beacons, dodge drones", dim: "3d",
+    camera: "Third-person camera behind your explorer", controls: "WASD to move, Space to jump, mouse to look, V to switch view; stick and buttons on phones",
+    policy: "multiplayer", base: "3d-procedural-road-world",
+  },
   {
     slug: "2d-brario-platformer", label: "Side-scrolling platformer (stomp enemies, hazards, a boss, text-file levels)", dim: "2d",
     camera: "Side view that follows the player", controls: "Arrow keys or A/D to move, Space to jump; on-screen buttons on phones", policy: "on-demand",
@@ -75,6 +97,8 @@ export interface Genre {
   /** Lower-case words or phrases that signal this genre in a pitch. Checked in GENRES order. */
   anchors: string[];
   kit: string;
+  /** The multiplayer kit a party gets first for this genre (T-19), if any. */
+  partyKit?: string;
   /** Other kits worth offering for this genre. */
   alternatives: string[];
   coreLoop: string;
@@ -93,21 +117,21 @@ export const GENRES: Genre[] = [
   },
   {
     id: "metroidvania", label: "Metroidvania (explore rooms, earn abilities)", anchors: ["metroidvania", "abilities", "ability", "backtrack", "interconnected"],
-    kit: "2d-platformer", alternatives: ["2d-brario-platformer", "3d-third-person-controller"],
+    kit: "2d-platformer", alternatives: ["2d-brario-platformer", "3d-third-person-controller"], partyKit: "mp-platformer",
     coreLoop: "Explore a room, hit a blocked path, earn a new move, come back and open it.",
     mechanics: ["A new move that opens old paths", "Quick melee combo against room enemies", "Rest spots that heal and save"],
     tone: "tense", winCondition: "Beat the guardian at the end of the last room.",
   },
   {
     id: "platformer", label: "Platformer (jump, dodge, reach the goal)", anchors: ["platformer", "platforming", "platform", "jump", "jumps", "side-scroll", "side scroll", "rooftop"],
-    kit: "2d-brario-platformer", alternatives: ["2d-platformer", "3d-third-person-controller"],
+    kit: "2d-brario-platformer", alternatives: ["2d-platformer", "3d-third-person-controller"], partyKit: "mp-platformer",
     coreLoop: "See the obstacle, try it, fail, learn, retry, clear it, on to the next.",
     mechanics: ["Jump and stomp enemies", "Dodge hazards to reach the flag", "Collect coins for an extra life"],
     tone: "playful", winCondition: "Reach the flag at the end of the level.",
   },
   {
     id: "survivor", label: "Arena survivor (hold out against a swarm)", anchors: ["survivor", "survive", "swarm", "horde", "hordes", "bullet heaven", "waves", "arena", "roguelike", "roguelite"],
-    kit: "2d-vampire-survivor-roguelike", alternatives: ["2d-rpg", "3d-third-person-controller"],
+    kit: "2d-vampire-survivor-roguelike", alternatives: ["2d-rpg", "3d-third-person-controller"], partyKit: "mp-arena",
     coreLoop: "Move to dodge, let your attacks hit the swarm, grab the drops, pick an upgrade, last longer.",
     mechanics: ["Attacks fire on their own; you only move", "Pick one of three upgrades each level", "The swarm grows every minute"],
     tone: "chaotic", winCondition: "Survive until the timer runs out.",
@@ -142,7 +166,7 @@ export const GENRES: Genre[] = [
   },
   {
     id: "action3d", label: "3D action (run, jump, fight)", anchors: ["3d", "third-person", "third person", "action", "brawler", "combat", "fight", "fighting"],
-    kit: "3d-third-person-controller", alternatives: ["3d-fps-old-school", "3d-city-kit"],
+    kit: "3d-third-person-controller", alternatives: ["3d-fps-old-school", "3d-city-kit"], partyKit: "mp-open-world",
     coreLoop: "Run, jump and fight through an area to reach the exit.",
     mechanics: ["Combo melee attacks", "Double jump to reach high ledges", "Enemies drop health when beaten"],
     tone: "tense", winCondition: "Beat the last group of enemies and reach the exit.",
@@ -166,8 +190,23 @@ export function genreById(id: string): Genre | undefined {
   return GENRES.find((g) => g.id === id);
 }
 
-export function kitFor(genreId: string): Kit {
-  return kitBySlug(genreById(genreId)?.kit ?? "") ?? kitBySlug(genreById(DEFAULT_GENRE)!.kit)!;
+/** The kit for a genre. In a party (T-15) the genre's multiplayer kit comes first. */
+export function kitFor(genreId: string, opts: { party?: boolean } = {}): Kit {
+  const g = genreById(genreId) ?? genreById(DEFAULT_GENRE)!;
+  const slug = opts.party && g.partyKit ? g.partyKit : g.kit;
+  return kitBySlug(slug) ?? kitBySlug(genreById(DEFAULT_GENRE)!.kit)!;
+}
+
+/** The kits to offer for a genre, recommended first (a party gets its multiplayer kit first). */
+export function kitOptions(genreId: string, opts: { party?: boolean } = {}): Kit[] {
+  const g = genreById(genreId) ?? genreById(DEFAULT_GENRE)!;
+  const slugs = [kitFor(g.id, opts).slug, g.kit, ...(opts.party && g.partyKit ? [g.partyKit] : []), ...g.alternatives];
+  return [...new Set(slugs)].map((s) => kitBySlug(s)).filter((k): k is Kit => Boolean(k));
+}
+
+/** games/_kits/<name> for a multiplayer kit, undefined for the others. */
+export function kitFolder(kit: Kit): string | undefined {
+  return kit.policy === "multiplayer" ? `games/_kits/${kit.slug.replace(/^mp-/, "")}` : undefined;
 }
 
 function hasAnchor(text: string, anchor: string): boolean {

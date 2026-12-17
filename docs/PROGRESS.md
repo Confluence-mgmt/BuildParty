@@ -27,6 +27,8 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-24 | M3 wave 2: persistent worlds. `Persist` autoload and helper in `games/_shared/persist/` (copied by `scripts/game/sync_persist.py`): versioned JSON envelope with Godot's typed `from_native` state, `STATE_VERSION` plus `migrate_state()` steps, load the newest save that works and report it (`loaded.json`), autosave while players are in, save on last leave and on a stop request, never before loading. `server/worlds/`: `WorldStore` (SQLite via Drizzle, save files on the data volume, last 10 per world, unchanged state not stored twice, host-only restore that keeps history, thumbnails), `WorldSession` (the hook for T-22's game host: args, collect every 2 s and on exit, stop = save and quit), routes for "Continue a world" mounted on the party server, and the Party panel section in `app/web`. mp-smoke has a WorldState (state 2, with a state-1 migration example). `make worlds-test` (in `make test`): real mp-smoke server round trip, last-leave save, `kill -9` restore within one autosave interval, migration, fallback to the last compatible save, host restore; decision 0024 | T-24 PR |
 | T-15 | **M2 done.** The party server runs the real agents (`server/app/src/agents.ts`, `BUILDPARTY_MODELS` live, fake or none): buddies with memory in SQLite (`buddy_memory`), the Director on Board events, realize together on the Director's whole GameSoul.md (`ideateFromGameDir`: genre, loop, mechanics, tone, scope and Later survive), T-25's three style frames on the style vote (served at `/game-files/<slug>/.buildparty/style-frames/`), lanes, plan approval or send-back, then a dry harness build on a stand-in kit and a play link at `/play/<slug>/` for everyone. Protocol 2 (`welcome`, `session`, `realize-vote`, `reject-plan`, `skip-wait`, typed card links), Board `setGameSlug`, party scope guard, buddy cap from the host's budget. Client: phase banner with play link and host skip, group vote with style frames and lock, plan approval with send-back, mode picked at creation. Tests: `party-flow.test.ts` and `handoff.test.ts` (in `make app-test`), the three-browser e2e (`make party-e2e`, CI job `party-e2e` in `ci`, video plus screenshots on desktop and phone), harness-live suites `buddy`, `director`, `producer`, `party` (manual, never run yet); decision 0015 | PR #26 + T-15 part 2 PR |
 | T-22 | M3 wave 2: game server manager in `server/gamehost/`: `GameHost` (`start` returns `{url, token}`, `stop`, `status`, `logs`) with a `local` adapter (headless Godot `--server` per party, port pool 9100-9199, memory and CPU caps by a /proc watchdog, 3 crash restarts then `crashed` plus a party notice, structured logs) and an `edgegap` adapter (one deployment per party, on only with `EDGEGAP_TOKEN`, mocked-API tests, `bin/edgegap-push.sh`); `GameManager` (player counts from the proxy, idle stop after 10 min); `/play/:partyId` WebSocket proxy on the app's own origin (wss:// behind TLS, phones need no extra port); protocol `game` server message and `join-world` client message; routes `GET/POST/DELETE /parties/:id/game`, `GET /parties/:id/game/logs`; "Join world" in the web client; image builds every Net game into `/app/worlds/<slug>/{project,web}` (`deploy/build-worlds.sh`), served at `/worlds/<slug>/`; compose test `deploy/worlds-check.sh` in the `image` job (2 parties, 2 separate Godot worlds, one party's token refused by the other's world); `make gamehost-test` (real Godot too); decision 0022. Needs from Mike (optional, for scale): EDGEGAP_TOKEN | T-22 PR |
+| T-19 | M3 wave 2: three multiplayer game kits in `games/_kits/` (platformer from 2d-brario-platformer, arena from 2d-vampire-survivor-roguelike, open-world from 3d-procedural-road-world; MIT, attribution in each `KIT.md`): one hero per connection through `Net`, server-authoritative enemies and pickups, name tags, phone stick and buttons, `WorldState.get_state()`/`set_state()`, `bp_id` on every pointable node. Shared kit helpers in `games/_shared/kit/` (copied by `scripts/game/sync_kit.py`). `scripts/ci/kit_check.py` (server, 2 rendered clients and a late joiner converge; run by `check.sh` and the `check-local` job; screenshots as base64 on CI), `make kits-test`, kits in the CI game matrix (`scripts/ci/game-dir.sh`). The flow and Director recommend `mp-platformer`, `mp-arena`, `mp-open-world` in a party and then play online (playerCount up to 6); decision 0019 | T-19 PR |
+| T-27 | M4 wave 1: accounts with passkeys in `server/auth/` (SimpleWebAuthn 14, mounted at `/auth`, same SQLite): accounts (generated avatar, `isAdmin` only from `ADMIN_ACCOUNT_IDS`), several passkeys per account (Add a device), httpOnly Secure SameSite=Lax session cookie with a fresh id at every sign-in, CSRF (JSON + Origin + Sec-Fetch-Site on every mutating route, `X-CSRF-Token` for signed-in ones); "Save my stuff" makes the account and claims every seat the browser holds (member or host token as proof, one account per member record); My games (`/me/games`: hosted or joined, last played, Continue issues a fresh member token for any device); `AuthProvider` with Discord (on only with `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET`). Web: `/account`, `/me/games`, links on the home page and party panel. Tests: `make auth-test` (in `make test`: software passkey, session fixation, CSRF, claim race, isAdmin escalation, Discord on a mocked OAuth server), `server/app/tests/accounts.test.ts`, and the virtual-authenticator browser test in `party-e2e`; screenshots `docs/screenshots/T-27/`; decision 0027 | T-27 PR |
 
 ## In progress
 
@@ -130,6 +132,27 @@ Every PR updates this file. Workers: read this first, then your task file in
   create and approve pull requests" is off (needs Mike; the play links work
   without it).
 
+## M4: what needs Mike
+
+Optional; accounts work without any of these.
+
+1. **Optional from Mike: Discord app credentials to enable Discord login.**
+   Make an app at <https://discord.com/developers/applications>, OAuth2,
+   add the redirect `<PUBLIC_URL>/auth/oauth/discord/callback`, then set
+   `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` on the party server
+   (Fly secrets or the compose env). Until then the Discord button is hidden.
+2. Your admin account (for T-31 moderation): sign up with a passkey, read
+   your id on the account page (`/account`), and set
+   `ADMIN_ACCOUNT_IDS=<id>` on the party server.
+3. Guesses to confirm: sessions last 30 days; "last played" in My games is
+   the newest of the party's world times (T-24) and its last Board activity;
+   300 passkey ceremonies per client address per minute.
+4. Follow-ups (not T-27): passkeys accept sign-in without user verification
+   (`requireUserVerification: false`, for security keys without a PIN); a
+   host who continues on a new device gets a member token but not a new host
+   token (host-only HTTP routes such as new invites still need the first
+   browser); set Express `trust proxy` on Fly so the rate limit is per person.
+
 ## M2: what needs Mike
 
 M2 works end to end without any of these; each is optional or a test run.
@@ -201,9 +224,10 @@ from one sentence.
   undone), and a failed restart warns the party. Games without the save addon
   get SIGTERM 3 s after the quit request (`saveGraceMs`; follow-up: skip the
   early SIGTERM for games whose session shows the save addon). A Stop during a
-  restore restart wins. For T-19: any `games/<kit>/` with the
-  Net addon is built into the image automatically by `deploy/build-worlds.sh`
-  (import must be error-free). Follow-ups: Edgegap was never run live (no
+  restore restart wins. Any `games/<slug>/` with the Net addon is
+  built into the image by `deploy/build-worlds.sh` (import must be
+  error-free); T-19's kits live in `games/_kits/` and are not built in yet
+  (follow-up: build a party's game from its kit, T-20/T-26). Follow-ups: Edgegap was never run live (no
   token; app-version field names are from the docs); on Edgegap idle stop
   does not apply (no proxy, so no player counts); the CPU cap kills rather
   than throttles; the local token is on the Godot command line (let Net read
@@ -487,6 +511,31 @@ from one sentence.
   the server). Godots started together must not share
   `user://` (shader cache race logs `shader_gles3` errors): mp_check gives
   each process its own `XDG_DATA_HOME`.
+- **Kits (T-19).** `games/_kits/README.md` is the kit contract; decision
+  0019. A party game starts from `cp -r games/_kits/<kit>/. games/<game>/`
+  (the plan's `kit.setup`). For T-20: snapshot with
+  `WorldState.get_state()` before a reload and `set_state()` after;
+  gameplay is in `kit/` scenes and scripts, the only autoloads are `Net`
+  plus the template's `GameManager` and `Sfx` (platformer) which a patch must
+  not touch. For T-21: point at nodes by their `bp_id` meta (`coin_5_7`,
+  `enemy_12`, `beacon_0`, `player_<peer id>`). For T-24: the state is a
+  plain Dictionary with `kit` and `version`; players are keyed by display
+  name and restored when they rejoin; set_state returns false (changing
+  nothing) on a client or for malformed data, so T-24b's Persist fallback
+  can try the next save. T-24b: Persist's README says players are not part of
+  the state, but the kits keep players by name on purpose (stats come back on
+  rejoin); keep that or drop `players` in a STATE_VERSION 2. For T-22: kits take the same server
+  flags as mp-smoke (`--server --port --token`), clients `--url`, `--name`,
+  or `?server=&token=&name=` on the web.
+- **Kit follow-ups (not done in T-19).** Platformer: boss tile skipped (not
+  networked), one level, crumble-block shake client-side. Arena: no level-up
+  upgrades, extra weapons or boss. Open world: no car, no interactive props,
+  smaller world (3 chunks). Party genre mapping is a guess: racing, shooter,
+  sandbox, adventure, puzzle and tower defense keep solo templates and park
+  online play. Kits are not on the preview site yet. The RPG kit from T-08 is
+  still broken (not touched here). GUT downloads are blocked in worker
+  sandboxes (clone `bitwes/Gut` tag v9.6.1 into `addons/gut` to run GUT
+  locally; CI downloads it).
 - **Netcode follow-ups (not done in T-18).** No client interpolation or
   prediction (fine on nearby servers; add before far-away hosting); `wss://`
   needs TLS in front of the game server (T-22); no automatic reconnect

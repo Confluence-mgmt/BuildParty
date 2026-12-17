@@ -18,6 +18,8 @@ console.log(`[buildparty] ${summary}`);
 const app = createPartyServer(config, {
   games,
   agents: (store) => partyAgents({ config, store }),
+  // T-27 My games: last played = the newest world of the party (T-24).
+  lastPlayed: (partyId) => worlds.listWorlds(partyId)[0]?.lastPlayedAt,
   routes: (express, store) =>
     express.use(
       worldsRouter({
