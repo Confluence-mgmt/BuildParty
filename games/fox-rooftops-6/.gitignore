@@ -1,0 +1,24 @@
+# Summer Engine defaults
+.godot/
+# *.import files are import settings + uids for the shipped PNG/JPG/WAV/MP3 assets; commit them
+# once an editor pass has generated them so every clone imports identically.
+*.translation
+.DS_Store
+Thumbs.db
+
+# AI tooling
+.claude/
+.specstory/
+
+# Internal design docs — kept local, not shipped in the template
+docs/
+
+# Summer Engine local-only state (SummerGit, caches, locks)
+.summer/local/
+
+# Dependencies & build output
+node_modules/
+.next/
+
+# Environment
+.env*

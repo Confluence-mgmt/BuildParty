@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "game": "games/fox-rooftops-6",
+  "gameSoul": ".buildparty/GameSoul.md",
+  "styleBible": ".buildparty/style-bible.md",
+  "kit": {
+    "slug": "2d-brario-platformer",
+    "policy": "on-demand",
+    "setup": "scripts/vendor/sync.sh fetch summer-template-2d-brario-platformer && cp -r vendor/summer/templates/2d-brario-platformer/. games/fox-rooftops-6/"
+  },
+  "tasks": [
+    {
+      "id": "P-01",
+      "title": "Make the kit yours",
+      "task": "Turn the starter kit (Side-scrolling platformer (stomp enemies, hazards, a boss, text-file levels)) into \"Lantern Fox\": show the title \"Lantern Fox\" on the first screen, set window/stretch/mode=\"canvas_items\" so it fills a phone screen, and start the player in one level. Camera: Side view that follows the player. Controls: Arrow keys or A/D to move, Space to jump; on-screen buttons on phones. Read .buildparty/GameSoul.md first.",
+      "acceptance": [
+        "The first screen shows the title \"Lantern Fox\"",
+        "The player character is visible in the level"
+      ],
+      "dependsOn": [],
+      "mechanic": false
+    },
+    {
+      "id": "P-02",
+      "title": "Core loop",
+      "task": "Make the core loop playable from start to finish: Eye the next gap between rooftops, time your jump, snag the lantern hanging over it, tumble and retry if you miss, then keep running before dawn breaks. Pitch: You're a fox racing across moonlit rooftops, grabbing glowing lanterns and leaping gaps to reach the last roof before the sun comes up.",
+      "acceptance": [
+        "The input demo's screenshots show one round of the core loop: Eye the next gap between rooftops, time your jump, snag the lantern hanging over it, tumble and retry if you miss, then keep running before dawn breaks.",
+        "The level shows a visible goal or objective"
+      ],
+      "dependsOn": [
+        "P-01"
+      ],
+      "mechanic": true
+    },
+    {
+      "id": "P-03",
+      "title": "Mechanic 1",
+      "task": "Add this mechanic and make it matter in the core loop: Leap across rooftop gaps with well-timed jumps",
+      "acceptance": [
+        "The input demo's screenshots show this mechanic working: Leap across rooftop gaps with well-timed jumps"
+      ],
+      "dependsOn": [
+        "P-02"
+      ],
+      "mechanic": true
+    },
+    {
+      "id": "P-04",
+      "title": "Mechanic 2",
+      "task": "Add this mechanic and make it matter in the core loop: Grab lanterns to light up the path ahead",
+      "acceptance": [
+        "The input demo's screenshots show this mechanic working: Grab lanterns to light up the path ahead"
+      ],
+      "dependsOn": [
+        "P-02"
+      ],
+      "mechanic": true
+    },
+    {
+      "id": "P-05",
+      "title": "Mechanic 3",
+      "task": "Add this mechanic and make it matter in the core loop: Race the dawn timer to the final rooftop",
+      "acceptance": [
+        "The input demo's screenshots show this mechanic working: Race the dawn timer to the final rooftop"
+      ],
+      "dependsOn": [
+        "P-02"
+      ],
+      "mechanic": true
+    },
+    {
+      "id": "P-06",
+      "title": "Art pass",
+      "task": "Apply the style bible (.buildparty/style-bible.md): Chunky pixel art, 16x16 tiles, small bright palette. Palette: #1B1B2F night sky background and outlines, #F2F2F2 text and highlights, #4CB944 rooftops, ground and safe things, #FFC93C the fox and the lanterns, #E84855 danger and enemies. Replace the kit's placeholder look on the main screen.",
+      "acceptance": [
+        "The main screen is mostly in the style bible palette colours",
+        "The look broadly reads as: Chunky pixel art, 16x16 tiles, small bright palette"
+      ],
+      "dependsOn": [
+        "P-02"
+      ],
+      "mechanic": false
+    },
+    {
+      "id": "P-07",
+      "title": "Audio",
+      "task": "Add a looping music track in this mood: Upbeat chiptune loop. Add one short sound for each mechanic.",
+      "acceptance": [
+        "The game plays to the end of the playtest with no audio errors and no other errors",
+        "The screenshots show the game running normally"
+      ],
+      "dependsOn": [
+        "P-02"
+      ],
+      "mechanic": false
+    },
+    {
+      "id": "P-08",
+      "title": "Win screen and length",
+      "task": "Add the win condition and an end screen: Touch the flag on the last rooftop at the end of the level, and the win screen celebrates your fox's dash. Show a win screen with a restart prompt. Tune the level so it takes about 10 minutes. The input demo may spawn the player near the goal (demos run 30 s at most).",
+      "acceptance": [
+        "The input demo reaches the goal and its last screenshot shows a win screen with a restart prompt"
+      ],
+      "dependsOn": [
+        "P-03",
+        "P-04",
+        "P-05",
+        "P-06",
+        "P-07"
+      ],
+      "mechanic": true
+    }
+  ]
+}
