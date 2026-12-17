@@ -68,6 +68,7 @@ Every new task file adds a line here, or `ci` fails (`tests/test_docs.py`).
 - [T-32a-security.md](T-32a-security.md): T-32a: security hardening (accounts, game host, call-outs, game store)
 - [T-32b-edge-cases-budget.md](T-32b-edge-cases-budget.md): T-32b: session edge cases + cost visibility
 - [T-32c-budget-gaps.md](T-32c-budget-gaps.md): T-32c: budget accounting gaps (follow-up to T-32b)
+- [T-26d-export-presets.md](T-26d-export-presets.md): T-26d: server-owned export presets and a sandboxed build origin
 - [T-33-m4-e2e.md](T-33-m4-e2e.md): T-33: M4 integration: publish, discover, remix, republish
 - [T-39-observability.md](T-39-observability.md): T-39: observability
 - [T-40-backups.md](T-40-backups.md): T-40: backups + restore drill
