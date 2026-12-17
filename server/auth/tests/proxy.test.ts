@@ -147,3 +147,28 @@ test("rate limit: per client behind a trusted proxy, and X-Forwarded-For cannot 
   for (let i = 0; i < 2; i++) assert.equal((await start(open.base, `192.0.2.${i}`)).status, 200);
   assert.equal((await start(open.base, "192.0.2.99")).status, 429, "untrusted X-Forwarded-For does not make a new client");
 });
+
+// ------------------------------------------------- review follow-ups (T-27b)
+
+test("production refuses a plain-http PUBLIC_URL off localhost (the cookie would lose Secure)", () => {
+  assert.throws(() => deployOriginFromEnv({ NODE_ENV: "production", PUBLIC_URL: "http://party.example.com" }), /https/);
+  assert.equal(deployOriginFromEnv({ NODE_ENV: "production", PUBLIC_URL: "http://localhost:2567" }).publicUrl, "http://localhost:2567");
+  assert.equal(
+    deployOriginFromEnv({ NODE_ENV: "production", PUBLIC_URL: "http://party.example.com", AUTH_INSECURE_COOKIES: "1" }).publicUrl,
+    "http://party.example.com",
+    "explicit opt-out still allowed",
+  );
+  assert.equal(deployOriginFromEnv({ PUBLIC_URL: "http://party.example.com" }).publicUrl, "http://party.example.com", "dev is fine");
+});
+
+test("TRUSTED_PROXY: Object.prototype names give the clear error, not a TypeError", () => {
+  for (const name of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+    assert.throws(() => parseTrustedProxy(name), /TRUSTED_PROXY/, name);
+  }
+});
+
+test("without PUBLIC_URL, X-Forwarded-Proto from a proxy chain uses the first (client-facing) scheme", async () => {
+  const a = await app({ trustedProxy: parseTrustedProxy("loopback") });
+  const b = new ProxiedBrowser(a.base, PUBLIC, { "x-forwarded-proto": "https, http", "x-forwarded-host": "party.example.com" });
+  assert.equal((await b.req("POST", "/auth/passkey/register/options", { displayName: "Cy" })).status, 200);
+});
