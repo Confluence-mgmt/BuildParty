@@ -4,4 +4,4 @@ export { AuthStore, AUTH_DDL } from "./store.ts";
 export { DiscordProvider, providersFromEnv, type AuthProvider, type ProviderProfile } from "./providers.ts";
 export { avatarSvg, avatarUrl } from "./avatar.ts";
 export { clientAddress, deployOriginFromEnv, parsePublicUrl, parseTrustedProxy, requestOrigin, type DeployOrigin, type TrustedProxy } from "./origin.ts";
-export { isTicket, ticketKey, Tickets, TICKET_PREFIX, TICKET_TTL_SECONDS, type Ticket, type TicketCheck } from "./ticket.ts";
+export { isTicket, ticketKey, Tickets, TICKET_PREFIX, TICKET_TTL_SECONDS, type Ticket, type TicketCheck, type TicketUse } from "./ticket.ts";

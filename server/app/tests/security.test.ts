@@ -12,6 +12,7 @@
  *  e and j: server/gamehost/tests/godot/godot.test.ts, server/gamestore/tests/race.test.ts.)
  */
 import { after, before, test } from "node:test";
+import { createHmac } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, existsSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
@@ -243,11 +244,21 @@ test("d: 20 bad-ticket connects to /play leave all slots free and count no playe
   assert.equal(games.view(p.partyId)?.players, 0, "no player counted");
   // Another client's failures have their own budget (the limit is per client, not global).
   assert.equal((await upgrade(`/play/${p.partyId}`, { "x-forwarded-for": "203.0.113.67" })).status, 401);
-  // All 16 slots are free: 16 holders of a real ticket get in at once.
+  // All 16 slots are free: 16 holders of real tickets get in at once (4 per member at most).
   const url = game.url;
   assert.match(url, new RegExp(`^/play/${p.partyId}\\?ticket=bpt1\\.`));
-  const held = await Promise.all(Array.from({ length: 16 }, () => upgrade(url)));
+  const tickets = [0, 1, 2, 3].map((i) => {
+    const token = `seat-${i}-${p.partyId}-token-for-the-test`;
+    app.store.createMemberToken(p.partyId, `m_cap${i}`, token);
+    return app.store.issueTicket(p.partyId, `m_cap${i}`, token).ticket;
+  });
+  // A fifth connection for one member is refused, whichever of their tickets it uses.
+  const extra = app.store.issueTicket(p.partyId, "m_cap0", `seat-0-${p.partyId}-token-for-the-test`, 7200).ticket;
+  const held = await Promise.all(tickets.flatMap((t) => Array.from({ length: 4 }, () => upgrade(`/play/${p.partyId}?ticket=${encodeURIComponent(t)}`))));
   assert.deepEqual(held.map((h) => h.status), Array(16).fill(101));
+  const fifth = await upgrade(`/play/${p.partyId}?ticket=${encodeURIComponent(extra)}`);
+  assert.equal(fifth.status, 429, "a member's second ticket shares the cap");
+  fifth.sock.destroy();
   for (const h of held) h.sock.destroy();
   await until(() => games.view(p.partyId)?.players === 0, "slots freed", 5000);
   // And a real player plays.
@@ -280,7 +291,12 @@ test("i: forged, expired, unbound, revoked or another party's tickets are refuse
   // Signed with the real key but bound to no token, or to a token that is not this member's.
   const unbound = store.tickets.issue(p.partyId, mid).ticket;
   const wrongSource = store.issueTicket(p.partyId, mid, "not-a-real-token").ticket;
-  const bad = { expired, forgedKey, tampered, otherParty, unbound, wrongSource, junk: "bpt1.x.y" };
+  // The same signature spelt differently (base64url decoding forgives it), and a ticket that says nothing about what it opens.
+  const respelt = `${good}=`;
+  const noUsePayload = Buffer.from(JSON.stringify({ p: p.partyId, m: mid, e: 9_999_999_999, s: source })).toString("base64url");
+  const noUse = `bpt1.${noUsePayload}.${createHmac("sha256", ticketKey(store.sqlite)).update("ticket").update("\0").update(noUsePayload).digest("base64url")}`;
+  assert.equal(store.tickets.verify(noUse).ok, false);
+  const bad = { expired, forgedKey, tampered, otherParty, unbound, wrongSource, respelt, noUse, junk: "bpt1.x.y" };
   assert.equal(store.tickets.verify(expired, p.partyId).ok, false);
 
   // Member routes take the member's token, never a ticket (tickets travel in URLs).

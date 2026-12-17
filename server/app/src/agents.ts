@@ -663,7 +663,11 @@ export class PartyAgents implements BuddyGateway {
         contentLevel: () => this.safety.partyLevel(this.partyId),
       }),
       gameDir: result.gameDir,
-      urlFor: (f) => `${base}/game-files/${encodeURIComponent(result.slug)}/${f.file.split("/").map(encodeURIComponent).join("/")}`,
+      // T-32a: a signed link: style frames are the party's until the game is shown in the gallery.
+      urlFor: (f) => {
+        const path = `/game-files/${encodeURIComponent(result.slug)}/${f.file.split("/").map(encodeURIComponent).join("/")}`;
+        return `${base}${path}?sig=${this.deps.store.tickets.signForever(path)}`;
+      },
     });
     const realize = new RealizeSession({
       link: this.link,
