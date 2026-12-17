@@ -59,6 +59,7 @@ Every new task file adds a line here, or `ci` fails (`tests/test_docs.py`).
 - [T-26-world-e2e.md](T-26-world-e2e.md): T-26: M3 integration: three friends build live, end to end
 - [T-26b-secrets.md](T-26b-secrets.md): T-26b: game processes never see app secrets, plus four small fixes
 - [T-26c-game-isolation.md](T-26c-game-isolation.md): T-26c: party game code runs isolated from the app (own uid and namespaces)
+- [T-26e-harness-sandbox.md](T-26e-harness-sandbox.md): T-26e: the studio harness sandbox sees only its workspace
 - [T-27-accounts.md](T-27-accounts.md): T-27: accounts (passkeys) + claiming guest identities
 - [T-28-game-store.md](T-28-game-store.md): T-28: game store (one git repo per game) + export
 - [T-29-gallery.md](T-29-gallery.md): T-29: gallery and recipe pages
