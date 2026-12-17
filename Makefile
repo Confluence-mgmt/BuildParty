@@ -1,4 +1,4 @@
-.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live budget-test
+.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test gallery-test safety-test budget-test
+test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test gallery-test safety-test remix-test budget-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
@@ -40,6 +40,14 @@ gamehost-test:
 # export zip contents and README; the harness on a store workspace; the
 # migration of studio games on a fixture monorepo), then the acceptance check:
 # exported smoke and platformer games import headless in Godot 4.6.3 with 0 errors.
+# T-30 remix (server/remix): typecheck, the 3-generation credit chain, unpublished
+# and deleted originals, the license block. The routes are in make app-test, the
+# Director's remix opening in make director-test, the browser flow in make party-e2e.
+remix-test:
+	test -d server/gamestore/node_modules || (cd server/gamestore && npm ci --no-audit --no-fund --loglevel=error)
+	cd server/remix && npm ci --no-audit --no-fund --loglevel=error
+	cd server/remix && npm run typecheck && npm test
+
 gamestore-test:
 	test -d server/harness/node_modules || (cd server/harness && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/gamestore && npm ci --no-audit --no-fund --loglevel=error
@@ -216,7 +224,7 @@ app-test-deps:
 # in app/web/test-results/party-e2e/. CI job `party-e2e`.
 party-e2e:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
-	for d in server/flow server/harness server/assets server/auth server/worlds server/gamestore server/gallery server/safety server/agents/buddy server/agents/director server/agents/producer server/agents/feedback server/agents/callout server/app app/web; do \
+	for d in server/flow server/harness server/assets server/auth server/worlds server/gamestore server/gallery server/safety server/remix server/agents/buddy server/agents/director server/agents/producer server/agents/feedback server/agents/callout server/app app/web; do \
 	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
 	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
 	cd app/web && npx playwright test -c playwright.party.config.ts --trace off

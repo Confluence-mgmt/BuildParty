@@ -39,7 +39,26 @@ export interface DirectorOptions {
   /** Called when the group has a game (T-15 hands it to the Producer). */
   onDone?: (result: DirectorResult) => void | Promise<void>;
   log?: (line: string) => void;
+  /**
+   * T-30: the party is remixing a published game. Read when ideate starts:
+   * the Director opens with the original as the base pitch and asks what to
+   * change, and writes the GameSoul into the remix's own folder.
+   */
+  remix?: () => RemixBase | undefined;
 }
+
+/** The original game a remix starts from (server/remix's frozen record). */
+export interface RemixBase {
+  /** The remix game's id: its folder under gamesRoot, where the new GameSoul goes. */
+  gameId: string;
+  title: string;
+  pitch: string;
+  genre?: string;
+  mechanics: string[];
+}
+
+/** The base card of a remix: the Director's pitch card that links the remix game. */
+const isRemixBase = (c: Card, gameId: string) => c.authorId === DIRECTOR && c.kind === "pitch" && linkValues(c, "game").includes(gameId);
 
 const isVibe = (c: Card) => c.authorId === DIRECTOR && c.kind === "idea" && linkValues(c, "vibe").length > 0;
 const vibeIdOf = (c: Card) => linkValues(c, "vibe")[0];
@@ -58,6 +77,8 @@ export class Director {
   result?: DirectorResult;
   /** Last error from writing the GameSoul, for the room to show. */
   error?: string;
+  /** T-30: the original this party is remixing (set when ideate starts). */
+  remixing?: RemixBase;
 
   private link?: DirectorLink;
   private timers: Timers;
@@ -234,6 +255,8 @@ export class Director {
     this.voteIds = [];
     this.round = 1;
     this.baseId = undefined;
+    this.remixing = this.o.remix?.();
+    if (this.remixing) return this.startRemix();
     if (this.mode === "everyone") {
       // Director merges still on the Board (e.g. switching back) are reused as the vote.
       const open = candidates(s).filter((c) => c.authorId === DIRECTOR && c.kind === "merged");
@@ -268,7 +291,7 @@ export class Director {
       case "collect":
         return this.mode === "leader" ? this.leaderCollect() : this.everyoneCollect();
       case "review":
-        return this.leaderReview();
+        return this.remixing ? this.remixReview() : this.leaderReview();
       case "vibes":
         return this.vibesVote();
       case "vote":
@@ -385,14 +408,17 @@ export class Director {
     if (!outcome) return;
     switch (outcome.kind) {
       case "winner":
+        if (this.remixing) return this.remixWith([outcome.cardId]);
         return this.finish(outcome.cardId);
       case "runoff":
         return this.openVote(outcome.cardIds, this.round + 1);
       case "leader-decides":
         // Group votes only run in everyone and inspire mode (a switch to leader mode restarts in collect).
+        if (this.remixing) return this.remixWith([outcome.cardIds[0]]);
         return this.finish(outcome.cardIds[0]);
       case "no-votes":
         // Nobody voted before the wait ran out: the first card on the Board wins [guess, so a vote always ends].
+        if (this.remixing) return this.remixWith([outcome.cardIds[0]]);
         return this.finish(outcome.cardIds[0]);
     }
   }
@@ -415,12 +441,19 @@ export class Director {
     if (this.o.model) {
       try {
         const ideas = s.cards.filter((c) => c.authorId !== DIRECTOR && (c.kind === "idea" || c.kind === "pitch")).map((c) => ({ title: c.title, oneLine: c.oneLine }));
+        // T-30: the twists are on the original, so the model sees it first.
+        if (this.remixing) ideas.unshift({ title: `The game being remixed: ${this.remixing.title}`, oneLine: this.remixing.pitch });
         pitches = validatePitches(await this.o.model.inspire({ vibe: { id: vibe.id, label: vibe.oneLine }, ideas }));
       } catch (e) {
         this.o.log?.(`[director] inspire model failed, using built-in pitches: ${(e as Error).message}`);
       }
     }
     pitches ??= inspirePitches(vibe.id);
+    if (this.remixing) {
+      // T-30: in a remix the inspire pitches are twists on the original.
+      const t = this.remixing.title;
+      pitches = pitches.map((p) => ({ title: clip(`${t}: ${p.title}`, TITLE_MAX), oneLine: p.oneLine }));
+    }
     const ids = pitches
       .map((p) => this.addCard("pitch", p.title, p.oneLine, [{ kind: "card", value: pick.id }, { kind: "vibe", value: vibe.id }]))
       .filter((x): x is string => !!x);
@@ -512,6 +545,11 @@ export class Director {
     this.timedOut = false;
     // The leader's vote decides each suggestion, whatever the others voted; no vote is a pass.
     const accepted = fresh.filter((c) => c.votes[leaderId] === 1);
+    return this.foldInto(base, accepted);
+  }
+
+  /** The base pitch plus the accepted cards, as one merged card that wins (T-15b: parked add-ons are not promised). */
+  private async foldInto(base: Card, accepted: Card[]): Promise<void> {
     if (!accepted.length) return this.finish(base.id, []);
     // T-15b: an accepted add-on that GameSoul parks in Later (scope creep, or a
     // fourth mechanic) stays a parent of the merged card but is not folded into
@@ -536,6 +574,89 @@ export class Director {
     return this.finish(id ?? base.id, accepted);
   }
 
+  // ------------------------------------------------------------ remix (T-30)
+
+  /** Posts (once) the original as the base pitch and asks what to change. */
+  private async startRemix(): Promise<void> {
+    const r = this.remixing!;
+    const s = this.board();
+    const found = s.cards.find((c) => isRemixBase(c, r.gameId));
+    this.baseId = found?.id ?? this.addCard("pitch", `Remix: ${r.title}`, r.pitch, [{ kind: "game", value: r.gameId }]);
+    const intro = `Here's what this game is: "${clip(r.title, 60)}", ${clip(r.pitch, 140)}. What do you want to change?`;
+    if (this.mode === "inspire") {
+      this.stage = "vibes";
+      if (!s.cards.some(isVibe)) {
+        for (const v of VIBE_CHIPS) this.addCard("idea", `Vibe: ${v.title}`, v.oneLine, [{ kind: "vibe", value: v.id }]);
+      }
+      this.arm(this.timeouts.voteMs);
+      this.status(`${intro} Pick a vibe for your twist: +1 the one that pulls you most.`);
+      return;
+    }
+    // Everyone and leader: changes are cards on top of the base; the group (or the leader) decides each one.
+    this.stage = "review";
+    this.arm(this.timeouts.pitchMs);
+    this.status(
+      this.mode === "leader"
+        ? `${intro} Tell your buddy; ${this.name(this.leaderId(s))} decides each change.`
+        : `${intro} Tell your buddy, then +1 or -1 each change. +1 the base to keep it as it is.`,
+    );
+  }
+
+  /**
+   * Changes to the base in a remix. Leader mode: the leader's own pitches and
+   * ideas are in, everyone else's (and fix cards for worries) are the
+   * leader's +1 or -1. Everyone mode: a change is in when its votes, with its
+   * author counted as a yes, come out above zero; a tie goes to the host's vote.
+   */
+  private async remixReview(): Promise<void> {
+    const s = this.board();
+    const base = this.card(this.baseId, s);
+    if (!base) return;
+    const members = new Set(s.members.map((m) => m.id));
+    const connected = this.connectedIds(s);
+    if (this.mode === "leader") {
+      const leaderId = this.leaderId(s);
+      const suggestions = this.suggestions(s);
+      const fresh = this.board();
+      const others = suggestions.map((c) => this.card(c.id, fresh)!).filter(Boolean);
+      const own = fresh.cards.filter((c) => c.id !== base.id && c.authorId === leaderId && (c.kind === "pitch" || c.kind === "idea"));
+      const undecided = others.filter((c) => c.votes[leaderId] === undefined);
+      const spoke = new Set([...fresh.cards.map((c) => c.authorId), ...Object.keys(base.votes)]);
+      const quiet = this.connectedIds(fresh).filter((id) => !spoke.has(id));
+      if ((undecided.length || quiet.length) && !this.timedOut) {
+        if (undecided.length) this.status(`${this.name(leaderId)}: +1 a change to take it, -1 to pass (${undecided.length} left).`);
+        return;
+      }
+      this.timedOut = false;
+      return this.remixWith([...own, ...others.filter((c) => c.votes[leaderId] === 1)].map((c) => c.id));
+    }
+    const changes = s.cards.filter((c) => c.id !== base.id && members.has(c.authorId) && (c.kind === "pitch" || c.kind === "idea"));
+    // Speaking up = a change of your own, a vote on the base ("keep it as it is"), or a vote on someone's change.
+    const spoke = new Set([...changes.map((c) => c.authorId), ...Object.keys(base.votes), ...changes.flatMap((c) => Object.keys(c.votes))]);
+    const quiet = connected.filter((id) => !spoke.has(id));
+    const unvoted = changes.filter((c) => connected.some((id) => id !== c.authorId && c.votes[id] === undefined));
+    if ((quiet.length || unvoted.length) && !this.timedOut) {
+      if (changes.length) this.status(`+1 or -1 each change (${unvoted.length} still open). +1 the base to keep it as it is.`);
+      return;
+    }
+    this.timedOut = false;
+    const hostId = s.party.hostId;
+    const accepted = changes.filter((c) => {
+      const n = score(c) + (c.votes[c.authorId] === undefined ? 1 : 0);
+      return n > 0 || (n === 0 && c.votes[hostId] === 1);
+    });
+    return this.remixWith(accepted.map((c) => c.id));
+  }
+
+  /** The original plus the accepted changes wins. */
+  private async remixWith(ids: string[]): Promise<void> {
+    const s = this.board();
+    const base = this.card(this.baseId, s);
+    if (!base) return;
+    const accepted = ids.map((id) => this.card(id, s)).filter((c): c is Card => !!c && c.id !== base.id);
+    return this.foldInto(base, accepted);
+  }
+
   // ------------------------------------------------------------ the winner
 
   private async finish(winnerId: string, addOns?: Card[]): Promise<void> {
@@ -555,6 +676,7 @@ export class Director {
         vibeId: this.vibeId,
         gamesRoot: this.o.gamesRoot,
         briefModel: this.o.model?.brief,
+        ...(this.remixing ? { slug: this.remixing.gameId, remix: { genre: this.remixing.genre, mechanics: this.remixing.mechanics } } : {}),
       });
       this.result = { winnerId, slug: out.slug, gameDir: out.gameDir, files: out.files };
     } catch (e) {
