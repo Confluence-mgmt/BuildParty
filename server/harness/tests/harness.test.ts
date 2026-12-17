@@ -1,6 +1,6 @@
 // T-05 acceptance checks with fake models (no API key, no Godot).
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { FakeChecks, FakeJudge, FakeLead, FakeWorker } from "../src/fake.ts";
@@ -160,4 +160,30 @@ test("not a game folder: clean error result", async () => {
 test("the repo's games/smoke is never touched by tests", () => {
   assert.equal(existsSync(join(SMOKE, "HARNESS_FAKE.txt")), false);
   assert.match(readFileSync(join(SMOKE, "player.gd"), "utf8"), /const SPEED := 240\.0/);
+});
+
+test("a verdict that says pass but fails or skips a criterion is not a pass", async () => {
+  const g = scratchGame();
+  const worker = new FakeWorker([(t) => t.write("a.txt", "x")]);
+  const judge = new FakeJudge((i) => ({
+    pass: true,
+    score: 9,
+    reasons: ["Looks fine overall."],
+    criteria: [{ criterion: i.acceptance[0], pass: false, reason: "sprite is blue" }],
+  }));
+  const r = await runHarness(opts(g, { acceptance: ["sprite is red", "speed test passes"] }), { lead: new FakeLead(), worker, judge, checks: new FakeChecks() });
+  assert.equal(r.status, "failed");
+  assert.ok(r.attempts.every((a) => a.outcome === "judge_failed"));
+  assert.equal(r.merged, false);
+});
+
+test("symlinks written by a worker are rejected before checks run", async () => {
+  const g = scratchGame();
+  const worker = new FakeWorker([(_t, i) => symlinkSync("/etc/passwd", join(i.copyDir, "data.txt"))]);
+  const checks = new FakeChecks();
+  const r = await runHarness(opts(g), { lead: new FakeLead(), worker, judge: new FakeJudge(), checks });
+  assert.equal(r.status, "failed");
+  assert.equal(checks.calls.length, 0);
+  assert.match(r.attempts[0].feedback!, /Symlinks are not allowed/);
+  assert.equal(existsSync(join(g.game, "data.txt")), false);
 });

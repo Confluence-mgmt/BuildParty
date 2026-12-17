@@ -19,6 +19,8 @@ const USAGE = `usage: harness run --game <dir> --task "<text>" [options]
   --no-merge          do not merge a passing copy back into the game
   --keep              keep worker copies
   --fake              fake models and checks (no API key, no Godot)
+  --allow-unisolated  run checks even where Linux namespaces are unavailable
+                      (network and filesystem confinement then not enforced)
 `;
 
 export async function main(argv: string[]): Promise<number> {
@@ -44,6 +46,7 @@ export async function main(argv: string[]): Promise<number> {
         "no-merge": { type: "boolean" },
         keep: { type: "boolean" },
         fake: { type: "boolean" },
+        "allow-unisolated": { type: "boolean" },
       },
     }));
   } catch (e) {
@@ -68,7 +71,7 @@ export async function main(argv: string[]): Promise<number> {
       process.stderr.write("ANTHROPIC_API_KEY is not set. Use --fake for a dry run.\n");
       return 2;
     }
-    const checks = new GodotChecks();
+    const checks = new GodotChecks({ allowUnisolated: values["allow-unisolated"] });
     checks.prepare(values.game);
     deps = { lead: new ClaudeLead(), worker: new ClaudeWorker(), judge: new ClaudeJudge(), checks };
   }

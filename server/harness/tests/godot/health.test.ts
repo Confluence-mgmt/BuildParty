@@ -20,7 +20,7 @@ const display = !!process.env.DISPLAY || spawnSync("which", ["xvfb-run"]).status
 
 test("health check rejects a worker copy whose script no longer parses", { skip, timeout: 15 * 60_000 }, async () => {
   const g = scratchGame();
-  const checks = new GodotChecks({ timeoutMs: 8 * 60_000 });
+  const checks = new GodotChecks({ timeoutMs: 8 * 60_000, allowUnisolated: true });
   checks.prepare(g.game, { templates: false });
   const copy = createWorkerCopy(g.game, join(g.work, "broken", "smoke"));
   writeFileSync(join(copy, "player.gd"), readFileSync(join(copy, "player.gd"), "utf8") + "\nfunc broken(:\n");
@@ -35,7 +35,7 @@ test("health check rejects a worker copy whose script no longer parses", { skip,
 
 test("health check passes an unchanged copy and produces a screenshot", { skip: skip || (!templates && "no web export templates") || (!display && "no display or xvfb-run"), timeout: 15 * 60_000 }, async () => {
   const g = scratchGame();
-  const checks = new GodotChecks({ timeoutMs: 8 * 60_000 });
+  const checks = new GodotChecks({ timeoutMs: 8 * 60_000, allowUnisolated: true });
   checks.prepare(g.game);
   const copy = createWorkerCopy(g.game, join(g.work, "ok", "smoke"));
   const r = await checks.run(copy, join(g.out, "ok"));

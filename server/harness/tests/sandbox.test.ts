@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -65,7 +65,7 @@ test("network none: no connections, not even to localhost", async () => {
 });
 
 test("network none can be made mandatory", { skip: netnsAvailable() && "netns available here" }, async () => {
-  await assert.rejects(runSandboxed("true", [], { ...base, requireNetworkIsolation: true }), /isolation required/);
+  await assert.rejects(runSandboxed("true", [], { ...base, requireIsolation: true }), /isolation required/);
 });
 
 test("network allowlist: listed hosts pass, others get 403", async () => {
@@ -77,6 +77,57 @@ test("network allowlist: listed hosts pass, others get 403", async () => {
   const allowed = await runSandboxed("bash", ["-c", code], { ...base, network: { mode: "allowlist", hosts: ["127.0.0.1"] } });
   assert.equal(allowed.stdout.trim(), "200");
   assert.match(readFileSync(logFile, "utf8"), /\[proxy\] DENY GET 127\.0\.0\.1/);
+});
+
+test("host secrets do not reach sandboxed processes", async () => {
+  process.env.ANTHROPIC_API_KEY_TEST_LEAK = "sk-ant-should-not-leak";
+  const saved = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = "sk-ant-real-key-should-not-leak";
+  try {
+    const r = await runSandboxed("env", [], { ...base, env: { GODOT: "/x/godot" } });
+    assert.doesNotMatch(r.stdout, /sk-ant/);
+    assert.match(r.stdout, /^GODOT=\/x\/godot$/m);
+    assert.match(r.stdout, /^PATH=/m);
+  } finally {
+    delete process.env.ANTHROPIC_API_KEY_TEST_LEAK;
+    if (saved === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = saved;
+  }
+});
+
+test("filesystem: writes land only in the writable dirs", { skip: !netnsAvailable() && "no unprivileged namespaces here" }, async () => {
+  const root = mkdtempSync(join(tmpdir(), "bp-fs-"));
+  const ok = join(root, "copy");
+  const outside = join(root, "outside");
+  mkdirSync(ok);
+  mkdirSync(outside);
+  const script = [
+    `echo a > ${ok}/inside.txt && echo INSIDE_OK`,
+    `echo b > ${outside}/escape.txt 2>/dev/null || echo OUTSIDE_BLOCKED`,
+    `echo c > $HOME/.bp-escape 2>/dev/null || echo HOME_BLOCKED`,
+    `echo d > /tmp/scratch.txt && echo TMP_PRIVATE`,
+  ].join("; ");
+  const r = await runSandboxed("bash", ["-c", script], {
+    ...base,
+    filesystem: { writable: [ok], tmpDir: join(root, "tmp") },
+    requireIsolation: true,
+  });
+  assert.equal(r.filesystem, "confined");
+  assert.match(r.stdout, /INSIDE_OK/);
+  assert.match(r.stdout, /OUTSIDE_BLOCKED/);
+  assert.match(r.stdout, /HOME_BLOCKED/);
+  assert.match(r.stdout, /TMP_PRIVATE/);
+  assert.ok(existsSync(join(ok, "inside.txt")));
+  assert.equal(existsSync(join(outside, "escape.txt")), false);
+  assert.equal(existsSync("/tmp/scratch.txt") && readFileSync("/tmp/scratch.txt", "utf8") === "d\n", false);
+  assert.ok(existsSync(join(root, "tmp/scratch.txt")), "the process's /tmp is the private tmp dir");
+});
+
+test("filesystem policy without namespaces: refused when required", { skip: netnsAvailable() && "namespaces available here" }, async () => {
+  await assert.rejects(
+    runSandboxed("true", [], { ...base, filesystem: { writable: [dir], tmpDir: join(dir, "t") }, requireIsolation: true }),
+    /isolation required/,
+  );
 });
 
 test("allowlist matching covers subdomains only", () => {

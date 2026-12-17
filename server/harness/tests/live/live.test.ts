@@ -1,6 +1,6 @@
 // Live end to end: real Claude lead, worker and judge, real Godot checks.
-// Skips unless ANTHROPIC_API_KEY is set. Costs real money (a few dollars per
-// run, capped by the budgets below). Run: BP_LIVE=1 npm run test:live
+// Skips unless BP_LIVE=1 and ANTHROPIC_API_KEY are both set. Costs real money
+// (a few dollars per run, capped by the budgets below). Run: make harness-live
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { GodotChecks } from "../../src/checks.ts";
@@ -8,7 +8,8 @@ import { ClaudeJudge, ClaudeLead, ClaudeWorker } from "../../src/claude.ts";
 import { runHarness } from "../../src/harness.ts";
 import { scratchGame } from "../helpers.ts";
 
-const skip = !process.env.ANTHROPIC_API_KEY && "ANTHROPIC_API_KEY not set";
+const skip =
+  (process.env.BP_LIVE !== "1" && "BP_LIVE=1 not set") || (!process.env.ANTHROPIC_API_KEY && "ANTHROPIC_API_KEY not set");
 const deps = () => {
   const checks = new GodotChecks();
   return { lead: new ClaudeLead(), worker: new ClaudeWorker(), judge: new ClaudeJudge(), checks };
@@ -46,14 +47,14 @@ test("live: an impossible task ends as a clean failure after 3 attempts", { skip
       acceptance: ["A photorealistic open world with 1000 distinct quests is visible on screen"],
       artifactsDir: g.out,
       workRoot: g.work,
-      caps: { taskUsd: 6, workerUsd: 1.5, workerTurns: 25 },
+      // Enough budget for 3 full attempts, so the stuck rule (not the budget) ends it.
+      caps: { taskUsd: 12, taskTurns: 300, workerUsd: 2.5, workerTurns: 40 },
     },
     d,
   );
   console.log(JSON.stringify({ status: r.status, attempts: r.attempts.map((a) => a.outcome), report: r.failureReport }, null, 2));
-  assert.notEqual(r.status, "passed");
-  assert.notEqual(r.status, "error", r.error);
+  assert.equal(r.status, "failed", r.error ?? r.failureReport);
+  assert.equal(r.attempts.length, 3);
   assert.equal(r.merged, false);
-  if (r.status === "failed") assert.equal(r.attempts.length, 3);
-  assert.ok(r.failureReport);
+  assert.match(r.failureReport!, /after 3 attempt/);
 });

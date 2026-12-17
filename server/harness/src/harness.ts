@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { Budget, overCaps } from "./budget.ts";
 import { readGameSoul, REPO_ROOT, tail } from "./checks.ts";
 import { log as logLine } from "./sandbox.ts";
-import { allChanged, changedFiles, createWorkerCopy, diffText, isGameDir, mergeBack } from "./workspace.ts";
+import { allChanged, changedFiles, changedSymlinks, createWorkerCopy, diffText, isGameDir, mergeBack, snapshot, type Snapshot } from "./workspace.ts";
 import type {
   AttemptRecord, BudgetCaps, CheckRunner, HarnessResult, JudgeAgent, LeadAgent, Plan, Verdict, WorkerAgent,
 } from "./types.ts";
@@ -112,7 +112,11 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
 
       const changes = changedFiles(gameDir, copyDir);
       rec.changedFiles = allChanged(changes);
-      if (rec.changedFiles.length) {
+      const links = changedSymlinks(copyDir, changes);
+      let snap: Snapshot | undefined;
+      if (rec.changedFiles.length && !links.length) {
+        // Freeze the worker's changes before any check runs code in the copy.
+        snap = snapshot(copyDir, changes);
         const diff = diffText(gameDir, copyDir, changes);
         rec.diffPath = lastDiff = join(attemptDir, "changes.diff");
         writeFileSync(rec.diffPath, diff);
@@ -132,6 +136,13 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
         rec.outcome = "no_changes";
         rec.feedback = feedback = "The previous attempt changed no files.";
         log(`[harness] attempt ${n}: no changes`);
+        continue;
+      }
+
+      if (links.length || !snap) {
+        rec.outcome = "checks_failed";
+        rec.feedback = feedback = `Symlinks are not allowed in a game (${links.join(", ")}). Use real files.`;
+        log(`[harness] attempt ${n}: symlinks rejected: ${links.join(", ")}`);
         continue;
       }
 
@@ -162,10 +173,10 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
       budget.add("judge", j.usage);
       rec.verdict = verdict = j.verdict;
       log(`[judge] attempt ${n}: pass=${j.verdict.pass} score=${j.verdict.score} ${j.verdict.reasons.join(" ")}`);
-      if (j.verdict.pass) {
+      if (verdictPasses(j.verdict, plan.acceptance)) {
         rec.outcome = "passed";
         if (opts.merge !== false) {
-          mergeBack(copyDir, gameDir, changes);
+          mergeBack(snap, gameDir);
           merged = true;
           log(`[harness] merged ${rec.changedFiles.length} file(s) into ${gameDir}`);
         }
@@ -184,6 +195,15 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
     log(`[harness] error: ${error}`);
   }
   return finish();
+}
+
+/**
+ * A pass needs the judge's overall pass AND one passing entry per acceptance
+ * criterion: a verdict that says pass while marking a criterion failed, or
+ * skips one, does not count.
+ */
+export function verdictPasses(v: Verdict, acceptance: string[]): boolean {
+  return v.pass && v.criteria.length === acceptance.length && v.criteria.every((c) => c.pass);
 }
 
 function failureReport(status: string, attempts: AttemptRecord[], error?: string): string {

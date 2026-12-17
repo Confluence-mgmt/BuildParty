@@ -4,7 +4,7 @@
 // worktrees, because a game folder is not always its own git repo yet).
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, lstatSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
 /** Paths (relative to the game root) the harness never copies, diffs or merges. */
@@ -47,7 +47,7 @@ export function listFiles(root: string): string[] {
 
 function hashFile(p: string): string {
   const st = lstatSync(p);
-  if (st.isSymbolicLink()) return "link";
+  if (st.isSymbolicLink()) return "link:" + readlinkSync(p);
   return createHash("sha256").update(readFileSync(p)).digest("hex");
 }
 
@@ -89,15 +89,39 @@ export function diffText(baseDir: string, copyDir: string, changes: Changes): st
   return out;
 }
 
-/** Apply a passing worker copy back onto the game folder. */
-export function mergeBack(copyDir: string, gameDir: string, changes: Changes): void {
+/** Changed paths in the copy that are symlinks (never merged). */
+export function changedSymlinks(copyDir: string, changes: Changes): string[] {
+  return [...changes.added, ...changes.modified].filter((f) => lstatSync(join(copyDir, f)).isSymbolicLink());
+}
+
+/**
+ * The worker's changes, read once, before any check runs code in the copy.
+ * The merge writes exactly these bytes, so what lands is what was diffed and
+ * judged, whatever the copy looks like after the checks.
+ */
+export interface Snapshot {
+  changes: Changes;
+  contents: Map<string, Buffer>;
+}
+
+export function snapshot(copyDir: string, changes: Changes): Snapshot {
+  const contents = new Map<string, Buffer>();
   for (const f of [...changes.added, ...changes.modified]) {
+    const src = join(copyDir, f);
+    if (lstatSync(src).isSymbolicLink()) throw new Error(`refusing to snapshot symlink ${f}`);
+    contents.set(f, readFileSync(src));
+  }
+  return { changes, contents };
+}
+
+/** Apply a passing worker snapshot onto the game folder. */
+export function mergeBack(snap: Snapshot, gameDir: string): void {
+  const { changes, contents } = snap;
+  for (const [f, data] of contents) {
     const dest = join(gameDir, f);
     assertInside(gameDir, dest);
     mkdirSync(dirname(dest), { recursive: true });
-    const src = join(copyDir, f);
-    if (lstatSync(src).isSymbolicLink()) throw new Error(`refusing to merge symlink ${f}`);
-    writeFileSync(dest, readFileSync(src));
+    writeFileSync(dest, data);
   }
   for (const f of changes.deleted) {
     const dest = join(gameDir, f);

@@ -41,3 +41,17 @@ test("shell, web and sub-agent tools are refused", () => {
     assert.equal(guard(t, { command: "echo hi > /tmp/x" }).allow, false, t);
   }
 });
+
+test("glob patterns cannot reach outside the copy", () => {
+  for (const pattern of ["/home/**/*", "../../**", "src/../../x", "~/.ssh/*"]) {
+    assert.equal(guard("Glob", { pattern }).allow, false, pattern);
+  }
+  assert.equal(guard("Grep", { pattern: "key", glob: "/etc/*" }).allow, false);
+  assert.equal(guard("Grep", { pattern: "key", glob: "**/*.gd" }).allow, true);
+  assert.equal(guard("Glob", { pattern: "scenes/**/*.tscn" }).allow, true);
+});
+
+test("names starting with two dots inside the copy are fine; missing paths at / resolve right", () => {
+  assert.equal(guard("Write", { file_path: join(copy, "..hidden.gd") }).allow, true);
+  assert.equal(guard("Write", { file_path: "/nonexistent-bp/x" }).allow, false);
+});

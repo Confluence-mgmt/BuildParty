@@ -1,15 +1,33 @@
 // ProcessSandbox: every process the harness spawns (Godot, check scripts) goes
 // through runSandboxed. It enforces a wall-clock timeout (kills the whole
-// process group), CPU-seconds and address-space caps (prlimit), and network
-// rules: "none" puts the process in its own empty network namespace
-// (unshare -rn); "allowlist" routes HTTP(S) through a local proxy that only
-// lets listed hosts through. Every run is appended to a log file.
+// process group), CPU-seconds and address-space caps (prlimit), a minimal
+// environment (no API keys), and isolation through Linux namespaces:
+// - network "none": own empty network namespace (unshare -n);
+// - network "allowlist": HTTP(S) through a local proxy that only forwards
+//   listed hosts (cooperative: it relies on proxy variables);
+// - filesystem: own mount namespace (unshare -m) where every mount is
+//   read-only except the listed writable dirs, with a private /tmp
+//   (src/confine.sh).
+// Every run is appended to a log file.
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { startAllowlistProxy } from "./netproxy.ts";
 
 export type NetworkPolicy = { mode: "none" } | { mode: "allowlist"; hosts: string[] } | { mode: "open" };
+
+const CONFINE = fileURLToPath(new URL("./confine.sh", import.meta.url));
+
+/** Host variables a sandboxed process may inherit. Everything else (API keys, tokens) is dropped. */
+export const ENV_ALLOW = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "DISPLAY", "XAUTHORITY"];
+
+export interface FilesystemPolicy {
+  /** The only places the process may write. */
+  writable: string[];
+  /** Host dir mounted as the process's private /tmp. */
+  tmpDir: string;
+}
 
 export interface SandboxOptions {
   cwd?: string;
@@ -22,8 +40,13 @@ export interface SandboxOptions {
   network: NetworkPolicy;
   /** Append a record of the run (command, limits, exit, output) here. */
   logFile: string;
-  /** Fail instead of running without isolation when network namespaces are unavailable. */
-  requireNetworkIsolation?: boolean;
+  /** Confine writes to these dirs (needs namespaces). */
+  filesystem?: FilesystemPolicy;
+  /**
+   * Fail instead of running when namespaces are unavailable and the network
+   * or filesystem policy would not be enforced.
+   */
+  requireIsolation?: boolean;
 }
 
 export interface SandboxResult {
@@ -35,6 +58,8 @@ export interface SandboxResult {
   durationMs: number;
   /** How network rules were actually applied. */
   network: "namespace" | "proxy" | "open" | "unisolated";
+  /** How the filesystem policy was applied. */
+  filesystem: "confined" | "unconfined" | "none";
 }
 
 let netnsProbe: boolean | undefined;
@@ -56,27 +81,35 @@ const OUTPUT_CAP = 4 * 1024 * 1024;
 
 export async function runSandboxed(cmd: string, args: string[], opts: SandboxOptions): Promise<SandboxResult> {
   const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries({ ...process.env, ...opts.env })) if (v !== undefined) env[k] = v;
+  for (const k of ENV_ALLOW) if (process.env[k] !== undefined) env[k] = process.env[k]!;
+  for (const [k, v] of Object.entries(opts.env ?? {})) if (v !== undefined) env[k] = v;
 
   let argv: string[] = [cmd, ...args];
   let network: SandboxResult["network"] = "open";
+  let filesystem: SandboxResult["filesystem"] = opts.filesystem ? "unconfined" : "none";
   let proxy: Awaited<ReturnType<typeof startAllowlistProxy>> | undefined;
+  const ns = netnsAvailable();
+  const wantNet = opts.network.mode === "none";
+  if (!ns && opts.requireIsolation && (wantNet || opts.filesystem)) {
+    throw new Error("sandbox: isolation required but unprivileged namespaces (unshare -rmn) are not available");
+  }
 
-  if (opts.network.mode === "none") {
-    if (netnsAvailable()) {
-      argv = ["unshare", "-rn", "--", ...argv];
-      network = "namespace";
-    } else if (opts.requireNetworkIsolation) {
-      throw new Error("sandbox: network isolation required but unshare -rn is not available");
-    } else {
-      // Best effort: point proxies at a dead port so well-behaved tools fail fast.
-      Object.assign(env, deadProxyEnv());
-      network = "unisolated";
-    }
-  } else if (opts.network.mode === "allowlist") {
+  if (opts.network.mode === "allowlist") {
     proxy = await startAllowlistProxy(opts.network.hosts, (line) => log(opts.logFile, `[proxy] ${line}`));
     Object.assign(env, proxyEnv(proxy.url));
     network = "proxy";
+  } else if (wantNet) {
+    network = ns ? "namespace" : "unisolated";
+    // Without a namespace, point proxies at a dead port so well-behaved tools fail fast.
+    if (!ns) Object.assign(env, deadProxyEnv());
+  }
+  if (opts.filesystem && ns) {
+    mkdirSync(opts.filesystem.tmpDir, { recursive: true });
+    argv = ["bash", CONFINE, opts.filesystem.tmpDir, ...opts.filesystem.writable, "--", ...argv];
+    filesystem = "confined";
+  }
+  if (ns && (wantNet || filesystem === "confined")) {
+    argv = ["unshare", wantNet ? "-rmn" : "-rm", "--", ...argv];
   }
 
   if (prlimitAvailable()) {
@@ -94,7 +127,8 @@ export async function runSandboxed(cmd: string, args: string[], opts: SandboxOpt
   log(
     opts.logFile,
     `[sandbox] run ${JSON.stringify([cmd, ...args])} cwd=${opts.cwd ?? process.cwd()} timeout=${opts.timeoutMs}ms ` +
-      `cpu=${opts.cpuSeconds}s mem=${opts.memoryMb}MB network=${network}` +
+      `cpu=${opts.cpuSeconds}s mem=${opts.memoryMb}MB network=${network} filesystem=${filesystem}` +
+      (opts.filesystem ? ` writable=${opts.filesystem.writable.join(",")}` : "") +
       (opts.network.mode === "allowlist" ? ` allow=${opts.network.hosts.join(",")}` : ""),
   );
 
@@ -128,7 +162,7 @@ export async function runSandboxed(cmd: string, args: string[], opts: SandboxOpt
           `[sandbox] exit code=${code} signal=${signal} timedOut=${timedOut} ${durationMs}ms\n` +
             `--- stdout ---\n${stdout}\n--- stderr ---\n${stderr}\n--- end ---`,
         );
-        resolve({ code, signal, timedOut, stdout, stderr, durationMs, network });
+        resolve({ code, signal, timedOut, stdout, stderr, durationMs, network, filesystem });
       });
     });
   } finally {

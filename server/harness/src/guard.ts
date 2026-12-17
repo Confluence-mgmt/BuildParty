@@ -4,7 +4,7 @@
 // are refused outright. Used both as the Agent SDK's canUseTool callback and as
 // a PreToolUse hook, so a tool call is checked even if one path is skipped.
 import { existsSync, realpathSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 export const WORKER_TOOLS = ["Read", "Write", "Edit", "MultiEdit", "Glob", "Grep", "NotebookEdit"] as const;
 const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
@@ -19,7 +19,7 @@ export function realResolve(p: string): string {
   while (!existsSync(cur)) {
     const parent = dirname(cur);
     if (parent === cur) break;
-    rest.unshift(cur.slice(parent.length + 1));
+    rest.unshift(basename(cur));
     cur = parent;
   }
   const base = existsSync(cur) ? realpathSync(cur) : cur;
@@ -28,7 +28,7 @@ export function realResolve(p: string): string {
 
 export function within(root: string, p: string): boolean {
   const rel = relative(realResolve(root), realResolve(p));
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel) && !rel.startsWith(sep));
+  return rel === "" || (rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel));
 }
 
 export function makeWorkerGuard(copyDir: string, readRoots: string[] = []) {
@@ -40,6 +40,15 @@ export function makeWorkerGuard(copyDir: string, readRoots: string[] = []) {
   return function check(tool: string, input: Record<string, unknown>): GuardDecision {
     if (!(WORKER_TOOLS as readonly string[]).includes(tool)) {
       return { allow: false, reason: `tool ${tool} is not available to workers` };
+    }
+    // Glob patterns (Glob's pattern, Grep's glob) must stay relative and inside.
+    for (const key of ["pattern", "glob"] as const) {
+      if ((tool === "Glob" && key === "pattern") || (tool === "Grep" && key === "glob")) {
+        const g = input[key];
+        if (typeof g === "string" && (isAbsolute(g) || g.startsWith("~") || g.split(/[\\/]/).includes(".."))) {
+          return { allow: false, reason: `${tool} ${key} must be relative to the worker copy: ${g}` };
+        }
+      }
     }
     const p = pathOf(tool, input);
     if (!p) return { allow: false, reason: `${tool} needs a file path` };

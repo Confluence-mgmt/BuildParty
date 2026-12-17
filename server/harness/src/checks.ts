@@ -3,8 +3,9 @@
 // installed once by prepare() with network on (trusted harness step); the
 // checks themselves run in the sandbox with no network.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runSandboxed, type NetworkPolicy } from "./sandbox.ts";
 import type { CheckResult, CheckRunner, CheckStep } from "./types.ts";
@@ -20,6 +21,11 @@ export interface GodotCheckOptions {
   network?: NetworkPolicy;
   /** Godot binary; prepare() fills this in when unset. */
   godot?: string;
+  /**
+   * Run even where namespaces are unavailable (network and filesystem then not
+   * enforced; recorded in the log). Default false: refuse to run unconfined.
+   */
+  allowUnisolated?: boolean;
   log?: (line: string) => void;
 }
 
@@ -49,18 +55,44 @@ export class GodotChecks implements CheckRunner {
     return this.godot!;
   }
 
+  /**
+   * Sandbox settings for one check run: writes only to the copy and outDir,
+   * a private HOME inside outDir (Godot's settings and caches), the host's
+   * Godot cache and export templates read-only, no network, no host env.
+   */
+  private sandbox(copyDir: string, outDir: string, logPath: string) {
+    const home = join(outDir, "home");
+    const hostTemplates = join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local/share"), "godot/export_templates");
+    const link = join(home, ".local/share/godot/export_templates");
+    if (existsSync(hostTemplates) && !existsSync(link)) {
+      mkdirSync(dirname(link), { recursive: true });
+      symlinkSync(hostTemplates, link);
+    }
+    const env: Record<string, string> = { HOME: home, BP_CI_OUT: outDir };
+    if (this.godot) {
+      env.GODOT = this.godot;
+      env.BP_GODOT_CACHE = dirname(dirname(this.godot));
+    }
+    return {
+      env,
+      cpuSeconds: this.opts.cpuSeconds ?? 900,
+      memoryMb: this.opts.memoryMb ?? 16_384,
+      network: this.opts.network ?? ({ mode: "none" } as const),
+      filesystem: { writable: [copyDir, outDir], tmpDir: join(outDir, "tmp") },
+      requireIsolation: !this.opts.allowUnisolated,
+      logFile: logPath,
+    };
+  }
+
   async run(copyDir: string, outDir: string): Promise<CheckResult> {
     mkdirSync(outDir, { recursive: true });
     const logPath = join(outDir, "checks.log");
     const started = Date.now();
+    const box = this.sandbox(copyDir, outDir, logPath);
     const r = await runSandboxed("bash", [join(this.root, "scripts/ci/check.sh"), copyDir], {
-      cwd: this.root,
-      env: { BP_CI_OUT: outDir, ...(this.godot ? { GODOT: this.godot } : {}) },
+      ...box,
+      cwd: copyDir,
       timeoutMs: this.opts.timeoutMs ?? 10 * 60_000,
-      cpuSeconds: this.opts.cpuSeconds ?? 900,
-      memoryMb: this.opts.memoryMb ?? 16_384,
-      network: this.opts.network ?? { mode: "none" },
-      logFile: logPath,
     });
     let out = r.stdout + "\n" + r.stderr;
     const steps = parseSteps(out);
@@ -68,12 +100,10 @@ export class GodotChecks implements CheckRunner {
     // references in scripts and scenes the main scene does not load.
     if (this.godot && !r.timedOut) {
       const g = await runSandboxed(this.godot, ["--headless", "--path", copyDir, "-s", GENEX_CHECK], {
+        ...box,
         cwd: copyDir,
         timeoutMs: 120_000,
         cpuSeconds: 300,
-        memoryMb: this.opts.memoryMb ?? 16_384,
-        network: this.opts.network ?? { mode: "none" },
-        logFile: logPath,
       });
       const gout = g.stdout + "\n" + g.stderr;
       out += "\n" + gout;
