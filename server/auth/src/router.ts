@@ -20,7 +20,10 @@
  * - POST   /auth/logout                                               (session + CSRF)
  * - POST   /auth/claim                      {seats: Seat[]}  "Save my stuff" (session + CSRF)
  * - GET    /auth/me/games                   My games: hosted or joined, last played first
- * - POST   /auth/me/games/:partyId/continue a fresh member token for this party (session + CSRF)
+ * - POST   /auth/me/games/:partyId/continue a member token for this party on this device (session + CSRF);
+ *                                          T-32a: one token per device (bp_device cookie), a new one replaces it
+ * - GET    /auth/me/devices                 T-32a: the devices signed in to this account's seats
+ * - DELETE /auth/me/devices/:id             T-32a: sign that device out of every seat (session + CSRF)
  * - GET    /auth/oauth/:provider/start      redirect to the provider (only when configured)
  * - GET    /auth/oauth/:provider/callback   back from the provider; signs in, redirects to /me/games
  * - GET    /auth/avatar/:accountId.svg      generated avatar
@@ -82,8 +85,17 @@ export interface PartyDirectory {
   hostOf(partyId: string): string | undefined;
   /** My games row for one member, or undefined when the party is gone. */
   summary(partyId: string, memberId: string): Promise<Omit<GameSummary, "role" | "memberId"> | undefined>;
-  /** A new member token so a signed-in person can continue on any device. */
-  issueMemberToken(partyId: string, memberId: string): string;
+  /**
+   * A member token so a signed-in person can continue on any device. T-32a:
+   * with a device, that device's older token for this member is replaced.
+   */
+  issueMemberToken(partyId: string, memberId: string, device?: { deviceId: string; label?: string }): string;
+  /** T-32a claim: revoke the member's guest tokens (and the proof token); devices' tokens stay. */
+  revokeGuestTokens?(partyId: string, memberId: string, proof: string): void;
+  /** T-32a "My devices": the member's signed-in devices. */
+  devices?(partyId: string, memberId: string): { id: string; label: string | null; createdAt: number; lastUsedAt: number; active: boolean }[];
+  /** T-32a: sign one device out of this seat; true when it held one. */
+  revokeDevice?(partyId: string, memberId: string, id: string): boolean;
 }
 
 export interface AuthOptions {
@@ -163,6 +175,18 @@ const LoginVerifyBody = z
 const ClaimBody = z.object({ seats: z.array(Seat).min(1).max(50) }).strict();
 const PatchMeBody = z.object({ displayName: DisplayName }).strict();
 
+/** T-32a: which browser holds a member token (one token per device and member). */
+export const DEVICE_COOKIE = "bp_device";
+const DEVICE_ID = /^d_[A-Za-z0-9_-]{16,64}$/;
+
+/** "Chrome on Android" and the like, for "My devices" (a hint, never trusted). */
+export function deviceLabel(ua: string | undefined): string {
+  const u = ua ?? "";
+  const browser = /Edg\//.test(u) ? "Edge" : /Firefox\//.test(u) ? "Firefox" : /Chrome\//.test(u) ? "Chrome" : /Safari\//.test(u) ? "Safari" : "Browser";
+  const os = /Android/.test(u) ? "Android" : /iPhone|iPad|iPod/.test(u) ? "iPhone or iPad" : /Mac OS X/.test(u) ? "Mac" : /Windows/.test(u) ? "Windows" : /Linux/.test(u) ? "Linux" : "";
+  return os ? `${browser} on ${os}` : browser;
+}
+
 function parseCookies(header: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   for (const part of (header ?? "").split(";")) {
@@ -223,6 +247,16 @@ export function createAuth(o: AuthOptions): Auth {
     return s;
   };
 
+  /** T-32a: this browser's device id (cookie), made and set when missing. */
+  const deviceOf = (req: Request, res: Response): { deviceId: string; label: string } => {
+    let id = parseCookies(req.headers.cookie)[DEVICE_COOKIE] ?? "";
+    if (!DEVICE_ID.test(id)) {
+      id = `d_${newSecret().replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32)}`;
+      res.append("set-cookie", cookie(DEVICE_COOKIE, id, 400 * 24 * 3600));
+    }
+    return { deviceId: id, label: deviceLabel(req.get("user-agent")) };
+  };
+
   const publicAccount = (a: Account) => ({
     id: a.id,
     displayName: a.displayName,
@@ -276,7 +310,19 @@ export function createAuth(o: AuthOptions): Auth {
 
   // ------------------------------------------------------------------ claim
 
-  const claimSeats = (accountId: string, seats: Seat[]) => {
+  /**
+   * T-32a: a claimed member seat stops answering to its guest token: the guest
+   * tokens go and this browser gets a new token bound to its device (returned
+   * as `tokens`). The host token is the party's own and stays.
+   */
+  const claimSeats = (accountId: string, seats: Seat[], device?: { deviceId: string; label: string }) => {
+    const tokens: { partyId: string; memberId: string; memberToken: string }[] = [];
+    const rebind = (seat: Seat, memberId: string) => {
+      if (!("memberToken" in seat) || !device || !o.parties.revokeGuestTokens) return;
+      const memberToken = o.parties.issueMemberToken(seat.partyId, memberId, device);
+      o.parties.revokeGuestTokens(seat.partyId, memberId, seat.memberToken);
+      tokens.push({ partyId: seat.partyId, memberId, memberToken });
+    };
     const linked: { partyId: string; memberId: string; role: "host" | "member" }[] = [];
     const already: { partyId: string; memberId: string }[] = [];
     const refused: { partyId: string; reason: "bad-token" | "claimed-by-another-account" }[] = [];
@@ -298,8 +344,9 @@ export function createAuth(o: AuthOptions): Auth {
       if (r === "linked") linked.push({ partyId: seat.partyId, memberId, role });
       else if (r === "already") already.push({ partyId: seat.partyId, memberId });
       else refused.push({ partyId: seat.partyId, reason: "claimed-by-another-account" });
+      if (r === "linked" || r === "already") rebind(seat, memberId);
     }
-    return { linked, already, refused };
+    return { linked, already, refused, tokens };
   };
 
   // ----------------------------------------------------------------- router
@@ -399,7 +446,7 @@ export function createAuth(o: AuthOptions): Auth {
       throw e;
     }
     const session = c.newAccount ? signIn(req, res, c.accountId) : undefined;
-    const claimed = body.data.claim?.length ? claimSeats(c.accountId, body.data.claim) : undefined;
+    const claimed = body.data.claim?.length ? claimSeats(c.accountId, body.data.claim, deviceOf(req, res)) : undefined;
     res.status(c.newAccount ? 201 : 200).json({
       account: publicAccount(store.account(c.accountId)!),
       csrfToken: session?.csrf ?? sessionOf(req)?.csrf ?? null,
@@ -459,7 +506,7 @@ export function createAuth(o: AuthOptions): Auth {
     if (!s) return;
     const body = ClaimBody.safeParse(req.body ?? {});
     if (!body.success) return void res.status(400).json({ error: z.prettifyError(body.error) });
-    const r = claimSeats(s.account.id, body.data.seats);
+    const r = claimSeats(s.account.id, body.data.seats, deviceOf(req, res));
     const status = r.linked.length || r.already.length ? 200 : r.refused.some((x) => x.reason === "claimed-by-another-account") ? 409 : 400;
     res.status(status).json(r);
   });
@@ -484,8 +531,42 @@ export function createAuth(o: AuthOptions): Auth {
     const partyId = String(req.params.partyId);
     const row = store.membersOf(s.account.id).find((m) => m.partyId === partyId);
     if (!row) return void res.status(404).json({ error: "not one of your games" });
-    const memberToken = o.parties.issueMemberToken(partyId, row.memberId);
+    const memberToken = o.parties.issueMemberToken(partyId, row.memberId, deviceOf(req, res));
     res.json({ partyId, memberId: row.memberId, memberToken, role: row.role });
+  });
+
+  // T-32a "My devices": every device signed in to one of this account's seats.
+  router.get("/me/devices", async (req, res) => {
+    const s = signedIn(req, res);
+    if (!s) return;
+    const current = parseCookies(req.headers.cookie)[DEVICE_COOKIE];
+    const byId = new Map<string, { id: string; label: string; current: boolean; active: boolean; lastUsedAt: number; createdAt: number; games: { partyId: string; title: string }[] }>();
+    for (const m of store.membersOf(s.account.id)) {
+      const list = o.parties.devices?.(m.partyId, m.memberId) ?? [];
+      if (!list.length) continue;
+      const title = (await o.parties.summary(m.partyId, m.memberId))?.title ?? m.partyId;
+      for (const d of list) {
+        const e = byId.get(d.id) ?? { id: d.id, label: d.label ?? "Browser that joined by invite", current: d.id === current, active: false, lastUsedAt: 0, createdAt: d.createdAt, games: [] };
+        e.active ||= d.active;
+        e.lastUsedAt = Math.max(e.lastUsedAt, d.lastUsedAt);
+        e.createdAt = Math.min(e.createdAt, d.createdAt);
+        e.games.push({ partyId: m.partyId, title });
+        byId.set(d.id, e);
+      }
+    }
+    res.set("cache-control", "no-store");
+    res.json({ devices: [...byId.values()].sort((a, b) => b.lastUsedAt - a.lastUsedAt) });
+  });
+
+  router.delete("/me/devices/:id", (req, res) => {
+    const s = signedIn(req, res);
+    if (!s) return;
+    const id = String(req.params.id);
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) return void res.status(404).json({ error: "no such device" });
+    let n = 0;
+    for (const m of store.membersOf(s.account.id)) if (o.parties.revokeDevice?.(m.partyId, m.memberId, id)) n++;
+    if (!n) return void res.status(404).json({ error: "no such device" });
+    res.status(204).end();
   });
 
   router.get("/avatar/:file", (req, res) => {

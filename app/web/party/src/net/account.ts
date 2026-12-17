@@ -1,5 +1,6 @@
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { partyServerUrl } from "./config";
+import { loadSeat, saveSeat } from "../lib/seat";
 
 /** A seat this browser holds (from localStorage), sent as proof when claiming. */
 export type ClaimSeat = { partyId: string; memberToken: string } | { partyId: string; hostToken: string };
@@ -30,6 +31,39 @@ export interface ClaimResult {
   linked: { partyId: string; memberId: string; role: string }[];
   already: { partyId: string }[];
   refused: { partyId: string; reason: string }[];
+  /**
+   * T-32a: a claimed member seat's guest token is revoked; these are this
+   * browser's new tokens for those seats (kept in the seat store right away).
+   */
+  tokens?: { partyId: string; memberId: string; memberToken: string }[];
+}
+
+/** T-32a: one device signed in to some of this account's seats ("My devices"). */
+export interface Device {
+  id: string;
+  label: string;
+  /** This browser. */
+  current: boolean;
+  /** Connected to a party right now. */
+  active: boolean;
+  lastUsedAt: number;
+  createdAt: number;
+  games: { partyId: string; title: string }[];
+}
+
+/** T-32a "My devices" (GET /auth/me/devices, DELETE /auth/me/devices/:id). */
+export interface DevicesApi {
+  list(): Promise<Device[]>;
+  /** Signs that device out of every seat (its live connections drop). */
+  revoke(id: string): Promise<void>;
+}
+
+/** T-32a: after a claim the old guest tokens are dead; keep this browser's new ones. */
+export function adoptClaimTokens(r: ClaimResult | undefined): void {
+  for (const t of r?.tokens ?? []) {
+    const seat = loadSeat(t.partyId);
+    if (seat) saveSeat(t.partyId, { ...seat, memberToken: t.memberToken, memberId: t.memberId });
+  }
 }
 
 /** Accounts (T-27, server/auth at /auth). Cookies carry the session; mutating calls send the CSRF token. */
@@ -83,13 +117,15 @@ export function httpAccountApi(base = partyServerUrl()): AccountApi {
     async createAccount(displayName, seats) {
       const o = await send<{ ceremonyId: string; options: Parameters<typeof startRegistration>[0]["optionsJSON"] }>("POST", "/passkey/register/options", { displayName });
       const response = await startRegistration({ optionsJSON: o.options });
-      return keep(
+      const r = keep(
         await send<{ account: Account; csrfToken: string; claimed?: ClaimResult }>("POST", "/passkey/register/verify", {
           ceremonyId: o.ceremonyId,
           response,
           ...(seats.length ? { claim: seats } : {}),
         }),
       );
+      adoptClaimTokens(r.claimed);
+      return r;
     },
     async signIn() {
       const o = await send<{ ceremonyId: string; options: Parameters<typeof startAuthentication>[0]["optionsJSON"] }>("POST", "/passkey/login/options");
@@ -109,7 +145,9 @@ export function httpAccountApi(base = partyServerUrl()): AccountApi {
     },
     async claim(seats) {
       if (!csrf) await me();
-      return send<ClaimResult>("POST", "/claim", { seats });
+      const r = await send<ClaimResult>("POST", "/claim", { seats });
+      adoptClaimTokens(r);
+      return r;
     },
     async games() {
       return (await get<{ games: MyGame[] }>("/me/games")).games;
@@ -119,5 +157,32 @@ export function httpAccountApi(base = partyServerUrl()): AccountApi {
       return send("POST", `/me/games/${encodeURIComponent(partyId)}/continue`);
     },
     providerUrl: (id) => `${base}/auth/oauth/${encodeURIComponent(id)}/start`,
+  };
+}
+
+/** T-32a "My devices" over HTTP; mutating calls send the session's CSRF token. */
+export function httpDevicesApi(base = partyServerUrl()): DevicesApi {
+  let csrf = "";
+  const token = async () => {
+    if (csrf) return csrf;
+    const me = await json<{ csrfToken: string | null }>(await fetch(`${base}/auth/me`, { credentials: "include" }));
+    csrf = me.csrfToken ?? "";
+    return csrf;
+  };
+  return {
+    async list() {
+      return (await json<{ devices: Device[] }>(await fetch(`${base}/auth/me/devices`, { credentials: "include" }))).devices;
+    },
+    async revoke(id) {
+      const t = await token();
+      await json<void>(
+        await fetch(`${base}/auth/me/devices/${encodeURIComponent(id)}`, {
+          method: "DELETE",
+          credentials: "include",
+          headers: { "content-type": "application/json", ...(t ? { "x-csrf-token": t } : {}) },
+          body: "{}",
+        }),
+      );
+    },
   };
 }

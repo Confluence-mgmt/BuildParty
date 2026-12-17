@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http";
-import { connect } from "node:net";
+import { connect, type Socket } from "node:net";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -95,8 +95,9 @@ export class Player {
     this.ws.addEventListener("close", () => (this.closed = true));
     this.ws.addEventListener("error", () => (this.closed = true));
   }
+  /** `partyId`, or a whole same-origin path such as the party server's `/play/<id>?ticket=...` (T-32a). */
   static async join(port: number, partyId: string, token: string): Promise<Player> {
-    const p = new Player(`ws://127.0.0.1:${port}/play/${partyId}`);
+    const p = new Player(`ws://127.0.0.1:${port}${partyId.startsWith("/") ? partyId : `/play/${partyId}`}`);
     await p.opened();
     p.ws.send(JSON.stringify({ token }));
     await p.next();
@@ -125,6 +126,23 @@ export class Player {
 }
 
 /** Raw upgrade request, for status codes the WebSocket API hides. */
+/** Like upgradeStatus, but keeps the socket open (a client that stays connected). */
+export function upgradeHold(port: number, path: string): Promise<{ status: number; sock: Socket }> {
+  return new Promise((resolve) => {
+    const sock = connect({ port, host: "127.0.0.1" }, () => {
+      sock.write(`GET ${path} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`);
+    });
+    let buf = "";
+    sock.on("data", (d) => {
+      buf += d.toString();
+      const m = /^HTTP\/1\.1 (\d+)/.exec(buf);
+      if (m) resolve({ status: Number(m[1]), sock });
+    });
+    sock.on("error", () => resolve({ status: -1, sock }));
+    sock.on("close", () => resolve({ status: -1, sock }));
+  });
+}
+
 export function upgradeStatus(port: number, path: string): Promise<number> {
   return new Promise((resolve) => {
     const sock = connect({ port, host: "127.0.0.1" }, () => {
