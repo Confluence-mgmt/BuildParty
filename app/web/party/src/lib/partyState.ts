@@ -1,4 +1,4 @@
-import type { BoardState, PartyGame, ServerMessage, Session } from "@buildparty/protocol";
+import type { BoardState, PartyGame, ServerMessage, Session, WorldReload } from "@buildparty/protocol";
 import { applyPatch } from "./patch";
 
 export interface ChatEntry {
@@ -24,6 +24,8 @@ export interface PartyView {
   session?: Session;
   /** T-22: the party's live game world, when one was started. */
   game?: PartyGame;
+  /** T-20b: the newest hot reload of the world (reloading, then reloaded or reload_failed). */
+  reload?: WorldReload & { id: number };
   seq: number;
   chat: ChatEntry[];
   buddyTyping: boolean;
@@ -92,6 +94,8 @@ function onServer(view: PartyView, msg: ServerMessage): PartyView {
       return { ...view, session: msg.session };
     case "game":
       return { ...view, game: msg.game ?? undefined };
+    case "world":
+      return { ...view, reload: { ...msg.reload, id: nextId() } };
     case "welcome":
       // Handled by the connection (who am I, the rejoin token).
       return view;

@@ -12,6 +12,7 @@ import { CalloutSheet } from "./CalloutSheet";
 import { CalloutsPanel } from "./CalloutsPanel";
 import { RemixBanner } from "./RemixPage";
 import type { RemixApi } from "../net/remix";
+import { WorldToast } from "./WorldToast";
 
 export type Layout = "phone" | "desktop";
 type TabKey = "chat" | "board" | "party";
@@ -89,6 +90,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
       <div className="screen desktop">
         {sheet}
         <Notices view={view} onDismiss={onDismissNotice} onRetry={onRetry} />
+        <WorldToast reload={view.reload} />
         <PhaseBanner board={board} me={me} session={view.session} send={send} />
         {remixLine}
         <div className="columns">
@@ -118,6 +120,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
     <div className="screen phone">
       {sheet}
       <Notices view={view} onDismiss={onDismissNotice} onRetry={onRetry} />
+      <WorldToast reload={view.reload} />
       <PhaseBanner board={board} me={me} session={view.session} send={send} />
         {remixLine}
       <div
