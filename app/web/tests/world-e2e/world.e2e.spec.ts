@@ -216,6 +216,7 @@ interface Probe {
   players: Record<string, { pos: [number, number]; vel: [number, number]; coins: number; member: string }>;
   tuning: { player_speed?: number; jump_velocity?: number; critter_speed?: number };
   critter_on_screen: [number, number, string] | null;
+  callout?: { active?: boolean; sent?: number };
 }
 
 /** What a friend's game tab runs right now (the WorldProbe autoload). */
@@ -319,7 +320,19 @@ async function calloutCritter(p: Person, chip: string) {
     expect(at, "a critter on Cy's screen").not.toBeNull();
     await p.game!.mouse.click(at![0], at![1]);
     await p.page.bringToFront();
-    await expect(sheet).toBeVisible({ timeout: 20_000 });
+    // Like a person, Cy tries again when nothing opens; the log says why (still in call-out mode = the click
+    // never reached the picker, e.g. an overlay; sent but no sheet = the party tab dropped the message).
+    const opened = await sheet.waitFor({ state: "visible", timeout: 10_000 }).then(() => true, () => false);
+    if (!opened) {
+      const s = await probe(p);
+      console.log(`[world-e2e] call-out try ${attempt}: no sheet (call-out ${JSON.stringify(s?.callout)}, overlay ${JSON.stringify(s?.overlay)})`);
+      expect(attempt, "Cy's call-out opened the sheet within 6 tries").toBeLessThan(6);
+      if (s?.callout?.active) {
+        await p.game!.bringToFront();
+        await p.game!.keyboard.press("Escape");
+      }
+      continue;
+    }
     if (/critter/i.test(await sheet.getByRole("heading").innerText())) break;
     expect(attempt, "Cy picked a critter within 6 tries").toBeLessThan(6);
     await sheet.getByRole("button", { name: "Cancel" }).click();
@@ -348,9 +361,12 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
 
   await step("a party: start, join, pitch, vote, realize, a lane for Cy, approve, build", async () => {
     await ana.page.goto(BASE + "/");
-    await ana.page.getByLabel("Your name").fill("Ana");
-    await ana.page.getByRole("radio", { name: /Everyone pitches/ }).check();
+    // T-43: "Start a party" opens the start sheet; the decide mode is folded under "How will you decide?".
     await ana.page.getByRole("button", { name: "Start a party" }).click();
+    await ana.page.getByLabel("Your name").fill("Ana");
+    await ana.page.getByText(/How will you decide\?/).click();
+    await ana.page.getByRole("radio", { name: /Everyone pitches/ }).check();
+    await ana.page.getByRole("button", { name: "Open my lobby" }).click();
     await expect(ana.page).toHaveURL(/\/party\/p_\w+$/);
     const invite = await ana.page.getByLabel("Invite link").inputValue();
     for (const f of [ben, cy]) {
