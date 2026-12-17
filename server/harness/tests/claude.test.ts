@@ -84,6 +84,8 @@ test("lead: no structured output falls back to the JSON in its reply", async () 
   assert.deepEqual(leadPlan(undefined, mixed), plan);
   // A stray "{" in prose before the plan.
   assert.deepEqual(leadPlan(undefined, `Use { carefully. ${JSON.stringify(plan)}`), plan);
+  // A stray "{" and an odd quote in prose before the plan.
+  assert.deepEqual(leadPlan(undefined, `Use { and "x\n${JSON.stringify(plan)}`), plan);
   // Prose with an odd double quote before the plan.
   assert.deepEqual(leadPlan(undefined, `The "main scene\n${JSON.stringify(plan)}`), plan);
 });

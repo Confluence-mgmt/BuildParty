@@ -126,7 +126,7 @@ export function lastJsonObject(text: string): unknown {
     if (inStr) {
       if (ch === "\\") j++;
       else if (ch === '"') inStr = false;
-      else if (ch === "\n" && !opens.length) inStr = false; // prose quotes never span a top-level line
+      else if (ch === "\n") inStr = false; // JSON strings never hold a raw newline, so prose quotes end here
     } else if (ch === '"') inStr = true;
     else if (ch === "{") opens.push(j);
     else if (ch === "}" && opens.length) {
@@ -135,7 +135,8 @@ export function lastJsonObject(text: string): unknown {
       objects.push([opens.pop()!, j]);
     }
   }
-  // Latest-closing first (an outer object before its members), at most 200 tries.
+  // Latest-closing first (an outer object before its members), at most 200
+  // tries: the plan must come after any quoted code (the prompt asks for it last).
   for (const [i, j] of objects.reverse().slice(0, 200)) {
     try {
       const v = JSON.parse(tailText.slice(i, j + 1));
