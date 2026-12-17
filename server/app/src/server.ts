@@ -19,6 +19,7 @@
  * - /auth/...                           accounts (T-27): passkeys, guest claim, My games (server/auth)
  * - GET /games/:id/remix-info, POST /games/:id/remix, GET /parties/:id/remix   T-30 remix (src/remix.ts)
  * - /api/gallery/..., /gallery/:slug, /gallery-files/..., /gallery-covers/...   the gallery (T-29, server/gallery), with a game store
+ * - GET /metrics, GET /api/admin/health   T-39 observability, admins only (server/obs)
  * - /safety/...                         T-31 publish safety: policy, content levels, reports, admin queue (server/safety)
  * - opts.routes (main.ts: server/worlds' "Continue a world" routes under /parties/:id/worlds, T-24)
  * - static WEB_DIR at / (SPA fallback to index.html), when set
@@ -50,6 +51,7 @@ import type { LiveWorlds } from "./live.ts";
 import { createSafetyFor } from "./safety.ts";
 import { ShotKeeper, type ShotKeeperOptions } from "./shots.ts";
 import { mountBudget } from "../../budget/src/index.ts";
+import { mountObs } from "../../obs/src/index.ts";
 import type { GalleryControl, GameInfo, Safety } from "../../safety/src/index.ts";
 
 export const ROOM_NAME = "party";
@@ -345,6 +347,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     greet: false,
     gracefullyShutdown: false,
     express: (app) => {
+      mountObs(app as never, { store, config, games, live: opts.live, room: (id) => matchMaker.getLocalRoomById(id) as PartyRoom | undefined, accountFor: (req: Request) => accounts.accountFor(req) }); // T-39: request ids, JSON logs, /metrics, /api/admin/health, ErrorReporter (server/obs)
       // T-21: call-outs carry a screenshot, so they have their own body limit (before the 16 KB parser).
       mountCallouts(app, { store, gamesDir: config.gamesDir, ensureRoom, rate: opts.calloutRate, shots });
       if (opts.gameStore) {

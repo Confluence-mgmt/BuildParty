@@ -114,5 +114,8 @@ echo "ok   web build at /worlds/mp-smoke/"
 
 root=$(dc top app | awk 'NR==1 { for (i = 1; i <= NF; i++) if ($i == "UID") c = i; next } c && ($c == "root" || $c == "0")' | grep -v docker-init || true)
 [ -z "$root" ] || fail "processes running as root: $root"
-dc top app | grep -q -- '--server' || fail "no game server process in the container"
+# Read the whole list first: `dc top | grep -q` under pipefail fails when grep
+# exits on the first match and docker compose gets SIGPIPE writing the rest.
+procs=$(dc top app)
+grep -q -- '--server' <<<"$procs" || { echo "$procs"; fail "no game server process in the container"; }
 echo "PASS: worlds: 2 parallel parties, separate Godot worlds through /play/:partyId"
