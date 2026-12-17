@@ -98,7 +98,8 @@ logs "$A" "$AH" > "$tmp/la"; logs "$B" "$BH" > "$tmp/lb"
 ja=$(grep -c 'joined' "$tmp/la" || true); jb=$(grep -c 'joined' "$tmp/lb" || true)
 [ "$ja" = 1 ] || { cat "$tmp/la"; fail "party A's world logged $ja joins, want 1"; }
 [ "$jb" = 1 ] || { cat "$tmp/lb"; fail "party B's world logged $jb joins, want 1"; }
-grep -qE 'refused peer [0-9]+: wrong-party' "$tmp/lb" || { cat "$tmp/lb"; fail "party B's world has no wrong-party refusal line"; }
+# T-26b: A's ticket is signed with A's world key, which B's world does not have.
+grep -qE 'refused peer [0-9]+: bad-signature' "$tmp/lb" || { cat "$tmp/lb"; fail "party B's world has no bad-signature refusal line for A's ticket"; }
 grep -q 'refused peer' "$tmp/la" && fail "the intruder reached party A's world"
 grep -q 'world tickets for party' "$tmp/lb" || { cat "$tmp/lb"; fail "party B's world does not require tickets"; }
 [ "$pa" != "$pb" ] || fail "both worlds on the same $pa"

@@ -56,8 +56,17 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
   // Only from this party's world: another party's game in another tab says its own world.
   const game = useRef(view.game);
   game.current = view.game;
+  // T-26b: the last few worlds this party ran, so a restart's brief gap does not drop a call-out.
+  const recent = useRef<NonNullable<typeof view.game>[]>([]);
+  // Another party in the same screen (the route keeps the component): forget the old party's worlds.
+  const recentParty = useRef(view.board?.party.id);
+  if (view.board?.party.id && view.board.party.id !== recentParty.current) {
+    recentParty.current = view.board.party.id;
+    recent.current = [];
+  }
+  if (view.game?.url && !recent.current.some((g) => g.url === view.game!.url)) recent.current = [view.game, ...recent.current].slice(0, 3);
   useEffect(
-    () => (callouts ? listenForCallouts(setDraft, window, (c) => calloutIsOurs(c, game.current, window.location)) : undefined),
+    () => (callouts ? listenForCallouts(setDraft, window, (c) => calloutIsOurs(c, [game.current, ...recent.current], window.location)) : undefined),
     [callouts],
   );
   const board = view.board;

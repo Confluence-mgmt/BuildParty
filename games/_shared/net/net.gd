@@ -7,7 +7,7 @@ extends Node
 ## One export runs as either side:
 ##   server: godot --headless --path <game> -- --server --port=9080 --token=T
 ##           (party server's game host: also --party=<id> and the env var
-##           BP_TICKET_KEY: then only signed world tickets get in, T-24d)
+##           BP_WORLD_KEY: then only signed world tickets get in, T-24d)
 ##   client: Net.join("wss://host/play/<party>?ticket=...")  (or ?token=T, or -- --url=...)
 ##   alone:  Net.start_offline()  (no server; you are peer 1 and the authority)
 ## The server is the authority: it owns every synced property, clients send
@@ -43,7 +43,7 @@ var _max_players := NetUtil.DEFAULT_MAX_PLAYERS
 var _token := ""
 ## Client: the signed world ticket from the URL (?ticket=), sent in the auth message.
 var _ticket := ""
-## Server: the party server's verifying key (from BP_TICKET_KEY) and the party
+## Server: the party server's verifying key (from BP_WORLD_KEY: this party's world key, never the ticket key) and the party
 ## this world belongs to (--party). With a key, tickets are required.
 var _ticket_key := PackedByteArray()
 var _party_id := ""
@@ -82,7 +82,7 @@ func wants_server() -> bool:
 
 
 ## Start the game server. token: the party token clients must send ("" = open,
-## local play only). With BP_TICKET_KEY in the environment (the game host
+## local play only). With BP_WORLD_KEY in the environment (the game host
 ## puts it there) the server takes signed world tickets for --party only, and
 ## the token is not used for joining. Caps players at max_players. Listens on bind_address:
 ## "" means --bind= from the command line, else 127.0.0.1 (T-32a: only the

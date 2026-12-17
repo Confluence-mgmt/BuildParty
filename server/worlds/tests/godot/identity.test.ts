@@ -3,7 +3,7 @@
  * player is from their signed world ticket, never from the client.
  *
  * The server runs as the party server's game host starts it (env
- * BP_TICKET_KEY, --party=<id>); clients join as the party's /play link does
+ * BP_WORLD_KEY, --party=<id>); clients join as the party's /play link does
  * (?ticket=... in the URL; the client also sends it in the auth message).
  * Each client still passes the old member flags (--member=, ?member=) naming
  * the OTHER friend: the server must ignore them.
@@ -109,7 +109,7 @@ for (const g of GAMES) {
     async function server(s: WorldSession, extra: string[] = []) {
       const port = await freePort();
       const token = randomBytes(8).toString("hex");
-      const srv = run(game, `server-${port}`, ["--server", `--port=${port}`, `--token=${token}`, `--party=${s.world.partyId}`, ...s.args(), ...extra], t.env);
+      const srv = run(game, `server-${port}`, ["--server", `--port=${port}`, `--token=${token}`, `--party=${s.world.partyId}`, ...s.args(), ...extra], t.envFor(s.world.partyId));
       s.attach(srv.proc);
       await waitPort(port, 60000);
       return { srv, port, token };
@@ -230,8 +230,12 @@ for (const g of GAMES) {
         const cases: [string, string, string][] = [
           ["forged", `?ticket=${encodeURIComponent(t.forged(party, "m-ana"))}`, "bad-signature"],
           ["expired", `?ticket=${encodeURIComponent(t.ticket(party, "m-ana", -5))}`, "expired"],
-          ["other party", `?ticket=${encodeURIComponent(t.ticket("p-someone-else", "m-ana"))}`, "wrong-party"],
-          ["play link", `?ticket=${encodeURIComponent(t.ticket(party, "m-ana", 3600, "build"))}`, "not-a-world-ticket"],
+          // T-26b: another party's ticket is signed with that party's world key, not this one's.
+          ["other party", `?ticket=${encodeURIComponent(t.ticket("p-someone-else", "m-ana"))}`, "bad-signature"],
+          ["other party, this world's key", `?ticket=${encodeURIComponent(t.signedBy(party, "p-someone-else", "m-ana"))}`, "wrong-party"],
+          // T-26b: a play-link ticket is signed with the ticket key, which a world never has.
+          ["play link", `?ticket=${encodeURIComponent(t.ticket(party, "m-ana", 3600, "build"))}`, "bad-signature"],
+          ["play link, this world's key", `?ticket=${encodeURIComponent(t.signedBy(party, party, "m-ana", "build"))}`, "not-a-world-ticket"],
           ["token only", "", "no ticket"],
         ];
         const clients: Running[] = [];

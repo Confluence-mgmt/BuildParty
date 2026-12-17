@@ -48,9 +48,9 @@ in `Net.cli.extra`. A `dedicated_server` export also counts as `--server`.
 ### Who a player is (T-24d)
 
 A party's world is started by the game host with `--party=<id>` and the env
-var `BP_TICKET_KEY` (the party server's ticket key, base64url; never an
-argument, never in an export; Net reads it once and removes it from the
-environment). Such a server takes **signed world tickets only** (T-32a's
+var `BP_WORLD_KEY` (this party's world key: an HMAC of the party server's
+ticket key and the party id, T-26b; base64url; never an argument, never in
+an export; Net reads it once and removes it from the environment). Such a server takes **signed world tickets only** (T-32a's
 `bpt1.` format, kind `world`): the client's `/play` URL carries
 `?ticket=...`, `Net.join` sends it in the auth message, and the server checks
 signature, kind, expiry and party before anyone spawns (`no ticket`,

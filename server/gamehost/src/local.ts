@@ -9,6 +9,8 @@ import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { setPriority } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { worldTicketKey } from "../../auth/src/worldkey.ts";
+import { godotEnv } from "./godot-env.ts";
 import type { PortPool } from "./ports.ts";
 import type { GameHost, GameInfo, LogLine, ProxyTarget, StartRequest, StartResult } from "./types.ts";
 import { canConnect, checkId, copyInfo, Emitter, LogBook, newGameToken, sleep } from "./util.ts";
@@ -94,15 +96,17 @@ export interface LocalOptions {
   host?: string;
   /**
    * T-24d: the party server's ticket key (server/auth ticketKey). With it,
-   * every launch gets env BP_TICKET_KEY (base64url, never an argument: other
+   * every launch gets env BP_WORLD_KEY (base64url, never an argument: other
    * processes can read /proc/<pid>/cmdline) and --party=<id>, and the game
    * server takes signed world tickets only. Also settable with setTicketKey.
+   * T-26b: the game server gets only its party's world key
+   * (server/auth worldTicketKey), never this key.
    */
   ticketKey?: Buffer;
 }
 
-/** T-24d: the env var the game server reads its verifying key from (games/_shared/net). */
-export const TICKET_KEY_ENV = "BP_TICKET_KEY";
+/** T-24d: the env var the game server reads its verifying key from (games/_shared/net); T-26b: its party's world key. */
+export const TICKET_KEY_ENV = "BP_WORLD_KEY";
 /** What a log line shows instead of the key. */
 export const REDACTED = "[redacted]";
 
@@ -292,10 +296,22 @@ export class LocalGameHost implements GameHost {
   setTicketKey(key: Buffer): void {
     if (key.length < 16) throw new Error("ticket key too short");
     this.ticketKey = Buffer.from(key);
+    // Earlier keys stay redacted: games started with them may still print them.
+    this.addKeyForms(key);
+  }
+
+  /** T-26b: the key one party's game server gets (its world tickets are signed with it). */
+  private worldKey(partyId: string): Buffer {
+    const k = worldTicketKey(this.ticketKey!, partyId);
+    this.addKeyForms(k);
+    return k;
+  }
+
+  private addKeyForms(key: Buffer): void {
     const forms = [key.toString("base64url"), key.toString("base64"), key.toString("base64").replace(/=+$/, ""), key.toString("hex"), key.toString("hex").toUpperCase()];
     const text = key.toString("utf8");
     if (Buffer.from(text, "utf8").equals(key)) forms.push(text);
-    this.keyForms = [...new Set(forms.filter((f) => f.length >= 16))].sort((a, b) => b.length - a.length);
+    this.keyForms = [...new Set([...this.keyForms, ...forms.filter((f) => f.length >= 16)])].sort((a, b) => b.length - a.length);
   }
 
   /** T-24d: never let the ticket key reach the logs (a game may print its env or args). */
@@ -343,13 +359,15 @@ export class LocalGameHost implements GameHost {
       // Fail closed: a world started with the key always gets its party (Godot's user args follow `--`).
       if (!args.includes("--")) args.push("--");
       args.push(`--party=${partyId}`);
-      keyEnv[TICKET_KEY_ENV] = this.ticketKey.toString("base64url");
+      // T-26b: the party's own world key, never the ticket key (game code could read it).
+      keyEnv[TICKET_KEY_ENV] = this.worldKey(partyId).toString("base64url");
     }
     let child: ChildProcess;
     try {
       child = spawn(spec.cmd, args, {
         cwd: spec.cwd,
-        env: { ...process.env, XDG_DATA_HOME: dataDir, ...spec.env, [TICKET_KEY_ENV]: undefined, TICKET_SECRET: undefined, ...keyEnv },
+        // T-26b: party code runs here, so only an allowlisted env (no app secrets): the world gets its party's own key.
+        env: godotEnv({ ...spec.env, ...keyEnv }, { home: join(dataDir, "home"), dataHome: dataDir, templates: false, forwardGameVars: true }).env,
         stdio: ["ignore", "pipe", "pipe"],
       });
     } catch (err) {

@@ -10,6 +10,7 @@ import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
+import { checkPartyProject, godotEnv } from "../../gamehost/src/godot-env.ts";
 import { hash } from "./diff.ts";
 
 export const PATCH_PRESET = "bp-patch";
@@ -58,10 +59,21 @@ function nextPresetIndex(cfg: string): number {
   return used.length ? Math.max(...used) + 1 : 0;
 }
 
-function run(cmd: string, args: string[], logFile: string, timeoutMs: number): Promise<number> {
-  return new Promise((resolve) => {
+/**
+ * Runs Godot as an editor (import, export) on a party's game. T-26b: the game
+ * folder is checked for editor code first (plugins, @tool, GDExtension), and
+ * Godot gets an allowlisted env in a private HOME, never the app's secrets.
+ */
+function run(godot: string, args: string[], logFile: string, timeoutMs: number, gameDir: string): Promise<number> {
+  const safe = checkPartyProject(gameDir);
+  if (!safe.ok) {
+    writeFileSync(logFile, `${safe.reason}\n`);
+    return Promise.reject(new Error(safe.reason));
+  }
+  const genv = godotEnv();
+  return new Promise<number>((resolve) => {
     const out: Buffer[] = [];
-    const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(godot, args, { stdio: ["ignore", "pipe", "pipe"], env: genv.env });
     child.stdout.on("data", (b: Buffer) => out.push(b));
     child.stderr.on("data", (b: Buffer) => out.push(b));
     const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
@@ -75,7 +87,7 @@ function run(cmd: string, args: string[], logFile: string, timeoutMs: number): P
       writeFileSync(logFile, Buffer.concat(out));
       resolve(-1);
     });
-  });
+  }).finally(() => genv.dispose());
 }
 
 /**
@@ -91,7 +103,7 @@ export function scratchCopy(gameDir: string, root = tmpdir()): string {
 
 /** Imports a game folder (fills .godot/) so it can run or export. */
 export async function importGame(godot: string, gameDir: string, logFile: string): Promise<void> {
-  const code = await run(godot, ["--headless", "--path", gameDir, "--import"], logFile, 300_000);
+  const code = await run(godot, ["--headless", "--path", gameDir, "--import"], logFile, 300_000, gameDir);
   if (code !== 0) throw new Error(`godot --import exited ${code} (log: ${logFile})`);
 }
 
@@ -111,7 +123,7 @@ export async function buildPack(opts: { godot: string; gameDir: string; files: s
     rmSync(opts.outFile, { force: true });
     // The log stays out of the folder clients download patches from.
     const log = `${dir}.log`;
-    const code = await run(opts.godot, ["--headless", "--path", dir, "--export-pack", PATCH_PRESET, opts.outFile], log, 300_000);
+    const code = await run(opts.godot, ["--headless", "--path", dir, "--export-pack", PATCH_PRESET, opts.outFile], log, 300_000, dir);
     if (code !== 0 || !existsSync(opts.outFile)) {
       const tail = existsSync(log) ? readFileSync(log, "utf8").split("\n").slice(-15).join("\n") : "";
       throw new Error(`patch export failed (exit ${code}):\n${tail}`);

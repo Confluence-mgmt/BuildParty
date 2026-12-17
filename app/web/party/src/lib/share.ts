@@ -9,13 +9,18 @@ export function bestPitch(board: BoardState | undefined): Card | undefined {
     .sort((a, b) => score(b) - score(a) || (b.kind === "merged" ? 1 : 0) - (a.kind === "merged" ? 1 : 0))[0];
 }
 
-/** Pitch text is written by any member: no @everyone/@here pings, no stray Discord markdown. */
+/**
+ * Text any member wrote (pitch title and line, the host's name): no
+ * @everyone/@here or <@id>/<#id> pings, no Discord markdown, no masked links
+ * ([text](url) is escaped), and one line only (T-26b).
+ */
 export function discordSafe(s: string): string {
   return s
+    .replace(/\s+/g, " ")
     .trim()
-    .replace(/[\\*_~|`>]/g, (c) => `\\${c}`)
+    .replace(/<([@#][!&]?)(\d+)>/g, (_m, kind: string, id: string) => `<${kind[0]}\u200b${kind.slice(1)}${id}>`)
     .replace(/@(everyone|here)/gi, "@\u200b$1")
-    .replace(/<@[!&]?\d+>/g, (m) => m.replace("@", "@\u200b"));
+    .replace(/[\\*_~|`>[\]()]/g, (c) => `\\${c}`);
 }
 
 /**
@@ -23,7 +28,8 @@ export function discordSafe(s: string): string {
  * **bold**, and a bare link on its own line unfurls; keep it short.
  */
 export function inviteText(o: { url: string; hostName?: string; pitch?: Pick<Card, "title" | "oneLine"> }): string {
-  const who = o.hostName ? `${o.hostName} is making a game` : "We're making a game";
+  const host = o.hostName ? discordSafe(o.hostName) : "";
+  const who = host ? `${host} is making a game` : "We're making a game";
   const lines = [`🎮 ${who} on BuildParty, with AI buddies doing the heavy lifting. Join in!`];
   if (o.pitch) lines.push(`**${discordSafe(o.pitch.title)}**: ${discordSafe(o.pitch.oneLine)}`);
   else lines.push("Bring one idea for a game you'd love to play with friends.");

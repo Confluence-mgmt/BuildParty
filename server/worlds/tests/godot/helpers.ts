@@ -10,6 +10,7 @@ import { createServer, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createHmac, randomBytes } from "node:crypto";
+import { worldTicketKey } from "../../../auth/src/worldkey.ts";
 
 export const REPO = resolve(import.meta.dirname, "../../../..");
 const canInstall = process.env.CI === "true" || process.env.BP_GODOT_TESTS === "1";
@@ -55,7 +56,7 @@ export interface Running {
   log: () => string;
 }
 
-/** Start Godot headless on the game with user args (after `--`), plus env (BP_TICKET_KEY for a ticketed server). */
+/** Start Godot headless on the game with user args (after `--`), plus env (BP_WORLD_KEY for a ticketed server). */
 export function run(game: string, name: string, userArgs: string[], env: Record<string, string> = {}): Running {
   const logPath = join(game, `${name}.log`);
   const out = createWriteStream(logPath);
@@ -115,8 +116,9 @@ export function lastBump(log: string): number {
  * server/auth/src/ticket.ts signs them (T-32a, kinds from PR 63): `bpt1.` +
  * base64url JSON {p, m, e, s, u} + "." + base64url HMAC-SHA256(key, "ticket"
  * NUL payload). The party server's own tickets reach real worlds in
- * make live-world-test and the T-26 world e2e. `env` is what the game host
- * gives a world.
+ * make live-world-test and the T-26 world e2e. `envFor(party)` is what the
+ * game host gives a world: T-26b, that party's world key (never the ticket
+ * key), which signs its world tickets.
  */
 export function ticketing(nowS: () => number = () => Math.floor(Date.now() / 1000)) {
   const key = randomBytes(32);
@@ -127,9 +129,11 @@ export function ticketing(nowS: () => number = () => Math.floor(Date.now() / 100
   };
   return {
     key,
-    env: { BP_TICKET_KEY: key.toString("base64url") },
+    envFor: (party: string) => ({ BP_WORLD_KEY: worldTicketKey(key, party).toString("base64url") }),
     /** A world ticket for `member` of `party`, valid `ttl` seconds (negative = already expired). */
-    ticket: (party: string, member: string, ttl = 3600, use = "world") => sign(key, { p: party, m: member, e: nowS() + ttl, s: "test", u: use }),
+    ticket: (party: string, member: string, ttl = 3600, use = "world") => sign(use === "world" ? worldTicketKey(key, party) : key, { p: party, m: member, e: nowS() + ttl, s: "test", u: use }),
+    /** T-26b: a ticket for `party` signed with `signer`'s world key (that world checks it, then refuses the party). */
+    signedBy: (signer: string, party: string, member: string, use = "world") => sign(worldTicketKey(key, signer), { p: party, m: member, e: nowS() + 3600, s: "test", u: use }),
     /** The same ticket signed with another key (a forgery). */
     forged: (party: string, member: string) => sign(randomBytes(32), { p: party, m: member, e: nowS() + 3600, s: "test", u: "world" }),
   };

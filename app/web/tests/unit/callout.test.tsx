@@ -77,6 +77,28 @@ describe("T-21 call-outs: the game's message", () => {
     stop();
   });
 
+  it("T-26b: a world the party ran a moment ago still counts; every drop is counted and logged", () => {
+    const page = { protocol: "https:", host: "bp.example" };
+    const ours = readGameCallout({ ...fromGame, world: "wss://bp.example/play/p1" })!;
+    // view.game is briefly null while the world restarts: the recent world still matches.
+    expect(calloutIsOurs(ours, [null, { url: "/play/p1" }], page)).toBe(true);
+    expect(calloutIsOurs(ours, [null, { url: "/play/p2" }], page)).toBe(false);
+    const w = window as unknown as { __bpCalloutDrops?: { count: number; last?: { world?: string } } };
+    delete w.__bpCalloutDrops;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const got = vi.fn();
+    const stop = listenForCallouts(got, window, (c) => calloutIsOurs(c, { url: "/play/p1" }, page));
+    post({ ...fromGame, world: "wss://bp.example/play/p2" });
+    post({ ...fromGame, world: "wss://bp.example/play/p2" });
+    stop();
+    expect(got).not.toHaveBeenCalled();
+    const drops = () => w.__bpCalloutDrops;
+    expect(drops()?.count).toBe(2);
+    expect(drops()?.last?.world).toBe("wss://bp.example/play/p2");
+    expect(warn).toHaveBeenCalledWith(expect.stringMatching(/dropped a call-out .*2 so far/));
+    warn.mockRestore();
+  });
+
   it("listens to same-origin frames only", () => {
     const got = vi.fn();
     const stop = listenForCallouts(got);

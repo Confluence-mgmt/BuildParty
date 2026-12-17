@@ -84,7 +84,7 @@ for (const kit of ["platformer", "arena", "open-world"]) {
       const port = await freePort();
       const token = randomBytes(8).toString("hex");
       party = s.world.partyId;
-      const srv = run(game, `server-${port}`, ["--server", `--port=${port}`, `--token=${token}`, `--party=${party}`, ...s.args(), ...extra], t.env);
+      const srv = run(game, `server-${port}`, ["--server", `--port=${port}`, `--token=${token}`, `--party=${party}`, ...s.args(), ...extra], t.envFor(party));
       s.attach(srv.proc);
       await waitPort(port, 60000);
       return { srv, port, token };

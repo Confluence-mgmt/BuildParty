@@ -29,7 +29,7 @@ const TICKET_USE := "world"
 const MAX_MEMBER_ID := 64
 ## Env var the game host puts the verifying key in (base64url). Never on the
 ## command line (other processes can read it) and never in an export.
-const TICKET_KEY_ENV := "BP_TICKET_KEY"
+const TICKET_KEY_ENV := "BP_WORLD_KEY"
 
 
 ## Parses command-line user args (after `--`). Known flags:

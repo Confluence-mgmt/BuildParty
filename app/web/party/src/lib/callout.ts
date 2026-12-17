@@ -65,9 +65,27 @@ function gameFile(p?: string): string | undefined {
  * is dropped. Desktop builds name none and are taken. This filters honest games
  * only: any script on this origin can post anything (see decision 0021).
  */
-export function calloutIsOurs(c: GameCallout, game: Pick<PartyGame, "url"> | null | undefined, page: Pick<Location, "protocol" | "host">): boolean {
+type GameLike = Pick<PartyGame, "url"> | null | undefined;
+export function calloutIsOurs(c: GameCallout, game: GameLike | readonly GameLike[], page: Pick<Location, "protocol" | "host">): boolean {
   if (!c.world) return true;
-  return !!game && c.world === worldSocketUrl(game, page);
+  // T-26b: the party's current world, or one it ran a moment ago (view.game is briefly empty or
+  // replaced while a world restarts after a live change, and the friend's tab still names it).
+  const games = (Array.isArray(game) ? game : [game]) as readonly GameLike[];
+  return games.some((g) => !!g?.url && c.world === worldSocketUrl(g, page));
+}
+
+/** T-26b: call-outs dropped as "not from this party's world", counted (window.__bpCalloutDrops) and logged, never silent. */
+export interface CalloutDrops {
+  count: number;
+  last?: { world?: string; objectId?: string; at: number };
+}
+
+export function noteCalloutDrop(c: GameCallout, win: Window = window): void {
+  const w = win as unknown as { __bpCalloutDrops?: CalloutDrops };
+  const drops = (w.__bpCalloutDrops ??= { count: 0 });
+  drops.count++;
+  drops.last = { world: c.world, objectId: c.objectId, at: Date.now() };
+  console.warn(`[callout] dropped a call-out that names another world (${c.world ?? "none"}): ${drops.count} so far`);
 }
 
 /** The POST body: the game's pointer plus the caller's words and chips. */
@@ -108,10 +126,13 @@ export function listenForCallouts(
   on: (c: GameCallout) => void,
   win: Window = window,
   ours: (c: GameCallout) => boolean = () => true,
+  onDrop: (c: GameCallout) => void = (c) => noteCalloutDrop(c, win),
 ): () => void {
   const take = (data: unknown) => {
     const c = readGameCallout(data);
-    if (c && ours(c)) on(c);
+    if (!c) return;
+    if (ours(c)) on(c);
+    else onDrop(c);
   };
   const onMessage = (e: MessageEvent) => {
     if (e.origin !== win.location.origin) return;

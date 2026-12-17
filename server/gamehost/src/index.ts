@@ -7,3 +7,4 @@ export { closeFrame, FrameMeter, type MessageCaps, type Violation } from "./wsfr
 export { parsePortRange, PortPool } from "./ports.ts";
 export { createGameManagerFromEnv, defaultWorldsDir, gameProjectDir, godotLaunch, type ProjectResolver } from "./env.ts";
 export { LogBook, jsonLogPrinter, newGameToken } from "./util.ts";
+export { assertPartyProject, checkPartyProject, enabledEditorPlugins, godotEnv, hostTemplatesDir, VETTED_TEST_ADDONS, type GodotEnv, type GodotEnvOptions, type PartyProjectCheck } from "./godot-env.ts";

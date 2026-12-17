@@ -59,3 +59,8 @@ T-32a signs world tickets (`bpt1.`, HMAC-SHA256, kinds from PR 63) and the
   fixtures signed like `server/auth/src/ticket.ts`.
 - `deploy/worlds-check.sh`: in the image, party A's ticket sent straight to
   B's world (past the proxy) is refused with `wrong-party`.
+
+## Update (T-26b)
+
+The game host no longer passes the ticket key: worlds get their party's world
+key in `BP_WORLD_KEY` (decision 0026b), and world tickets are signed with it.

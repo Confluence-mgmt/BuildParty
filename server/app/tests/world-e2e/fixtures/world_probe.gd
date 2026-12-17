@@ -1,7 +1,7 @@
 extends Node
 ## T-26 world e2e probe. Test only: the e2e server adds it to the party's
 ## game as the autoload "WorldProbe"; it is never part of a kit.
-## - Game server: writes what the world holds to $BP_PROBE_OUT/server.json
+## - Game server: writes what the world holds to $BP_GAME_PROBE_OUT/server.json
 ##   every 0.2 s (atomically).
 ## - Web client: puts the same as JSON in window.__bpProbe, and drives its own
 ##   hero from window.__bpInput ([x, y]; null lets go).
@@ -9,6 +9,9 @@ extends Node
 ## speed, coins, member id), and the tuning a change edits (the player's
 ## SPEED and JUMP_VELOCITY, the critter's SPEED), read from the scripts the
 ## world runs right now, so a live patch shows up here.
+## T-26b: every hero and critter instance reports its own tuning
+## ("instances"); "tuning" holds a value only when every instance agrees
+## (null when one differs), so one node still on the old script fails.
 
 var _since := 0.0
 var _out := ""
@@ -16,7 +19,7 @@ var _picks := 0  # call-outs the picker sent from this tab
 
 
 func _ready() -> void:
-	_out = OS.get_environment("BP_PROBE_OUT")
+	_out = OS.get_environment("BP_GAME_PROBE_OUT")
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
 
@@ -46,7 +49,7 @@ func _process(delta: float) -> void:
 
 func _snapshot() -> Dictionary:
 	var players := {}
-	var tuning := {}
+	var instances := {"player_speed": [], "jump_velocity": [], "critter_speed": []}
 	for p in _players():
 		players[p.display_name] = {
 			"pos": [snappedf(p.position.x, 0.01), snappedf(p.position.y, 0.01)],
@@ -54,8 +57,8 @@ func _snapshot() -> Dictionary:
 			"coins": p.coins, "member": str(p.get("member_id")),
 		}
 		var c := _constants(p.get_script())
-		tuning["player_speed"] = c.get("SPEED")
-		tuning["jump_velocity"] = c.get("JUMP_VELOCITY")
+		instances["player_speed"].append(c.get("SPEED"))
+		instances["jump_velocity"].append(c.get("JUMP_VELOCITY"))
 	var critters := 0
 	var on_screen: Variant = null
 	var picker := get_tree().root.find_child("Callout", true, false)
@@ -65,7 +68,7 @@ func _snapshot() -> Dictionary:
 		var s: Script = n.get_script()
 		if s != null and _extends(s, "critter.gd"):
 			critters += 1
-			tuning["critter_speed"] = _constants(s).get("SPEED")
+			instances["critter_speed"].append(_constants(s).get("SPEED"))
 			# Where a live critter is on this player's screen, in window pixels (to click it for a call-out).
 			if on_screen == null and picker != null and not n.get("dead") and picker.has_method("screen_pos_of"):
 				# Its sprite's centre, inside its body (its origin is at its feet, on the block below).
@@ -74,15 +77,27 @@ func _snapshot() -> Dictionary:
 				if at is Vector2:
 					var w: Vector2 = get_viewport().get_screen_transform() * (at as Vector2)
 					on_screen = [snappedf(w.x, 0.1), snappedf(w.y, 0.1), str(n.get_meta(&"bp_id", ""))]
+	var tuning := {}
+	for k in instances:
+		if not instances[k].is_empty():
+			tuning[k] = _agreed(instances[k])
 	var v: Dictionary = Reload.version() if has_node("/root/Reload") else {}
 	return {
 		"t": Time.get_ticks_msec(), "mode": Net.mode(), "me": Net.my_id(),
 		"version": v, "overlay": Reload.overlay_text() if has_node("/root/Reload") else "",
-		"players": players, "tuning": tuning, "critters": critters, "critter_on_screen": on_screen,
+		"players": players, "tuning": tuning, "instances": instances, "critters": critters, "critter_on_screen": on_screen,
 		# The call-out picker's state: in call-out mode, and how many picks it sent (to tell a missed click from a lost message).
 		"callout": {"active": bool(picker.get("active")), "sent": _picks} if picker != null else {},
 		"window": [DisplayServer.window_get_size().x, DisplayServer.window_get_size().y],
 	}
+
+
+## The one value every instance has, or null when any differs.
+static func _agreed(values: Array) -> Variant:
+	for x in values:
+		if x != values[0]:
+			return null
+	return values[0]
 
 
 func _on_picked(_msg: Dictionary) -> void:

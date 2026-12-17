@@ -1,7 +1,7 @@
 extends RefCounted
 ## Starts a kit world in the right mode, the same way on every kit:
 ##   server:  godot --headless --path <kit> -- --server --port=9080 --token=T
-##            (the game host adds --party=<id> and BP_TICKET_KEY: tickets only)
+##            (the game host adds --party=<id> and BP_WORLD_KEY: tickets only)
 ##   client:  godot --path <kit> -- --url=ws://127.0.0.1:9080/?ticket=bpt1... --name=Ana
 ##   web:     index.html?server=wss://host/play/<party>?ticket=bpt1...&name=Ana
 ## Who a player is comes from their signed world ticket, checked by the
