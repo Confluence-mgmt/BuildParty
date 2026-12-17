@@ -190,7 +190,9 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       });
 
       // A party's build (T-15). Plain files; nothing here is secret (the party's own game).
-      app.use("/play", express.static(config.playDir, { fallthrough: true, index: "index.html" }));
+      app.use("/play", express.static(config.playDir, { index: "index.html" }));
+      // An unknown play link is a 404, not the web app.
+      app.use("/play", (_req, res) => void res.status(404).type("text/plain").send("No game here yet.\n"));
 
       // Style frames (T-25) for the Board's image cards: only that folder of a game, PNGs only.
       app.get("/game-files/:slug/.buildparty/style-frames/:file", (req, res) => {

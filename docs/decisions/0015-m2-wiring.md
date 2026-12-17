@@ -19,8 +19,10 @@ builds per party), T-26 (three-friend live e2e).
    the open realize question with its votes and deadline, the style
    options, the answers, the plan approvals and the build status are the
    `session` message (protocol 2). The Board keeps only what must replay
-   (cards, votes, lanes, tasks, phase, `gameSlug`). [guess: a restart
-   mid-realize loses the open vote; see PROGRESS follow-ups.]
+   (cards, votes, lanes, tasks, phase, `gameSlug`). [guess] Cost: after a
+   restart in realize the party waits until the host starts ideate again
+   (PROGRESS follow-up). A new ideate starts a fresh round: the realize
+   session, plan, answers and build of the last game are dropped.
 3. **The hand-off is the GameSoul.md file.** Realize starts from every field
    the Director wrote (`ideateFromGameDir`): pitch, genre, core loop,
    mechanics, tone, scope and the Later list, not from the winning card's

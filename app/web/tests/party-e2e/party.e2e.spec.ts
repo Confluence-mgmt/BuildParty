@@ -134,14 +134,14 @@ test("three friends: hello to an approved plan to a play link", async ({ browser
   }
   expect(sawStyles, "the style vote showed three style frames").toBe(true);
 
-  // --- lanes: Cy claims a lane (or keeps the one the Producer suggested)
+  // --- lanes: Cy claims a lane
   await tab(cy, "Board");
+  // The fake Producer leaves lanes with the Director, so there is always one to claim.
   const claim = cy.page.getByRole("button", { name: /^Claim / }).first();
-  if (await claim.isVisible()) {
-    const lane = (await claim.getAttribute("aria-label"))!.replace(/^Claim /, "");
-    await claim.click();
-    await expect(cy.page.getByRole("button", { name: `Release ${lane}` })).toBeVisible();
-  }
+  await expect(claim).toBeVisible();
+  const lane = (await claim.getAttribute("aria-label"))!.replace(/^Claim /, "");
+  await claim.click();
+  await expect(cy.page.getByRole("button", { name: `Release ${lane}` })).toBeVisible();
   await shot(cy, "06-lanes");
 
   // --- the plan: a majority approves

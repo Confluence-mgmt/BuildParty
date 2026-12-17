@@ -154,9 +154,15 @@ from one sentence.
   agents meet the room: `PartyAgents` implements `BuddyGateway` (Board
   events in a serial chain after each action, `routes()` decides which
   client messages it owns, `session()` is the per-party `session` message).
-  Follow-ups: (1) the realize session lives in memory: a server restart
-  mid-realize loses the vote and plan (the Board keeps cards and lanes);
-  persist it or restart realize from GameSoul.md. (2) The play link is a
+  Follow-ups: (1) the realize session lives in memory: after a server
+  restart in realize the party is stuck (session stage `idle`, no
+  questions, no build) until the host starts ideate again; fix by
+  restarting realize from `games/<slug>/.buildparty/GameSoul.md` in
+  `attach()` (`ideateFromGameDir` exists). (1b) A second ideate in the same
+  party starts a fresh round (old plan and play link dropped, tested), but
+  the Director sees the old cards and may pick a winner at once: T-16
+  should clear or archive the last game's cards. (1c) A failed build has no
+  retry button; the host must start a new round. (2) The play link is a
   dry build: swap `DryPlayBuilder` for a real builder (kit, gates, export).
   (3) Live spend is capped per agent but not shown to the host yet.
   (4) The fake Director titles every merge alike; the e2e picks the merged

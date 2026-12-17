@@ -119,12 +119,15 @@ export async function runThreeFriends(o: PartyRun): Promise<void> {
 
     // --- lanes: Cy claims a lane the Director still holds (or releases and reclaims one of theirs)
     const free = ana.board!.lanes.find((l) => l.ownerId === "director");
+    // The fake Producer leaves lanes with the Director, so with fakes the claim must happen.
+    if (o.models === "fake") assert.ok(free, "a lane is free to claim");
     if (free) {
       cy.send({ type: "claim-lane", laneId: free.id });
       await until(() => ana.board!.lanes.find((l) => l.id === free.id)?.ownerId === cy.welcome!.memberId, "Cy owns a lane");
     }
     // A taken lane is a friendly conflict, not a crash.
     const taken = ana.board!.lanes.find((l) => l.ownerId && l.ownerId !== "director" && l.ownerId !== ben.welcome!.memberId);
+    if (o.models === "fake") assert.ok(taken, "a lane someone else owns");
     if (taken) {
       ben.send({ type: "claim-lane", laneId: taken.id });
       await until(() => ben.buddy.some((b) => /already owns/.test(b.text)), "Ben hears the lane is taken");
@@ -146,6 +149,14 @@ export async function runThreeFriends(o: PartyRun): Promise<void> {
     assert.equal(page.status, 200);
     assert.match(await page.text(), /Dry build/);
     assert.ok(friends.every((f) => f.buddy.some((b) => /play link/.test(b.text))), "every buddy announces the play link");
+
+    const unknown = await fetch(`${base}/play/no-such-game/`);
+    assert.equal(unknown.status, 404, "an unknown play link is a 404");
+
+    // --- a second game in the same party starts a fresh round (no old plan or play link)
+    ana.send({ type: "start-phase", phase: "ideate" });
+    // (The Director may pick straight away from the cards already on the Board: then round 2 is in realize.)
+    await until(() => ana.board!.party.phase !== "play" && !!ana.session && !ana.session.build && !ana.session.plan && ana.session.stage !== "built", "round 2 starts clean", 15_000 * k);
 
     // Buddy memory is in SQLite.
     const saved = app.store.loadBuddy(partyId, ben.welcome!.memberId) as { data: { posted: string[] } };

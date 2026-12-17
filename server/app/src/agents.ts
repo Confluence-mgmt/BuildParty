@@ -166,6 +166,8 @@ export class PartyAgents implements BuddyGateway {
   private link!: PartyLink;
   private models!: Models;
   private ticker?: NodeJS.Timeout;
+  /** Bumped for every new game in the party; late events from an older round are dropped. */
+  private round = 0;
   private answers: NonNullable<Session["answers"]> = [];
   private styleOptions?: { id: string; label: string }[];
   private style?: string;
@@ -239,6 +241,8 @@ export class PartyAgents implements BuddyGateway {
   async onBoardEvents(events: BoardEvent[]): Promise<void> {
     // Buddies talk at their own pace (model calls): never hold the Director up.
     void this.hub.onBoardEvents(events).catch((e) => this.log(`buddies: ${e}`));
+    // A new ideate (a second game in the same party) starts a fresh round.
+    if (events.some((e) => e.type === "phase-started" && e.phase === "ideate")) this.resetRound();
     await this.director.onBoardEvents(events);
     for (const e of events) {
       if (e.type === "member-left" && this.realize) await this.realize.onMemberLeft(e.memberId, e.lanesToDirector);
@@ -283,12 +287,14 @@ export class PartyAgents implements BuddyGateway {
         break;
       }
       case "approve-plan": {
-        const r = await this.realize!.approve(memberId);
+        if (!this.realize) return tell("warn", "There is no plan waiting for approval.", "not-allowed");
+        const r = await this.realize.approve(memberId);
         if (!r.ok) tell("warn", r.note ?? "That did not count.", "not-allowed");
         break;
       }
       case "claim-lane": {
-        const r = msg.release ? this.realize!.release(memberId, msg.laneId) : this.realize!.claim(memberId, msg.laneId);
+        if (!this.realize) return tell("warn", "There are no lanes to claim yet.", "not-allowed");
+        const r = msg.release ? this.realize.release(memberId, msg.laneId) : this.realize.claim(memberId, msg.laneId);
         // A taken lane is explained by the buddy (RealizeSession.claim); other refusals come back as a notice.
         if (!r.ok && r.error.code !== "lane-taken") tell("warn", r.error.message, r.error.code);
         break;
@@ -349,7 +355,24 @@ export class PartyAgents implements BuddyGateway {
 
   // ------------------------------------------------------------ realize
 
+  /** Drops the current game's realize session, build and answers (a new ideate, or a new winner). */
+  private resetRound(): void {
+    this.round++;
+    if (this.ticker) clearInterval(this.ticker);
+    this.ticker = undefined;
+    this.realize = undefined;
+    this.build = undefined;
+    this.plan = undefined;
+    this.answers = [];
+    this.styleOptions = undefined;
+    this.style = undefined;
+    this.realizeFailed = undefined;
+  }
+
   private async startRealize(result: DirectorResult): Promise<void> {
+    if (this.closed) return;
+    this.resetRound();
+    const round = this.round;
     const { config } = this.deps;
     const st = this.link.board();
     const winner = st.cards.find((c) => c.id === result.winnerId);
@@ -362,7 +385,7 @@ export class PartyAgents implements BuddyGateway {
       gameDir: result.gameDir,
       urlFor: (f) => `${base}/game-files/${encodeURIComponent(result.slug)}/${f.file.split("/").map(encodeURIComponent).join("/")}`,
     });
-    this.realize = new RealizeSession({
+    const realize = new RealizeSession({
       link: this.link,
       gameDir: result.gameDir,
       game: `games/${result.slug}`,
@@ -373,17 +396,23 @@ export class PartyAgents implements BuddyGateway {
       frames,
       timeoutMs: config.waits.questionMs,
       harness: { runner: this.harness, outDir: join(config.gamesDir, "..", "builds", result.slug) },
-      onEvent: (e) => this.onRealizeEvent(e),
+      onEvent: (e) => {
+        if (round === this.round && !this.closed) this.onRealizeEvent(e);
+      },
     });
+    this.realize = realize;
     try {
-      await this.realize.start();
+      await realize.start();
     } catch (e) {
-      this.realizeFailed = (e as Error).message;
-      this.log(`realize failed to start: ${this.realizeFailed}`);
+      if (round === this.round) this.realizeFailed = (e as Error).message;
+      this.log(`realize failed to start: ${(e as Error).message}`);
     }
+    // The room closed, or a new round began, while the first question was being written.
+    if (this.closed || round !== this.round) return;
     this.ticker = setInterval(() => {
-      void this.realize
-        ?.tick()
+      if (this.closed || round !== this.round) return;
+      void realize
+        .tick()
         .then(() => this.changed())
         .catch((e) => this.log(`realize tick: ${e}`));
     }, 1000);
@@ -418,7 +447,9 @@ export class PartyAgents implements BuddyGateway {
 
   private async runBuild(): Promise<void> {
     const realize = this.realize;
-    if (!realize || this.build) return;
+    if (this.closed || !realize || this.build) return;
+    const round = this.round;
+    const current = () => !this.closed && round === this.round;
     const st = this.link.board();
     const slug = st.party.gameSlug;
     if (!slug) return;
@@ -431,6 +462,7 @@ export class PartyAgents implements BuddyGateway {
     try {
       await this.builder.prepare(gameDir);
       await realize.build();
+      if (!current()) return;
       const out = await this.builder.publish({ gameDir, slug, board: this.link.board(), playDir: this.deps.config.playDir });
       this.build = { status: out.ok ? "done" : "failed", playUrl: out.path, ...(out.detail ? { detail: out.detail.slice(0, 1000) } : {}) };
       const play = this.link.act("startPhase", { actorId: host, phase: "play" });
@@ -439,6 +471,7 @@ export class PartyAgents implements BuddyGateway {
         this.link.say(m.id, out.ok ? `It's built! Open the play link to try it together: ${out.path}` : `The build finished with problems (${out.detail ?? "see the Board"}). You can still open it: ${out.path}`);
       }
     } catch (e) {
+      if (!current()) return;
       this.build = { status: "failed", detail: `the build stopped: ${(e as Error).message}`.slice(0, 1000) };
       this.log(this.build.detail!);
     }
