@@ -81,3 +81,10 @@ test("in production the image healthcheck on loopback still passes after game co
   assert.equal(g.check({ method: "GET", url: "/health?x=1", headers: {} } as never)?.status, 429);
   assert.equal(g.check({ method: "GET", url: "/Health", headers: {} } as never)?.status, 429);
 });
+
+test("the healthcheck exemption is for plain requests only: a loopback upgrade to /health is still limited", () => {
+  const g = new RequestGuard({ clientAddress: () => "127.0.0.1", env: { NODE_ENV: "production" }, limits: { ws: { perMinute: 1, burst: 1 } } });
+  const up = { method: "GET", url: "/health", headers: { upgrade: "websocket" } } as never;
+  assert.equal(g.check(up, true), undefined);
+  assert.equal(g.check(up, true)?.status, 429);
+});

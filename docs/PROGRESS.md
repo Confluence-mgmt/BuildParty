@@ -357,7 +357,12 @@ restore work. Models are mocked: CI spends $0. Local run Dec 17 2026: 2.9 min.
    game's `window.__bpTicketAnswer` callback. Today same-origin code can read
    seat tokens anyway; revisit when worlds move to their own origin (answer
    frames by `postMessage` only, keep the callback out of `window`).
-6. **Cy flake:** not seen since the fix. Local `make world-e2e` passed
+6. Party builds at `/party-worlds/...` (party-written code) are served on
+   the party page's own origin with no sandbox (older than T-24e): that code
+   can ask the ticket broker or read its answers, as it can already do
+   anything the signed-in user can there. New task: serve party builds from
+   their own origin or a sandboxed frame, as the gallery does.
+7. **Cy flake:** not seen since the fix. Local `make world-e2e` passed
    (3.6 min, past the 2-minute ticket life, through the server restart); its
    `/play` close log shows only `peer closed` x3 and `world closed` x3 (the
    tabs closing at the restart): no auth timeout, no retry, no fall-back to a

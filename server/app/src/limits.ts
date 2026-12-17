@@ -440,7 +440,7 @@ export class RequestGuard {
     const b = this.buckets[cls];
     const per = (perMinute: number) => Math.max(1, Math.ceil(60 / perMinute));
     const address = this.o.clientAddress(req);
-    if (isLoopback(address) && (!this.limitLoopback || (this.exemptProbes && isHealthProbe(req)))) return undefined;
+    if (isLoopback(address) && (!this.limitLoopback || (!upgrade && this.exemptProbes && isHealthProbe(req)))) return undefined;
     if (!b.byAddress.take(`${cls}:${addressKey(address)}`)) {
       return this.refuse(cls, { status: 429, error: "too many requests, slow down", retryAfter: per(limit.perMinute) });
     }

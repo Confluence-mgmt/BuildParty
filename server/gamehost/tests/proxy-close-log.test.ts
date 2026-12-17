@@ -74,6 +74,13 @@ test("refusals are reported: bad ticket, slot full, not running", async () => {
   first.sock.destroy();
   await until("first close reported", () => r.closes.some((c) => c.reason === "peer closed"), 5000);
 
+  // A party id that fails the check is never logged (a %0A could forge a log line).
+  const forged = await upgradeHold(r.port, "/play/a%0A%5Bgamehost%5D?ticket=good-m-ana");
+  forged.sock.destroy();
+  assert.equal(forged.status, 404);
+  assert.equal(last(r.closes).partyId, "?");
+  assert.equal(last(r.closes).reason, "bad request");
+
   r.stop();
   const asleep = await upgradeHold(r.port, "/play/pk?ticket=good-m-ben");
   asleep.sock.destroy();
