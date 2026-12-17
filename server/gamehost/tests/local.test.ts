@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
 import { FAKE, Player, rig, until, upgradeHold, upgradeStatus, type Rig } from "./helpers.ts";
+import { LocalGameHost, PortPool } from "../src/index.ts";
 
 const open: Rig[] = [];
 after(async () => {
@@ -277,4 +278,54 @@ test("T-20 reload hook: a version's project folder and the Reload flags on every
   } finally {
     await r.close();
   }
+});
+
+describe("T-24d: the world ticket key", () => {
+  test("goes to the game server in its environment with --party, never on the command line or into the logs", async () => {
+    const key = Buffer.from("0123456789abcdef0123456789abcdef-T24d", "utf8");
+    const forms = [key.toString("base64url"), key.toString("base64"), key.toString("hex"), key.toString("utf8")];
+    const secretBefore = process.env.TICKET_SECRET;
+    process.env.TICKET_SECRET = key.toString("utf8"); // the party server's own env must not leak through either
+    try {
+      const r = await make({ env: () => ({ FAKE_PRINT_ENV: "BP_TICKET_KEY,TICKET_SECRET" }) });
+      r.manager.setTicketKey(key);
+      await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+      await until("running", () => r.manager.view("p1")?.status === "running");
+      await until("env printed", () => r.manager.logs("p1").some((l) => /as hex/.test(l.line)));
+      const lines = r.manager.logs("p1").map((l) => l.line);
+      const all = lines.join("\n");
+      for (const f of forms) assert.ok(!all.includes(f), `the key (${f.slice(0, 6)}...) is not in the logs`);
+      assert.ok(lines.includes("fake server: env BP_TICKET_KEY=[redacted]"), "the game got the key in its env (shown redacted)");
+      assert.ok(lines.includes("fake server: env TICKET_SECRET="), "the party server's TICKET_SECRET is not passed on");
+      const args = lines.find((l) => l.startsWith("fake server: args "))!;
+      assert.match(args, / --party=p1( |$)/);
+      assert.ok(!/redacted/.test(args), "nothing secret on the command line");
+    } finally {
+      if (secretBefore === undefined) delete process.env.TICKET_SECRET;
+      else process.env.TICKET_SECRET = secretBefore;
+    }
+  });
+
+  test("without a key nothing changes (local play, the T-22 token check)", async () => {
+    const r = await make({ env: () => ({ FAKE_PRINT_ENV: "BP_TICKET_KEY" }) });
+    await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+    await until("running", () => r.manager.view("p1")?.status === "running");
+    await until("env printed", () => r.manager.logs("p1").some((l) => /env BP_TICKET_KEY=/.test(l.line)));
+    const lines = r.manager.logs("p1").map((l) => l.line);
+    assert.ok(lines.includes("fake server: env BP_TICKET_KEY="));
+    assert.ok(!lines.find((l) => l.startsWith("fake server: args "))!.includes("--party="));
+  });
+
+  test("a short key is refused", () => {
+    assert.throws(() => new LocalGameHost({ ports: new PortPool(1, 2), launch: () => undefined, dataRoot: "/tmp", ticketKey: Buffer.alloc(8) }), /too short/);
+  });
+});
+
+test("T-24d: a launch spec without `--` still gets --party with the key (fail closed)", async () => {
+  const key = Buffer.alloc(32, 7);
+  const r = await make({ ticketKey: key, launch: (i) => ({ cmd: process.execPath, args: [FAKE, `--server`, `--port=${i.port}`, `--token=${i.token}`] }) });
+  await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
+  await until("args logged", () => r.manager.logs("p1").some((l) => l.line.startsWith("fake server: args ")));
+  const args = r.manager.logs("p1").find((l) => l.line.startsWith("fake server: args "))!.line;
+  assert.match(args, / -- --party=p1$/);
 });

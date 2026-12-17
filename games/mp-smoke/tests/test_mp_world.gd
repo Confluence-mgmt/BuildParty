@@ -37,7 +37,35 @@ func test_player_has_sync_from_the_server() -> void:
 	var p = main.get_node("Players/1")
 	var s: MultiplayerSynchronizer = p.get_node("Sync")
 	assert_eq(s.get_multiplayer_authority(), 1)
-	assert_eq(s.replication_config.get_properties(), [NodePath(":position"), NodePath(":color")])
+	assert_eq(s.replication_config.get_properties(), [NodePath(":position"), NodePath(":color"), NodePath(":member_id")])
+
+
+# T-24d: who a player is comes from Net (offline: "local"), set by the authority.
+func test_member_id_comes_from_net() -> void:
+	var p = main.get_node("Players/1")
+	assert_eq(Net.member_of(1), "local")
+	assert_eq(p.member_id, "local")
+	assert_eq(Net.peer_of("local"), 1)
+	assert_eq(Net.member_of(99), "", "unknown peers are nobody")
+
+
+# T-24d: places are saved per member, and a member who comes back stands there.
+func test_places_are_kept_per_member() -> void:
+	var ws = main.get_node("WorldState")
+	var p = main.get_node("Players/1")
+	p.position = Vector2(300, 200)
+	var state: Dictionary = ws.get_state()
+	assert_eq(state.places, {"local": [300.0, 200.0]})
+	assert_true(ws.set_state({"counter": 2, "places": {"local": [100, 150], "m-ben": [400.0, 120.0]}}))
+	assert_eq(p.position, Vector2(100, 150), "the online player is moved to their saved place")
+	assert_eq(ws.place_of("m-ben"), Vector2(400, 120))
+	assert_eq(ws.get_state().places["m-ben"], [400.0, 120.0], "friends who are away keep their place")
+
+
+func test_bad_places_are_refused() -> void:
+	var ws = main.get_node("WorldState")
+	for bad in [{"places": []}, {"places": {"../x": [1, 2]}}, {"places": {"m-a": [1]}}, {"places": {"m-a": ["1", 2]}}, {"places": {"m~2": [1, 2]}}]:
+		assert_false(ws.set_state(bad), str(bad))
 
 
 func test_input_moves_player_on_the_authority() -> void:

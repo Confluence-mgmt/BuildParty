@@ -8,19 +8,18 @@ export function worldSocketUrl(game: Pick<PartyGame, "url">, page: Pick<Location
 }
 
 /**
- * The world's web build, told where its server is and the party's game token,
- * and who is playing: the member id keeps their hero's save (T-24b; the kits
- * key saves by it, so two friends with the same name keep their own) and the
- * name goes on their name tag.
+ * The world's web build, told where its server is (the /play URL carries the
+ * member's signed world ticket, T-32a) and the party's game token, and the
+ * name for their name tag. No member id: the game server takes it from the
+ * ticket (T-24d), so nobody can play as someone else by editing the link.
  */
 export function worldLink(
   game: Pick<PartyGame, "url" | "gameSlug" | "token"> & Partial<Pick<PartyGame, "web" | "version">>,
   page: Pick<Location, "protocol" | "host">,
-  who?: { id: string; name?: string },
+  who?: { name?: string },
 ): string {
   const q = new URLSearchParams({ server: worldSocketUrl(game, page), token: game.token });
   if (who?.name) q.set("name", who.name);
-  if (who?.id) q.set("member", who.id);
   // T-26: the party's own game, built for the web at the base the world runs; the Reload
   // addon reads `base` to catch up on live patches and to move to the next base on a restart.
   if (game.web?.startsWith("/party-worlds/")) {

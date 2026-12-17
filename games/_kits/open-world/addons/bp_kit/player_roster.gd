@@ -10,13 +10,15 @@ extends RefCounted
 ##   (best effort), and from then on it is kept under their member id.
 ##
 ## The server binds each player node once it knows its member id (the node's
-## `member_id`, sent by the client with set_member_id): a saved entry is
+## `member_id`, set by the server at spawn from Net.member_of: the verified
+## world ticket, T-24d; a client never names itself): a saved entry is
 ## applied with set_state(), and from then on the node's live state is what
-## gets saved. A new connection with an id already in use (a phone that
-## reconnects before the server dropped its old connection, or the same
-## friend in a second tab) takes over: it gets the hero's live state under
-## the id, and the older connection is moved to "<id>~2" ("~3", ...). Those
-## "~N" ids are never saved, so a friend always comes back under their id.
+## gets saved. Net keeps one connection per member (a second join drops the
+## older peer first), so the old hero is normally gone before the new one
+## binds. If both are still here (the old node not freed yet), the newest
+## takes over: it gets the hero's live state under the id, and the older is
+## moved to "<id>~2" ("~3", ...). Those "~N" ids are never saved, so a friend
+## always comes back under their id.
 
 const KitUtil := preload("kit_util.gd")
 ## Most saved players kept; the ones not seen the longest go first.
@@ -92,7 +94,7 @@ func snapshot(nodes: Array, authority: bool) -> Dictionary:
 
 
 ## "<id>~N": an older extra connection of someone online under <id>. "~" is
-## the server's: players refuse a client's id with it (set_member_id).
+## the server's: member ids from world tickets never contain it (NetUtil.is_member_id).
 static func _is_extra(id: String) -> bool:
 	return id.contains("~")
 

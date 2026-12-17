@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { decodeNative, makeSave } from "../../src/save.ts";
 import { WorldStore } from "../../src/store.ts";
 import type { WorldSession } from "../../src/session.ts";
-import { REPO, exited, freePort, gameCopy, killAll, removeGame, run, skip, waitFor, waitPort, type Running } from "./helpers.ts";
+import { REPO, exited, freePort, gameCopy, killAll, removeGame, run, skip, ticketing, waitFor, waitPort, type Running } from "./helpers.ts";
 
 const AUTOSAVE_S = 1;
 type State = Record<string, any>;
@@ -65,6 +65,9 @@ for (const kit of ["platformer", "arena", "open-world"]) {
     let game = "";
     let data = "";
     let store: WorldStore;
+    // T-24d: the worlds take signed world tickets, as the party server's game host runs them.
+    const t = ticketing();
+    let party = "";
 
     before(() => {
       game = gameCopy(`_kits/${kit}`);
@@ -80,17 +83,18 @@ for (const kit of ["platformer", "arena", "open-world"]) {
     async function server(s: WorldSession, extra: string[] = []): Promise<{ srv: Running; port: number; token: string }> {
       const port = await freePort();
       const token = randomBytes(8).toString("hex");
-      const srv = run(game, `server-${port}`, ["--server", `--port=${port}`, `--token=${token}`, ...s.args(), ...extra]);
+      party = s.world.partyId;
+      const srv = run(game, `server-${port}`, ["--server", `--port=${port}`, `--token=${token}`, `--party=${party}`, ...s.args(), ...extra], t.env);
       s.attach(srv.proc);
       await waitPort(port, 60000);
       return { srv, port, token };
     }
 
-    /** A headless friend called Sam; walks `dir` for a moment (or not), writes what it sees to <out>/state.json. */
+    /** A headless friend called Sam (a world ticket for `member`); walks `dir` for a moment (or not), writes what it sees to <out>/state.json. */
     function sam(port: number, token: string, member: string, dir?: string): { c: Running; view: () => State | undefined } {
       const out = join(game, `view-${member}-${port}`);
       const c = run(game, `${member}-${port}`, [
-        `--url=ws://127.0.0.1:${port}`, `--token=${token}`, "--name=Sam", `--member=${member}`,
+        `--url=ws://127.0.0.1:${port}/?ticket=${encodeURIComponent(t.ticket(party, member))}`, `--token=${token}`, "--name=Sam",
         `--ci-out=${out}`, `--ci-hold=${dir ?? "right"}`, `--ci-hold-s=${dir ? 1.5 : 0}`,
       ]);
       const view = () => {

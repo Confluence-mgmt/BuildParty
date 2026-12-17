@@ -77,9 +77,15 @@ state a | grep -q '"joined": true' || { dc exec -T app cat /tmp/wc-a.log || true
 state b | grep -q '"joined": true' || { dc exec -T app cat /tmp/wc-b.log || true; fail "party B's player did not join its world"; }
 echo "ok   each party's player joined"
 
-echo "== party A's token on party B's world"
-# With a member ticket of B (so the proxy lets it through), B's world itself refuses A's game token.
-client x "$B" "$TA" --ci-expect-reject "$KB"
+logs "$A" "$AH" > "$tmp/la"; logs "$B" "$BH" > "$tmp/lb"
+pa=$(grep -oE 'port [0-9]+' "$tmp/la" | head -1); pb=$(grep -oE 'port [0-9]+' "$tmp/lb" | head -1)
+[ -n "$pb" ] || { cat "$tmp/lb"; fail "party B's world logged no port"; }
+
+echo "== party A's ticket on party B's world, past the proxy (T-24d)"
+# Defence in depth: straight to B's game server inside the container (the
+# /play proxy would refuse A's ticket on /play/B first), with A's ticket and
+# B's game token. B's world checks the ticket itself and refuses it.
+dc exec -T -u node app sh -c "XDG_DATA_HOME=/tmp/wc-x/user timeout 120 \"\$GODOT\" --headless --path /app/worlds/mp-smoke/project -- '--url=ws://127.0.0.1:${pb#port }/?ticket=$KA&token=$TB' --ci-out=/tmp/wc-x --ci-expect-reject > /tmp/wc-x.log 2>&1; echo \$? > /tmp/wc-x.exit" &
 for _ in $(seq 1 120); do
   [ -n "$(dc exec -T app sh -c 'cat /tmp/wc-x.exit 2>/dev/null' || true)" ] && break
   sleep 0.5
@@ -92,9 +98,9 @@ logs "$A" "$AH" > "$tmp/la"; logs "$B" "$BH" > "$tmp/lb"
 ja=$(grep -c 'joined' "$tmp/la" || true); jb=$(grep -c 'joined' "$tmp/lb" || true)
 [ "$ja" = 1 ] || { cat "$tmp/la"; fail "party A's world logged $ja joins, want 1"; }
 [ "$jb" = 1 ] || { cat "$tmp/lb"; fail "party B's world logged $jb joins, want 1"; }
-grep -qE 'refused peer [0-9]+: bad token' "$tmp/lb" || { cat "$tmp/lb"; fail "party B's world has no refusal line"; }
-grep -q 'bad token' "$tmp/la" && fail "the intruder reached party A's world"
-pa=$(grep -oE 'port [0-9]+' "$tmp/la" | head -1); pb=$(grep -oE 'port [0-9]+' "$tmp/lb" | head -1)
+grep -qE 'refused peer [0-9]+: wrong-party' "$tmp/lb" || { cat "$tmp/lb"; fail "party B's world has no wrong-party refusal line"; }
+grep -q 'refused peer' "$tmp/la" && fail "the intruder reached party A's world"
+grep -q 'world tickets for party' "$tmp/lb" || { cat "$tmp/lb"; fail "party B's world does not require tickets"; }
 [ "$pa" != "$pb" ] || fail "both worlds on the same $pa"
 for p in "$A" "$B"; do
   n=$(status "$p" | json players)
