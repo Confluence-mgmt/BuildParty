@@ -131,7 +131,7 @@ function stems(text: string): Set<string> {
 
 /** Generic words that never mark an add-on on their own (by their 5-letter stem). */
 const PLAIN = stems(
-  "about after along around before being below between could every first other place player players right since small their there these thing things those three through under until where which while would world level levels safest upward upwards little bigger better faster quick quickly moment",
+  "about after along around before being below between could every first other place player players right since small their there these thing things those three through under until where which while would world level levels little bigger better faster quick quickly moment",
 );
 
 /** The words that name a parked card: its title's own words, else its line's (stems, minus shared and plain ones). */

@@ -41,15 +41,17 @@ export function ideateFromGameDir(gameDir: string, fallbackPitch: string): Ideat
  */
 export function carryDirectorLines(soul: GameSoul, ideate: IdeateResult): GameSoul {
   const out = { ...soul };
-  // Same checks as a model rewrite (T-06): one line, no named IP, no scope creep, schema lengths.
-  const clean = (v: string | undefined) => {
+  // Same checks as a model rewrite (T-06 okText): one line, no named IP, schema
+  // lengths; the scope check only on the win condition ("Not this" names what is left out).
+  const clean = (v: string | undefined, scope: boolean) => {
     const t = typeof v === "string" ? oneLine(v) : "";
-    return t.length >= 5 && t.length <= 200 && !findIp(t) && !findCreep(t, { party: true }).length ? t : undefined;
+    if (t.length < 5 || t.length > 200 || findIp(t)) return undefined;
+    return scope && findCreep(t, { party: true }).length ? undefined : t;
   };
-  const win = clean(ideate.winCondition);
+  const win = clean(ideate.winCondition, true);
   if (win) out.winCondition = win;
   const online = (soul.playerCount?.max ?? 1) > 1;
-  const not = clean(ideate.notThis);
+  const not = clean(ideate.notThis, false);
   if (not && ideate.online !== undefined && ideate.online === online) out.notThis = not;
   if (out.winCondition === soul.winCondition && out.notThis === soul.notThis) return soul;
   return validate("gamesoul", out).length ? soul : out;
