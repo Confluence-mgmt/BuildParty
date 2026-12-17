@@ -32,6 +32,8 @@ const PROGRESS: Record<string, string[]> = {
   arena: ["xp", "kills"],
   "open-world": ["beacons"],
 };
+/** Test hooks for the restored server: kits whose world plays by itself are held still (T-24c). */
+const FREEZE_RESTORED: Record<string, string[]> = { arena: ["--ci-freeze"] };
 /** How far a hero may drift between the save and the first look after reconnecting (gravity, pushes). */
 const DRIFT: Record<string, number> = { platformer: 4, arena: 40, "open-world": 1.5 };
 
@@ -75,10 +77,10 @@ for (const kit of ["platformer", "arena", "open-world"]) {
       if (data) rmSync(data, { recursive: true, force: true });
     });
 
-    async function server(s: WorldSession): Promise<{ srv: Running; port: number; token: string }> {
+    async function server(s: WorldSession, extra: string[] = []): Promise<{ srv: Running; port: number; token: string }> {
       const port = await freePort();
       const token = randomBytes(8).toString("hex");
-      const srv = run(game, `server-${port}`, ["--server", `--port=${port}`, `--token=${token}`, ...s.args()]);
+      const srv = run(game, `server-${port}`, ["--server", `--port=${port}`, `--token=${token}`, ...s.args(), ...extra]);
       s.attach(srv.proc);
       await waitPort(port, 60000);
       return { srv, port, token };
@@ -168,7 +170,11 @@ for (const kit of ["platformer", "arena", "open-world"]) {
       const s2 = store.session(party, slug, { gameVersion: "build-1", autosaveSeconds: 30, ingestEveryMs: 100 });
       let loaded: any;
       s2.on("loaded", (r) => (loaded = r));
-      const two = await server(s2);
+      // The arena keeps playing on its own (spawns, saws), so its restored world
+      // is held still until we have looked: what each Sam sees is then exactly
+      // the save, not the save plus a lucky kill (T-24c; the other kits only move
+      // by input and need no hold).
+      const two = await server(s2, FREEZE_RESTORED[kit] ?? []);
       // The other Sam first this time: peers and join order differ, the save must not care.
       const b2 = sam(two.port, two.token, "m-sam-b");
       const a2 = sam(two.port, two.token, "m-sam-a");

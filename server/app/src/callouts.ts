@@ -76,7 +76,10 @@ export function mountCallouts(
     const pending = room.callout(memberId, body.data);
     if (!pending) return void res.status(503).json({ error: "call-outs need the party's agents (they are off on this server)" });
     const r = await pending;
-    if (!r.ok) return void res.status(r.code === "unknown-member" ? 403 : 409).json({ error: r.note, code: r.code });
+    if (!r.ok) {
+      const status = r.code === "unknown-member" ? 403 : r.code === "bad-screenshot" ? 400 : 409;
+      return void res.status(status).json({ error: r.note, code: r.code });
+    }
     res.status(202).json({ callout: r.callout });
   });
 

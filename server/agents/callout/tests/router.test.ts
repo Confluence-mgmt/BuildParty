@@ -9,6 +9,7 @@ import {
   FakeCalloutModel,
   FileShotStore,
   gamePath,
+  imageInfo,
   imageKind,
   OwnershipMemory,
   routeCallout,
@@ -210,6 +211,61 @@ test("screenshots: only JPEG or PNG bytes, at most 1 MB", () => {
   assert.throws(() => s.save("co_2", "data:image/png;base64,PHN2Zz48L3N2Zz4="), /not a JPEG or PNG/);
   assert.throws(() => s.save("../x", JPEG), /bad call-out id/);
   assert.throws(() => s.save("co_3", "data:text/html;base64,AA=="), /data URL/);
+});
+
+/** A data URL from raw bytes (any kind claimed). */
+function dataUrl(kind: "jpeg" | "png", bytes: number[] | Buffer): string {
+  return `data:image/${kind};base64,${Buffer.from(bytes).toString("base64")}`;
+}
+const PNG_SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+/** A PNG's signature and IHDR chunk header for w x h (no CRC check needed to read it). */
+function pngHead(w: number, h: number, depth = 8, color = 2): Buffer {
+  const b = Buffer.alloc(33);
+  Buffer.from(PNG_SIG).copy(b, 0);
+  b.writeUInt32BE(13, 8);
+  b.write("IHDR", 12, "latin1");
+  b.writeUInt32BE(w, 16);
+  b.writeUInt32BE(h, 20);
+  b[24] = depth;
+  b[25] = color;
+  return b;
+}
+
+test("screenshot headers: the size is decoded from a real PNG or JPEG header, anything else is refused", () => {
+  const jpeg = Buffer.from(JPEG.split(",")[1], "base64");
+  assert.deepEqual(imageInfo(jpeg), { kind: "jpg", width: 1, height: 1 });
+  assert.deepEqual(imageInfo(pngHead(640, 360)), { kind: "png", width: 640, height: 360 });
+  // Magic bytes alone are not enough.
+  assert.equal(imageInfo(Buffer.from(PNG_SIG.concat([0, 0, 0, 0]))), undefined, "PNG signature with no IHDR");
+  assert.equal(imageInfo(pngHead(0, 10)), undefined, "zero width");
+  assert.equal(imageInfo(pngHead(10, 10, 7)), undefined, "bad bit depth");
+  assert.equal(imageInfo(pngHead(100_000, 10)), undefined, "absurd size");
+  assert.equal(imageInfo(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46])), undefined, "JPEG start with no frame header");
+  assert.equal(imageInfo(jpeg.subarray(0, 40)), undefined, "a cut-off JPEG");
+  assert.equal(imageInfo(Buffer.from("<svg></svg>")), undefined);
+  assert.equal(imageInfo(Buffer.alloc(0)), undefined);
+});
+
+test("a call-out whose screenshot is not a real image is refused, not accepted without it", async () => {
+  for (const bad of [
+    "data:image/png;base64,PHN2Zz48L3N2Zz4=", // an SVG claiming to be a PNG
+    dataUrl("jpeg", [0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]), // JPEG magic, no frame
+    dataUrl("png", PNG_SIG.concat([1, 2, 3, 4, 5, 6, 7, 8])), // PNG magic, junk after
+  ]) {
+    const h = setup();
+    const r = await h.router.submit("m3", req({ chips: ["too-fast"], objectId: "enemy_3", screenshot: bad }));
+    assert.equal(r.ok, false);
+    assert.equal(!r.ok && r.code, "bad-screenshot");
+    assert.match(!r.ok ? r.note : "", /not a real (JPEG or PNG|PNG or JPEG) image/);
+    assert.deepEqual(h.router.list(), [], "nothing was recorded");
+    assert.equal(h.model.calls.length, 0, "no model call is spent on it");
+    assert.equal(existsSync(join(h.dir, "shots")), false, "no file was written");
+  }
+  // A real PNG header with the right size is fine.
+  const h = setup();
+  const ok = await h.router.submit("m3", req({ chips: ["too-fast"], objectId: "enemy_3", screenshot: dataUrl("png", pngHead(4, 4)) }));
+  assert.ok(ok.ok);
+  assert.match(ok.ok ? (ok.callout.screenshotUrl ?? "") : "", /\.png$/);
 });
 
 test("ready() false holds the task on the Board until kick()", async () => {
