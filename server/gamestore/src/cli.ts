@@ -16,7 +16,7 @@ const USAGE = `usage: gamestore migrate --store <dir> --repo <clone> [--ref <ref
        gamestore export  --store <dir> --id <id> [--version <tag>] --out <file.zip>
 `;
 
-export function main(argv: string[]): number {
+export async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
   let values;
   try {
@@ -59,7 +59,7 @@ export function main(argv: string[]): number {
   }
   if (cmd === "export") {
     if (!values.id || !values.out) return (process.stderr.write(USAGE), 2);
-    const r = exportGame(store, values.id, values.version);
+    const r = await exportGame(store, values.id, values.version);
     writeFileSync(values.out, r.zip);
     process.stdout.write(`${values.out} (${r.zip.length} bytes, ${r.version} at ${r.commit.slice(0, 12)})\n`);
     return 0;

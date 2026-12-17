@@ -602,6 +602,9 @@ export class PartyAgents implements BuddyGateway {
     try {
       if (resolve(gameDir) !== games.workspaceDir(slug)) return void this.log(`game store: ${gameDir} is outside ${games.root}, left as a folder`);
       if (!games.exists(slug)) games.adopt(slug, gameDir, { message: "The Director's GameSoul" });
+      const others = (games.meta(slug).parties ?? []).filter((p) => p !== this.partyId);
+      // Never join a game another party made (its history and its downloads stay theirs).
+      if (others.length) return void this.log(`game store: ${slug} belongs to another party; not linked to this one`);
       games.addParty(slug, this.partyId);
       const names = this.link.board().members.map((m) => m.name);
       if (names.length) games.credit(slug, ...names);

@@ -18,6 +18,8 @@ export const COPY_ONLY = ["addons/gut"];
 
 function isIgnored(rel: string, extra: string[] = []): boolean {
   const parts = rel.split(sep).join("/");
+  // T-28: a `.git` at any depth (a nested repo's config could run commands when the store commits).
+  if (parts.split("/").some((seg) => seg.toLowerCase() === ".git")) return true;
   return [...IGNORED, ...extra].some((p) => parts === p || parts.startsWith(p + "/"));
 }
 

@@ -11,7 +11,7 @@
  * - GIT_* variables from the parent process are dropped (a stray GIT_DIR
  *   would point every call at another repo).
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 export class GitError extends Error {
   constructor(
@@ -48,7 +48,12 @@ function cleanEnv(author: Author, indexFile?: string): NodeJS.ProcessEnv {
   };
 }
 
-const BASE_FLAGS = ["-c", "core.hooksPath=/dev/null", "-c", "credential.helper=", "-c", "safe.directory=*", "-c", "core.quotePath=false", "-c", "advice.detachedHead=false"];
+const BASE_FLAGS = [
+  // Nothing in a game's tree or a repo's own config may run a command: no fsmonitor, no
+  // submodule recursion (a nested repo's config is never read), no pager, no external diff.
+  "-c", "core.fsmonitor=false", "-c", "submodule.recurse=false", "-c", "diff.ignoreSubmodules=all", "-c", "status.submoduleSummary=false",
+  "-c", "core.pager=cat", "-c", "diff.external=", "-c", "core.sshCommand=false", "-c", "protocol.allow=never", "-c", "protocol.file.allow=always",
+  "-c", "core.hooksPath=/dev/null", "-c", "credential.helper=", "-c", "safe.directory=*", "-c", "core.quotePath=false", "-c", "advice.detachedHead=false"];
 
 export interface GitOptions {
   /** Working directory (a worktree) or undefined with gitDir. */
@@ -97,6 +102,33 @@ export function gitRaw(args: string[], o: GitOptions = {}): GitResult {
   const res = { code, stdout: r.stdout as Buffer, stderr: (r.stderr as Buffer).toString("utf8") };
   if (code !== 0 && !(o.okCodes ?? []).includes(code)) throw new GitError(args, r.status, res.stderr);
   return res;
+}
+
+/** gitRaw without blocking the event loop (exports of big games). Same flags and checks. */
+export function gitRawAsync(args: string[], o: GitOptions = {}): Promise<GitResult> {
+  const pre = [...BASE_FLAGS];
+  if (o.gitDir) pre.push(`--git-dir=${o.gitDir}`);
+  if (o.workTree) pre.push(`--work-tree=${o.workTree}`);
+  const max = o.maxBuffer ?? 256 * 1024 * 1024;
+  return new Promise((resolveP, reject) => {
+    const child = spawn("git", [...pre, ...args], { cwd: o.cwd ?? o.gitDir ?? process.cwd(), env: cleanEnv(o.author ?? STORE_AUTHOR, o.indexFile), shell: false, stdio: ["ignore", "pipe", "pipe"] });
+    const out: Buffer[] = [];
+    let size = 0;
+    let err = "";
+    child.stdout.on("data", (b: Buffer) => {
+      size += b.length;
+      if (size > max) child.kill("SIGKILL");
+      else out.push(b);
+    });
+    child.stderr.on("data", (b: Buffer) => (err = (err + b.toString("utf8")).slice(-8000)));
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (size > max) return reject(new GitError(args, code, `output over ${max} bytes`));
+      const res = { code: code ?? -1, stdout: Buffer.concat(out), stderr: err };
+      if (code !== 0 && !(o.okCodes ?? []).includes(code ?? -1)) return reject(new GitError(args, code, err));
+      resolveP(res);
+    });
+  });
 }
 
 /** gitRaw, stdout as trimmed text. */

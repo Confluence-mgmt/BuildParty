@@ -14,7 +14,7 @@
  * workspace path of a game is the same `<gamesDir>/<slug>` the party server
  * already used: callers that only know a folder keep working.
  */
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { randomBytes } from "node:crypto";
 import { checkGameId, checkRepoPath, checkVersion, git, gitRaw, STORE_AUTHOR, type Author } from "./git.ts";
@@ -220,17 +220,20 @@ export class GameStore {
     const repo = this.repoDir(id);
     const author = o.author ?? STORE_AUTHOR;
     const dotGit = join(dir, ".git");
+    let pending = false;
     if (existsSync(dotGit) && statSync(dotGit).isDirectory()) {
-      // Its own repo: commit what is pending, then clone it bare (branches and tags come along).
-      this.commitIn(dir, `Work in progress before moving into the game store`, author);
-      git(["clone", "-q", "--bare", "--no-local", dir, repo]);
-      const cur = git(["symbolic-ref", "--short", "HEAD"], { cwd: dir });
-      if (cur !== MAIN) {
-        git(["branch", "-f", MAIN, cur], { gitDir: repo });
+      // Its own repo (T-16): clone it bare (branches and tags come along). Nothing runs in the old
+      // repo with its own config (a worker could have written it before T-28); pending work is
+      // committed after the move, under the store's clean config.
+      git(["clone", "-q", "--bare", "--no-local", "--no-hardlinks", dir, repo]);
+      const cur = gitRaw(["symbolic-ref", "--short", "HEAD"], { gitDir: repo, okCodes: [1, 128] }).stdout.toString().trim();
+      if (cur && cur !== MAIN) {
+        if (gitRaw(["rev-parse", "--verify", "-q", `refs/heads/${cur}`], { gitDir: repo, okCodes: [1, 128] }).code === 0) git(["branch", "-f", MAIN, cur], { gitDir: repo });
         git(["symbolic-ref", "HEAD", `refs/heads/${MAIN}`], { gitDir: repo });
       }
-      git(["remote", "remove", "origin"], { gitDir: repo });
+      gitRaw(["remote", "remove", "origin"], { gitDir: repo, okCodes: [2] });
       rmSync(dotGit, { recursive: true, force: true });
+      pending = true;
     } else if (existsSync(dotGit)) {
       throw new Error(`${dir} is a worktree of another repo`);
     } else {
@@ -238,11 +241,24 @@ export class GameStore {
       ensureIgnore(dir);
       const index = join(repo, "adopt-index");
       const env = { gitDir: repo, workTree: dir, cwd: dir, author, indexFile: index };
+      stripNestedGit(dir);
       git(["add", "-A", "--", "."], env);
       git(["commit", "-q", "--allow-empty", "-m", o.message ?? "First version in the game store"], env);
       rmSync(index, { force: true });
     }
+    if (pending && gitRaw(["rev-parse", "--verify", "-q", `refs/heads/${MAIN}`], { gitDir: repo, okCodes: [1, 128] }).code !== 0) {
+      // An old repo without a single commit: start main from its files.
+      ensureIgnore(dir);
+      const index = join(repo, "adopt-index");
+      const env = { gitDir: repo, workTree: dir, cwd: dir, author, indexFile: index };
+      stripNestedGit(dir);
+      git(["add", "-A", "--", "."], env);
+      git(["commit", "-q", "--allow-empty", "-m", o.message ?? "First version in the game store"], env);
+      rmSync(index, { force: true });
+      pending = false;
+    }
     this.attach(id);
+    if (pending) this.commitIn(dir, "Work in progress before moving into the game store", author);
     const m: GameMeta = { id, createdAt: new Date().toISOString(), credits: [], origin: o.origin ?? "adopted", kit: o.kit };
     this.writeMeta(m);
     return o.credits?.length ? this.credit(id, ...o.credits) : m;
@@ -281,9 +297,20 @@ export class GameStore {
       renameSync(aside, ws);
       throw e;
     }
-    for (const name of readdirSync(aside)) {
-      if (name === ".git") continue;
-      renameSync(join(aside, name), join(ws, name));
+    const moved: string[] = [];
+    try {
+      for (const name of readdirSync(aside)) {
+        if (name === ".git") continue;
+        renameSync(join(aside, name), join(ws, name));
+        moved.push(name);
+      }
+    } catch (e) {
+      // Put everything back where it was, so no file is stranded in the aside folder.
+      for (const name of moved) renameSync(join(ws, name), join(aside, name));
+      rmSync(ws, { recursive: true, force: true });
+      gitRaw(["worktree", "prune"], { gitDir: repo, okCodes: [128] });
+      renameSync(aside, ws);
+      throw e;
     }
     rmSync(aside, { recursive: true, force: true });
     git(["reset", "-q", "--mixed"], { cwd: ws });
@@ -315,8 +342,9 @@ export class GameStore {
   }
 
   private commitIn(dir: string, message: string, author: Author): string {
+    stripNestedGit(dir);
     git(["add", "-A"], { cwd: dir, author });
-    const dirty = git(["status", "--porcelain"], { cwd: dir }) !== "";
+    const dirty = git(["status", "--porcelain", "--ignore-submodules=all"], { cwd: dir }) !== "";
     const hasHead = gitRaw(["rev-parse", "--verify", "-q", "HEAD"], { cwd: dir, okCodes: [1, 128] }).code === 0;
     if (dirty || !hasHead) git(["commit", "-q", "--allow-empty", "-m", message.slice(0, 2000) || "Update"], { cwd: dir, author });
     return git(["rev-parse", "HEAD"], { cwd: dir });
@@ -380,12 +408,9 @@ export class GameStore {
   checkout(id: string, version: string = MAIN): string {
     if (version === MAIN) return this.workspace(id);
     const commit = this.resolve(id, version);
-    const dir = join(this.root, ".versions", checkGameId(id), checkVersion(version));
-    if (existsSync(join(dir, ".git"))) {
-      const at = gitRaw(["rev-parse", "HEAD"], { cwd: dir, okCodes: [128] });
-      if (at.code === 0 && at.stdout.toString().trim() === commit) return dir;
-      rmSync(dir, { recursive: true, force: true });
-    }
+    // Keyed by commit too: T-16 re-tags bp-v<n> after a rollback, and a world may still run the old checkout.
+    const dir = join(this.root, ".versions", checkGameId(id), `${checkVersion(version)}-${commit.slice(0, 12)}`);
+    if (existsSync(join(dir, ".git"))) return dir;
     mkdirSync(dirname(dir), { recursive: true });
     git(["worktree", "prune"], { gitDir: this.repoDir(id) });
     git(["worktree", "add", "-q", "--detach", dir, commit], { gitDir: this.repoDir(id) });
@@ -470,6 +495,36 @@ function walk(root: string): string[] {
   };
   rec(root);
   return out.sort();
+}
+
+/**
+ * Removes every `.git` below the top level of a game folder (any case). A
+ * nested repo is never part of a game, and git would read its config (which
+ * can name commands) while adding the folder.
+ */
+export function stripNestedGit(root: string): string[] {
+  const removed: string[] = [];
+  const walk = (d: string, depth: number) => {
+    for (const n of readdirSync(d)) {
+      const abs = join(d, n);
+      if (n.toLowerCase() === ".git") {
+        if (depth > 0) {
+          rmSync(abs, { recursive: true, force: true });
+          removed.push(relative(root, abs));
+        }
+        continue;
+      }
+      let st;
+      try {
+        st = lstatSync(abs);
+      } catch {
+        continue;
+      }
+      if (st.isDirectory() && n !== ".godot") walk(abs, depth + 1);
+    }
+  };
+  walk(root, 0);
+  return removed;
 }
 
 /** Adds the default ignore lines to <dir>/.gitignore when missing. */

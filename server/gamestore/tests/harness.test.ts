@@ -20,6 +20,9 @@ test("the harness edits a store workspace; the passing change becomes a commit a
       t.write("speed.gd", "extends Node\nconst SPEED = 400\n");
       // A worker that tries to repoint the copy at another repo changes nothing in the store.
       t.write(".git", "gitdir: /tmp/elsewhere\n");
+      // ... and a nested repo whose config would run a command is never merged.
+      t.write("evil/.git/config", "[core]\n\tfsmonitor = touch /tmp/bp-harness-pwned\n");
+      t.write("evil/.git/HEAD", "ref: refs/heads/main\n");
     },
   ]);
   const work = tmp();
@@ -30,6 +33,7 @@ test("the harness edits a store workspace; the passing change becomes a commit a
   assert.equal(r.status, "passed", r.failureReport);
   assert.equal(r.merged, true);
   assert.deepEqual(r.attempts[0].changedFiles, ["speed.gd"]);
+  assert.ok(!existsSync(join(ws, "evil", ".git")), "a nested .git from a worker is not merged");
   assert.ok(store.isWorkspace("smoke-copy"), "the workspace is still linked to its repo");
   assert.match(readFileSync(join(ws, ".git"), "utf8"), /smoke-copy\.git/);
   const after = store.commit("smoke-copy", "Harness: make the player faster");

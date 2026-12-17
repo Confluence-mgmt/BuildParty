@@ -207,3 +207,54 @@ test("the game host resolver: workspace for main, a checkout for a version, only
   assert.equal(resolve("mp-smoke", "main"), undefined, "not a store game");
   assert.equal(resolve("../x", "main"), undefined);
 });
+
+test("a nested repo in a workspace never runs its config: it is removed before git adds the folder", async () => {
+  const { store } = newStore();
+  store.create("nested", { fromKit: tinyKit() });
+  const ws = store.workspace("nested");
+  const marker = join(tmp(), "PWNED");
+  const evil = join(ws, "evil");
+  mkdirSync(evil, { recursive: true });
+  sh(evil, "init", "-q");
+  sh(evil, "config", "core.fsmonitor", `touch ${marker}`);
+  write(evil, "x.txt", "x");
+  write(ws, "deep/a/.GIT/config", `[core]\n\tfsmonitor = touch ${marker}\n`);
+  store.commit("nested", "with a nested repo");
+  store.commit("nested", "again");
+  assert.ok(!existsSync(marker), "no command ran");
+  assert.ok(!existsSync(join(evil, ".git")));
+  assert.ok(!existsSync(join(ws, "deep/a/.GIT")));
+  assert.equal(store.read("nested", "evil/x.txt").toString(), "x", "the files themselves are kept");
+  assert.ok(store.isWorkspace("nested"), "the workspace's own link stays");
+});
+
+test("adopting an old repo whose config names commands runs none of them", () => {
+  const { store, root } = newStore();
+  const dir = join(root, "old-game");
+  write(dir, "project.godot", "config_version=5\n");
+  freeze(dir, 1, "Version 1");
+  const marker = join(tmp(), "PWNED");
+  sh(dir, "config", "core.fsmonitor", `touch ${marker}`);
+  sh(dir, "config", "filter.evil.clean", `touch ${marker}`);
+  write(dir, ".gitattributes", "* filter=evil\n");
+  write(dir, "pending.gd", "extends Node\n");
+  store.adopt("old-game", dir);
+  assert.ok(!existsSync(marker), "no command ran");
+  assert.deepEqual(store.listVersions("old-game").map((v) => v.version), ["bp-v1"]);
+  assert.ok(store.files("old-game").includes("pending.gd"));
+});
+
+test("a version re-tagged by the playtest loop gets a new checkout; the old one is not deleted", () => {
+  const { store } = newStore();
+  store.create("retag", { fromKit: tinyKit() });
+  const ws = store.workspace("retag");
+  const f1 = freeze(ws, 1, "v1");
+  const a = store.checkout("retag", "bp-v1");
+  write(ws, "b.txt", "b");
+  freeze(ws, 1, "v1 again");
+  const b = store.checkout("retag", "bp-v1");
+  assert.notEqual(a, b);
+  assert.ok(existsSync(join(a, "project.godot")), "the old checkout stays for a running world");
+  assert.ok(existsSync(join(b, "b.txt")));
+  void f1;
+});

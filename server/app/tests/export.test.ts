@@ -103,6 +103,9 @@ test("the Director's game becomes a store game; passing runs are commits; the pa
     assert.ok(n.includes("crate-quest/README.md"));
     assert.ok(!n.some((x) => /tokens\.json|broken\.gd/.test(x)), n.join(","));
   }
+  // A second party whose round lands on the same folder is not linked to the first party's game.
+  (agents.get(b.partyId)! as unknown as { intoStore(s: string, d: string): void }).intoStore(slug, dir);
+  assert.deepEqual(games.meta(slug).parties, [a.partyId]);
   // Another party, a wrong token, no token, or a token of party B naming party A: refused.
   assert.equal((await get(`/games/${slug}/export?party=${b.partyId}`, b.hostToken)).status, 403);
   assert.equal((await get(`/games/${slug}/export?party=${a.partyId}`, b.hostToken)).status, 403);
@@ -110,6 +113,7 @@ test("the Director's game becomes a store game; passing runs are commits; the pa
   assert.equal((await get(`/games/${slug}/export`, a.hostToken)).status, 403);
   // Bad names and missing things.
   assert.equal((await get(`/games/no-such-game/export?party=${a.partyId}`, a.hostToken)).status, 404);
+  assert.equal((await get(`/games/no-such-game/export`)).status, 403, "no token: not told whether a game exists");
   assert.equal((await get(`/games/${slug}/export?version=v404&party=${a.partyId}`, a.hostToken)).status, 404);
   assert.equal((await get(`/games/${slug}/export?version=--output%3D%2Ftmp%2Fx&party=${a.partyId}`, a.hostToken)).status, 400);
   assert.equal((await get(`/games/..%2Fetc/export?party=${a.partyId}`, a.hostToken)).status, 400);

@@ -37,9 +37,9 @@ function madeGame() {
   return store;
 }
 
-test("the export zip has the project at the tag, the recipe and a README, and nothing private", () => {
+test("the export zip has the project at the tag, the recipe and a README, and nothing private", async () => {
   const store = madeGame();
-  const r = exportGame(store, "crate-game", "v1");
+  const r = await exportGame(store, "crate-game", "v1");
   assert.equal(r.filename, "crate-game-v1.zip");
   const names = zipNames(r.zip);
   for (const want of [
@@ -69,9 +69,9 @@ test("the export zip has the project at the tag, the recipe and a README, and no
   assert.doesNotMatch(all, /secret-host-token|sk-ant-|PRIVATE KEY|internal log/);
 });
 
-test("the README names the kit, its attribution, credits, licenses, assets and recipe", () => {
+test("the README names the kit, its attribution, credits, licenses, assets and recipe", async () => {
   const store = madeGame();
-  const r = exportGame(store, "crate-game", "v1");
+  const r = await exportGame(store, "crate-game", "v1");
   const dir = join(tmp(), "out");
   unzipTo(r.zip, dir);
   const readme = readFileSync(join(dir, "crate-game/README.md"), "utf8");
@@ -86,19 +86,19 @@ test("the README names the kit, its attribution, credits, licenses, assets and r
   assert.match(readme, /`recipe\/GameSoul\.md`/);
 });
 
-test("export of main is the last commit; a game with its own README.md gets BUILDPARTY.md", () => {
+test("export of main is the last commit; a game with its own README.md gets BUILDPARTY.md", async () => {
   const { store } = newStore();
   store.create("own-readme", { fromKit: tinyKit({ "README.md": "# Mine\n" }) });
-  const r = exportGame(store, "own-readme");
+  const r = await exportGame(store, "own-readme");
   const names = zipNames(r.zip);
   assert.ok(names.includes("own-readme/README.md"));
   assert.ok(names.includes("own-readme/BUILDPARTY.md"));
   assert.match(r.filename, /^own-readme-[0-9a-f]{10}\.zip$/);
-  assert.throws(() => exportGame(store, "own-readme", "v404"), /no version v404/);
-  assert.throws(() => exportGame(store, "nope"), /no game nope/);
+  await assert.rejects(() => exportGame(store, "own-readme", "v404"), /no version v404/);
+  await assert.rejects(() => exportGame(store, "nope"), /no game nope/);
 });
 
-test("recipe and export filters", () => {
+test("recipe and export filters", async () => {
   assert.ok(isRecipe(".buildparty/GameSoul.md"));
   assert.ok(isRecipe(".buildparty/style-frames/a.png"));
   assert.ok(!isRecipe(".buildparty/tokens.json"));
@@ -108,4 +108,36 @@ test("recipe and export filters", () => {
   assert.ok(!isExported(".godot/x"));
   assert.ok(!isExported("a/.env.production"));
   assert.ok(!isExported(".buildparty/GameSoul.md"));
+});
+
+test("secrets in any letter case and nested private folders stay out of the zip", async () => {
+  const { store } = newStore();
+  store.create("leaky", { fromKit: tinyKit() });
+  const ws = store.workspace("leaky");
+  const bad = [
+    ".ENV",
+    "sub/.Env.local",
+    "certs/server.PEM",
+    "sub/.buildparty/party.json",
+    ".Buildparty/board.json",
+    "addons/foo/export_credentials.CFG",
+    "a/.GODOT/x.bin",
+    "keys/id_RSA",
+    "ADDONS/BuildParty_CI/ci.gd",
+  ];
+  for (const f of bad) write(ws, f, "secret-value");
+  write(ws, ".buildparty/prompts/.ENV", "secret-value");
+  write(ws, ".buildparty/prompts/p1.md", "a prompt");
+  write(ws, "keep/notes.md", "fine");
+  store.commit("leaky", "leaks");
+  const r = await exportGame(store, "leaky");
+  const names = zipNames(r.zip);
+  for (const f of bad) assert.ok(!names.some((n) => n.toLowerCase() === `leaky/${f}`.toLowerCase()), `${f} leaked`);
+  assert.ok(!names.some((n) => /\.env/i.test(n)), names.join(","));
+  assert.ok(names.includes("leaky/recipe/prompts/p1.md"));
+  assert.ok(names.includes("leaky/keep/notes.md"));
+  const dir = join(tmp(), "out");
+  unzipTo(r.zip, dir);
+  const all = names.filter((n) => !n.endsWith("/")).map((n) => readFileSync(join(dir, n), "utf8")).join("\n");
+  assert.doesNotMatch(all, /secret-value/);
 });

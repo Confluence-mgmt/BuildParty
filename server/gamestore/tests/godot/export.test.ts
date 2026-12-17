@@ -30,7 +30,7 @@ for (const [name, kit] of [
   ["smoke", "games/smoke"],
   ["mp-platformer", "games/_kits/platformer"],
 ] as const) {
-  test(`export of a ${name} game imports headless in Godot 4.6.3 with 0 errors`, { skip: !GODOT && "GODOT not set" }, () => {
+  test(`export of a ${name} game imports headless in Godot 4.6.3 with 0 errors`, { skip: !GODOT && "GODOT not set" }, async () => {
     const { store } = newStore();
     const id = `${name}-export`;
     store.create(id, { fromKit: join(REPO, kit), kitName: name }, { credits: ["Ana"] });
@@ -39,7 +39,7 @@ for (const [name, kit] of [
     write(ws, ".buildparty/tokens.json", '{"secret":"x"}');
     store.commit(id, "recipe");
     store.tag(id, "v1");
-    const r = exportGame(store, id, "v1");
+    const r = await exportGame(store, id, "v1");
     const out = join(tmp("bp-export-godot-"), "unzipped");
     unzipTo(r.zip, out);
     const project = join(out, id);

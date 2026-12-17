@@ -17,7 +17,7 @@
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
-import { git, gitRaw } from "./git.ts";
+import { git, gitRawAsync } from "./git.ts";
 import { MAIN, type GameStore } from "./store.ts";
 
 /** Files under .buildparty/ that are the recipe (everything else there stays private). */
@@ -32,44 +32,31 @@ export const RECIPE = [
   "prompts/",
 ];
 
-/** Never exported (git pathspec globs, matched anywhere in the tree). */
-export const EXCLUDE = [
-  ".buildparty/**",
-  ".godot/**",
-  "**/.godot/**",
-  "**/export_credentials.cfg",
-  "**/.env",
-  "**/.env.*",
-  "**/*.pem",
-  "**/*.key",
-  "**/*.p12",
-  "**/*.pfx",
-  "**/*.keystore",
-  "**/*.jks",
-  "**/id_rsa*",
-  "**/id_ed25519*",
-  "addons/buildparty_ci/**",
-];
+/** Folder names never exported, at any depth, in any case. */
+const PRIVATE_DIRS = new Set([".buildparty", ".godot", ".git", ".import"]);
+/** Secret-looking file names (matched on the lower-cased name). */
+const SECRET_NAME = [/^\.env$/, /^\.env\./, /\.(pem|key|p12|pfx|keystore|jks)$/, /^id_(rsa|ed25519|ecdsa|dsa)/, /^export_credentials\.cfg$/, /^\.npmrc$/, /^\.netrc$/];
 
+function secretName(name: string): boolean {
+  const n = name.toLowerCase();
+  return SECRET_NAME.some((r) => r.test(n));
+}
+
+/** True for a .buildparty/ file that is part of the recipe (and not secret-looking). */
 export function isRecipe(path: string): boolean {
   if (!path.startsWith(".buildparty/")) return false;
   const rest = path.slice(".buildparty/".length);
-  if (EXCLUDE_RE.some((r) => r.test(rest))) return false;
+  const parts = rest.split("/");
+  if (parts.some((p) => PRIVATE_DIRS.has(p.toLowerCase()) || secretName(p))) return false;
   return RECIPE.some((r) => (r.endsWith("/") ? rest.startsWith(r) : rest === r));
 }
 
-/** The secret-looking names are dropped from the recipe too. */
-const EXCLUDE_RE = [/(^|\/)\.env(\.|$)/, /\.(pem|key|p12|pfx|keystore|jks)$/i, /(^|\/)id_(rsa|ed25519)/, /(^|\/)\.git(\/|$)/];
-
-/** True when a path would be in the export's project part. */
+/** True when a path is in the export's project part: an allow-list check on every committed file. */
 export function isExported(path: string): boolean {
-  if (path.startsWith(".buildparty/") || path === ".buildparty") return false;
   const parts = path.split("/");
-  if (parts.includes(".godot")) return false;
-  if (path.startsWith("addons/buildparty_ci/")) return false;
-  const name = parts[parts.length - 1];
-  if (name === "export_credentials.cfg" || name === ".env" || name.startsWith(".env.")) return false;
-  if (EXCLUDE_RE.some((r) => r.test(path))) return false;
+  if (parts.some((p) => PRIVATE_DIRS.has(p.toLowerCase()))) return false;
+  if (parts.some(secretName)) return false;
+  if (path.toLowerCase().startsWith("addons/buildparty_ci/")) return false;
   return true;
 }
 
@@ -89,8 +76,12 @@ interface AssetLine {
   license?: string;
 }
 
-/** Builds the export zip for `version` (a tag, or "main" for the last commit). */
-export function exportGame(store: GameStore, id: string, version: string = MAIN): ExportResult {
+/**
+ * Builds the export zip for `version` (a tag, or "main" for the last commit).
+ * Only files that pass `isExported` go in, each named as a literal pathspec,
+ * so nothing is included by a pattern that missed a case.
+ */
+export async function exportGame(store: GameStore, id: string, version: string = MAIN): Promise<ExportResult> {
   const commit = store.resolve(id, version);
   const files = store.files(id, version);
   const recipe = files.filter(isRecipe);
@@ -113,18 +104,10 @@ export function exportGame(store: GameStore, id: string, version: string = MAIN)
     mkdirSync(readmeDir);
     writeFileSync(join(readmeDir, readmeName), readme(store, id, version, commit, files, recipe));
     add.push(`--prefix=${id}/`, `--add-file=${join(readmeDir, readmeName)}`);
-    const zip = gitRaw(
-      [
-        "archive",
-        "--format=zip",
-        ...add,
-        `--prefix=${id}/`,
-        commit,
-        "--",
-        ".",
-        ...EXCLUDE.map((p) => `:(exclude,glob)${p}`),
-      ],
-      { gitDir: store.repoDir(id) },
+    const keep = files.filter(isExported).map((f) => `:(literal)${f}`);
+    if (keep.reduce((n, f) => n + f.length + 1, 0) > 1_500_000) throw new Error(`${id} has too many files to export`);
+    const zip = (
+      await gitRawAsync(["archive", "--format=zip", ...add, `--prefix=${id}/`, commit, "--", ...keep], { gitDir: store.repoDir(id) })
     ).stdout;
     const vname = version === MAIN ? commit.slice(0, 10) : version;
     return { filename: `${id}-${vname}.zip`, zip, version, commit, recipe: recipe.map((f) => `${id}/recipe/${f.slice(".buildparty/".length)}`) };

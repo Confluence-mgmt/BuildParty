@@ -9,7 +9,9 @@
  * Allowed for the party that made the game (or works on it now). Public and
  * friends-only games (T-29) add their own rule through `allow`.
  * No version = the latest commit. 400 bad id or version, 403 not allowed,
- * 404 no such game or version, 429 more than 6 exports a minute per party.
+ * 404 no such game or version (only told to a party member), 429 more than 6
+ * exports a minute per party, 503 when 2 exports already run (git archive
+ * runs off the event loop, but zips sit in memory).
  */
 import type express from "express";
 import type { Request, Response } from "express";
@@ -25,28 +27,39 @@ export interface ExportDeps {
   /** Extra rule (T-29 visibility): true lets anyone export that game. */
   allow?: (gameId: string, req: Request) => boolean;
   perMinute?: number;
+  /** Exports running at once on this server (default 2); more get 503. */
+  concurrent?: number;
 }
 
 export function mountExport(app: express.Application, d: ExportDeps): void {
   const limit = new RateLimiter((d.perMinute ?? 6) / 60, d.perMinute ?? 6);
+  const maxRunning = d.concurrent ?? 2;
+  let running = 0;
   app.get("/games/:id/export", async (req: Request, res: Response) => {
     const id = String(req.params.id);
     const version = req.query.version === undefined ? undefined : String(req.query.version);
     if (!GAME_ID.test(id) || (version !== undefined && version !== "main" && !VERSION.test(version))) return void res.status(400).json({ error: "bad game id or version" });
-    if (!d.games.exists(id)) return void res.status(404).json({ error: "no such game" });
     const partyId = typeof req.query.party === "string" ? req.query.party : "";
     const h = req.get("authorization") ?? "";
     const token = h.startsWith("Bearer ") ? h.slice(7).trim() : "";
-    let ok = d.allow?.(id, req) ?? false;
-    if (!ok && partyId && token && d.store.hasParty(partyId) && (d.store.isHostToken(partyId, token) || d.store.memberForToken(partyId, token) !== undefined)) {
+    const exists = d.games.exists(id);
+    const publicOk = exists && (d.allow?.(id, req) ?? false);
+    const member = !!partyId && !!token && d.store.hasParty(partyId) && (d.store.isHostToken(partyId, token) || d.store.memberForToken(partyId, token) !== undefined);
+    // Who is not in a party learns nothing, not even whether the game exists.
+    if (!publicOk && !member) return void res.status(403).json({ error: "only the party that made this game can download it" });
+    if (!exists) return void res.status(404).json({ error: "no such game" });
+    let ok = publicOk;
+    if (!ok) {
       const worked = (d.games.meta(id).parties ?? []).includes(partyId);
       const room = worked ? undefined : await d.ensureRoom(partyId);
-      ok = worked || room?.party.state.party.gameSlug === id;
+      ok = worked || (room?.party.state.party.gameSlug === id && !(d.games.meta(id).parties ?? []).length);
     }
     if (!ok) return void res.status(403).json({ error: "only the party that made this game can download it" });
     if (!limit.take(partyId || req.ip || "?")) return void res.status(429).json({ error: "too many downloads, try again in a minute" });
+    if (running >= maxRunning) return void res.status(503).json({ error: "the server is busy making other downloads, try again in a minute" });
+    running++;
     try {
-      const r = exportGame(d.games, id, version);
+      const r = await exportGame(d.games, id, version);
       res.set({
         "content-type": "application/zip",
         "content-disposition": `attachment; filename="${r.filename}"`,
@@ -58,6 +71,8 @@ export function mountExport(app: express.Application, d: ExportDeps): void {
       if (e instanceof NotFoundError) return void res.status(404).json({ error: (e as Error).message });
       if (/bad version/.test((e as Error).message)) return void res.status(400).json({ error: "bad version" });
       res.status(500).json({ error: "export failed" });
+    } finally {
+      running--;
     }
   });
 }
