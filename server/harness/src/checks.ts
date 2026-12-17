@@ -117,13 +117,17 @@ export class GodotChecks implements CheckRunner {
     const steps = parseSteps(out);
     // import.sh prints no summary line of its own: its exit code is the step.
     if (script === "import.sh") steps.push({ name: "import", ok: r.code === 0 && !r.timedOut });
-    if (r.code === SANDBOX_SETUP_FAILED && steps.length === 0) {
+    const setupFailed = r.code === SANDBOX_SETUP_FAILED && parseSteps(out).length === 0;
+    if (setupFailed) {
+      steps.length = 0;
       steps.push({ name: "sandbox", ok: false });
       out += "\n" + genexFailure(r.code, r.signal, r.timedOut, r.durationMs, out);
     }
     // Genex's whole-project load (vendor/genex): catches parse errors and broken
-    // references in scripts and scenes the main scene does not load.
-    if (this.godot && !r.timedOut) {
+    // references in scripts and scenes the main scene does not load. Not after
+    // a sandbox setup failure: the project was never imported, so it would
+    // only bury the real reason under hundreds of missing-import errors.
+    if (this.godot && !r.timedOut && !setupFailed) {
       const g = await runSandboxed(this.godot, ["--headless", "--path", copyDir, "-s", GENEX_CHECK], {
         ...box,
         cwd: copyDir,
@@ -251,8 +255,8 @@ export const SANDBOX_SETUP_FAILED = 70;
 export function genexFailure(code: number | null, signal: string | null, timedOut: boolean, ms: number, output: string): string {
   const clean = output.replace(ANSI, "");
   if (code === SANDBOX_SETUP_FAILED) {
-    const why = clean.split("\n").filter((l) => l.startsWith("confine.sh: ")).at(-1) ?? "no reason printed";
-    return `ERROR: sandbox setup failed (confine.sh exit 70), Godot never ran: ${why}`;
+    const why = clean.split("\n").filter((l) => /^(confine|with-display)\.sh: /.test(l)).at(-1) ?? "no reason printed";
+    return `ERROR: sandbox setup failed (exit 70), Godot never ran: ${why}`;
   }
   const errors = errorLines(clean).length;
   const done = /GENEX_CHECKED (\d+)/.exec(clean)?.[1];
