@@ -85,7 +85,7 @@ export function parseManifest(text: string): Manifest {
     const ok =
       (e.kind === "bundle" && e.path.endsWith(".git.bundle") && ids.has(e.path.slice(0, -".git.bundle".length))) ||
       (e.kind === "file" && first.endsWith(".git") && ids.has(first.slice(0, -4)) && e.path === `${first}/buildparty.json`) ||
-      (e.kind === "file" && ids.has(first) && !e.path.split("/").includes(".git"));
+      (e.kind === "file" && ids.has(first) && e.path.startsWith(`${first}/`) && !e.path.split("/").includes(".git"));
     if (!ok) throw new Error(`bad path in backup manifest: games:${e.path} (${e.kind})`);
   }
   for (const g of m.games) {

@@ -307,7 +307,7 @@ test("a manifest with a path out of its folder is refused", async () => {
   const objects = new LocalObjectStore(tmp("bp-backup-store-"));
   const m = await runBackup({ paths, objects, reason: "manual" });
   const meta = m.entries.find((e) => e.path === "game-a.git/buildparty.json")!;
-  for (const [area, bad] of [["db", "../escape.txt"], ["db", "/etc/passwd"], ["db", "a/../../b"], ["db", "a//b"], ["games", "game-a.git/config"], ["games", "game-a/.git/config"], ["games", "other/x.gd"]] as const) {
+  for (const [area, bad] of [["db", "../escape.txt"], ["db", "/etc/passwd"], ["db", "a/../../b"], ["db", "a//b"], ["games", "game-a.git/config"], ["games", "game-a/.git/config"], ["games", "other/x.gd"], ["games", "game-a"]] as const) {
     const t = structuredClone(m);
     t.entries.push({ ...meta, area, path: bad });
     await objects.put(`${MANIFEST_PREFIX}${m.id}.json`, Buffer.from(JSON.stringify(t)));

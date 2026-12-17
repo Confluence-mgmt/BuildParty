@@ -121,7 +121,9 @@ export async function restore(o: RestoreOptions): Promise<RestoreResult> {
 
   // 1. Download and check everything into staging.
   mkdirSync(paths.dataDir, { recursive: true });
-  const need = [...new Map(m.entries.map((e) => [e.sha256, e.size])).values()].reduce((a, b) => a + b, 0);
+  // Each distinct file once, plus each bundle twice more (the pack git fetch writes, and the checkout).
+  const bundleBytes = m.entries.filter((e) => e.kind === "bundle").reduce((a, e) => a + e.size, 0);
+  const need = [...new Map(m.entries.map((e) => [e.sha256, e.size])).values()].reduce((a, b) => a + b, 0) + 2 * bundleBytes;
   const free = freeBytes(paths.dataDir);
   if (free < need + 32 * 1024 * 1024) throw new Error(`not enough free space in ${paths.dataDir}: the backup needs ${mb(need)} plus 32 MB, ${mb(free)} free; nothing was restored`);
   const stamp = idFor((o.now ?? Date.now)());
@@ -171,7 +173,9 @@ export async function restore(o: RestoreOptions): Promise<RestoreResult> {
     const isWorkspaceFile = (area: Area, p: string) => area === "games" && gameIds.has(p.split("/")[0]);
     // Each staged file is moved into place on its last use (copied before that): no second full copy.
     const uses = new Map<string, number>();
-    for (const e of m.entries) if (e.kind !== "bundle") uses.set(e.sha256, (uses.get(e.sha256) ?? 0) + 1);
+    // A sha that is also a bundle stays staged for git fetch: always copied, never moved.
+    const bundles = new Set(m.games.map((g) => g.bundle).filter((b): b is string => !!b));
+    for (const e of m.entries) if (e.kind !== "bundle" && !bundles.has(e.sha256)) uses.set(e.sha256, (uses.get(e.sha256) ?? 0) + 1);
     const place = (sha: string, to: string) => {
       const left = (uses.get(sha) ?? 1) - 1;
       uses.set(sha, left);

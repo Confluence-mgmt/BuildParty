@@ -167,7 +167,9 @@ test("levels: party level by host token only; viewer level per account, everyone
 
   const anon = new Browser(t.base);
   assert.equal((await anon.req("GET", "/safety/me/level")).json.level, "everyone");
-  assert.equal((await anon.req("PUT", "/safety/me/level", { level: "mature" })).status, 401);
+  // T-31b: a signed-out viewer may raise their own level for this browser session, only with a confirm.
+  assert.equal((await anon.req("PUT", "/safety/me/level", { level: "mature" })).status, 400, "no confirm");
+  assert.equal((await anon.req("GET", "/safety/me/level")).json.level, "everyone");
   const gus = await t.user("Gus");
   assert.equal((await gus.req("GET", "/safety/me/level")).json.level, "everyone");
   assert.equal((await gus.req("PUT", "/safety/me/level", { level: "teen" })).status, 200);
