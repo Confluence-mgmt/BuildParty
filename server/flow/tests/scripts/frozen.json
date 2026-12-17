@@ -1,0 +1,26 @@
+{
+  "description": "A frozen player: 'I don't know' (or nothing) at every step. Every answer must be the recommended default.",
+  "game": "games/frozen",
+  "answers": [
+    "I don't know",
+    "idk",
+    "not sure",
+    "no idea",
+    "you pick",
+    "dunno",
+    "I don't know",
+    "?",
+    "",
+    "skip",
+    "i dont know",
+    "whatever you think",
+    "I don't know"
+  ],
+  "expect": {
+    "vibe": "skill",
+    "genre": "platformer",
+    "kit": "2d-brario-platformer",
+    "allDefaults": true,
+    "redirects": 0
+  }
+}

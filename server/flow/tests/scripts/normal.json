@@ -1,0 +1,25 @@
+{
+  "description": "A player who knows what they want and answers every question.",
+  "game": "games/rooftop-post",
+  "answers": [
+    "A platformer where a tiny robot jumps across rooftops to deliver letters before sunrise",
+    "platformer",
+    "Grab a letter, run and jump across the roofs, drop it down the right chimney, grab the next one",
+    "Wall-jump off chimneys\nLetters slow you down the more you carry\nRoof tiles crumble a second after you land",
+    "Bright and playful",
+    "a",
+    "",
+    "ok",
+    "b",
+    "Upbeat chiptune loop",
+    "1 player",
+    "web"
+  ],
+  "expect": {
+    "genre": "platformer",
+    "kit": "2d-brario-platformer",
+    "mechanics": 3,
+    "redirects": 0,
+    "artStyle": "flat"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "description": "Scope creep: an MMO-sized pitch, six mechanics, a 40-hour scope and online play. Everything that does not fit one sitting is parked.",
+  "game": "games/sky-forge",
+  "answers": [
+    "An open world MMO platformer with 100 levels, online co-op, crafting and a skill tree",
+    "ok",
+    "platformer",
+    "",
+    "Double jump, Grappling hook, Crafting system, Skill tree, Online trading, Pet companion that finds secrets",
+    "",
+    "c",
+    "",
+    "",
+    "",
+    "",
+    "Online with friends, 4 players",
+    ""
+  ],
+  "expect": {
+    "minRedirects": 1,
+    "mechanics": 3,
+    "forbidden": ["mmo", "open world", "100 levels", "skill tree", "crafting system"],
+    "later": ["Crafting", "Skill tree", "Multiplayer"]
+  }
+}
