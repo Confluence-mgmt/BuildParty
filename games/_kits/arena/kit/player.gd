@@ -115,9 +115,11 @@ func set_display_name(wanted: String) -> void:
 
 ## Who this hero is, for saves (T-24b). Once only, so nobody switches into
 ## another friend's save mid-game; the WorldState then restores their state.
+## "~" is kept for the server (PlayerRoster's extra connections).
 @rpc("any_peer", "call_remote", "reliable")
 func set_member_id(wanted: String) -> void:
-	if Net.is_server() and Net.sender_owns(self) and member_id.is_empty() and KitUtil.is_member_id(wanted):
+	if Net.is_server() and Net.sender_owns(self) and member_id.is_empty() and KitUtil.is_member_id(wanted) \
+			and not wanted.contains("~"):
 		member_id = wanted
 
 
