@@ -1,0 +1,47 @@
+{
+  "name": "@buildparty/web",
+  "version": "0.1.0",
+  "description": "BuildParty web client (T-11): join, lobby, Board, buddy chat",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "mock": "tsx mock/bin.ts",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "e2e": "playwright test",
+    "screenshots": "BP_SCREENSHOTS=1 playwright test tests/e2e/screenshots.spec.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@buildparty/board": "file:../../packages/board",
+    "@buildparty/protocol": "file:../../packages/protocol",
+    "@colyseus/sdk": "^0.18.10",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^7.18.8"
+  },
+  "devDependencies": {
+    "@colyseus/ws-transport": "^0.18.5",
+    "@playwright/test": "1.63.0",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "colyseus": "^0.18.12",
+    "jsdom": "^31.3.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  }
+}

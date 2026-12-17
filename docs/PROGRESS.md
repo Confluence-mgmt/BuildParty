@@ -18,6 +18,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-09 | M2 wave 1: shared protocol (`packages/protocol`: zod schemas, types, client and server messages, version 1, generated `docs/protocol.md`) and Board logic (`packages/board`: pure actions for cards, votes, tie-breaks per mode, lanes, plan, tasks, path claims, status; 100% line coverage); root npm workspace; decision 0009 (M2 app server) | T-09 PR |
 | T-10 | M2 wave 2: party server in `server/app/` (Colyseus `party` room per party, roomId = partyId; HTTP parties, invites, health; invite, host and member tokens hashed in SQLite via Drizzle; append-only event log plus snapshots, restore at boot; `BuddyGateway` with a stub; per-member rate limits; 6 people, 2 tabs each; private rooms made only by the server); decision 0010; 3-client integration test with restart and a SIGKILL crash test (`make app-test`) | T-10 PR |
 | T-17 | Deploy readiness: one Docker image (`Dockerfile`: Node 22 LTS, Godot 4.6.3 headless plus Web templates from the CI pins, harness, party server, web build served as static files, drops to the `node` user, healthcheck), `docker-compose.yml` with a SQLite volume, CI `image` job in the `ci` gate (`deploy/ci-image.sh`), `deploy/fly.toml`, `deploy-app.yml` (skips without `FLY_API_TOKEN`), `docs/deploy.md`. Needs from Mike: FLY_API_TOKEN (optional, M2 works without it) | T-17 PR |
+| T-11 | M2 wave 2: web client in `app/web/` (React + Vite + TS): `/` start a party, `/join/:token` name entry, `/party/:id` lobby with Board (cards, votes, merged parents, lanes and claim, tasks by lane with gate badges, live status), host controls (mode, leader, next phase, approve plan), buddy chat (typing, mic "voice later"); phone tabs and desktop three columns; mock Colyseus server on `packages/board` (`app/web/mock/`); Vitest + Playwright (2 browsers on the mock) in `make web-test`; decision 0011 | T-11 PR |
 | T-12 | Buddy agent, one per friend: greets, interviews with the T-06 ideate steps, drafts a pitch card and posts only after a yes to "May I post this?", relays other friends' cards (reaction = vote, worry or add-on = card after consent), leader-mode add-ons and worries addressed to the leader, phase changes and failures in plain words; Haiku for small talk and routing, Sonnet for questions and pitch cards; per-member spend cap; memory behind `MemoryStore`; T-10's `BuddyGateway` (`server/agents/buddy/`, `agents/buddy/AGENT.md`, decision 0012) | T-12 PR |
 
 ## In progress
@@ -255,6 +256,24 @@ from one sentence.
   Card refs use plain strings (`card:<id>`, `to:<memberId>`); a typed field in
   the protocol would be cleaner (a protocol change, so its own small PR).
   The per-member cap ($0.50) is a guess; tie it to the host's party budget.
+- **Web client (T-11).** `app/web/README.md` and decision 0011. Server
+  switch: `VITE_PARTY_SERVER` (build time; empty = same origin, which is what
+  the T-17 image serves). Wire convention with T-10 lives in
+  `app/web/party/src/net/connection.ts` (`welcome` message, exactly one of
+  memberToken, hostToken, inviteToken; seat in localStorage). `make
+  web-test` runs typecheck, Vitest, `vite build` and Playwright (installs
+  Chromium on CI). `app/web/index.html` is still the T-08 studio page; the
+  preview site copies only that file from `app/web` (`build_site.py`
+  `APP_IGNORE`). Follow-ups: (1) T-15: point `playwright.config.ts` (or a
+  copy of `tests/e2e/party.spec.ts`) at the real server; the mock's test
+  routes `/mock/parties/:id/cards|seed` have no T-10 twin, so a real-server
+  e2e posts cards through the buddy instead. (2) Add `welcome` to
+  `packages/protocol` (T-10 follow-up), then validate it with zod in
+  `connection.ts`. (3) The preview site does not host the client yet (it
+  needs a party server); T-17/T-15 serve `app/web/dist`. (4) Bundle is about
+  560 kB minified (zod plus Colyseus); split later if phones load slowly.
+  (5) The mic button is a disabled placeholder (voice is M3+).
+
 - **Party server (T-10).** `server/app/`, see its README and
   `docs/decisions/0010-party-server.md`. `make app` runs it on :2567;
   `make app-test` is in `make test`. Wire: join with `{v:1,type:"join",name}`

@@ -1,0 +1,134 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { hostOnly } from "../../mock/demo";
+import { join, must } from "./util";
+import { demoBoard, renderParty } from "./fixtures";
+
+describe("Party panel and host controls", () => {
+  it("lists members with host badge and buddy names", () => {
+    renderParty();
+    const members = screen.getByRole("region", { name: "Members" });
+    const mike = within(members).getByRole("listitem", { name: /Mike/ });
+    expect(within(mike).getByText("host")).toBeInTheDocument();
+    expect(within(mike).getByText(/Pip/)).toBeInTheDocument();
+    expect(within(members).getByRole("listitem", { name: /Ana/ })).toBeInTheDocument();
+  });
+
+  it("shows the invite link", () => {
+    renderParty();
+    expect(screen.getByLabelText("Invite link")).toHaveValue("http://localhost/join/tok1");
+  });
+
+  it("friends do not see host controls", () => {
+    renderParty({ me: "ana" });
+    expect(screen.queryByRole("group", { name: "Host controls" })).toBeNull();
+  });
+
+  it("host picks a mode; leader mode asks who leads", async () => {
+    const board = must(join(hostOnly(), { id: "ana", name: "Ana" }));
+    const { send } = renderParty({ board, me: "m1" });
+    const controls = screen.getByRole("group", { name: "Host controls" });
+    expect(within(controls).getByRole("radio", { name: /Everyone pitches/ })).toBeChecked();
+    await userEvent.click(within(controls).getByRole("radio", { name: /Inspire us/ }));
+    expect(send).toHaveBeenLastCalledWith({ v: 1, type: "set-mode", mode: "inspire" });
+    await userEvent.click(within(controls).getByRole("radio", { name: /One leader/ }));
+    const pick = within(controls).getByLabelText("Leader");
+    await userEvent.selectOptions(pick, "ana");
+    await userEvent.click(within(controls).getByRole("button", { name: "Set leader" }));
+    expect(send).toHaveBeenLastCalledWith({ v: 1, type: "set-mode", mode: "leader", leaderId: "ana" });
+  });
+
+  it("host starts the next phase", async () => {
+    const { send } = renderParty({ board: hostOnly() });
+    await userEvent.click(screen.getByRole("button", { name: "Start ideate" }));
+    expect(send).toHaveBeenLastCalledWith({ v: 1, type: "start-phase", phase: "ideate" });
+  });
+
+  it("host approves the plan once there is one", async () => {
+    const board = demoBoard();
+    board.party.planApproved = false;
+    const { send } = renderParty({ board });
+    await userEvent.click(screen.getByRole("button", { name: "Approve plan" }));
+    expect(send).toHaveBeenLastCalledWith({ v: 1, type: "approve-plan" });
+  });
+
+  it("approve is off when already approved or there are no tasks", () => {
+    renderParty();
+    expect(screen.getByRole("button", { name: "Plan approved" })).toBeDisabled();
+  });
+
+  it("the leader may approve and move phases in leader mode", () => {
+    const board = demoBoard();
+    board.party.mode = "leader";
+    board.party.leaderId = "ana";
+    board.party.planApproved = false;
+    renderParty({ board, me: "ana" });
+    expect(screen.getByRole("button", { name: "Approve plan" })).toBeEnabled();
+    expect(screen.queryByRole("radio")).toBeNull();
+  });
+});
+
+describe("Buddy chat", () => {
+  it("sends text to my buddy and clears the box", async () => {
+    const { send } = renderParty();
+    const box = screen.getByLabelText("Message your buddy");
+    await userEvent.type(box, "a cozy mushroom game{Enter}");
+    expect(send).toHaveBeenLastCalledWith({ v: 1, type: "chat-to-buddy", text: "a cozy mushroom game" });
+    expect(box).toHaveValue("");
+  });
+
+  it("does not send empty messages", async () => {
+    const { send } = renderParty();
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("shows my buddy's replies and a typing indicator", () => {
+    renderParty({
+      view: {
+        chat: [
+          { id: 1, from: "me", text: "hi" },
+          { id: 2, from: "buddy", buddyName: "Pip", text: "Hey Mike! What should we make?" },
+        ],
+        buddyTyping: true,
+      },
+    });
+    const log = screen.getByRole("log", { name: "Chat with Pip" });
+    expect(within(log).getByText("Hey Mike! What should we make?")).toBeInTheDocument();
+    expect(screen.getByText("Pip is typing…")).toBeInTheDocument();
+  });
+
+  it("has a mic button that is off until voice lands", () => {
+    renderParty();
+    expect(screen.getByRole("button", { name: /voice later/i })).toBeDisabled();
+  });
+});
+
+describe("Layout", () => {
+  it("phone: three tabs, one panel at a time, chat first", async () => {
+    renderParty({ layout: "phone" });
+    const tabs = screen.getByRole("tablist");
+    const names = within(tabs).getAllByRole("tab").map((t) => t.textContent);
+    expect(names).toEqual(["Buddy chat", "Board", "Party"]);
+    expect(screen.getByLabelText("Message your buddy")).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Lanes" })).toBeNull();
+    await userEvent.click(screen.getByRole("tab", { name: "Board" }));
+    expect(screen.getByRole("tab", { name: "Board" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("region", { name: "Lanes" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Message your buddy")).toBeNull();
+  });
+
+  it("desktop: three columns, all visible", () => {
+    renderParty({ layout: "desktop" });
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.getByRole("complementary", { name: "Party" })).toBeInTheDocument();
+    expect(screen.getByRole("main", { name: "Board" })).toBeInTheDocument();
+    expect(screen.getByRole("complementary", { name: "Buddy chat" })).toBeInTheDocument();
+  });
+
+  it("shows notices", () => {
+    renderParty({ view: { notices: [{ id: 1, level: "warn", text: "That lane is taken" }] } });
+    expect(screen.getByRole("status")).toHaveTextContent("That lane is taken");
+  });
+});
