@@ -117,6 +117,29 @@ Every PR updates this file. Workers: read this first, then your task file in
   because its out dir is under /tmp too. Fix: bind writable dirs shallow
   targets first; a sandbox test with that exact layout fails on the old
   script. Spend so far this batch: crate $4.73, robots $3.36.
+- Fourth live batch (crate-doors-3 run 50036292369, robot-swarm-3 run
+  50036295745, about $10.08): baselines pass and tasks now reach the
+  reviewer, but every playtest stayed on the kit's title menu ("no player
+  node"), so nothing was accepted. Fix: the playtester now presses through
+  start menus (best "Play/Start/Select" button, never Quit/Options, up to 4
+  presses in the first 3 s, probes and shots shifted after it), sends the
+  bound key events with each action press (the crate kit polls
+  `Input.is_physical_key_pressed`), and counts a node whose script file
+  starts with "player" as the player (spawned players get engine names).
+  Checked locally with real Godot on both kits: robots press Play then
+  Select and move about 75 px per probe; crates press Play and the robot
+  moves 1 unit per probe. New gate fixture "level behind a title menu"
+  (Quit listed first) must be accepted with exactly one Play press.
+  Review round 1: only buttons whose label holds a start word (whole words)
+  are pressed, so HUD buttons like Pause are never touched; ui_accept-style
+  actions send no keys; the player is matched by name before script name and
+  kept in the end report if the game frees it later (the crate kit reloads its
+  level). Fixtures added: no findable player plus a Pause button (zero
+  presses), a player that polls keys, a spawned player with an engine name.
+  Not yet looked at: two worker build failures in batch 4 (a worker-added
+  .mp3 missing from the import cache; a parse error `Visuals` not declared).
+- Live spend for T-08b so far: about $32. Next: one $0 dry run, then rerun
+  crate and robots once.
 - The game PRs were not opened: the repo setting "Allow GitHub Actions to
   create and approve pull requests" is off (needs Mike; the play links work
   without it).
