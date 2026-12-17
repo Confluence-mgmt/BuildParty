@@ -199,6 +199,39 @@ Every PR updates this file. Workers: read this first, then your task file in
   | **Total** | 9 paid runs | **$41.27** | plus the question flow, under $1 a run and not metered (at most about $9) |
 
   Dry runs and baselines cost $0.
+- **Sixth live batch (Mike's OK for about $27; T-08c input demos on):**
+
+  | Idea | Kit | Result | Minutes | Cost | Link |
+  |---|---|---|---|---|---|
+  | crate puzzle (crate-doors-5, run 50149207286) | `2d-grid-puzzle` | **1 of 8 tasks accepted** (P-06 art pass, the first accepted task in any live run) | 39 | $6.34 | <https://studio-50149207286.buildparty.pages.dev/crate-doors-5/> |
+  | fox rooftop platformer (fox-rooftops-5, run 50149213885) | `2d-brario-platformer` | 0 of 8 accepted, all past build and playtest | 26 | $4.58 | <https://studio-50149213885.buildparty.pages.dev/fox-rooftops-5/> |
+  | robot swarm (robot-swarm-5, run 50149210652) | `2d-vampire-survivor-roguelike` | stopped at the $0 baseline: sandbox setup failed (exit 70), reason hidden | 2 | $0 | none |
+
+  Batch 6 metered spend: $10.92. T-08b total: **$52.19 metered** over 11
+  paid runs, plus the unmetered question flow (at most about $11). That is
+  past Mike's $50 line. He approved this batch, but no more live runs
+  without a new OK.
+
+  Why tasks still fail:
+  1. **Acceptance criteria the reviewer can't check.** Many criteria ask for
+     log lines ("door 1 opened", "music started", a GUT test passing). The
+     reviewer only sees screenshots and error lines. The planner must write
+     only visible or measured criteria.
+  2. **Demo expectations off by a cell or a frame.** Crate P-05 and P-07
+     failed their own demo checks.
+  3. **Mechanic tasks detected by wording.** Fox P-01 ("make the kit
+     yours") was told to add a demo. T-08c follow-up 2 (an explicit
+     `mechanic` flag from the planner) fixes this.
+  4. **Strict look checks.** Exact palette colours and a pixel-art font
+     were checked against the style bible.
+  5. **Crate P-01 hit max_turns.**
+
+  The robot baseline failure is fixed for diagnosis in this PR:
+  - `with-display.sh` tries Xvfb 3 times, 20 s each (`BP_XVFB_WAIT`), and
+    prints why each try failed.
+  - After an exit 70 setup failure, the Genex load is skipped, so its
+    missing-import errors no longer bury the reason. The log's last line
+    names the confine.sh or with-display.sh reason.
 - **T-08c done (dry), see the Done table.** Live validation pending: needs
   Mike's OK for about $5 to $10 of live studio runs (rerun the paused T-08b
   ideas with demos on; success = at least 2 of 3 genres finish with the
