@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { admitted, budgets, GLOBAL_PARTY, isMetered, meterClient, PartyBudget, MemoryCostStore, recordSpend, setUnscopedWarning, withCost, type BoardLike } from "../src/index.ts";
+import { admitted, budgets, GLOBAL_PARTY, isMetered, meterClient, meteredRunner, partyScoped, PartyBudget, MemoryCostStore, RESERVATION_TTL_MS, recordSpend, setUnscopedWarning, withCost, type BoardLike } from "../src/index.ts";
 
 const REPO = resolve(import.meta.dirname, "../../..");
 
@@ -285,4 +285,74 @@ test("gap 3: free jobs (dry runs) still start until the budget is used up", asyn
   void b.admit({ what: "dry", usd: 0 }).then(() => (started = true));
   await tick();
   assert.equal(started, false);
+});
+
+test("gap 3: metered inside admitted, a finished job's real cost is in before its hold ends (no overshoot with parallel jobs)", async () => {
+  budgets.reset();
+  const b = budgets.party("p5");
+  b.hooks = { board: () => board(5) };
+  b.record({ usd: 1, agent: "other" });
+  const gates = new Map<string, () => void>();
+  const ran: string[] = [];
+  const inner = async (c: { taskId: string; task: string; estimateUsd?: number }) => {
+    ran.push(c.taskId);
+    await new Promise<void>((r) => gates.set(c.taskId, r));
+    return { status: "passed", cost: { usd: c.taskId === "a" ? 2.5 : 1 } };
+  };
+  // The order realize.ts uses: admitted(meteredRunner(runner)).
+  const run = admitted(meteredRunner(inner, "p5"), "p5");
+  const a = run({ taskId: "a", task: "a", estimateUsd: 2 });
+  const bb = run({ taskId: "b", task: "b", estimateUsd: 2 });
+  await tick();
+  const c = run({ taskId: "c", task: "c", estimateUsd: 1.5 });
+  await tick();
+  assert.deepEqual(ran, ["a", "b"], "$1 + $4 held: c waits");
+  gates.get("a")!();
+  await a;
+  await tick();
+  // $1 + $2.50 spent + $2 held (b) + $1.50 = $7 > $5: c still waits (it would start, then overshoot, if the hold ended first).
+  assert.deepEqual(ran, ["a", "b"]);
+  gates.get("b")!();
+  await bb;
+  await tick();
+  // $4.50 spent: c ($1.50) still does not fit, so it waits for the host.
+  assert.deepEqual(ran, ["a", "b"]);
+  assert.ok(b.spentUsd() <= 5);
+  b.raise(7);
+  await tick();
+  gates.get("c")!();
+  await c;
+  assert.deepEqual(ran, ["a", "b", "c"]);
+});
+
+test("gap 3: an unreleased hold expires and the waiting job starts", async () => {
+  let now = 1_000_000;
+  const b = new PartyBudget("p6", new MemoryCostStore(), { now: () => now });
+  b.hooks = { board: () => board(2) };
+  await b.admit({ what: "leaky", taskId: "x", usd: 1.5 }); // never released, no cost recorded
+  let started = false;
+  void b.admit({ what: "next", taskId: "y", usd: 1 }).then(() => (started = true));
+  await tick();
+  assert.equal(started, false);
+  now += RESERVATION_TTL_MS + 1;
+  b.view(); // any look at the meter drops the expired hold and wakes the line
+  await tick();
+  assert.equal(started, true);
+});
+
+test("gap 1: partyScoped charges calls made outside a scope to the party, and keeps a scope already there", async () => {
+  budgets.reset();
+  const model = {
+    n: 0,
+    async plan() {
+      recordSpend(1);
+      return ++this.n;
+    },
+  };
+  const scoped = partyScoped(model, "p7", "director");
+  assert.equal(await scoped.plan(), 1);
+  await withCost({ partyId: "p8", agent: "producer" }, () => scoped.plan());
+  assert.deepEqual(budgets.party("p7").view().perAgent.map((a) => [a.agent, a.usd]), [["director", 1]]);
+  assert.deepEqual(budgets.party("p8").view().perAgent.map((a) => [a.agent, a.usd]), [["producer", 1]]);
+  assert.equal(partyScoped(undefined, "p7", "director"), undefined);
 });

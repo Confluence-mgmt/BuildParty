@@ -115,13 +115,12 @@ export class RealizeSession {
     if (!budgets.party(partyId).hooks.board) budgets.attach(partyId, { board: () => o.link.board() });
     if (o.harness) {
       // T-32b: each task's cost goes on the party's meter; at 100% of the budget new tasks wait for the host to raise it.
-      const runner = meteredRunner(
-        admitted(o.harness.runner, partyId, (c) => {
-          const lane = this.board().lanes.find((l) => l.id === c.laneId);
-          this.o.link.act("pushStatus", { agent: laneAgent(c.laneId), text: `${lane?.name ?? c.laneId}: waiting for budget (the host can raise it)`.slice(0, 280), pct: 0 });
-        }),
-        partyId,
-      );
+      // T-32c: metered inside admitted, so a task's real cost is on the meter before its estimate is released
+      // (else a waiting job could start in the gap where the finished one counts neither as held nor as spent).
+      const runner = admitted(meteredRunner(o.harness.runner, partyId), partyId, (c) => {
+        const lane = this.board().lanes.find((l) => l.id === c.laneId);
+        this.o.link.act("pushStatus", { agent: laneAgent(c.laneId), text: `${lane?.name ?? c.laneId}: waiting for budget (the host can raise it)`.slice(0, 280), pct: 0 });
+      });
       this.adapter = new HarnessAdapter(o.link, { gameDir: o.gameDir, outDir: o.harness.outDir, runner, emit: (e) => this.emit(e), paused: (laneId) => this.paused.has(laneId) });
     }
     // T-32b: the buddies record scope choices next to this game; a buddy's lane claim goes through realize.

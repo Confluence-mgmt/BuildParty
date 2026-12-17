@@ -222,3 +222,23 @@ export function admitted<C extends RunCall, R>(run: (c: C) => Promise<R>, partyI
 }
 
 export type { BoardLike, PartyHooks };
+
+/**
+ * T-32c: a model object whose calls charge this party when they run outside
+ * any cost scope (the T-16 sprint model, the playtest consent reader, ...).
+ * Calls already inside a scope keep it (and its agent, lane and member).
+ */
+export function partyScoped<T extends object | undefined>(model: T, partyId: string, agent: CostAgent): T {
+  if (!model) return model;
+  return new Proxy(model as object, {
+    get(target, key, receiver) {
+      const v = Reflect.get(target, key, receiver);
+      if (typeof v !== "function") return v;
+      return function (this: unknown, ...args: unknown[]) {
+        const call = () => (v as (...a: unknown[]) => unknown).apply(target, args);
+        const cur = currentCost();
+        return cur && cur.partyId !== GLOBAL_PARTY ? call() : withCost({ partyId, agent }, call);
+      };
+    },
+  }) as T;
+}

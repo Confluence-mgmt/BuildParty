@@ -119,6 +119,7 @@ export class PartyBudget {
   private waiters: Waiter[] = [];
   private reservations = new Map<number, Reservation>();
   private reserveSeq = 0;
+  private expiryTimer?: ReturnType<typeof setTimeout>;
   private asks = new Map<string, AskState>();
   private askSeq = 0;
   /** The budget the 80% warning and the 100% notice were last sent for (once per budget). */
@@ -242,15 +243,32 @@ export class PartyBudget {
   reservedUsd(): number {
     const cut = this.now() - RESERVATION_TTL_MS;
     let sum = 0;
+    let expired = false;
     for (const [k, r] of this.reservations) {
-      if (r.at < cut) this.reservations.delete(k);
+      if (r.at < cut) expired = this.reservations.delete(k);
       else sum += r.usd;
     }
+    // An expired hold frees room: let waiting jobs try again (after this call, not inside it).
+    if (expired && this.waiters.length) queueMicrotask(() => this.pump());
     return sum;
   }
 
+  /** While jobs wait behind holds, look again when the oldest hold expires (nothing else may wake them). */
+  private armExpiry(): void {
+    if (this.expiryTimer || !this.waiters.length || !this.reservations.size) return;
+    const oldest = Math.min(...[...this.reservations.values()].map((r) => r.at));
+    const ms = Math.max(0, oldest + RESERVATION_TTL_MS - this.now()) + 1000;
+    this.expiryTimer = setTimeout(() => {
+      this.expiryTimer = undefined;
+      this.reservedUsd();
+      this.pump();
+      this.armExpiry();
+    }, ms);
+    this.expiryTimer.unref?.();
+  }
+
   /** The estimate a job is admitted on: its own, else one harness task here. */
-  estimate(job: Pick<Job, "usd">): number {
+  estimate(job: Partial<Job>): number {
     const u = Number(job.usd ?? this.taskUsd());
     return Number.isFinite(u) && u > 0 ? u : 0;
   }
@@ -267,7 +285,7 @@ export class PartyBudget {
   }
 
   /** Would this job wait if it asked to start now (behind the line, or not fitting)? */
-  wouldWait(job: Pick<Job, "usd">): boolean {
+  wouldWait(job: Partial<Job>): boolean {
     const est = this.estimate(job);
     return (this.waiters.length > 0 && est > 0) || !this.fits(est);
   }
@@ -309,6 +327,7 @@ export class PartyBudget {
     if (!this.wouldWait({ usd: est })) return Promise.resolve(this.reserve(est, job.taskId));
     return new Promise((go) => {
       this.waiters.push({ ...job, usd: est, since: this.now(), go });
+      this.armExpiry();
       if (!this.blockedSaid) {
         this.blockedSaid = true;
         const b = this.budgetUsd();

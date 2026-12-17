@@ -22,6 +22,9 @@ Status: accepted (T-32c, orchestrator call, reversible).
   or else the global bucket `budgets.party("_global")`, and logs a warning
   (first five, then one per 100). `withCost` and `meteredRunner` with no
   party use the global bucket too. The publish safety check records there.
+  The party server wraps every party model in `partyScoped(model, partyId,
+  agent)`, so calls made outside a scope (the T-16 sprint plan, playtest
+  consent) charge the party, not the global bucket.
 - **Admission control uses the estimate.** A job starts only when
   spent + estimates of running jobs + its estimate is within the budget
   (estimate: the caller's `estimateUsd`, else one harness task here). A job
@@ -29,7 +32,9 @@ Status: accepted (T-32c, orchestrator call, reversible).
   it needs and what is left; it starts when the host raises the budget or a
   running job's real cost comes in. Running jobs hold their estimate until
   their cost is recorded (by task id) or the run ends; an unreleased hold
-  expires after 2 hours. Free jobs (dry runs) only wait at 100%. Spend past
+  expires after 2 hours (a timer wakes the line then). The harness runner is
+  metered inside `admitted`, so a task's real cost is recorded before its
+  hold ends; the call-out router releases its hold when the fix ends. Free jobs (dry runs) only wait at 100%. Spend past
   the estimate is bounded by the harness's per-task turn and spend caps.
 - **Resumed parked work is re-estimated.** `runParked()` prices the parked
   tasks at the party's current per-task cost and asks the host again when it
