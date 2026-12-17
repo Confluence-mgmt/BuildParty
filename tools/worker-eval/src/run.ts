@@ -2,7 +2,7 @@
 // a fresh copy of the task's base, then the hidden verifier on every
 // attempt's copy. Costs money: manual workflow only (worker-eval.yml).
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { prepareBase } from "./bases.ts";
 import { BUILD_DIR, REPO_ROOT, RESULTS_DOC, SPEND_LOG } from "./paths.ts";
@@ -85,23 +85,35 @@ export function gitCommit(): string {
   return r.status === 0 ? r.stdout.trim() : "unknown";
 }
 
-/** Append the sweep's row to docs/worker-eval-results.md (made with its header if missing). */
+/** Add the sweep's row to the results table in docs/worker-eval-results.md. */
 export function appendResults(row: string, file = RESULTS_DOC): void {
   if (!existsSync(file)) throw new Error(`${file} is missing; it holds the results table`);
-  const s = readFileSync(file, "utf8");
-  if (!s.includes(RESULTS_HEADER.split("\n")[0])) throw new Error(`${file} has no results table header`);
-  appendFileSync(file, (s.endsWith("\n") ? "" : "\n") + row + "\n");
+  insertTableRow(file, row, RESULTS_HEADER.split("\n")[0]);
 }
 
-/** One row in docs/spend-log.md: date, suite, task, cost, result. */
+/**
+ * One row in docs/spend-log.md (date, suite, task, cost in USD, result),
+ * inserted after the table's last row: the file has notes below the table.
+ */
 export function appendSpend(row: { date: string; suite: string; task: string; usd: number; result: string }, file = SPEND_LOG): void {
-  const line = `| ${row.date} | ${row.suite} | ${row.task} | $${row.usd.toFixed(2)} | ${row.result.replace(/\|/g, "/")} |`;
+  const line = `| ${row.date} | ${row.suite} | ${row.task} | ${row.usd.toFixed(2)} | ${row.result.replace(/\|/g, "/")} |`;
+  insertTableRow(file, line, "| Date | Suite | Task | Cost (USD) | Result |");
+}
+
+/** Insert a row after the last row of the file's (first) table; make the file if missing. */
+export function insertTableRow(file: string, line: string, header: string): void {
   if (!existsSync(file)) {
-    writeFileSync(file, ["# Live spend log", "", "Every live run, newest last (STANDING-RULES 4).", "", "| Date | Suite | Task | Cost | Result |", "|---|---|---|---|---|", line, ""].join("\n"));
+    const cols = header.split("|").length - 2;
+    writeFileSync(file, [header, `|${"---|".repeat(cols)}`, line, ""].join("\n"));
     return;
   }
-  const s = readFileSync(file, "utf8");
-  appendFileSync(file, (s.endsWith("\n") ? "" : "\n") + line + "\n");
+  const lines = readFileSync(file, "utf8").split("\n");
+  const start = lines.findIndex((l) => l.trim() === header);
+  if (start < 0) throw new Error(`${file} has no table with the header ${header}`);
+  let end = start;
+  while (end + 1 < lines.length && lines[end + 1].startsWith("|")) end++;
+  lines.splice(end + 1, 0, line);
+  writeFileSync(file, lines.join("\n"));
 }
 
 export async function runSweep(o: SweepOptions, verifyFn: Verify = verify): Promise<number> {

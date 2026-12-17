@@ -3,10 +3,11 @@
 //   prepare --task <id> --out <dir> [--reference]   a task's start game (or its reference)
 //   make-diff --from <dir> --to <dir> [--write <file>]
 //   verify --task <id> --game <dir> [--out <dir>]   run one hidden verifier
-//   validate [--tasks a,b]                 every verifier: passes on reference, fails on base (dry)
+//   validate [--tasks a,b] [--jobs n]      every verifier: passes on reference, fails on base (dry)
 //   run [--tasks a,b] [--model m] [--effort e] [--label l]   the sweep (real models, costs money)
 //   rejudge --run <dir>                    re-judge stored evidence with the current reviewer prompt
 import { writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { prepareBase, prepareReference } from "./bases.ts";
@@ -28,7 +29,7 @@ export async function main(argv: string[]): Promise<number> {
       task: { type: "string" }, tasks: { type: "string" }, out: { type: "string" }, game: { type: "string" },
       reference: { type: "boolean" }, from: { type: "string" }, to: { type: "string" }, write: { type: "string" },
       model: { type: "string" }, effort: { type: "string" }, label: { type: "string" }, run: { type: "string" },
-      "max-usd": { type: "string" },
+      "max-usd": { type: "string" }, jobs: { type: "string" },
     },
   });
   switch (cmd) {
@@ -57,14 +58,17 @@ export async function main(argv: string[]): Promise<number> {
     }
     case "validate": {
       const tasks = loadTasks(list(values.tasks));
-      const res = await validateSuite(tasks, loadBases(), resolve(values.out ?? join(BUILD_DIR, "validate")));
+      const jobs = Number(values.jobs ?? process.env.BP_EVAL_JOBS ?? Math.max(1, Math.floor(availableParallelism() / 2)));
+      const t0 = Date.now();
+      const res = await validateSuite(tasks, loadBases(), resolve(values.out ?? join(BUILD_DIR, "validate")), undefined, jobs);
+      console.log(`Validated ${res.length} tasks in ${Math.round((Date.now() - t0) / 1000)} s with ${jobs} at a time.`);
       const bad = res.filter((r) => !r.ok);
       console.log(`${res.length - bad.length} of ${res.length} verifiers pass on their reference and fail on the base.`);
       return bad.length ? 1 : 0;
     }
     case "run": {
       const { runSweep } = await import("./run.ts");
-      return runSweep({ tasks: list(values.tasks), model: values.model, effort: values.effort, label: values.label, maxUsd: values["max-usd"] ? Number(values["max-usd"]) : undefined });
+      return runSweep({ tasks: list(values.tasks), model: values.model, effort: values.effort, label: values.label, out: values.out ? resolve(values.out) : undefined, maxUsd: values["max-usd"] ? Number(values["max-usd"]) : undefined });
     }
     case "rejudge": {
       const { rejudgeRun } = await import("./rejudge.ts");

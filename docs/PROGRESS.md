@@ -63,6 +63,16 @@ Every PR updates this file. Workers: read this first, then your task file in
 
 ## In progress
 
+- T-54 (worker eval suite, [task](tasks/T-54-worker-eval.md), decision
+  [0054](decisions/0054-worker-eval.md), [feature page](features/worker-eval.md)).
+  Part 1 done (dry, $0): 26 hidden-verifier tasks on 5 bases in
+  `evals/worker/`, each fails on the base and passes on its reference
+  (CI job `worker-eval` in `ci`); `make worker-eval` sweep with pass@1,
+  Solved, gates and reviewer precision / recall, cost, turns, time and the
+  failing gate; evidence bundles and `make reviewer-rejudge`; manual
+  workflow `worker-eval.yml`. Part 2: the one baseline sweep (about $10)
+  after T-34 merges, then its row in `docs/worker-eval-results.md`.
+
 - T-08 (end to end). Done so far: the lead's plan fix (PR #10; the first
   live harness runs ended at $0 because the lead's guard denied the Agent
   SDK's `StructuredOutput` tool), and the pipeline PR: `server/e2e/`
@@ -334,6 +344,18 @@ restore work. Models are mocked: CI spends $0. Local run Dec 17 2026: 2.9 min.
   now fails).
 - Gallery builds cannot keep Godot `user://` saves (sandboxed frame, no
   storage): known since T-29, the kits still start and play alone.
+
+## T-54: worker eval, notes for the next worker
+
+- Only `tools/worker-eval/src/engine.ts` imports the harness and gates:
+  after T-34 moves them, fix the import paths there and nowhere else.
+- Verifiers wait on `process_frame` (Godot runs at `--fixed-fps 30`);
+  waiting on `physics_frame` halves game time.
+- Templates `2d-grid-puzzle` and `2d-brario-platformer` are fetched on
+  demand (`scripts/vendor/sync.sh fetch summer-template-<slug>`).
+- T-54b / T-54c: run `make worker-eval LABEL=<task>` (or the workflow) and
+  compare with the baseline row; use `make reviewer-rejudge` for reviewer
+  changes.
 
 ## T-49: docs rule, notes for the next worker
 

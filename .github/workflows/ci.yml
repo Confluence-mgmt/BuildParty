@@ -502,11 +502,54 @@ jobs:
               await github.rest.issues.createComment({ owner, repo, issue_number, body });
             }
 
+  # T-54: the worker eval suite's hidden verifiers, dry (no models): each must
+  # pass on its task's reference solution and fail on the base game.
+  worker-eval:
+    name: worker-eval
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/godot
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      - run: make worker-eval-test
+      - name: Verifier verdicts in the job summary
+        if: always()
+        run: |
+          f=build/worker-eval/validate/validation.json
+          [ -f "$f" ] || exit 0
+          python3 - "$f" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          rows = json.load(open(sys.argv[1]))
+          print("### Worker eval: hidden verifiers (reference passes, base fails)\n")
+          print("| Task | OK | Base | Reference |")
+          print("|---|---|---|---|")
+          for r in rows:
+              ok = "yes" if r["ok"] else "NO"
+              print(f"| {r['id']} | {ok} | {r['base']['reason']} | {r['reference']['reason']} |")
+          PY
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worker-eval-validate
+          path: |
+            build/worker-eval/validate/validation.json
+            build/worker-eval/validate/*/*/out/
+          if-no-files-found: ignore
+
   ci:
     name: ci
     if: always()
     # yamllint disable-line rule:line-length
-    needs: [lint, test, games, godot-import, godot-test, web-export, screenshot, check-local, image, party-e2e, world-e2e, remix-e2e]
+    needs: [lint, test, games, godot-import, godot-test, web-export, screenshot, check-local, image, party-e2e, world-e2e, remix-e2e, worker-eval]
     runs-on: ubuntu-latest
     steps:
       - name: All gates passed

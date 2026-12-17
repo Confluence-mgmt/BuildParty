@@ -4,7 +4,7 @@
 // fail good work.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { prepareBase, prepareReference } from "./bases.ts";
+import { ensureFetched, prepareBase, prepareReference } from "./bases.ts";
 import type { Base, Task } from "./tasks.ts";
 import { verify, type VerifierResult } from "./verify.ts";
 
@@ -28,13 +28,27 @@ export async function validateTask(task: Task, bases: Record<string, Base>, outD
   mkdirSync(dir, { recursive: true });
   const baseGame = prepareBase(task, bases, join(dir, "base/game"));
   const refGame = prepareReference(task, bases, join(dir, "reference/game"));
-  const [b, r] = [await verify(task, baseGame, join(dir, "base/out")), await verify(task, refGame, join(dir, "reference/out"))];
+  const [b, r] = await Promise.all([verify(task, baseGame, join(dir, "base/out")), verify(task, refGame, join(dir, "reference/out"))]);
   return judgeValidation(task.id, b, r);
 }
 
-export async function validateSuite(tasks: Task[], bases: Record<string, Base>, outDir: string, log = (l: string) => console.log(l)): Promise<Validation[]> {
-  const out: Validation[] = [];
-  for (const t of tasks) {
+export async function validateSuite(tasks: Task[], bases: Record<string, Base>, outDir: string, log = (l: string) => console.log(l), jobs = 1): Promise<Validation[]> {
+  const out: Validation[] = new Array(tasks.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < tasks.length) {
+      const i = next++;
+      out[i] = await one(tasks[i]);
+    }
+  };
+  // Bases with a fetched template are fetched once, before the workers start.
+  for (const t of tasks) ensureFetched(bases[t.base]);
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(jobs, tasks.length)) }, worker));
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(join(outDir, "validation.json"), JSON.stringify(out, null, 2) + "\n");
+  return out;
+
+  async function one(t: Task): Promise<Validation> {
     let v: Validation;
     try {
       v = await validateTask(t, bases, outDir);
@@ -43,9 +57,6 @@ export async function validateSuite(tasks: Task[], bases: Record<string, Base>, 
       v = { id: t.id, ok: false, reason: `could not run: ${(e as Error).message}`, base: none, reference: none };
     }
     log(`${v.ok ? "PASS" : "FAIL"} ${t.id}: ${v.reason} (base: ${v.base.reason}; reference: ${v.reference.reason})`);
-    out.push(v);
+    return v;
   }
-  mkdirSync(outDir, { recursive: true });
-  writeFileSync(join(outDir, "validation.json"), JSON.stringify(out, null, 2) + "\n");
-  return out;
 }

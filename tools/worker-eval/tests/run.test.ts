@@ -91,17 +91,20 @@ function mkRunLayout(root: string): string {
   return run;
 }
 
-test("docs rows: results table and spend log", () => {
+test("docs rows: results table and spend log rows go inside their tables", () => {
   const dir = mkdtempSync(join(tmpdir(), "bp-eval-docs-"));
   const results = join(dir, "results.md");
-  writeFileSync(results, `# Results\n\n${RESULTS_HEADER}\n`);
+  writeFileSync(results, `# Results\n\n${RESULTS_HEADER}\n| old |\n\nNotes below.\n`);
   appendResults("| r |", results);
-  assert.match(readFileSync(results, "utf8"), /\|---\|\n\| r \|\n$/);
+  assert.match(readFileSync(results, "utf8"), /\| old \|\n\| r \|\n\nNotes below\.\n$/);
   assert.throws(() => appendResults("| r |", join(dir, "missing.md")));
   const spend = join(dir, "spend.md");
+  writeFileSync(spend, "# Live spend log\n\n| Date | Suite | Task | Cost (USD) | Result |\n|---|---|---|---|---|\n| 2026-12-17 | studio | T-08b | 13.78 | x |\n\n**Total metered: $52.19**\n");
   appendSpend({ date: "2026-12-18", suite: "worker-eval", task: "T-54 sweep", usd: 9.876, result: "pass@1 20%" }, spend);
   appendSpend({ date: "2026-12-18", suite: "reviewer-rejudge", task: "T-54", usd: 1, result: "a | b" }, spend);
   const s = readFileSync(spend, "utf8");
-  assert.match(s, /\| 2026-12-18 \| worker-eval \| T-54 sweep \| \$9\.88 \| pass@1 20% \|/);
-  assert.match(s, /\| reviewer-rejudge \| T-54 \| \$1\.00 \| a \/ b \|/);
+  assert.match(s, /\| 13\.78 \| x \|\n\| 2026-12-18 \| worker-eval \| T-54 sweep \| 9\.88 \| pass@1 20% \|\n\| 2026-12-18 \| reviewer-rejudge \| T-54 \| 1\.00 \| a \/ b \|\n\n\*\*Total/);
+  const fresh = join(dir, "new.md");
+  appendSpend({ date: "d", suite: "s", task: "t", usd: 0, result: "r" }, fresh);
+  assert.match(readFileSync(fresh, "utf8"), /^\| Date \| Suite \| Task \| Cost \(USD\) \| Result \|\n\|---\|---\|---\|---\|---\|\n\| d \|/);
 });

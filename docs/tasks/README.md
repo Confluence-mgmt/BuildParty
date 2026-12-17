@@ -76,3 +76,4 @@ Every new task file adds a line here, or `ci` fails (`tests/test_docs.py`).
 - [T-43-onboarding.md](T-43-onboarding.md): T-43: onboarding and first-run polish
 - [T-49-docs-rule.md](T-49-docs-rule.md): T-49: make "document everything" a repo rule
 - [T-54-worker-eval.md](T-54-worker-eval.md): T-54: worker eval suite (measure before spending)
+- [T-48-usage-not-budget.md](T-48-usage-not-budget.md): T-48: usage, not budget

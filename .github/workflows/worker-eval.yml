@@ -1,0 +1,158 @@
+# T-54 worker eval sweep (docs/features/worker-eval.md). Costs real money, so
+# it runs only when started by hand (Actions, worker-eval, Run workflow).
+#
+#   sweep    make worker-eval        lead + worker + gates on every eval task,
+#                                    then the hidden verifiers   about $10
+#   rejudge  make reviewer-rejudge   the current reviewer prompt on a past
+#                                    sweep's evidence bundles    about $0.10 a bundle
+#
+# Log every run in docs/spend-log.md (the job summary prints the row), and a
+# sweep's results row in docs/worker-eval-results.md, through a PR: this job
+# cannot push to main. Skips without the ANTHROPIC_API_KEY secret.
+name: worker-eval
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "sweep (about $10) or rejudge (about $0.10 a bundle)"
+        type: choice
+        default: sweep
+        options: [sweep, rejudge]
+      tasks:
+        description: "Eval task ids, comma separated (empty: all)"
+        type: string
+        default: ""
+      model:
+        description: "Worker model override (empty: the gameplay-programmer default)"
+        type: string
+        default: ""
+      effort:
+        description: "Worker effort override (empty: default)"
+        type: string
+        default: ""
+      label:
+        description: "Name for this sweep in the results table"
+        type: string
+        default: "sweep"
+      max_usd:
+        description: "Stop starting tasks once the sweep spent this much"
+        type: string
+        default: "15"
+      rejudge_run:
+        description: "rejudge: the Actions run id of the sweep whose bundles to re-judge"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: worker-eval
+  cancel-in-progress: false
+
+jobs:
+  eval:
+    name: worker-eval (${{ inputs.mode }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      MODE: ${{ inputs.mode }}
+      TASKS: ${{ inputs.tasks }}
+      MODEL: ${{ inputs.model }}
+      EFFORT: ${{ inputs.effort }}
+      LABEL: ${{ inputs.label }}
+      MAX_USD: ${{ inputs.max_usd }}
+      REJUDGE_RUN: ${{ inputs.rejudge_run }}
+    steps:
+      - name: Skip without the API key
+        if: env.ANTHROPIC_API_KEY == ''
+        run: |
+          echo "::notice title=worker-eval skipped::ANTHROPIC_API_KEY secret not set; nothing spent."
+          echo "Skipped: ANTHROPIC_API_KEY is not set, nothing spent." >> "$GITHUB_STEP_SUMMARY"
+      - if: env.ANTHROPIC_API_KEY != ''
+        uses: actions/checkout@v4
+      - if: env.ANTHROPIC_API_KEY != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - if: env.ANTHROPIC_API_KEY != ''
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - if: env.ANTHROPIC_API_KEY != '' && env.MODE == 'sweep'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/godot
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      - if: env.ANTHROPIC_API_KEY != '' && env.MODE == 'sweep'
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-web-templates-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      # T-15c: apt goes through the wrapper (retries, 403 fallback) and the .deb cache.
+      - id: apt
+        name: apt cache key
+        if: env.ANTHROPIC_API_KEY != '' && env.MODE == 'sweep'
+        run: scripts/ci/apt-install.sh --cache-key -f scripts/ci/display-packages.txt >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        if: env.ANTHROPIC_API_KEY != '' && env.MODE == 'sweep'
+        with:
+          path: ~/.cache/buildparty/apt
+          key: ${{ steps.apt.outputs.key }}
+      - name: Install xvfb and Mesa (software OpenGL)
+        if: env.ANTHROPIC_API_KEY != '' && env.MODE == 'sweep'
+        run: scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt
+      - name: Allow unprivileged network namespaces (sandbox "no network" mode)
+        if: env.ANTHROPIC_API_KEY != '' && env.MODE == 'sweep'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Sweep
+        if: env.ANTHROPIC_API_KEY != '' && env.MODE == 'sweep'
+        run: |
+          set -o pipefail
+          make worker-eval TASKS="$TASKS" MODEL="$MODEL" EFFORT="$EFFORT" LABEL="$LABEL" \
+            MAX_USD="$MAX_USD" OUT=build/worker-eval/run 2>&1 | tee "$RUNNER_TEMP/eval.log"
+      - name: Fetch the sweep to re-judge
+        if: env.ANTHROPIC_API_KEY != '' && env.MODE == 'rejudge'
+        uses: actions/download-artifact@v4
+        with:
+          name: worker-eval-run
+          path: build/worker-eval/run
+          run-id: ${{ inputs.rejudge_run }}
+          github-token: ${{ github.token }}
+      - name: Re-judge
+        if: env.ANTHROPIC_API_KEY != '' && env.MODE == 'rejudge'
+        run: |
+          set -o pipefail
+          make reviewer-rejudge RUN=build/worker-eval/run 2>&1 | tee "$RUNNER_TEMP/eval.log"
+      - name: Results and spend rows for the docs
+        if: always() && env.ANTHROPIC_API_KEY != ''
+        run: |
+          {
+            [ -f build/worker-eval/run/summary.md ] && cat build/worker-eval/run/summary.md
+            echo ""
+            echo "Rows to copy into docs/worker-eval-results.md and docs/spend-log.md (through a PR):"
+            echo '```text'
+            git diff -U0 -- docs/worker-eval-results.md docs/spend-log.md | grep '^+|' | cut -c2- || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the evidence bundles
+        if: always() && env.ANTHROPIC_API_KEY != '' && env.MODE == 'sweep'
+        uses: actions/upload-artifact@v4
+        with:
+          name: worker-eval-run
+          path: |
+            build/worker-eval/run/
+            !build/worker-eval/run/*/work/
+            !build/worker-eval/run/*/game/
+          retention-days: 90
+          if-no-files-found: warn
+      - name: Upload the re-judge results
+        if: always() && env.ANTHROPIC_API_KEY != '' && env.MODE == 'rejudge'
+        uses: actions/upload-artifact@v4
+        with:
+          name: worker-eval-rejudge
+          path: build/worker-eval/run/rejudge-*.json
+          if-no-files-found: warn
