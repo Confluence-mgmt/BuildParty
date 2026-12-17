@@ -1,4 +1,4 @@
-.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test gamestore-test
+.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test gamestore-test gallery-test
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test gamestore-test
+test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test gamestore-test gallery-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
@@ -45,6 +45,17 @@ gamestore-test:
 	cd server/gamestore && npm ci --no-audit --no-fund --loglevel=error
 	cd server/gamestore && npm run typecheck && npm test
 	cd server/gamestore && GODOT=$$(../../scripts/ci/install-godot.sh) npm run test:godot
+
+# T-29 gallery (server/gallery): typecheck, unit tests (the published-games
+# store: publish, republish, unpublish, list filters, search, sorts, plays
+# once per viewer per day; the recipe redaction test; meta tag escaping).
+# The visibility matrix and the HTTP redaction test run on the real party
+# server in app-test (server/app/tests/gallery.test.ts); the browser test
+# (publish, find it logged out, play, recipe) runs in party-e2e.
+gallery-test:
+	test -d server/gamestore/node_modules || (cd server/gamestore && npm ci --no-audit --no-fund --loglevel=error)
+	cd server/gallery && npm ci --no-audit --no-fund --loglevel=error
+	cd server/gallery && npm run typecheck && npm test
 
 # T-20 hot reload (server/livereload + games/_shared/reload): typecheck, unit
 # tests (diff, live-or-restart rules, patch preset, control files), then the
@@ -156,6 +167,7 @@ app-test:
 	test -d server/auth/node_modules || (cd server/auth && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/worlds/node_modules || (cd server/worlds && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/gamestore/node_modules || (cd server/gamestore && npm ci --no-audit --no-fund --loglevel=error)
+	test -d server/gallery/node_modules || (cd server/gallery && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/app && npm ci --no-audit --no-fund --loglevel=error
 	cd server/app && npm run typecheck && npm test
 
@@ -166,7 +178,7 @@ app-test:
 # in app/web/test-results/party-e2e/. CI job `party-e2e`.
 party-e2e:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
-	for d in server/flow server/harness server/assets server/auth server/worlds server/gamestore server/agents/buddy server/agents/director server/agents/producer server/agents/feedback server/agents/callout server/app app/web; do \
+	for d in server/flow server/harness server/assets server/auth server/worlds server/gamestore server/gallery server/agents/buddy server/agents/director server/agents/producer server/agents/feedback server/agents/callout server/app app/web; do \
 	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
 	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
 	cd app/web && npx playwright test -c playwright.party.config.ts --trace off

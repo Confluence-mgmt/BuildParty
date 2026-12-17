@@ -5,6 +5,7 @@ import { loadConfig } from "./config.ts";
 import { createPartyServer } from "./server.ts";
 import { createGameManagerFromEnv, worldLauncher } from "./game.ts";
 import { partyAgents } from "./agents.ts";
+import { assetCover, worldScreenshot } from "./gallery.ts";
 import { adoptFolders, GameStore, objectStoreFromEnv, storeProjects } from "../../gamestore/src/index.ts";
 
 const config = loadConfig();
@@ -28,6 +29,8 @@ const app = createPartyServer(config, {
   agents: (store) => partyAgents({ config, store, gameStore }),
   // T-27 My games: last played = the newest world of the party (T-24).
   lastPlayed: (partyId) => worlds.listWorlds(partyId)[0]?.lastPlayedAt,
+  // T-29: a game's default cover is its newest world screenshot; "new cover" goes through T-25.
+  gallery: { screenshot: worldScreenshot(worlds), generateCover: assetCover() },
   routes: (express, store) =>
     express.use(
       worldsRouter({

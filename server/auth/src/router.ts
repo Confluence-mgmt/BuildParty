@@ -136,6 +136,12 @@ export interface Auth {
   store: AuthStore;
   /** The signed-in account for a request, if any (for other routes, e.g. T-29 publishing). */
   accountFor(req: Request): Account | undefined;
+  /**
+   * T-29: the same guards as /auth's own mutating routes, for a route mounted
+   * elsewhere: JSON with an allowed Origin, not cross-site, a session and its
+   * CSRF token. Sends the 401/403/415 itself and returns undefined on failure.
+   */
+  requireAccount(req: Request, res: Response): Account | undefined;
 }
 
 const DisplayName = z.string().trim().min(1).max(40);
@@ -556,5 +562,13 @@ export function createAuth(o: AuthOptions): Auth {
     router,
     store,
     accountFor: (req) => sessionOf(req)?.account,
+    requireAccount(req, res) {
+      let passed = false;
+      sameOriginJson(req, res, () => {
+        passed = true;
+      });
+      if (!passed) return undefined;
+      return signedIn(req, res)?.account;
+    },
   };
 }
