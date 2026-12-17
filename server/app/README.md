@@ -43,9 +43,15 @@ after the root `npm ci && npm run build`.
   code, or `rate-limited`, `invalid-input`, `not-allowed`).
 - Short drops: `client.reconnect(room.reconnectionToken)` within
   `RECONNECT_SECONDS` keeps the session.
-- Limits: 6 people (protocol `MAX_MEMBERS`), 8 connections, 10 Board
-  messages per second per member (burst 20), chat-to-buddy 1 per 2 seconds
-  (burst 3).
+- Limits: 6 people (protocol `MAX_MEMBERS`), 2 tabs per person (12
+  connections), 10 Board messages per second per member (burst 20),
+  chat-to-buddy 1 per 2 seconds (burst 3), joins 10 at once then 1 per 5
+  seconds (per member for token joins, per address for invite joins). Buckets
+  survive leaving and rejoining. WebSocket messages up to 32 KB.
+- Member tokens: a join with `memberToken` keeps that token; host and invite
+  joins get a new one. The newest 5 per member stay valid.
+- Rooms are private and made only by the server (`ensureRoom`); Colyseus's
+  public `/matchmake/create` and `joinOrCreate` routes cannot open one.
 
 ## Code
 

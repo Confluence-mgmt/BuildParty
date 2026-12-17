@@ -23,11 +23,12 @@ import { MAX_MEMBERS } from "@buildparty/board";
 import type { Config } from "./config.ts";
 import { newToken, Store } from "./db.ts";
 import { Party } from "./party.ts";
-import { PartyRoom, setRoomDeps, type RoomDeps } from "./room.ts";
+import { internalCreateOptions, PartyRoom, setRoomDeps, type RoomDeps } from "./room.ts";
 import { stubBuddyFactory, type BuddyGatewayFactory } from "./buddy.ts";
 import { RateLimiter } from "./ratelimit.ts";
 
 export const ROOM_NAME = "party";
+export const MAX_WS_PAYLOAD = 32 * 1024;
 
 const CreateBody = z
   .object({
@@ -55,6 +56,7 @@ export interface PartyServerOptions {
   /** Override per-member rate limits (tests). */
   rate?: RoomDeps["rate"];
   chatRate?: RoomDeps["chatRate"];
+  joinRate?: RoomDeps["joinRate"];
   /** POST /parties per client IP per minute. */
   createPerMinute?: number;
 }
@@ -68,6 +70,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     buddies: opts.buddies ?? stubBuddyFactory,
     rate: opts.rate ?? { perSecond: 10, burst: 20 },
     chatRate: opts.chatRate ?? { perSecond: 0.5, burst: 3 },
+    joinRate: opts.joinRate ?? { perSecond: 0.2, burst: 10 },
   });
 
   const pending = new Map<string, Promise<PartyRoom | undefined>>();
@@ -78,7 +81,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     let p = pending.get(partyId);
     if (!p) {
       p = matchMaker
-        .createRoom(ROOM_NAME, { partyId })
+        .createRoom(ROOM_NAME, internalCreateOptions(partyId))
         .then(() => matchMaker.getLocalRoomById(partyId) as PartyRoom | undefined)
         .finally(() => pending.delete(partyId));
       pending.set(partyId, p);
@@ -108,7 +111,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
   };
 
   const server = new Server({
-    transport: new WebSocketTransport(),
+    // 4000-character protocol texts can be ~12 KB in UTF-8; the default cap is 4 KB.
+    transport: new WebSocketTransport({ maxPayload: MAX_WS_PAYLOAD }),
     greet: false,
     gracefullyShutdown: false,
     express: (app) => {

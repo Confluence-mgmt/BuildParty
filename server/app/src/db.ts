@@ -96,6 +96,9 @@ export function newToken(): string {
   return randomBytes(32).toString("base64url");
 }
 
+/** Devices (or browsers) a member can stay signed in on. */
+export const MAX_MEMBER_TOKENS = 5;
+
 export interface StoredEvent {
   seq: number;
   action: string;
@@ -201,8 +204,21 @@ export class Store {
     return r.changes > 0;
   }
 
+  /** Stores a member token; only the newest MAX_MEMBER_TOKENS per member stay valid. */
   createMemberToken(partyId: string, memberId: string, token: string): void {
-    this.db.insert(memberTokens).values({ tokenHash: hashToken(token), partyId, memberId, createdAt: this.now() }).run();
+    this.sqlite.transaction(() => {
+      this.db.insert(memberTokens).values({ tokenHash: hashToken(token), partyId, memberId, createdAt: this.now() }).run();
+      this.sqlite
+        .prepare(
+          `DELETE FROM member_tokens WHERE party_id = ? AND member_id = ? AND rowid NOT IN
+           (SELECT rowid FROM member_tokens WHERE party_id = ? AND member_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)`,
+        )
+        .run(partyId, memberId, partyId, memberId, MAX_MEMBER_TOKENS);
+    })();
+  }
+
+  memberTokenCount(partyId: string, memberId: string): number {
+    return this.db.select({ h: memberTokens.tokenHash }).from(memberTokens).where(and(eq(memberTokens.partyId, partyId), eq(memberTokens.memberId, memberId))).all().length;
   }
 
   memberForToken(partyId: string, token: string): string | undefined {

@@ -29,9 +29,13 @@
    silently changed.
 5. **Party size.** The brief said 8; the protocol (`BoardState.members`
    max 6, `MAX_MEMBERS`) and the spec say 2 to 6 people. People are capped at 6
-   and connections at 8 (so members can have a second tab).
+   and each person to 2 tabs (12 connections per room).
 6. **Buddy messages are private.** `buddy-say` goes only to that member's own
    connections.
-7. **Schema migrations.** Tables are created with `CREATE TABLE IF NOT
+7. **Rooms are server-made and private.** Colyseus's public matchmake
+   routes run `onCreate` before any auth, so `onCreate` needs a per-process
+   secret that only `ensureRoom` passes, and refuses a second room for the
+   same party. Rooms are private, so only `joinById` reaches them.
+8. **Schema migrations.** Tables are created with `CREATE TABLE IF NOT
    EXISTS` next to the Drizzle definitions (`src/db.ts`), kept in step by a
    round-trip test. Add drizzle-kit migrations when the first column changes.

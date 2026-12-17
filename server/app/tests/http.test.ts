@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { matchMaker } from "@colyseus/core";
 import { createPartyServer, type PartyServer } from "../src/server.ts";
 import type { BuddyGateway, PartyLink } from "../src/buddy.ts";
 import { Friend, postJson, testConfig, until } from "./helpers.ts";
@@ -100,9 +101,11 @@ test("party size: 6 people max, the 7th is refused", async () => {
   await assert.rejects(Friend.join(ws, p.partyId, { name: "G", inviteToken: p.inviteToken }));
   const info = await (await fetch(`${base}/invite/${p.inviteToken}`)).json();
   assert.equal(info.full, true);
-  // A member can still open a second tab with their member token.
+  // A member can still open a second tab with their member token, but not a third.
   const tab2 = await (await Friend.join(ws, p.partyId, { memberToken: people[1].welcome!.memberToken })).ready();
   assert.equal(tab2.welcome!.memberId, people[1].welcome!.memberId);
+  assert.equal(tab2.welcome!.memberToken, people[1].welcome!.memberToken, "a member token join reuses the token");
+  await assert.rejects(Friend.join(ws, p.partyId, { memberToken: people[1].welcome!.memberToken }));
   await tab2.room.leave(true);
   await until(() => people[0].board!.members.find((m) => m.id === people[1].welcome!.memberId)?.connected === true, "still connected via first tab");
   for (const f of people) await f.room.leave(true);
@@ -126,6 +129,44 @@ test("rate limits: Board messages and buddy chat", async () => {
   // The buddy's pitch landed on the Board through the link.
   await until(() => bo.board!.cards.some((c) => c.title === "one"), "pitch on the Board");
   await bo.room.leave(true);
+});
+
+test("leaving and rejoining does not refill the chat limit", async () => {
+  const { json: p } = await postJson(base, "/parties", { hostName: "Cat" });
+  const a = await (await Friend.join(ws, p.partyId, { name: "Cat", hostToken: p.hostToken })).ready();
+  a.send({ type: "chat-to-buddy", text: "one" });
+  a.send({ type: "chat-to-buddy", text: "two" });
+  await until(() => a.buddy.length === 2, "two replies");
+  await a.room.leave(true);
+  const b = await (await Friend.join(ws, p.partyId, { memberToken: a.welcome!.memberToken })).ready();
+  b.send({ type: "chat-to-buddy", text: "three" });
+  await b.lastNotice("rate-limited");
+  await b.room.leave(true);
+});
+
+test("a 4000-character multibyte chat fits (no 4 KB socket cap)", async () => {
+  const { json: p } = await postJson(base, "/parties", {});
+  const a = await (await Friend.join(ws, p.partyId, { name: "Uli", hostToken: p.hostToken })).ready();
+  const text = "é".repeat(2000) + "🎮".repeat(1000);
+  assert.equal(text.length, 4000);
+  a.send({ type: "chat-to-buddy", text });
+  await until(() => gatewayCalls.some((c) => c === `chat:${a.welcome!.memberId}:${text}`), "chat reached the buddy");
+  await until(() => a.buddy.length === 1, "buddy answered");
+  await a.room.leave(true);
+});
+
+test("rooms cannot be created through the public matchmake routes", async () => {
+  const { json: p } = await postJson(base, "/parties", {});
+  const count = async () => (await matchMaker.query({ name: "party" })).filter((r) => r.roomId === p.partyId).length;
+  assert.equal(await count(), 1);
+  for (const route of ["create", "joinOrCreate"]) {
+    const r = await postJson(base, `/matchmake/${route}/party`, { partyId: p.partyId });
+    assert.notEqual(r.status, 200, `${route} must be refused`);
+    const forged = await postJson(base, `/matchmake/${route}/party`, { partyId: p.partyId, internal: "guess" });
+    assert.notEqual(forged.status, 200);
+  }
+  assert.equal(await count(), 1);
+  assert.equal((await app.ensureRoom(p.partyId))?.roomId, p.partyId);
 });
 
 test("playtest notes are accepted; join twice is refused", async () => {

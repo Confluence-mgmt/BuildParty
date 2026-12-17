@@ -63,12 +63,18 @@ export function applyPatch<T>(doc: T, ops: readonly JsonPatchOp[]): T {
       if (!Number.isInteger(i) || i < 0 || i > parent.length) throw new Error(`bad index in ${op.path}`);
       if (op.op === "add") parent.splice(i, 0, structuredClone(op.value));
       else if (op.op === "remove") parent.splice(i, 1);
-      else parent[i] = structuredClone(op.value);
+      else {
+        if (i >= parent.length) throw new Error(`nothing to replace at ${op.path}`);
+        parent[i] = structuredClone(op.value);
+      }
     } else {
       if (op.op === "remove") {
         if (!(last in parent)) throw new Error(`nothing to remove at ${op.path}`);
         delete parent[last];
-      } else parent[last] = structuredClone(op.value);
+      } else {
+        if (op.op === "replace" && !(last in parent)) throw new Error(`nothing to replace at ${op.path}`);
+        parent[last] = structuredClone(op.value);
+      }
     }
   }
   return root as T;

@@ -240,8 +240,8 @@ from one sentence.
   with `seq`. Agents (buddies T-12, Director T-13) change the Board through
   `PartyLink.act(action, input)` from `BuddyGateway.attach`; T-15 passes the
   real gateway as `createPartyServer(config, {buddies})`. Guesses: the brief
-  said 8 people, the protocol caps members at 6, so 6 people and 8
-  connections; `buddy-say` goes only to that member; a `playtest` message is
+  said 8 people, the protocol caps members at 6, so 6 people with 2 tabs
+  each; `buddy-say` goes only to that member; a `playtest` message is
   logged as a `note` event (T-16 reads it).
 - **Party server follow-ups (not done in T-10).** Add `welcome` and the
   `hostToken`/`memberToken` join fields to `packages/protocol` (small protocol

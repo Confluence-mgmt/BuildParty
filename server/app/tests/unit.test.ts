@@ -54,6 +54,8 @@ test("applyPatch rejects bad paths and does not mutate its input", () => {
   assert.throws(() => applyPatch(doc, [{ op: "add", path: "/a/5", value: 1 }]));
   assert.throws(() => applyPatch(doc, [{ op: "remove", path: "/nope" }]));
   assert.throws(() => applyPatch(doc, [{ op: "remove", path: "" }]));
+  assert.throws(() => applyPatch(doc, [{ op: "replace", path: "/a/1", value: 2 }]));
+  assert.throws(() => applyPatch(doc, [{ op: "replace", path: "/b", value: 2 }]));
   assert.deepEqual(applyPatch(doc, [{ op: "add", path: "/a/-", value: 2 }]), { a: [1, 2] });
   assert.deepEqual(applyPatch(doc, [{ op: "replace", path: "", value: { z: 1 } }]), { z: 1 });
   assert.deepEqual(doc, { a: [1] });
@@ -126,6 +128,13 @@ test("store: tokens are hashed, invites expire and revoke", () => {
   s.createMemberToken("p1", "m1", mt);
   assert.equal(s.memberForToken("p1", mt), "m1");
   assert.equal(s.memberForToken("p2", mt), undefined);
+  // Only the newest 5 tokens per member stay valid.
+  const more = Array.from({ length: 6 }, () => newToken());
+  for (const t of more) { now += 1; s.createMemberToken("p1", "m1", t); }
+  assert.equal(s.memberTokenCount("p1", "m1"), 5);
+  assert.equal(s.memberForToken("p1", mt), undefined);
+  assert.equal(s.memberForToken("p1", more[0]), undefined);
+  assert.equal(s.memberForToken("p1", more[5]), "m1");
 
   s.append("p1", 1, "note", { a: 1 });
   s.append("p1", 2, "note", { a: 2 }, state);

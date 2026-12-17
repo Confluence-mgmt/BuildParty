@@ -11,7 +11,7 @@
  *   also after a server restart). A short drop reconnects with Colyseus's own
  *   reconnection token (`client.reconnect`) and keeps the same session.
  */
-import { Room, ServerError, type Client } from "@colyseus/core";
+import { matchMaker, Room, ServerError, type AuthContext, type Client } from "@colyseus/core";
 import { ClientMessage, JoinMsg, PROTOCOL_VERSION, type BoardState } from "@buildparty/protocol";
 import { MAX_MEMBERS, type ActionResult, type BoardError } from "@buildparty/board";
 import type { Store } from "./db.ts";
@@ -44,19 +44,33 @@ export interface RoomDeps {
   rate: { perSecond: number; burst: number };
   /** Per member: chat-to-buddy messages per second and burst (model calls cost money). */
   chatRate: { perSecond: number; burst: number };
+  /** Joins per member (token joins) or per address (invite joins). */
+  joinRate: { perSecond: number; burst: number };
 }
 
 /** Set once by `createPartyServer` before any room is created (single process). */
 let deps: RoomDeps | undefined;
+
+/**
+ * Rooms are created only by the server itself (`ensureRoom`), never through
+ * Colyseus's public matchmake routes: those run onCreate before any auth.
+ */
+const INTERNAL = newToken();
+export function internalCreateOptions(partyId: string): { partyId: string; internal: string } {
+  return { partyId, internal: INTERNAL };
+}
 export function setRoomDeps(d: RoomDeps | undefined): void {
   deps = d;
 }
 
-/** Connections per room; members are capped by the Board (MAX_MEMBERS) separately. */
-export const MAX_CONNECTIONS = 8;
+/** Connections (tabs) per member, and per room; people are capped by the Board (MAX_MEMBERS). */
+export const MAX_TABS_PER_MEMBER = 2;
+export const MAX_CONNECTIONS = MAX_MEMBERS * MAX_TABS_PER_MEMBER;
 
 interface AuthResult {
   memberId?: string;
+  /** The member token the client joined with; reused instead of issuing a new one. */
+  memberToken?: string;
   /** For a new guest: name and buddy to add with Board `join`. */
   guest?: { name: string; buddy?: { name: string; voice?: string } };
 }
@@ -74,11 +88,17 @@ export class PartyRoom extends Room {
   private gateway!: BuddyGateway;
   private seq = 0;
   private memberOf = new Map<string, string>(); // sessionId -> memberId
+  /** Sessions that dropped and may still reconnect: not counted as live. */
+  private dropped = new Set<string>();
+  // Buckets are kept after a member leaves, so leaving and rejoining does not refill them.
   private limiter!: RateLimiter;
   private chatLimiter!: RateLimiter;
+  private joinLimiter!: RateLimiter;
 
-  onCreate(options: { partyId: string }): void {
+  onCreate(options: { partyId?: unknown; internal?: unknown }): void {
     if (!deps) throw new Error("PartyRoom deps are not set");
+    if (options?.internal !== INTERNAL || typeof options.partyId !== "string") throw new ServerError(403, "parties are created over HTTP");
+    if (matchMaker.getLocalRoomById(options.partyId)) throw new ServerError(409, "party room already open");
     this.d = deps;
     const party = Party.restore(this.d.store, options.partyId, this.d.snapshotEvery);
     if (!party) throw new ServerError(404, `no party ${options.partyId}`);
@@ -87,8 +107,11 @@ export class PartyRoom extends Room {
     }
     this.party = party;
     this.roomId = party.id;
+    // Private: join only by id (joinById), never through join/joinOrCreate matchmaking.
+    void this.setPrivate(true);
     this.limiter = new RateLimiter(this.d.rate.perSecond, this.d.rate.burst);
     this.chatLimiter = new RateLimiter(this.d.chatRate.perSecond, this.d.chatRate.burst);
+    this.joinLimiter = new RateLimiter(this.d.joinRate.perSecond, this.d.joinRate.burst);
     this.gateway = this.d.buddies(party.id);
     this.gateway.attach({
       partyId: party.id,
@@ -99,7 +122,7 @@ export class PartyRoom extends Room {
     this.onMessage("*", (client: Client, type: string | number, message: unknown) => this.handle(client, type, message));
   }
 
-  onAuth(_client: Client, options: unknown): AuthResult {
+  onAuth(_client: Client, options: unknown, context?: AuthContext): AuthResult {
     const opts = (options ?? {}) as Record<string, unknown>;
     const parsed = JoinMsg.safeParse({ ...opts, v: opts.v ?? PROTOCOL_VERSION, type: "join" });
     const creds = ["inviteToken", "hostToken", "memberToken"].filter((k) => typeof opts[k] === "string" && opts[k] !== "");
@@ -108,12 +131,15 @@ export class PartyRoom extends Room {
     if (typeof opts.memberToken === "string") {
       const memberId = store.memberForToken(this.party.id, opts.memberToken);
       if (!memberId || !this.party.state.members.some((m) => m.id === memberId)) throw new ServerError(401, "unknown member token");
-      return { memberId };
+      this.checkJoin(memberId);
+      return { memberId, memberToken: opts.memberToken };
     }
     if (typeof opts.hostToken === "string") {
       if (!store.isHostToken(this.party.id, opts.hostToken)) throw new ServerError(401, "wrong host token");
+      this.checkJoin(this.party.state.party.hostId);
       return { memberId: this.party.state.party.hostId };
     }
+    if (!this.joinLimiter.take(`ip:${context?.ip ?? "?"}`)) throw new ServerError(429, "too many joins, wait a moment");
     const check = store.checkInvite(opts.inviteToken as string);
     if (!check.ok) throw new ServerError(check.reason === "unknown" ? 401 : 410, `invite ${check.reason}`);
     if (check.partyId !== this.party.id) throw new ServerError(401, "invite is for another party");
@@ -132,8 +158,11 @@ export class PartyRoom extends Room {
     }
     if (!memberId) throw new ServerError(400, "no member");
     this.memberOf.set(client.sessionId, memberId);
-    const memberToken = newToken();
-    this.d.store.createMemberToken(this.party.id, memberId, memberToken);
+    let memberToken = auth.memberToken;
+    if (!memberToken) {
+      memberToken = newToken();
+      this.d.store.createMemberToken(this.party.id, memberId, memberToken);
+    }
     const welcome: WelcomeMsg = { v: PROTOCOL_VERSION, type: "welcome", partyId: this.party.id, memberId, memberToken, maxMembers: MAX_MEMBERS };
     client.send("welcome", welcome);
     this.publish(this.party.setConnected(memberId, true));
@@ -142,6 +171,7 @@ export class PartyRoom extends Room {
   }
 
   async onDrop(client: Client): Promise<void> {
+    this.dropped.add(client.sessionId);
     const memberId = this.memberOf.get(client.sessionId);
     if (memberId && !this.otherConnection(client.sessionId, memberId)) this.publish(this.party.setConnected(memberId, false));
     try {
@@ -152,6 +182,7 @@ export class PartyRoom extends Room {
   }
 
   onReconnect(client: Client): void {
+    this.dropped.delete(client.sessionId);
     const memberId = this.memberOf.get(client.sessionId);
     if (memberId) this.publish(this.party.setConnected(memberId, true));
     this.sendFull(client);
@@ -160,12 +191,9 @@ export class PartyRoom extends Room {
   onLeave(client: Client): void {
     const memberId = this.memberOf.get(client.sessionId);
     this.memberOf.delete(client.sessionId);
+    this.dropped.delete(client.sessionId);
     if (!memberId) return;
-    if (!this.otherConnection(client.sessionId, memberId)) {
-      this.publish(this.party.setConnected(memberId, false));
-      this.limiter.forget(memberId);
-      this.chatLimiter.forget(memberId);
-    }
+    if (!this.otherConnection(client.sessionId, memberId)) this.publish(this.party.setConnected(memberId, false));
   }
 
   async onDispose(): Promise<void> {
@@ -180,9 +208,18 @@ export class PartyRoom extends Room {
     return result;
   }
 
+  /** A live (not dropped) connection of this member other than `sessionId`. */
   private otherConnection(sessionId: string, memberId: string): boolean {
-    for (const [sid, mid] of this.memberOf) if (sid !== sessionId && mid === memberId) return true;
+    for (const [sid, mid] of this.memberOf) if (sid !== sessionId && mid === memberId && !this.dropped.has(sid)) return true;
     return false;
+  }
+
+  /** Token joins: per-member join rate and at most MAX_TABS_PER_MEMBER sessions (dropped ones included). */
+  private checkJoin(memberId: string): void {
+    if (!this.joinLimiter.take(`m:${memberId}`)) throw new ServerError(429, "too many joins, wait a moment");
+    let n = 0;
+    for (const mid of this.memberOf.values()) if (mid === memberId) n++;
+    if (n >= MAX_TABS_PER_MEMBER) throw new ServerError(403, `at most ${MAX_TABS_PER_MEMBER} tabs per person`);
   }
 
   private notice(client: Client, level: "info" | "warn" | "error", text: string, code?: string): void {
