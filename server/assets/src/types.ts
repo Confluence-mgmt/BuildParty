@@ -1,6 +1,7 @@
 // Shapes shared by the asset router, its providers and its callers (the Art
 // Director's style frames, the asset-maker agent, the CLI).
 import type { ContentLevel } from "../../safety/src/levels.ts";
+import type { LibraryRecord } from "../tools/types.ts";
 
 export const KINDS = ["style-frame", "sprite", "tile", "ui", "icon"] as const;
 export type AssetKind = (typeof KINDS)[number];
@@ -31,6 +32,12 @@ export interface GenerateRequest {
   seed?: number;
   /** T-31: content level for this image (default: the router's, else none). */
   contentLevel?: ContentLevel;
+  /**
+   * T-52 (Rosebud's fix): reference images to edit from, as https URLs or
+   * paths inside the game folder. Paths are flattened onto white and served
+   * as URLs; base64 / data: references are refused (models ignored them).
+   */
+  references?: string[];
 }
 
 /** What a provider hands back before post-processing. */
@@ -58,6 +65,8 @@ export interface ProviderRequest {
   seed: number;
   /** The subject alone, for the placeholder's label. */
   subject: string;
+  /** https URLs of reference images (never base64). */
+  references?: string[];
 }
 
 export interface AssetProvider {
@@ -99,6 +108,8 @@ export interface AssetRecord {
 export interface Manifest {
   version: 1;
   assets: AssetRecord[];
+  /** T-52: assets imported from the free catalog, with licence class and credit. */
+  library?: LibraryRecord[];
 }
 
 export const DEFAULT_SIZE: Record<AssetKind, { width: number; height: number }> = {
