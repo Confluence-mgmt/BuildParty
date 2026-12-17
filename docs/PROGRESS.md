@@ -103,9 +103,19 @@ Every PR updates this file. Workers: read this first, then your task file in
   stopped at $0 as expected (`main.tscn` references a missing Dialogic
   `.dtl` file). `2d-vampire-survivor-roguelike` stopped at $0 because the
   playtest gate also counted the exit leak report; `errorLines` in
-  `server/gates/src/playtest.ts` now skips it with the same exact rule. The game PRs were not opened: the
-  repo setting "Allow GitHub Actions to create and approve pull requests" is
-  off (needs Mike; the play links work without it).
+  `server/gates/src/playtest.ts` now skips it with the same exact rule.
+- Third live batch (crate-plates run 50024940369, robot-arena-2 run
+  50029843991): both baselines pass, but every task failed at the build gate
+  with `usage: import.sh games/<name>` and `GENEX_CHECKED 0`: inside the
+  sandbox the worker copy looked empty. confine.sh bound the /tmp worker copy
+  into the private tmp (under the gate out dir in `build/`), then bound the
+  out dir over itself, which hid the first bind. The baseline never saw it
+  because its out dir is under /tmp too. Fix: bind writable dirs shallow
+  targets first; a sandbox test with that exact layout fails on the old
+  script. Spend so far this batch: crate $4.73, robots $3.36.
+- The game PRs were not opened: the repo setting "Allow GitHub Actions to
+  create and approve pull requests" is off (needs Mike; the play links work
+  without it).
 
 ## M2: what needs Mike
 
