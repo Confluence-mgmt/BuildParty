@@ -360,12 +360,17 @@ export class CalloutRouter {
           this.log(`call-out ${c.id}: the lane's agent can't start yet; the task waits on the Board`);
           return;
         }
-        // T-32b: at 100% of the party's budget the fix waits in line until the host raises it.
+        // T-32b/T-32c: the fix waits in line while its estimate does not fit in what is left of the budget.
         const meter = budgets.party(st.party.id);
-        if (meter.level() === "full") this.o.act("pushStatus", { agent: `lane:${task.laneId}`, text: `${task.title.slice(0, 200)}: waiting for budget (the host can raise it)`, pct: 0 });
-        await meter.admit({ what: task.title, laneId: task.laneId, taskId: task.id });
+        const job = { what: task.title, laneId: task.laneId, taskId: task.id };
+        if (meter.wouldWait(job)) this.o.act("pushStatus", { agent: `lane:${task.laneId}`, text: `${task.title.slice(0, 200)}: waiting for budget (the host can raise it)`, pct: 0 });
+        // T-32c: the fix holds its estimate until it ends; release frees it (its recorded cost frees it too).
+        const release = await meter.admit(job);
         const doing = this.o.act("setTaskStatus", { taskId: task.id, status: "doing" });
-        if (!doing.ok) return this.log(`call-out ${c.id}: could not start: ${doing.error.code}`);
+        if (!doing.ok) {
+          release();
+          return this.log(`call-out ${c.id}: could not start: ${doing.error.code}`);
+        }
         let out: Awaited<ReturnType<CalloutRunner>>;
         try {
           // T-32b: the fix's harness cost is stored for its task and lane.
@@ -380,6 +385,8 @@ export class CalloutRouter {
           }));
         } catch (e) {
           out = { ok: false, detail: (e as Error).message };
+        } finally {
+          release();
         }
         const pass: Gate = { build: "pass", playtest: "pass", reviewer: "pass" };
         if (out.ok) {

@@ -9,6 +9,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import type { AnswerValue, Phase, Question, StepId } from "./engine.ts";
 import { FLOW_ROOT, REPO_ROOT } from "./paths.ts";
+import { meterClient } from "../../budget/src/spend.ts";
 import type { GameSoul, StyleBible } from "./types.ts";
 
 export const MODELS = { question: "claude-sonnet-5-5", brief: "claude-opus-5-5" } as const;
@@ -90,8 +91,14 @@ export class ClaudeModel implements FlowModel {
   calls = { question: 0, brief: 0 };
   private client: ParseClient;
   private prompts = { question: buildSystemPrompt("question"), brief: buildSystemPrompt("brief") };
-  constructor(client?: ParseClient) {
-    this.client = client ?? new Anthropic().messages;
+  /**
+   * T-32c: every call's spend goes to the budget meter (the party's cost
+   * scope, else the global bucket). A client passed in is assumed to be
+   * metered by its owner (the Director's and buddy's capped clients) unless
+   * `meter: true`; the default Anthropic client is always metered.
+   */
+  constructor(client?: ParseClient, opts: { meter?: boolean } = {}) {
+    this.client = (opts.meter ?? !client) ? meterClient(client ?? new Anthropic().messages, "question flow") : client!;
   }
 
   async refineQuestion(ctx: QuestionContext): Promise<QuestionRefinement | null> {
