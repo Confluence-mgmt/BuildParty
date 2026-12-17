@@ -74,6 +74,35 @@ public launch.
   `server/agents/director` and `server/remix` touches are outside the brief's
   file list (the orchestrator was told).
 
+- **Play links for guests (follow-up k).** Builds of a private or link-only
+  game are the party's. A guest has no account, and builds run sandboxed (an
+  opaque origin), so their own `.wasm`/`.pck` fetches carry no cookie. The
+  ticket therefore rides in the path: the room rewrites every `playUrl` in a
+  member's session to `/play/<folder>/_t/<ticket>/` (their own ticket, the
+  same one as the world link), relative URLs keep it, and the gallery's
+  `/play` handler strips it and treats a live ticket of a party that made the
+  game as a maker (`Store.ticketParty`). Responses carry `Referrer-Policy:
+  no-referrer`. Revoking the token ends the link. Buddy chat lines keep the
+  plain link.
+- **Style frames (follow-up l).** Board image cards get a signed link that
+  does not expire (`Tickets.signForever`, the Board keeps the URL); without
+  it, only a viewer the gallery lets see the game gets the file.
+
+- **Two kinds of ticket.** A ticket says what it opens (`u`): `world` (the
+  world's WebSocket seat, in the `game` message) or `build` (play links,
+  which people copy and share). The proxy takes only `world`, the gallery's
+  `/play` only `build`. `POST /parties/:id/ticket?use=build` makes a play-link one.
+- **Republish narrows, keys rotate (m).** `GalleryStore.publish` issues a new
+  build key when visibility narrows or the content level rises, like
+  `setVisibility`; before, the old key survived and `/gallery-files/` (which
+  checks only the key) kept serving the new version on old public links.
+- **Limits (n, o).** `addressKey` counts IPv6 per /64 (IPv4 per address) for
+  party creation and failed `/play` attempts; `RateLimiter` drops refilled
+  buckets past 10,000 keys, then the oldest half. One member holds at most 4
+  world connections, whichever of their tickets they use (`Store.worldSeat`
+  tells the proxy the member). Signatures must be spelt exactly (base64url
+  decoding forgives extra characters), and a ticket without `u` is refused.
+
 ## Why
 
 These are the gaps the M3 and M4 spot-checks found. Each fix is the smallest
@@ -90,6 +119,13 @@ that closes the gap without new services or new client flows.
   more than 12 hours without a `game` update keeps ticket links that expire;
   reconnects after that need a page reload.
 - The host token is not device-bound and cannot be revoked from My devices.
+- Play-link tickets reach a member only in session messages; a tab with no
+  session change for 11 hours or more keeps a link that soon expires (reload).
+  Buddy chat lines keep the plain link (404 for guests on private games).
+- Party creation is limited per IPv6 /64; a home with a /56 or /48 has many.
+  A looser per-/48 or global limit is a follow-up.
+- Board image cards made before follow-up l have unsigned style-frame URLs:
+  they now 404 for the party's private and unpublished games.
 - `recheck` uses the full ticket check, so a revoke in a party also closes
   that party's world connections opened from tickets that have since
   expired (worlds open over 24 hours). The client reconnects with a fresh
