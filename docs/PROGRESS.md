@@ -9,11 +9,12 @@ Every PR updates this file. Workers: read this first, then your task file in
 |---|---|---|
 | T-01 | Repo scaffold: CLAUDE.md, spec, tasks, hooks, CI `ci` gate, test skeleton | T1 scaffold PR |
 | T-02 | Godot 4.6.3 headless CI: import, GUT tests, Web export, screenshot per game; `games/smoke` canary; `scripts/ci/` | T-02 PR |
-| T-04 | Cloudflare Pages preview per PR and production on main (`preview.yml`, `scripts/preview/`), browser check, decision 0003 | T-04 PR |
 
 ## In progress
 
-None.
+| Task | State |
+|---|---|
+| T-04 Hosted web preview | Code merged with PR #4: site build and headless browser check run on every PR; deploy skips with a notice. **Blocked on Mike's Cloudflare secrets** for the last two checks (PR preview comment, production link). Follow-up T-04b: once secrets exist, re-run `preview` on any PR, confirm the `buildparty-preview` comment and live link, write the production URL under "Play links", move T-04 to Done. |
 
 ## Next (M0 and M1)
 
@@ -21,7 +22,7 @@ None.
 |---|---|---|---|
 | 2 | [T-02 Godot headless CI](tasks/T-02-godot-ci.md) | done | T-01 |
 | 2 | [T-03 Vendor Summer skills, templates and Genex Godot plugin](tasks/T-03-vendor.md) | in parallel with T-02 | T-01 |
-| 3 | [T-04 Hosted web preview per merge](tasks/T-04-preview.md) | done | T-02 |
+| 3 | [T-04 Hosted web preview per merge](tasks/T-04-preview.md) | merged, deploy proof waits on secrets (T-04b) | T-02 |
 | 3 | [T-05 Agent harness](tasks/T-05-harness.md) | in parallel with T-04 | T-02, T-03 |
 | 4 | [T-06 Solo question flow writing GameSoul.md](tasks/T-06-question-flow.md) | in parallel with T-07 | T-03, T-05 |
 | 4 | [T-07 Reviewer and playtester gates](tasks/T-07-gates.md) | in parallel with T-06 | T-02, T-05 |
@@ -69,6 +70,11 @@ each PR as `https://pr-<number>.<project>.pages.dev/`.
   the live URL. New games under `games/` are picked up automatically. The
   workflow cannot push to main, so the production link above is written by
   hand. Single-threaded exports only; COOP/COEP switch in decision 0003.
+- Follow-up from T-04 review (for T-08 or the genre kits): `games/smoke`
+  renders 640x360 in the top-left of the browser canvas with no stretch mode,
+  so on a phone it fills only part of the screen. Set
+  `window/stretch/mode="canvas_items"` in game projects, and consider having
+  `browser_check.mjs` assert the canvas covers the viewport.
 - Follow-ups from T-02 review: T-03 should add a GUT 9.6.1 (MIT) row to
   `vendor/LICENSES.md` (GUT is fetched into `games/*/addons/gut/`, not
   committed); a later task should pin SHA-256 checksums for the Godot and GUT

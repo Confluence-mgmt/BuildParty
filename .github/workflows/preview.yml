@@ -178,8 +178,12 @@ jobs:
             echo "Unexpected ref $REF" >&2; exit 1
           fi
       - name: Create the Pages project on first run
+        shell: bash
         run: |
-          if npx --yes "wrangler@$WRANGLER_VERSION" pages project list | grep -qw buildparty; then
+          # Fail loudly on a bad token here instead of falling through to create.
+          projects=$(npx --yes "wrangler@$WRANGLER_VERSION" pages project list)
+          echo "$projects"
+          if echo "$projects" | awk '{for (i = 1; i <= NF; i++) if ($i == "buildparty") f = 1} END {exit !f}'; then
             echo "Pages project buildparty exists."
           else
             npx --yes "wrangler@$WRANGLER_VERSION" pages project create buildparty --production-branch=main
