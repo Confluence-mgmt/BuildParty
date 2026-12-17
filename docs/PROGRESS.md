@@ -10,6 +10,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-01 | Repo scaffold: CLAUDE.md, spec, tasks, hooks, CI `ci` gate, test skeleton | T1 scaffold PR |
 | T-02 | Godot 4.6.3 headless CI: import, GUT tests, Web export, screenshot per game; `games/smoke` canary; `scripts/ci/` | T-02 PR |
 | T-03 | Vendored Summer skills and templates, Genex Godot plugin, OpenGame debug protocol, with pins, licenses and checks | T-03 vendor PR |
+| T-06 | Solo question flow: one question at a time with a recommended default and why, IP and scope guardrails, writes `.buildparty/GameSoul.md`, `style-bible.md` and `plan.json` (`server/flow/`, `app/flow/`, `docs/decisions/0006-question-flow.md`). Live model test not yet run: needs the API key | T-06 flow PR |
 | T-05 | Studio harness: `harness run` CLI, lead and workers on the Claude Agent SDK, worker copies, ProcessSandbox, Godot health check, code-blind judge, 3-attempt stuck rule, budgets (`server/harness/`, `docs/decisions/0004-harness.md`). Live acceptance not yet run: needs the API key secret and the live workflow | T-05 harness PR |
 
 ## In progress
@@ -26,7 +27,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | 2 | [T-03 Vendor Summer skills, templates and Genex Godot plugin](tasks/T-03-vendor.md) | done | T-01 |
 | 3 | [T-04 Hosted web preview per merge](tasks/T-04-preview.md) | deploy proof waits on secrets ([T-04b](tasks/T-04b-preview-deploy-proof.md)) | T-02 |
 | 3 | [T-05 Agent harness](tasks/T-05-harness.md) | done (live test waits on API key and workflow) | T-02, T-03 |
-| 4 | [T-06 Solo question flow writing GameSoul.md](tasks/T-06-question-flow.md) | in parallel with T-07 | T-03, T-05 |
+| 4 | [T-06 Solo question flow writing GameSoul.md](tasks/T-06-question-flow.md) | done (live model test waits on API key) | T-03, T-05 |
 | 4 | [T-07 Reviewer and playtester gates](tasks/T-07-gates.md) | in parallel with T-06 | T-02, T-05 |
 | 5 | [T-08 End to end: idea to hosted playable game](tasks/T-08-e2e.md) | alone | T-04, T-06, T-07 |
 
@@ -118,6 +119,22 @@ each PR as `https://pr-<number>.<project>.pages.dev/`.
   binds so host Unix sockets are blocked by the kernel, not by a scan (gaps
   listed in 0004); run `tests/sandbox.test.ts` in the live workflow too, since
   GitHub's runners skip the namespace tests in the `test` job.
+
+- **Question flow (T-06).** `server/flow/`, see its README and
+  `docs/decisions/0006-question-flow.md`. `make test` runs `flow-test`
+  (mocked models). For T-08: call the JSON API (`flow serve`, routes in the
+  README) or import `FlowSession`; when a flow finishes, run
+  `plan.kit.setup` to copy the kit into the game folder, then each
+  `plan.tasks[i]` as `runHarness({task, acceptance})` in order. The kit
+  templates are not yet set to `window/stretch/mode="canvas_items"` or the GL
+  Compatibility renderer; task P-01 asks the worker to set the stretch mode,
+  but T-08 should check the renderer and export preset after the copy.
+- **Flow live test needs Mike.** `make flow-live` (real Sonnet and Opus)
+  skips without `ANTHROPIC_API_KEY`; add it to the live workflow when that
+  lands.
+- **Flow follow-ups.** The IP guard is a hand-kept name list (decision 0006);
+  extend it when playtests find misses. Style frames (images) for the art
+  step come in M2.
 
 ## Repo settings
 

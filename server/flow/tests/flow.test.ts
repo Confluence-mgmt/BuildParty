@@ -41,7 +41,7 @@ for (const mode of ["no model", "mocked models"] as const) {
         assert.deepEqual(soul, run.outputs.gameSoul);
         assert.deepEqual(style, run.outputs.styleBible);
 
-        const e = script.expect;
+        const e = script.expect ?? {};
         const redirects = session.state.redirects.length;
         if (e.genre) assert.equal(session.state.answers.genre, e.genre);
         if (e.vibe) assert.equal(session.state.answers.vibe, e.vibe);
