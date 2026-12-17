@@ -144,6 +144,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     joinRate: opts.joinRate ?? { perSecond: 0.2, burst: 10 },
     games,
     defaultWorld,
+    // T-26: a party's own game opens its own web build (with every change), not the image's.
+    ...(opts.live ? { gameWeb: (partyId: string) => opts.live!.webPath(partyId) } : {}),
   });
 
   const pending = new Map<string, Promise<PartyRoom | undefined>>();
@@ -216,6 +218,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
             isMember: (partyId, token) => store.hasParty(partyId) && (store.isHostToken(partyId, token) || store.memberForToken(partyId, token) !== undefined),
           }) as unknown as express.RequestHandler,
         );
+        // T-26: each party's own game on the web, at every base build it runs.
+        app.use(opts.live.webRouter() as unknown as express.RequestHandler);
       }
 
       app.use("/auth", accounts.router as unknown as express.RequestHandler);

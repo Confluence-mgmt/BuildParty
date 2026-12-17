@@ -351,10 +351,92 @@ jobs:
               await github.rest.issues.createComment({ owner, repo, issue_number, body });
             }
 
+  # T-26 (M3 done): three friends inside one live world, end to end. Real
+  # Godot (game server, the party's web build, live patches), fake models.
+  # Uploads the videos, screenshots and timings.
+  world-e2e:
+    name: world-e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/godot
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-web-templates-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      - run: make world-e2e
+      - name: Print the timings
+        if: always()
+        run: cat app/web/test-results/world-e2e/timings.json || true
+      - id: upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: world-e2e
+          path: |
+            app/web/test-results/world-e2e/screens/
+            app/web/test-results/world-e2e/videos/
+            app/web/test-results/world-e2e/timings.json
+            app/web/test-results/world-e2e/server.log
+            app/web/test-results/world-e2e/harness.jsonl
+          if-no-files-found: warn
+      - name: Post or update the world e2e comment on the PR
+        if: >-
+          success() && github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v7
+        env:
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- buildparty-world-e2e -->';
+            const head = context.payload.pull_request.head.sha.slice(0, 7);
+            const { owner, repo } = context.repo;
+            const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            let t = {};
+            const file = 'app/web/test-results/world-e2e/timings.json';
+            try {
+              t = JSON.parse(fs.readFileSync(file, 'utf8')).requestToVisibleMs || {};
+            } catch (e) {
+              t = {};
+            }
+            const s = (ms) => (ms === undefined ? '?' : `${(ms / 1000).toFixed(1)} s`);
+            const body = [
+              marker,
+              '### World e2e: three friends build live',
+              '',
+              'Request, call-out, two lanes at once, playtest and a server restart in one live world',
+              `(real Godot, fake models), commit ${head}.`,
+              `Request to visible change in every browser: median ${s(t.median)}, worst ${s(t.worst)}.`,
+              '',
+              `[Download world-e2e.zip](${process.env.ARTIFACT_URL}) · [CI run](${run})`,
+            ].join('\n');
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(
+              github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
+            const mine = comments.find(c => c.body && c.body.includes(marker));
+            if (mine) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
+
   ci:
     name: ci
     if: always()
-    needs: [lint, test, games, godot-import, godot-test, web-export, screenshot, check-local, image, party-e2e]
+    # yamllint disable-line rule:line-length
+    needs: [lint, test, games, godot-import, godot-test, web-export, screenshot, check-local, image, party-e2e, world-e2e]
     runs-on: ubuntu-latest
     steps:
       - name: All gates passed

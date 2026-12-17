@@ -1,0 +1,122 @@
+/**
+ * T-26 world e2e: the party server exactly as `npm start` wires it
+ * (src/boot.ts: the real agents with fake models, the game store, the local
+ * game host with real Godot, LiveWorlds hot reload, the merge queue, world
+ * saves), with two test-only swaps:
+ *
+ * - the lane agent: a scripted harness (no model) that makes the change a
+ *   task asks for in its worker copy, as a real worker would, so the merge
+ *   queue, the Godot parse check, the live patch and the clients' reloads
+ *   all run for real;
+ * - the builder: the real kit copy, plus the WorldProbe autoload
+ *   (fixtures/world_probe.gd) that reports what each world and client runs.
+ *
+ * BP_WORLD_LIVE=1 (`make live-world-live`, manual, Mike-funded): the asked
+ * changes (requests and call-outs) go to the real harness with Claude
+ * workers, at most $1.50 each; plan tasks stay scripted (no spend).
+ *
+ * Settings come from the environment (the Playwright test sets them).
+ * BP_E2E_DIR: where the probe's files and the harness log go. Writes
+ * `<BP_E2E_DIR>/harness.jsonl` (one line per lane-agent run).
+ */
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { HarnessCall, HarnessOutcome } from "../../../agents/producer/src/adapter.ts";
+import { cliHarnessRunner } from "../../../agents/producer/src/adapter.ts";
+import { DryPlayBuilder, type PlayBuilder } from "../../src/agents.ts";
+import { startApp } from "../../src/boot.ts";
+
+const DIR = process.env.BP_E2E_DIR;
+if (!DIR) throw new Error("BP_E2E_DIR is not set");
+mkdirSync(DIR, { recursive: true });
+const PROBE = fileURLToPath(new URL("./fixtures/world_probe.gd", import.meta.url));
+
+/** The lane that owns the critters (the test writes it once Cy has claimed a lane). */
+const critterLane = () => {
+  const f = join(DIR, "critter-lane.txt");
+  return existsSync(f) ? readFileSync(f, "utf8").trim() : "";
+};
+const touchedCritter = new Set<string>();
+
+function edit(dir: string, file: string, fn: (s: string) => string): string {
+  const f = join(dir, file);
+  const before = readFileSync(f, "utf8");
+  const after = fn(before);
+  if (after === before) throw new Error(`the edit of ${file} changed nothing`);
+  writeFileSync(f, after);
+  return file;
+}
+
+/** `const NAME := <number>` times `k`. */
+const scale = (name: string, k: number) => (s: string) =>
+  s.replace(new RegExp(`^(const ${name} := )(-?[\\d.]+)`, "m"), (_m, a: string, n: string) => `${a}${(Number(n) * k).toFixed(1)}`);
+
+/**
+ * The scripted lane agent: reads the task like a worker and changes the
+ * game. Plan tasks of the critter lane add a note to the critter's kit
+ * script (so the lane holds that file, as real work would).
+ */
+async function laneAgent(call: HarnessCall): Promise<HarnessOutcome> {
+  const t0 = Date.now();
+  const text = call.task.toLowerCase();
+  const files: string[] = [];
+  try {
+    // Requests and call-outs (Board task ids "t-..."); plan tasks never retune the game here.
+    const asked = call.taskId.startsWith("t-");
+    if (asked && /\bjump/.test(text)) files.push(edit(call.gameDir, "scripts/player.gd", scale("JUMP_VELOCITY", 1.25)));
+    else if (asked && /critter|enemy|slime/.test(text)) files.push(edit(call.gameDir, "scripts/critter.gd", scale("SPEED", 0.5)));
+    else if (asked && /\b(run|faster|speed)\b/.test(text)) files.push(edit(call.gameDir, "scripts/player.gd", scale("SPEED", 1.3)));
+    else if (call.laneId === critterLane() && !touchedCritter.has(call.laneId)) {
+      touchedCritter.add(call.laneId);
+      files.push(edit(call.gameDir, "kit/critter.gd", (s) => `${s.trimEnd()}\n\n# ${call.taskId}: the ${call.laneId} lane looks after the critters.\n`));
+    }
+  } catch (e) {
+    appendFileSync(join(DIR!, "harness.jsonl"), JSON.stringify({ taskId: call.taskId, laneId: call.laneId, task: call.task, error: (e as Error).message }) + "\n");
+    return { status: "failed", error: (e as Error).message };
+  }
+  // A worker takes a while (a real one takes minutes). Asked changes take 8 s, so two lanes'
+  // runs that start a second or two apart overlap: a lane copies the live game only between
+  // live steps (T-23's copyLive), and a live patch takes about 9 s.
+  await new Promise((r) => setTimeout(r, call.taskId.startsWith("t-") ? 8000 : 1500));
+  appendFileSync(join(DIR!, "harness.jsonl"), JSON.stringify({ taskId: call.taskId, laneId: call.laneId, task: call.task, files, start: t0, end: Date.now() }) + "\n");
+  return { status: "passed", attempts: [{ gates: [{ gate: "build", ok: true }, { gate: "playtest", ok: true }, { gate: "reviewer", ok: true }] }] };
+}
+
+/** The kit, as production copies it, plus the probe autoload (after Reload). */
+class ProbedBuilder implements PlayBuilder {
+  private inner = new DryPlayBuilder();
+  async prepare(gameDir: string, opts?: { kit?: string }): Promise<void> {
+    const fresh = !existsSync(join(gameDir, "project.godot"));
+    await this.inner.prepare(gameDir, opts);
+    if (!fresh) return;
+    mkdirSync(join(gameDir, "addons/bp_probe"), { recursive: true });
+    cpSync(PROBE, join(gameDir, "addons/bp_probe/world_probe.gd"));
+    const pg = join(gameDir, "project.godot");
+    const s = readFileSync(pg, "utf8");
+    if (!/^Reload=/m.test(s)) throw new Error(`${gameDir} has no Reload autoload: kit ${opts?.kit ?? "?"} is not a hot-reload kit`);
+    writeFileSync(pg, s.replace(/^(Reload=.*)$/m, '$1\nWorldProbe="*res://addons/bp_probe/world_probe.gd"'));
+    writeFileSync(join(DIR!, "kit.txt"), `${opts?.kit ?? ""}\n`);
+  }
+  publish(input: Parameters<PlayBuilder["publish"]>[0]) {
+    return this.inner.publish(input);
+  }
+}
+
+/** The live variant: real Claude workers for the asked changes, logged like the scripted ones. */
+function liveAgent(): (call: HarnessCall) => Promise<HarnessOutcome> {
+  const real = cliHarnessRunner({ fake: false, extraArgs: ["--attempts", "2", "--task-usd", "1.5"] });
+  return async (call) => {
+    if (!call.taskId.startsWith("t-")) return laneAgent(call);
+    const t0 = Date.now();
+    const r = await real(call);
+    const files = (r.attempts?.at(-1) as { changedFiles?: string[] } | undefined)?.changedFiles ?? [];
+    appendFileSync(join(DIR!, "harness.jsonl"), JSON.stringify({ taskId: call.taskId, laneId: call.laneId, task: call.task, files, status: r.status, usd: r.cost?.usd, start: t0, end: Date.now() }) + "\n");
+    return r;
+  };
+}
+
+const live = process.env.BP_WORLD_LIVE === "1";
+if (live && !process.env.ANTHROPIC_API_KEY) throw new Error("BP_WORLD_LIVE=1 needs ANTHROPIC_API_KEY");
+const app = await startApp({ harness: live ? liveAgent() : laneAgent, builder: new ProbedBuilder() });
+console.log(`[world-e2e] party server up on ${app.port}`);

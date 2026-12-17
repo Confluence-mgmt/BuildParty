@@ -47,11 +47,13 @@ import { SpendMeter as BuddyMeter } from "../../agents/buddy/src/model.ts";
 import { CalloutRouter, ClaudeCalloutModel, FakeCalloutModel, FileShotStore, type CalloutJob, type CalloutModel } from "../../agents/callout/src/index.ts";
 import { gateOf } from "../../agents/producer/src/adapter.ts";
 import { ClaudeModel } from "../../flow/src/model.ts";
+import { kitBySlug, kitFolder } from "../../flow/src/kits.ts";
 import type { FlowModel } from "../../flow/src/model.ts";
 import type { GameStore } from "../../gamestore/src/index.ts";
 import type { BuddyGateway, BuddyGatewayFactory, CalloutResult, PartyLink } from "./buddy.ts";
 import { calloutDir } from "./callouts.ts";
 import type { LiveEvent, LiveWorlds, MergedOutcome } from "./live.ts";
+import { queuedRunner } from "./queue.ts";
 import type { Config } from "./config.ts";
 import type { Store } from "./db.ts";
 
@@ -89,9 +91,10 @@ export class SqliteMemoryStore implements MemoryStore {
 export interface PlayBuilder {
   /**
    * Gets the game folder ready for the harness (copies a kit when the folder
-   * has no project yet). Runs before `RealizeSession.build()`.
+   * has no project yet). Runs before `RealizeSession.build()`. `kit` is the
+   * realize answer (a kit slug such as "mp-platformer").
    */
-  prepare(gameDir: string): Promise<void>;
+  prepare(gameDir: string, opts?: { kit?: string }): Promise<void>;
   /** Writes the playable page into `<playDir>/<slug>/` after the harness ran; returns its path under /play. */
   publish(input: { gameDir: string; slug: string; board: BoardState; playDir: string }): Promise<{ path: string; ok: boolean; detail?: string }>;
 }
@@ -106,12 +109,21 @@ export interface PlayBuilder {
 export class DryPlayBuilder implements PlayBuilder {
   constructor(private kitDir = join(REPO_ROOT, "games/smoke")) {}
 
-  async prepare(gameDir: string): Promise<void> {
+  async prepare(gameDir: string, opts: { kit?: string } = {}): Promise<void> {
     if (existsSync(join(gameDir, "project.godot"))) return;
     mkdirSync(gameDir, { recursive: true });
-    for (const name of readdirSync(this.kitDir)) {
-      if (name === ".buildparty" || name === ".godot") continue;
-      cpSync(join(this.kitDir, name), join(gameDir, name), { recursive: true });
+    // T-26: a party's multiplayer kit (T-19, with Net, Persist and Reload) is the game's start,
+    // so "Join world" runs the party's own game and its changes go live. Else the stand-in.
+    const kit = opts.kit ? kitBySlug(opts.kit) : undefined;
+    const folder = kit ? kitFolder(kit) : undefined;
+    const from = folder && existsSync(join(REPO_ROOT, folder, "project.godot")) ? join(REPO_ROOT, folder) : this.kitDir;
+    for (const name of readdirSync(from)) {
+      if (name === ".buildparty" || name === ".godot" || name === "build") continue;
+      cpSync(join(from, name), join(gameDir, name), {
+        recursive: true,
+        // Test-only addons stay with the kit (the CI copies them in; harness checks bring their own).
+        filter: (src) => !/[/\\]addons[/\\](gut|buildparty_ci)$/.test(src),
+      });
     }
   }
 
@@ -166,6 +178,14 @@ export interface AgentDeps {
    * and call-outs say "Fixed" once the version with their fix is live.
    */
   live?: LiveWorlds;
+  /**
+   * T-26: with `live`, harness runs go through the game's merge queue (on by
+   * default). `false` keeps T-20b's direct path: the run merges into the
+   * folder and LiveWorlds.merged() puts it live.
+   */
+  mergeQueue?: boolean;
+  /** Godot for the merge queue's parse check (default GODOT or BP_GODOT). */
+  godot?: string;
   log?: (line: string) => void;
 }
 
@@ -219,8 +239,8 @@ export class PartyAgents implements BuddyGateway {
   private style?: string;
   private plan?: { revision: number; approvals: Map<string, Approval> };
   private build?: NonNullable<Session["build"]>;
-  /** T-21: the call-out run editing the game right now; a build or rollback waits for it (one writer per game folder). */
-  private calloutRun?: Promise<unknown>;
+  /** T-21: call-out runs editing the game right now; a build or rollback waits for them (one writer per game folder). */
+  private calloutRuns = new Set<Promise<unknown>>();
   private realizeFailed?: string;
   /** T-16: the playtest loop of the current game (made after its first build). */
   playtest?: Playtest;
@@ -237,7 +257,10 @@ export class PartyAgents implements BuddyGateway {
     private deps: AgentDeps,
   ) {
     const { config } = deps;
-    this.harness = storeCommits(this.withLive(deps.harness ?? cliHarnessRunner({ fake: true })), deps.gameStore, (l) => this.log(l));
+    const inner = deps.harness ?? cliHarnessRunner({ fake: true });
+    // T-26: with hot reload, every run goes through the game's merge queue (T-23), which puts it live.
+    const run = deps.live && deps.mergeQueue !== false ? this.withQueue(inner, deps.live) : this.withLive(inner);
+    this.harness = storeCommits(run, deps.gameStore, (l) => this.log(l));
     this.builder = deps.builder ?? new DryPlayBuilder();
     this.hub = new BuddyHub({
       store: new SqliteMemoryStore(deps.store, partyId),
@@ -267,6 +290,37 @@ export class PartyAgents implements BuddyGateway {
       const error = `the change passed its gates but could not go live in the world: ${m.error ?? "unknown error"}`;
       return Object.assign({ ...r, status: "failed" as const, error, failureReport: `${r.failureReport ? `${r.failureReport}\n` : ""}${error}` }, { live: m });
     };
+  }
+
+  /**
+   * T-26: the run works on a copy of the live game and its change goes
+   * through the game's merge queue, which rebases it on the other lanes'
+   * merges, re-checks it, writes the folder and puts it live (T-20). Merged
+   * files are claimed for the lane, so call-outs on them route there.
+   */
+  private withQueue(inner: HarnessRunner, live: LiveWorlds): HarnessRunner {
+    const godot = this.deps.godot ?? process.env.GODOT ?? process.env.BP_GODOT;
+    return queuedRunner({
+      partyId: this.partyId,
+      live,
+      inner,
+      workDir: join(this.deps.config.gamesDir, "..", "queue", this.partyId),
+      ...(godot ? { godot } : {}),
+      kind: (call) => (this.callouts?.list().some((c) => c.taskId === call.taskId) ? "callout" : "feature"),
+      owner: (laneId) => this.link?.board().lanes.find((l) => l.id === laneId)?.ownerId,
+      who: (laneId) => this.laneWho(laneId),
+      claims: () => this.link?.board().claims ?? [],
+      status: (agent, text, pct) => {
+        const r = this.link?.act("pushStatus", { agent: agent.slice(0, 64), text: text.slice(0, 280), ...(pct !== undefined ? { pct } : {}) });
+        if (r && !r.ok) this.log(`queue status line refused: ${r.error.code}`);
+      },
+      claim: (laneId, taskId, path) => {
+        const r = this.link?.act("claimPath", { laneId, taskId, path });
+        if (r && !r.ok && r.error.code !== "path-conflict") this.log(`claim ${path} for ${laneId}: ${r.error.code}`);
+      },
+      onMerged: (taskIds) => void this.callouts?.worldUpdated(taskIds).catch((e) => this.log(`call-outs: ${e}`)),
+      log: (l) => this.log(l),
+    });
   }
 
   /** Who a lane's change is "asked by": its owner's name, else the lane's. */
@@ -322,6 +376,8 @@ export class PartyAgents implements BuddyGateway {
       run: (job) => this.runCallout(job),
       // T-20b: with hot reload wired, "Fixed, take a look!" waits for the version that holds the fix.
       waitForWorld: this.deps.live !== undefined,
+      // T-26: the merge queue is the game folder's one writer, so lanes' call-outs run side by side.
+      parallelLanes: this.deps.live !== undefined && this.deps.mergeQueue !== false,
       ready: () => !!link.board().party.gameSlug && this.build?.status !== "running" && this.realize?.stage !== "building",
       pitch: () => this.realize?.soul?.pitch,
       file: join(dir, "callouts.json"),
@@ -362,7 +418,26 @@ export class PartyAgents implements BuddyGateway {
         (e) => this.log(`call-out hear: ${e}`),
       );
     }
+    // T-26: in the live world, "make jumps higher" said to the buddy is a change request: it goes
+    // the call-out way (the buddy asks back, then a lane's agent, the merge queue and the world).
+    const ask = this.liveRequest(text);
+    if (ask) {
+      return this.callouts.submit(memberId, { text: ask, chips: [], label: "game" }).then(
+        (r) => (r.ok ? undefined : this.hub.say(memberId, r.note)),
+        (e) => this.log(`change request: ${e}`),
+      );
+    }
     return this.hub.onChat(memberId, text);
+  }
+
+  /**
+   * A change request said to the buddy while the party's game is built and
+   * its world can take live changes [guess: a verb-first check, no model;
+   * a Haiku router can replace it]. Questions and small talk stay with the buddy.
+   */
+  private liveRequest(text: string): string | undefined {
+    if (!this.deps.live || this.build?.status !== "done" || !this.link.board().party.planApproved) return undefined;
+    return changeRequest(text);
   }
 
   /** T-21: a call-out from a member's call-out sheet. */
@@ -381,14 +456,14 @@ export class PartyAgents implements BuddyGateway {
     const out = join(this.deps.config.gamesDir, "..", "builds", slug, job.taskId);
     mkdirSync(out, { recursive: true });
     // The router checked ready() in this same tick, so no build is running; a build that starts
-    // later waits for this run (calloutRun) before it touches the game folder.
+    // later waits for these runs (calloutRuns) before it touches the game folder.
     const run = this.harness({ gameDir: join(this.deps.config.gamesDir, slug), task: job.task, acceptance: job.acceptance, out, taskId: job.taskId, laneId: job.laneId });
-    this.calloutRun = run;
+    this.calloutRuns.add(run);
     let r: Awaited<typeof run>;
     try {
       r = await run;
     } finally {
-      if (this.calloutRun === run) this.calloutRun = undefined;
+      this.calloutRuns.delete(run);
     }
     const live = (r as { live?: MergedOutcome }).live;
     // Nothing a player runs changed: there is no new version to wait for.
@@ -505,7 +580,7 @@ export class PartyAgents implements BuddyGateway {
       case "rollback": {
         if (!this.playtest) return tell("warn", "There are no versions yet.", "not-allowed");
         const stage = this.realize?.stage;
-        if (this.build?.status === "running" || this.calloutRun || stage === "approved" || stage === "building" || stage === "revising") {
+        if (this.build?.status === "running" || this.calloutRuns.size || stage === "approved" || stage === "building" || stage === "revising") {
           return tell("warn", "Wait for the build to finish before rolling back.", "not-allowed");
         }
         if (memberId !== this.link.board().party.hostId) return tell("warn", "Only the host can roll the game back.", "not-allowed");
@@ -718,12 +793,12 @@ export class PartyAgents implements BuddyGateway {
     this.build = { status: "running", detail: "the studio is building, lane by lane" };
     this.changed();
     // T-21: a call-out fix already editing the game finishes first (ready() keeps new ones out now).
-    await this.calloutRun?.catch(() => undefined);
+    await Promise.allSettled([...this.calloutRuns]);
     if (!current()) return;
     const phase = this.link.act("startPhase", { actorId: host, phase: "implement" });
     if (!phase.ok) this.log(`startPhase implement refused: ${phase.error.code}`);
     try {
-      await this.builder.prepare(gameDir);
+      await this.builder.prepare(gameDir, { kit: realize.soul?.kit?.slug });
       await realize.build();
       if (!current()) return;
       const out = await this.builder.publish({ gameDir, slug, board: this.link.board(), playDir: this.deps.config.playDir });
@@ -780,6 +855,18 @@ export class PartyAgents implements BuddyGateway {
     });
     this.changed();
   }
+}
+
+/**
+ * T-26: a chat line that asks for a change to the game ("make jumps higher",
+ * "can you add more coins"), else undefined. Questions, thanks and small talk
+ * are not requests [guess].
+ */
+export function changeRequest(text: string): string | undefined {
+  const t = text.trim().replace(/\s+/g, " ");
+  if (t.length < 8 || t.length > 300 || t.endsWith("?")) return undefined;
+  const m = /^(?:(?:please|pls|hey|buddy|ok|okay)[,!]?\s+)*(?:(?:can|could|would) you\s+|let'?s\s+|i (?:want|wish|'d like) (?:you )?to\s+)?((?:make|change|add|remove|fix|give|turn|set|double|halve|slow|speed|lower|raise|put)\b.*)$/i.exec(t);
+  return m ? m[1]!.replace(/[.!]+$/, "") : undefined;
 }
 
 /** The room's gateway factory: one PartyAgents per party. */

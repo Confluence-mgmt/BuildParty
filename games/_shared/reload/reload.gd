@@ -699,13 +699,24 @@ func _catch_up(missing: Array) -> void:
 	_swap_world(null)  # joins again
 
 
+## T-26: the page of a party's own web build has its base in the path
+## (/party-worlds/<party>/<key>/<base>/index.html) and the query (?base=):
+## move both to the new base. Any other page (the image's /worlds/<slug>/
+## build, which serves the current base) just reloads.
+static func _web_restart_js(old_base: String, new_base: String) -> String:
+	return ("(function(o,n){var u=new URL(window.location.href);var s='/'+encodeURIComponent(o)+'/index.html';"
+		+ "if(o&&u.searchParams.get('base')===o&&u.pathname.slice(-s.length)===s){"
+		+ "u.pathname=u.pathname.slice(0,-s.length)+'/'+encodeURIComponent(n)+'/index.html';u.searchParams.set('base',n);"
+		+ "window.location.replace(u.toString());}else{window.location.reload();}})(%s,%s)") % [JSON.stringify(old_base), JSON.stringify(new_base)]
+
+
 ## Another base build: the web page reloads (the play page serves the current
 ## base); a desktop client restarts itself on <reload-bases>/<base>/.
 func _restart_client(new_base: String) -> void:
 	_show_overlay(OVERLAY_TEXT)
 	Net.leave()
 	if OS.has_feature("web"):
-		JavaScriptBridge.eval("window.location.reload()")
+		JavaScriptBridge.eval(_web_restart_js(base, new_base))
 		return
 	var dir := bases_dir.path_join(new_base)
 	if bases_dir.is_empty() or not FileAccess.file_exists(dir.path_join("project.godot")):

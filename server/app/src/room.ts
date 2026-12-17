@@ -37,6 +37,8 @@ export interface RoomDeps {
   games?: GameManager;
   /** T-22: the world started by join-world when the party has no gameSlug yet. */
   defaultWorld?: string;
+  /** T-26: the web page of the party's own game build, when it has one (LiveWorlds.webPath). */
+  gameWeb?: (partyId: string) => string | undefined;
 }
 
 /** Set once by `createPartyServer` before any room is created (single process). */
@@ -119,7 +121,7 @@ export class PartyRoom extends Room {
     });
     this.onMessage("*", (client: Client, type: string | number, message: unknown) => this.handle(client, type, message));
     this.offGame = this.d.games?.onChange((v) => {
-      if (v.partyId === this.party.id) this.broadcast("game", gameMessage(v));
+      if (v.partyId === this.party.id) this.broadcast("game", gameMessage(v, this.d.gameWeb?.(v.partyId)));
     });
   }
 
@@ -342,7 +344,7 @@ export class PartyRoom extends Room {
   /** T-22: sends the party's world to one client, when one was ever started. */
   private sendGame(client: Client): void {
     const v = this.d.games?.view(this.party.id);
-    if (v) client.send("game", gameMessage(v));
+    if (v) client.send("game", gameMessage(v, this.d.gameWeb?.(v.partyId)));
   }
 
   /**
@@ -370,7 +372,7 @@ export class PartyRoom extends Room {
       return this.notice(client, "error", `could not start the world: ${(e as Error).message}`, "world-failed");
     }
     const v = games.view(this.party.id);
-    if (v) client.send("game", gameMessage(v));
+    if (v) client.send("game", gameMessage(v, this.d.gameWeb?.(v.partyId)));
   }
 
   /**

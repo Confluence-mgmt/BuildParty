@@ -50,6 +50,14 @@ describe("T-22 game world", () => {
       .toBe("/worlds/mp-smoke/index.html?server=wss%3A%2F%2Fparty.example%2Fplay%2Fp1&token=tok&name=Sam+%26+co&member=m-2");
   });
 
+  it("T-26: a party's own game opens its own web build at the world's base", () => {
+    const own = { ...running, version: "v2", web: "/party-worlds/p1/0123abcd/v2/index.html" };
+    expect(worldLink(own, { protocol: "https:", host: "party.example" }, { id: "m-2", name: "Ben" }))
+      .toBe("/party-worlds/p1/0123abcd/v2/index.html?server=wss%3A%2F%2Fparty.example%2Fplay%2Fp1&token=tok&name=Ben&member=m-2&base=v2");
+    // Anything that is not a party build path falls back to the image's build.
+    expect(worldLink({ ...running, web: "https://evil.example/x.html" }, { protocol: "https:", host: "party.example" })).toMatch(/^\/worlds\/mp-smoke\/index\.html\?/);
+  });
+
   it("the game message lands in the view", () => {
     const v = reducePartyView(initialView(), { type: "server", msg: { v: 3, type: "game", game: running } });
     expect(v.game).toEqual(running);

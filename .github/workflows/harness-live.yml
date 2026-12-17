@@ -11,6 +11,7 @@
 #   director make director-live      Director merges, inspire pitches, GameSoul     under $2
 #   producer make producer-live      realize together: Art Director and Producer    under $1
 #   party    make party-live         3 scripted friends, every agent real, dry build  under $5
+#   world    make live-world-live    3 friends in a live world, real workers (T-26)   under $10
 #
 # Not a required check. Each suite skips with a notice when the
 # ANTHROPIC_API_KEY repo secret is missing. The assets suite also skips (and
@@ -25,7 +26,7 @@ on:
         description: "Which live suite (flow is cheapest)"
         type: choice
         default: flow
-        options: [flow, gates, harness, assets, all, buddy, director, producer, party]
+        options: [flow, gates, harness, assets, all, buddy, director, producer, party, world]
 
 permissions:
   contents: read
@@ -44,7 +45,7 @@ jobs:
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       FAL_KEY: ${{ secrets.FAL_KEY }}
       SUITE: ${{ inputs.suite }}
-      NEEDS_GODOT: ${{ contains(fromJSON('["gates", "harness", "all"]'), inputs.suite) }}
+      NEEDS_GODOT: ${{ contains(fromJSON('["gates", "harness", "all", "world"]'), inputs.suite) }}
     steps:
       - name: Plan the run
         if: env.ANTHROPIC_API_KEY != ''
@@ -59,6 +60,7 @@ jobs:
             director) targets="director-live"; cost="under \$2" ;;
             producer) targets="producer-live"; cost="under \$1" ;;
             party) targets="party-live"; cost="under \$5" ;;
+            world) targets="live-world-live"; cost="under \$10" ;;
             *) echo "unknown suite: $SUITE" >&2; exit 1 ;;
           esac
           echo "TARGETS=$targets" >> "$GITHUB_ENV"
@@ -76,6 +78,7 @@ jobs:
             echo "| director | \`make director-live\` | under \$2 |"
             echo "| producer | \`make producer-live\` | under \$1 |"
             echo "| party | \`make party-live\` | under \$5 |"
+            echo "| world | \`make live-world-live\` (T-26: 3 friends, real workers for 4 live changes) | under \$10 |"
             echo ""
             echo "This run: \`make $targets\`, $cost."
           } >> "$GITHUB_STEP_SUMMARY"
@@ -129,6 +132,13 @@ jobs:
         with:
           name: assets-live
           path: build/assets-live/
+          if-no-files-found: ignore
+      - name: Upload the world e2e video, screenshots and timings
+        if: always() && env.ANTHROPIC_API_KEY != '' && env.SUITE == 'world'
+        uses: actions/upload-artifact@v4
+        with:
+          name: world-live
+          path: app/web/test-results/world-e2e/
           if-no-files-found: ignore
       - name: Spend seen in the logs
         if: always() && env.ANTHROPIC_API_KEY != ''

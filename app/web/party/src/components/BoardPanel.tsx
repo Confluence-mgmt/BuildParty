@@ -123,7 +123,7 @@ function Lanes({ board, me, send }: { board: BoardState; me?: string; send: Send
             const free = !lane.ownerId || lane.ownerId === "director";
             const mineLane = !!me && lane.ownerId === me;
             return (
-              <li key={lane.id} aria-labelledby={`${id}-${lane.id}`} className="lane">
+              <li key={lane.id} aria-labelledby={`${id}-${lane.id}`} className="lane" data-lane-id={lane.id}>
                 <span className="lane-name" id={`${id}-${lane.id}`}>
                   {lane.name}
                 </span>

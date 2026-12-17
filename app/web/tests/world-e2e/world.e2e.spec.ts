@@ -1,0 +1,523 @@
+// T-26 acceptance (M3 done): three friends build live, end to end. Real
+// party server (the `npm start` wiring in server/app/src/boot.ts) with the
+// real agents on fake models ($0), the real game store, local game host,
+// merge queue and hot reload; real Godot for the game servers, the parties'
+// web builds and every live patch. The lane agent is scripted (no model):
+// it makes the change a task asks for (server/app/tests/world-e2e/server.ts).
+//
+//   1. Ana (desktop host), Ben (phone) and Cy (desktop) make a party, pitch,
+//      vote, realize and approve a plan on the multiplayer platformer kit;
+//      Cy owns the lane that looks after the critters.
+//   2. "Join world": all three play in the party's own live world (its own
+//      web build, not the image's).
+//   3. Ben asks his buddy to "make jumps higher": harness, merge queue, live
+//      patch; all three worlds jump higher without anyone leaving.
+//   4. Cy calls out a critter in the world (C, then click it): it routes to
+//      Cy's lane, the fix goes live, and Cy's buddy says "Fixed".
+//   5. Two lanes at once (Ana's request, Cy's second call-out): both land.
+//   6. A playtest round: feedback becomes next-sprint tasks.
+//   7. The server restarts: the world comes back with every change, and
+//      everyone rejoins where they stood.
+// Videos, screenshots and timings in test-results/world-e2e/.
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+
+const PHONE = { width: 390, height: 844 };
+const DESKTOP = { width: 1280, height: 800 };
+const OUT = resolve("test-results/world-e2e");
+const SHOTS = join(OUT, "screens");
+const VIDEOS = join(OUT, "videos");
+const PORT = Number(process.env.BP_WORLD_PORT ?? 2587);
+const BASE = `http://127.0.0.1:${PORT}`;
+const GODOT = process.env.GODOT;
+/**
+ * `make live-world-live` (manual, Mike-funded): real Claude workers make the
+ * asked changes, so the test checks the direction of each change, not the
+ * scripted lane agent's exact numbers.
+ */
+const LIVE = process.env.BP_WORLD_LIVE === "1";
+type Tuning = { jump_velocity?: number; player_speed?: number; critter_speed?: number };
+let critterAfterFirst = 27.5;
+const want = {
+  jump: (t: Tuning) => (LIVE ? (t.jump_velocity ?? 0) < -560 : t.jump_velocity === -700),
+  critter1: (t: Tuning) => (LIVE ? (t.critter_speed ?? 99) < 55 : t.critter_speed === 27.5),
+  critter2: (t: Tuning) => (LIVE ? (t.critter_speed ?? 99) < critterAfterFirst : t.critter_speed === 13.8),
+  run: (t: Tuning) => (LIVE ? (t.player_speed ?? 0) > 200 : t.player_speed === 260),
+};
+const SERVER_DIR = resolve("../../server/app");
+rmSync(OUT, { recursive: true, force: true });
+mkdirSync(SHOTS, { recursive: true });
+
+const data = mkdtempSync(join(tmpdir(), "bp-world-e2e-"));
+const e2eDir = join(data, "e2e");
+const log: string[] = [];
+let server: ChildProcess | undefined;
+
+// ------------------------------------------------------------------ server
+
+async function startServer(): Promise<void> {
+  // node itself (not npx), so the SIGTERM in stopServer() reaches the app and it saves every world.
+  const child = spawn(process.execPath, ["--import", "tsx", "tests/world-e2e/server.ts"], {
+    cwd: SERVER_DIR,
+    env: {
+      ...process.env,
+      PORT: String(PORT),
+      HOST: "127.0.0.1",
+      PUBLIC_URL: BASE,
+      DATABASE_PATH: join(data, "party.sqlite"),
+      GAMES_DIR: join(data, "games"),
+      PLAY_DIR: join(data, "play"),
+      WORLDS_DIR: join(data, "worlds"),
+      WEB_DIR: resolve("dist"),
+      BUILDPARTY_MODELS: "fake",
+      // Only the live variant spends: real workers for the asked changes (the party chat stays scripted).
+      ANTHROPIC_API_KEY: LIVE ? (process.env.ANTHROPIC_API_KEY ?? "") : "",
+      BP_WORLD_LIVE: LIVE ? "1" : "",
+      BP_GAME_HOST: "local",
+      BP_GAME_PORTS: process.env.BP_WORLD_GAME_PORTS ?? "9300-9319",
+      BP_GAME_DATA_DIR: join(data, "game-data"),
+      BP_GAME_MEMORY_MB: "0",
+      BP_GAME_CPU_PERCENT: "0",
+      BP_E2E_DIR: e2eDir,
+      BP_PROBE_OUT: join(e2eDir, "probe"),
+      GODOT: GODOT!,
+      PITCH_WAIT_MS: "120000",
+      VOTE_WAIT_MS: "120000",
+      REVIEW_WAIT_MS: "120000",
+      QUESTION_WAIT_MS: "90000",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+    detached: true,
+  });
+  const keep = (d: Buffer) => {
+    for (const line of d.toString().split("\n")) if (line.trim()) log.push(line);
+  };
+  child.stdout!.on("data", keep);
+  child.stderr!.on("data", keep);
+  server = child;
+  const end = Date.now() + 120_000;
+  while (Date.now() < end) {
+    if (child.exitCode !== null) throw new Error(`the party server exited (${child.exitCode}):\n${log.slice(-40).join("\n")}`);
+    try {
+      if ((await fetch(`${BASE}/health`)).ok) return;
+    } catch {
+      /* not up yet */
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error(`the party server did not come up:\n${log.slice(-40).join("\n")}`);
+}
+
+/** SIGTERM, as a deploy would: the app saves every world and stops its game servers. */
+async function stopServer(): Promise<void> {
+  const child = server;
+  if (!child || child.exitCode !== null) return;
+  const gone = new Promise((r) => child.once("exit", r));
+  child.kill("SIGTERM");
+  await Promise.race([gone, new Promise((r) => setTimeout(r, 30_000))]);
+  if (child.exitCode === null) {
+    try {
+      process.kill(-child.pid!, "SIGKILL");
+    } catch {
+      /* gone */
+    }
+  }
+}
+
+test.beforeAll(async () => {
+  test.skip(!GODOT, "needs GODOT (scripts/ci/install-godot.sh --templates)");
+  await startServer();
+});
+
+test.afterAll(async () => {
+  await stopServer();
+  try {
+    process.kill(-server!.pid!, "SIGKILL");
+  } catch {
+    /* gone */
+  }
+  writeFileSync(join(OUT, "server.log"), log.join("\n") + "\n");
+  for (const f of ["harness.jsonl", "kit.txt"]) if (existsSync(join(e2eDir, f))) writeFileSync(join(OUT, f), readFileSync(join(e2eDir, f)));
+  if (!process.env.KEEP) rmSync(data, { recursive: true, force: true });
+});
+
+// ------------------------------------------------------------------ people
+
+interface Person {
+  name: string;
+  phone: boolean;
+  ctx: BrowserContext;
+  /** The party page. */
+  page: Page;
+  /** The game world tab. */
+  game?: Page;
+}
+
+async function person(browser: Browser, name: string, phone: boolean): Promise<Person> {
+  const ctx = await browser.newContext({
+    viewport: phone ? PHONE : DESKTOP,
+    ...(phone ? { hasTouch: true, isMobile: true } : {}),
+    recordVideo: { dir: VIDEOS, size: phone ? PHONE : DESKTOP },
+  });
+  return { name, phone, ctx, page: await ctx.newPage() };
+}
+
+const shot = (p: Person, step: string, page: Page = p.page) =>
+  page.screenshot({ path: join(SHOTS, `${step}-${p.name.toLowerCase()}-${p.phone ? "phone" : "desktop"}.png`) });
+
+async function tab(p: Person, name: "Buddy chat" | "Board" | "Party") {
+  if (p.phone) await p.page.getByRole("tab", { name }).click();
+}
+
+const chatLog = (p: Person) => p.page.getByRole("log", { name: /Chat with/ });
+const lastSent = new Map<string, number>();
+
+/** One chat line to the buddy, paced like a person (the server allows one every 2 s, burst 3). */
+async function say(p: Person, text: string): Promise<number> {
+  await tab(p, "Buddy chat");
+  const wait = 2_100 - (Date.now() - (lastSent.get(p.name) ?? 0));
+  if (wait > 0) await p.page.waitForTimeout(wait);
+  await p.page.getByPlaceholder(/^Message /).fill(text);
+  await p.page.getByRole("button", { name: "Send", exact: true }).click();
+  const at = Date.now();
+  lastSent.set(p.name, at);
+  return at;
+}
+
+async function heard(p: Person, text: RegExp | string, timeout = 30_000) {
+  await tab(p, "Buddy chat");
+  await expect(chatLog(p).locator("li").filter({ hasText: text }).last()).toBeVisible({ timeout });
+}
+
+/** Talk to the buddy until this person's pitch is on the Board (T-15's script). */
+async function pitch(p: Person, idea: string) {
+  await tab(p, "Buddy chat");
+  const script = ["I like games we play together", idea, "ok", "ok", "ok", "ok", "ok", "ok"];
+  for (let i = 0; i < 20; i++) {
+    const texts = await chatLog(p).locator("li").allInnerTexts();
+    const last = texts.filter((t) => t.trim()).at(-1) ?? "";
+    if (/posted|on the Board/i.test(last) && i > 2) break;
+    const line = /May I post/i.test(last) ? "yes" : (script.shift() ?? "ok");
+    const before = texts.length;
+    await say(p, line);
+    await expect.poll(async () => (await chatLog(p).locator("li").count()) > before + 1, { timeout: 20_000 }).toBe(true);
+    if (line === "yes") break;
+  }
+}
+
+// ------------------------------------------------------------------ the world
+
+interface Probe {
+  version: { base?: string; patches?: string[] };
+  overlay: string;
+  players: Record<string, { pos: [number, number]; vel: [number, number]; coins: number; member: string }>;
+  tuning: { player_speed?: number; jump_velocity?: number; critter_speed?: number };
+  critter_on_screen: [number, number, string] | null;
+}
+
+/** What a friend's game tab runs right now (the WorldProbe autoload). */
+async function probe(p: Person): Promise<Probe | undefined> {
+  const raw = await p.game!.evaluate(() => (window as unknown as { __bpProbe?: string }).__bpProbe).catch(() => undefined);
+  return raw ? (JSON.parse(raw) as Probe) : undefined;
+}
+
+/** What the party's game server runs right now. */
+function serverProbe(): Probe | undefined {
+  try {
+    return JSON.parse(readFileSync(join(e2eDir, "probe", "server.json"), "utf8")) as Probe;
+  } catch {
+    return undefined;
+  }
+}
+
+async function everyone(people: Person[], what: string, ok: (p: Probe) => boolean, timeout = LIVE ? 900_000 : 120_000): Promise<Record<string, number>> {
+  const seenAt: Record<string, number> = {};
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    const s = serverProbe();
+    if (s && ok(s) && seenAt.server === undefined) seenAt.server = Date.now();
+    for (const p of people) {
+      if (seenAt[p.name] !== undefined) continue;
+      const v = await probe(p);
+      if (v && ok(v)) seenAt[p.name] = Date.now();
+    }
+    if (Object.keys(seenAt).length === people.length + 1) return seenAt;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  const views = await Promise.all(people.map(async (p) => `${p.name}: ${JSON.stringify(await probe(p))}`));
+  throw new Error(`timed out waiting for ${what}\nserver: ${JSON.stringify(serverProbe())}\n${views.join("\n")}\n${log.slice(-30).join("\n")}`);
+}
+
+/** Opens "Join world" (a new tab with the party's own web build) and waits for this friend's hero in it. */
+async function joinWorld(p: Person): Promise<void> {
+  await tab(p, "Party");
+  const link = p.page.getByRole("link", { name: "Join world" });
+  await expect(link).toBeVisible({ timeout: 120_000 });
+  expect(await link.getAttribute("href"), "the party's own web build").toMatch(/^\/party-worlds\/p_\w+\/[0-9a-f]{32}\/[\w.+-]+\/index\.html\?.*base=/);
+  const [game] = await Promise.all([p.ctx.waitForEvent("page"), link.click()]);
+  p.game = game;
+  game.on("console", (m) => {
+    if (/Reload:|SCRIPT ERROR|ERROR/.test(m.text())) log.push(`[${p.name} game] ${m.text()}`);
+  });
+  await expect.poll(async () => (await probe(p))?.players[p.name] !== undefined, { timeout: 120_000, message: `${p.name}'s hero in the world` }).toBe(true);
+  // A mark that only survives while the page is not reloaded: "without leaving".
+  await game.evaluate(() => ((window as unknown as { __bpStayed?: boolean }).__bpStayed = true));
+}
+
+const stayed = (p: Person) => p.game!.evaluate(() => (window as unknown as { __bpStayed?: boolean }).__bpStayed === true);
+
+async function hold(p: Person, input: [number, number] | null) {
+  await p.game!.evaluate((i) => ((window as unknown as { __bpInput?: unknown }).__bpInput = i), input);
+}
+
+const timings: { change: string; askedBy: string; ms: Record<string, number> }[] = [];
+function timed(change: string, askedBy: string, t0: number, seenAt: Record<string, number>) {
+  const ms = Object.fromEntries(Object.entries(seenAt).map(([k, t]) => [k, t - t0]));
+  timings.push({ change, askedBy, ms });
+  writeFileSync(join(OUT, "timings.json"), JSON.stringify(timings, null, 2) + "\n");
+}
+
+function harnessRuns(): { taskId: string; laneId: string; task: string; files?: string[]; start?: number; end?: number }[] {
+  const f = join(e2eDir, "harness.jsonl");
+  return existsSync(f) ? readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+}
+
+/**
+ * Cy points at a critter in the world: C, then a click on it; the party tab's
+ * sheet opens. Critters walk, so like a person Cy tries again (Cancel) when
+ * the click lands on the spike or block next to it.
+ */
+async function calloutCritter(p: Person, chip: string) {
+  const sheet = p.page.getByRole("dialog").filter({ hasText: /What's wrong with the/ });
+  for (let attempt = 1; ; attempt++) {
+    let at: [number, number, string] | null = null;
+    // Walk right until a live critter is on screen.
+    for (let i = 0; i < 40 && !at; i++) {
+      at = (await probe(p))?.critter_on_screen ?? null;
+      if (!at) {
+        await hold(p, [1, 0]);
+        await p.game!.waitForTimeout(250);
+      }
+    }
+    await hold(p, null);
+    await p.game!.bringToFront();
+    await p.game!.locator("canvas").first().focus();
+    await p.game!.keyboard.press("c");
+    await p.game!.waitForTimeout(200);
+    at = (await probe(p))?.critter_on_screen ?? at;
+    expect(at, "a critter on Cy's screen").not.toBeNull();
+    await p.game!.mouse.click(at![0], at![1]);
+    await p.page.bringToFront();
+    await expect(sheet).toBeVisible({ timeout: 20_000 });
+    if (/critter/i.test(await sheet.getByRole("heading").innerText())) break;
+    expect(attempt, "Cy picked a critter within 6 tries").toBeLessThan(6);
+    await sheet.getByRole("button", { name: "Cancel" }).click();
+    await expect(sheet).toHaveCount(0);
+  }
+  await sheet.getByRole("button", { name: chip }).click();
+  await shot(p, `callout-sheet-${chip.toLowerCase().replace(/\W+/g, "-")}`);
+  await sheet.getByRole("button", { name: "Send call-out" }).click();
+  await expect(sheet).toHaveCount(0);
+}
+
+// ------------------------------------------------------------------ the test
+
+test("three friends build live: request, call-out, two lanes at once, playtest, restart", async ({ browser }) => {
+  const ana = await person(browser, "Ana", false);
+  const ben = await person(browser, "Ben", true);
+  const cy = await person(browser, "Cy", false);
+  const all = [ana, ben, cy];
+
+  await test.step("a party: start, join, pitch, vote, realize, a lane for Cy, approve, build", async () => {
+    await ana.page.goto(BASE + "/");
+    await ana.page.getByLabel("Your name").fill("Ana");
+    await ana.page.getByRole("radio", { name: /Everyone pitches/ }).check();
+    await ana.page.getByRole("button", { name: "Start a party" }).click();
+    await expect(ana.page).toHaveURL(/\/party\/p_\w+$/);
+    const invite = await ana.page.getByLabel("Invite link").inputValue();
+    for (const f of [ben, cy]) {
+      await f.page.goto(invite);
+      await f.page.getByLabel("Your name").fill(f.name);
+      await f.page.getByRole("button", { name: "Join" }).click();
+      await expect(f.page.getByRole("log", { name: /Chat with/ }).or(f.page.getByRole("tablist")).first()).toBeVisible();
+    }
+    await expect(ana.page.locator(".members .member")).toHaveCount(3);
+
+    await ana.page.getByRole("button", { name: "Start ideate" }).click();
+    await pitch(ana, "A co-op platformer where we jump across glowing mushroom caves and stomp critters");
+    await pitch(ben, "A platformer race where we jump over spikes and collect coins together");
+    await pitch(cy, "A side-scrolling platformer where friends stomp little critters and grab coins");
+
+    await expect(ana.page.getByRole("banner", { name: "Phase" })).toContainText("Vote for the game", { timeout: 60_000 });
+    const mergedId = await ana.page.locator("article.card-merged").first().getAttribute("data-card-id");
+    for (const p of all) {
+      await tab(p, "Board");
+      await p.page.locator(`article[data-card-id="${mergedId}"]`).getByRole("button", { name: /^Vote up / }).click();
+    }
+    for (const p of all) await expect(p.page.getByRole("banner", { name: "Phase" })).toContainText("Realize together", { timeout: 60_000 });
+
+    for (let i = 0; i < 12; i++) {
+      const vote = ana.page.getByRole("region", { name: "Group vote" });
+      const approve = ana.page.getByRole("region", { name: /Approve the plan/ });
+      await expect(vote.or(approve)).toBeVisible({ timeout: 60_000 });
+      if (await approve.isVisible()) break;
+      const question = (await vote.locator(".question").innerText()).trim();
+      for (const p of all) {
+        await tab(p, "Board");
+        const v = p.page.getByRole("region", { name: "Group vote" });
+        if (!(await v.isVisible())) continue;
+        if ((await v.locator(".question").innerText()).trim() !== question) continue;
+        await v.getByRole("button", { name: /^Vote a: / }).click();
+      }
+      await expect(ana.page.getByRole("region", { name: "Group vote" }).locator(".question").filter({ hasText: question })).toHaveCount(0, { timeout: 30_000 });
+    }
+
+    // Cy takes a lane; its agent looks after the critters (the scripted worker touches their script).
+    await tab(cy, "Board");
+    const claim = cy.page.getByRole("button", { name: /^Claim / }).first();
+    await expect(claim).toBeVisible();
+    const laneId = await claim.locator("xpath=ancestor::li[@data-lane-id]").getAttribute("data-lane-id");
+    expect(laneId).toBeTruthy();
+    writeFileSync(join(e2eDir, "critter-lane.txt"), `${laneId}\n`);
+    await claim.click();
+    await expect(cy.page.locator(`li[data-lane-id="${laneId}"]`).getByRole("button", { name: /^Release / })).toBeVisible();
+    await shot(ana, "01-plan");
+
+    for (const p of [ana, ben]) {
+      await tab(p, "Board");
+      await p.page.getByRole("region", { name: /Approve the plan/ }).getByRole("button", { name: "Approve plan" }).click();
+    }
+    for (const p of all) await expect(p.page.getByRole("link", { name: "Play the game" })).toBeVisible({ timeout: 300_000 });
+    expect(readFileSync(join(e2eDir, "kit.txt"), "utf8").trim(), "the party's game starts from the multiplayer platformer kit").toBe("mp-platformer");
+    const critterRun = harnessRuns().find((r) => r.laneId === laneId && r.files?.includes("kit/critter.gd"));
+    expect(critterRun, "Cy's lane worked on the critters during the build").toBeTruthy();
+    await shot(ana, "02-built");
+  });
+
+  await test.step("Join world: all three in the party's own live world", async () => {
+    await tab(ana, "Party");
+    await ana.page.getByRole("button", { name: "Join world" }).click();
+    for (const p of all) await joinWorld(p);
+    await everyone(all, "all three heroes everywhere", (v) => ["Ana", "Ben", "Cy"].every((n) => v.players[n]));
+    const s = serverProbe()!;
+    expect(s.tuning.jump_velocity).toBe(-560);
+    expect(s.tuning.critter_speed).toBe(55);
+    for (const p of all) await shot(p, "03-in-world", p.game);
+  });
+
+  let patches = 0;
+  await test.step("Ben's buddy request: \"make jumps higher\" goes live for everyone", async () => {
+    await say(ben, "make jumps higher");
+    await heard(ben, /Send "make jumps higher" to the studio\?/);
+    const t0 = await say(ben, "yes");
+    const seenAt = await everyone(all, "higher jumps everywhere", (v) => want.jump(v.tuning));
+    timed("make jumps higher (buddy request)", "Ben", t0, seenAt);
+    for (const p of all) expect(await stayed(p), `${p.name} never left the world`).toBe(true);
+    // Every hero keeps its name across the swap (the world re-instances the heroes and sets their state back).
+    await expect.poll(() => Object.keys(serverProbe()?.players ?? {}).sort(), { timeout: 15_000 }).toEqual(["Ana", "Ben", "Cy"]);
+    const s = serverProbe()!;
+    patches = s.version.patches?.length ?? 0;
+    expect(patches, "a live patch, not a restart").toBeGreaterThanOrEqual(1);
+    await everyone(all, "same version everywhere", (v) => (v.version.patches?.length ?? 0) === patches && v.version.base === s.version.base);
+    await tab(ana, "Board");
+    await expect(ana.page.getByText(/Live update/).first()).toBeVisible({ timeout: 20_000 });
+    for (const p of all) await shot(p, "04-jumps-higher", p.game);
+    await shot(ana, "04-board");
+  });
+
+  await test.step("Cy calls out a critter: routed to Cy's lane, fixed live, \"Fixed\"", async () => {
+    await calloutCritter(cy, "Too fast");
+    await heard(cy, /Make the critter slower\?/);
+    const t0 = await say(cy, "yes");
+    const seenAt = await everyone(all, "slower critters everywhere", (v) => want.critter1(v.tuning));
+    critterAfterFirst = serverProbe()!.tuning.critter_speed ?? critterAfterFirst;
+    timed("critter too fast (call-out)", "Cy", t0, seenAt);
+    await heard(cy, /Fixed, take a look!/, 60_000);
+    const lane = readFileSync(join(e2eDir, "critter-lane.txt"), "utf8").trim();
+    const run = harnessRuns().find((r) => /critter/i.test(r.task) && r.taskId.startsWith("t-"));
+    expect(run?.laneId, "the call-out went to the lane that owns the critters").toBe(lane);
+    for (const p of all) expect(await stayed(p)).toBe(true);
+    await shot(cy, "05-fixed");
+    for (const p of all) await shot(p, "05-critter-slower", p.game);
+  });
+
+  await test.step("two lanes at once: Ana's request and Cy's second call-out both land", async () => {
+    await calloutCritter(cy, "Too fast");
+    await heard(cy, /Make the critter slower\?/);
+    await say(ana, "make the hero run faster");
+    await heard(ana, /Send "make the hero run faster" to the studio\?/);
+    const [ta, tc] = await Promise.all([say(ana, "yes"), say(cy, "yes")]);
+    const t0 = Math.min(ta, tc);
+    const seenAt = await everyone(all, "both changes everywhere", (v) => want.run(v.tuning) && want.critter2(v.tuning), LIVE ? 900_000 : 180_000);
+    timed("run faster + critter slower again (two lanes at once)", "Ana, Cy", t0, seenAt);
+    const runs = harnessRuns();
+    const a = runs.find((r) => /run faster/.test(r.task))!;
+    const c = runs.filter((r) => /critter/i.test(r.task) && r.taskId.startsWith("t-")).at(-1)!;
+    expect(a.laneId).not.toBe(c.laneId);
+    expect(a.start! < c.end! && c.start! < a.end!, `the two lanes' agents worked at the same time: ${JSON.stringify([a, c])}`).toBe(true);
+    for (const p of all) expect(await stayed(p)).toBe(true);
+    for (const p of all) await shot(p, "06-two-lanes", p.game);
+  });
+
+  await test.step("a playtest round: feedback becomes next-sprint tasks", async () => {
+    await tab(ana, "Board");
+    await ana.page.getByLabel("Play for").selectOption("1");
+    await ana.page.getByRole("button", { name: "Playtest", exact: true }).click();
+    await expect(ana.page.getByRole("link", { name: "Play version 1" })).toBeVisible({ timeout: 30_000 });
+    await ana.page.getByRole("button", { name: "End playtest" }).click();
+    await heard(ana, "Fun 1 to 5");
+    await say(ana, "4");
+    await heard(ana, "One thing to change");
+    await say(ana, "the critters should drop coins when we stomp them");
+    await heard(ana, "OK to share");
+    await say(ana, "yes");
+    for (const [p, fun, note] of [[ben, 3, "I want coins from stomping critters"], [cy, 5, "more caves with glowing mushrooms"]] as const) {
+      await tab(p, "Board");
+      const form = p.page.getByRole("form", { name: "Your feedback" });
+      await expect(form).toBeVisible({ timeout: 20_000 });
+      await form.getByRole("button", { name: `Fun ${fun} of 5` }).click();
+      await form.getByLabel("One thing to change?").fill(note);
+      await form.getByRole("button", { name: "Send feedback" }).click();
+    }
+    await tab(ana, "Board");
+    await expect(ana.page.getByRole("list", { name: "Because" }).first()).toBeVisible({ timeout: 60_000 });
+    await expect(ana.page.getByRole("list", { name: "Because" }).filter({ hasText: "drop coins" }).first()).toBeVisible();
+    await shot(ana, "07-next-sprint");
+  });
+
+  await test.step("the server restarts: the world comes back with every change, everyone where they stood", async () => {
+    // Everyone moves a little first, then stands still.
+    for (const [p, dir] of [[ana, 1], [ben, -1]] as const) await hold(p, [dir, 0]);
+    await ana.game!.waitForTimeout(700);
+    for (const p of [ana, ben]) await hold(p, null);
+    await everyone(all, "everyone standing still", (v) => ["Ana", "Ben", "Cy"].every((n) => Math.abs(v.players[n]?.vel[0] ?? 1) < 0.01 && Math.abs(v.players[n]?.vel[1] ?? 1) < 0.01));
+    await new Promise((r) => setTimeout(r, 2500)); // past one autosave
+    const before = serverProbe()!.players;
+    const tuned = serverProbe()!.tuning;
+
+    await stopServer();
+    rmSync(join(e2eDir, "probe", "server.json"), { force: true });
+    for (const p of all) await p.game!.close();
+    await startServer();
+    for (const p of all) await p.page.reload();
+    await tab(ana, "Party");
+    await ana.page.getByRole("button", { name: "Join world" }).click();
+    for (const p of all) await joinWorld(p);
+    await everyone(all, `all three back, where they stood (${JSON.stringify(before)}), with every change`, (v) =>
+      ["Ana", "Ben", "Cy"].every((n) => {
+        const h = v.players[n];
+        const b = before[n]!;
+        return !!h && Math.hypot(h.pos[0] - b.pos[0], h.pos[1] - b.pos[1]) <= 4;
+      }) && JSON.stringify(v.tuning) === JSON.stringify(tuned),
+    );
+    for (const p of all) await shot(p, "08-after-restart", p.game);
+  });
+
+  const all_ms = timings.flatMap((t) => Object.entries(t.ms).filter(([k]) => k !== "server").map(([, v]) => v)).sort((a, b) => a - b);
+  const median = all_ms[Math.floor(all_ms.length / 2)];
+  writeFileSync(join(OUT, "timings.json"), JSON.stringify({ changes: timings, requestToVisibleMs: { median, worst: all_ms.at(-1), samples: all_ms.length } }, null, 2) + "\n");
+  for (const p of all) await p.ctx.close();
+});

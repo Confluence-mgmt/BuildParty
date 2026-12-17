@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { GameManager, type GameHost, type GameInfo, type StartRequest } from "../../gamehost/src/index.ts";
 import { LiveWorlds, reloadable } from "../src/live.ts";
 import { createPartyServer, type PartyServer } from "../src/server.ts";
-import { postJson, testConfig } from "./helpers.ts";
+import { Friend, postJson, testConfig } from "./helpers.ts";
 
 /** A game host that only records starts (no processes). */
 class FakeHost implements GameHost {
@@ -81,6 +81,17 @@ test("patch files: members of that party only (game token or member token); othe
   assert.equal(await byGame.text(), "pck-bytes");
   assert.equal(byGame.headers.get("cache-control"), "private, no-store");
   assert.equal((await get(a.partyId, PATCH, { authorization: `Bearer ${a.hostToken}` })).status, 200, "the host's token");
+  // T-26 (PR 50 spot-check): a regular member's token, not only the host's.
+  const ben = await (await Friend.join(`ws://127.0.0.1:${new URL(base).port}`, a.partyId, { name: "Ben", inviteToken: a.inviteToken })).ready();
+  const bo2 = await (await Friend.join(`ws://127.0.0.1:${new URL(base).port}`, b.partyId, { name: "Cy", inviteToken: b.inviteToken })).ready();
+  const byMember = await get(a.partyId, PATCH, { authorization: `Bearer ${ben.welcome!.memberToken}` });
+  assert.equal(byMember.status, 200, "a member's token");
+  await byMember.arrayBuffer();
+  const otherMember = await get(a.partyId, PATCH, { authorization: `Bearer ${bo2.welcome!.memberToken}` });
+  assert.equal(otherMember.status, 403, "another party's member token");
+  await otherMember.arrayBuffer();
+  await ben.room.leave().catch(() => undefined);
+  await bo2.room.leave().catch(() => undefined);
 
   for (const [why, headers] of [
     ["no token", {}],

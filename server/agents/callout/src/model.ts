@@ -53,10 +53,14 @@ export function builtinDraft(input: DraftInput): Draft {
   const thing = input.thing;
   const said = clip(oneLine(input.text), 160);
   const chip = input.chips[0];
+  // T-26: a change request said to the buddy (nothing picked in the world) is about the whole game.
+  const request = !chip && !input.objectId && thing === "game";
   const confirm = chip
     ? `Make the ${thing} ${CHIP_FIX[chip].verb}${input.chips.length > 1 ? " (and the rest you picked)" : ""}?`
-    : `Change the ${thing}: "${clip(said, 90)}"?`;
-  const title = chip ? `Call-out: make the ${thing} ${CHIP_FIX[chip].verb}` : `Call-out: ${thing}: ${said}`;
+    : request
+      ? `Send "${clip(said, 90)}" to the studio?`
+      : `Change the ${thing}: "${clip(said, 90)}"?`;
+  const title = chip ? `Call-out: make the ${thing} ${CHIP_FIX[chip].verb}` : request ? `Request: ${said}` : `Call-out: ${thing}: ${said}`;
   const acceptance = [
     ...input.chips.map((c) => `The ${thing}${input.objectId ? ` (${input.objectId})` : ""} ${CHIP_FIX[c].check}`),
     ...(said ? [`What the caller asked is visible in a playtest screenshot: "${said}"`] : []),
