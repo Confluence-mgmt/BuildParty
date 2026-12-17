@@ -127,7 +127,7 @@ def main(argv: list[str]) -> int:
 
     server = mp.start(base[:1] + ["--headless"] + base[1:] + [
         "--", "--server", f"--port={port}", f"--token={token}",
-        f"--ci-out={out / 'server'}", "--ci-players=2"], out / "server")
+        f"--ci-out={out / 'server'}", "--ci-players=2", "--ci-late=1"], out / "server")
     procs = [server]
     try:
         mp.wait_for_port(port, server, 60)

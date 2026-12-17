@@ -7,6 +7,8 @@ extends Node
 ##   go+0.0-1.5 s  each client pushes its --ci-dir (Vector2 on the player's
 ##             `input_override`; "upright" = right plus up, a platformer jump)
 ##   go+2.0 s  server calls world.freeze(): players, enemies and pickups stop
+##             (with --ci-late=N it first waits, up to LATE_WAIT s, until N
+##             more players joined, so a slow late joiner is in the snapshot)
 ##   go+3.0 s  server tells everyone to snapshot: each process writes
 ##             <ci-out>/state.json (world.state()) and, when it renders,
 ##             screenshot.png, then quits. The server adds "spawns" (where
@@ -17,6 +19,7 @@ extends Node
 const MOVE_SECONDS := 1.5
 const STOP_AT := 2.0
 const SNAPSHOT_AT := 3.0
+const LATE_WAIT := 20.0
 const TIMEOUT := 45.0
 const DIRS := {
 	"right": Vector2.RIGHT, "left": Vector2.LEFT, "down": Vector2.DOWN, "up": Vector2.UP,
@@ -25,6 +28,7 @@ const DIRS := {
 
 var _out := ""
 var _players_needed := 2
+var _late_expected := 0
 var _dir := Vector2.RIGHT
 var _go_at := -1.0
 var _clock := 0.0
@@ -38,6 +42,7 @@ func _ready() -> void:
 	var extra: Dictionary = Net.cli.extra
 	_out = extra.get("ci-out", "")
 	_players_needed = int(extra.get("ci-players", "2"))
+	_late_expected = int(extra.get("ci-late", "0"))
 	_dir = DIRS.get(extra.get("ci-dir", "right"), Vector2.RIGHT)
 	DirAccess.make_dir_recursive_absolute(_out)
 	Net.connection_failed.connect(func(reason: String) -> void:
@@ -73,7 +78,8 @@ func _server_tick() -> void:
 			ci_go.rpc()
 		return
 	var t := _clock - _go_at
-	if t >= STOP_AT and _stopped_at_ms < 0:
+	var everyone: bool = _world().player_count() >= _players_needed + _late_expected
+	if t >= STOP_AT and _stopped_at_ms < 0 and (everyone or t >= STOP_AT + LATE_WAIT):
 		_stopped_at_ms = Time.get_ticks_msec()
 		_world().freeze()
 	if _stopped_at_ms >= 0 and Time.get_ticks_msec() - _stopped_at_ms >= int((SNAPSHOT_AT - STOP_AT) * 1000.0):
