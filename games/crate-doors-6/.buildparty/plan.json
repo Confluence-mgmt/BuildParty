@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "game": "games/crate-doors-6",
+  "gameSoul": ".buildparty/GameSoul.md",
+  "styleBible": ".buildparty/style-bible.md",
+  "kit": {
+    "slug": "2d-grid-puzzle",
+    "policy": "on-demand",
+    "setup": "scripts/vendor/sync.sh fetch summer-template-2d-grid-puzzle && cp -r vendor/summer/templates/2d-grid-puzzle/. games/crate-doors-6/"
+  },
+  "tasks": [
+    {
+      "id": "P-01",
+      "title": "Make the kit yours",
+      "task": "Turn the starter kit (Grid puzzle with crates, plates, keys and doors) into \"Plate & Push\": show the title \"Plate & Push\" on the first screen, set window/stretch/mode=\"canvas_items\" so it fills a phone screen, and start the player in one level. Camera: Fixed top-down view of the whole level. Controls: Arrow keys or WASD to step one tile, R to restart; swipe on phones. Read .buildparty/GameSoul.md first.",
+      "acceptance": [
+        "The first screen shows the title \"Plate & Push\"",
+        "The player character is visible in the level"
+      ],
+      "dependsOn": [],
+      "mechanic": false
+    },
+    {
+      "id": "P-02",
+      "title": "Core loop",
+      "task": "Make the core loop playable from start to finish: Study the grid, plan a push, slide a crate onto a glowing plate and watch the door open, or undo the move and rethink. Pitch: A cozy little puzzle where you guide a tiny robot to shove crates onto glowing plates so the doors swing open.",
+      "acceptance": [
+        "The input demo's screenshots show one round of the core loop: Study the grid, plan a push, slide a crate onto a glowing plate and watch the door open, or undo the move and rethink.",
+        "The level shows a visible goal or objective"
+      ],
+      "dependsOn": [
+        "P-01"
+      ],
+      "mechanic": true
+    },
+    {
+      "id": "P-03",
+      "title": "Mechanic 1",
+      "task": "Add this mechanic and make it matter in the core loop: Push crates one tile at a time onto glowing plates",
+      "acceptance": [
+        "The input demo's screenshots show this mechanic working: Push crates one tile at a time onto glowing plates"
+      ],
+      "dependsOn": [
+        "P-02"
+      ],
+      "mechanic": true
+    },
+    {
+      "id": "P-04",
+      "title": "Mechanic 2",
+      "task": "Add this mechanic and make it matter in the core loop: Step through the doors those plates hold open",
+      "acceptance": [
+        "The input demo's screenshots show this mechanic working: Step through the doors those plates hold open"
+      ],
+      "dependsOn": [
+        "P-02"
+      ],
+      "mechanic": true
+    },
+    {
+      "id": "P-05",
+      "title": "Mechanic 3",
+      "task": "Add this mechanic and make it matter in the core loop: Undo a move to rewind and rethink the plan",
+      "acceptance": [
+        "The input demo's screenshots show this mechanic working: Undo a move to rewind and rethink the plan"
+      ],
+      "dependsOn": [
+        "P-02"
+      ],
+      "mechanic": true
+    },
+    {
+      "id": "P-06",
+      "title": "Art pass",
+      "task": "Apply the style bible (.buildparty/style-bible.md): Chunky pixel art, 16x16 tiles, small bright palette. Palette: #1B1B2F background and outlines, #F2F2F2 text and highlights, #4CB944 floor tiles and glowing plates, #FFC93C the robot and anything it can push, #E84855 closed doors and blocked moves. Replace the kit's placeholder look on the main screen.",
+      "acceptance": [
+        "The main screen is mostly in the style bible palette colours",
+        "The look broadly reads as: Chunky pixel art, 16x16 tiles, small bright palette"
+      ],
+      "dependsOn": [
+        "P-02"
+      ],
+      "mechanic": false
+    },
+    {
+      "id": "P-07",
+      "title": "Audio",
+      "task": "Add a looping music track in this mood: Soft acoustic with gentle ambience. Add one short sound for each mechanic.",
+      "acceptance": [
+        "The game plays to the end of the playtest with no audio errors and no other errors",
+        "The screenshots show the game running normally"
+      ],
+      "dependsOn": [
+        "P-02"
+      ],
+      "mechanic": false
+    },
+    {
+      "id": "P-08",
+      "title": "Win screen and length",
+      "task": "Add the win condition and an end screen: Clear the last puzzle room: the final door slides open, the robot steps through, and the win screen appears. Show a win screen with a restart prompt. Tune the level so it takes about 10 minutes. The input demo may spawn the player near the goal (demos run 30 s at most).",
+      "acceptance": [
+        "The input demo reaches the goal and its last screenshot shows a win screen with a restart prompt"
+      ],
+      "dependsOn": [
+        "P-03",
+        "P-04",
+        "P-05",
+        "P-06",
+        "P-07"
+      ],
+      "mechanic": true
+    }
+  ]
+}
