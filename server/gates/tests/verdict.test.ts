@@ -203,6 +203,9 @@ test("evidence refs that match nothing fail by code, also when another ref match
     assert.equal(judge.calls.length, 0);
     assert.match(v.reasons.join(" "), /does not exist/);
   }
+  // A test: ref matches only findings that name it.
+  const withFindings = collectEvidence(input({ findings: ["GUT gut door test: 3 passed", "GUT coin test: 1 passed"] }));
+  assert.deepEqual(buildRubric({ acceptance: cases[0], evidence: withFindings }).criteria[0].evidence, ["T1"]);
   const r = buildRubric({ acceptance: cases[0], evidence: collectEvidence(input()) });
   assert.deepEqual(r.criteria[0].unmatched, ["test:gut door test"]);
 });

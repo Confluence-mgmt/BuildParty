@@ -269,7 +269,7 @@ export async function decide(input: VerdictInput, judge: Judge, opts: { system?:
   if (hardFail.length || unshowable.length) {
     const reasons = [...hardFail.map((c) => c.detail), ...unshowable.map((c) => `"${c.text}" is mapped to evidence that does not exist (${c.unmatched.join(", ")}).`)];
     return {
-      pass: false, score: 1, reasons: reasons.slice(0, 5), notes, checks: facts.checks, decidedBy: "code", palette: facts.palette, usage,
+      pass: false, score: 0, reasons: reasons.slice(0, 5), notes, checks: facts.checks, decidedBy: "code", palette: facts.palette, usage,
       criteria: rubric.criteria.map((c, i) => ({
         id: c.id, tier: c.tier, criterion: originalText(input.acceptance[i]), met: false, pass: false, evidence: [],
         reason: `Not judged: rejected by code first (${reasons[0].slice(0, 160)})`,

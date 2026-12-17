@@ -61,7 +61,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 
 ## In progress
 
-- **T-54c (code-first reviewer), part 1 merged as modules, not wired.**
+- **T-54c (code-first reviewer), part 1: modules, not wired.**
   `server/gates/src/{color,rubric,verdict,rejudge}.ts` and the prompt
   `server/gates/agents/judge/AGENT.md`: hard facts in code first (errors,
   blank frames, demo expectations, mutant and hands-off when T-47 passes

@@ -86,7 +86,7 @@ function resolveRef(ref: string, evidence: EvidenceItem[]): string[] | undefined
   const want = norm(m[2]);
   const some = (ids: string[]) => (ids.length ? ids : undefined);
   if (kind === "visible") return some(evidence.filter((e) => e.kind === "frame").map((e) => e.id));
-  if (kind === "test") return some(evidence.filter((e) => e.kind === "finding").map((e) => e.id));
+  if (kind === "test") return some(evidence.filter((e) => e.kind === "finding" && (!want || norm(e.label).includes(want))).map((e) => e.id));
   const of: EvidenceKind = kind === "demo" ? "expectation" : kind === "shot" ? "frame" : "probe";
   const hits = evidence.filter((e) => e.kind === of && (norm(e.label) === want || (kind === "probe" && norm(e.label).includes(want))));
   return hits.length ? hits.map((e) => e.id) : undefined;
