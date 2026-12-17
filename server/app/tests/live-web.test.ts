@@ -20,7 +20,10 @@ const lr = live.lr as unknown as Record<string, unknown>;
 const bases: Record<string, string> = { p_a: "v1", p_b: "v1" };
 lr.version = (p: string) => (bases[p] ? { base: bases[p], patches: [] } : undefined);
 /** The bases each party's world has run (LiveReload keeps a build dir for each). */
-const ran: Record<string, Set<string>> = { p_a: new Set(["v1", "v3"]), p_b: new Set(["v1", "v2", "v4"]) };
+const ran: Record<string, Set<string>> = { p_a: new Set(["v1", "v3"]), p_b: new Set(["v1", "v2", "v4", "v5", "v6"]) };
+lr.bases = (p: string) => [...(ran[p] ?? [])].filter((b) => Number(b.slice(1)) <= Number((bases[p] ?? "v0").slice(1)));
+lr.forget = () => undefined;
+lr.settled = async () => undefined;
 lr.buildDir = (p: string, b?: string) => {
   const v = b ?? bases[p];
   return v && ran[p]?.has(v) ? join(root, "builds", p, v) : undefined;
@@ -101,11 +104,43 @@ test("a failed export is not retried on every visit, and the link falls back", a
   failNext = false;
 });
 
-test("only the newest two exported bases stay on disk", async () => {
+test("only the base the world runs and the one before it are served and kept on disk", async () => {
+  const dir = (b: string) => join(root, "work", "web", "p_b", b);
+  bases.p_b = "v2";
+  assert.equal(await live.webBuild("p_b", "v1"), true);
+  assert.equal(await live.webBuild("p_b", "v2"), true);
+  assert.ok(existsSync(dir("v1")) && existsSync(dir("v2")), "v1 and v2 exported");
   bases.p_b = "v4";
   assert.equal(await live.webBuild("p_b", "v4"), true);
-  const dir = (b: string) => join(root, "work", "web", "p_b", b);
-  assert.equal(existsSync(dir("v1")), false, "v1 pruned");
-  assert.equal(existsSync(dir("v2")), true);
-  assert.equal(existsSync(dir("v4")), true);
+  assert.equal(existsSync(dir("v1")), false, "v1 (two builds back) pruned");
+  assert.ok(existsSync(dir("v2")) && existsSync(dir("v4")));
+  const n = exports;
+  assert.equal((await get(`/party-worlds/p_b/${"b".repeat(32)}/v1/index.html`)).status, 404, "an old base is not exported again");
+  assert.equal(exports, n);
+  // A stale tab finishing an export late never deletes what the world runs: pruning goes by build order.
+  bases.p_b = "v5";
+  assert.equal(await live.webBuild("p_b", "v5"), true);
+  assert.equal(await live.webBuild("p_b", "v4"), true);
+  assert.ok(existsSync(dir("v5")) && existsSync(dir("v4")), "the current and previous builds stay");
+  assert.equal(existsSync(dir("v2")), false);
+});
+
+test("forget waits for a running export, then drops the party's web builds", async () => {
+  let release!: () => void;
+  hold = new Promise((r) => (release = r));
+  bases.p_b = "v6";
+  failNext = false;
+  const exporting = live.webBuild("p_b", "v6");
+  lr.game = (p: string) => (p === "p_b" ? "old-game" : undefined);
+  const forgotten = live.resolve({ partyId: "p_b", gameSlug: "other-game" } as Parameters<LiveWorlds["resolve"]>[0]);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.ok(keys.has("p_b"), "still there while the export runs");
+  release();
+  hold = undefined;
+  await exporting;
+  await forgotten;
+  lr.game = () => undefined;
+  assert.equal(keys.has("p_b"), false);
+  assert.equal(existsSync(join(root, "work", "web", "p_b")), false, "the party's web folder is gone");
+  assert.equal(live.webPath("p_b"), undefined);
 });

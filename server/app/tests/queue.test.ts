@@ -30,9 +30,10 @@ function setup(name: string) {
   return { gamesDir, gameDir, live, status, claims, merged };
 }
 
-function runner(s: ReturnType<typeof setup>, inner: (call: HarnessCall) => Promise<HarnessOutcome>) {
+function runner(s: ReturnType<typeof setup>, inner: (call: HarnessCall) => Promise<HarnessOutcome>, extra: { partyId?: string; godot?: string } = {}) {
   return queuedRunner({
-    partyId: "p_test", live: s.live, inner, workDir: join(s.gamesDir, "..", "queue"),
+    partyId: extra.partyId ?? "p_test", live: s.live, inner, workDir: join(s.gamesDir, "..", "queue"),
+    ...(extra.godot ? { godot: extra.godot } : {}),
     kind: (c) => (c.taskId.startsWith("t-") ? "callout" : "feature"),
     owner: (laneId) => (laneId === "enemies" ? "m_cy" : undefined),
     who: (laneId) => ({ enemies: "Cy", callouts: "Director" })[laneId],
@@ -135,4 +136,49 @@ test("a party's agents made again: the game's queue reports to the new ones, not
   assert.deepEqual(fresh.merged.flat(), ["t-b"], "onMerged reaches the new router");
   assert.ok(fresh.status.length > 0, "status lines reach the new Board link");
   assert.deepEqual({ status: s.status.length, merged: s.merged.length, claims: s.claims.length }, old, "nothing goes to the closed ones");
+});
+
+const jumpEdit = (from: string, to: string) => async (c: HarnessCall): Promise<HarnessOutcome> => {
+  const f = join(c.gameDir, "scripts/player.gd");
+  writeFileSync(f, readFileSync(f, "utf8").replace(from, to));
+  return { status: "passed" };
+};
+
+test("a gate rejection that mentions the world is not a live failure; a failed live step is", async () => {
+  const { chmodSync } = await import("node:fs");
+  const s = setup("went-live");
+  // A stand-in Godot whose parse check fails with words that used to look like a live failure.
+  const fakeGodot = join(root, "went-live", "godot.sh");
+  writeFileSync(fakeGodot, '#!/bin/sh\ncase "$*" in *--check-only*) echo "SCRIPT ERROR: Parse Error: the world reload script is broken";; esac\n');
+  chmodSync(fakeGodot, 0o755);
+  const gate = (await runner(s, jumpEdit("-560.0", "-700.0"), { godot: fakeGodot })(call(s.gameDir, "t-g", "callouts", "make jumps higher"))) as HarnessOutcome & { live?: { ok: boolean } };
+  assert.equal(gate.status, "failed");
+  assert.equal(gate.live, undefined, "a parse-gate rejection says nothing about the live world");
+
+  const t = setup("live-fails");
+  (t.live as unknown as { liveTarget: () => unknown }).liveTarget = () => ({ apply: async () => ({ ok: false, error: "the world rolled back" }) });
+  const lv = (await runner(t, jumpEdit("-560.0", "-700.0"))(call(t.gameDir, "t-l", "callouts", "make jumps higher"))) as HarnessOutcome & { live?: { ok: boolean; error?: string } };
+  assert.equal(lv.status, "failed");
+  assert.equal(lv.live?.ok, false, "the live step failed: the call-out hears it could not go live");
+  assert.match(lv.live?.error ?? "", /^could not go live: the world rolled back/);
+});
+
+test("two parties on one game folder: each party hears about its own changes, both worlds get every version", async () => {
+  const s = setup("two-parties");
+  const applied: string[] = [];
+  (s.live as unknown as { liveTarget: (p: string) => unknown }).liveTarget = (p: string) => ({ apply: async (req: { version: string }) => (applied.push(`${p}:${req.version}`), { ok: true, ms: 1 }) });
+  const a = { ...s, status: [] as string[], claims: [] as typeof s.claims, merged: [] as string[][] };
+  const b = { ...s, status: [] as string[], claims: [] as typeof s.claims, merged: [] as string[][] };
+  const runA = runner(a, jumpEdit("-560.0", "-700.0"), { partyId: "p_a" });
+  const runB = runner(b, jumpEdit("200.0", "260.0"), { partyId: "p_b" });
+  const [ra, rb] = await Promise.all([runA(call(s.gameDir, "t-a", "callouts", "make jumps higher")), runB(call(s.gameDir, "t-b", "callouts", "run faster"))]);
+  assert.equal(ra.status, "passed", ra.error);
+  assert.equal(rb.status, "passed", rb.error);
+  assert.deepEqual(a.merged.flat(), ["t-a"]);
+  assert.deepEqual(b.merged.flat(), ["t-b"]);
+  assert.deepEqual(a.claims.map((c) => c.taskId), ["t-a"]);
+  assert.deepEqual(b.claims.map((c) => c.taskId), ["t-b"]);
+  assert.ok(a.status.some((l) => l.startsWith("queue:t-a")) && !a.status.some((l) => l.startsWith("queue:t-b")), a.status.join("\n"));
+  for (const p of ["p_a", "p_b"]) assert.ok(applied.filter((x) => x.startsWith(`${p}:`)).length >= 1, `${p}'s world got the new versions: ${applied}`);
+  assert.equal(applied.filter((x) => x.startsWith("p_a:")).length, applied.filter((x) => x.startsWith("p_b:")).length);
 });

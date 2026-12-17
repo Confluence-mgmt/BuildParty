@@ -22,7 +22,7 @@
  */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, normalize, resolve as resolvePath } from "node:path";
 import express from "express";
 import type { WorldReload } from "@buildparty/protocol";
@@ -103,8 +103,6 @@ export class LiveWorlds {
   private webs = new Map<string, Promise<boolean>>();
   /** "<party>/<base>" -> when its export failed: no retry for WEB_RETRY_MS, links fall back to the image's build. */
   private webFailed = new Map<string, number>();
-  /** Per party, the bases exported, oldest first (only the newest two are kept on disk). */
-  private webBases = new Map<string, string[]>();
 
   constructor(private readonly o: LiveWorldsOptions) {
     mkdirSync(o.patchDir, { recursive: true });
@@ -181,10 +179,12 @@ export class LiveWorlds {
 
   private async forget(partyId: string): Promise<void> {
     await this.lr.settled(partyId);
+    // Exports still running write into the party's web folder: let them finish first.
+    const mine = (id: string) => id.startsWith(`${partyId}/`);
+    await Promise.allSettled([...this.webs].filter(([id]) => mine(id)).map(([, p]) => p));
     this.lr.forget(partyId);
     this.webKeys.delete(partyId);
-    for (const m of [this.webs, this.webFailed]) for (const id of [...m.keys()]) if (id.startsWith(`${partyId}/`)) m.delete(id);
-    this.webBases.delete(partyId);
+    for (const m of [this.webs, this.webFailed]) for (const id of [...m.keys()]) if (mine(id)) m.delete(id);
     rmSync(this.webDir(partyId), { recursive: true, force: true });
   }
 
@@ -279,7 +279,13 @@ export class LiveWorlds {
   webPath(partyId: string): string | undefined {
     const key = this.webKeys.get(partyId);
     const base = this.lr.version(partyId)?.base;
-    if (this.o.webBuilds === false || !key || !base || this.webFailed.has(`${partyId}/${base}`)) return undefined;
+    if (this.o.webBuilds === false || !key || !base) return undefined;
+    const failedAt = this.webFailed.get(`${partyId}/${base}`);
+    if (failedAt !== undefined) {
+      if (Date.now() - failedAt < WEB_RETRY_MS) return undefined;
+      void this.webBuild(partyId, base); // the wait is over: try again, the link comes back once it is built
+      return undefined;
+    }
     return `/party-worlds/${encodeURIComponent(partyId)}/${key}/${encodeURIComponent(base)}/index.html`;
   }
 
@@ -306,7 +312,7 @@ export class LiveWorlds {
       (ok) => {
         if (!ok) return failed();
         this.webFailed.delete(id);
-        this.keepNewestWebs(partyId, base);
+        this.keepNewestWebs(partyId);
         return true;
       },
       (e) => {
@@ -330,7 +336,7 @@ export class LiveWorlds {
       const { partyId, key, base, file } = req.params;
       const want = this.webKeys.get(partyId);
       if (!want || !safeEqual(key, want) || !/^[\w.+-]{1,64}$/.test(base) || !/^[\w.-]{1,128}$/.test(file) || file.startsWith(".")) return void res.status(404).end();
-      if (this.lr.buildDir(partyId, base) === undefined) return void res.status(404).end();
+      if (this.lr.buildDir(partyId, base) === undefined || !this.webBasesServed(partyId).includes(base)) return void res.status(404).end();
       const ready = this.webs.get(`${partyId}/${base}`) ?? this.webBuild(partyId, base);
       let timer: NodeJS.Timeout | undefined;
       const done = await Promise.race([ready, new Promise<"wait">((ok) => (timer = setTimeout(() => ok("wait"), file === "index.html" ? 1500 : 120_000)))]);
@@ -357,15 +363,26 @@ export class LiveWorlds {
     return base === undefined ? party : join(party, base.replace(/[^\w.+-]/g, "_"));
   }
 
-  /** Keeps the newest two exported bases of a party on disk (clients still on the previous one move over). */
-  private keepNewestWebs(partyId: string, base: string): void {
-    const list = (this.webBases.get(partyId) ?? []).filter((b) => b !== base);
-    list.push(base);
-    for (const old of list.splice(0, Math.max(0, list.length - 2))) {
-      this.webs.delete(`${partyId}/${old}`);
-      rmSync(this.webDir(partyId, old), { recursive: true, force: true });
+  /**
+   * The bases a party's web clients may load: the one the world runs and the
+   * one before it (pages still on it move over on their own). Older ones are
+   * 404s, so nobody can make the server export old builds again.
+   */
+  private webBasesServed(partyId: string): string[] {
+    return this.lr.bases(partyId).slice(-2);
+  }
+
+  /** Deletes the party's web exports of bases that are no longer served (by build order, not export order). */
+  private keepNewestWebs(partyId: string): void {
+    const keep = new Set(this.webBasesServed(partyId));
+    const dir = this.webDir(partyId);
+    if (!existsSync(dir)) return;
+    for (const name of readdirSync(dir)) {
+      const b = name.replace(/\.export\.log$/, "").replace(/\.src-[0-9a-f]+$/, "");
+      if (keep.has(b)) continue;
+      this.webs.delete(`${partyId}/${b}`);
+      rmSync(join(dir, name), { recursive: true, force: true });
     }
-    this.webBases.set(partyId, list);
   }
 
   /** godot --export-release Web on a copy of the build (the running world keeps its folder to itself). */

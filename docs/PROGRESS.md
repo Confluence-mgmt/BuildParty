@@ -232,11 +232,11 @@ each world shows it (server and all 3 clients, local run, Dec 17 2026):
 
 | Change | Asked by | Server | Slowest client |
 |---|---|---|---|
-| "make jumps higher" (buddy request) | Ben | 21.2 s | 22.5 s |
-| critter too fast (call-out) | Cy | 20.3 s | 20.7 s |
-| run faster + critter slower again (two lanes at once) | Ana, Cy | 31.2 s | 32.4 s |
+| "make jumps higher" (buddy request) | Ben | 18.6 s | 19.4 s |
+| critter too fast (call-out) | Cy | 17.9 s | 19.0 s |
+| run faster + critter slower again (two lanes at once) | Ana, Cy | 27.6 s | 27.9 s |
 
-Median 22.4 s, worst 32.4 s over 9 client samples (after review round 1; the first run, before the parse gate loaded Godot's class cache, was 19.4 s and 29.8 s). About 8 s of each is
+Median 19.2 s, worst 27.9 s over 9 client samples (final code after review; earlier runs: 19.4 to 22.4 s median, 29.8 to 32.4 s worst). About 8 s of each is
 the scripted worker, about 9 s is the live patch
 (export pack, download, reload on 3 clients); the rest is chat, routing and
 the merge queue's parse gate. Real workers add their own minutes.
@@ -274,6 +274,13 @@ each, 2 attempts) is under $10 and has never run: Mike-funded follow-up.
 7. Web exports run per tracked build (about 4-5 s); the image still builds
    `/app/worlds/<slug>` for non-party games. The kits are not built into
    the image yet (T-22 follow-up).
+8. `server/app/tests/crash.test.ts` "SIGKILL then restart restores the
+   Board" failed once locally (a Director status line changed between the
+   snapshot and the kill), then passed 3 of 3; likely a race in the test
+   already on main: compare the Board without status lines.
+9. Two parties on one game folder share its merge queue: each hears about
+   its own changes, every version goes live in both worlds (T-32 still
+   owns the "two parties name the same game" race).
 
 ## M4: what needs Mike
 

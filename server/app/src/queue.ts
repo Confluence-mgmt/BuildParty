@@ -20,7 +20,7 @@
  * itself and routes a call-out on that thing to that lane.
  */
 import { execFile } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { HarnessCall, HarnessOutcome, HarnessRunner } from "../../agents/producer/src/adapter.ts";
 import type { GateReport, GateRunner } from "../../harness/src/types.ts";
@@ -64,7 +64,7 @@ export interface QueuedOutcome extends HarnessOutcome {
 export function queuedRunner(o: QueuedRunnerOptions): HarnessRunner {
   const log = (l: string) => (o.log ?? (() => undefined))(`[queue ${o.partyId}] ${l}`);
   return async (call) => {
-    const queue = queueFor(o, call.gameDir, log);
+    const { queue, routes } = queueFor(o, call.gameDir, log);
     let rework = o.reworks ?? 1;
     for (;;) {
       const dir = mkdtempSync(join(o.workDir, "run-"));
@@ -85,7 +85,13 @@ export function queuedRunner(o: QueuedRunnerOptions): HarnessRunner {
           acceptance: call.acceptance, baseVersion, files, base: before,
           ...(o.owner(call.laneId) ? { ownerId: o.owner(call.laneId) } : {}),
         };
-        const outcome = await queue.enqueue(change);
+        routes.changes.set(change.id, o.partyId);
+        let outcome: Outcome;
+        try {
+          outcome = await queue.enqueue(change);
+        } finally {
+          if (routes.changes.get(change.id) === o.partyId) routes.changes.delete(change.id);
+        }
         const paths = [...files.keys()];
         log(`${call.taskId}: ${outcome.status}${"reason" in outcome ? ` (${outcome.reason})` : ""}`);
         if (outcome.status === "merged") {
@@ -109,21 +115,37 @@ export function queuedRunner(o: QueuedRunnerOptions): HarnessRunner {
 }
 
 /**
- * The newest runner options per game. The game's queue lives as long as the
- * app (T-20b's registry) but a party's agents can be closed and made again
- * (room disposed and recreated): the queue's callbacks always go to the
- * newest ones, never to a closed Board link or call-out router.
+ * Who the game's queue reports to. The queue lives as long as the app (T-20b's
+ * registry), one per game folder, but a party's agents can be closed and made
+ * again (room disposed and recreated), and two parties can track the same
+ * game. So every party's newest runner options are kept per game, each
+ * change is remembered with its party, and the queue's callbacks go to the
+ * change's own party (status, claims, merged ids) or to every party that
+ * runs the game (the live step and the queue's Board lines).
  */
-const latest = new WeakMap<object, Map<string, QueuedRunnerOptions>>();
+interface GameRoutes {
+  parties: Map<string, QueuedRunnerOptions>;
+  /** change id (Board task id) -> party id, while the change is in the queue. */
+  changes: Map<string, string>;
+}
+const routes = new WeakMap<object, Map<string, GameRoutes>>();
+
+function routesFor(o: QueuedRunnerOptions, slug: string): GameRoutes {
+  const games = routes.get(o.live.queues) ?? new Map<string, GameRoutes>();
+  routes.set(o.live.queues, games);
+  const r = games.get(slug) ?? { parties: new Map(), changes: new Map() };
+  games.set(slug, r);
+  return r;
+}
 
 /** The game's one queue (T-20b's registry), made on first use. */
-function queueFor(o: QueuedRunnerOptions, gameDir: string, log: (l: string) => void): MergeQueue {
+function queueFor(o: QueuedRunnerOptions, gameDir: string, log: (l: string) => void): { queue: MergeQueue; routes: GameRoutes } {
   const slug = gameDir.replace(/\/+$/, "").split("/").at(-1)!;
-  const mine = latest.get(o.live.queues) ?? new Map<string, QueuedRunnerOptions>();
-  latest.set(o.live.queues, mine);
-  mine.set(slug, { ...o, log });
-  const cur = () => mine.get(slug) ?? o;
-  return o.live.queues.get(slug, () => {
+  const r = routesFor(o, slug);
+  r.parties.set(o.partyId, { ...o, log });
+  const all = () => [...r.parties.values()];
+  const of = (changeId: string) => r.parties.get(r.changes.get(changeId) ?? "") ?? r.parties.get(o.partyId) ?? o;
+  const queue = o.live.queues.get(slug, () => {
     mkdirSync(o.workDir, { recursive: true });
     return {
       game: slug,
@@ -131,27 +153,53 @@ function queueFor(o: QueuedRunnerOptions, gameDir: string, log: (l: string) => v
       liveVersion: "v0",
       workDir: join(o.workDir, "queue", slug),
       gates: rebaseGate(o.godot, gameDir, () => {
-        const b = cur().live.lr.buildDir(cur().partyId);
-        return b ? join(b, ".godot", "global_script_class_cache.cfg") : undefined;
+        for (const p of all()) {
+          const b = p.live.lr.buildDir(p.partyId);
+          if (b) return join(b, ".godot", "global_script_class_cache.cfg");
+        }
+        return undefined;
       }),
-      live: { apply: (req) => named(cur().live.liveTarget(cur().partyId), cur().who).apply(req) },
-      claims: () => cur().claims(),
-      laneOwner: (laneId) => cur().owner(laneId),
-      onView: (v: QueueView) => {
-        for (const l of boardLines(v)) cur().status(l.agent, l.text, l.pct);
+      // Every party whose world runs this game gets the new version.
+      live: {
+        apply: async (req) => {
+          let out: Awaited<ReturnType<LiveTarget["apply"]>> = { ok: true, ms: 0 };
+          for (const p of all()) {
+            const one = await named(p.live.liveTarget(p.partyId), p.who).apply(req);
+            if (!one.ok) return one;
+            out = { ...one, ms: Math.max(out.ms ?? 0, one.ms ?? 0) };
+          }
+          return out;
+        },
       },
-      onMerged: (_version, changes) => cur().onMerged?.(changes.map((c) => c.id)),
+      claims: () => all().flatMap((p) => p.claims()),
+      laneOwner: (laneId) => all().map((p) => p.owner(laneId)).find((x) => x !== undefined),
+      onView: (v: QueueView) => {
+        // The queue's summary line goes to every party; a change's own line only to its party.
+        for (const l of boardLines(v)) {
+          const id = l.agent.startsWith("queue:") ? l.agent.slice("queue:".length) : undefined;
+          for (const p of id === undefined ? all() : [of(id)]) p.status(l.agent, l.text, l.pct);
+        }
+      },
+      onMerged: (_version, changes) => {
+        const byParty = new Map<QueuedRunnerOptions, string[]>();
+        for (const c of changes) {
+          const p = of(c.id);
+          byParty.set(p, [...(byParty.get(p) ?? []), c.id]);
+        }
+        for (const [p, ids] of byParty) p.onMerged?.(ids);
+      },
       onOutcome: (c, out) => {
         const l = outcomeLine(c, out);
-        cur().status(l.agent, l.text, l.pct);
+        of(c.id).status(l.agent, l.text, l.pct);
       },
       versionName: (n) => `m${n}`,
       // A party's lanes are a handful of friends: batch little, keep it moving.
       maxBatch: 3,
       roundEstimateMs: 20_000,
-      log: (l) => (cur().log ?? log)(l),
+      log: (l) => (all()[0]?.log ?? log)(l),
     };
   });
+  return { queue, routes: r };
 }
 
 /** The queue names a version's askers by owner id; the world's notices say their names. */
@@ -220,13 +268,22 @@ export function rebaseGate(godot: string | undefined, liveDir: string, classCach
         const classesMoved = scripts.some((f) => classNameOf(copy.get(f)) !== classNameOf(live.get(f)))
           || [...live.keys()].some((f) => f.endsWith(".gd") && !copy.has(f) && classNameOf(live.get(f)) !== "");
         const cache = classCache?.();
-        if (!classesMoved && cache && existsSync(cache)) {
+        // The world's build can be older than the folder (a class_name merged, restart not run yet): every
+        // class the folder declares must be in the cache, else import the copy.
+        const declared = [...live].filter(([f]) => f.endsWith(".gd")).map(([, d]) => classNameOf(d).replace(/^class_name\s+/, "")).filter(Boolean);
+        const cached = cache !== undefined && existsSync(cache) ? readFileSync(cache, "utf8") : undefined;
+        if (!classesMoved && cached !== undefined && declared.every((c) => cached.includes(`&"${c}"`))) {
           mkdirSync(join(input.copyDir, ".godot"), { recursive: true });
-          copyFileSync(cache, join(input.copyDir, ".godot", "global_script_class_cache.cfg"));
+          copyFileSync(cache!, join(input.copyDir, ".godot", "global_script_class_cache.cfg"));
         } else {
           await godotRun(godot, ["--headless", "--path", input.copyDir, "--import"], 180_000);
         }
-        const outs = await Promise.all(scripts.map((f) => godotRun(godot, ["--headless", "--path", input.copyDir, "--check-only", "--script", `res://${f}`], 60_000)));
+        // At most 4 Godots at once (each is 100-200 MB).
+        const outs: string[] = new Array(scripts.length);
+        let next = 0;
+        await Promise.all(Array.from({ length: Math.min(4, scripts.length) }, async () => {
+          for (let i = next++; i < scripts.length; i = next++) outs[i] = await godotRun(godot, ["--headless", "--path", input.copyDir, "--check-only", "--script", `res://${scripts[i]}`], 60_000);
+        }));
         // --script mode loads no autoloads, so "Identifier not found: <Autoload>" (a Compile Error) is noise; a parse error is not.
         outs.forEach((out, i) => errors.push(...out.split("\n").filter((l) => /Parse Error/.test(l)).map((l) => `${scripts[i]}: ${l.trim()}`)));
       }

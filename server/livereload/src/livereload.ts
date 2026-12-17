@@ -254,6 +254,11 @@ export class LiveReload {
     return p ? p.dirs.get(version ?? p.base) : undefined;
   }
 
+  /** T-26: the party's base builds, oldest first (the last is the one the world runs). */
+  bases(partyId: string): string[] {
+    return [...(this.parties.get(partyId)?.dirs.keys() ?? [])];
+  }
+
   /** One label for what a party's world runs: "v3", or "v3+2" with two live patches. */
   label(partyId: string): string | undefined {
     const p = this.parties.get(partyId);
