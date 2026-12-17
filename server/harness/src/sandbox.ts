@@ -80,7 +80,8 @@ export function prlimitAvailable(): boolean {
   return spawnSync("prlimit", ["--version"], { stdio: "ignore" }).status === 0;
 }
 
-const OUTPUT_CAP = 4 * 1024 * 1024;
+/** Output kept per stream; anything past it is dropped. */
+export const OUTPUT_CAP = 4 * 1024 * 1024;
 
 export async function runSandboxed(cmd: string, args: string[], opts: SandboxOptions): Promise<SandboxResult> {
   const env: Record<string, string> = {};

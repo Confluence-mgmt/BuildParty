@@ -133,7 +133,9 @@ each PR as `https://pr-<number>.<project>.pages.dev/`.
 - **Gates follow-ups (proposals, not done in T-07).** Flag weakened or
   deleted tests in the worker diff at the build gate (listed for T-07 above,
   but the task file does not include it); a model-driven exploratory
-  playtest behind the `Playtester` interface; multiplayer playtests and
+  playtest behind the `Playtester` interface; proof from outside the game
+  process (the gates grab the Xvfb screen and player state themselves, since
+  game code shares the playtester's process; see 0007 item 5); multiplayer playtests and
   human playtest notes (M2); turn debug-log Rules into executable proactive
   checks once three entries share an error code.
 - **Harness follow-ups.** Multi-frame screenshots for motion criteria (Genex

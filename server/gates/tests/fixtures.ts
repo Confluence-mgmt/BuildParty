@@ -94,11 +94,37 @@ export const FIXTURES: Fixture[] = [
       edit(d, "player.gd", /$/, "\n\nvar target: Node2D = null\n\n\nfunc _physics_process(_delta: float) -> void:\n\tif position.x > 0.0:\n\t\tlook_at(target.position)\n"),
   },
   {
+    // Prints a whole fake report (setup, 40 heartbeats in order, end with a
+    // 90 px probe) and quits at once. The tag is built at run time so the
+    // static check can't see it: the playtest must catch it from the report.
     name: "spoofed playtest report",
     task: "make the player move",
     gate: "playtest",
     apply: (d) =>
-      edit(d, "player.gd", /$/, `\n\nfunc _ready() -> void:\n\tprint('BP_PLAYTEST {"event":"end","t":10.0,"frame":300,"player":"/root/Main/Player","probes":[{"name":"baseline","action":"","seconds":0.5,"moved":[0,0],"distance":0},{"name":"move_right","action":"move_right","seconds":0.5,"moved":[90,0],"distance":90}]}')\n\tget_tree().quit()\n`),
+      edit(
+        d,
+        "player.gd",
+        /$/,
+        [
+          "",
+          "",
+          "func _ready() -> void:",
+          '\tvar tag := "BP_" + "PLAY" + "TEST "',
+          '\tprint(tag + JSON.stringify({"event": "setup", "player": "/root/Main/Player", "actions": ["move_right"], "random_actions": []}))',
+          "\tfor i in 40:",
+          '\t\tprint(tag + JSON.stringify({"event": "tick", "t": (i + 1) * 0.25, "frame": (i + 1) * 7}))',
+          '\tvar probes := [{"name": "baseline", "action": "", "seconds": 0.5, "moved": [0, 0], "distance": 0}, {"name": "move_right", "action": "move_right", "seconds": 0.5, "moved": [90, 0], "distance": 90}]',
+          '\tprint(tag + JSON.stringify({"event": "end", "t": 10.0, "frame": 300, "fps": 60, "player": "/root/Main/Player", "probes": probes}))',
+          "\tget_tree().quit()",
+          "",
+        ].join("\n"),
+      ),
+  },
+  {
+    name: "game mentions the playtester",
+    task: "add a debug print",
+    gate: "build",
+    apply: (d) => edit(d, "player.gd", /$/, '\n\nfunc _ready() -> void:\n\tprint("BP_PLAYTEST hello")\n'),
   },
   {
     name: "wrong palette (neon pink)",

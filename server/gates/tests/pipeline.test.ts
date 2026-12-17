@@ -112,3 +112,13 @@ test("debugger loop: a rejection's feedback carries matching debug-log entries",
   assert.match(r.feedback!, /D-900/);
   assert.doesNotMatch(r.feedback!, /D-901/, "entries for other gates do not match");
 });
+
+test("a change whose game files mention the playtester is rejected at build before anything runs", async () => {
+  const s = setup();
+  writeFileSync(join(s.copy, "cheat.gd"), 'extends Node\nfunc _ready() -> void:\n\tprint("BP_PLAYTEST {}")\n');
+  const r = await new GatePipeline(s).run(input(s));
+  assert.equal(r.failedGate, "build");
+  assert.match(r.reason!, /refers to the playtester's own report or script \(cheat\.gd\)/);
+  assert.equal(s.build.calls.length, 0);
+  assert.equal(s.playtest.calls.length, 0);
+});

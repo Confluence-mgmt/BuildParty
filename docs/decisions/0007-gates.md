@@ -33,12 +33,20 @@ with a playtester and a debugger loop.
 4. **Any error line fails the playtest** (threshold 0, the same rule as the
    CI screenshot step). A crash or hang is detected from the exit status
    and the last heartbeat (every 0.25 s of game time).
-5. **The game can print the playtester's own report lines** (same
-   process). A nonce does not help: autoloads run before `playtest.gd`
-   and can read any env var, file or argument handed to it (checked on
-   4.6.3). So the report is trusted only when it is intact: exactly one
-   start, setup and end, heartbeats strictly in order and leading up to the
-   end, clean exit. A game that prints our tag fails closed.
+5. **The game shares the playtester's process**, so its report is
+   checked, not trusted. A nonce does not help: autoloads run before
+   `playtest.gd` and can read any env var, file or argument handed to it
+   (checked on 4.6.3). Instead: a change whose game files mention the
+   report tag or script is rejected at build; any malformed tag line, a
+   duplicate start, setup, end or final line, out-of-order heartbeats, or
+   output past the sandbox cap fails the playtest; and the end line must
+   match the `final` line `_finalize()` prints with the frame the engine
+   really reached on quit. **Limit:** this raises the bar, it is not a
+   guarantee. Game code can still reach the playtester's variables through
+   `get_tree()`. The real fix is proof from outside the process (the gates
+   grabbing the Xvfb screen and player state themselves); that is a
+   proposed follow-up, needed before untrusted players' changes run on
+   shared hosts.
 6. **The reviewer is the T-05 judge grown up**: still one structured
    Messages API call, still code-blind, now also given the style bible,
    the frame contact sheet and the playtester's measured findings. Of the

@@ -7,7 +7,7 @@ import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { GodotChecks, needsVirtualDisplay, REPO_ROOT, tail } from "../../harness/src/checks.ts";
-import { runSandboxed } from "../../harness/src/sandbox.ts";
+import { OUTPUT_CAP, runSandboxed } from "../../harness/src/sandbox.ts";
 import type { MoveProbe, PlaytestCheck, PlaytestReport, Playtester } from "./types.ts";
 
 const WITH_DISPLAY = join(REPO_ROOT, "scripts/ci/with-display.sh");
@@ -53,7 +53,8 @@ export class GodotPlaytester implements Playtester {
     const [cmd, args] = headless || process.env.DISPLAY ? [godot, godotArgs] : ["bash", [WITH_DISPLAY, godot, ...godotArgs]];
     const box = this.checks.sandbox(copyDir, outDir, logPath);
     const r = await runSandboxed(cmd, args, { ...box, cwd: copyDir, timeoutMs: this.opts.timeoutMs ?? 180_000, cpuSeconds: 600 });
-    return evaluate(r.stdout + "\n" + r.stderr, { code: r.code, signal: r.signal, timedOut: r.timedOut }, {
+    const truncated = r.stdout.length >= OUTPUT_CAP || r.stderr.length >= OUTPUT_CAP;
+    return evaluate(r.stdout + "\n" + r.stderr, { code: r.code, signal: r.signal, timedOut: r.timedOut, truncated }, {
       seconds,
       maxErrors: this.opts.maxErrors ?? 0,
       logPath,
@@ -66,23 +67,43 @@ interface Exit {
   code: number | null;
   signal: string | null;
   timedOut: boolean;
+  /** Output hit the sandbox's cap, so lines may be missing. */
+  truncated?: boolean;
 }
 
 type Event = Record<string, unknown> & { event: string };
 
+export interface ParsedEvents {
+  events: Event[];
+  /** Lines holding our tag that are not exactly one well-formed event. */
+  malformed: number;
+}
+
 export function parseEvents(output: string): Event[] {
+  return parseReport(output).events;
+}
+
+export function parseReport(output: string): ParsedEvents {
   const events: Event[] = [];
+  let malformed = 0;
   for (const line of output.split("\n")) {
     const i = line.indexOf(TAG);
     if (i < 0) continue;
+    // Only "BP_PLAYTEST {json}" on its own line counts; anything else holding
+    // the tag (a prefix glued onto our line, broken JSON) is tampering.
+    if (i !== 0) {
+      malformed++;
+      continue;
+    }
     try {
-      const e = JSON.parse(line.slice(i + TAG.length));
-      if (e && typeof e.event === "string") events.push(e);
+      const e = JSON.parse(line.slice(TAG.length));
+      if (e && typeof e === "object" && typeof e.event === "string") events.push(e);
+      else malformed++;
     } catch {
-      /* a game printing our tag: ignore the line */
+      malformed++;
     }
   }
-  return events;
+  return { events, malformed };
 }
 
 /** Error lines from the run, minus our own event lines. Deduplicated, at most 20. */
@@ -104,7 +125,7 @@ export function evaluate(
   exit: Exit,
   o: { seconds: number; maxErrors: number; logPath: string; headless: boolean },
 ): PlaytestReport {
-  const events = parseEvents(output);
+  const { events, malformed } = parseReport(output);
   const start = events.find((e) => e.event === "start");
   const end = events.find((e) => e.event === "end");
   const setup = events.find((e) => e.event === "setup");
@@ -164,7 +185,10 @@ export function evaluate(
   // before playtest.gd, so no secret can be handed to it that a game could not
   // read first. Instead, playtest.gd's own lines always appear, so any game-made
   // start, setup or end shows up as a duplicate, and fake ticks break the order.
-  const tampered = tamperReason(events);
+  const tampered =
+    (exit.truncated && "The game printed so much output that the playtest report could not be read (output cap reached).") ||
+    (malformed && `The playtest report was tampered with: ${malformed} malformed playtester line(s).`) ||
+    tamperReason(events, exit);
   if (tampered) checks.unshift({ name: "report-intact", ok: false, detail: tampered });
 
   const failed = checks.find((c) => !c.ok);
@@ -192,8 +216,8 @@ export function evaluate(
   };
 }
 
-export function tamperReason(events: Event[]): string | undefined {
-  for (const kind of ["start", "setup", "end", "sequence"]) {
+export function tamperReason(events: Event[], exit: Exit = { code: 0, signal: null, timedOut: false }): string | undefined {
+  for (const kind of ["start", "setup", "end", "sequence", "final"]) {
     const n = events.filter((e) => e.event === kind).length;
     if (n > 1) return `The playtest report was tampered with: ${n} "${kind}" lines (the game printed playtester lines itself).`;
   }
@@ -204,6 +228,15 @@ export function tamperReason(events: Event[]): string | undefined {
   const end = events.find((e) => e.event === "end");
   if (end && (!ts.length || Number(end.t) - ts.at(-1)! > 0.5)) {
     return "The playtest report was tampered with: it ends without the heartbeats leading up to the end.";
+  }
+  // playtest.gd prints "final" from _finalize() on every clean quit, with the
+  // frame it really reached. The end line must agree with it.
+  const final = events.find((e) => e.event === "final");
+  if (end && exit.code === 0 && !exit.timedOut) {
+    if (!final) return "The playtest report was tampered with: the engine's final line is missing.";
+    if (Number(final.frame) !== Number(end.frame) || Math.abs(Number(final.t) - Number(end.t)) > 0.001) {
+      return `The playtest report was tampered with: it claims frame ${String(end.frame)}, but the game quit at frame ${String(final.frame)}.`;
+    }
   }
   return undefined;
 }

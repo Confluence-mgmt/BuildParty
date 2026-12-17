@@ -2,9 +2,10 @@
 // that fails any gate is rejected with the failing gate's name and a reason
 // in plain words; later gates are skipped. The harness merges only accepted
 // changes (server/harness/src/harness.ts).
-import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readGameSoul } from "../../harness/src/checks.ts";
+import { changedFiles } from "../../harness/src/workspace.ts";
 import { verdictPasses } from "../../harness/src/harness.ts";
 import type { CheckResult, Usage, Verdict } from "../../harness/src/types.ts";
 import { appendEntry, DEBUG_LOG, formatEntries, matchEntries, readEntries, signatureOf } from "./debuglog.ts";
@@ -48,6 +49,15 @@ export class GatePipeline implements GateRunner {
       writeFileSync(join(input.outDir, "gates.json"), JSON.stringify(report, null, 2) + "\n");
       return report;
     };
+
+    // 0. Game files may not touch the playtester's report or its script
+    //    (cheap static check; the playtest also checks the report itself).
+    const meddling = playtesterReferences(input.gameDir, input.copyDir);
+    if (meddling.length) {
+      const reason = `The change refers to the playtester's own report or script (${meddling.join(", ")}); games may not.`;
+      outcomes.push({ gate: "build", ok: false, reason });
+      return finish({ accepted: false, failedGate: "build", reason, screenshots: [] });
+    }
 
     // 1. Build check.
     const build = await this.gates.build.run(input.copyDir, join(input.outDir, "build"));
@@ -128,6 +138,20 @@ let protocol: string | undefined;
 /** The debugger role's instructions (agents/debugger), handed to the next worker attempt. */
 function debuggerProtocol(): string {
   return (protocol ??= `How to fix it:\n${loadGateAgent("debugger").prompt}`);
+}
+
+const TEXT_FILE = /\.(gd|gdshader|tscn|tres|cfg|godot|json|md|txt|import|gdextension)$/i;
+const PLAYTESTER_MARKS = /BP_PLAYTEST|playtest\.gd/;
+
+/** Text files the change added or edited that mention the playtester's report or script. */
+export function playtesterReferences(gameDir: string, copyDir: string): string[] {
+  const c = changedFiles(gameDir, copyDir);
+  return [...c.added, ...c.modified].filter((rel) => {
+    if (!TEXT_FILE.test(rel) || rel.startsWith("addons/buildparty_ci/")) return false;
+    const abs = join(copyDir, rel);
+    if (lstatSync(abs).size > 2_000_000) return false;
+    return PLAYTESTER_MARKS.test(readFileSync(abs, "utf8"));
+  });
 }
 
 const STEP_WORDS: Record<string, string> = {

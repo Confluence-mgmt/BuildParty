@@ -15,11 +15,12 @@ const probes = (moved: number) => [
   { name: "move_right", action: "move_right", seconds: 0.5, moved: [moved, 0], distance: moved },
 ];
 const end = (moved = 120) => ev({ event: "end", t: 10, frame: 300, fps: 200, player: "/root/Main/Player", probes: probes(moved) });
+const final = (frame = 300, t = 10) => ev({ event: "final", t, frame });
 const opts = { seconds: 10, maxErrors: 0, logPath: "/x/playtest.log", headless: true };
 const ok = { code: 0, signal: null, timedOut: false };
 
 test("a clean run passes every check", () => {
-  const r = evaluate([start, setup, ticks(10), end()].join("\n"), ok, opts);
+  const r = evaluate([start, setup, ticks(10), end(), final()].join("\n"), ok, opts);
   assert.equal(r.ok, true, r.reason);
   assert.deepEqual(r.checks.map((c) => c.name), ["started", "no-crash", "no-errors", "main-loop", "player-moves"]);
 });
@@ -37,7 +38,7 @@ test("a hang is a failure", () => {
 });
 
 test("error lines fail the run even when it finishes", () => {
-  const r = evaluate([start, setup, "SCRIPT ERROR: Invalid access to property 'x'", ticks(10), end()].join("\n"), ok, opts);
+  const r = evaluate([start, setup, "SCRIPT ERROR: Invalid access to property 'x'", ticks(10), end(), final()].join("\n"), ok, opts);
   assert.equal(r.ok, false);
   assert.match(r.reason, /1 error line\(s\) while playing/);
 });
@@ -46,12 +47,12 @@ test("a player that does not respond to input fails; one that does passes", () =
   assert.equal(moveCheck(probes(30), "/root/Main/Player").ok, false);
   assert.match(moveCheck(probes(30), "/root/Main/Player").detail, /can't move/);
   assert.equal(moveCheck(probes(120), "/root/Main/Player").ok, true);
-  const r = evaluate([start, setup, ticks(10), end(30)].join("\n"), ok, opts);
+  const r = evaluate([start, setup, ticks(10), end(30), final()].join("\n"), ok, opts);
   assert.match(r.reason, /^The player can't move/);
 });
 
 test("no player node or no movement actions: movement is skipped, not failed", () => {
-  const r = evaluate([start, ev({ event: "setup", player: "", actions: [] }), ticks(10), ev({ event: "end", t: 10, frame: 300, probes: [] })].join("\n"), ok, opts);
+  const r = evaluate([start, ev({ event: "setup", player: "", actions: [] }), ticks(10), ev({ event: "end", t: 10, frame: 300, probes: [] }), final()].join("\n"), ok, opts);
   assert.equal(r.ok, true);
   assert.equal(r.checks.find((c) => c.name === "player-moves")?.skipped, true);
 });
@@ -59,7 +60,7 @@ test("no player node or no movement actions: movement is skipped, not failed", (
 test("a game that prints our tag itself cannot fake a pass", () => {
   // A valid spoofed end (player "moves" 50 px) before the real end (0 px), clean exit.
   const spoof = ev({ event: "end", t: 10, frame: 300, player: "/root/Main/Player", probes: probes(200) });
-  let r = evaluate([start, setup, spoof, ticks(10), end(30)].join("\n"), ok, opts);
+  let r = evaluate([start, setup, spoof, ticks(10), end(30), final()].join("\n"), ok, opts);
   assert.equal(r.ok, false);
   assert.match(r.reason, /tampered with: 2 "end" lines/);
   // A spoofed end on its own, then an early clean quit: no heartbeats lead up to it.
@@ -67,12 +68,30 @@ test("a game that prints our tag itself cannot fake a pass", () => {
   assert.equal(r.ok, false);
   assert.match(r.reason, /tampered with: it ends without the heartbeats/);
   // Fake heartbeats interleaved with the real ones break the order.
-  r = evaluate([start, setup, ticks(2), ev({ event: "tick", t: 9.75, frame: 290 }), ticks(10), end()].join("\n"), ok, opts);
+  r = evaluate([start, setup, ticks(2), ev({ event: "tick", t: 9.75, frame: 290 }), ticks(10), end(), final()].join("\n"), ok, opts);
   assert.equal(r.ok, false);
   assert.match(r.reason, /out of order/);
-  // Broken JSON after our tag is ignored, and a crash still fails.
-  r = evaluate([start, setup, ticks(10), "BP_PLAYTEST {not json", end()].join("\n"), { code: 134, signal: null, timedOut: false }, opts);
+  // A whole fake report (setup, heartbeats in order, end) then an early quit:
+  // the engine's final line shows the frame really reached.
+  const fakeSetup = ev({ event: "setup", player: "/root/Main/Player", actions: ["move_right"] });
+  r = evaluate([start, fakeSetup, ticks(10), spoof, final(2, 0.07)].join("\n"), ok, opts);
   assert.equal(r.ok, false);
+  assert.match(r.reason, /claims frame 300, but the game quit at frame 2/);
+  // Same, with the game also printing its own final line: a duplicate.
+  r = evaluate([start, fakeSetup, ticks(10), spoof, final(), final(2, 0.07)].join("\n"), ok, opts);
+  assert.match(r.reason, /2 "final" lines/);
+  // No final line at all on a clean exit.
+  r = evaluate([start, setup, ticks(10), end()].join("\n"), ok, opts);
+  assert.match(r.reason, /final line is missing/);
+  // A tag glued in front of our real line, or broken JSON after the tag: tampering, not ignored.
+  r = evaluate([start, setup, ticks(10), "BP_PLAYTEST " + end(), final()].join("\n"), ok, opts);
+  assert.match(r.reason, /1 malformed playtester line/);
+  r = evaluate([start, setup, ticks(10), "BP_PLAYTEST {not json", end(), final()].join("\n"), ok, opts);
+  assert.match(r.reason, /malformed/);
+  // Flooding the output past the sandbox cap hides real lines: fail.
+  r = evaluate([start, setup, ticks(10), end(), final()].join("\n"), { ...ok, truncated: true }, opts);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /output cap reached/);
 });
 
 function png(w: number, h: number, rgb: [number, number, number]): Buffer {

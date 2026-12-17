@@ -293,5 +293,12 @@ func _vec(v: Variant) -> Array:
 	return [snappedf(v.x, 0.001), snappedf(v.y, 0.001)]
 
 
+## Runs on every exit through quit(), including a game's own get_tree().quit():
+## the frame and time this process really reached. The gates require it to
+## match the end line, so a report printed by the game cannot end early.
+func _finalize() -> void:
+	_emit({"event": "final", "t": snappedf(_t, 0.01), "frame": _frame})
+
+
 func _emit(d: Dictionary) -> void:
 	print(TAG + JSON.stringify(d))
