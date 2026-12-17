@@ -145,3 +145,27 @@ legend { font-weight: 700; padding: 0 4px; }
 .mic { background: var(--card); color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; padding: 4px 8px; }
 .mic-note { font-size: 9px; font-weight: 400; }
 .loading { padding: 24px 16px; }
+
+/* T-15: phase banner, realize votes, plan approval, play link */
+.phase-banner { padding: 10px 14px; margin: 0 0 10px; border-radius: var(--radius); background: var(--panel); border: 1px solid var(--line); }
+.phase-row { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.phase-name { font-weight: 800; color: var(--accent); }
+.game-name { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.phase-line { margin: 4px 0 6px; }
+a.button, .play-link { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 14px; border-radius: var(--radius); background: var(--good); color: #111; font-weight: 800; text-decoration: none; }
+.now .section { background: var(--panel); border: 1px solid var(--accent); border-radius: var(--radius); padding: 12px; }
+.realize-vote .question { font-weight: 700; }
+.realize-vote .options { display: grid; gap: 8px; margin: 8px 0; }
+.realize-vote .options.with-frames { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.realize-vote .options li { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.realize-vote .option { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; width: 100%; text-align: left; background: var(--card); color: var(--text); border: 2px solid var(--line); font-weight: 600; }
+.realize-vote .option.mine { border-color: var(--accent); }
+.realize-vote .option img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; }
+.realize-vote .letter { font-weight: 800; color: var(--accent); }
+.realize-vote .label { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
+.realize-vote .count { font-size: 13px; color: var(--muted); }
+.realize-vote .lock { align-self: flex-end; font-size: 13px; color: var(--muted); }
+.plan-approval .plan-lanes li, .plan-approval .rejections li { margin: 4px 0; overflow-wrap: anywhere; }
+.plan-approval .rejections li { color: var(--bad); }
+.plan-approval .approvals { color: var(--good); }
+.plan-approval .reject { margin-top: 8px; }

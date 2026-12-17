@@ -4,7 +4,7 @@
 // path works with no model at all (built-in options, rule-based lanes).
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type Anthropic from "@anthropic-ai/sdk";
+import Anthropic from "@anthropic-ai/sdk";
 
 export const MODELS = { artDirector: "claude-sonnet-5-5", producer: "claude-opus-5-5" } as const;
 
@@ -51,4 +51,9 @@ export function systemPrompt(role: "producer" | "art-director"): string {
   const agent = body(`agents/${role}/AGENT.md`);
   if (role === "producer") return agent;
   return `${agent}\n\n<art_direction_skill>\n${body(".claude/skills/art-direction/SKILL.md")}\n</art_direction_skill>`;
+}
+
+/** A real Claude client for the Art Director and Producer (needs ANTHROPIC_API_KEY). */
+export function claudeClient(): ParseClient {
+  return new Anthropic().messages;
 }

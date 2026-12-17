@@ -1,0 +1,159 @@
+/**
+ * T-15: three friends through the real party server with the real agents
+ * (buddies, Director, realize together, dry build): pitches, merge, vote,
+ * GameSoul, realize votes, style frames, lanes, plan approval, a dry harness
+ * run on a kit, a play link. party-flow.test.ts runs it with scripted fake
+ * models; tests/live/party.live.test.ts with real Claude (`make party-live`).
+ */
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Session } from "@buildparty/protocol";
+import { partyAgents } from "../src/agents.ts";
+import type { ModelMode } from "../src/config.ts";
+import { createPartyServer } from "../src/server.ts";
+import { Friend, postJson, testConfig, until } from "./helpers.ts";
+
+type F = Friend & { session?: Session };
+
+function watchSession(f: Friend): F {
+  const g = f as F;
+  f.room.onMessage("session", (m: { session: Session }) => (g.session = m.session));
+  return g;
+}
+
+/** Chat with the buddy until it has posted this friend's pitch: the warm-up, the pitch, defaults, then yes to consent. */
+async function pitch(f: F, idea: string, k: number): Promise<void> {
+  const me = f.welcome!.memberId;
+  const script = ["I like cozy games", idea, "ok", "ok", "ok", "ok", "ok", "ok"];
+  for (let i = 0; i < 20; i++) {
+    if (f.board!.cards.some((c) => c.authorId === me && c.kind === "pitch")) return;
+    const last = f.buddy.filter((b) => b.memberId === me).at(-1)?.text ?? "";
+    const n = f.buddy.length;
+    f.send({ type: "chat-to-buddy", text: /May I post|post it/i.test(last) ? "yes" : script.shift() ?? "ok" });
+    await until(() => f.buddy.length > n || f.board!.cards.some((c) => c.authorId === me && c.kind === "pitch"), "a buddy reply", 10_000 * k);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error(`no pitch from ${me}: ${f.buddy.map((b) => b.text).join(" | ")}`);
+}
+
+export interface PartyRun {
+  models: ModelMode;
+  budgetUsd: number;
+  /** Multiplies every wait (real models are slower than fakes). */
+  slow?: number;
+  log?: (line: string) => void;
+}
+
+/** The whole three-friend flow; throws on the first broken step. */
+export async function runThreeFriends(o: PartyRun): Promise<void> {
+  const k = o.slow ?? 1;
+  const root = mkdtempSync(join(tmpdir(), "bp-party-"));
+  const config = await testConfig({
+    gamesDir: join(root, "games"),
+    playDir: join(root, "play"),
+    models: o.models,
+    waits: { pitchMs: 60_000, voteMs: 60_000, reviewMs: 60_000, questionMs: 60_000 },
+  });
+  const base = `http://127.0.0.1:${config.port}`;
+  const ws = `ws://127.0.0.1:${config.port}`;
+  const app = createPartyServer(config, {
+    agents: (store) => partyAgents({ config, store, publicUrl: base, log: o.log ?? (() => undefined) }),
+    chatRate: { perSecond: 100, burst: 100 },
+    rate: { perSecond: 100, burst: 100 },
+  });
+  await app.listen();
+  const friends: F[] = [];
+  try {
+    const created = await postJson(base, "/parties", { hostName: "Ana", budgetUsd: o.budgetUsd, mode: "everyone" });
+    const { partyId, hostToken, inviteToken } = created.json;
+    const ana = watchSession(await Friend.join(ws, partyId, { name: "Ana", hostToken }));
+    const ben = watchSession(await Friend.join(ws, partyId, { name: "Ben", inviteToken }));
+    const cy = watchSession(await Friend.join(ws, partyId, { name: "Cy", inviteToken }));
+    friends.push(ana, ben, cy);
+    for (const f of friends) await f.ready();
+    await until(() => friends.every((f) => f.session), "a session message on join");
+
+    // --- ideate: everyone pitches through their buddy
+    ana.send({ type: "start-phase", phase: "ideate" });
+    await until(() => friends.every((f) => f.board?.party.phase === "ideate"), "ideate");
+    await pitch(ana, "A cozy co-op game where we grow glowing mushrooms in a cave", k);
+    await pitch(ben, "A top-down arena where we hold off a swarm of tiny robots", k);
+    await pitch(cy, "A puzzle game where we push crates onto plates to open doors", k);
+
+    // --- the Director merges; everyone votes for the first merged card
+    const merged = await until(() => ana.board!.cards.filter((c) => c.kind === "merged" && c.authorId === "director"), "merged cards", 20_000 * k).then(async () => {
+      await until(() => ana.session?.director?.stage === "vote", "the Director's vote", 20_000 * k);
+      return ana.board!.cards.filter((c) => c.kind === "merged");
+    });
+    assert.ok(merged.length >= (o.models === "fake" ? 2 : 1) && merged.length <= 3, `2 or 3 merged cards, got ${merged.length}`);
+    for (const f of friends) f.send({ type: "vote", cardId: merged[0].id, value: 1 });
+
+    // --- GameSoul written, party in realize, game named on the Board
+    await until(() => ana.board!.party.phase === "realize" && ana.board!.party.gameSlug, "realize with a game slug", 30_000 * k);
+    const slug = ana.board!.party.gameSlug!;
+    assert.ok(existsSync(join(config.gamesDir, slug, ".buildparty", "GameSoul.md")), "GameSoul.md written");
+
+    // --- realize: every question by vote ("ok" = recommended; Ben picks b once)
+    let styleSeen = false;
+    for (let i = 0; i < 12; i++) {
+      const q = await until(() => (ana.session?.stage !== "questions" ? "done" : ana.session?.question), "a realize question or the plan", 30_000 * k);
+      if (q === "done") break;
+      if (q.step === "artStyle") {
+        styleSeen = true;
+        assert.equal(ana.session!.styleOptions?.length, 3, "three style options");
+        await until(() => ana.board!.cards.filter((c) => c.id.startsWith("style-") && c.imageUrl).length === 3, "three style frame cards");
+        const frame = ana.board!.cards.find((c) => c.id.startsWith("style-"))!;
+        const img = await fetch(frame.imageUrl!);
+        assert.equal(img.status, 200, `style frame served: ${frame.imageUrl}`);
+        assert.equal(img.headers.get("content-type"), "image/png");
+      }
+      for (const f of friends) f.send({ type: "realize-vote", answer: f === ben && q.step === "audioMood" ? "b" : "ok" });
+      await until(() => ana.session?.question?.step !== q.step, `question ${q.step} settled`, 15_000 * k);
+    }
+    assert.ok(styleSeen, "the style question was asked");
+    await until(() => ana.session?.stage === "approval", "the plan waits for approval", 30_000 * k);
+    assert.ok((ana.session!.answers?.length ?? 0) >= 5, "realize answers recorded");
+    assert.ok(ana.board!.lanes.length >= 3 && ana.board!.tasks.length >= 1, "lanes and tasks on the Board");
+
+    // --- lanes: Cy claims a lane the Director still holds (or releases and reclaims one of theirs)
+    const free = ana.board!.lanes.find((l) => l.ownerId === "director");
+    if (free) {
+      cy.send({ type: "claim-lane", laneId: free.id });
+      await until(() => ana.board!.lanes.find((l) => l.id === free.id)?.ownerId === cy.welcome!.memberId, "Cy owns a lane");
+    }
+    // A taken lane is a friendly conflict, not a crash.
+    const taken = ana.board!.lanes.find((l) => l.ownerId && l.ownerId !== "director" && l.ownerId !== ben.welcome!.memberId);
+    if (taken) {
+      ben.send({ type: "claim-lane", laneId: taken.id });
+      await until(() => ben.buddy.some((b) => /already owns/.test(b.text)), "Ben hears the lane is taken");
+    }
+
+    // --- approval: a majority approves (everyone mode)
+    ana.send({ type: "approve-plan" });
+    ben.send({ type: "approve-plan" });
+    await until(() => ana.board!.party.planApproved, "plan approved", 15_000 * k);
+
+    // --- dry build: the harness runs each task; everyone gets the play link
+    const build = await until(() => (["built", "failed"].includes(ana.session?.stage ?? "") ? ana.session!.build : undefined), "the build", 180_000 * k);
+    assert.equal(build.status, "done", JSON.stringify(build));
+    assert.equal(build.playUrl, `/play/${slug}/`);
+    await until(() => friends.every((f) => f.session?.build?.playUrl === build.playUrl), "everyone has the play link");
+    assert.ok(ana.board!.tasks.filter((t) => t.status === "done").length >= 1, "tasks done on the Board");
+    assert.equal(ana.board!.party.phase, "play");
+    const page = await fetch(base + build.playUrl);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /Dry build/);
+    assert.ok(friends.every((f) => f.buddy.some((b) => /play link/.test(b.text))), "every buddy announces the play link");
+
+    // Buddy memory is in SQLite.
+    const saved = app.store.loadBuddy(partyId, ben.welcome!.memberId) as { data: { posted: string[] } };
+    assert.ok(saved.data.posted.length >= 1, "Ben's buddy memory saved");
+    assert.equal(friends.reduce((n, f) => n + f.invalid.length, 0), 0, "every server message is protocol-valid");
+    assert.ok(readFileSync(join(config.gamesDir, slug, ".buildparty", "plan.json"), "utf8").includes('"lanes"'));
+  } finally {
+    for (const f of friends) await f.room.leave().catch(() => undefined);
+    await app.close();
+  }
+}

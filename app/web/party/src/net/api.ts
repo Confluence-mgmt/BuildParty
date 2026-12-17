@@ -1,3 +1,4 @@
+import type { PartyMode } from "@buildparty/protocol";
 import { partyServerUrl } from "./config";
 
 export interface CreatedParty {
@@ -15,7 +16,7 @@ export interface InviteInfo {
 
 /** The party server's HTTP side (T-10: POST /parties, GET /invite/:token). */
 export interface PartyApi {
-  createParty(hostName: string): Promise<CreatedParty>;
+  createParty(hostName: string, mode?: PartyMode): Promise<CreatedParty>;
   resolveInvite(token: string): Promise<InviteInfo>;
 }
 
@@ -35,11 +36,11 @@ async function json<T>(res: Response): Promise<T> {
 
 export function httpApi(base = partyServerUrl()): PartyApi {
   return {
-    async createParty(hostName) {
+    async createParty(hostName, mode) {
       const res = await fetch(`${base}/parties`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ hostName }),
+        body: JSON.stringify(mode ? { hostName, mode } : { hostName }),
       });
       return json<CreatedParty>(res);
     },

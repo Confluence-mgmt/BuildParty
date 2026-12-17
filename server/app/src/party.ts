@@ -29,6 +29,7 @@ const ACTIONS = {
   claimPath: board.claimPath,
   releaseClaims: board.releaseClaims,
   pushStatus: board.pushStatus,
+  setGameSlug: board.setGameSlug,
   /** A client message from a member: `{actorId, message}`. */
   client: (state: BoardState, input: unknown): ActionResult => {
     const { actorId, message } = (input ?? {}) as { actorId?: unknown; message?: unknown };
