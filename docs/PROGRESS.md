@@ -61,6 +61,19 @@ Every PR updates this file. Workers: read this first, then your task file in
 
 ## In progress
 
+- T-55 (persona playtest agents, [task](tasks/T-55-persona-playtests.md),
+  [feature page](features/persona-playtests.md)). Dry harness done:
+  `tools/persona-playtest/` (Claude personas drive one Playwright context
+  each from the screenshot, the accessibility tree and a numbered list of
+  visible controls; automatic silent-wait, dead-end, content-level and page
+  error notes; code-made findings re-rated by Haiku on live runs; report plus
+  `findings.json` in `docs/ux-findings/`), personas and scenarios in
+  `evals/personas/`, `make persona-test` in `make test` ($0),
+  `make persona-playtest SCENARIO=...` and the manual `persona-playtest`
+  workflow (paid). Dry calibration on the fixture found 3 of 3 seeded bugs.
+  Left: the first live run of all three scenarios plus `calibrate` after T-47
+  merges (about $25 to $35 in all; log each in docs/spend-log.md).
+
 - T-08 (end to end). Done so far: the lead's plan fix (PR #10; the first
   live harness runs ended at $0 because the lead's guard denied the Agent
   SDK's `StructuredOutput` tool), and the pipeline PR: `server/e2e/`
@@ -332,6 +345,21 @@ restore work. Models are mocked: CI spends $0. Local run Dec 17 2026: 2.9 min.
   now fails).
 - Gallery builds cannot keep Godot `user://` saves (sandboxed frame, no
   storage): known since T-29, the kits still start and play alone.
+
+## T-55: persona playtests, notes for the next worker
+
+- Live run after T-47: start the stack with live models (the workflow does
+  `docker run -e BUILDPARTY_MODELS=live`), then run `calibrate` first; if
+  fewer than 2 of 3 seeds are found, tune the persona prompts in
+  `evals/personas/*.md` (not the matchers), and re-judge stored transcripts
+  with `rejudge --live` (Haiku, cents) before paying for new runs.
+- Seeds hook in through `seed_targets` (button label, `POST **/parties`,
+  `**/invite/**`). If UI-1 or later tasks rename "Start a party" or move those
+  routes, update the scenario's `seed_targets`, not the harness.
+- The page-side scripts are sent as strings (`pageScript` in `see.ts`)
+  because tsx adds a `__name` helper that doesn't exist in the page.
+- New personas (a remixer, a Roblox fan) are a new `.md` plus a scenario JSON;
+  `config.test.ts` pins the current scenario list, update it there.
 
 ## T-41: rate limits, notes for the next worker
 

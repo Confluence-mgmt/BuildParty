@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "scenario": "first-time-phone",
+  "date": "2026-12-17T22:42:08.093Z",
+  "mode": "dry",
+  "report": "2026-12-17-first-time-phone-seeded-silent-wait-dry.md",
+  "cost_usd": 0,
+  "duration_s": 11,
+  "scores": [
+    {
+      "actor": "jordan",
+      "persona": "first-time-phone",
+      "outcome": "success",
+      "fun": 4,
+      "clarity": 4
+    }
+  ],
+  "findings": [
+    {
+      "id": "F-01",
+      "severity": "high",
+      "kind": "slow_wait",
+      "title": "Silent wait on /: Waited 4 s after \"click button \"Open my lobby\"\", with no visible change and nothing sayin…",
+      "actor": "jordan",
+      "persona": "first-time-phone",
+      "step": 6,
+      "url": "http://localhost:33345/",
+      "screen": "shots/jordan-006.jpg",
+      "quote": "Nothing's happening yet, I'll give it a moment.",
+      "repro": [
+        "As first-time-phone on a phone, open http://localhost:33345/",
+        "click button \"Start a party\"",
+        "type \"Jordan\" into textbox \"Your name\"",
+        "click button \"Start a party\"",
+        "click button \"Open my lobby\"",
+        "click button \"Open my lobby\"",
+        "wait 5 s"
+      ],
+      "fix": "Show progress within 2 s (what is happening and roughly how long), and a way out if it takes over 30 s.",
+      "count": 1,
+      "auto": true
+    }
+  ],
+  "delight": [
+    {
+      "actor": "jordan",
+      "step": 8,
+      "text": "I got where I wanted without help."
+    }
+  ],
+  "tasks": [
+    {
+      "title": "Fix slow wait on / (first-time-phone)",
+      "severity": "high",
+      "finding": "F-01",
+      "acceptance": "Re-run scenario first-time-phone: F-01 (\"Silent wait on /: Waited 4 s after \"click button \"Open my lobby\"\", wi…\") no longer appears, and a Playwright check covers the fixed screen."
+    }
+  ],
+  "calibration": {
+    "seeds": [
+      "silent-wait"
+    ],
+    "found": [
+      "silent-wait"
+    ],
+    "missed": [],
+    "passed": true
+  }
+}

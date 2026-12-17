@@ -1,4 +1,4 @@
-.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test world-e2e live-world-live licenses-test obs-test backup-test remix-e2e remix-live
+.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test world-e2e live-world-live licenses-test obs-test backup-test remix-e2e remix-live persona-test persona-playtest
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: licenses-test packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test gallery-test safety-test remix-test budget-test obs-test backup-test
+test: licenses-test packages-test web-test persona-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test gallery-test safety-test remix-test budget-test obs-test backup-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
@@ -185,6 +185,32 @@ web-test: packages-test
 	cd app/web && npm run typecheck && npm test && npm run build
 	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
 	cd app/web && npx playwright test
+
+# T-55 persona playtests, dry ($0): the persona driver on a scripted page with
+# mocked models (visible-only actions, refusals, wait and content detectors,
+# push-to-talk, concurrent host and friend), the report from a fixture
+# transcript, config validation, the spend stop, and the dry calibration
+# (3 seeded UX bugs, at least 2 found). Needs Playwright's Chromium.
+persona-test:
+	cd tools/persona-playtest && npm ci --no-audit --no-fund --loglevel=error
+	cd tools/persona-playtest && npm run typecheck && npx tsx src/cli.ts validate
+	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd tools/persona-playtest && npx playwright install --with-deps chromium >/dev/null; fi
+	cd tools/persona-playtest && npm test
+
+# T-55 live persona playtest (paid, about $5 to $10 a run; manual only, also
+# the persona-playtest workflow). Claude personas drive real browsers on the
+# stack at TARGET (default the compose app on http://localhost:2567).
+#   make persona-playtest SCENARIO=first-time-phone|host-and-friends|kid-everyone
+#   make persona-playtest SCENARIO=calibrate     the 3 seeded bugs, one run each
+#   make persona-playtest SCENARIO=<id> DRY=1    the free heuristic stand-in
+# Refuses without ANTHROPIC_API_KEY, and when docs/spend-log.md is within one
+# run's cap of the $180 stop. Reports land in docs/ux-findings/.
+persona-playtest:
+	@test -n "$(SCENARIO)" || { echo "usage: make persona-playtest SCENARIO=<id>|calibrate [TARGET=http://localhost:2567] [DRY=1]"; exit 2; }
+	test -d tools/persona-playtest/node_modules || (cd tools/persona-playtest && npm ci --no-audit --no-fund --loglevel=error)
+	cd tools/persona-playtest && PERSONA_LIVE=$(if $(DRY),0,1) npx tsx src/cli.ts \
+	  $(if $(filter calibrate,$(SCENARIO)),calibrate,run --scenario $(SCENARIO)) \
+	  --target $(or $(TARGET),http://localhost:2567) $(if $(DRY),,--live)
 
 # T-27 accounts (server/auth): passkeys with a software authenticator, cookie
 # sessions, CSRF, guest claim (with a race), isAdmin from config only, Discord
