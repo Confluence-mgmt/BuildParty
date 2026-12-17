@@ -5,6 +5,7 @@ Wave 4f. Start after T-26b (PR 68, the per-party key) merges. It can run alongsi
 Evidence: /mnt/project-files/build-process/spot-checks/pr65-pr66.md. Read it first.
 
 Files you own:
+
 - games/_shared/net/net.gd (the client auth and join path)
 - the app/web join and retry code
 - the world-ticket minting endpoint and its TTL
@@ -14,6 +15,7 @@ Files you own:
 Files to stay out of: server/sandbox/ and every T-26c launcher file, the Dockerfile, and deploy/.
 
 ## Do (each needs a test)
+
 1. **Join auth timeout.** In net.gd:155, set the client auth timeout to 15 s. On timeout or auth failure, retry once with a freshly fetched ticket, then show a clear error. The /play proxy logs every close with a reason code (auth timeout, bad ticket, slot full, peer closed). This is the likely cause of the "Cy" sign-in flake, so confirm it with the log after the fix.
    Test: a delayed auth recovers on retry, and a second failure shows the error.
 2. **Short-lived world tickets.** Tickets have a ~2 minute TTL and are bound to party, game and member. The client fetches a fresh one right before every join and every retry, and never caches or reuses one.
@@ -24,8 +26,10 @@ Files to stay out of: server/sandbox/ and every T-26c launcher file, the Dockerf
    Test: many addresses in one /48 share the tier limit.
 
 ## Follow-ups (log in PROGRESS.md, don't do here)
+
 - Shared-address lockout (many friends behind one NAT or address hitting the per-client limit).
 
 ## Done when
+
 - `ci` is green with the tests above.
 - PROGRESS.md marks T-24e done, logs the follow-up, and notes whether the Cy flake is gone.

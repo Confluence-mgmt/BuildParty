@@ -348,7 +348,13 @@ restore work. Models are mocked: CI spends $0. Local run Dec 17 2026: 2.9 min.
    no longer reaches the party page from a game **tab**; frames keep working
    (`postMessage` to the parent). The tab path then needs `window.opener`
    (drop `rel="noopener"` on Join world) or a relay.
-4. Cy flake: CLIENT_FLAKE_NOTE
+4. **Cy flake:** not seen since the fix. Local `make world-e2e` passed
+   (3.6 min, past the 2-minute ticket life, through the server restart); its
+   `/play` close log shows only `peer closed` x3 and `world closed` x3 (the
+   tabs closing at the restart): no auth timeout, no retry, no fall-back to a
+   link ticket. CI's world-e2e on this PR is the next check. If Cy drops
+   again, the server log line `[gamehost] /play close ... member=...` says
+   why (an `auth timeout` there means the auth window is still too short).
 
 ## T-41: rate limits, notes for the next worker
 
