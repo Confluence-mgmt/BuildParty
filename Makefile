@@ -297,7 +297,7 @@ remix-e2e: app-test-deps
 	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
 	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
 	cd app/web && VITE_PARTY_SERVER= npx vite build >/dev/null
-	cd app/web && GODOT=$$(../../scripts/ci/install-godot.sh --templates) npx playwright test -c playwright.remix.config.ts --trace off
+	g=$$(scripts/ci/install-godot.sh --templates) && test -n "$$g" && cd app/web && GODOT="$$g" npx playwright test -c playwright.remix.config.ts --trace off
 
 # T-33 live variant (manual, Mike-funded, never in CI): the same two-group
 # e2e, but Gus's asked change is made by the real harness with a Claude worker

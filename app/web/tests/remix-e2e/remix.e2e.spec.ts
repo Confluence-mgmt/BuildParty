@@ -128,6 +128,8 @@ async function stopServer(): Promise<void> {
 }
 
 test.beforeAll(async () => {
+  // On CI a missing Godot is a failure, never a green skip.
+  if (!GODOT && process.env.CI) throw new Error("GODOT is not set (scripts/ci/install-godot.sh --templates)");
   test.skip(!GODOT, "needs GODOT (scripts/ci/install-godot.sh --templates)");
   await startServer();
 });
@@ -579,6 +581,8 @@ test("two groups: publish, discover, remix, change live, republish, credit, expo
     }
     await shot(hal, "e1-reported");
     // Gus still sees his own game; anyone else (a logged-out visitor) gets the hidden page.
+    await gus.page.goto(BASE + `/gallery/${b.slug}`);
+    await expect(gus.page.getByRole("heading", { name: b.title, level: 1 })).toBeVisible();
     const visitor = await (await browser.newContext({ viewport: PHONE, hasTouch: true, isMobile: true })).newPage();
     await visitor.goto(BASE + `/gallery/${b.slug}`);
     await expect(visitor.getByRole("heading", { name: "This game is hidden" })).toBeVisible();

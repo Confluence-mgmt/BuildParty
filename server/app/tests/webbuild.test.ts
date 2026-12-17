@@ -5,8 +5,9 @@
  * export here; the remix e2e (make remix-e2e) runs the real one.
  */
 import { test } from "node:test";
+import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BoardState } from "@buildparty/protocol";
@@ -60,15 +61,61 @@ test("a party build exports the game for the web into <playDir>/<slug>/ (on a co
   assert.match(lines.join("\n"), /web build of coin-run in/);
 });
 
-test("a failed or partial export keeps the dry page and says so", async () => {
+test("a failed or partial export with no earlier build keeps the dry page, reports not ok, logs outside /play", async () => {
   for (const mode of ["fail", "partial"] as const) {
     const root = mkdtempSync(join(tmpdir(), "bp-webbuild-"));
     const playDir = join(root, "play");
     const r = await new WebPlayBuilder({ godot: fakeGodot(root, mode) }).publish({ gameDir: game(root), slug: "coin-run", board, playDir });
-    assert.equal(r.ok, true, "the tasks still passed");
+    assert.equal(r.ok, false);
     assert.match(r.detail!, /the web export failed/);
     assert.match(readFileSync(join(playDir, "coin-run", "index.html"), "utf8"), /Dry build/);
-    assert.ok(existsSync(join(playDir, "coin-run.export.log")));
+    assert.ok(existsSync(join(root, "build-logs", "coin-run.export.log")), "the log is next to the play folder, not in it");
+    assert.deepEqual(readdirSync(playDir), ["coin-run"], "no log, scratch or old folder under /play");
+  }
+});
+
+test("a failing rebuild after a good one keeps the good web build", async () => {
+  const root = mkdtempSync(join(tmpdir(), "bp-webbuild-"));
+  const playDir = join(root, "play");
+  const g = game(root);
+  assert.equal((await new WebPlayBuilder({ godot: fakeGodot(root, "ok") }).publish({ gameDir: g, slug: "coin-run", board, playDir })).ok, true);
+  const r = await new WebPlayBuilder({ godot: fakeGodot(root, "fail") }).publish({ gameDir: g, slug: "coin-run", board, playDir });
+  assert.equal(r.ok, false);
+  assert.match(r.detail!, /the last web build stays/);
+  assert.match(readFileSync(join(playDir, "coin-run", "index.html"), "utf8"), /Engine/);
+  assert.ok(existsSync(join(playDir, "coin-run", "index.pck")));
+  // A good build again clears the failure log.
+  await new WebPlayBuilder({ godot: fakeGodot(root, "ok") }).publish({ gameDir: g, slug: "coin-run", board, playDir });
+  assert.equal(existsSync(join(root, "build-logs", "coin-run.export.log")), false);
+});
+
+test("the export gets no server secrets, and only the top .git and build/ are left out", async () => {
+  const root = mkdtempSync(join(tmpdir(), "bp-webbuild-"));
+  const g = game(root);
+  mkdirSync(join(g, "scripts", "build"), { recursive: true });
+  writeFileSync(join(g, "scripts", "build", "keep.gd"), "extends Node\n");
+  mkdirSync(join(g, "build"), { recursive: true });
+  const bin = join(root, "godot-env");
+  writeFileSync(
+    bin,
+    `#!/bin/sh
+out=""; path=""
+while [ $# -gt 0 ]; do
+  case "$1" in --export-release) out="$3"; shift 3;; --path) path="$2"; shift 2;; *) shift;; esac
+done
+[ -n "$ANTHROPIC_API_KEY" ] && { echo "secret leaked" >&2; exit 4; }
+[ -f "$path/scripts/build/keep.gd" ] || { echo "nested build/ dropped" >&2; exit 5; }
+[ -d "$path/build" ] && { echo "top build/ copied" >&2; exit 6; }
+d=$(dirname "$out"); for f in index.html index.js index.wasm index.pck; do echo x > "$d/$f"; done
+`,
+  );
+  chmodSync(bin, 0o755);
+  process.env.ANTHROPIC_API_KEY = "sk-test-never-shared";
+  try {
+    const r = await new WebPlayBuilder({ godot: bin }).publish({ gameDir: g, slug: "s", board, playDir: join(root, "play") });
+    assert.equal(r.ok, true, r.detail);
+  } finally {
+    delete process.env.ANTHROPIC_API_KEY;
   }
 });
 
@@ -106,4 +153,28 @@ test("a playtest freeze rebuilds first, and a failed rebuild still freezes the l
   await broken.deploy({ gameDir: "/g", slug: "s", version: 3, buildId: "b" });
   assert.equal(calls.at(-1), "deploy s v3");
   assert.match(logs.join("\n"), /could not rebuild s for v3: godot crashed/);
+});
+
+test("a freeze rebuilds from the frozen tag's files, not the live folder", async () => {
+  const root = mkdtempSync(join(tmpdir(), "bp-webbuild-"));
+  const g = join(root, "g");
+  mkdirSync(g);
+  const git = (...a: string[]) => assert.equal(spawnSync("git", ["-C", g, "-c", "user.name=t", "-c", "user.email=t@t", ...a]).status, 0, a.join(" "));
+  git("init", "-q");
+  writeFileSync(join(g, "player.gd"), "const JUMP := -700\n");
+  git("add", "-A");
+  git("commit", "-qm", "v1");
+  git("tag", "bp-v1");
+  writeFileSync(join(g, "player.gd"), "const JUMP := -900\n"); // a merge that landed after the freeze
+  let seen = "";
+  let dir = "";
+  const p = rebuiltPreview({ deploy: async () => ({ playUrl: "/play/s--v1/", where: "local" as const }) }, async (i) => {
+    dir = i.gameDir;
+    seen = readFileSync(join(i.gameDir, "player.gd"), "utf8");
+    return { ok: true };
+  });
+  await p.deploy({ gameDir: g, slug: "s", version: 1, buildId: "b" });
+  assert.equal(seen, "const JUMP := -700\n");
+  assert.notEqual(dir, g);
+  assert.equal(existsSync(dir), false, "the temporary checkout is removed");
 });

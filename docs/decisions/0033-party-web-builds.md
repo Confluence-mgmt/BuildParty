@@ -17,23 +17,34 @@ in its page, its stored build or the gallery.
 
 1. `WebPlayBuilder` (`server/app/src/webbuild.ts`) is the party server's
    default builder whenever it has Godot (`GODOT` or `BP_GODOT`; the Docker
-   image sets `GODOT` and ships the Web templates). After the harness, it
-   writes the dry page (task summary), then runs
+   image sets `GODOT` and ships the Web templates). After the harness it runs
    `godot --headless --export-release Web` on a copy of the game folder
-   (without `.git`) and swaps the export into `<playDir>/<slug>/` in one
-   rename, only when `index.html/js/wasm/pck` all exist. A failed export
-   keeps the dry page, says so in the build detail and leaves
-   `<slug>.export.log`. `BP_PLAY_BUILD=dry` forces the dry page,
-   `BP_PLAY_BUILD=web` without Godot stops the boot.
-2. `rebuiltPreview` (server/app/src/agents.ts) runs the party's builder on
-   the frozen game before a playtest version's page is copied (and stored
-   for the gallery). A failed rebuild logs and freezes the last build.
-3. `SAFETY_MODELS` (live, fake, none) picks the publish classifier's models
+   (without its own `.git` and `build/`) in a dot-named scratch folder next to
+   `<playDir>/<slug>/` (not served), and swaps the export in with two renames
+   on the same file system, only when `index.html/js/wasm/pck` all exist.
+   The dry page is written only when there is no web build yet. A failed
+   export keeps the last good web build and reports `ok: false`; its log goes
+   to `<data>/build-logs/<slug>.export.log`, never under `/play`.
+   `BP_PLAY_BUILD=dry` forces the dry page, `BP_PLAY_BUILD=web` without
+   Godot stops the boot.
+2. Game code is agent-written (and, after a remix, another party's), and a
+   headless export runs `@tool` scripts and editor plugins. So the export
+   gets a minimal environment (PATH, its own HOME and config, the real data
+   home for the templates; no API keys or tokens), `prlimit` caps (900 CPU
+   seconds, 2 GiB files) where `prlimit` exists, a 5 min kill, and one
+   export at a time per server.
+3. `rebuiltPreview` (server/app/src/agents.ts) builds a playtest version's
+   page from the frozen tag (`git archive bp-v<n>` into a temp folder) before
+   it is copied and stored for the gallery. A failed rebuild logs and freezes
+   the last build.
+4. `SAFETY_MODELS` (live, fake, none) picks the publish classifier's models
    apart from `BUILDPARTY_MODELS`, so `make remix-live` runs real Haiku
    checks while the party chat stays scripted.
 
 ## Costs and limits
 
+- No memory cap (Godot reserves a large address space); a sandboxed export
+  (T-05's ProcessSandbox) is a follow-up.
 - A freeze waits for an export: about 6 s for the platformer kit on a CI-size
   machine, longer for big games (no progress line yet).
 - Each frozen version keeps a full web build (Godot's wasm is about 36 MiB
