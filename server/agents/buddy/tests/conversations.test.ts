@@ -274,6 +274,17 @@ describe("friend says no", () => {
     }
   });
 
+  it("a typed line waiting for confirmation does not survive a rejoin", async () => {
+    const ORIGINAL = "A cozy game where you grow glowing mushrooms in a cave";
+    const p = new TestParty([MIKE, ANA]);
+    await interview(p, "m1", ORIGINAL);
+    await p.chat("m1", "no", "players will love it");
+    assert.match(p.last("m1"), /Use this as the new line\?/);
+    await p.join("m1");
+    await p.chat("m1", "no", "yes", "yes");
+    assert.equal(p.cardsBy("m1")[0].oneLine, ORIGINAL);
+  });
+
   it("undo at the consent step, then yes, posts the earlier version", async () => {
     const p = new TestParty([MIKE, ANA]);
     await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");

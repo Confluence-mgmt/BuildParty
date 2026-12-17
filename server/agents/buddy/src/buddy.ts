@@ -231,6 +231,7 @@ export class Buddy {
 
   private async showDraft(draft: Draft): Promise<void> {
     this.rec.data.draft = draft;
+    this.rec.data.proposed = undefined; // a typed line is only good for the very next reply
     this.rec.data.asks = 1;
     this.set("consent");
     const what: Record<Draft["purpose"], string> = {
@@ -255,6 +256,7 @@ export class Buddy {
     // A request to change it ("call it Moon Farm", "no, make it about dragons") goes to editing.
     if (renameOf(text) !== null || changeOf(text) !== null) return this.edit(text);
     if (c === "no") {
+      this.rec.data.proposed = undefined;
       this.set("editing");
       await this.say(`No problem, nothing's posted. What should I change? (Or say "drop it".)`);
       return;

@@ -35,6 +35,9 @@ describe("consent", () => {
     assert.equal(quickReaction("+1"), "up");
     assert.equal(quickReaction("not for me"), "down");
     assert.equal(quickReaction("idk"), "skip");
+    assert.equal(quickReaction("hmm not sure"), "skip");
+    assert.equal(quickReaction("you nailed it buddy"), "up");
+    assert.equal(quickReaction("fun but too hard"), null);
     assert.equal(quickReaction("I'm worried it is too hard"), null);
     assert.equal(guessIntent("I'm worried it is too hard", "reaction"), "objection");
     assert.equal(guessIntent("add a double jump", "collect"), "addon");
@@ -51,7 +54,7 @@ describe("keep, drop, undo, rename, done", () => {
     assert.ok(isDone("that's all") && isDone("no thanks") && !isDone("no, the jump should be floatier") && !isDone("nothing too scary please, kids will play") && isDone("no worries"));
     assert.equal(renameOf("call it Moon Farm, yes"), "Moon Farm");
     assert.equal(renameOf("change the title to Spore Song"), "Spore Song");
-    for (const t of ["call it a day", "rename it to", "name it better", "make the title shorter", "call it something cooler"]) assert.equal(renameOf(t), null, t);
+    for (const t of ["call it quits", "call it a day", "rename it to", "name it better", "make the title shorter", "call it something cooler"]) assert.equal(renameOf(t), null, t);
   });
 });
 

@@ -48,7 +48,7 @@ export function renameOf(text: string): string | null {
     .replace(/^["“'‘]|["”'’]$/g, "")
     .trim();
   if (name.length < 2 || name.split(/\s+/).length > 6) return null;
-  if (/^(?:a day|to|it|that|this|better|shorter|longer|cooler|nicer|good|something.*|anything.*|whatever.*|the same|same)$/i.test(name)) return null;
+  if (/^(?:a day|quits|to|it|that|this|better|shorter|longer|cooler|nicer|good|something.*|anything.*|whatever.*|the same|same)$/i.test(name)) return null;
   return name;
 }
 
@@ -64,7 +64,7 @@ export function changeOf(text: string): string | null {
   const c = text.replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
   const m = CHANGE_RE.exec(c);
   if (!m) return null;
-  const what = m[1].trim();
+  const what = m[1].trim().replace(/(?:[, ]+(?:please|pls|thanks|thank you|now|then|already))+$/i, "").trim();
   if (EMPTY.test(what) || !/[a-z]{3,}/i.test(what)) return null;
   return what;
 }
@@ -101,7 +101,9 @@ export function quickReaction(text: string): "up" | "down" | "skip" | null {
   const t = NORM(text);
   if (/^(\+1|love it|love that|i love it|like it|i like it|yes|yeah|yep|nice|cool|awesome|great|fun|sounds fun|sounds great|amazing|into it|i'm in|im in|count me in|up|thumbs up)( it)?[ !.]*$/.test(t)) return "up";
   if (/^(-1|not for me|meh|no|nope|nah|not really|pass on it|boring|don't like it|dont like it|thumbs down|down)[ !.]*$/.test(t)) return "down";
-  if (/^(skip|later|no opinion|no idea|dunno|idk|whatever|don't care|dont care|either way)[ !.]*$/.test(t)) return "skip";
+  if (/^(?:hmm )?(skip|later|no opinion|no idea|dunno|idk|whatever|don't care|dont care|either way|not sure|i'm not sure|im not sure|maybe|eh)[ !.]*$/.test(t)) return "skip";
+  // Short praise with no worry in it is a +1 ("you nailed it buddy", "players will love it").
+  if (t.split(" ").length <= 6 && /\b(love|loved|nailed|great|awesome|amazing|fun|cool|nice|perfect|brilliant|best)\b/.test(t) && !/\b(not|no|but|worr|too|hate|boring)\w*/.test(t)) return "up";
   return null;
 }
 
