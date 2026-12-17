@@ -28,6 +28,15 @@ Every PR updates this file. Workers: read this first, then your task file in
   studio PRs merge on `ci` alone (repo variable `STUDIO_AUTO_MERGE`)? Until
   then a reviewer session reviews and merges each studio PR.
 
+- T-08b (live runs). First $0 dry run of the studio workflow
+  ([run 50002899643](https://github.com/Confluence-mgmt/BuildParty/actions/runs/50002899643)):
+  flow, kit (`2d-grid-puzzle`), 8 fake tasks and the Web export all passed
+  in under a minute, then the site build stopped: the kit's `index.pck` is
+  42 MiB even gzipped, over the 25 MiB Pages file cap. Fix: a gzip over
+  20 MiB ships in parts (`index.pck.gz.0`, `.1`, ...) that the shim joins.
+  The nightly run (50002938552) and the flow live suite (50002941695) were
+  green.
+
 ## Next (M0 and M1)
 
 | Wave | Task | Runs | Depends on |

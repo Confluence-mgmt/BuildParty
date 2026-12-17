@@ -141,6 +141,32 @@ class LargeFileTest(unittest.TestCase):
             self.assertIn("index.wasm.gz", manifest["smoke"])
             self.assertNotIn("index.wasm", manifest["smoke"])
 
+    def test_gzip_over_the_part_size_ships_in_parts(self) -> None:
+        import gzip
+        import json
+        import random
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            web = fake_export(tmp, "kit")
+            rng = random.Random(1)
+            pck = bytes(rng.getrandbits(8) for _ in range(30000))  # barely compressible
+            (web / "index.pck").write_bytes(pck)
+            site = tmp / "site"
+            res = build_site(site, f"kit={web}", env={"BP_PREVIEW_GZIP_OVER_BYTES": "1000", "BP_PREVIEW_PART_BYTES": "12000"})
+            self.assertEqual(res.returncode, 0, res.stderr)
+            game = site / "kit"
+            parts = sorted(game.glob("index.pck.gz.*"), key=lambda p: int(p.suffix[1:]))
+            self.assertEqual(len(parts), 3)
+            self.assertFalse((game / "index.pck.gz").exists())
+            self.assertTrue(all(p.stat().st_size <= 12000 for p in parts))
+            self.assertEqual(gzip.decompress(b"".join(p.read_bytes() for p in parts)), pck)
+            shim = (game / "bp-gzip-shim.js").read_text()
+            self.assertIn('"index.pck": 3', shim)
+            self.assertIn('".gz." + i', shim)
+            manifest = json.loads((site / "manifest.json").read_text())["kit"]
+            self.assertIn("index.pck.gz.2", manifest)
+            self.assertNotIn("index.pck", manifest)
+
     def test_small_files_untouched(self) -> None:
         import json
         with tempfile.TemporaryDirectory() as tmp:
