@@ -8,8 +8,11 @@ import { partyAgents } from "./agents.ts";
 import { assetCover, worldScreenshot } from "./gallery.ts";
 import { LiveWorlds } from "./live.ts";
 import { adoptFolders, GameStore, objectStoreFromEnv, storeProjects } from "../../gamestore/src/index.ts";
+import { pathsFromEnv, restoreOnBoot, startBackupsFromEnv } from "../../backup/src/index.ts";
 
 const config = loadConfig();
+// T-40: BACKUP_RESTORE_AT=<backup id or time> restores a backup before anything opens the data (docs/ops/backup.md).
+if (config.databasePath !== ":memory:") await restoreOnBoot(process.env, pathsFromEnv(process.env));
 // T-28: every party game is its own git repo (<gamesDir>/<slug>.git) with its
 // workspace at <gamesDir>/<slug>/; builds in R2 when R2 keys exist, else on disk.
 const gameStore = new GameStore({ root: config.gamesDir, objects: objectStoreFromEnv(process.env, join(dirname(config.databasePath), "objects")) });
@@ -60,20 +63,28 @@ const app = createPartyServer(config, {
 console.log(`[buildparty] agents: models ${config.models}, games in ${config.gamesDir}, builds at /play from ${config.playDir}`);
 const port = await app.listen();
 console.log(`[buildparty] party server on ${config.host}:${port} (db ${config.databasePath})`);
+// T-40: backups every BACKUP_EVERY_MINUTES (default 15, 0 = off) and one on shutdown (docs/ops/backup.md).
+const backups = config.databasePath === ":memory:" ? undefined : startBackupsFromEnv(process.env, pathsFromEnv(process.env));
+console.log(`[buildparty] backups ${backups ? `every ${backups.everyMs / 60_000} min to ${backups.describe}` : "off"}`);
 
 let stopping = false;
 for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => {
     if (stopping) return;
     stopping = true;
+    // T-40: the whole stop, shutdown backup included, stays under Fly's kill_timeout (30 s).
+    const deadline = Date.now() + 27_000;
+    const backupTimeout = () => Math.max(1_000, deadline - Date.now());
     console.log(`[buildparty] ${sig}: shutting down`);
     app.close().then(
-      () => {
+      async () => {
         worlds.close();
+        await backups?.stop({ final: true, timeoutMs: backupTimeout() });
         process.exit(0);
       },
-      (e) => {
+      async (e) => {
         console.error(e);
+        await backups?.stop({ final: true, timeoutMs: backupTimeout() });
         process.exit(1);
       },
     );

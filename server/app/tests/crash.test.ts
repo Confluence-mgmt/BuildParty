@@ -39,6 +39,8 @@ test("SIGKILL then restart restores the Board", async () => {
     ana.send({ type: "set-mode", mode: "inspire" });
     ana.send({ type: "set-mode", mode: "leader", leaderId: ben.welcome!.memberId });
     await until(() => ben.board!.party.mode === "leader" && ben.board!.party.phase === "ideate", "mode and phase");
+    // The Director's status line follows the mode change asynchronously: snapshot only once it has (a race seen in CI).
+    await until(() => ben.board!.status.some((l) => /the base for this game/.test(l.text)), "Director status for leader mode");
     const before = structuredClone(ben.board!);
 
     child.kill("SIGKILL");

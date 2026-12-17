@@ -8,6 +8,8 @@
 app = "buildparty"
 # Guess: Mike is in La Paz; Sao Paulo is the nearest big Fly region. Change freely.
 primary_region = "gru"
+# T-40: give the shutdown backup time to finish (it gives up after 25 s).
+kill_timeout = 30
 
 [env]
   HOST = "0.0.0.0"
@@ -20,6 +22,12 @@ primary_region = "gru"
   # Fly's proxy reaches the machine over the private network, so trust
   # X-Forwarded-* only from private addresses. See docs/deploy.md.
   TRUSTED_PROXY = "private"
+  # T-40 backups (docs/ops/backup.md): every 15 min and on shutdown. Local
+  # copies share this volume; set the R2 keys as Fly secrets for off-site.
+  BACKUP_EVERY_MINUTES = "15"
+  BACKUP_DIR = "/data/backups"
+  # Skip a local backup when the volume has less free space than this.
+  BACKUP_MIN_FREE_MB = "200"
 
 [[mounts]]
   source = "buildparty_data"
