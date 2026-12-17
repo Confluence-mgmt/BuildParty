@@ -114,7 +114,18 @@ func test_malformed_state_is_refused_and_changes_nothing() -> void:
 		{"kit": "open-world", "version": 1, "generator": [1847]},
 		{"kit": "open-world", "version": 1, "generator": {"seed": "1847"}},
 		{"kit": "open-world", "version": 1, "players": {"Ana": {"yaw": INF}}},
+		{"kit": "open-world", "version": 1, "things": {"beacon_0": {"collected": [true]}}},
+		{"kit": "open-world", "version": 1, "things": {"drone_0": {"pos": [1, 2, 3, 4]}}},
+		{"kit": "open-world", "version": 1, "players": {"Ana": {"beacons": [2]}}},
 	]:
 		assert_false(world.world_state.set_state(bad), str(bad))
 	await wait_physics_frames(1)
 	assert_eq(KitUtil.rounded(world.world_state.get_state()), before)
+
+
+func test_set_state_runs_on_the_server_only() -> void:
+	Net.leave()
+	assert_false(Net.is_server())
+	assert_false(world.world_state.set_state({"kit": "open-world", "version": 1,
+		"things": {"beacon_0": {"collected": true}}}))
+	assert_false(world.things.get_node("beacon_0").collected)

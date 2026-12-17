@@ -79,8 +79,8 @@ static func array_to_vec3(a: Variant, fallback := Vector3.ZERO) -> Vector3:
 ## exactly (version a whole number), so a foreign or broken state is refused.
 static func is_state_for(state: Dictionary, kit: String, version: int) -> bool:
 	var v: Variant = state.get("version")
-	return state.get("kit") is String and state.get("kit") == kit \
-		and (v is int or (v is float and is_finite(v))) and int(v) == version
+	var whole: bool = v is int or (v is float and is_finite(v) and v == floorf(v))
+	return state.get("kit") is String and state.get("kit") == kit and whole and int(v) == version
 
 
 ## True when `section` (a part of a saved state, e.g. "enemies") is absent or a
@@ -97,30 +97,32 @@ static func is_plain_section(section: Variant) -> bool:
 	return true
 
 
-## An entry is a Dictionary of finite numbers, bools, number arrays (vectors)
-## and, under "kind" only, a String. Everything kits read with int(), float()
-## or bool() is then safe.
+## An entry is a Dictionary with String keys where "pos" is 2 or 3 finite
+## numbers, "kind" is a short String, and every other value is a bool, an int
+## or a finite float. Everything kits read with int(), float(), bool(),
+## String() or array_to_vec*() is then safe.
 static func is_plain_entry(entry: Variant) -> bool:
 	if not entry is Dictionary:
 		return false
 	for key in entry:
+		if not (key is String or key is StringName):
+			return false
 		var v: Variant = entry[key]
-		match typeof(v):
-			TYPE_BOOL, TYPE_INT:
-				pass
-			TYPE_FLOAT:
-				if not is_finite(v):
-					return false
-			TYPE_ARRAY:
-				if v.size() > 4:
+		match String(key):
+			"pos":
+				if not v is Array or v.size() < 2 or v.size() > 3:
 					return false
 				for n in v:
-					if not (n is int or (n is float and is_finite(n))):
+					if not _is_number(n):
 						return false
-			TYPE_STRING, TYPE_STRING_NAME:
-				if String(key) != "kind" or String(v).length() > 32:
+			"kind":
+				if not (v is String or v is StringName) or String(v).length() > 32:
 					return false
 			_:
-				return false
+				if not (v is bool or _is_number(v)):
+					return false
 	return true
 
+
+static func _is_number(v: Variant) -> bool:
+	return v is int or (v is float and is_finite(v))

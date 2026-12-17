@@ -59,3 +59,12 @@ func test_touch_stick_and_button_press_actions() -> void:
 	_touch(pad, pad.button_center(0), false, 1)
 	assert_false(Input.is_action_pressed(&"move_right"))
 	assert_false(Input.is_action_pressed(&"jump"))
+
+
+func test_plain_entry_checks_each_field_by_name() -> void:
+	assert_true(KitUtil.is_plain_entry({"pos": [1, 2.5], "kind": "enemy", "health": 3.0, "dead": false}))
+	for bad in [{"health": [1]}, {"kind": 5}, {5: "x"}, {"pos": [1]}, {"pos": [1, NAN]},
+			{"collected": [true]}, {"name": "x"}, {"xp": {}}, {"hp": INF}]:
+		assert_false(KitUtil.is_plain_entry(bad), str(bad))
+	assert_false(KitUtil.is_state_for({"kit": "arena", "version": 1.5}, "arena", 1))
+	assert_true(KitUtil.is_state_for({"kit": "arena", "version": 1.0}, "arena", 1))

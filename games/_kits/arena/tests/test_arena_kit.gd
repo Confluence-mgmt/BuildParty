@@ -143,6 +143,12 @@ func test_malformed_state_is_refused_and_changes_nothing() -> void:
 		{"kit": "arena", "version": 1, "players": {"Ana": {"health": "lots"}}},
 		{"kit": "arena", "version": 1, "next_id": [3]},
 		{"kit": "arena", "version": [1]},
+		{"kit": "arena", "version": 1.5},
+		{"kit": "arena", "version": 1, "players": {"Ana": {"health": [1]}}},
+		{"kit": "arena", "version": 1, "enemies": {"a": good, "b": {"kind": 5, "pos": [0, 0]}}},
+		{"kit": "arena", "version": 1, "enemies": {"a": {"kind": "enemy", "pos": [0, 0], 5: "x"}}},
+		{"kit": "arena", "version": 1, "gems": {"g": {"pos": [1]}}},
+		{"kit": "arena", "version": 1, "gems": {"g": {"pos": [0, 0], "xp": "3"}}},
 	]:
 		assert_false(world.world_state.set_state(bad), str(bad))
 	await wait_physics_frames(1)
@@ -154,3 +160,14 @@ func test_restored_ids_never_collide_with_new_ones() -> void:
 		"enemies": {"enemy_12": {"kind": "enemy", "pos": [100, 0], "health": 5.0}}}))
 	await wait_physics_frames(1)
 	assert_eq(world.spawner.spawn_enemy("enemy", Vector2.ZERO).name, &"enemy_13")
+
+
+func test_set_state_runs_on_the_server_only() -> void:
+	world.spawner.spawn_enemy("enemy", Vector2(300, 0))
+	await wait_physics_frames(1)
+	var count: int = world.spawner.enemy_nodes().size()
+	Net.leave()
+	assert_false(Net.is_server())
+	assert_false(world.world_state.set_state({"kit": "arena", "version": 1, "enemies": {}}))
+	await wait_physics_frames(1)
+	assert_eq(world.spawner.enemy_nodes().size(), count)

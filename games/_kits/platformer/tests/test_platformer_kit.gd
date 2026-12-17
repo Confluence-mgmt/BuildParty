@@ -179,7 +179,18 @@ func test_malformed_state_is_refused_and_changes_nothing() -> void:
 		{"kit": "platformer", "version": 1, "level": lvl, "players": {"Ana": {"hearts": [[1]]}}},
 		{"kit": "platformer", "version": 1, "level": 7},
 		{"kit": "platformer", "version": "one"},
+		{"kit": "platformer", "version": 1, "level": lvl, "things": {"coin_5_7": {"collected": [true]}}},
+		{"kit": "platformer", "version": 1, "level": lvl, "things": {"coin_5_7": {5: "x"}}},
+		{"kit": "platformer", "version": 1, "level": lvl, "players": {"Ana": {"coins": "7"}}},
 	]:
 		assert_false(world.world_state.set_state(bad), str(bad))
 	await wait_physics_frames(1)
 	assert_eq(KitUtil.rounded(world.world_state.get_state()), before)
+
+
+func test_set_state_runs_on_the_server_only() -> void:
+	Net.leave()
+	assert_false(Net.is_server())
+	assert_false(world.world_state.set_state({"kit": "platformer", "version": 1, "level": world.level_path,
+		"things": {"coin_5_7": {"collected": true}}}))
+	assert_false(world.level.get_node("coin_5_7").collected)
