@@ -12,11 +12,14 @@ import { connectColyseus, type Connect } from "./net/connection";
 import { AdminPage } from "./components/Safety";
 import { httpSafetyApi, type SafetyApi } from "./net/safety";
 import { LegalDoc, LegalIndex, LicencesPage, SiteFooter } from "../../legal/LegalPages";
+import { HealthPage } from "./components/HealthPage";
+import { httpHealthApi, type HealthApi } from "./net/health";
 
 const defaultAccounts = httpAccountApi();
 const defaultGallery = httpGalleryApi();
 const defaultSafety = httpSafetyApi();
 const defaultDevices = httpDevicesApi();
+const defaultHealth = httpHealthApi();
 
 export function App({
   api = httpApi(),
@@ -25,6 +28,7 @@ export function App({
   gallery = defaultGallery,
   safety = defaultSafety,
   devices = defaultDevices,
+  health = defaultHealth,
 }: {
   api?: PartyApi;
   connect?: Connect;
@@ -32,6 +36,7 @@ export function App({
   gallery?: GalleryApi;
   safety?: SafetyApi;
   devices?: DevicesApi;
+  health?: HealthApi;
 }) {
   return (
     <BrowserRouter>
@@ -50,6 +55,7 @@ export function App({
         <Route path="/legal" element={<LegalIndex />} />
         <Route path="/legal/licenses" element={<LicencesPage />} />
         <Route path="/legal/:page" element={<LegalDoc />} />
+        <Route path="/admin/health" element={<HealthPage api={health} />} />
         <Route path="*" element={<p className="page">Nothing here. Open your invite link again.</p>} />
       </Routes>
       <SiteFooter />

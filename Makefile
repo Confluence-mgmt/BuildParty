@@ -1,4 +1,4 @@
-.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test licenses-test backup-test
+.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test licenses-test obs-test backup-test
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: licenses-test packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test gallery-test safety-test remix-test budget-test backup-test
+test: licenses-test packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test gallery-test safety-test remix-test budget-test obs-test backup-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
@@ -201,6 +201,16 @@ safety-test:
 safety-live:
 	test -d server/safety/node_modules || (cd server/safety && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/safety && npm run test:live
+
+# T-39 observability (server/obs): typecheck, unit tests (redaction of
+# secrets, tokens and emails; the Prometheus text format; JSON log lines with
+# request and party ids; the ErrorReporter against a mock Sentry; disk use;
+# admin-only /metrics and /api/admin/health on Express), then a scripted party
+# run through the real party server (no models, $0) whose metrics are checked.
+obs-test: app-test-deps
+	test -d server/app/node_modules || (cd server/app && npm ci --no-audit --no-fund --loglevel=error)
+	cd server/obs && npm ci --no-audit --no-fund --loglevel=error
+	cd server/obs && npm run typecheck && npm test
 
 # T-32b budget meter (server/budget): cost store, 80%/100% thresholds, the
 # job queue at 100%, cost estimates; then the routes and a mid-session join
