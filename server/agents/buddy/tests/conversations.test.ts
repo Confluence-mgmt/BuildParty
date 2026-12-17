@@ -322,6 +322,22 @@ describe("friend says no", () => {
     assert.equal(noModel.posts().length, 0);
   });
 
+  it("'yes, and add a cat' to a typed line keeps that line as the base", async () => {
+    const withModel = new TestParty([MIKE, ANA], { modelFor: (_id, meter) => new FakeBuddyModel(meter, { pitch: (r) => (r.current ? { title: r.current.title, oneLine: `${r.current.oneLine.replace(/[.]$/, "")}, plus a cat` } : null) }) });
+    await interview(withModel, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+    await withModel.chat("m1", "no", "A dragon bakery floating in the clouds", "yes, and add a cat");
+    assert.match(withModel.last("m1"), /A dragon bakery floating in the clouds, plus a cat[\s\S]*May I post/);
+    await withModel.chat("m1", "yes");
+    assert.match(withModel.cardsBy("m1")[0].oneLine, /dragon bakery/);
+
+    const noModel = new TestParty([MIKE, ANA]);
+    await interview(noModel, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+    await noModel.chat("m1", "no", "A dragon bakery floating in the clouds", "yes but make it shorter");
+    assert.ok(noModel.linesFor("m1").some((l) => l.includes("I used your line")));
+    assert.match(noModel.last("m1"), /A dragon bakery floating in the clouds[\s\S]*May I post/);
+    assert.equal(noModel.posts().length, 0);
+  });
+
   it("undo at the consent step, then yes, posts the earlier version", async () => {
     const p = new TestParty([MIKE, ANA]);
     await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");

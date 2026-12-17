@@ -78,7 +78,9 @@ export function isUndo(text: string): boolean {
 export function mentionsChange(text: string): boolean {
   if (renameOf(text) !== null || changeOf(text) !== null) return true;
   // "change nothing", "don't change it", "no changes": not a change.
-  if (/\b(change|changes|changing) nothing\b|\b(no|don't|dont|do not|not|nothing to|never) (change|changes|add|adding|rename|replace|swap|remove)\b/i.test(text)) return false;
+  if (/\b(change|changes|changing|add|adding|remove|swap|replace) (nothing|a thing|anything)\b|\b(no|don't|dont|do not|not|nothing to|never|wouldn't|wouldnt|won't|wont) (change|changes|add|adding|rename|replace|swap|remove)\b/i.test(text)) return false;
+  // "add it to the board", "yes add it", "make it so": consent wording, not a change.
+  if (/\b(?:add|make|use) (?:it|this|that)(?: to the board| to board| so| now| please)*\b[.!]*$/i.test(text.trim()) && !/\b(?:make it|add it) (?:about|into|more|less|a |an )/i.test(text)) return false;
   return /\b(add|adding|make it|make the|change|changing|call it|rename|replace|swap|remove|drop the|instead of|more of|less of)\b/i.test(text);
 }
 

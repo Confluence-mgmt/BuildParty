@@ -305,8 +305,23 @@ export class Buddy {
     // A line the friend wrote is only used after "Use this as the new line?" gets a yes.
     const proposed = this.rec.data.proposed;
     this.rec.data.proposed = undefined;
-    if (proposed !== undefined && (readConsent(text) === "yes" || /^(?:(?:yes|yeah|ok|okay|sure)[, ]+)?(?:use (?:it|that|this)|that one|use that line|that's it|thats it)[.!]*$/i.test(text.trim()))) {
-      return this.showDraft({ ...draft, oneLine: proposed, prev: { title: draft.title, oneLine: draft.oneLine }, original: draft.original ?? { title: draft.title, oneLine: draft.oneLine } });
+    if (proposed !== undefined) {
+      const versions = { prev: { title: draft.title, oneLine: draft.oneLine }, original: draft.original ?? { title: draft.title, oneLine: draft.oneLine } };
+      const confirms = /^(?:yes|yeah|yep|ok|okay|sure|use (?:it|that|this)|that one|that's it|thats it)\b/i.test(text.trim());
+      if (readConsent(text) === "yes" || (confirms && !mentionsChange(text) && !/\b(but|except|if|unless)\b/i.test(text))) {
+        return this.showDraft({ ...draft, oneLine: proposed, ...versions });
+      }
+      if (confirms) {
+        // "yes, and add a cat": their line is the base, and the change is applied on top of it (or asked for).
+        const base = { ...draft, oneLine: proposed, ...versions };
+        const isPitch = draft.purpose === "pitch" || draft.purpose === "idea";
+        const fromModel = isPitch
+          ? checkCard(await this.ask((m) => m.writePitch({ ...this.answers(), change: text, current: { title: draft.title, oneLine: proposed } })))
+          : null;
+        if (fromModel) return this.showDraft({ ...base, ...fromModel, prev: { title: draft.title, oneLine: proposed } });
+        await this.say(`I used your line. For the other change, tell me the whole new line and I'll swap it in.`);
+        return this.showDraft(base);
+      }
     }
     if (isDrop(text)) return this.drop(draft);
     if (isUndo(text)) return this.undo(draft, text);
@@ -440,7 +455,11 @@ export class Buddy {
       point = r?.point;
     }
     // The router heard a like or dislike AND a point ("love it, add dragons"): the point becomes a card, not a lost vote.
-    if ((intent === "up" || intent === "down") && !quick && point && point.trim().length >= 3) intent = intent === "up" ? "addon" : "objection";
+    if ((intent === "up" || intent === "down") && !quick) {
+      // A point the router missed ("love it but it should be shorter") is still a point.
+      if (!point && (mentionsChange(text) || /\b(but|though|too|should|needs?)\b/i.test(text))) point = stripLead(text);
+      if (point && point.trim().length >= 3) intent = intent === "up" ? "addon" : "objection";
+    }
     if (intent === "up" || intent === "down") {
       // The reaction itself is the friend's own vote, in their words.
       const value = intent === "up" ? 1 : -1;
@@ -508,8 +527,9 @@ export class Buddy {
       await this.say(this.phaseLine());
       return;
     }
-    if ((intent === "up" || intent === "down") && r?.point && r.point.trim().length >= 3) {
-      return this.draftFree(text, intent === "down", r.point, "collect");
+    if (intent === "up" || intent === "down") {
+      const pt = r?.point && r.point.trim().length >= 3 ? r.point : mentionsChange(text) || /\b(but|though|too|should|needs?)\b/i.test(text) ? stripLead(text) : null;
+      if (pt) return this.draftFree(text, intent === "down", pt, "collect");
     }
     if (intent === "smalltalk" || intent === "up" || intent === "down") {
       const line = this.clean(await this.ask((m) => m.chat({ ...this.ctx(), purpose: "smalltalk", draft: "Ha, noted.", text })), "Ha, noted.", 300);

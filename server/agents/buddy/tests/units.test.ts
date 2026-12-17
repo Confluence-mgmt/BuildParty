@@ -35,8 +35,8 @@ describe("consent", () => {
     assert.equal(quickReaction("+1"), "up");
     assert.equal(quickReaction("not for me"), "down");
     assert.equal(quickReaction("I don't like it"), "down");
-    assert.ok(mentionsChange("yes and add dragons") && mentionsChange("love it, but make it about cats"));
-    for (const t of ["change nothing, post it", "don't change anything", "no changes", "yes please"]) assert.ok(!mentionsChange(t), t);
+    assert.ok(mentionsChange("yes and add dragons") && mentionsChange("love it, but make it about cats") && mentionsChange("make it about dragons"));
+    for (const t of ["change nothing, post it", "don't change anything", "no changes", "yes please", "yes, add it to the board please", "add it to the board", "yes add it", "sure, make it so", "ok, remove nothing", "I wouldn't change a thing"]) assert.ok(!mentionsChange(t), t);
     assert.equal(quickReaction("idk"), "skip");
     assert.equal(quickReaction("hmm not sure"), "skip");
     assert.equal(quickReaction("you nailed it buddy"), "up");
