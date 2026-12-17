@@ -18,7 +18,7 @@ import { REPO_ROOT } from "./paths.ts";
 import { checkPlan } from "./plancheck.ts";
 import { runScript, type AnswerScript } from "./script.ts";
 import { validateGameDir } from "./schema.ts";
-import { createFlowServer } from "./server.ts";
+import { createFlowServer, GAME } from "./server.ts";
 
 const USAGE = `usage:
   flow start --game games/<name> [--script answers.json] [--offline]
@@ -80,6 +80,10 @@ export async function main(argv: string[]): Promise<number> {
     return 2;
   }
   const game = values.game.replace(/\/+$/, "");
+  if (!GAME.test(game)) {
+    process.stderr.write('--game must look like "games/<name>" (lower-case letters, digits, dashes)\n');
+    return 2;
+  }
   const dir = gameDirOf(game);
 
   if (cmd === "validate") {

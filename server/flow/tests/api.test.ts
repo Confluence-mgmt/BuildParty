@@ -49,6 +49,11 @@ describe("JSON API", () => {
     }
   });
 
+  it("refuses non-JSON posts (no cross-site form posts)", async () => {
+    const r = await fetch(base + "/api/flow", { method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ game: "games/x" }) });
+    assert.equal(r.status, 415);
+  });
+
   it("404s an unknown flow", async () => {
     const r = await post("/api/flow/nope/answer", { answer: "x" });
     assert.equal(r.status, 404);

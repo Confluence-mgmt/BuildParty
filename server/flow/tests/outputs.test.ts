@@ -39,7 +39,7 @@ describe("outputs", () => {
   });
 
   it("schema rejects a plan with no acceptance checks", () => {
-    const errs = validate("plan", { version: 1, game: "g", gameSoul: ".buildparty/GameSoul.md", styleBible: ".buildparty/style-bible.md", kit: { slug: "2d-rpg", policy: "on-demand", setup: "x y z" }, tasks: [{ id: "P-01", title: "abc", task: "do the thing", acceptance: [], dependsOn: [] }] });
+    const errs = validate("plan", { version: 1, game: "games/g", gameSoul: ".buildparty/GameSoul.md", styleBible: ".buildparty/style-bible.md", kit: { slug: "2d-rpg", policy: "on-demand", setup: "x y z" }, tasks: [{ id: "P-01", title: "abc", task: "do the thing", acceptance: [], dependsOn: [] }] });
     assert.ok(errs.length > 0);
   });
 
@@ -72,4 +72,18 @@ describe("plan.json is accepted by `harness run` (dry run)", () => {
       assert.equal(results[0].status, "passed", results[0].detail);
     });
   }
+});
+
+describe("plan safety", () => {
+  it("plan.json only names games/<name> (kit.setup is a shell line T-08 runs)", async () => {
+    const plan = (await runScript(script("normal"), {})).outputs.plan;
+    for (const game of ["games/x; rm -rf ~", "../x", "/tmp/x", "games/A"]) {
+      assert.ok(validate("plan", { ...plan, game }).length > 0, game);
+    }
+  });
+
+  it("the CLI refuses a --game outside games/<name>", async () => {
+    const { main } = await import("../src/cli.ts");
+    for (const game of ["../x", "/tmp/x", "games/a b", "games/x;ls"]) assert.equal(await main(["validate", "--game", game]), 2, game);
+  });
 });

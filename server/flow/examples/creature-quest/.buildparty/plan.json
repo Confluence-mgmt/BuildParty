@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "game": "server/flow/examples/creature-quest",
+  "game": "games/creature-quest",
   "gameSoul": ".buildparty/GameSoul.md",
   "styleBible": ".buildparty/style-bible.md",
   "kit": {
     "slug": "2d-rpg",
     "policy": "on-demand",
-    "setup": "scripts/vendor/sync.sh fetch summer-template-2d-rpg && cp -r vendor/summer/templates/2d-rpg/. server/flow/examples/creature-quest/"
+    "setup": "scripts/vendor/sync.sh fetch summer-template-2d-rpg && cp -r vendor/summer/templates/2d-rpg/. games/creature-quest/"
   },
   "tasks": [
     {

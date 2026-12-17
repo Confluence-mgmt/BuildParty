@@ -8,7 +8,7 @@
   "required": ["version", "game", "gameSoul", "styleBible", "kit", "tasks"],
   "properties": {
     "version": { "const": 1 },
-    "game": { "type": "string", "minLength": 1 },
+    "game": { "type": "string", "pattern": "^games/[a-z0-9][a-z0-9-]{0,40}$" },
     "gameSoul": { "const": ".buildparty/GameSoul.md" },
     "styleBible": { "const": ".buildparty/style-bible.md" },
     "kit": {

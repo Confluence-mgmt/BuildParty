@@ -10,8 +10,8 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-01 | Repo scaffold: CLAUDE.md, spec, tasks, hooks, CI `ci` gate, test skeleton | T1 scaffold PR |
 | T-02 | Godot 4.6.3 headless CI: import, GUT tests, Web export, screenshot per game; `games/smoke` canary; `scripts/ci/` | T-02 PR |
 | T-03 | Vendored Summer skills and templates, Genex Godot plugin, OpenGame debug protocol, with pins, licenses and checks | T-03 vendor PR |
-| T-06 | Solo question flow: one question at a time with a recommended default and why, IP and scope guardrails, writes `.buildparty/GameSoul.md`, `style-bible.md` and `plan.json` (`server/flow/`, `app/flow/`, `docs/decisions/0006-question-flow.md`). Live model test not yet run: needs the API key | T-06 flow PR |
 | T-05 | Studio harness: `harness run` CLI, lead and workers on the Claude Agent SDK, worker copies, ProcessSandbox, Godot health check, code-blind judge, 3-attempt stuck rule, budgets (`server/harness/`, `docs/decisions/0004-harness.md`). Live acceptance not yet run: needs the API key secret and the live workflow | T-05 harness PR |
+| T-06 | Solo question flow: one question at a time with a recommended default and why, IP and scope guardrails, writes `.buildparty/GameSoul.md`, `style-bible.md` and `plan.json` (`server/flow/`, `app/flow/`, `docs/decisions/0006-question-flow.md`). Live model test not yet run: needs the API key | T-06 flow PR |
 
 ## In progress
 
@@ -129,6 +129,10 @@ each PR as `https://pr-<number>.<project>.pages.dev/`.
   templates are not yet set to `window/stretch/mode="canvas_items"` or the GL
   Compatibility renderer; task P-01 asks the worker to set the stretch mode,
   but T-08 should check the renderer and export preset after the copy.
+  Nine of the twelve kits (including the default platformer) are on-demand:
+  `kit.setup` runs `scripts/vendor/sync.sh fetch`, which the guard hook only
+  allows for a task whose file lists `vendor/` under allowed protected paths
+  (or fetch them all once, in a task that does).
 - **Flow live test needs Mike.** `make flow-live` (real Sonnet and Opus)
   skips without `ANTHROPIC_API_KEY`; add it to the live workflow when that
   lands.

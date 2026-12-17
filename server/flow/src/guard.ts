@@ -41,7 +41,7 @@ export function findIp(text: string): IpHit | null {
   return null;
 }
 
-/** Remove IP names from a string (used on model output we otherwise keep). */
+/** True when any of the texts names a commercial game or IP. */
 export function hasIp(...texts: string[]): boolean {
   return texts.some((t) => findIp(t) !== null);
 }

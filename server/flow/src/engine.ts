@@ -97,6 +97,8 @@ export interface AnswerReply {
   usedDefault: boolean;
   /** The answer was not obeyed: why, and what we offer instead. */
   redirect?: string;
+  /** The answer couldn't be used (e.g. letter "e" with 4 options): the same question is asked again. */
+  retry?: boolean;
   /** Items parked in Later because they don't fit one sitting or the kit. */
   cut?: string[];
   /** A short note for the player, e.g. "I didn't recognise that kit". */
@@ -205,6 +207,7 @@ export class FlowSession {
     const useDefault = isDefaultAnswer(oneLine(raw));
     const reply = handle(st, q, raw, useDefault);
     st.history.push({ step, input: oneLine(raw), usedDefault: reply.usedDefault, redirected: !!reply.redirect || undefined });
+    if (reply.retry) return { ...reply, done: false };
     if (reply.redirect) {
       // Stay on this step; the next question() shows the original take.
       st.question = undefined;
@@ -422,6 +425,8 @@ function redirectIp(st: FlowState, q: Question, raw: string, recommended: string
   return { step: q.step, usedDefault: false, redirect: message };
 }
 
+const FREE_TEXT: StepId[] = ["coreLoop", "controls", "tone", "artStyle", "audioMood"];
+
 function handle(st: FlowState, q: Question, raw: string, useDefault: boolean): Reply {
   const step = q.step;
   const a = st.answers;
@@ -441,6 +446,20 @@ function handle(st: FlowState, q: Question, raw: string, useDefault: boolean): R
     return dflt({ note: msg });
   }
 
+  // A lone letter or digit that matches no option: ask again rather than store it.
+  if (!useDefault && q.options && /^[a-z0-9][).:]?$/i.test(raw) && !matchOption(raw, q.options)) {
+    const last = String.fromCharCode(96 + q.options.length);
+    return { step, usedDefault: false, retry: true, note: `Pick a letter from a to ${last}, describe your own, or press Enter for the recommended one.` };
+  }
+  // Free-text fields obey the same scope rules as the pitch: creep is parked, the default kept.
+  if (!useDefault && FREE_TEXT.includes(step) && !(q.options && matchOption(raw, q.options))) {
+    const creep = findCreep(raw);
+    if (creep.length) {
+      return dflt({ cut: laterOf(creep), note: `That adds more than one sitting can hold, so I kept the recommended answer and parked for later: ${laterOf(creep).join("; ")}.` });
+    }
+    if (raw.length < (step === "coreLoop" ? 8 : 3)) return dflt({ note: "That's a bit short, so I kept the recommended answer." });
+  }
+
   switch (step) {
     case "pitch": {
       if (useDefault) {
@@ -454,7 +473,8 @@ function handle(st: FlowState, q: Question, raw: string, useDefault: boolean): R
       if (useDefault && st.pending?.step === "vibe") {
         a.vibe = "own";
         a.pitch = st.pending.recommended;
-        return { step, value: a.pitch, usedDefault: true };
+        const cut = st.pending.cut;
+        return { step, value: a.pitch, usedDefault: true, ...(cut?.length ? { cut } : {}) };
       }
       if (useDefault) {
         a.vibe = q.recommended;
@@ -479,7 +499,7 @@ function handle(st: FlowState, q: Question, raw: string, useDefault: boolean): R
       return dflt({ note: `I couldn't place "${raw}" in a genre we have a kit for, so I kept ${q.recommendedLabel}.` });
     }
     case "coreLoop": {
-      if (useDefault || raw.length < 8) return dflt(raw && !useDefault ? { note: "That's a bit short for a loop; I kept the recommended one." } : {});
+      if (useDefault) return dflt();
       a.coreLoop = cap(raw.slice(0, 300));
       return { step, value: a.coreLoop, usedDefault: false };
     }
@@ -568,8 +588,11 @@ function acceptPitch(st: FlowState, q: Question, raw: string): Reply {
       `That's several games in one. For a version you can play in about 10 minutes I'd keep: "${kept}" ` +
       `and park for later: ${t.cut.join("; ")}. Say "ok" to go with that, or write a smaller pitch.`;
     st.redirects.push({ step, kind: "scope", input: raw, message });
-    st.pending = { step: "pitch", recommended: kept, why: "One finished level beats ten half-built ones.", note: message, cut: t.cut };
+    st.pending = { step, recommended: kept, why: "One finished level beats ten half-built ones.", note: message, cut: t.cut };
     return { step, usedDefault: false, redirect: message };
+  }
+  if (raw.length < 3 || /^[a-z0-9][).:]?$/i.test(raw)) {
+    return { step, usedDefault: false, retry: true, note: "Tell me a little more: one sentence about the game you'd like to make, or say \"I don't know\"." };
   }
   const pitch = raw.length >= 8 ? raw : `A game about ${raw}`;
   st.answers.pitch = cap(pitch.slice(0, 300));

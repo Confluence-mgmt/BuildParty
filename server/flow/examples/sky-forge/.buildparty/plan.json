@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "game": "server/flow/examples/sky-forge",
+  "game": "games/sky-forge",
   "gameSoul": ".buildparty/GameSoul.md",
   "styleBible": ".buildparty/style-bible.md",
   "kit": {
     "slug": "2d-brario-platformer",
     "policy": "on-demand",
-    "setup": "scripts/vendor/sync.sh fetch summer-template-2d-brario-platformer && cp -r vendor/summer/templates/2d-brario-platformer/. server/flow/examples/sky-forge/"
+    "setup": "scripts/vendor/sync.sh fetch summer-template-2d-brario-platformer && cp -r vendor/summer/templates/2d-brario-platformer/. games/sky-forge/"
   },
   "tasks": [
     {

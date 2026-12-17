@@ -139,6 +139,78 @@ describe("guardrails", () => {
   });
 });
 
+describe("odd answers (review fixes)", () => {
+  async function reach(s: FlowSession, step: string) {
+    for (let q = await s.question(); q && q.step !== step; q = await s.question()) {
+      await s.answer(q.step === "pitch" ? "A platformer about a frog" : "");
+    }
+  }
+
+  for (const step of ["coreLoop", "tone", "controls", "artStyle", "audioMood"]) {
+    for (const input of ["hm", "no", "z"]) {
+      it(`${step}: "${input}" never breaks the brief`, async () => {
+        const s = new FlowSession("games/x");
+        await reach(s, step);
+        const r = await s.answer(input);
+        if (r.retry) {
+          assert.equal(s.state.current, step, "asked again");
+          await s.answer("");
+        }
+        while (!s.done) await s.answer("");
+        const out = await s.finish();
+        assert.deepEqual(validate("gamesoul", out.gameSoul), []);
+      });
+    }
+  }
+
+  it("an out-of-range letter asks again instead of being stored", async () => {
+    const s = new FlowSession("games/x");
+    await reach(s, "tone");
+    const r = await s.answer("e");
+    assert.ok(r.retry);
+    assert.match(r.note!, /a to d/);
+    assert.equal(s.state.current, "tone");
+    assert.equal(s.state.answers.tone, undefined);
+  });
+
+  it("a one-letter pitch asks again", async () => {
+    const s = new FlowSession("games/x");
+    await s.question();
+    const r = await s.answer("a");
+    assert.ok(r.retry);
+    assert.equal(s.state.current, "pitch");
+  });
+
+  it("scope creep typed at the vibe step: 'ok' takes the trimmed pitch and parks the rest", async () => {
+    const s = new FlowSession("games/x");
+    await s.question();
+    await s.answer("idk");
+    assert.equal((await s.question())?.step, "vibe");
+    const r = await s.answer("An open world MMO with crafting and a cozy village");
+    assert.ok(r.redirect);
+    const offered = (await s.question())!.recommended;
+    await s.answer("ok");
+    assert.equal(s.state.answers.pitch, offered);
+    assert.ok(!/mmo|open world|crafting/i.test(String(s.state.answers.pitch)));
+    assert.ok(s.state.later.includes("Crafting"), String(s.state.later));
+  });
+
+  it("scope creep typed as the core loop or controls is parked, not written into the brief", async () => {
+    const s = new FlowSession("games/x");
+    await reach(s, "coreLoop");
+    const r1 = await s.answer("Explore an open world MMO with crafting and online pvp trading");
+    assert.ok(r1.cut?.length);
+    await reach(s, "controls");
+    const r2 = await s.answer("Online co-op split-screen controls with 4 players");
+    assert.ok(r2.cut?.length);
+    while (!s.done) await s.answer("");
+    const out = await s.finish();
+    const text = (out.files["GameSoul.md"].replace(/## Later[\s\S]*/, "") + out.files["plan.json"]).toLowerCase();
+    for (const f of ["mmo", "open world", "crafting", "split-screen", "pvp"]) assert.ok(!text.includes(f), f);
+    assert.ok(out.gameSoul.later.length >= 3);
+  });
+});
+
 describe("defaults", () => {
   it("'I don't know' at any step gets that step's recommended default", async () => {
     const normal = loadScript("normal").answers;

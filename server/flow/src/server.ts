@@ -22,12 +22,14 @@ export interface FlowServerOptions {
   model?: FlowModel;
 }
 
-const GAME = /^games\/([a-z0-9][a-z0-9-]{0,40})$/;
+export const GAME = /^games\/([a-z0-9][a-z0-9-]{0,40})$/;
 const MAX_BODY = 16_384;
+const MAX_SESSIONS = 200;
 
 export function createFlowServer(opts: FlowServerOptions = {}): Server {
   const gamesRoot = resolve(opts.gamesRoot ?? join(REPO_ROOT, "games"));
   const sessions = new Map<string, FlowSession>();
+  const busy = new Set<string>();
   const page = () => readFileSync(join(REPO_ROOT, "app/flow/index.html"), "utf8");
 
   return createServer(async (req, res) => {
@@ -39,6 +41,10 @@ export function createFlowServer(opts: FlowServerOptions = {}): Server {
         return;
       }
       if (parts[0] !== "api" || parts[1] !== "flow") return send(res, 404, { error: "not found" });
+      // JSON only: a cross-site form or text/plain POST can't drive a flow without a CORS preflight.
+      if (req.method === "POST" && !/^application\/json\b/i.test(req.headers["content-type"] ?? "")) {
+        return send(res, 415, { error: "send application/json" });
+      }
 
       if (req.method === "POST" && parts.length === 2) {
         const body = await readJson(req);
@@ -47,6 +53,7 @@ export function createFlowServer(opts: FlowServerOptions = {}): Server {
         const id = randomUUID();
         const s = new FlowSession(game, opts.model);
         sessions.set(id, s);
+        if (sessions.size > MAX_SESSIONS) sessions.delete(sessions.keys().next().value!);
         return send(res, 201, { id, question: await s.question(), done: false });
       }
 
@@ -56,15 +63,22 @@ export function createFlowServer(opts: FlowServerOptions = {}): Server {
         return send(res, 200, { id: parts[2], question: await s.question(), done: s.done, answers: s.state.answers });
       }
       if (req.method === "POST" && parts.length === 4 && parts[3] === "answer") {
+        const id = parts[2];
         if (s.done) return send(res, 409, { error: "flow already finished" });
-        const body = await readJson(req);
-        const reply = await s.answer(typeof body.answer === "string" ? body.answer : "");
-        if (!reply.done) return send(res, 200, { reply, question: await s.question(), done: false });
-        const out = await s.finish();
-        const name = GAME.exec(s.state.game)![1];
-        const written = writeOutputs(join(gamesRoot, name), out);
-        const files = written.map((p) => `games/${name}/${p.slice(join(gamesRoot, name).length + 1)}`);
-        return send(res, 200, { reply, question: null, done: true, files, gameSoul: out.files["GameSoul.md"] });
+        if (busy.has(id)) return send(res, 409, { error: "an answer for this flow is already being handled" });
+        busy.add(id);
+        try {
+          const body = await readJson(req);
+          const reply = await s.answer(typeof body.answer === "string" ? body.answer : "");
+          if (!reply.done) return send(res, 200, { reply, question: await s.question(), done: false });
+          const out = await s.finish();
+          const name = GAME.exec(s.state.game)![1];
+          const written = writeOutputs(join(gamesRoot, name), out);
+          const files = written.map((p) => `games/${name}/${p.slice(join(gamesRoot, name).length + 1)}`);
+          return send(res, 200, { reply, question: null, done: true, files, gameSoul: out.files["GameSoul.md"] });
+        } finally {
+          busy.delete(id);
+        }
       }
       return send(res, 405, { error: "method not allowed" });
     } catch (e) {
