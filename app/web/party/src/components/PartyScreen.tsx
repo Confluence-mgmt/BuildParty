@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ClientMessage } from "@buildparty/protocol";
 import type { PartyView } from "../lib/partyState";
 import { BoardPanel } from "./BoardPanel";
@@ -19,14 +19,12 @@ import { ErrorPage } from "./ErrorPage";
 import { isPartyFull } from "../lib/errors";
 import { Tour } from "./Tour";
 import type { BudgetApi } from "../lib/budget";
+import { PartyShell, type ShellTab } from "../shell/PartyShell";
+import type { Layout } from "../shell/useLayout";
+import { Seat } from "./ui";
+import { seatIndexOf } from "../lib/partyState";
 
-export type Layout = "phone" | "desktop";
-type TabKey = "chat" | "board" | "party";
-const TABS: { key: TabKey; label: string }[] = [
-  { key: "chat", label: "Buddy chat" },
-  { key: "board", label: "Board" },
-  { key: "party", label: "Party" },
-];
+export type { Layout };
 
 export interface PartyScreenProps {
   view: PartyView;
@@ -49,8 +47,12 @@ export interface PartyScreenProps {
 
 /** The lobby: Board, buddy chat and party panel; pure over the view. */
 export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds, callouts, remix, level, budget }: PartyScreenProps) {
-  const [tab, setTab] = useState<TabKey>("chat");
-  const id = useId();
+  // UI-1: a phone opens on the buddy while the group is still at the start, on the Stage after.
+  // Picked once, when the Board first arrives, so a phase change never moves a friend mid-sentence.
+  const [picked, setTab] = useState<ShellTab>();
+  const firstPhase = view.board?.party.phase;
+  if (picked === undefined && firstPhase) setTab(firstPhase === "lobby" || firstPhase === "ideate" ? "buddy" : "stage");
+  const tab: ShellTab = picked ?? "buddy";
   // T-21: a call-out from the game (a "Play here" frame or a game tab of this site) opens the sheet.
   const [draft, setDraft] = useState<GameCallout>();
   // Only from this party's world: another party's game in another tab says its own world.
@@ -85,30 +87,23 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
   // T-43: the first-run tour, while the group is still at the start.
   const tour = board.party.phase === "lobby" || board.party.phase === "ideate" ? <Tour /> : null;
   const focusChat = () => (document.querySelector(".col-chat .composer input") as HTMLInputElement | null)?.focus();
-  const panels: Record<TabKey, ReactNode> = {
-    chat: <ChatPanel buddyName={buddyName} chat={view.chat} typing={view.buddyTyping} send={send} greet={board.party.phase === "lobby" || board.party.phase === "ideate"} />,
-    board: (
-      <>
-        <CatchUpCard board={board} me={me} send={send} onChat={() => setTab("chat")} />
-        <NowPanel board={board} me={me} session={view.session} send={send} />
-        <CalloutsPanel board={board} callouts={view.session?.callouts} />
-        <BoardPanel board={board} me={me} send={send} onChat={layout === "phone" ? () => setTab("chat") : focusChat} />
-      </>
-    ),
-    party: (
-      <PartyPanel
-        board={board}
-        me={me}
-        send={send}
-        inviteUrl={inviteUrl}
-        game={view.game}
-        worlds={worlds}
-        level={level}
-        budget={budget}
-        onChat={layout === "phone" ? () => setTab("chat") : focusChat}
+  const onChat = layout === "desktop" ? focusChat : () => setTab("buddy");
+  const early = board.party.phase === "lobby" || board.party.phase === "ideate";
+  const host = board.members.find((m) => m.id === board.party.hostId);
+  const statusOf = (buddy: string) => board.status.find((s) => s.agent === buddy)?.text;
+  const seats = (compact: boolean) =>
+    board.members.map((m) => (
+      <Seat
+        key={m.id}
+        name={m.name}
+        index={seatIndexOf(board, m.id) ?? 0}
+        status={statusOf(m.buddy.name) ?? `with ${m.buddy.name}`}
+        host={m.id === board.party.hostId}
+        you={m.id === me}
+        online={m.connected}
+        compact={compact}
       />
-    ),
-  };
+    ));
 
   const sheet =
     draft && callouts ? (
@@ -117,78 +112,58 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
         api={callouts}
         onClose={() => setDraft(undefined)}
         // The buddy asks to confirm in chat: show it on a phone.
-        onSent={() => setTab("chat")}
+        onSent={() => setTab("buddy")}
       />
     ) : null;
 
-  if (layout === "desktop") {
-    return (
-      <div className="screen desktop">
-        {sheet}
-        <Notices view={view} onDismiss={onDismissNotice} onRetry={onRetry} />
-        <WorldToast reload={view.reload} />
-        <PhaseBanner board={board} me={me} session={view.session} send={send} />
-      {remixLine}
-        <div className="columns">
-          <aside aria-label="Party" className="col col-party">
-            {panels.party}
-          </aside>
-          <main aria-label="Board" className="col col-board">
-            {tour}
-            {panels.board}
-          </main>
-          <aside aria-label="Buddy chat" className="col col-chat">
-            <h2 className="col-title">Chat with {buddyName}</h2>
-            {panels.chat}
-          </aside>
-        </div>
-      </div>
-    );
-  }
-
-  const move = (dir: 1 | -1) => {
-    const i = TABS.findIndex((t) => t.key === tab);
-    const next = TABS[(i + dir + TABS.length) % TABS.length]!;
-    setTab(next.key);
-    document.getElementById(`${id}-tab-${next.key}`)?.focus();
-  };
-
   return (
-    <div className="screen phone">
-      {sheet}
-      <Notices view={view} onDismiss={onDismissNotice} onRetry={onRetry} />
-      <WorldToast reload={view.reload} />
-      <PhaseBanner board={board} me={me} session={view.session} send={send} />
-      {remixLine}
-      {tour}
-      <div
-        role="tablist"
-        aria-label="Party views"
-        className="tabs"
-        onKeyDown={(e) => {
-          if (e.key === "ArrowRight") move(1);
-          if (e.key === "ArrowLeft") move(-1);
-        }}
-      >
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            id={`${id}-tab-${t.key}`}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.key}
-            aria-controls={`${id}-panel`}
-            tabIndex={tab === t.key ? 0 : -1}
-            onClick={() => setTab(t.key)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-      <section id={`${id}-panel`} role="tabpanel" aria-labelledby={`${id}-tab-${tab}`} className={`panel panel-${tab}`}>
-        {panels[tab]}
-      </section>
-    </div>
+    <PartyShell
+      layout={layout}
+      title={host ? `${host.name}'s party` : "Your party"}
+      phase={board.party.phase}
+      tab={tab}
+      onTab={setTab}
+      overlays={
+        <>
+          {sheet}
+          <WorldToast reload={view.reload} />
+        </>
+      }
+      notices={<Notices view={view} onDismiss={onDismissNotice} onRetry={onRetry} />}
+      seats={seats(false)}
+      compactSeats={seats(true)}
+      party={
+        <PartyPanel
+          board={board}
+          me={me}
+          send={send}
+          inviteUrl={inviteUrl}
+          game={view.game}
+          worlds={worlds}
+          level={level}
+          budget={budget}
+          onChat={onChat}
+        />
+      }
+      pinned={
+        <>
+          <PhaseBanner board={board} me={me} session={view.session} send={send} />
+          {remixLine}
+          {tour}
+        </>
+      }
+      stage={
+        <>
+          <CatchUpCard board={board} me={me} send={send} onChat={() => setTab("buddy")} />
+          <NowPanel board={board} me={me} session={view.session} send={send} />
+          <CalloutsPanel board={board} callouts={view.session?.callouts} />
+          <BoardPanel board={board} me={me} send={send} onChat={onChat} />
+        </>
+      }
+      buddyTitle={`Chat with ${buddyName}`}
+      buddy={<ChatPanel buddyName={buddyName} chat={view.chat} typing={view.buddyTyping} send={send} greet={early} />}
+      primaryAction={early ? { label: `Talk to ${buddyName}`, onClick: () => setTab("buddy") } : undefined}
+    />
   );
 }
 

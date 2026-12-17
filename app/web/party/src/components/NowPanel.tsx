@@ -59,7 +59,7 @@ export function PhaseBanner({ board, me, session, send }: { board: BoardState; m
   const play = session?.build?.playUrl ? new URL(session.build.playUrl, `${partyServerUrl()}/`).href : undefined;
   const steer = canSteer(board, me);
   return (
-    <header className="phase-banner" aria-label="Phase">
+    <header className="phase-banner" aria-label="Phase" data-testid="phase-banner">
       <div className="phase-row">
         <span className="phase-name">{PHASE_LABEL[board.party.phase]}</span>
         {board.party.gameSlug && <span className="game-name">{board.party.gameSlug}</span>}

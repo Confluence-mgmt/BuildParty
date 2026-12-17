@@ -5,6 +5,7 @@ Rules: follow the M6 brief README "Rules for every UI task" and the hybrid UI sp
 Wave 1. Runs alongside T-47 and T-48.
 
 Files you own:
+
 - app/web/party/src/styles.css (the :root tokens and base styles)
 - app/web/party/src/components/ui/ (new)
 - app/web/party/src/shell/ (new: app shell and layout)
@@ -12,10 +13,12 @@ Files you own:
 - self-hosted fonts under app/web/party/public/fonts/
 
 Files to stay out of:
+
 - the T-48 files: usage meter, plan approval, cost preview, the strings check, UsageNote
 - the screen components (UI-2 to UI-6)
 
 ## Do
+
 1. Replace the tokens with spec section 2 (colours, p1 to p6 seat colours, fonts, type scale, spacing, radii, tap sizes, shadow, motion). Self-host Fredoka and Inter after checking their licences (both OFL) and listing them in the licence page data. Make the board-canvas light mode an option.
 2. Build these primitives in components/ui/, each with props documented and a story on /dev/ui:
    - PhaseBar (with a 4-dot stepper variant for phone)
@@ -41,6 +44,7 @@ Files to stay out of:
 5. Motion: 150 ms UI and 400 ms spring tokens, both off under reduced motion.
 
 ## Done when
+
 - `ci` is green with all e2e suites passing inside the new shell.
 - /dev/ui shows every primitive at phone and desktop sizes (screenshots in the PR), and the axe check passes.
 - PROGRESS.md marks UI-1 done.

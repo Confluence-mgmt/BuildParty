@@ -67,6 +67,22 @@
       "use": "Roblox games run on Roblox under Roblox's own terms; groups publish with their own Roblox account. Not a licence we grant or redistribute.",
       "status": "planned (T-37)",
       "platform": true
+    },
+    {
+      "name": "Fredoka (font)",
+      "license": "OFL-1.1",
+      "url": "https://github.com/hafontia/Fredoka-One",
+      "use": "UI-1: self-hosted web font in app/web/party/public/fonts (latin woff2 files, unmodified), served with the app. The OFL text ships beside the files.",
+      "version": "5.3.1 (Fontsource build)",
+      "status": "in use"
+    },
+    {
+      "name": "Inter (font)",
+      "license": "OFL-1.1",
+      "url": "https://github.com/rsms/inter",
+      "use": "UI-1: self-hosted web font in app/web/party/public/fonts (latin woff2 files, unmodified), served with the app. The OFL text ships beside the files.",
+      "version": "5.3.2 (Fontsource build)",
+      "status": "in use"
     }
   ]
 }

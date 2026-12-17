@@ -21,7 +21,7 @@ async function hostOnPhone(browser: Browser) {
   await page.getByRole("button", { name: "Open my lobby" }).click();
   await expect(page).toHaveURL(/\/party\/p[0-9a-f]+$/);
   const partyId = new URL(page.url()).pathname.split("/").at(-1)!;
-  await page.getByRole("tab", { name: "Party" }).click();
+  await page.getByTestId("tab-party").click();
   const invite = await page.getByLabel("Invite link").inputValue();
   return { page, partyId, invite };
 }
@@ -56,7 +56,10 @@ test("Mobile only: chat, the Board and the party are usable one-handed at 360 px
 
   await tabsAtBottom(sam);
   // Chat: the message box is in the thumb's half of the screen, just above the tabs.
-  await expect(sam.getByRole("tab", { name: "Buddy chat" })).toHaveAttribute("aria-selected", "true");
+  // UI-1: a friend who joins after ideating opens on the Stage; the buddy is one tap away.
+  await expect(sam.getByTestId("tab-stage")).toHaveAttribute("aria-selected", "true");
+  await sam.getByTestId("tab-buddy").click();
+  await expect(sam.getByTestId("tab-buddy")).toHaveAttribute("aria-selected", "true");
   const box = await sam.getByLabel("Message your buddy").boundingBox();
   const bar = await sam.getByRole("tablist", { name: "Party views" }).boundingBox();
   expect(box!.y).toBeGreaterThan(PHONE.height / 2);
@@ -67,17 +70,17 @@ test("Mobile only: chat, the Board and the party are usable one-handed at 360 px
   await oneHanded(sam, "the chat");
   await sam.screenshot({ path: `${OUT}/phone-chat-360.png` });
 
-  for (const tab of ["Board", "Party"]) {
-    await sam.getByRole("tab", { name: tab }).click();
+  for (const [tab, id] of [["Stage", "tab-stage"], ["Party", "tab-party"]]) {
+    await sam.getByTestId(id!).click();
     await tabsAtBottom(sam);
     await oneHanded(sam, `the ${tab} tab`);
   }
-  await sam.getByRole("tab", { name: "Board" }).click();
+  await sam.getByTestId("tab-stage").click();
   await sam.screenshot({ path: `${OUT}/phone-board-360.png` });
   // The host's party tab too (budget meter, host controls).
   await host.page.route(/\/parties\/[^/]+\/budget$/, (route) => route.fulfill({ json: meterJson({}) }));
   await host.page.reload();
-  await host.page.getByRole("tab", { name: "Party" }).click();
+  await host.page.getByTestId("tab-party").click();
   await expect(host.page.getByRole("region", { name: "Budget" })).toBeVisible();
   await oneHanded(host.page, "the host's party tab");
 });
@@ -87,7 +90,7 @@ test("Friend joins mid-session: the catch-up card offers open lanes and the play
   const host = await hostOnPhone(browser);
   await host.page.request.post(`${MOCK}/mock/parties/${host.partyId}/seed`);
   const sam = await friendJoins(browser, host.invite, "Sam");
-  await sam.getByRole("tab", { name: "Board" }).click();
+  await sam.getByTestId("tab-stage").click();
   const card = sam.getByRole("region", { name: "Jump in" });
   await expect(card).toBeVisible();
   await expect(card).toContainText("Ana has World");
@@ -120,7 +123,7 @@ test("Cost runaway: the host's budget meter on a phone warns, holds jobs at 100%
     return route.fulfill({ json: state });
   });
   await page.reload();
-  await page.getByRole("tab", { name: "Party" }).click();
+  await page.getByTestId("tab-party").click();
   const meter = page.getByRole("region", { name: "Budget" });
   await expect(meter.getByRole("alert")).toContainText("Budget used up: $20.00 of $20.00. New jobs wait until you raise it.");
   await expect(meter).toContainText("1 job waiting for budget:");
