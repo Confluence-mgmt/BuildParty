@@ -1,0 +1,20 @@
+{
+  "name": "@buildparty/budget",
+  "version": "0.1.0",
+  "description": "BuildParty cost visibility (T-32b): per-task cost store, the host's budget meter, 80% warning, 100% job queue, cost asks",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test --test-concurrency=1 tests/*.test.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2"
+  }
+}

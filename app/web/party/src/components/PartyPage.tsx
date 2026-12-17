@@ -9,6 +9,7 @@ import { httpWorldsApi } from "../net/worlds";
 import { httpPartyLevelApi } from "../net/safety";
 import { httpCalloutsApi } from "../net/callouts";
 import { httpRemixApi } from "../net/remix";
+import { httpBudgetApi } from "../lib/budget";
 
 const remixApi = httpRemixApi();
 
@@ -119,6 +120,9 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
   // T-31: the host picks the party's content level (host token).
   const level = useMemo(() => (seat.hostToken ? httpPartyLevelApi(partyId, seat.hostToken) : undefined), [partyId, seat.hostToken]);
 
+  // T-32b: the host's budget meter (host token).
+  const budget = useMemo(() => (seat.hostToken ? httpBudgetApi(partyId, seat.hostToken) : undefined), [partyId, seat.hostToken]);
+
   return (
     <PartyScreen
       view={view}
@@ -129,6 +133,7 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
       callouts={callouts}
       remix={remixApi}
       level={level}
+      budget={budget}
       onDismissNotice={(id) => dispatch({ type: "dismiss-notice", id })}
       onRetry={() => setGeneration((g) => g + 1)}
     />

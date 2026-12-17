@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
+import { recordSpend } from "../../../budget/src/registry.ts";
 
 export const MODELS = { artDirector: "claude-sonnet-5-5", producer: "claude-opus-5-5" } as const;
 
@@ -34,7 +35,11 @@ export class SpendMeter {
     return this.spentUsd < this.capUsd;
   }
   add(model: string, usage: Usage | undefined | null): void {
-    if (usage) this.spentUsd += costOf(model, usage);
+    if (!usage) return;
+    const c = costOf(model, usage);
+    this.spentUsd += c;
+    // T-32b: the party's budget meter (charged to the scope the call runs in).
+    recordSpend(c);
   }
 }
 

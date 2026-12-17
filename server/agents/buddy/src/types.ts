@@ -23,7 +23,9 @@ export interface BuddyCardInput {
  */
 export type BuddyAction =
   | { type: "addCard"; input: BuddyCardInput }
-  | { type: "vote"; input: { memberId: string; cardId: string; value: 1 | -1 } };
+  | { type: "vote"; input: { memberId: string; cardId: string; value: 1 | -1 } }
+  /** T-32b: a friend who joined mid-session takes an open lane (realize's claim when there is a plan). */
+  | { type: "claimLane"; input: { memberId: string; laneId: string } };
 
 /** What the buddy needs from the party server. T-15 implements it on the PartyRoom. */
 export interface BoardPort {

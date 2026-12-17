@@ -14,6 +14,8 @@ import { CalloutsPanel } from "./CalloutsPanel";
 import { RemixBanner } from "./RemixPage";
 import type { RemixApi } from "../net/remix";
 import { WorldToast } from "./WorldToast";
+import { CatchUpCard } from "./CatchUpCard";
+import type { BudgetApi } from "../lib/budget";
 
 export type Layout = "phone" | "desktop";
 type TabKey = "chat" | "board" | "party";
@@ -38,10 +40,12 @@ export interface PartyScreenProps {
   remix?: RemixApi;
   /** T-31: the party's content level (host only). */
   level?: PartyLevelApi;
+  /** T-32b: the host's budget meter. */
+  budget?: BudgetApi;
 }
 
 /** The lobby: Board, buddy chat and party panel; pure over the view. */
-export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds, callouts, remix, level }: PartyScreenProps) {
+export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds, callouts, remix, level, budget }: PartyScreenProps) {
   const [tab, setTab] = useState<TabKey>("chat");
   const id = useId();
   // T-21: a call-out from the game (a "Play here" frame or a game tab of this site) opens the sheet.
@@ -69,12 +73,13 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
     chat: <ChatPanel buddyName={buddyName} chat={view.chat} typing={view.buddyTyping} send={send} />,
     board: (
       <>
+        <CatchUpCard board={board} me={me} send={send} onChat={() => setTab("chat")} />
         <NowPanel board={board} me={me} session={view.session} send={send} />
         <CalloutsPanel board={board} callouts={view.session?.callouts} />
         <BoardPanel board={board} me={me} send={send} />
       </>
     ),
-    party: <PartyPanel board={board} me={me} send={send} inviteUrl={inviteUrl} game={view.game} worlds={worlds} level={level} />,
+    party: <PartyPanel board={board} me={me} send={send} inviteUrl={inviteUrl} game={view.game} worlds={worlds} level={level} budget={budget} />,
   };
 
   const sheet =
@@ -95,7 +100,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
         <Notices view={view} onDismiss={onDismissNotice} onRetry={onRetry} />
         <WorldToast reload={view.reload} />
         <PhaseBanner board={board} me={me} session={view.session} send={send} />
-        {remixLine}
+      {remixLine}
         <div className="columns">
           <aside aria-label="Party" className="col col-party">
             {panels.party}
@@ -125,7 +130,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
       <Notices view={view} onDismiss={onDismissNotice} onRetry={onRetry} />
       <WorldToast reload={view.reload} />
       <PhaseBanner board={board} me={me} session={view.session} send={send} />
-        {remixLine}
+      {remixLine}
       <div
         role="tablist"
         aria-label="Party views"
