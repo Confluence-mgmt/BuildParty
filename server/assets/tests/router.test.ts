@@ -30,6 +30,24 @@ describe("asset router", () => {
     assert.equal(r.budget.spent, 0);
   });
 
+  it("T-31: the party's content level goes into every image prompt and the reuse key", async () => {
+    const openai = new FakeProvider("openai-images", { alpha: true });
+    let level: "everyone" | "teen" | "mature" = "everyone";
+    const game = tempGame();
+    const r = new AssetRouter({ gameDir: game, providers: [openai], contentLevel: () => level, ...quiet });
+    await r.generate({ kind: "sprite", prompt: "cave bat", styleBible: BIBLE });
+    assert.match(openai.calls[0]!.prompt, /Suitable for all ages: cartoon style, no blood/);
+    // Same subject at another level is a new image, not a reuse of the all-ages one.
+    level = "mature";
+    const b = await r.generate({ kind: "sprite", prompt: "cave bat", styleBible: BIBLE });
+    assert.equal(b.reused, false);
+    assert.match(openai.calls[1]!.prompt, /Mature game: .*no nudity/);
+    // No level set (older callers): no level line, same keys as before.
+    const plain = new FakeProvider("openai-images", { alpha: true });
+    await new AssetRouter({ gameDir: tempGame(), providers: [plain], ...quiet }).generate({ kind: "sprite", prompt: "cave bat", styleBible: BIBLE });
+    assert.ok(!/Suitable for|Mature game/.test(plain.calls[0]!.prompt));
+  });
+
   it("picks the preferred provider with a key for the kind", async () => {
     const openai = new FakeProvider("openai-images", { alpha: true });
     const fal = new FakeProvider("fal");

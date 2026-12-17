@@ -137,9 +137,9 @@ export interface Auth {
   /** The signed-in account for a request, if any (for other routes, e.g. T-29 publishing). */
   accountFor(req: Request): Account | undefined;
   /**
-   * T-29: the same guards as /auth's own mutating routes, for a route mounted
-   * elsewhere: JSON with an allowed Origin, not cross-site, a session and its
-   * CSRF token. Sends the 401/403/415 itself and returns undefined on failure.
+   * T-31: the signed-in account for another router's mutating route, with the
+   * same checks as /auth's own (JSON, allowed Origin, not cross-site, the
+   * session's X-CSRF-Token). Answers 401, 403 or 415 itself and returns undefined.
    */
   requireAccount(req: Request, res: Response): Account | undefined;
 }
@@ -562,12 +562,12 @@ export function createAuth(o: AuthOptions): Auth {
     router,
     store,
     accountFor: (req) => sessionOf(req)?.account,
-    requireAccount(req, res) {
-      let passed = false;
+    requireAccount: (req, res) => {
+      let ok = false;
       sameOriginJson(req, res, () => {
-        passed = true;
+        ok = true;
       });
-      if (!passed) return undefined;
+      if (!ok) return undefined;
       return signedIn(req, res)?.account;
     },
   };

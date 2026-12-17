@@ -290,3 +290,19 @@ button.play-big { position: absolute; left: 50%; top: 50%; transform: translate(
 .publish-form .mode { display: flex; }
 .issues ul { margin-top: 4px; }
 .report-form textarea { font: inherit; color: inherit; width: 100%; padding: 8px 12px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--panel); }
+/* T-31 moderation, reports, content level */
+.admin-queue { list-style: none; padding: 0; display: grid; gap: 12px; }
+.admin-game { height: auto; }
+.admin-game .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.admin-reports { margin: 8px 0; padding-left: 18px; }
+.admin-game .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.state-hidden { background: #5c4a12; color: #ffe9a8; border-color: #8a6d1a; }
+.state-unpublished { background: #5c1a1a; color: #ffd0d0; border-color: #8a2a2a; }
+button.danger { background: #b3261e; color: #fff; }
+.audit { list-style: none; padding: 0; font-size: 13px; display: grid; gap: 4px; }
+.report-form { height: auto; display: grid; gap: 8px; }
+.report-form fieldset { border: 0; padding: 0; display: grid; gap: 4px; }
+.report-form textarea { min-height: 64px; }
+.content-level { margin: 8px 0; }
+.content-level select { margin-left: 8px; }
+.policy { height: auto; }

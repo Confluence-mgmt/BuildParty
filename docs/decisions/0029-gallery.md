@@ -49,7 +49,8 @@ export's `allow` hook), never for private games; party tokens keep working as
 before. A download by anyone outside the making party gets the recipe files
 scrubbed the same way as the recipe page, and publishing is refused (422)
 while any exported text file of that version holds a provider key or a
-private key block. Credits show another game's title only while it is a live
+private key block (known limits: text files over 2 MB are not scanned, and
+a bare `token = "<random>"` in game code is not matched). Credits show another game's title only while it is a live
 public game; otherwise the title frozen at remix time (T-30) or "a friends'
 game".
 

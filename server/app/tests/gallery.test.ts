@@ -489,3 +489,21 @@ test("plays: one per account even without the viewer cookie, and a cap per addre
   assert.equal((await publish(ana, "cap-game-2", { title: "Cap game two" })).status, 201);
   assert.equal((await new Browser(base).req("POST", "/api/gallery/cap-game-2/play", {})).json.counted, true);
 });
+
+test("T-31 wiring: the game page's Report goes to publish safety, and moderation hides through the gallery", async () => {
+  assert.equal((await anon("/api/gallery/glow-caves")).json.game.canReport, true);
+  const fresh = new Browser(base);
+  assert.equal((await fresh.req("POST", "/api/gallery/glow-caves/report", { reason: "copyright", text: "x" })).status, 401);
+  assert.equal((await cy.req("POST", "/api/gallery/glow-caves/report", { reason: "Hateful", text: "" })).status, 400);
+  const r = await cy.req("POST", "/api/gallery/glow-caves/report", { reason: "copyright", text: "looks like a brand" });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  assert.equal(r.json.hidden, false);
+  assert.equal((await cy.req("POST", "/api/gallery/secret-game-nope/report", { reason: "other" })).status, 404);
+  // The admin queue names the game from the gallery, and hiding it there takes it out of the gallery.
+  const queue = (await dee.req("GET", "/safety/admin/queue")).json;
+  assert.equal(queue.games.find((g: { gameId: string }) => g.gameId === "glow-caves")?.title, "Glow Caves");
+  assert.equal((await dee.req("POST", "/safety/admin/games/glow-caves/hide", {})).status, 200);
+  assert.equal((await anon("/api/gallery/glow-caves")).status, 404);
+  assert.equal((await dee.req("POST", "/safety/admin/games/glow-caves/restore", {})).status, 200);
+  assert.equal((await anon("/api/gallery/glow-caves")).status, 200);
+});

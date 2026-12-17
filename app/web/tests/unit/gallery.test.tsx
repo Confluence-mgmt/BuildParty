@@ -159,7 +159,7 @@ describe("game page", () => {
     await userEvent.click(screen.getByRole("button", { name: "Report" }));
     await userEvent.type(screen.getByLabelText(/Anything to add/), "copies a brand");
     await userEvent.click(screen.getByRole("button", { name: "Send report" }));
-    expect(a.report).toHaveBeenCalledWith("glow-caves", "Hateful or harassing", "copies a brand");
+    expect(a.report).toHaveBeenCalledWith("glow-caves", "copyright", "copies a brand");
     expect(await screen.findByRole("status")).toHaveTextContent("Thanks");
   });
 

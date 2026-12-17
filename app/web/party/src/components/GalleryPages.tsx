@@ -300,10 +300,21 @@ function RecipeView({ recipe }: { recipe: Recipe }) {
   );
 }
 
-const REPORT_REASONS = ["Hateful or harassing", "Sexual content", "Violence or gore", "Copies another game or brand", "Something else"];
+/** T-31's report reasons (server/safety REPORT_REASONS): the id is sent, the label is shown. */
+const REPORT_REASONS: [string, string][] = [
+  ["copyright", "Copies someone else's game or brand"],
+  ["wrong_level", "Wrong content level"],
+  ["hate", "Hate"],
+  ["harassment", "Bullying or harassment"],
+  ["real_person", "Targets a real person"],
+  ["sexual", "Sexual content"],
+  ["minors", "Harm to children"],
+  ["extremism", "Extremist content"],
+  ["other", "Something else"],
+];
 
 function ReportForm({ api, slug, onDone }: { api: GalleryApi; slug: string; onDone: (note: string) => void }) {
-  const [reason, setReason] = useState(REPORT_REASONS[0]!);
+  const [reason, setReason] = useState(REPORT_REASONS[0]![0]);
   const [text, setText] = useState("");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -326,13 +337,15 @@ function ReportForm({ api, slug, onDone }: { api: GalleryApi; slug: string; onDo
       <label>
         What's wrong?{" "}
         <select value={reason} onChange={(e) => setReason(e.target.value)}>
-          {REPORT_REASONS.map((r) => (
-            <option key={r}>{r}</option>
+          {REPORT_REASONS.map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
           ))}
         </select>
       </label>
       <label>
-        Anything to add? <textarea value={text} maxLength={1000} onChange={(e) => setText(e.target.value)} rows={3} />
+        Anything to add? <textarea value={text} maxLength={500} onChange={(e) => setText(e.target.value)} rows={3} />
       </label>
       {error && (
         <p role="alert" className="notice notice-error">

@@ -15,6 +15,7 @@
  * - POST /parties/:id/callouts         T-21 call-outs (member token), GET /callout-shots/:id/:file (src/callouts.ts)
  * - /auth/...                           accounts (T-27): passkeys, guest claim, My games (server/auth)
  * - /api/gallery/..., /gallery/:slug, /gallery-files/..., /gallery-covers/...   the gallery (T-29, server/gallery), with a game store
+ * - /safety/...                         T-31 publish safety: policy, content levels, reports, admin queue (server/safety)
  * - opts.routes (main.ts: server/worlds' "Continue a world" routes under /parties/:id/worlds, T-24)
  * - static WEB_DIR at / (SPA fallback to index.html), when set
  */
@@ -40,6 +41,8 @@ import { attachPlayProxy, createGameManagerFromEnv, defaultWorldsDir, publicGame
 import { createAccounts } from "./accounts.ts";
 import { mountCallouts } from "./callouts.ts";
 import type { LiveWorlds } from "./live.ts";
+import { createSafetyFor } from "./safety.ts";
+import type { GalleryControl, GameInfo, Safety } from "../../safety/src/index.ts";
 
 export const ROOM_NAME = "party";
 export const MAX_WS_PAYLOAD = 32 * 1024;
@@ -71,6 +74,8 @@ export interface PartyServer {
   listen(): Promise<number>;
   /** Room for a party, created (restored from storage) if needed. */
   ensureRoom(partyId: string): Promise<PartyRoom | undefined>;
+  /** T-31: publish checks, content levels, reports, moderation (T-29's gallery calls it). */
+  safety: Safety;
   close(): Promise<void>;
 }
 
@@ -115,6 +120,8 @@ export interface PartyServerOptions {
    * LiveWorlds to the agents (src/agents.ts) and the local game host.
    */
   live?: LiveWorlds;
+  /** T-31: what moderation calls on the gallery (T-29) to hide or unpublish, and game titles and owners for the admin queue. */
+  moderation?: { gallery?: GalleryControl; describe?: (gameId: string) => GameInfo | undefined };
 }
 
 export function createPartyServer(config: Config, opts: PartyServerOptions = {}): PartyServer {
@@ -206,9 +213,21 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         playtestsDir: join(config.gamesDir, "..", "playtests"),
         webDir: config.webDir ? resolve(config.webDir) : undefined,
         publicUrl: config.publicUrl,
+        // T-31's checks and reports (safety is made below; these run per request).
+        checks: { run: (i) => safety.checks.run({ ...i, publisherId: i.publisherId ?? "" }) },
+        report: (req, res, slug) => safety.report(req, res, slug),
         ...opts.gallery,
       })
     : undefined;
+  // T-31: publish safety shares the party database and the accounts.
+  // Moderation hides and unpublishes through the gallery (T-29) unless a test brings its own.
+  const safety = createSafetyFor({
+    config,
+    store,
+    accounts,
+    gallery: opts.moderation?.gallery ?? gallery?.control,
+    describe: opts.moderation?.describe ?? (gallery ? (id) => gallery.control.describe(id) : undefined),
+  });
 
   const createLimiter = new RateLimiter((opts.createPerMinute ?? 10) / 60, opts.createPerMinute ?? 10);
 
@@ -259,6 +278,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       }
 
       app.use("/auth", accounts.router as unknown as express.RequestHandler);
+      app.use("/safety", safety.router as unknown as express.RequestHandler);
       if (gallery) app.use(gallery.router as unknown as express.RequestHandler);
 
       app.get("/health", (_req, res) => {
@@ -421,6 +441,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     store,
     gallery,
     ensureRoom,
+    safety,
     async listen() {
       await server.listen(config.port, config.host);
       // Restore every saved party so members can rejoin by id after a restart.
