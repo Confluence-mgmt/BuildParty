@@ -1,4 +1,4 @@
-.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test
+.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test backup-test
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test gallery-test safety-test remix-test budget-test
+test: packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test gallery-test safety-test remix-test budget-test backup-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
@@ -47,6 +47,19 @@ remix-test:
 	test -d server/gamestore/node_modules || (cd server/gamestore && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/remix && npm ci --no-audit --no-fund --loglevel=error
 	cd server/remix && npm run typecheck && npm test
+
+# T-40 backups (server/backup): typecheck, unit tests (manifest hashes,
+# unchanged games not bundled twice, retention and pruning, refusal to restore
+# over live data, tampered files refused, the schedule, the CLI), then the
+# restore drill: the real party server (npm start) with its backup schedule,
+# parties, games and world saves, an interval and a shutdown backup, wipe,
+# `backup restore --at latest`, the server again on the restored data, and the
+# restored games import in Godot 4.6.3 with 0 errors. Log in build/backup-drill/.
+backup-test: app-test-deps
+	cd server/backup && npm ci --no-audit --no-fund --loglevel=error
+	cd server/backup && npm run typecheck && npm test
+	cd server/backup && GODOT=$$(../../scripts/ci/install-godot.sh) npm run test:drill
+	@if [ "$$CI" = "true" ]; then cat build/backup-drill/drill.log; fi
 
 gamestore-test:
 	test -d server/harness/node_modules || (cd server/harness && npm ci --no-audit --no-fund --loglevel=error)
