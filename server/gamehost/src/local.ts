@@ -19,6 +19,8 @@ export interface LaunchSpec {
   args: string[];
   cwd?: string;
   env?: Record<string, string | undefined>;
+  /** T-26c: more folders the game server may write (tests' control files); it always may write its user:// and save folders. */
+  write?: string[];
 }
 
 export interface LaunchInput {
@@ -59,6 +61,11 @@ export interface WorldsHook {
 export interface ReloadHook {
   projectDir(partyId: string, gameSlug: string, version: string): string | undefined;
   args(input: { partyId: string; gameSlug: string; version: string; dataDir: string }): string[];
+  /**
+   * T-26c: the party's own reload folders the sandboxed server may see (patch packs and
+   * patches.json read-only, the restart snapshot folder writable). Other parties' stay hidden.
+   */
+  dirs?(partyId: string): { read: string[]; write: string[] };
 }
 
 export interface LocalOptions {
@@ -366,8 +373,11 @@ export class LocalGameHost implements GameHost {
       // T-26b: party code runs here, so only an allowlisted env (no app secrets): the world gets its party's own key.
       const env = godotEnv({ ...spec.env, ...keyEnv }, { home: join(dataDir, "home"), dataHome: dataDir, templates: false, forwardGameVars: true }).env;
       // T-26c: in its own uid and namespaces; it may write only its user:// folder and its world's save folder.
-      const write = [dataDir, ...args.filter((a) => a.startsWith("--world-out=")).map((a) => a.slice("--world-out=".length))];
-      child = runGodot("server", spec.cmd, args, { cwd: spec.cwd, env, write, limits: { nice: this.o.niceness }, log: (l) => this.log(partyId, "host", l) });
+      const reloadDirs = this.reload?.dirs?.(partyId) ?? { read: [], write: [] };
+      const write = [dataDir, ...args.filter((a) => a.startsWith("--world-out=")).map((a) => a.slice("--world-out=".length)), ...(spec.write ?? []), ...reloadDirs.write];
+      // The e2e probe folder (a host BP_GAME_* setting the game writes to).
+      if (env.BP_GAME_PROBE_OUT) mkdirSync(env.BP_GAME_PROBE_OUT, { recursive: true }), write.push(env.BP_GAME_PROBE_OUT);
+      child = runGodot("server", spec.cmd, args, { cwd: spec.cwd, env, write, read: reloadDirs.read, limits: { nice: this.o.niceness }, log: (l) => this.log(partyId, "host", l) });
     } catch (err) {
       e.session?.detach();
       return this.crashed(e, gen, `could not start: ${(err as Error).message}`);

@@ -9,7 +9,7 @@
  * runs it with Node's own type stripping, as root, without the app's
  * dependencies).
  */
-import { lchownSync, lstatSync, readdirSync, readFileSync, readlinkSync, rmSync, chmodSync } from "node:fs";
+import { lchownSync, lstatSync, readdirSync, readFileSync, rmSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -86,7 +86,15 @@ export function orderBinds(binds: Bind[]): Bind[] {
     const prev = seen.get(b.path);
     seen.set(b.path, { path: b.path, rw: b.rw || (prev?.rw ?? false) });
   }
-  return [...seen.values()].sort((a, b) => a.path.split("/").length - b.path.split("/").length || a.path.localeCompare(b.path));
+  const sorted = [...seen.values()].sort((a, b) => a.path.split("/").length - b.path.split("/").length || a.path.localeCompare(b.path));
+  // A bind inside another adds nothing unless it makes a read-only folder writable. Dropping the rest
+  // also keeps single-file binds from going stale when the host replaces the file by rename.
+  const kept: Bind[] = [];
+  for (const b of sorted) {
+    const parent = kept.filter((k) => b.path.startsWith(`${k.path}/`)).sort((x, y) => y.path.length - x.path.length)[0];
+    if (!parent || (b.rw && !parent.rw)) kept.push(b);
+  }
+  return kept;
 }
 
 /**
@@ -112,84 +120,82 @@ export function jailArgv(plan: JailPlan, opts: { root: string; cred: string; use
   return [...ns, "--", "bash", JAIL, opts.root, opts.cred, plan.cwd, ...specs, "--", ...caps, ...nice, plan.cmd, ...plan.args];
 }
 
-// --- PID namespace watchdog --------------------------------------------------
+// --- the run's processes ----------------------------------------------------
 
-export function nsLink(pid: number, which: "pid" | "pid_for_children"): string | undefined {
-  try {
-    return readlinkSync(`/proc/${pid}/ns/${which}`);
-  } catch {
-    return undefined;
-  }
-}
+/*
+ * A run's processes are found by parentage, not by namespace links: the root
+ * supervisor has no CAP_SYS_PTRACE in Docker, so it cannot readlink another
+ * uid's /proc/<pid>/ns/*, while /proc/<pid>/stat stays world-readable.
+ * `unshare --fork` has one child, the namespace's init (the reaper); every
+ * process of the run descends from it, because orphans in a PID namespace are
+ * reparented to that init and can never leave it.
+ */
 
-let ownNs: string | undefined;
-function selfNs(): string {
-  ownNs ??= readlinkSync("/proc/self/ns/pid");
-  return ownNs;
-}
-
-/** The PID namespace `unshare` made (once it has made it). */
-export function childNs(unsharePid: number): string | undefined {
-  const ns = nsLink(unsharePid, "pid_for_children");
-  return ns && ns !== selfNs() ? ns : undefined;
-}
-
-/** A process's start time (clock ticks after boot), from /proc/<pid>/stat field 22. */
-function startTime(pid: number): number {
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-    return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19]);
-  } catch {
-    return Number.MAX_SAFE_INTEGER;
-  }
-}
-
-export interface NsUsage {
-  pids: number[];
-  /** The command itself (PID 2 inside, after jail.sh's init), on the host's numbering. */
-  init?: number;
-  /** The namespace's init (PID 1 inside): killing it kills everything in the namespace. */
-  reaper?: number;
+interface Proc {
+  ppid: number;
+  start: number;
   rssKb: number;
 }
 
-/** Every host process in the given PID namespaces, with their memory, in one pass over /proc. */
-export function scanNamespaces(namespaces: Set<string>): Map<string, NsUsage> {
-  const out = new Map<string, NsUsage>();
-  if (!namespaces.size) return out;
+const PAGE_KB = 4;
+
+/**
+ * One pass over /proc: parent, start time and memory of every process.
+ * `seen` is told about each process as it is read (return false to stop early).
+ */
+export function procTable(seen?: (pid: number, p: Proc) => boolean): Map<number, Proc> {
+  const out = new Map<number, Proc>();
   let names: string[];
   try {
     names = readdirSync("/proc");
   } catch {
     return out;
   }
-  for (const n of names) {
-    if (!/^\d+$/.test(n)) continue;
-    const pid = Number(n);
-    const ns = nsLink(pid, "pid");
-    if (!ns || !namespaces.has(ns)) continue;
-    let status = "";
+  for (const name of names) {
+    if (!/^\d+$/.test(name)) continue;
+    let stat: string;
     try {
-      status = readFileSync(`/proc/${pid}/status`, "utf8");
+      stat = readFileSync(`/proc/${name}/stat`, "utf8");
     } catch {
       continue;
     }
-    const u = out.get(ns) ?? { pids: [], rssKb: 0 };
-    u.pids.push(pid);
-    u.rssKb += Number(/^VmRSS:\s+(\d+)/m.exec(status)?.[1] ?? 0);
-    // NSpid: <host pid> <pid in the namespace>
-    const inner = /^NSpid:\s+\d+\s+(\d+)\s*$/m.exec(status)?.[1];
-    if (inner === "1") u.reaper = pid;
-    else if (inner === "2") u.init = pid;
-    out.set(ns, u);
+    // Fields after the ")" that closes the command name: ppid is field 4, starttime 22, rss (pages) 24.
+    const f = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    const p = { ppid: Number(f[1]), start: Number(f[19]), rssKb: Number(f[21]) * PAGE_KB };
+    out.set(Number(name), p);
+    if (seen && !seen(Number(name), p)) break;
   }
   return out;
+}
+
+function childrenOf(table: Map<number, Proc>): Map<number, number[]> {
+  const kids = new Map<number, number[]>();
+  for (const [pid, p] of table) {
+    const list = kids.get(p.ppid) ?? [];
+    list.push(pid);
+    kids.set(p.ppid, list);
+  }
+  for (const list of kids.values()) list.sort((x, y) => (table.get(x)!.start - table.get(y)!.start) || x - y);
+  return kids;
+}
+
+/** The run's namespace init: `unshare --fork`'s (first) child. */
+function reaperOf(unsharePid: number, table: Map<number, Proc>, kids = childrenOf(table)): number | undefined {
+  return kids.get(unsharePid)?.[0];
+}
+
+/** Whether a jail's ns PID 1 is already the bp-init shell (jail.sh's last step). */
+function isInit(pid: number): boolean {
+  try {
+    return readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0")[3] === "bp-init"; // bash -c <init> bp-init
+  } catch {
+    return false;
+  }
 }
 
 export interface Watched {
   unsharePid: number;
   limits: Limits;
-  ns?: string;
   init?: number;
   reaper?: number;
   /** Called once when a cap is crossed (the run is already being killed). */
@@ -198,7 +204,7 @@ export interface Watched {
   capped?: boolean;
 }
 
-/** One timer for every run: finds each run's namespace, kills it when it has too many processes or too much memory. */
+/** One timer for every run: finds each run's processes, kills it when it has too many processes or too much memory. */
 export class Watchdog {
   private runs = new Set<Watched>();
   private timer: NodeJS.Timeout | undefined;
@@ -225,56 +231,78 @@ export class Watchdog {
   }
 
   tick(): void {
-    const byNs = new Map<string, Watched>();
-    for (const w of this.runs) {
-      if (!w.ns) w.ns = childNs(w.unsharePid);
-      if (w.ns && !w.capped) byNs.set(w.ns, w);
-    }
-    if (!byNs.size) return;
-    let names: string[];
-    try {
-      names = readdirSync("/proc");
-    } catch {
-      return;
-    }
-    // One pass over /proc. A run over its process cap is killed as soon as it is seen (a fork bomb grows faster than a full scan).
-    const seen = new Map<Watched, { n: number; rssKb: number; kids: { pid: number; ppid: number }[] }>();
-    for (const name of names) {
-      if (!/^\d+$/.test(name)) continue;
-      const pid = Number(name);
-      const ns = nsLink(pid, "pid");
-      const w = ns ? byNs.get(ns) : undefined;
-      if (!w || w.capped) continue;
-      const u = seen.get(w) ?? { n: 0, rssKb: 0, kids: [] };
-      seen.set(w, u);
-      if (++u.n > w.limits.maxProcs) {
+    const live = [...this.runs].filter((w) => !w.capped);
+    if (!live.length) return;
+    // While reading /proc, count each run's processes and kill a run over its cap at once: a fork
+    // bomb grows faster than a full scan. Pids wrap, so a child can be read before its parent:
+    // those wait in `pending` until their parent turns out to be in a run.
+    const member = new Map<number, Watched>();
+    const pending = new Map<number, number[]>();
+    const count = new Map<Watched, number>();
+    for (const w of live) member.set(w.unsharePid, w);
+    const join = (pid: number, ppid: number, w: Watched): boolean => {
+      const todo: [number, number][] = [[pid, ppid]];
+      while (todo.length) {
+        const [x, parent] = todo.pop()!;
+        member.set(x, w);
+        if (parent === w.unsharePid) w.reaper ??= x;
+        const n = (count.get(w) ?? 0) + 1;
+        count.set(w, n);
+        // n counts the reaper (the jail's init) too.
+        if (n - 1 > w.limits.maxProcs) {
+          this.cap(w, `started more than ${w.limits.maxProcs} processes`);
+          return false;
+        }
+        for (const k of pending.get(x) ?? []) todo.push([k, x]);
+        pending.delete(x);
+      }
+      return true;
+    };
+    const table = procTable((pid, p) => {
+      const w = member.get(p.ppid);
+      if (!w) {
+        const list = pending.get(p.ppid) ?? [];
+        list.push(pid);
+        pending.set(p.ppid, list);
+        return true;
+      }
+      if (w.capped || join(pid, p.ppid, w)) return true;
+      return live.some((x) => !x.capped);
+    });
+    const kids = childrenOf(table);
+    for (const w of live) {
+      if (w.capped) continue;
+      const reaper = reaperOf(w.unsharePid, table, kids);
+      if (!reaper) continue;
+      w.reaper = reaper;
+      // Everything under the reaper, the reaper included.
+      let n = 0;
+      let rssKb = 0;
+      const todo = [reaper];
+      while (todo.length) {
+        const pid = todo.pop()!;
+        n++;
+        rssKb += table.get(pid)?.rssKb ?? 0;
+        for (const k of kids.get(pid) ?? []) todo.push(k);
+      }
+      // The jail's init shell does not count: the cap is on what the command starts.
+      if (n - 1 > w.limits.maxProcs) {
         this.cap(w, `started more than ${w.limits.maxProcs} processes`);
-        if ([...byNs.values()].every((x) => x.capped)) break;
         continue;
       }
-      let status = "";
-      try {
-        status = readFileSync(`/proc/${pid}/status`, "utf8");
-      } catch {
+      if (rssKb > w.limits.memoryMb * 1024) {
+        this.cap(w, `used ${Math.round(rssKb / 1024)} MB of memory, over the cap of ${w.limits.memoryMb} MB`);
         continue;
       }
-      u.rssKb += Number(/^VmRSS:\s+(\d+)/m.exec(status)?.[1] ?? 0);
-      if (/^NSpid:\s+\d+\s+1\s*$/m.test(status)) w.reaper = pid;
-      else u.kids.push({ pid, ppid: Number(/^PPid:\s+(\d+)/m.exec(status)?.[1] ?? 0) });
-    }
-    // The command: the init's first child (later children of the init are orphans it adopted).
-    for (const [w, u] of seen) {
-      if (w.capped || !w.reaper) continue;
-      const kids = u.kids.filter((k) => k.ppid === w.reaper).map((k) => ({ pid: k.pid, start: startTime(k.pid) }));
-      kids.sort((a, b) => a.start - b.start || a.pid - b.pid);
-      const cmd = kids[0]?.pid;
-      if (cmd && w.init === undefined) {
-        w.init = cmd;
-        w.onInit?.(cmd);
+      // The command: the init's first child (later children of the init are orphans it adopted).
+      // Until the jail has become the bp-init shell, the reaper's children are its own mount/mkdir helpers.
+      if (w.init === undefined && isInit(reaper)) {
+        const cmd = kids.get(reaper)?.[0];
+        if (cmd) {
+          w.init = cmd;
+          w.onInit?.(cmd);
+        }
       }
-    }
-    for (const [w, u] of seen) {
-      if (!w.capped && u.rssKb > w.limits.memoryMb * 1024) this.cap(w, `used ${Math.round(u.rssKb / 1024)} MB of memory, over the cap of ${w.limits.memoryMb} MB`);
     }
   }
 
@@ -286,10 +314,8 @@ export class Watchdog {
 }
 
 /** Kills a whole run: its namespace's init (the kernel then kills everything in the namespace) and unshare. */
-export function killRun(w: { unsharePid: number; reaper?: number; ns?: string }): void {
-  const ns = w.ns ?? childNs(w.unsharePid);
-  let reaper = w.reaper;
-  if (ns && !reaper) reaper = scanNamespaces(new Set([ns])).get(ns)?.reaper;
+export function killRun(w: { unsharePid: number; reaper?: number }): void {
+  const reaper = w.reaper ?? reaperOf(w.unsharePid, procTable());
   for (const pid of [reaper, w.unsharePid]) {
     if (!pid) continue;
     try {

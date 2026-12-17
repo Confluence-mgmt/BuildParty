@@ -105,34 +105,41 @@ mount -t tmpfs -o mode=1777,nosuid,nodev,size=64m tmpfs "$root/dev/shm" || fail 
 mkdir -p "$root/proc"
 mount -t proc -o nosuid,nodev,noexec proc "$root/proc" || fail "mount /proc"
 
-# Into the new root; the old one is detached, so no path leads back.
-cd "$root"
-mkdir .old
-pivot_root . .old || fail "pivot_root"
-cd /
-umount -l /.old || fail "detach the old root"
-rmdir /.old
-mount -o remount,ro,nosuid,nodev / || fail "read-only root"
-cd -- "$cwd" 2>/dev/null || cd /tmp
-
-# Group-writable files (the app reads saves and writes requests in the
-# run's folders) and first in line for the OOM killer.
-umask 0002
-echo 1000 > /proc/self/oom_score_adj 2>/dev/null || true
-
 # PID 1 of the namespace is a small init (already unprivileged): the kernel
 # ignores signals to a namespace's init that it has no handler for, so a
 # command running as PID 1 would never see the app's SIGTERM. It passes
-# TERM, INT and HUP on to the command (PID 2) and exits with its status.
+# TERM, INT and HUP on to the command and exits with its status.
 init='trap "kill -TERM \$c 2>/dev/null" TERM; trap "kill -INT \$c 2>/dev/null" INT; trap "kill -HUP \$c 2>/dev/null" HUP
 "$@" & c=$!
 while :; do wait "$c"; s=$?; kill -0 "$c" 2>/dev/null || exit "$s"; done'
 drop=(--bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs)
 if [ "$cred" = - ]; then
-  exec setpriv "${drop[@]}" -- bash -c "$init" bp-init "$@"
+  final=(setpriv "${drop[@]}" -- bash -c "$init" bp-init "$@")
+else
+  case "$cred" in *[!0-9:]*|:*|*:) fail "bad cred $cred" ;; esac
+  uid=${cred%%:*}
+  gid=${cred#*:}
+  [ "$uid" -ge 1000 ] && [ "$gid" -ge 1000 ] || fail "refusing a system uid or gid"
+  final=(setpriv --reuid="$uid" --regid="$gid" --clear-groups "${drop[@]}" -- bash -c "$init" bp-init "$@")
 fi
-case "$cred" in *[!0-9:]*|:*|*:) fail "bad cred $cred" ;; esac
-uid=${cred%%:*}
-gid=${cred#*:}
-[ "$uid" -ge 1000 ] && [ "$gid" -ge 1000 ] || fail "refusing a system uid or gid"
-exec setpriv --reuid="$uid" --regid="$gid" --clear-groups "${drop[@]}" -- bash -c "$init" bp-init "$@"
+# Inside: group-writable files (the app reads saves and writes requests in
+# the run's folders) and first in line for the OOM killer.
+inside='cd -- "$1" 2>/dev/null || cd /tmp; shift; umask 0002; echo 1000 > /proc/self/oom_score_adj 2>/dev/null || true; exec "$@"'
+
+# Into the new root. pivot_root detaches the old one, so no path leads back.
+# Docker's default seccomp profile refuses pivot_root (docker compose): then
+# chroot. Every process in the namespace is inside the new root, holds no
+# capability (no CAP_SYS_CHROOT to climb out) and no descriptor outside it.
+cd "$root"
+mkdir .old
+if pivot_root . .old 2>/dev/null; then
+  cd /
+  umount -l /.old || fail "detach the old root"
+  rmdir /.old
+  mount -o remount,ro,nosuid,nodev / || fail "read-only root"
+  exec bash -c "$inside" bp-inside "$cwd" "${final[@]}"
+fi
+rmdir .old
+cd /
+mount -o remount,ro,nosuid,nodev "$root" || fail "read-only root"
+exec chroot "$root" bash -c "$inside" bp-inside "$cwd" "${final[@]}"

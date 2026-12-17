@@ -117,6 +117,13 @@ export function planRun(kind: RunKind, cmd: string, args: string[], opts: RunOpt
   if (editor) add(hostTemplatesDir(), false);
   for (const w of opts.write ?? []) add(w, true);
   for (const r of opts.read ?? []) add(r, false);
+  // Tests only (never in production): extra folders, e.g. for a wrapper that records what Godot got.
+  if (process.env.NODE_ENV !== "production") {
+    for (const spec of (process.env.BP_SANDBOX_TEST_BINDS ?? "").split(",").filter(Boolean)) {
+      const m = /^(ro|rw):(\/.+)$/.exec(spec);
+      if (m) add(m[2], m[1] === "rw");
+    }
+  }
   const cwd = opts.cwd ? real(resolve(opts.cwd)) : undefined;
   if (cwd && !binds.some((b) => cwd === b.path || cwd.startsWith(`${b.path}/`))) add(cwd, false);
   const limits = { ...DEFAULT_LIMITS[kind], ...opts.limits };

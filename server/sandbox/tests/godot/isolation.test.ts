@@ -92,8 +92,10 @@ function check(kind: RunKind, file: string): void {
   assert.equal(r.environ, null, `${kind}: /proc/<app>/environ`);
   assert.equal(r.cmdline, null, `${kind}: /proc/<app>/cmdline`);
   assert.equal(String(r.sh_environ).trim(), "", `${kind}: cat /proc/<app>/environ`);
-  for (const p of r.procs as { pid: number; cmdline: string }[]) assert.ok(!/node|setInterval/.test(p.cmdline), `${kind}: /proc lists only the run (${p.cmdline})`);
-  assert.ok(!/node|setInterval/.test(String(r.sh_ps)), `${kind}: ps sees only the run`);
+  // The app's processes: a node command or the dummy app's script (not "node" inside a path such as /home/node/).
+  const appProc = /(^|[\s/])node(\s|$)|setInterval/m;
+  for (const p of r.procs as { pid: number; cmdline: string }[]) assert.ok(!appProc.test(p.cmdline), `${kind}: /proc lists only the run (${p.cmdline})`);
+  assert.ok(!appProc.test(String(r.sh_ps)), `${kind}: ps sees only the run`);
   assert.ok((r.procs as unknown[]).length <= 8, `${kind}: a handful of processes in its /proc`);
   for (const k of ["db", "data", "store", "shots"]) {
     const x = r[k] as { read: unknown; list: unknown; sh: string };

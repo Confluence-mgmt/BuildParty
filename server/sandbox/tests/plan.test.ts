@@ -73,8 +73,15 @@ test("binds: shallow first, duplicates merged (writable wins)", () => {
     { path: "/a", rw: false },
     { path: "/a/b", rw: false },
     { path: "/a/b", rw: true },
+    { path: "/a/x/f.json", rw: false },
+    { path: "/a/b/c/d", rw: true },
   ]);
-  assert.deepEqual(b, [{ path: "/a", rw: false }, { path: "/a/b", rw: true }, { path: "/a/b/c", rw: false }]);
+  // Nested binds stay only where they make a read-only folder writable.
+  assert.deepEqual(b, [{ path: "/a", rw: false }, { path: "/a/b", rw: true }]);
+  assert.deepEqual(orderBinds([{ path: "/w", rw: false }, { path: "/w/snap", rw: true }, { path: "/w/patches.json", rw: false }]), [
+    { path: "/w", rw: false },
+    { path: "/w/snap", rw: true },
+  ]);
 });
 
 test("jailArgv: namespaces, the jail, caps, then the command; a network namespace only for editor runs", () => {
