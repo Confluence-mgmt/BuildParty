@@ -1,5 +1,6 @@
 // Shapes shared by the asset router, its providers and its callers (the Art
 // Director's style frames, the asset-maker agent, the CLI).
+import type { ContentLevel } from "../../safety/src/levels.ts";
 
 export const KINDS = ["style-frame", "sprite", "tile", "ui", "icon"] as const;
 export type AssetKind = (typeof KINDS)[number];
@@ -28,6 +29,8 @@ export interface GenerateRequest {
   name?: string;
   /** Fixed seed; derived from the request when missing (placeholder and fal honour it). */
   seed?: number;
+  /** T-31: content level for this image (default: the router's, else none). */
+  contentLevel?: ContentLevel;
 }
 
 /** What a provider hands back before post-processing. */

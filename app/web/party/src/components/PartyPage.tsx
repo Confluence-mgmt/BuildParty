@@ -6,6 +6,7 @@ import { initialView, reducePartyView } from "../lib/partyState";
 import { loadSeat, saveSeat, type Seat } from "../lib/seat";
 import { PartyScreen, type Layout } from "./PartyScreen";
 import { httpWorldsApi } from "../net/worlds";
+import { httpPartyLevelApi } from "../net/safety";
 import { httpCalloutsApi } from "../net/callouts";
 
 const DESKTOP = "(min-width: 900px)";
@@ -112,6 +113,8 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
   const worlds = useMemo(() => (worldsToken ? httpWorldsApi(partyId, worldsToken) : undefined), [partyId, worldsToken]);
   // T-21: call-outs post with the same token.
   const callouts = useMemo(() => (worldsToken ? httpCalloutsApi(partyId, worldsToken) : undefined), [partyId, worldsToken]);
+  // T-31: the host picks the party's content level (host token).
+  const level = useMemo(() => (seat.hostToken ? httpPartyLevelApi(partyId, seat.hostToken) : undefined), [partyId, seat.hostToken]);
 
   return (
     <PartyScreen
@@ -121,6 +124,7 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
       inviteUrl={seat.inviteUrl}
       worlds={worlds}
       callouts={callouts}
+      level={level}
       onDismissNotice={(id) => dispatch({ type: "dismiss-notice", id })}
       onRetry={() => setGeneration((g) => g + 1)}
     />
