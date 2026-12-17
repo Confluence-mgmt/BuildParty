@@ -68,6 +68,30 @@ func test_frozen_player_ignores_input() -> void:
 	assert_eq(p.position, start)
 
 
+func test_non_finite_input_is_ignored() -> void:
+	var p = main.get_node("Players/1")
+	var start: Vector2 = p.position
+	p.set_input(Vector2(NAN, 0))
+	p.set_input(Vector2(INF, 1))
+	p.step(1.0)
+	assert_eq(p.position, start)
+
+
+func test_leave_removes_spawned_players() -> void:
+	Net.leave()
+	await wait_physics_frames(2)
+	assert_eq(get_tree().get_nodes_in_group(&"player").size(), 0)
+
+
+func test_spawner_disconnects_when_world_is_freed() -> void:
+	# Regression (review of PR 24): spawn_players' handlers outlived the world.
+	var joined := Net.player_joined.get_connections().size()
+	main.free()
+	assert_eq(Net.player_joined.get_connections().size(), joined - 1)
+	assert_eq(Net.player_left.get_connections().size(), 0)
+	main = null
+
+
 func test_counter_bumps_on_the_authority() -> void:
 	var counter = main.get_node("Counter")
 	assert_eq(counter.value, 0)

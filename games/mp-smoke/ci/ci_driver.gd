@@ -10,6 +10,7 @@ extends Node
 ## So the snapshot is taken 1 s after the last change: the check asserts all
 ## views agree then (converged within 1 s).
 ## --ci-expect-reject: a client that should be refused writes rejected=true.
+## --ci-hold: a client that joins, writes joined=true and stays (party-full check).
 
 const MOVE_SECONDS := 1.5
 const STOP_AT := 2.0
@@ -21,6 +22,7 @@ var _out := ""
 var _players_needed := 2
 var _dir := Vector2.RIGHT
 var _expect_reject := false
+var _hold := false
 var _go_at := -1.0
 var _clock := 0.0
 var _stopped_at_ms := -1
@@ -35,6 +37,7 @@ func _ready() -> void:
 	_out = extra.get("ci-out", "")
 	_players_needed = int(extra.get("ci-players", "2"))
 	_expect_reject = extra.has("ci-expect-reject")
+	_hold = extra.has("ci-hold")
 	_dir = {"right": Vector2.RIGHT, "left": Vector2.LEFT, "down": Vector2.DOWN, "up": Vector2.UP}.get(
 		extra.get("ci-dir", "right"), Vector2.RIGHT)
 	DirAccess.make_dir_recursive_absolute(_out)
@@ -124,7 +127,10 @@ func ci_snapshot() -> void:
 
 
 func _on_connected(_id: int) -> void:
-	if _expect_reject:
+	if _hold:
+		_write({"joined": true})
+		_done = true  # stay connected until the check kills this process
+	elif _expect_reject:
 		_write({"rejected": false})
 		_quit(4)
 

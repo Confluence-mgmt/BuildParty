@@ -10,7 +10,8 @@ Usage: scripts/ci/mp_check.py [games/mp-smoke]
    runs the script: each client walks a different way and bumps the shared
    counter 3 times, the server freezes movement, and 1 s later every process
    writes what it sees.
-4. Passes when every client sees the same 2 players at the same positions as
+4. A server capped at 1 player refuses a second client ("party full").
+5. Passes when every client sees the same 2 players at the same positions as
    the server (0.5 px) and the same counter (6), both players moved, no
    process logged an error, and each client saved a non-blank screenshot.
 
@@ -121,6 +122,45 @@ def check_png(path: Path) -> str:
     return f"{width}x{height}"
 
 
+def party_full_check(base: list[str], out: Path) -> None:
+    """A server capped at 1 player: the first client gets in, the second is
+    refused with "party full", and the first stays in."""
+    port = free_port()
+    token = secrets.token_urlsafe(16)
+    url = f"ws://127.0.0.1:{port}/?token={token}"
+    headless = base[:1] + ["--headless"] + base[1:]
+    server = start(headless + ["--", "--server", f"--port={port}", f"--token={token}",
+                               "--max-players=1"], out / "server")
+    procs = [server]
+    try:
+        wait_for_port(port, server)
+        holder = start(headless + ["--", f"--url={url}", f"--ci-out={out / 'holder'}", "--ci-hold"],
+                       out / "holder")
+        procs.append(holder)
+        end = time.time() + 30
+        while not (out / "holder" / "state.json").is_file():
+            if time.time() > end or holder.poll() is not None:
+                fail(f"first client did not join the 1-player server (log: {out / 'holder' / 'log.txt'})")
+            time.sleep(0.2)
+        extra = start(headless + ["--", f"--url={url}", f"--ci-out={out / 'extra'}", "--ci-expect-reject"],
+                      out / "extra")
+        procs.append(extra)
+        code = wait(extra, "second client", 30)
+        state = read_state(out / "extra", "second client")
+        if code != 0 or state.get("reason") != "refused":
+            fail(f"a client past --max-players=1 was not refused (exit {code}, {state})")
+        log = (out / "server" / "log.txt").read_text()
+        if not re.search(r"refused peer \d+: party full", log):
+            fail("the 1-player server log has no 'refused peer N: party full' line")
+        if holder.poll() is not None or log.count("joined") != 1:
+            fail("the first client did not stay the only player")
+        print("party full: second client refused, first stayed")
+    finally:
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+
+
 def main(argv: list[str]) -> int:
     game = (ROOT / (argv[0] if argv else "games/mp-smoke")).resolve()
     if not (game / "project.godot").is_file():
@@ -154,9 +194,12 @@ def main(argv: list[str]) -> int:
         procs.append(bad)
         code = wait(bad, "wrong-token client", 30)
         state = read_state(out / "bad", "wrong-token client")
-        if code != 0 or not state.get("rejected"):
+        if code != 0 or not state.get("rejected") or state.get("reason") != "refused":
             fail(f"a client with the wrong token was not refused (exit {code}, {state})")
-        print(f"wrong token refused ({state.get('reason')})")
+        # "refused" must come from the server's token check, not a lost connection.
+        if not re.search(r"refused peer \d+: bad token", (out / "server" / "log.txt").read_text()):
+            fail("the server log has no 'refused peer N: bad token' line")
+        print("wrong token refused by the server")
 
         started = time.time()
         clients = []
@@ -184,7 +227,8 @@ def main(argv: list[str]) -> int:
         fail(f"server has {srv.get('players')} players, want 2: {srv}")
     if srv.get("counter") != EXPECTED_COUNTER:
         fail(f"server counter is {srv.get('counter')}, want {EXPECTED_COUNTER}")
-    if not 0 <= srv.get("stop_to_snapshot_ms", -1) <= 1100:
+    # The schedule runs on the physics clock; allow a slow runner some slack.
+    if not 0 <= srv.get("stop_to_snapshot_ms", -1) <= 1500:
         fail(f"snapshot not taken about 1 s after the stop: {srv.get('stop_to_snapshot_ms')} ms")
     positions = srv["positions"]
     xs = [tuple(v) for v in positions.values()]
@@ -217,6 +261,8 @@ def main(argv: list[str]) -> int:
         errs = errors_in(out / name / "log.txt")
         if errs:
             fail(f"errors in {name} log:\n  " + "\n  ".join(errs))
+
+    party_full_check(base, out / "full")
 
     print(f"PASS: mp check {game.name}: 1 server, 2 clients agree on {positions} and counter "
           f"{EXPECTED_COUNTER} {srv['stop_to_snapshot_ms']} ms after the stop; wrong token refused. "

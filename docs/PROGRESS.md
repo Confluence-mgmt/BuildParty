@@ -328,7 +328,9 @@ from one sentence.
   --max-players=6`; it prints `Net: server on port N` when listening and
   sets `Engine.max_fps = 60`. Clients get the token in the URL
   (`?server=ws://host:N&token=T` for mp-smoke's web page); it goes in the
-  auth message, not the handshake. Godots started together must not share
+  auth message, not the handshake; auth fails closed, approved-but-unjoined
+  peers count toward the cap, and `server_relay` is off (clients only talk to
+  the server). Godots started together must not share
   `user://` (shader cache race logs `shader_gles3` errors): mp_check gives
   each process its own `XDG_DATA_HOME`.
 - **Netcode follow-ups (not done in T-18).** No client interpolation or

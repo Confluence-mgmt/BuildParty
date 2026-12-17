@@ -96,7 +96,7 @@ func _physics_process(delta: float) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func set_input(dir: Vector2) -> void:
-    if Net.is_server() and Net.sender_owns(self):
+    if Net.is_server() and Net.sender_owns(self) and dir.is_finite():
         _input = dir.limit_length(1.0)
 ```
 
@@ -108,7 +108,10 @@ Rules for kit authors:
 
 - Only the server changes synced properties; clients ask.
 - Every `any_peer` RPC checks `Net.is_server()` and, when it acts for a
-  player, `Net.sender_owns(...)`. Clamp what clients send.
+  player, `Net.sender_owns(...)`. Clamp what clients send, and drop
+  non-finite floats and vectors (`is_finite()`): one NaN syncs to everyone.
+- Clients can only call the server: the server turns off Godot's
+  `server_relay`, so a client cannot RPC another client through it.
 - Keep test or debug drivers out of the web export (`exclude_filter`).
 
 ## Tests

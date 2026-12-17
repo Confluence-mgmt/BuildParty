@@ -53,6 +53,8 @@ func step(delta: float) -> void:
 func set_input(dir: Vector2) -> void:
 	if not Net.is_server() or not Net.sender_owns(self):
 		return
+	if not dir.is_finite():  # NaN or INF would poison the synced position
+		return
 	_input = dir.limit_length(1.0)
 
 

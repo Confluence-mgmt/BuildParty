@@ -35,6 +35,12 @@ var _expected_token := ""
 var _max_players := NetUtil.DEFAULT_MAX_PLAYERS
 var _token := ""
 var _players: Array[int] = []
+## Server: peers whose auth the server accepted but who have not finished
+## connecting yet. They count toward the cap, so a client that delays its own
+## half of the handshake cannot squeeze in past max_players.
+var _approved: Dictionary = {}
+## Spawn slot per player (NetUtil.free_slot), handed to spawn_players' setup.
+var _slots: Dictionary = {}
 var _was_connected := false
 
 
@@ -68,8 +74,13 @@ func start_server(port: int = NetUtil.DEFAULT_PORT, token: String = "",
 		push_warning("Net: cannot listen on port %d (error %d)" % [port, err])
 		return err
 	_expected_token = token
-	_max_players = max_players
+	_max_players = clampi(max_players, 1, NetUtil.MAX_PLAYERS_LIMIT)
 	multiplayer.auth_callback = _server_auth
+	# Clients talk only to the server: no client-to-client RPCs through it,
+	# and clients do not learn each other's peer ids from it. Godot only
+	# allows the change while no peer is active.
+	multiplayer.multiplayer_peer = null
+	multiplayer.server_relay = false
 	multiplayer.multiplayer_peer = peer
 	_mode = "server"
 	if DisplayServer.get_name() == "headless":
@@ -110,6 +121,9 @@ func start_offline() -> void:
 
 ## Close the connection or stop the server.
 func leave() -> void:
+	if is_server():
+		for peer_id in _players.duplicate():
+			_remove_player(peer_id)
 	var old := multiplayer.multiplayer_peer
 	if old != null and not (old is OfflineMultiplayerPeer):
 		old.close()
@@ -117,6 +131,8 @@ func leave() -> void:
 	multiplayer.auth_callback = Callable()
 	_mode = "none"
 	_players.clear()
+	_approved.clear()
+	_slots.clear()
 	_was_connected = false
 
 
@@ -173,8 +189,10 @@ func send_to_server(node: Node, method: StringName, args: Array = []) -> void:
 ## `scene` instances. On the authority it also adds one instance per player
 ## (named after the peer id, so NetUtil.owner_of works) and frees it when the
 ## player leaves. Call it in _ready on every side (server, client, offline).
-## setup(node, peer_id, index) runs on the authority before the node enters
-## the tree: set spawn position, color, etc. there (they sync on spawn).
+## setup(node, peer_id, slot) runs on the authority before the node enters
+## the tree: set spawn position, color, etc. there (they sync on spawn). slot
+## is the player's place (0, 1, 2...); a free place is reused after a leave.
+## The connections end when the spawner leaves the tree (scene change, reload).
 func spawn_players(scene: PackedScene, parent: Node, setup: Callable = Callable()) -> MultiplayerSpawner:
 	var spawner := MultiplayerSpawner.new()
 	spawner.name = "PlayerSpawner"
@@ -182,18 +200,21 @@ func spawn_players(scene: PackedScene, parent: Node, setup: Callable = Callable(
 	spawner.spawn_path = spawner.get_path_to(parent)
 	spawner.add_spawnable_scene(scene.resource_path)
 	var add := func(peer_id: int) -> void:
-		if not is_server() or parent.has_node(str(peer_id)):
+		if not is_server() or not is_instance_valid(parent) or parent.has_node(str(peer_id)):
 			return
 		var node := scene.instantiate()
 		node.name = str(peer_id)
 		if setup.is_valid():
-			setup.call(node, peer_id, _players.find(peer_id))
+			setup.call(node, peer_id, int(_slots.get(peer_id, 0)))
 		parent.add_child(node, true)
 	var remove := func(peer_id: int) -> void:
-		if is_server() and parent.has_node(str(peer_id)):
+		if is_server() and is_instance_valid(parent) and parent.has_node(str(peer_id)):
 			parent.get_node(str(peer_id)).queue_free()
 	player_joined.connect(add)
 	player_left.connect(remove)
+	spawner.tree_exiting.connect(func() -> void:
+		player_joined.disconnect(add)
+		player_left.disconnect(remove))
 	for peer_id in _players:
 		add.call(peer_id)
 	return spawner
@@ -216,14 +237,27 @@ func sync(node: Node, props: Array, on_change: bool = false) -> MultiplayerSynch
 # --- auth -----------------------------------------------------------------
 
 func _server_auth(peer_id: int, data: PackedByteArray) -> void:
-	var reason := NetUtil.check_auth(_expected_token, data)
-	if reason.is_empty() and _players.size() >= _max_players:
-		reason = "party full"
-	if not reason.is_empty():
-		print("Net: refused peer %d: %s" % [peer_id, reason])
-		multiplayer.multiplayer_peer.disconnect_peer(peer_id)
+	if _approved.has(peer_id):
+		return  # one auth message per peer
+	var result := NetUtil.check_auth(_expected_token, data)
+	if result == NetUtil.AUTH_OK and _seats_taken() >= _max_players:
+		result = "party full"
+	if result != NetUtil.AUTH_OK:  # fail closed
+		_refuse(peer_id, result)
 		return
+	_approved[peer_id] = true
 	multiplayer.complete_auth(peer_id)
+
+
+func _seats_taken() -> int:
+	return _players.size() + _approved.size()
+
+
+func _refuse(peer_id: int, reason: String) -> void:
+	print("Net: refused peer %d: %s" % [peer_id, reason])
+	_approved.erase(peer_id)
+	if multiplayer.multiplayer_peer != null:
+		multiplayer.multiplayer_peer.disconnect_peer(peer_id)
 
 
 func _client_auth(_peer_id: int, _data: PackedByteArray) -> void:
@@ -240,26 +274,43 @@ func _on_peer_authentication_failed(peer_id: int) -> void:
 	if _mode == "client":
 		_fail("refused")
 	else:
+		_approved.erase(peer_id)
 		print("Net: peer %d did not authenticate" % peer_id)
 
 
 # --- connection events ------------------------------------------------------
 
 func _on_peer_connected(peer_id: int) -> void:
-	if _mode == "server":
-		_add_player(peer_id)
+	if _mode != "server":
+		return
+	if not _approved.has(peer_id):
+		_refuse(peer_id, "not approved")  # cannot happen with SceneMultiplayer auth; be safe
+		return
+	_approved.erase(peer_id)
+	if _players.size() >= _max_players:
+		_refuse(peer_id, "party full")
+		return
+	_add_player(peer_id)
 
 
 func _on_peer_disconnected(peer_id: int) -> void:
+	_approved.erase(peer_id)
 	if _mode == "server" and _players.has(peer_id):
-		_players.erase(peer_id)
+		_remove_player(peer_id)
+
+
+func _remove_player(peer_id: int) -> void:
+	_players.erase(peer_id)
+	_slots.erase(peer_id)
+	if _mode == "server":
 		print("Net: player %d left" % peer_id)
-		player_left.emit(peer_id)
+	player_left.emit(peer_id)
 
 
 func _add_player(peer_id: int) -> void:
 	if _players.has(peer_id):
 		return
+	_slots[peer_id] = NetUtil.free_slot(_slots.values())
 	_players.append(peer_id)
 	if _mode == "server":
 		print("Net: player %d joined" % peer_id)

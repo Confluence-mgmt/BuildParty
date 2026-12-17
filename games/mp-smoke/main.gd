@@ -47,8 +47,8 @@ func _start() -> void:
 		_note = "offline (add ?server=ws://host:port&token=... to join)"
 
 
-func _setup_player(node, peer_id: int, index: int) -> void:
-	node.position = Vector2(SPAWN_X[index % SPAWN_X.size()], 120.0 + 40.0 * float(index / SPAWN_X.size()))
+func _setup_player(node, peer_id: int, slot: int) -> void:
+	node.position = Vector2(SPAWN_X[slot % SPAWN_X.size()], 120.0 + 40.0 * float(slot / SPAWN_X.size()))
 	node.color = NetUtil.color_for_peer(peer_id)
 
 

@@ -9,14 +9,20 @@ extends RefCounted
 const PROTOCOL := 1
 const DEFAULT_PORT := 9080
 const DEFAULT_MAX_PLAYERS := 6
+## Upper bound for --max-players (the party cap is 6; leave room for spectators).
+const MAX_PLAYERS_LIMIT := 16
+const MAX_AUTH_BYTES := 4096
+## check_auth's only success value.
+const AUTH_OK := "ok"
 
 
 ## Parses command-line user args (after `--`). Known flags:
-##   --server            run as the game server (also: the dedicated_server feature)
+##   --server            run as the game server (also: the dedicated_server feature;
+##                       --server=false is ignored)
 ##   --port=N            server port (default DEFAULT_PORT)
 ##   --url=ws://...      server URL for a client
 ##   --token=T           party token (server: expected; client: sent)
-##   --max-players=N     server cap (default DEFAULT_MAX_PLAYERS)
+##   --max-players=N     server cap (default DEFAULT_MAX_PLAYERS, at most MAX_PLAYERS_LIMIT)
 ## Any other --key=value or --flag lands in "extra" (value "" for a bare flag).
 static func parse_args(args: PackedStringArray) -> Dictionary:
 	var out := {
@@ -39,7 +45,8 @@ static func parse_args(args: PackedStringArray) -> Dictionary:
 			value = body.substr(eq + 1)
 		match key:
 			"server":
-				out.server = true
+				# A bare --server (or --server=true); --server=false stays a client.
+				out.server = eq < 0 or value == "true"
 			"port":
 				if value.is_valid_int() and int(value) > 0 and int(value) < 65536:
 					out.port = int(value)
@@ -49,7 +56,7 @@ static func parse_args(args: PackedStringArray) -> Dictionary:
 				out.token = value
 			"max-players":
 				if value.is_valid_int() and int(value) > 0:
-					out.max_players = int(value)
+					out.max_players = mini(int(value), MAX_PLAYERS_LIMIT)
 			_:
 				out.extra[key] = value
 	if out.token.is_empty() and not out.url.is_empty():
@@ -114,24 +121,27 @@ static func auth_payload(token: String) -> PackedByteArray:
 	return JSON.stringify({"v": PROTOCOL, "token": token}).to_utf8_buffer()
 
 
-## Server side: "" when the auth payload is acceptable, else a short reason.
+## Server side: AUTH_OK when the auth payload is acceptable, else a short
+## reason. Fails closed: anything unexpected is a refusal, never AUTH_OK.
 ## An empty expected token means an open server (local play and tests only).
 static func check_auth(expected: String, payload: PackedByteArray) -> String:
-	if payload.size() > 4096:
+	if payload.size() > MAX_AUTH_BYTES:
 		return "auth too large"
-	var data = JSON.parse_string(payload.get_string_from_utf8())
+	var json := JSON.new()
+	if json.parse(payload.get_string_from_utf8()) != OK:  # no engine error log
+		return "auth not JSON"
+	var data = json.data
 	if typeof(data) != TYPE_DICTIONARY:
 		return "auth not JSON"
-	if int(data.get("v", -1)) != PROTOCOL:
+	var v = data.get("v")
+	if not (typeof(v) == TYPE_INT or typeof(v) == TYPE_FLOAT) or v != PROTOCOL:
 		return "protocol mismatch"
-	var token = data.get("token", "")
+	var token = data.get("token")
 	if typeof(token) != TYPE_STRING:
 		return "bad token"
-	if expected.is_empty():
-		return ""
-	if not tokens_equal(expected, token):
+	if not expected.is_empty() and not tokens_equal(expected, token):
 		return "bad token"
-	return ""
+	return AUTH_OK
 
 
 ## A SceneReplicationConfig for a synchronizer whose root is the node itself.
@@ -164,3 +174,12 @@ static func owner_of(node: Node) -> int:
 		return int(node.get_meta("peer_id"))
 	var n := String(node.name)
 	return int(n) if n.is_valid_int() else 1
+
+
+## The lowest spawn slot not in `used` (0, 1, 2, ...), so a player who joins
+## after someone left takes the free place instead of stacking on another.
+static func free_slot(used: Array) -> int:
+	var slot := 0
+	while used.has(slot):
+		slot += 1
+	return slot
