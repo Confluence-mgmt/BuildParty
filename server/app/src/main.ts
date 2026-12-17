@@ -11,7 +11,7 @@ import { adoptFolders, GameStore, objectStoreFromEnv, storeProjects } from "../.
 import { pathsFromEnv, restoreOnBoot, startBackupsFromEnv } from "../../backup/src/index.ts";
 
 const config = loadConfig();
-// T-40: BACKUP_RESTORE_AT=<time|latest> restores a backup before anything opens the data (docs/ops/backup.md).
+// T-40: BACKUP_RESTORE_AT=<backup id or time> restores a backup before anything opens the data (docs/ops/backup.md).
 if (config.databasePath !== ":memory:") await restoreOnBoot(process.env, pathsFromEnv(process.env));
 // T-28: every party game is its own git repo (<gamesDir>/<slug>.git) with its
 // workspace at <gamesDir>/<slug>/; builds in R2 when R2 keys exist, else on disk.
