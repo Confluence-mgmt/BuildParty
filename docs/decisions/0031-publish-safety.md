@@ -16,19 +16,24 @@ Status: accepted (T-31, orchestrator call, reversible). Revisit before a public 
   that into issues. Any model error, refusal, skipped item, spend cap or a
   missing key **blocks** (fail closed). Live mode makes one classifier per
   publish with a $0.50 cap.
-- **What is read.** Title, pitch, tags; every string in Godot text files
-  (`.tscn`, `.tres`, `project.godot`, `.cfg`), multi-line ones included;
-  GDScript string literals (triple-quoted too); JSON anywhere; `.md`, `.txt`,
-  `.csv`, `.po`, `.yaml` anywhere; every PNG, JPEG, GIF and WebP plus the
-  cover. Only paths and code identifiers (one token with `_ . / : %` and the
-  like) are dropped; single words and long texts are kept (long text is split
-  into pieces). Pictures the vision API can't take (SVG, BMP, TGA and other
-  formats) and binary `.scn`/`.res` block with what to do. Files
-  byte-identical to our kit and vendored files (`games/_kits`,
-  `games/_shared`, `vendor`) are skipped, so a kit game costs only what the
-  group added. Limits: 48 new images, 80,000 characters, 3.75 MB a picture;
-  over a limit blocks with what to do. `publisherId` is required, so a ban
-  can't be skipped.
+- **What is read.** Every file of the version except `.godot/` and `.git/`.
+  Pictures are found by their bytes (PNG, JPEG, GIF, WebP, whatever the
+  extension) and go to the vision check with the cover. Godot text files
+  (`.tscn`, `.tres`, `project.godot`, `.cfg`): every string, multi-line ones
+  included. GDScript, C# and shaders: string literals (triple-quoted too).
+  JSON: every string value. Any other UTF-8 file (`.md`, `.txt`, `.csv`,
+  `.po`, `.dialogue`, `.ink`, `.import`...): the whole text. Only resource,
+  web and file paths are dropped; single words, code-like tokens and long
+  texts are kept, and a token like `Sponge_Bob` is also sent as
+  `Sponge Bob` so word checks match. Sounds and fonts are not read. Pictures
+  the vision API can't take (SVG, BMP, TGA...), 3D models, binary
+  `.scn`/`.res`/`.translation` and any other binary block with what to do
+  (fail closed). Files byte-identical to our kit and vendored files
+  (`games/_kits`, `games/_shared`, `vendor`) are skipped, so a kit game costs
+  only what the group added. Limits: 48 new images, 80,000 characters, 3.75 MB
+  a picture; over a limit blocks with what to do. `publisherId` is required,
+  so a ban can't be skipped. Follow-up: pixel data embedded inside a text
+  resource (an `Image` sub-resource) is read as text, not looked at.
 - **Content levels** everyone / teen / mature per party, per game (falls back to
   the party's) and per viewer (gallery default "everyone"). The party's level
   is the last line of every buddy system prompt and of every image prompt.

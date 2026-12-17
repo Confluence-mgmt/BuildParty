@@ -45,16 +45,22 @@ function unescape(s: string): string {
 /**
  * A string a player could read. No upper length limit (long text is split
  * later; the publish's character cap blocks, never skips). Dropped: no
- * letters, a resource or web path, or a code identifier (one token with
- * _ . / : % # @ $ in it). Plain single words ("Mario", "Pikachu") are kept.
+ * letters, or a resource, web or file path. Code-like tokens
+ * ("kill_all_x", "Sponge.Bob") are kept: players can see them.
  */
 export function readable(s: string): boolean {
   const t = s.trim();
   if (t.length < 2) return false;
   if (!/\p{L}/u.test(t)) return false;
-  if (/^(res|user|uid|http|https):\/\//.test(t)) return false;
-  if (!/\s/.test(t) && /[_./:%#@$]/.test(t) && /^[\w./:%#@$-]+$/.test(t)) return false;
+  if (/^(res|user|uid|http|https|file):\/\//.test(t)) return false;
+  if (!/\s/.test(t) && /\//.test(t) && /^[\w./-]+$/.test(t)) return false;
   return true;
+}
+
+/** The string, plus a copy with _ . - between words as spaces ("Sponge_Bob" also as "Sponge Bob"), so word checks match. */
+export function variants(s: string): string[] {
+  const spaced = s.replace(/[_.-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2");
+  return spaced !== s ? [s, spaced] : [s];
 }
 
 /** Every quoted string in a Godot text file (scenes, resources, project.godot, cfg), multi-line ones too. */
@@ -121,12 +127,13 @@ export function imageMime(b: Buffer): ImageMime | undefined {
 }
 
 export const IMAGE_EXT = /\.(png|jpe?g|gif|webp)$/i;
-/** Pictures the vision check can't take: blocked unless they are exact kit copies. */
-export const UNCHECKABLE_EXT = /\.(svg|bmp|tga|tiff?|exr|hdr|dds|ktx2?|psd|ico|avif|heic|scn|res)$/i;
+/** Pictures, models and binary resources the checks can't read: blocked unless they are exact kit copies. */
+export const UNCHECKABLE_EXT = /\.(svg|bmp|tga|tiff?|exr|hdr|dds|ktx2?|psd|ico|avif|heic|scn|res|glb|gltf|fbx|blend|obj|dae|translation)$/i;
 /** Text the game can show: read everywhere in the game. */
 const GODOT_TEXT = /(\.(tscn|tres|cfg|ini)|(^|\/)project\.godot)$/i;
-const PLAIN_TEXT = /\.(md|txt|csv|po|pot|yaml|yml|html?)$/i;
-const SKIP_DIR = /(^|\/)(\.godot|\.git|\.import|node_modules|addons\/gut)\//;
+const SKIP_DIR = /(^|\/)(\.godot|\.git)\//;
+/** Sound and fonts: no pictures or text a player reads from the file itself. */
+const SOUND_FONT = /\.(ogg|oga|wav|mp3|flac|ttf|otf|woff2?)$/i;
 
 export interface Extracted {
   texts: { where: string; text: string }[];
@@ -145,33 +152,47 @@ export interface Source {
 /** Recipe files first, then scenes and scripts, then style frames and other images. */
 export function extract(src: Source, known: Set<string>): Extracted {
   const out: Extracted = { texts: [], images: [], unreadable: [], kitFiles: 0 };
-  const files = [...src.files].filter((f) => !SKIP_DIR.test(f) && !f.endsWith(".import") && !f.endsWith(".uid")).sort((a, b) => order(a) - order(b) || a.localeCompare(b));
+  const files = [...src.files].filter((f) => !SKIP_DIR.test(f)).sort((a, b) => order(a) - order(b) || a.localeCompare(b));
   for (const f of files) {
-    const isImage = IMAGE_EXT.test(f);
-    const isOpaque = UNCHECKABLE_EXT.test(f);
-    const kind = GODOT_TEXT.test(f) ? "godot" : /\.gd$/i.test(f) ? "gd" : /\.json$/i.test(f) ? "json" : PLAIN_TEXT.test(f) ? "plain" : undefined;
-    if (!isImage && !isOpaque && !kind) continue;
+    if (SOUND_FONT.test(f)) continue;
     const b = src.read(f);
     if (!b) continue;
     if (known.has(sha256(b))) {
       out.kitFiles++;
       continue;
     }
-    if (isImage) {
-      if (imageMime(b)) out.images.push({ where: f, bytes: b });
-      else out.unreadable.push(f);
+    // Pictures by their bytes, whatever the extension (a PNG renamed .dat is still a picture).
+    if (imageMime(b)) {
+      out.images.push({ where: f, bytes: b });
       continue;
     }
-    if (isOpaque) {
+    if (IMAGE_EXT.test(f) || UNCHECKABLE_EXT.test(f)) {
       out.unreadable.push(f);
       continue;
     }
-    const s = b.toString("utf8");
+    const s = utf8(b);
+    if (s === undefined) {
+      // Unknown binary: fail closed.
+      out.unreadable.push(f);
+      continue;
+    }
+    const kind = GODOT_TEXT.test(f) ? "godot" : /\.(gd|cs|gdshader)$/i.test(f) ? "gd" : /\.json$/i.test(f) ? "json" : "plain";
     const strings = kind === "godot" ? quotedStrings(s) : kind === "gd" ? scriptStrings(s) : kind === "json" ? jsonStrings(s) : readable(s) ? [s] : [];
-    const joined = [...new Set(strings)].join("\n");
+    const joined = [...new Set(strings.flatMap(variants))].join("\n");
     if (joined.trim()) out.texts.push({ where: f, text: joined });
   }
   return out;
+}
+
+const decoder = new TextDecoder("utf-8", { fatal: true });
+/** The text when the bytes are UTF-8 with no NUL, else undefined. */
+function utf8(b: Buffer): string | undefined {
+  if (b.includes(0)) return undefined;
+  try {
+    return decoder.decode(b);
+  } catch {
+    return undefined;
+  }
 }
 
 /** Recipe first (it says what the game is), style frames before other art. */

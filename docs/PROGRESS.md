@@ -254,10 +254,14 @@ Optional; accounts work without any of these.
    once it runs (`build/safety-live.json`).
 3. Pre-launch items (out of scope): human moderation staffing, legal terms of
    service text, and whether guests should be able to report.
-4. Guesses to confirm: 3 reporters to auto-hide, 5 reports an hour and 20 a
+4. Follow-up (T-32 candidate): pixel data embedded in a `.tscn`/`.tres`
+   (`Image` or `PortableCompressedTexture2D` sub-resource) is read as text,
+   not looked at by the vision check; block or rasterize it. 3D models
+   (`.glb`, `.gltf`, `.fbx`) block unless they are kit copies.
+5. Guesses to confirm: 3 reporters to auto-hide, 5 reports an hour and 20 a
    day per account, 48 new images and 80,000 characters per publish, $0.50
    cap per publish.
-5. For T-29: hand `GalleryControl` and `describe` to
+6. For T-29: hand `GalleryControl` and `describe` to
    `createPartyServer({ moderation })`, call `server.safety.checks.run()`
    before publishing, `server.safety.report(req, res, slug)` from the report
    route, `allowedLevels(viewer)` for the filter, and show `PolicyNotice` and

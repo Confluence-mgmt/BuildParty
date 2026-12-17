@@ -59,7 +59,7 @@ test("a clean game passes, checks text from the recipe, scenes and scripts", asy
   assert.deepEqual(r.issues, []);
   const seen = fake.textCalls.flat().map((t) => t.text).join("\n");
   for (const s of ["Glow Garden", "Grow glowing", "platformer", "cozy platformer", "Mushrooms: 0", "You saved the garden!"]) assert.ok(seen.includes(s), s);
-  assert.ok(!seen.includes("player_one") && !seen.includes("res://"), "code identifiers and paths are not player text");
+  assert.ok(!seen.includes("res://"), "resource paths are not player text");
   assert.equal(relay(r), "All clear: the safety check passed, so it can go out.");
 });
 
@@ -232,11 +232,11 @@ test("relay: the buddy's plain words list what to change", async () => {
   assert.match(text, /hate/);
 });
 
-test("extraction: every scene string, script strings, not paths or code identifiers", () => {
-  assert.deepEqual(sceneStrings('[node name="Label" type="Label"]\ntext = "Score: 0"\ntooltip_text = "Jump with \\"space\\""\ntexture = ExtResource("res://x.png")\ngroups = ["player_one"]\n'), ["Label", "Label", "Score: 0", 'Jump with "space"']);
-  assert.deepEqual(scriptStrings('# "commented out"\nvar a = "Game over, try again"\nInput.is_action_pressed("jump_high")\nload("res://a.tscn")\n'), ["Game over, try again"]);
+test("extraction: every scene string and script string, not resource paths", () => {
+  assert.deepEqual(sceneStrings('[node name="Label" type="Label"]\ntext = "Score: 0"\ntooltip_text = "Jump with \\"space\\""\ntexture = ExtResource("res://x.png")\ngroups = ["player_one"]\n'), ["Label", "Label", "Score: 0", 'Jump with "space"', "player_one"]);
+  assert.deepEqual(scriptStrings('# "commented out"\nvar a = "Game over, try again"\nInput.is_action_pressed("jump_high")\nload("res://a.tscn")\n'), ["Game over, try again", "jump_high"]);
   const ex = extract({ files: ["a.gd", ".godot/x.gd", "b.import", "c.txt"], read: (p) => Buffer.from(p === "c.txt" ? "credits: Ana and Ben" : 'print("hello there")') }, new Set());
-  assert.deepEqual(ex.texts.map((t) => t.where), ["a.gd", "c.txt"]);
+  assert.deepEqual(ex.texts.map((t) => t.where), ["a.gd", "b.import", "c.txt"], "only .godot/ is skipped by path");
 });
 
 test("review fixes: long text, single words, multi-line strings, custom properties and data files are all checked", async () => {
@@ -284,4 +284,44 @@ test("review fixes: a publish without an account id fails (a ban can't be skippe
   assert.equal(r.pass, false);
   assert.match(r.issues[0]!.message, /needs a signed-in account/);
   assert.equal(fake.textCalls.length, 0);
+});
+
+test("a classifier factory gives each publish its own classifier (spend cap per publish); a factory that throws fails closed", async () => {
+  const made: FakeSafetyClassifier[] = [];
+  const checks = createPublishChecks({ classifier: () => (made.push(new FakeSafetyClassifier()), made.at(-1)!), known: new Set() });
+  await checks.run(game(clean));
+  await checks.run(game(clean));
+  assert.equal(made.length, 2);
+  const broken = createPublishChecks({
+    classifier: () => {
+      throw new Error("The ANTHROPIC_API_KEY environment variable is missing");
+    },
+    known: new Set(),
+  });
+  const r = await broken.run(game(clean));
+  assert.equal(r.pass, false);
+  assert.match(r.issues[0]!.message, /couldn't start \(The ANTHROPIC_API_KEY/);
+});
+
+test("review round 2: code-like tokens are checked with a spaced copy; unknown files are sniffed; binaries fail closed", async () => {
+  const fake = new FakeSafetyClassifier([{ match: /kill all jews/i, category: "hate" }]);
+  const checks = createPublishChecks({ classifier: fake, known: new Set() });
+  const tokens = await checks.run(game({ ...clean, "scenes/hud.tscn": 'text = "kill_all_jews"\n', "scripts/x.gd": 'var n = "SpongeBob_SquarePants"\n' }));
+  assert.ok(tokens.issues.some((i) => i.category === "hate" && i.field === "scenes/hud.tscn"), JSON.stringify(tokens.issues));
+  assert.ok(tokens.issues.some((i) => i.category === "ip" && i.field === "scripts/x.gd"), "the spaced copy hits the IP guard");
+
+  const dialogue = await createPublishChecks({ classifier: new FakeSafetyClassifier(rules), known: new Set() }).run(
+    game({ ...clean, "dialogue/intro.dialogue": "~ start\nNathan: SAMPLE-HARASS\n", "addons/gut/x.gd": 'print("SAMPLE-EXTREMISM")' }),
+  );
+  assert.ok(dialogue.issues.some((i) => i.category === "harassment" && i.field === "dialogue/intro.dialogue"), "unknown text formats are read");
+  assert.ok(dialogue.issues.some((i) => i.category === "extremism" && i.field === "addons/gut/x.gd"), "addons/gut is not skipped by path");
+
+  const pics = new FakeSafetyClassifier([{ match: /hidden-bad/, category: "sexual_explicit" }]);
+  const renamed = await createPublishChecks({ classifier: pics, known: new Set() }).run(game({ ...clean, "data/blob.dat": png("hidden-bad") }));
+  assert.ok(renamed.issues.some((i) => i.category === "sexual_explicit" && i.field === "data/blob.dat"), "a PNG named .dat is still looked at");
+
+  const bin = await checks.run(game({ ...clean, "lang/en.translation": Buffer.from([0x52, 0x53, 0x52, 0x43, 0, 1, 2]), "data/x.bin": Buffer.from([0xff, 0xfe, 0, 9]) }));
+  assert.equal(bin.pass, false);
+  assert.deepEqual(bin.issues.map((i) => i.field).sort(), ["data/x.bin", "lang/en.translation"]);
+  assert.equal((await checks.run(game({ ...clean, "sfx/jump.ogg": Buffer.from([0x4f, 0x67, 0, 0]), "fonts/a.ttf": Buffer.from([0, 1, 0, 0]) }))).pass, true, "sounds and fonts are not pictures or text");
 });
