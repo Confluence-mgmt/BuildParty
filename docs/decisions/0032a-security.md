@@ -20,18 +20,29 @@ public launch.
   and returns `tokens` with a new device token for the claiming browser; the
   web client stores it in the seat. Device tokens from Continue stay. The host
   token is the party's own and stays (host routes need it).
-- **Signed member tickets.** `bpt1.<payload>.<mac>`, HMAC-SHA256 over
-  `{party, member, expiry}`, 12 hours. Key: `TICKET_SECRET`, else 32 random
-  bytes kept in the SQLite file (`server_secrets`). `Store.seatOf` is the one
-  seat check for every party route that takes a member's credential (worlds,
-  patches, export, call-outs, screenshots): member token, host token, or a
-  ticket for this party; a forged, expired or other party's ticket is nothing.
-  `POST /parties/:id/ticket` issues one for a member or host token; a ticket
-  cannot mint another.
+- **Signed /play tickets.** `bpt1.<payload>.<mac>`, HMAC-SHA256 over
+  `{party, member, expiry, source}`, 12 hours. Key: `TICKET_SECRET`, else 32
+  random bytes kept in the SQLite file (`server_secrets`). `source` is the
+  start of the SHA-256 hash of the token the ticket was made from (a member
+  token or the host token); `Store.playTicket` accepts a ticket only while
+  that token is still live, so signing a device out, an LRU eviction or a
+  claim voids its tickets at once.
+- **Tickets open /play only.** They travel in URLs (logs, Referer, history),
+  so `Store.seatOf`, the one seat check for party routes (worlds, patches,
+  export, call-outs, screenshots), takes a member or host token as Bearer and
+  refuses every ticket. `POST /parties/:id/ticket` issues one for a member or
+  host token; a ticket cannot mint another.
 - **Where tickets ride.** Each member's `game` message carries a same-origin
-  URL with their own ticket (`/play/<party>?ticket=...`). The web client
-  already passes that URL to the world (`server=`), and Net keeps every query
-  parameter except `token` in the handshake, so no client code changed.
+  URL with their own ticket (`/play/<party>?ticket=...`). The room issues it
+  from the connection's token and reuses it until under an hour is left, so
+  status and player-count updates keep the same URL and the world frame does
+  not reload. The web client already passes that URL to the world
+  (`server=`), and Net keeps every query parameter except `token` in the
+  handshake, so no client code changed.
+- **Claim drops the guest's connections.** The guest tokens a claim revokes
+  fire the same revoke event as My devices: every connection holding one is
+  closed with 4401 (a leaked guest link stops working at once). The claiming
+  browser reloads with its new device token.
 - **/play checks before it counts.** The proxy calls `authorize` before it
   takes one of the 16 slots or counts a player. Failures are limited per
   client (10, then one a minute; the client is the trusted-proxy address,
@@ -46,13 +57,19 @@ public launch.
   not make room), deleted 30 days after resolution by an hourly sweep (and
   unreferenced files 30 days old), 5 MB burst and 10 MB an hour per member.
   `/callout-shots/` answers members only: a member credential, or a signed
-  link (`exp`, `sig`, 24 hours) that the session message adds to each
-  screenshot URL on every send.
+  link (`exp`, `sig`) that the session message adds to each screenshot URL.
+  The expiry is rounded up to a 12-hour boundary (24 to 36 hours left), so the
+  link stays the same for hours and browsers keep their cached copy. Only
+  `fixed` and `dropped` call-outs count as resolved (a `failed` one can be
+  retried). When `callouts.json` cannot be read, that party is skipped: no
+  eviction and no sweep.
 - **Game ids.** `GameStore.create` claims `<id>.git` and the workspace with
   exclusive `mkdir`s before anything else and cleans up on failure;
   `createUnique(base)` tries `base`, `base-2`, ... The Director claims its
   folder the same way (`reserveSlug`), so two parties naming one game at once
-  get two folders.
+  get two folders; a brief that fails gives its folder back. The
+  `server/agents/director` and `server/remix` touches are outside the brief's
+  file list (the orchestrator was told).
 
 ## Why
 

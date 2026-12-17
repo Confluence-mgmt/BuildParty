@@ -23,7 +23,8 @@ export const SHOT_QUOTA_BYTES = 50 * 1024 * 1024;
 export const SHOT_TTL_MS = 30 * 24 * 3600_000;
 export const SHOT_LINK_TTL_S = 24 * 3600;
 export const SHOT_UPLOAD = { burstBytes: 5 * 1024 * 1024, perHourBytes: 10 * 1024 * 1024 };
-const RESOLVED = new Set(["fixed", "dropped", "failed"]);
+/** Call-outs that are done. A failed one can still be retried, so its screenshot stays. */
+const RESOLVED = new Set(["fixed", "dropped"]);
 const SHOT_FILE = /^co_[A-Za-z0-9]{1,60}\.(jpg|png)$/;
 
 export interface ShotKeeperOptions {
@@ -80,8 +81,13 @@ export class ShotKeeper {
     return out;
   }
 
-  /** Screenshot file name -> its call-out's status, from the router's callouts.json. */
-  private statuses(partyId: string): Map<string, string> {
+  /**
+   * Screenshot file name -> its call-out's status, from the router's
+   * callouts.json. Undefined when the file exists but cannot be read: then
+   * the party is left alone (nothing evicted or swept), since every file
+   * would look orphaned.
+   */
+  private statuses(partyId: string): Map<string, string> | undefined {
     const out = new Map<string, string>();
     const f = join(this.o.root, partyId, "callouts.json");
     if (!existsSync(f)) return out;
@@ -92,7 +98,7 @@ export class ShotKeeper {
         if (name) out.set(name, r.callout?.status ?? "open");
       }
     } catch {
-      /* unreadable: treat every file as open (never deleted early) */
+      return undefined;
     }
     return out;
   }
@@ -133,7 +139,9 @@ export class ShotKeeper {
     const files = this.files(partyId);
     let used = files.reduce((n, f) => n + f.bytes, 0);
     if (used + bytes <= this.quotaBytes) return true;
-    const resolved = this.resolvedAt(partyId, this.statuses(partyId));
+    const statuses = this.statuses(partyId);
+    if (!statuses) return false;
+    const resolved = this.resolvedAt(partyId, statuses);
     const victims = files.filter((f) => resolved.has(f.file)).sort((a, b) => resolved.get(a.file)! - resolved.get(b.file)! || a.mtime - b.mtime);
     // Evict nothing when even every resolved screenshot would not make room.
     if (used - victims.reduce((n, f) => n + f.bytes, 0) + bytes > this.quotaBytes) return false;
@@ -169,6 +177,7 @@ export class ShotKeeper {
     for (const partyId of readdirSync(this.o.root)) {
       if (!/^[A-Za-z0-9_-]{1,64}$/.test(partyId)) continue;
       const statuses = this.statuses(partyId);
+      if (!statuses) continue;
       const resolved = this.resolvedAt(partyId, statuses);
       for (const f of this.files(partyId)) {
         const at = resolved.get(f.file);
@@ -183,7 +192,10 @@ export class ShotKeeper {
 /** The path part a screenshot link is signed for. */
 export const shotPath = (partyId: string, file: string) => `/callout-shots/${partyId}/${file}`;
 
-/** A screenshot URL (absolute or not) with a fresh exp/sig; other URLs unchanged. */
+/** Signed links end on a 12-hour boundary, so the same link comes back for hours (no churn, browser cache works). */
+export const SHOT_LINK_ROUND_S = 12 * 3600;
+
+/** A screenshot URL (absolute or not) with an exp/sig (24-36 h left); other URLs unchanged. */
 export function signShotUrl(store: Store, url: string, ttlSeconds = SHOT_LINK_TTL_S): string {
   let u: URL;
   try {
@@ -194,6 +206,6 @@ export function signShotUrl(store: Store, url: string, ttlSeconds = SHOT_LINK_TT
   const m = /^\/callout-shots\/([^/]+)\/([^/]+)$/.exec(u.pathname);
   if (!m) return url;
   const path = shotPath(decodeURIComponent(m[1]!), decodeURIComponent(m[2]!));
-  const signed = `${u.pathname}?${store.tickets.signPath(path, ttlSeconds)}`;
+  const signed = `${u.pathname}?${store.tickets.signPath(path, ttlSeconds, SHOT_LINK_ROUND_S)}`;
   return /^[a-z]+:\/\//i.test(url) ? `${u.origin}${signed}` : signed;
 }

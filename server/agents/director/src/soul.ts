@@ -5,7 +5,7 @@
 // writeOutputs. Guardrails: at most 3 mechanics, the T-06 IP guard, and a
 // scope check against the kit list (trimCreep parks what won't fit; the genre
 // must map to a kit in KITS).
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { AUDIO, TONES, VIBES, type FlowState, type StepId, type AnswerValue } from "../../../flow/src/engine.ts";
 import { findCreep, findIp, oneLine, trimCreep } from "../../../flow/src/guard.ts";
@@ -267,13 +267,19 @@ export function flowStateFor(input: SoulInput, slug: string): FlowState {
 export async function writeGameSoul(input: SoulInput): Promise<SoulOutput> {
   if (input.slug !== undefined && !/^[a-z0-9][a-z0-9-]{0,63}$/.test(input.slug)) throw new Error(`bad game folder ${input.slug}`);
   const slug = input.slug ?? reserveSlug(input.winner.title, input.gamesRoot);
-  const state = flowStateFor(input, slug);
-  const outputs = await buildOutputs(state, input.briefModel);
   const gameDir = join(input.gamesRoot, slug);
-  const files = writeOutputs(gameDir, outputs);
-  const problems = validateGameDir(gameDir);
-  if (problems.length) {
-    throw new Error(`GameSoul output is invalid: ${problems.map((p) => `${p.file}: ${p.errors.join("; ")}`).join(" | ")}`);
+  try {
+    const state = flowStateFor(input, slug);
+    const outputs = await buildOutputs(state, input.briefModel);
+    const files = writeOutputs(gameDir, outputs);
+    const problems = validateGameDir(gameDir);
+    if (problems.length) {
+      throw new Error(`GameSoul output is invalid: ${problems.map((p) => `${p.file}: ${p.errors.join("; ")}`).join(" | ")}`);
+    }
+    return { slug, gameDir, files, outputs, state };
+  } catch (e) {
+    // T-32a: give back the folder this call reserved, so a failed brief does not keep the name.
+    if (input.slug === undefined) rmSync(gameDir, { recursive: true, force: true });
+    throw e;
   }
-  return { slug, gameDir, files, outputs, state };
 }

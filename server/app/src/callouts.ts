@@ -7,8 +7,8 @@
  *                                caller's buddy now asks to confirm.
  * - GET  /callout-shots/:id/:file the screenshot, for the Board's call-outs list.
  *                                T-32a: members only: a signed link (?exp&sig, made
- *                                in the session message) or a member's token or
- *                                ticket as Bearer; 403 otherwise.
+ *                                in the session message) or a member or host
+ *                                token as Bearer; 403 otherwise.
  *
  * Mounted before the server's 16 KB JSON parser (a screenshot is bigger).
  * T-32a: screenshots count against a per-party quota and a per-member upload
@@ -60,7 +60,7 @@ export function mountCallouts(
     }
     const h = req.get("authorization") ?? "";
     const token = h.startsWith("Bearer ") ? h.slice(7).trim() : "";
-    // T-32a: a member token, the host token or a signed ticket.
+    // T-32a: a member token or the host token (tickets open /play only).
     const seat = store.seatOf(partyId, token);
     const memberId = seat ? (seat.host ? "host" : seat.memberId) : undefined;
     if (!memberId) {
@@ -110,7 +110,7 @@ export function mountCallouts(
     const partyId = String(req.params.id);
     const file = String(req.params.file);
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(partyId) || !/^co_[A-Za-z0-9]{1,60}\.(jpg|png)$/.test(file)) return void res.status(404).end();
-    // T-32a: members only (signed link, or their token or ticket).
+    // T-32a: members only (signed link, or their member or host token).
     const h = req.get("authorization") ?? "";
     const token = h.startsWith("Bearer ") ? h.slice(7).trim() : "";
     const signed = store.tickets.checkPath(shotPath(partyId, file), req.query.exp, req.query.sig);

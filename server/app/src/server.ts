@@ -12,7 +12,7 @@
  * - GET  /parties/:id                  200 {partyId, phase, members, maxMembers}; loads the room if needed
  * - GET  /play/:slug/...                a party's build (T-15), from PLAY_DIR
  * - GET  /game-files/:slug/.buildparty/style-frames/:file   style frame images for the Board (T-15, T-25)
- * - POST /parties/:id/ticket           T-32a: a signed member ticket (Bearer member or host token) {ticket, memberId, expiresAt}
+ * - POST /parties/:id/ticket           T-32a: a signed /play ticket (Bearer member or host token) {ticket, memberId, expiresAt}
  * - WS   /play/:partyId?ticket=...      T-32a: the world proxy checks the ticket before it takes a slot
  * - POST /parties/:id/callouts         T-21 call-outs (member token), GET /callout-shots/:id/:file (src/callouts.ts)
  * - /auth/...                           accounts (T-27): passkeys, guest claim, My games (server/auth)
@@ -301,7 +301,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       opened: (id) => g.playerOpened(id),
       closed: (id) => g.playerClosed(id),
       // T-32a: only a member's signed ticket for this party gets a slot; failures are limited per client.
-      authorize: (partyId, ticket) => store.tickets.verify(ticket, partyId).ok,
+      authorize: (partyId, ticket) => store.playTicket(partyId, ticket),
       clientKey: (req) => clientAddress(expressLike(req), trustedProxy),
     });
   }
@@ -373,8 +373,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         res.status(r.status).json(r.json);
       });
 
-      // T-32a: a signed member ticket, for the world's /play link (and any member route).
-      // Only a real member or host token gets one (a ticket cannot renew itself).
+      // T-32a: a signed /play ticket, bound to the bearer token (revoking that token voids it).
+      // Only a real member or host token gets one (a ticket cannot renew itself or open API routes).
       app.post("/parties/:id/ticket", async (req, res) => {
         const partyId = String(req.params.id);
         if (!store.hasParty(partyId)) return void res.status(404).json({ error: "no such party" });
@@ -383,7 +383,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         if (!seat) return void res.status(401).json({ error: "member or host token required" });
         const memberId = seat.host ? (await ensureRoom(partyId))?.party.state.party.hostId : seat.memberId;
         if (!memberId) return void res.status(404).json({ error: "no such party" });
-        const t = store.tickets.issue(partyId, memberId);
+        const t = store.issueTicket(partyId, memberId, token);
         res.set("cache-control", "no-store");
         res.status(201).json({ ticket: t.ticket, memberId, expiresAt: t.expiresAt });
       });

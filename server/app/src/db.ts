@@ -121,6 +121,11 @@ export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
+/** T-32a: what a ticket records about its source token (start of its hash). */
+export function ticketSource(token: string): string {
+  return hashToken(token).slice(0, 24);
+}
+
 /** 32 random bytes, base64url: unguessable invite, host and member tokens. */
 export function newToken(): string {
   return randomBytes(32).toString("base64url");
@@ -170,7 +175,7 @@ export interface Seat {
   /** The member; undefined for the host token (the caller maps it to the host's member id). */
   memberId?: string;
   host: boolean;
-  via: "member-token" | "host-token" | "ticket";
+  via: "member-token" | "host-token";
 }
 
 export class Store {
@@ -196,20 +201,41 @@ export class Store {
   }
 
   /**
-   * T-32a: the seat behind a credential: a signed ticket for this party (not
-   * forged, not expired), the host token, or a member token. Undefined
-   * otherwise. Every party route that accepts a member's token goes through
-   * here, so a forged or expired ticket is refused the same everywhere.
+   * T-32a: the seat behind a bearer credential: the host token or a member
+   * token. Undefined otherwise. Signed tickets are refused here: they travel
+   * in URLs (the world's WebSocket address), so they only open /play (see
+   * playTicket) and never the party's API routes.
    */
   seatOf(partyId: string, credential: string): Seat | undefined {
-    if (!credential || !this.hasParty(partyId)) return undefined;
-    if (isTicket(credential)) {
-      const t = this.tickets.verify(credential, partyId);
-      return t.ok ? { memberId: t.ticket.memberId, host: false, via: "ticket" } : undefined;
-    }
+    if (!credential || isTicket(credential) || !this.hasParty(partyId)) return undefined;
     if (this.isHostToken(partyId, credential)) return { host: true, via: "host-token" };
     const memberId = this.memberForToken(partyId, credential);
     return memberId ? { memberId, host: false, via: "member-token" } : undefined;
+  }
+
+  /**
+   * T-32a: a /play ticket for a seat, bound to the token it came from (the
+   * host token or a member token). Revoking that token voids the ticket.
+   */
+  issueTicket(partyId: string, memberId: string, sourceToken: string, ttlSeconds?: number): { ticket: string; expiresAt: number } {
+    return this.tickets.issue(partyId, memberId, ttlSeconds, ticketSource(sourceToken));
+  }
+
+  /**
+   * T-32a: true when the ticket is signed for this party, not expired, and its
+   * source token is still live (a member token of that member, or the host
+   * token). Used by the /play proxy only.
+   */
+  playTicket(partyId: string, ticket: string): boolean {
+    const t = this.tickets.verify(ticket, partyId);
+    if (!t.ok || !t.ticket.source) return false;
+    const src = t.ticket.source;
+    const host = this.db.select({ h: parties.hostTokenHash }).from(parties).where(eq(parties.id, partyId)).get();
+    if (host && host.h.startsWith(src)) return true;
+    const row = this.sqlite
+      .prepare("SELECT 1 AS x FROM member_tokens WHERE party_id = ? AND member_id = ? AND substr(token_hash, 1, ?) = ?")
+      .get(partyId, t.ticket.memberId, src.length, src);
+    return row !== undefined;
   }
 
   isSeat(partyId: string, credential: string): boolean {
@@ -415,7 +441,9 @@ export class Store {
       .prepare("SELECT token_hash AS h FROM member_tokens WHERE party_id = ? AND member_id = ? AND (device_id IS NULL OR token_hash = ?)")
       .all(partyId, memberId, proof ? hashToken(proof) : "") as { h: string }[];
     for (const r of rows) this.sqlite.prepare("DELETE FROM member_tokens WHERE token_hash = ?").run(r.h);
-    // No revoke event: the tab that claimed stays connected and switches to its new token.
+    // Connections that hold these tokens are dropped (the claiming tab
+    // reconnects with its new device token); their /play tickets stop working.
+    this.revoked(partyId, rows.map((r) => r.h));
     return rows.length;
   }
 

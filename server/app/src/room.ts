@@ -93,6 +93,8 @@ export class PartyRoom extends Room {
   private offGame?: () => void;
   /** T-32a: the member token each connection holds (marked active in the store, so it is never evicted). */
   private tokenOf = new Map<string, string>();
+  /** T-32a: the /play ticket per token, kept until under an hour is left (the world frame keeps its URL). */
+  private ticketOf = new Map<string, { ticket: string; expiresAt: number }>();
   private offRevoke?: () => void;
 
   onCreate(options: { partyId?: unknown; internal?: unknown }): void {
@@ -128,7 +130,10 @@ export class PartyRoom extends Room {
       const gone = new Set(hashes);
       for (const c of this.clients) {
         const t = this.tokenOf.get(c.sessionId);
-        if (t && gone.has(hashToken(t))) c.leave(4401, "signed out on this device");
+        if (t && gone.has(hashToken(t))) {
+          this.ticketOf.delete(t);
+          c.leave(4401, "signed out on this device");
+        }
       }
     });
     this.offGame = this.d.games?.onChange((v) => {
@@ -220,6 +225,7 @@ export class PartyRoom extends Room {
     if (token !== undefined) {
       this.tokenOf.delete(client.sessionId);
       this.d.store.markActive(token, false);
+      if (![...this.tokenOf.values()].includes(token)) this.ticketOf.delete(token);
     }
     const memberId = this.memberOf.get(client.sessionId);
     this.memberOf.delete(client.sessionId);
@@ -234,6 +240,7 @@ export class PartyRoom extends Room {
     this.offRevoke?.();
     for (const t of this.tokenOf.values()) this.d.store.markActive(t, false);
     this.tokenOf.clear();
+    this.ticketOf.clear();
     await this.gateway?.close?.();
   }
 
@@ -371,16 +378,29 @@ export class PartyRoom extends Room {
   /**
    * T-32a: each member's `game` message carries their own signed ticket in a
    * same-origin /play URL (`/play/<partyId>?ticket=...`), which the /play proxy
-   * checks before it gives out a slot. Clients use the URL as it is.
+   * checks before it gives out a slot. Clients use the URL as it is. The
+   * ticket is bound to the connection's token (revoking it voids the ticket)
+   * and reused while more than an hour is left, so status updates do not
+   * change the URL and reload the world frame.
    */
   private sendGameView(client: Client, v: GameView): void {
     const msg = gameMessage(v);
     const memberId = this.memberOf.get(client.sessionId);
-    if (memberId && msg.game?.url.startsWith("/play/")) {
-      const { ticket } = this.d.store.tickets.issue(this.party.id, memberId);
+    const token = this.tokenOf.get(client.sessionId);
+    if (memberId && token && msg.game?.url.startsWith("/play/")) {
+      const ticket = this.ticketFor(memberId, token);
       msg.game = { ...msg.game, url: `${msg.game.url}${msg.game.url.includes("?") ? "&" : "?"}ticket=${encodeURIComponent(ticket)}` };
     }
     client.send("game", msg);
+  }
+
+  private ticketFor(memberId: string, token: string): string {
+    const nowS = Math.floor(Date.now() / 1000);
+    const had = this.ticketOf.get(token);
+    if (had && had.expiresAt - nowS > 3600) return had.ticket;
+    const t = this.d.store.issueTicket(this.party.id, memberId, token);
+    this.ticketOf.set(token, t);
+    return t.ticket;
   }
 
   /**

@@ -2,11 +2,12 @@
  * T-32a security hardening on the real party server (decision 0032a). One
  * named test per brief item:
  *   a. one member token per device: 6 Continues keep the original seat; My devices
- *   b. a claimed seat's guest token is revoked (401)
+ *   b. a claimed seat's guest token is revoked (401), its live connection and /play ticket too
  *   d. /play checks the member ticket before it takes a slot or counts a player
  *   g. call-out screenshots: per-party quota, upload budget, TTL sweep
  *   h. screenshot links: members or a signed link only; an expired link fails
- *   i. signed member tickets: forged, expired or another party's are refused everywhere
+ *   i. signed /play tickets: forged, expired, unbound, revoked or another party's are refused;
+ *      tickets open /play only (never an API route) and stay the same while valid
  * (f: tests/security-proxy.test.ts. c is T-27b's: server/auth/tests/proxy.test.ts and tests/boot-origin.test.ts;
  *  e and j: server/gamehost/tests/godot/godot.test.ts, server/gamestore/tests/race.test.ts.)
  */
@@ -25,7 +26,7 @@ import { ticketKey, Tickets } from "../../auth/src/index.ts";
 import { partyAgents } from "../src/agents.ts";
 import { MAX_MEMBER_TOKENS, Store } from "../src/db.ts";
 import { createPartyServer, type PartyServer } from "../src/server.ts";
-import { ShotKeeper } from "../src/shots.ts";
+import { ShotKeeper, signShotUrl } from "../src/shots.ts";
 import { Friend, postJson, testConfig, tmpDb, until } from "./helpers.ts";
 import type { Config } from "../src/config.ts";
 
@@ -167,11 +168,20 @@ test("b: claiming a seat revokes the guest token: the old guest link gets 401, t
   const p = await party("Ivo");
   const guest = await (await Friend.join(ws, p.partyId, { inviteToken: p.inviteToken, name: "Jo" })).ready();
   const guestToken = guest.welcome!.memberToken;
+  // Someone else holds the leaked guest link: connected, with a /play ticket from it.
+  const thief = await (await Friend.join(ws, p.partyId, { memberToken: guestToken })).ready();
+  const stolen = await postJson(base, `/parties/${p.partyId}/ticket`, {}, { authorization: `Bearer ${guestToken}` });
+  assert.equal(stolen.status, 201);
+  assert.equal(app.store.playTicket(p.partyId, stolen.json.ticket), true);
+  const thiefGone = new Promise<number>((r) => thief.room.onLeave((code) => r(code)));
   await guest.room.leave();
   const b = new Browser(base);
   assert.equal((await b.register("Jo")).status, 201);
   const claim = await b.req("POST", "/auth/claim", { seats: [{ partyId: p.partyId, memberToken: guestToken }] });
   assert.equal(claim.status, 200, JSON.stringify(claim.json));
+  // The claim drops every connection on the guest token and voids its tickets.
+  assert.equal(await thiefGone, 4401);
+  assert.equal(app.store.playTicket(p.partyId, stolen.json.ticket), false, "a ticket from before the claim is refused");
   assert.equal(claim.json.tokens.length, 1);
   const fresh = claim.json.tokens[0].memberToken as string;
   assert.notEqual(fresh, guestToken);
@@ -245,7 +255,7 @@ test("d: 20 bad-ticket connects to /play leave all slots free and count no playe
   await host.room.leave();
 });
 
-test("i: a forged, expired or another party's ticket is refused everywhere; a ticket cannot mint tickets", async () => {
+test("i: forged, expired, unbound, revoked or another party's tickets are refused; tickets open /play only", async () => {
   const { p, host, game } = await runningWorld();
   const other = await party("Lou");
   const store = app.store;
@@ -255,24 +265,34 @@ test("i: a forged, expired or another party's ticket is refused everywhere; a ti
   assert.equal(issued.status, 201);
   assert.equal(issued.json.memberId, mid);
   const good = issued.json.ticket as string;
-  assert.equal(store.tickets.verify(good, p.partyId).ok, true);
-  const expired = new Tickets(ticketKey(store.sqlite), () => Date.now() - 13 * 3600_000).issue(p.partyId, mid).ticket;
-  const forgedKey = new Tickets(Buffer.alloc(32, 7)).issue(p.partyId, mid).ticket;
+  assert.equal(store.playTicket(p.partyId, good), true);
+  const src = store.tickets.verify(good, p.partyId);
+  assert.ok(src.ok && src.ticket.source, "bound to the token it came from");
+  const source = src.ok ? src.ticket.source : "";
+  const expired = new Tickets(ticketKey(store.sqlite), () => Date.now() - 13 * 3600_000).issue(p.partyId, mid, undefined, source).ticket;
+  const forgedKey = new Tickets(Buffer.alloc(32, 7)).issue(p.partyId, mid, undefined, source).ticket;
   const [head, payload] = good.split(".");
-  const tampered = `${head}.${Buffer.from(JSON.stringify({ p: p.partyId, m: "m_someone_else", e: 9_999_999_999 })).toString("base64url")}.${good.split(".")[2]}`;
+  const tampered = `${head}.${Buffer.from(JSON.stringify({ p: p.partyId, m: "m_someone_else", e: 9_999_999_999, s: source })).toString("base64url")}.${good.split(".")[2]}`;
   assert.notEqual(payload, tampered.split(".")[1]);
-  const otherParty = store.tickets.issue(other.partyId, other.hostMemberId).ticket;
-  const bad = { expired, forgedKey, tampered, otherParty, junk: "bpt1.x.y" };
+  const otherParty = store.issueTicket(other.partyId, other.hostMemberId, other.hostToken).ticket;
+  // Signed with the real key but bound to no token, or to a token that is not this member's.
+  const unbound = store.tickets.issue(p.partyId, mid).ticket;
+  const wrongSource = store.issueTicket(p.partyId, mid, "not-a-real-token").ticket;
+  const bad = { expired, forgedKey, tampered, otherParty, unbound, wrongSource, junk: "bpt1.x.y" };
   assert.equal(store.tickets.verify(expired, p.partyId).ok, false);
 
-  const shotOk = await postJson(base, `/parties/${p.partyId}/callouts`, { text: "too big", screenshot: JPEG }, { authorization: `Bearer ${good}` });
-  assert.equal(shotOk.status, 202, `a good ticket works on member routes: ${JSON.stringify(shotOk.json)}`);
+  // Member routes take the member's token, never a ticket (tickets travel in URLs).
+  const hostMember = host.welcome!.memberToken;
+  const shotOk = await postJson(base, `/parties/${p.partyId}/callouts`, { text: "too big", screenshot: JPEG }, { authorization: `Bearer ${hostMember}` });
+  assert.equal(shotOk.status, 202, JSON.stringify(shotOk.json));
   const shotUrl = new URL(shotOk.json.callout.screenshotUrl as string);
 
-  for (const [name, t] of Object.entries(bad)) {
-    const play = await upgrade(`/play/${p.partyId}?ticket=${encodeURIComponent(t)}`, { "x-forwarded-for": `203.0.113.${name.length}` });
-    play.sock.destroy();
-    assert.equal(play.status, 401, `/play with ${name}`);
+  for (const [name, t] of Object.entries({ ...bad, good })) {
+    if (name !== "good") {
+      const play = await upgrade(`/play/${p.partyId}?ticket=${encodeURIComponent(t)}`, { "x-forwarded-for": `203.0.113.${name.length}` });
+      play.sock.destroy();
+      assert.equal(play.status, 401, `/play with ${name}`);
+    }
     const co = await postJson(base, `/parties/${p.partyId}/callouts`, { text: "x" }, { authorization: `Bearer ${t}` });
     assert.equal(co.status, 403, `call-out with ${name}`);
     const shot = await fetch(`${base}${shotUrl.pathname}`, { headers: { authorization: `Bearer ${t}` } });
@@ -284,15 +304,35 @@ test("i: a forged, expired or another party's ticket is refused everywhere; a ti
     // The seat check every member route uses (worlds, patches, export, call-outs).
     assert.equal(store.seatOf(p.partyId, t), undefined, `seatOf with ${name}`);
   }
-  // A good ticket cannot renew itself, and is no use on another party.
-  assert.equal((await postJson(base, `/parties/${p.partyId}/ticket`, {}, { authorization: `Bearer ${good}` })).status, 401);
-  assert.equal(store.seatOf(other.partyId, good), undefined);
-  assert.equal(store.seatOf(p.partyId, good)?.memberId, mid);
+  assert.equal(store.playTicket(other.partyId, good), false, "no use on another party");
   // The good one opens the world.
   const ok = await upgrade(`/play/${p.partyId}?ticket=${encodeURIComponent(good)}`);
   ok.sock.destroy();
   assert.equal(ok.status, 101);
   assert.match(game.url, /ticket=/);
+
+  // The world URL each member gets stays the same while players come and go (no frame reload).
+  const urls: string[] = [];
+  host.room.onMessage("game", (m: { game: PartyGame | null }) => m.game && urls.push(m.game.url));
+  const player = await Player.join(port, game.url, game.token);
+  await until(() => urls.length > 0 && games.view(p.partyId)?.players === 1, "a player-count update", 5000);
+  player.close();
+  await until(() => games.view(p.partyId)?.players === 0 && urls.length > 1, "another update", 5000);
+  assert.deepEqual(new Set(urls), new Set([game.url]), "the same ticket URL on every update");
+
+  // A member's ticket dies with their token (device signed out or evicted).
+  const friend = await (await Friend.join(ws, p.partyId, { inviteToken: p.inviteToken, name: "Max" })).ready();
+  const fTicket = (await postJson(base, `/parties/${p.partyId}/ticket`, {}, { authorization: `Bearer ${friend.welcome!.memberToken}` })).json.ticket as string;
+  assert.equal(store.playTicket(p.partyId, fTicket), true);
+  const fid = friend.welcome!.memberId;
+  const dev = store.memberDevices(p.partyId, fid)[0]!;
+  const gone = new Promise<number>((r) => friend.room.onLeave((code) => r(code)));
+  assert.equal(store.revokeMemberDevice(p.partyId, fid, dev.id), true);
+  assert.equal(await gone, 4401);
+  assert.equal(store.playTicket(p.partyId, fTicket), false, "revoked token, dead ticket");
+  const dead = await upgrade(`/play/${p.partyId}?ticket=${encodeURIComponent(fTicket)}`, { "x-forwarded-for": "203.0.113.99" });
+  dead.sock.destroy();
+  assert.equal(dead.status, 401);
   await host.room.leave();
 });
 
@@ -356,6 +396,48 @@ test("g: the quota evicts resolved call-outs oldest first, and the sweep deletes
   assert.ok(gone.includes("p1/co_d.jpg"), "an old orphan goes");
   assert.ok(gone.some((g) => /co_[bc]\.jpg$/.test(g)), `the resolved shot past its TTL goes: ${gone.join(", ")}`);
   assert.equal(existsSync(join(dir, "co_a.jpg")), true, "the open call-out's shot stays");
+  store.close();
+});
+
+test("g: a failed call-out's screenshot stays (it can be retried); an unreadable index evicts and sweeps nothing", () => {
+  let now = Date.UTC(2026, 11, 1);
+  const root = mkdtempSync(join(tmpdir(), "bp-shots-"));
+  const store = new Store(tmpDb());
+  const keeper = new ShotKeeper({ store, root, quotaBytes: 200, ttlMs: 1000, now: () => now });
+  const dir = join(root, "p1", "shots");
+  mkdirSync(dir, { recursive: true });
+  const old = new Date(now - 10_000);
+  for (const id of ["f", "o"]) {
+    writeFileSync(join(dir, `co_${id}.jpg`), Buffer.alloc(100, 1));
+    utimesSync(join(dir, `co_${id}.jpg`), old, old);
+  }
+  const index = join(root, "p1", "callouts.json");
+  writeFileSync(index, JSON.stringify({ version: 1, recs: [{ callout: { id: "co_f", status: "failed" }, shotPath: join(dir, "co_f.jpg") }] }));
+  assert.equal(keeper.makeRoom("p1", 100), false, "a failed call-out is not resolved: nothing to evict");
+  now += 5000;
+  assert.deepEqual(keeper.sweep(), ["p1/co_o.jpg"], "only the old orphan goes");
+  assert.equal(existsSync(join(dir, "co_f.jpg")), true);
+  // A half-written or corrupt index: every file would look orphaned, so the party is skipped.
+  writeFileSync(join(dir, "co_o.jpg"), Buffer.alloc(100, 1));
+  utimesSync(join(dir, "co_o.jpg"), old, old);
+  writeFileSync(index, "{ not json");
+  assert.deepEqual(keeper.sweep(), []);
+  assert.equal(keeper.makeRoom("p1", 100), false);
+  assert.deepEqual(readdirSync(dir).sort(), ["co_f.jpg", "co_o.jpg"]);
+  store.close();
+});
+
+test("h: a signed screenshot link stays the same for hours (no churn on every session message)", () => {
+  let now = Date.UTC(2026, 11, 1, 0, 30);
+  const store = new Store(tmpDb(), () => now);
+  const url = "/callout-shots/p1/co_abcdefgh.jpg";
+  const first = signShotUrl(store, url);
+  now += 3 * 3600_000;
+  assert.equal(signShotUrl(store, url), first, "same link 3 hours later");
+  const exp = Number(new URL(first, "http://x").searchParams.get("exp"));
+  assert.ok(exp * 1000 - now >= 20 * 3600_000, "at least a day minus the rounding is left");
+  now += 12 * 3600_000;
+  assert.notEqual(signShotUrl(store, url), first, "a new window, a new link");
   store.close();
 });
 

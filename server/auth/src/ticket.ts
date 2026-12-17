@@ -8,7 +8,9 @@
  * proxy checks before it takes a connection slot.
  *
  * Format: `bpt1.<payload>.<mac>`, both base64url; payload is JSON
- * {p: partyId, m: memberId, e: expiry in epoch seconds}.
+ * {p: partyId, m: memberId, e: expiry in epoch seconds, s: source}. `s` names
+ * the token the ticket was made from (the start of its hash), so the party
+ * server can refuse a ticket once that token is revoked.
  *
  * Signed links (`signPath`): `?exp=<epoch s>&sig=<mac>` for a path, so an
  * <img> can load a members-only file (call-out screenshots) without a header.
@@ -28,6 +30,8 @@ export interface Ticket {
   memberId: string;
   /** Epoch seconds. */
   expiresAt: number;
+  /** The token it was made from (prefix of its SHA-256 hash); "" for none. */
+  source: string;
 }
 
 export type TicketCheck = { ok: true; ticket: Ticket } | { ok: false; reason: "malformed" | "bad-signature" | "expired" | "wrong-party" };
@@ -74,9 +78,9 @@ export class Tickets {
     return Math.floor(this.now() / 1000);
   }
 
-  issue(partyId: string, memberId: string, ttlSeconds = TICKET_TTL_SECONDS): { ticket: string; expiresAt: number } {
+  issue(partyId: string, memberId: string, ttlSeconds = TICKET_TTL_SECONDS, source = ""): { ticket: string; expiresAt: number } {
     const expiresAt = this.nowSeconds() + Math.max(1, Math.floor(ttlSeconds));
-    const payload = b64(JSON.stringify({ p: partyId, m: memberId, e: expiresAt }));
+    const payload = b64(JSON.stringify({ p: partyId, m: memberId, e: expiresAt, s: source }));
     return { ticket: `${TICKET_PREFIX}${payload}.${b64(mac(this.key, "ticket", payload))}`, expiresAt };
   }
 
@@ -86,7 +90,7 @@ export class Tickets {
     const [payload, sig, ...rest] = ticket.slice(TICKET_PREFIX.length).split(".");
     if (!payload || !sig || rest.length) return { ok: false, reason: "malformed" };
     if (!sameMac(mac(this.key, "ticket", payload), sig)) return { ok: false, reason: "bad-signature" };
-    let body: { p?: unknown; m?: unknown; e?: unknown };
+    let body: { p?: unknown; m?: unknown; e?: unknown; s?: unknown };
     try {
       body = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as typeof body;
     } catch {
@@ -95,12 +99,17 @@ export class Tickets {
     if (typeof body.p !== "string" || typeof body.m !== "string" || typeof body.e !== "number") return { ok: false, reason: "malformed" };
     if (body.e <= this.nowSeconds()) return { ok: false, reason: "expired" };
     if (partyId !== undefined && body.p !== partyId) return { ok: false, reason: "wrong-party" };
-    return { ok: true, ticket: { partyId: body.p, memberId: body.m, expiresAt: body.e } };
+    return { ok: true, ticket: { partyId: body.p, memberId: body.m, expiresAt: body.e, source: typeof body.s === "string" ? body.s : "" } };
   }
 
-  /** `exp=...&sig=...` for a path (no query), valid for ttlSeconds. */
-  signPath(path: string, ttlSeconds: number): string {
-    const exp = this.nowSeconds() + Math.max(1, Math.floor(ttlSeconds));
+  /**
+   * `exp=...&sig=...` for a path (no query), valid for ttlSeconds. With
+   * roundToSeconds, the expiry is rounded up to that window, so the same link
+   * comes back for a while (browsers keep their cached copy).
+   */
+  signPath(path: string, ttlSeconds: number, roundToSeconds = 0): string {
+    let exp = this.nowSeconds() + Math.max(1, Math.floor(ttlSeconds));
+    if (roundToSeconds > 0) exp = Math.ceil(exp / roundToSeconds) * roundToSeconds;
     return `exp=${exp}&sig=${b64(mac(this.key, "path", `${path}\n${exp}`))}`;
   }
 
