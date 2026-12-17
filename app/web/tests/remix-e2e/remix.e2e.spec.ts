@@ -83,7 +83,7 @@ async function startServer(): Promise<void> {
       BP_GAME_CPU_PERCENT: "0",
       BACKUP_EVERY_MINUTES: "0",
       BP_E2E_DIR: e2eDir,
-      BP_PROBE_OUT: join(e2eDir, "probe"),
+      BP_GAME_PROBE_OUT: join(e2eDir, "probe"),
       GODOT: GODOT!,
       PITCH_WAIT_MS: "120000",
       VOTE_WAIT_MS: "120000",
