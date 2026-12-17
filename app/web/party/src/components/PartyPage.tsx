@@ -1,0 +1,118 @@
+import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { useParams } from "react-router";
+import type { ClientMessage } from "@buildparty/protocol";
+import type { Connect, PartyLink } from "../net/connection";
+import { initialView, reducePartyView } from "../lib/partyState";
+import { loadSeat, saveSeat, type Seat } from "../lib/seat";
+import { PartyScreen, type Layout } from "./PartyScreen";
+
+const DESKTOP = "(min-width: 900px)";
+const TYPING_TIMEOUT_MS = 20_000;
+
+function useLayout(): Layout {
+  const desktop = useSyncExternalStore(
+    (cb) => {
+      const mq = window.matchMedia?.(DESKTOP);
+      mq?.addEventListener("change", cb);
+      return () => mq?.removeEventListener("change", cb);
+    },
+    () => window.matchMedia?.(DESKTOP).matches ?? false,
+  );
+  return desktop ? "desktop" : "phone";
+}
+
+/** /party/:id: connects with this tab's seat and renders the lobby. */
+export function PartyPage({ connect }: { connect: Connect }) {
+  const { id = "" } = useParams();
+  const [seat] = useState<Seat | undefined>(() => loadSeat(id));
+  const layout = useLayout();
+  if (!seat?.memberToken && !seat?.hostToken && !seat?.inviteToken) {
+    return (
+      <div className="page narrow">
+        <h1>Join the party</h1>
+        <p className="lead">Open the invite link your host sent you to join this party.</p>
+      </div>
+    );
+  }
+  return <Connected partyId={id} seat={seat} connect={connect} layout={layout} />;
+}
+
+function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: Seat; connect: Connect; layout: Layout }) {
+  const [view, dispatch] = useReducer(reducePartyView, undefined, initialView);
+  const link = useRef<PartyLink>(undefined);
+  const typingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Bumped to connect again: after a seq gap (a join always starts with a full state) or on "Try again".
+  const [generation, setGeneration] = useState(0);
+  const stale = view.status === "stale";
+  useEffect(() => {
+    if (stale) setGeneration((g) => g + 1);
+  }, [stale]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const live = <A extends unknown[]>(fn: (...a: A) => void) => (...a: A) => {
+      if (!cancelled) fn(...a);
+    };
+    // Start on the next task: React StrictMode mounts, unmounts and mounts
+    // again at once, and two invite joins would seat the friend twice.
+    const start = setTimeout(() => {
+      connect(
+        { partyId, ...seat, ...loadSeat(partyId) },
+        {
+          onWelcome: (w) => {
+            // Saved even if this connection was cancelled: the server seated us,
+            // and the next join must reclaim that seat, not take a new one.
+            saveSeat(partyId, { ...loadSeat(partyId), name: seat.name, memberToken: w.memberToken, memberId: w.memberId });
+            if (!cancelled) dispatch({ type: "connected", me: w.memberId });
+          },
+          onMessage: live((msg) => dispatch({ type: "server", msg })),
+          onLeave: live((reason) => dispatch({ type: "disconnected", reason })),
+        },
+      ).then(
+        (l) => {
+          if (cancelled) return l.leave();
+          link.current = l;
+          const latest = loadSeat(partyId);
+          saveSeat(partyId, { ...latest, name: seat.name, reconnectionToken: l.reconnectionToken });
+          // A reconnect keeps the session and may send no welcome: we are still the member we were.
+          if (latest?.memberId) dispatch({ type: "connected", me: latest.memberId });
+        },
+        live((e: unknown) => dispatch({ type: "disconnected", reason: e instanceof Error ? e.message : String(e) })),
+      );
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(start);
+      if (link.current) {
+        // A consented leave ends the session: the next connect joins with the member token.
+        const { reconnectionToken: _gone, ...rest } = loadSeat(partyId) ?? { name: seat.name };
+        saveSeat(partyId, rest);
+      }
+      link.current?.leave();
+      link.current = undefined;
+      clearTimeout(typingTimer.current);
+    };
+    // The seat is read once per party; a reconnection token update must not reconnect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [partyId, connect, generation]);
+
+  const send = useCallback((msg: ClientMessage) => {
+    link.current?.send(msg);
+    if (msg.type === "chat-to-buddy") {
+      dispatch({ type: "chat-sent", text: msg.text });
+      clearTimeout(typingTimer.current);
+      typingTimer.current = setTimeout(() => dispatch({ type: "typing-timeout" }), TYPING_TIMEOUT_MS);
+    }
+  }, []);
+
+  return (
+    <PartyScreen
+      view={view}
+      send={send}
+      layout={layout}
+      inviteUrl={seat.inviteUrl}
+      onDismissNotice={(id) => dispatch({ type: "dismiss-notice", id })}
+      onRetry={() => setGeneration((g) => g + 1)}
+    />
+  );
+}
