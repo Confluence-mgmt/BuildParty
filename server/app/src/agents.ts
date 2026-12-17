@@ -53,6 +53,7 @@ import { ClaudeModel } from "../../flow/src/model.ts";
 import { kitBySlug, kitFolder } from "../../flow/src/kits.ts";
 import type { FlowModel } from "../../flow/src/model.ts";
 import type { GameStore } from "../../gamestore/src/index.ts";
+import { remixBase } from "../../remix/src/index.ts";
 import type { BuddyGateway, BuddyGatewayFactory, CalloutResult, PartyLink } from "./buddy.ts";
 import { calloutDir } from "./callouts.ts";
 import type { LiveEvent, LiveWorlds, MergedOutcome } from "./live.ts";
@@ -370,6 +371,18 @@ export class PartyAgents implements BuddyGateway {
       // Not awaited: the Director's queue moves on while realize starts.
       onDone: (r) => void this.startRealize(r).catch((e) => this.log(`realize: ${e}`)),
       log: (l) => this.log(l),
+      // T-30: a party made by POST /games/:id/remix has its game from the start; the Director opens from the original.
+      remix: () => {
+        const slug = link.board().party.gameSlug;
+        const games = this.deps.gameStore;
+        if (!slug || !games) return undefined;
+        try {
+          return remixBase(games, slug);
+        } catch (e) {
+          this.log(`remix base: ${(e as Error).message}`);
+          return undefined;
+        }
+      },
     });
     this.director.attach(link);
     const base = (this.deps.publicUrl ?? this.deps.config.publicUrl ?? `http://localhost:${this.deps.config.port}`).replace(/\/+$/, "");

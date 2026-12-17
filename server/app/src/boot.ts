@@ -63,6 +63,8 @@ export async function startApp(overrides: AppOverrides = {}): Promise<{ port: nu
     gameStore,
     agents: (store) => partyAgents({ config, store, gameStore, live, ...overrides }),
     live,
+    // T-30 remix: "is it published" comes from the gallery (T-29); a save is copied for "start from their world".
+    remix: { worlds },
     // T-27 My games: last played = the newest world of the party (T-24).
     lastPlayed: (partyId) => worlds.listWorlds(partyId)[0]?.lastPlayedAt,
     // T-29: a game's default cover is its newest world screenshot; "new cover" goes through T-25.
