@@ -37,3 +37,20 @@ bp_fail_on_errors() {
     return 1
   fi
 }
+
+# Check a download against its pin in scripts/ci/checksums.sha256 (or
+# $BP_CHECKSUMS). Fails when the name has no pin or the digest differs.
+bp_verify_sha256() {
+  local file=$1 name=$2 sums=${BP_CHECKSUMS:-$HERE/checksums.sha256} want got
+  want=$(awk -v n="$name" '$0 !~ /^#/ && $2 == n { print $1 }' "$sums")
+  if [ -z "$want" ]; then
+    echo "FAIL: no pinned SHA-256 for $name in $sums" >&2
+    return 1
+  fi
+  got=$(sha256sum "$file" | cut -d' ' -f1)
+  if [ "$got" != "$want" ]; then
+    echo "FAIL: checksum mismatch for $name: expected $want, got $got" >&2
+    return 1
+  fi
+  echo "SHA-256 ok: $name $got" >&2
+}

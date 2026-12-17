@@ -1,0 +1,6 @@
+# SHA-256 pins for every download scripts/ci/ makes (T-05b). Format: sha256sum.
+# Changing a pin, godot-version or gut-version needs a new line here; the CI
+# cache key includes this file, so a new pin re-downloads and re-verifies.
+d0bc2113065e481c9c2c2b2c37daa4e8be3fe9e27f0ab9ab0b6096e9a37907f3  Godot_v4.6.3-stable_linux.x86_64.zip
+3fbe2c0e2dec9d537ab9ec97bcf8da91dcf23357fc51f67092dd068d839290a8  Godot_v4.6.3-stable_export_templates.tpz
+3901c72603b7573d7772cad2462f50a0f50ba8748e38f8727599344ce3aadfef  Gut-9.6.1.zip

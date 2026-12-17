@@ -10,6 +10,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-01 | Repo scaffold: CLAUDE.md, spec, tasks, hooks, CI `ci` gate, test skeleton | T1 scaffold PR |
 | T-02 | Godot 4.6.3 headless CI: import, GUT tests, Web export, screenshot per game; `games/smoke` canary; `scripts/ci/` | T-02 PR |
 | T-03 | Vendored Summer skills and templates, Genex Godot plugin, OpenGame debug protocol, with pins, licenses and checks | T-03 vendor PR |
+| T-05b | CI follow-ups: `.github/workflows/harness-live.yml` active (manual run, skips without the key); SHA-256 pins for Godot, export templates and GUT (`scripts/ci/checksums.sha256`, fail on mismatch); Godot cache in the `test` job; cache keys include the pins; `matrix.game` passed via env; guard reads lettered task files (`T-05b`) exactly | T-05b PR |
 | T-05 | Studio harness: `harness run` CLI, lead and workers on the Claude Agent SDK, worker copies, ProcessSandbox, Godot health check, code-blind judge, 3-attempt stuck rule, budgets (`server/harness/`, `docs/decisions/0004-harness.md`). Live acceptance not yet run: needs the API key secret and the live workflow | T-05 harness PR |
 
 ## In progress
@@ -25,7 +26,8 @@ Every PR updates this file. Workers: read this first, then your task file in
 | 2 | [T-02 Godot headless CI](tasks/T-02-godot-ci.md) | done | T-01 |
 | 2 | [T-03 Vendor Summer skills, templates and Genex Godot plugin](tasks/T-03-vendor.md) | done | T-01 |
 | 3 | [T-04 Hosted web preview per merge](tasks/T-04-preview.md) | deploy proof waits on secrets ([T-04b](tasks/T-04b-preview-deploy-proof.md)) | T-02 |
-| 3 | [T-05 Agent harness](tasks/T-05-harness.md) | done (live test waits on API key and workflow) | T-02, T-03 |
+| 3 | [T-05 Agent harness](tasks/T-05-harness.md) | done (live test: workflow active, first run after T-05b merges) | T-02, T-03 |
+| 3 | [T-05b CI follow-ups](tasks/T-05b-ci-followups.md) | done | T-02, T-05 |
 | 4 | [T-06 Solo question flow writing GameSoul.md](tasks/T-06-question-flow.md) | in parallel with T-07 | T-03, T-05 |
 | 4 | [T-07 Reviewer and playtester gates](tasks/T-07-gates.md) | in parallel with T-06 | T-02, T-05 |
 | 5 | [T-08 End to end: idea to hosted playable game](tasks/T-08-e2e.md) | alone | T-04, T-06, T-07 |
@@ -77,10 +79,11 @@ each PR as `https://pr-<number>.<project>.pages.dev/`.
   so on a phone it fills only part of the screen. Set
   `window/stretch/mode="canvas_items"` in game projects, and consider having
   `browser_check.mjs` assert the canvas covers the viewport.
-- Follow-ups from T-02 review: GUT 9.6.1 (MIT) row added to
-  `vendor/LICENSES.md` by T-03. Still open: a later task should pin SHA-256
-  checksums for the Godot and GUT downloads (the install scripts already log
-  them).
+- Follow-ups from T-02 review: done. GUT 9.6.1 (MIT) row added to
+  `vendor/LICENSES.md` by T-03; SHA-256 pins for every download live in
+  `scripts/ci/checksums.sha256` (T-05b). **Bumping Godot or GUT** means adding
+  the new pins there too, or the install fails by design. The Godot cache
+  keys hash that file, so a pin change re-downloads and re-verifies.
 - **Vendor (T-03).** Pins: `vendor/sources.json`; licenses:
   `vendor/LICENSES.md`; re-fetch or verify with `scripts/vendor/sync.sh`.
   Big Summer templates are on-demand: `scripts/vendor/sync.sh fetch
@@ -94,8 +97,8 @@ each PR as `https://pr-<number>.<project>.pages.dev/`.
   imports, loads and runs the three committed templates headless with T-02's
   pinned Godot (`scripts/ci/install-godot.sh`, shared cache), or `$GODOT_BIN`.
   TEMPLATES.md also records 4.8-stable results, in case the pin moves.
-  Follow-up for a CI task: the `test` job has no Godot cache, so it downloads
-  Godot each run; give it the Godot jobs' cache and a `timeout-minutes`.
+  The `test` job shares the Godot jobs' cache and has a 20-minute timeout
+  (T-05b).
 - **Debug protocol (T-03).** `docs/decisions/0003-debug-protocol.md`; the
   debugger agent appends verified fixes to `docs/debug-log.md`.
 
@@ -104,13 +107,15 @@ each PR as `https://pr-<number>.<project>.pages.dev/`.
   tests and a real-Godot health check (Godot is downloaded in the `test` job,
   like T-03's template test). Roles take fakes from `src/fake.ts`; T-06 and
   T-07 call `runHarness()` from `src/harness.ts`.
-- **Harness live test needs Mike.** `make harness-live` needs the
-  `ANTHROPIC_API_KEY` repo secret (a Console key with a monthly spend limit).
-  Its workflow is drafted at `server/harness/ci/harness-live.yml`; T-05 could
-  not add it because its task file does not allow `.github/`. A task that lists
-  `.github/workflows/`, or Mike, copies it in. Until both, the live acceptance
-  (2x speed and red passes; impossible task fails after 3 attempts) is
-  unverified.
+- **Harness live test.** `.github/workflows/harness-live.yml` (T-05b) runs
+  `make harness-live` with the `ANTHROPIC_API_KEY` repo secret. Manual only
+  (Actions, harness-live, Run workflow): a run can cost up to about $20
+  (budgets in `server/harness/tests/live/live.test.ts`) and the key draws on
+  prepaid credits with no monthly cap, so do not add push or PR triggers.
+  Without the secret it skips with a notice. Not a required check.
+- **Guard and lettered tasks (T-05b).** The guard now reads only the task
+  file for the exact id (`T-05b` reads `T-05b-*.md`, not `T-05-*.md`), and no
+  longer drops the leading dot of `.github/` in "Allowed protected paths".
 - **Harness follow-ups.** Multi-frame screenshots for motion criteria (Genex
   `play with keys`); kernel-enforced network allowlist; give workers a
   sandboxed `check` tool so they can self-verify; flag weakened tests in the
@@ -118,6 +123,15 @@ each PR as `https://pr-<number>.<project>.pages.dev/`.
   binds so host Unix sockets are blocked by the kernel, not by a scan (gaps
   listed in 0004); run `tests/sandbox.test.ts` in the live workflow too, since
   GitHub's runners skip the namespace tests in the `test` job.
+- **Tracked security gap: host sockets in the worker sandbox (from T-05,
+  open).** Host Unix sockets (Docker, D-Bus, systemd) are cut off by a
+  start-up scan, not by the kernel. Gaps: a socket in a folder the harness
+  user cannot list (only when the harness runs as non-root), a socket created
+  after the scan outside `/run`, sockets under `/usr`, `/boot`, `/snap`, and
+  abstract sockets in `allowlist` network mode (details in 0004). Owner:
+  T-07 if it fits its gate work, otherwise a dedicated security task before
+  any untrusted user code runs on shared hosts (M2). Fix: build the sandbox
+  root from an allowlist of read-only binds (see 0004). Not fixed in T-05b.
 
 ## Repo settings
 
