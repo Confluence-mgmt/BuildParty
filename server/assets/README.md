@@ -1,4 +1,9 @@
-# Asset router (T-25)
+# Asset router (T-25) and free asset catalog (T-52)
+
+**Library first:** `catalog/` mirrors free CC0 packs (Kenney, Quaternius,
+Poly Haven, ambientCG) with licence classes, and `tools/` gives agents
+`search`, `get`, `import` and `credits`. See `docs/features/assets.md` and
+decision 0052. The router below is the fallback when nothing fits.
 
 One `generate()` for every 2D image the agents need: style frames, sprites,
 tiles, UI and icons. Decision: `docs/decisions/0025-asset-router.md`. Agent

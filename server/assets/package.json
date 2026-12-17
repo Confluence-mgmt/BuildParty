@@ -1,7 +1,7 @@
 {
   "name": "@buildparty/assets",
   "version": "0.1.0",
-  "description": "BuildParty asset router (T-25): 2D image providers behind one interface, placeholder without keys, post-processing, Godot import, asset manifest, style frames",
+  "description": "BuildParty asset router (T-25): 2D image providers behind one interface, placeholder without keys, post-processing, Godot import, asset manifest, style frames; T-52 free asset catalog (CC0 first, licence classes) with search and import tools",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
@@ -10,11 +10,13 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test tests/*.test.ts",
-    "test:godot": "node --import tsx --test tests/godot/*.test.ts",
-    "test:live": "node --import tsx --test tests/live/*.test.ts"
+    "test": "node --import tsx --test tests/*.test.ts catalog/tests/*.test.ts tools/tests/*.test.ts",
+    "test:godot": "node --import tsx --test tests/godot/*.test.ts tools/tests/godot/*.test.ts",
+    "test:live": "node --import tsx --test tests/live/*.test.ts",
+    "catalog": "node --import tsx catalog/cli.ts"
   },
   "dependencies": {
+    "fflate": "0.8.4",
     "sharp": "0.35.6",
     "tsx": "^4.23.16"
   },
