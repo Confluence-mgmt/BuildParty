@@ -78,10 +78,11 @@ test("join-world starts the party's world; every member gets running + url + tok
   guest.send({ type: "join-world" });
   const running = await until(() => guestGames.find((g) => g.status === "running"), "running world for the guest");
   await until(() => hostGames.find((g) => g.status === "running"), "running world for the host");
-  assert.equal(running.url, `/play/${p.partyId}`);
+  // T-32a: each member's URL carries their own signed ticket for the /play proxy.
+  assert.match(running.url, new RegExp(`^/play/${p.partyId}\\?ticket=bpt1\\.`));
   assert.equal(running.gameSlug, "mp-smoke");
 
-  const player = await Player.join(port, p.partyId, running.token);
+  const player = await Player.join(port, running.url, running.token);
   assert.equal(await player.bump(), 1);
   await until(() => hostGames.find((g) => g.players === 1), "player count broadcast");
 

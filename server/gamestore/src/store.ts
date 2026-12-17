@@ -50,6 +50,19 @@ export interface Version {
 }
 
 export class NotFoundError extends Error {}
+/** T-32a: the game id is taken (also when another process took it a moment ago). */
+export class AlreadyExistsError extends Error {}
+
+/** mkdir that fails when the folder exists: the atomic "this id is mine" step (T-32a). */
+function claimDir(dir: string): boolean {
+  try {
+    mkdirSync(dir);
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw e;
+  }
+}
 
 export interface CreateOptions {
   credits?: string[];
@@ -142,17 +155,71 @@ export class GameStore {
       .map((id) => this.meta(id));
   }
 
-  /** Makes a new game from a kit folder or from another game's tag. */
+  /**
+   * Makes a new game from a kit folder or from another game's tag. T-32a: the
+   * id is claimed atomically first (an exclusive mkdir of <id>.git, then of
+   * the workspace), so two creates of one id, even in two processes at the
+   * same moment, never share a folder: the second gets AlreadyExistsError.
+   */
   create(id: string, src: CreateSource, o: CreateOptions = {}): GameMeta {
     checkGameId(id);
-    if (this.exists(id)) throw new Error(`game ${id} already exists`);
+    if (this.exists(id)) throw new AlreadyExistsError(`game ${id} already exists`);
     const ws = this.workspaceDir(id);
-    if (existsSync(ws)) throw new Error(`${ws} already exists; use adopt() to bring an existing folder in`);
+    if (existsSync(ws)) throw new AlreadyExistsError(`${ws} already exists; use adopt() to bring an existing folder in`);
+    if ("fromKit" in src && !existsSync(join(resolve(src.fromKit), "project.godot"))) throw new Error(`${resolve(src.fromKit)} is not a Godot project`);
+    if ("fromTag" in src) {
+      checkGameId(src.fromTag.gameId);
+      checkVersion(src.fromTag.version);
+      if (!this.exists(src.fromTag.gameId)) throw new NotFoundError(`no game ${src.fromTag.gameId}`);
+    }
+    const repo = this.repoDir(id);
+    if (!claimDir(repo)) throw new AlreadyExistsError(`game ${id} already exists`);
+    if (!claimDir(ws)) {
+      rmSync(repo, { recursive: true, force: true });
+      throw new AlreadyExistsError(`${ws} already exists`);
+    }
+    try {
+      return this.createClaimed(id, src, o);
+    } catch (e) {
+      // Leave nothing half-made behind (the id becomes free again).
+      rmSync(ws, { recursive: true, force: true });
+      rmSync(repo, { recursive: true, force: true });
+      throw e;
+    }
+  }
+
+  /**
+   * T-32a: a new game under a free id made from `base` (base, base-2,
+   * base-3, ...), claimed atomically: concurrent calls with the same base, in
+   * any number of processes, each get their own id, folder and history.
+   */
+  createUnique(base: string, src: CreateSource, o: CreateOptions = {}): GameMeta {
+    let stem = base
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 56)
+      .replace(/-+$/, "");
+    if (!stem) stem = "game";
+    for (let n = 1; n <= 1000; n++) {
+      const id = n === 1 ? stem : `${stem}-${n}`;
+      if (this.exists(id) || existsSync(this.workspaceDir(id))) continue;
+      try {
+        return this.create(id, src, o);
+      } catch (e) {
+        if (e instanceof AlreadyExistsError) continue;
+        throw e;
+      }
+    }
+    throw new Error(`no free game id for ${base}`);
+  }
+
+  /** create() after the repo and workspace folders were claimed (both exist, empty). */
+  private createClaimed(id: string, src: CreateSource, o: CreateOptions): GameMeta {
+    const ws = this.workspaceDir(id);
     const createdAt = new Date().toISOString();
     if ("fromKit" in src) {
       const kit = resolve(src.fromKit);
-      if (!existsSync(join(kit, "project.godot"))) throw new Error(`${kit} is not a Godot project`);
-      mkdirSync(ws, { recursive: true });
       for (const name of readdirSync(kit)) {
         if (KIT_SKIP.has(name)) continue;
         cpSync(join(kit, name), join(ws, name), { recursive: true, verbatimSymlinks: true });
@@ -163,10 +230,9 @@ export class GameStore {
       return o.credits?.length ? this.credit(id, ...o.credits) : m;
     }
     const from = src.fromTag;
-    checkGameId(from.gameId);
-    checkVersion(from.version);
-    if (!this.exists(from.gameId)) throw new NotFoundError(`no game ${from.gameId}`);
     const commit = this.resolve(from.gameId, from.version);
+    // The workspace is made by attach (git worktree add), from the empty claimed folder.
+    rmSync(ws, { recursive: true, force: true });
     const repo = this.repoDir(id);
     git(["init", "-q", "--bare", "-b", MAIN, repo]);
     // Only that version's history: fetch the tag's commit into main (tags of the original stay behind).

@@ -12,6 +12,8 @@
  * - GET  /parties/:id                  200 {partyId, phase, members, maxMembers}; loads the room if needed
  * - GET  /play/:slug/...                a party's build (T-15), from PLAY_DIR
  * - GET  /game-files/:slug/.buildparty/style-frames/:file   style frame images for the Board (T-15, T-25)
+ * - POST /parties/:id/ticket           T-32a: a signed member ticket (Bearer member or host token) {ticket, memberId, expiresAt}
+ * - WS   /play/:partyId?ticket=...      T-32a: the world proxy checks the ticket before it takes a slot
  * - POST /parties/:id/callouts         T-21 call-outs (member token), GET /callout-shots/:id/:file (src/callouts.ts)
  * - /auth/...                           accounts (T-27): passkeys, guest claim, My games (server/auth)
  * - /api/gallery/..., /gallery/:slug, /gallery-files/..., /gallery-covers/...   the gallery (T-29, server/gallery), with a game store
@@ -22,7 +24,7 @@
 import type { GameStore } from "../../gamestore/src/index.ts";
 import { mountExport } from "./export.ts";
 import { createGallery, scrubFile, type Gallery, type GalleryDeps } from "../../gallery/src/index.ts";
-import { clientAddress, parseTrustedProxy } from "../../auth/src/index.ts";
+import { clientAddress, isTicket, parseTrustedProxy } from "../../auth/src/index.ts";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import express, { type Request, type Response } from "express";
@@ -42,9 +44,19 @@ import { createAccounts } from "./accounts.ts";
 import { mountCallouts } from "./callouts.ts";
 import type { LiveWorlds } from "./live.ts";
 import { createSafetyFor } from "./safety.ts";
+import { ShotKeeper, type ShotKeeperOptions } from "./shots.ts";
 import type { GalleryControl, GameInfo, Safety } from "../../safety/src/index.ts";
 
 export const ROOM_NAME = "party";
+
+/** A raw upgrade request seen through the bit of Express's Request that clientAddress reads. */
+function expressLike(req: import("node:http").IncomingMessage): Request {
+  const get = (name: string) => {
+    const v = req.headers[name.toLowerCase()];
+    return Array.isArray(v) ? v.join(", ") : v;
+  };
+  return { get, header: get, headers: req.headers, socket: req.socket } as unknown as Request;
+}
 export const MAX_WS_PAYLOAD = 32 * 1024;
 
 const CreateBody = z
@@ -98,6 +110,8 @@ export interface PartyServerOptions {
   joinRate?: RoomDeps["joinRate"];
   /** T-21: call-outs per member (default one every 3 s, burst 3). */
   calloutRate?: { perSecond: number; burst: number };
+  /** T-32a: call-out screenshot quota, TTL and upload budget (tests). */
+  shots?: Partial<Pick<ShotKeeperOptions, "quotaBytes" | "ttlMs" | "upload" | "now">>;
   /** POST /parties per client IP per minute. */
   createPerMinute?: number;
   /**
@@ -229,6 +243,19 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     describe: opts.moderation?.describe ?? (gallery ? (id) => gallery.control.describe(id) : undefined),
   });
 
+  // T-32a: call-out screenshots: quota, upload budget, TTL sweep (at boot and hourly).
+  const shots = new ShotKeeper({ store, root: join(config.gamesDir, "..", "callouts"), ...opts.shots });
+  const sweepShots = () => {
+    try {
+      const gone = shots.sweep();
+      if (gone.length) console.log(`[buildparty] call-out screenshots: ${gone.length} expired file(s) deleted`);
+    } catch (e) {
+      console.error("[buildparty] call-out screenshot sweep", e);
+    }
+  };
+  const sweepTimer = setInterval(sweepShots, 3600_000);
+  sweepTimer.unref?.();
+
   const createLimiter = new RateLimiter((opts.createPerMinute ?? 10) / 60, opts.createPerMinute ?? 10);
 
   const origin = (req: Request) => config.publicUrl ?? `${req.protocol}://${req.get("host")}`;
@@ -256,7 +283,14 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
   const httpServer = (transport as WebSocketTransport & { server?: import("node:http").Server }).server;
   if (games && httpServer) {
     const g = games;
-    attachPlayProxy(httpServer, { target: (id) => g.target(id), opened: (id) => g.playerOpened(id), closed: (id) => g.playerClosed(id) });
+    attachPlayProxy(httpServer, {
+      target: (id) => g.target(id),
+      opened: (id) => g.playerOpened(id),
+      closed: (id) => g.playerClosed(id),
+      // T-32a: only a member's signed ticket for this party gets a slot; failures are limited per client.
+      authorize: (partyId, ticket) => store.tickets.verify(ticket, partyId).ok,
+      clientKey: (req) => clientAddress(expressLike(req), trustedProxy),
+    });
   }
 
   const server = new Server({
@@ -265,14 +299,14 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     gracefullyShutdown: false,
     express: (app) => {
       // T-21: call-outs carry a screenshot, so they have their own body limit (before the 16 KB parser).
-      mountCallouts(app, { store, gamesDir: config.gamesDir, ensureRoom, rate: opts.calloutRate });
+      mountCallouts(app, { store, gamesDir: config.gamesDir, ensureRoom, rate: opts.calloutRate, shots });
       if (opts.gameStore) mountExport(app, { store, games: opts.gameStore, ensureRoom, allow: gallery ? (id, req) => gallery.allowExport(id, req) : undefined, publicRecipe: (_path, body) => scrubFile(body) });
       app.use(express.json({ limit: "16kb" }));
       // T-20b: patch files for the worlds' Reload addon, members only.
       if (opts.live) {
         app.use(
           opts.live.patchRouter({
-            isMember: (partyId, token) => store.hasParty(partyId) && (store.isHostToken(partyId, token) || store.memberForToken(partyId, token) !== undefined),
+            isMember: (partyId, token) => store.isSeat(partyId, token),
           }) as unknown as express.RequestHandler,
         );
       }
@@ -286,7 +320,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       });
 
       app.post("/parties", async (req, res) => {
-        if (!createLimiter.take(req.ip ?? "?")) return void res.status(429).json({ error: "too many parties, try again in a minute" });
+        // T-32a: per client; behind Fly the forwarded address counts only from TRUSTED_PROXY.
+        if (!createLimiter.take(clientAddress(req, trustedProxy))) return void res.status(429).json({ error: "too many parties, try again in a minute" });
         const body = CreateBody.safeParse(req.body ?? {});
         if (!body.success) return void res.status(400).json({ error: z.prettifyError(body.error) });
         const created = Party.create(store, { inviteTtlSeconds: config.inviteTtlSeconds || undefined, ...body.data }, config.snapshotEvery);
@@ -301,6 +336,21 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
           hostMemberId: created.hostMemberId,
           maxMembers: MAX_MEMBERS,
         });
+      });
+
+      // T-32a: a signed member ticket, for the world's /play link (and any member route).
+      // Only a real member or host token gets one (a ticket cannot renew itself).
+      app.post("/parties/:id/ticket", async (req, res) => {
+        const partyId = String(req.params.id);
+        if (!store.hasParty(partyId)) return void res.status(404).json({ error: "no such party" });
+        const token = bearer(req);
+        const seat = isTicket(token) ? undefined : store.seatOf(partyId, token);
+        if (!seat) return void res.status(401).json({ error: "member or host token required" });
+        const memberId = seat.host ? (await ensureRoom(partyId))?.party.state.party.hostId : seat.memberId;
+        if (!memberId) return void res.status(404).json({ error: "no such party" });
+        const t = store.tickets.issue(partyId, memberId);
+        res.set("cache-control", "no-store");
+        res.status(201).json({ ticket: t.ticket, memberId, expiresAt: t.expiresAt });
       });
 
       app.get("/invite/:token", async (req, res) => {
@@ -444,6 +494,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     safety,
     async listen() {
       await server.listen(config.port, config.host);
+      sweepShots();
       // Restore every saved party so members can rejoin by id after a restart.
       for (const id of store.partyIds()) await ensureRoom(id);
       const addr = (server.transport as WebSocketTransport & { server?: { address(): unknown } }).server?.address?.();
@@ -452,6 +503,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     async close() {
       if (closed) return;
       closed = true;
+      clearInterval(sweepTimer);
       await server.gracefullyShutdown(false);
       await games?.close();
       setRoomDeps(undefined);

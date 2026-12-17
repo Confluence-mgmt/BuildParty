@@ -24,5 +24,7 @@ COPY --from=world --chown=game:game /game /game
 USER game
 ENV XDG_DATA_HOME=/home/game/.local/share
 EXPOSE 9080
-# --max-players matches the party cap (6).
-CMD ["sh", "-c", "exec godot --headless --path /game -- --server --port=9080 --token=\"$BP_GAME_TOKEN\" --max-players=6"]
+# --max-players matches the party cap (6). --bind=0.0.0.0: Edgegap players connect
+# straight to the container, so it listens on every interface (T-32a; the
+# default, 127.0.0.1, is for worlds behind the party server's /play proxy).
+CMD ["sh", "-c", "exec godot --headless --path /game -- --server --bind=0.0.0.0 --port=9080 --token=\"$BP_GAME_TOKEN\" --max-players=6"]

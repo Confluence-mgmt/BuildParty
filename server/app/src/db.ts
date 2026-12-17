@@ -18,6 +18,7 @@ import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3"
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type { BoardState } from "@buildparty/protocol";
+import { isTicket, ticketKey, Tickets } from "../../auth/src/ticket.ts";
 
 export const parties = sqliteTable("parties", {
   id: text("id").primaryKey(),
@@ -53,6 +54,12 @@ export const memberTokens = sqliteTable("member_tokens", {
   partyId: text("party_id").notNull(),
   memberId: text("member_id").notNull(),
   createdAt: integer("created_at").notNull(),
+  /** T-32a: the browser or device that holds it (the bp_device cookie); null for a token from a guest join. */
+  deviceId: text("device_id"),
+  /** T-32a: a short device description for "My devices" (from the User-Agent). */
+  label: text("label"),
+  /** T-32a: last time the token was used (join, route): eviction is least recently used first. */
+  lastUsedAt: integer("last_used_at"),
 });
 
 export const buddyMemory = sqliteTable(
@@ -96,7 +103,10 @@ CREATE TABLE IF NOT EXISTS member_tokens (
   token_hash TEXT PRIMARY KEY,
   party_id TEXT NOT NULL,
   member_id TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  device_id TEXT,
+  label TEXT,
+  last_used_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS buddy_memory (
   party_id TEXT NOT NULL,
@@ -116,8 +126,29 @@ export function newToken(): string {
   return randomBytes(32).toString("base64url");
 }
 
-/** Devices (or browsers) a member can stay signed in on. */
+/**
+ * Devices (or browsers) a member can stay signed in on. T-32a: one token per
+ * device (a new one replaces that device's old one); past the cap the least
+ * recently used token goes, never one that is connected right now.
+ */
 export const MAX_MEMBER_TOKENS = 5;
+
+/** One signed-in device of a member (T-32a "My devices"). */
+export interface MemberDevice {
+  /** Stable handle for revoking: the device id, or "t-" plus the start of the token's hash (a guest join). */
+  id: string;
+  deviceId: string | null;
+  label: string | null;
+  createdAt: number;
+  lastUsedAt: number;
+  /** Connected to the party right now. */
+  active: boolean;
+}
+
+export interface MemberTokenOptions {
+  deviceId?: string;
+  label?: string;
+}
 
 export interface StoredEvent {
   seq: number;
@@ -134,9 +165,19 @@ export interface InviteInfo {
 
 export type InviteCheck = { ok: true; partyId: string; expiresAt: number | null } | { ok: false; reason: "unknown" | "revoked" | "expired" };
 
+/** Who a credential (member token, host token or signed ticket) is in a party. */
+export interface Seat {
+  /** The member; undefined for the host token (the caller maps it to the host's member id). */
+  memberId?: string;
+  host: boolean;
+  via: "member-token" | "host-token" | "ticket";
+}
+
 export class Store {
   readonly sqlite: Database.Database;
   readonly db: BetterSQLite3Database;
+  /** T-32a: signed member tickets (key from TICKET_SECRET or this database). */
+  readonly tickets: Tickets;
 
   constructor(path: string, private now: () => number = () => Date.now()) {
     if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
@@ -144,7 +185,35 @@ export class Store {
     this.sqlite.pragma("journal_mode = WAL");
     this.sqlite.pragma("synchronous = NORMAL");
     this.sqlite.exec(DDL);
+    // T-32a: member_tokens from before devices get the new columns.
+    const cols = new Set((this.sqlite.prepare("PRAGMA table_info(member_tokens)").all() as { name: string }[]).map((c) => c.name));
+    for (const [c, type] of [["device_id", "TEXT"], ["label", "TEXT"], ["last_used_at", "INTEGER"]] as const) {
+      if (!cols.has(c)) this.sqlite.exec(`ALTER TABLE member_tokens ADD COLUMN ${c} ${type}`);
+    }
+    this.sqlite.exec("CREATE INDEX IF NOT EXISTS member_tokens_member ON member_tokens (party_id, member_id)");
     this.db = drizzle(this.sqlite);
+    this.tickets = new Tickets(ticketKey(this.sqlite), now);
+  }
+
+  /**
+   * T-32a: the seat behind a credential: a signed ticket for this party (not
+   * forged, not expired), the host token, or a member token. Undefined
+   * otherwise. Every party route that accepts a member's token goes through
+   * here, so a forged or expired ticket is refused the same everywhere.
+   */
+  seatOf(partyId: string, credential: string): Seat | undefined {
+    if (!credential || !this.hasParty(partyId)) return undefined;
+    if (isTicket(credential)) {
+      const t = this.tickets.verify(credential, partyId);
+      return t.ok ? { memberId: t.ticket.memberId, host: false, via: "ticket" } : undefined;
+    }
+    if (this.isHostToken(partyId, credential)) return { host: true, via: "host-token" };
+    const memberId = this.memberForToken(partyId, credential);
+    return memberId ? { memberId, host: false, via: "member-token" } : undefined;
+  }
+
+  isSeat(partyId: string, credential: string): boolean {
+    return this.seatOf(partyId, credential) !== undefined;
   }
 
   close(): void {
@@ -224,30 +293,130 @@ export class Store {
     return r.changes > 0;
   }
 
-  /** Stores a member token; only the newest MAX_MEMBER_TOKENS per member stay valid. */
-  createMemberToken(partyId: string, memberId: string, token: string): void {
+  /** Token hashes in use by a live connection (rooms call markActive), with a count per hash. */
+  private active = new Map<string, number>();
+  private revokeListeners = new Set<(partyId: string, hashes: string[]) => void>();
+
+  /** A room tells the store a connection holds (on) or let go of (off) this token. */
+  markActive(token: string, on: boolean): void {
+    const h = hashToken(token);
+    const n = (this.active.get(h) ?? 0) + (on ? 1 : -1);
+    if (n > 0) this.active.set(h, n);
+    else this.active.delete(h);
+  }
+
+  isActiveToken(token: string): boolean {
+    return this.active.has(hashToken(token));
+  }
+
+  /** Called with the hashes of revoked tokens (rooms drop those connections). Returns an unsubscribe. */
+  onRevoke(fn: (partyId: string, hashes: string[]) => void): () => void {
+    this.revokeListeners.add(fn);
+    return () => this.revokeListeners.delete(fn);
+  }
+
+  private revoked(partyId: string, hashes: string[]): void {
+    if (!hashes.length) return;
+    for (const fn of this.revokeListeners) {
+      try {
+        fn(partyId, hashes);
+      } catch (e) {
+        console.error("[store] revoke listener", e);
+      }
+    }
+  }
+
+  /**
+   * Stores a member token. T-32a: with a device id, that device's older token
+   * of this member is replaced (Continue on the same phone again and again
+   * uses one slot). Past MAX_MEMBER_TOKENS the least recently used tokens are
+   * evicted, never one a live connection holds and never the new one.
+   */
+  createMemberToken(partyId: string, memberId: string, token: string, o: MemberTokenOptions = {}): void {
+    const at = this.now();
+    const hash = hashToken(token);
+    const gone: string[] = [];
     this.sqlite.transaction(() => {
-      this.db.insert(memberTokens).values({ tokenHash: hashToken(token), partyId, memberId, createdAt: this.now() }).run();
-      this.sqlite
+      if (o.deviceId) {
+        const old = this.sqlite
+          .prepare("SELECT token_hash AS h FROM member_tokens WHERE party_id = ? AND member_id = ? AND device_id = ?")
+          .all(partyId, memberId, o.deviceId) as { h: string }[];
+        for (const r of old) gone.push(r.h);
+        this.sqlite.prepare("DELETE FROM member_tokens WHERE party_id = ? AND member_id = ? AND device_id = ?").run(partyId, memberId, o.deviceId);
+      }
+      this.db
+        .insert(memberTokens)
+        .values({ tokenHash: hash, partyId, memberId, createdAt: at, deviceId: o.deviceId ?? null, label: o.label?.slice(0, 80) ?? null, lastUsedAt: at })
+        .run();
+      const rows = this.sqlite
         .prepare(
-          `DELETE FROM member_tokens WHERE party_id = ? AND member_id = ? AND rowid NOT IN
-           (SELECT rowid FROM member_tokens WHERE party_id = ? AND member_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)`,
+          `SELECT token_hash AS h FROM member_tokens WHERE party_id = ? AND member_id = ?
+           ORDER BY COALESCE(last_used_at, created_at) ASC, created_at ASC, rowid ASC`,
         )
-        .run(partyId, memberId, partyId, memberId, MAX_MEMBER_TOKENS);
+        .all(partyId, memberId) as { h: string }[];
+      let extra = rows.length - MAX_MEMBER_TOKENS;
+      for (const r of rows) {
+        if (extra <= 0) break;
+        if (r.h === hash || this.active.has(r.h)) continue;
+        this.sqlite.prepare("DELETE FROM member_tokens WHERE token_hash = ?").run(r.h);
+        gone.push(r.h);
+        extra--;
+      }
     })();
+    this.revoked(partyId, gone.filter((h) => h !== hash));
   }
 
   memberTokenCount(partyId: string, memberId: string): number {
     return this.db.select({ h: memberTokens.tokenHash }).from(memberTokens).where(and(eq(memberTokens.partyId, partyId), eq(memberTokens.memberId, memberId))).all().length;
   }
 
+  /** The member this token belongs to (and marks the token used). */
   memberForToken(partyId: string, token: string): string | undefined {
+    if (!token) return undefined;
+    const h = hashToken(token);
     const row = this.db
       .select({ memberId: memberTokens.memberId })
       .from(memberTokens)
-      .where(and(eq(memberTokens.tokenHash, hashToken(token)), eq(memberTokens.partyId, partyId)))
+      .where(and(eq(memberTokens.tokenHash, h), eq(memberTokens.partyId, partyId)))
       .get();
+    if (row) this.sqlite.prepare("UPDATE member_tokens SET last_used_at = ? WHERE token_hash = ?").run(this.now(), h);
     return row?.memberId;
+  }
+
+  /** T-32a: a member's signed-in devices, most recently used first. */
+  memberDevices(partyId: string, memberId: string): MemberDevice[] {
+    const rows = this.sqlite
+      .prepare(
+        `SELECT token_hash AS h, device_id AS d, label, created_at AS c, last_used_at AS u FROM member_tokens
+         WHERE party_id = ? AND member_id = ? ORDER BY COALESCE(last_used_at, created_at) DESC`,
+      )
+      .all(partyId, memberId) as { h: string; d: string | null; label: string | null; c: number; u: number | null }[];
+    return rows.map((r) => ({ id: r.d ?? `t-${r.h.slice(0, 16)}`, deviceId: r.d, label: r.label, createdAt: r.c, lastUsedAt: r.u ?? r.c, active: this.active.has(r.h) }));
+  }
+
+  /** T-32a: revokes one device's token of this member (by MemberDevice id). True when one went. */
+  revokeMemberDevice(partyId: string, memberId: string, id: string): boolean {
+    const rows = this.sqlite
+      .prepare("SELECT token_hash AS h, device_id AS d FROM member_tokens WHERE party_id = ? AND member_id = ?")
+      .all(partyId, memberId) as { h: string; d: string | null }[];
+    const hit = rows.filter((r) => (r.d !== null && r.d === id) || (r.d === null && id === `t-${r.h.slice(0, 16)}`)).map((r) => r.h);
+    for (const h of hit) this.sqlite.prepare("DELETE FROM member_tokens WHERE token_hash = ?").run(h);
+    this.revoked(partyId, hit);
+    return hit.length > 0;
+  }
+
+  /**
+   * T-32a claim: revokes this member's guest tokens (from a guest join, no
+   * device id) and the token used as proof. The tokens of devices that
+   * Continue issued stay. Returns how many went.
+   */
+  revokeGuestTokens(partyId: string, memberId: string, proof?: string): number {
+    const rows = this.sqlite
+      .prepare("SELECT token_hash AS h FROM member_tokens WHERE party_id = ? AND member_id = ? AND (device_id IS NULL OR token_hash = ?)")
+      .all(partyId, memberId, proof ? hashToken(proof) : "") as { h: string }[];
+    for (const r of rows) this.sqlite.prepare("DELETE FROM member_tokens WHERE token_hash = ?").run(r.h);
+    // No revoke event: the tab that claimed stays connected and switches to its new token.
+    return rows.length;
   }
 
   /** A member's saved buddy record (JSON), if any. */

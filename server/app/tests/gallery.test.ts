@@ -80,7 +80,10 @@ before(async () => {
   ana = new Browser(base);
   assert.equal((await ana.register("Ana", [{ partyId, hostToken: p.hostToken }])).status, 201);
   ben = new Browser(base);
-  assert.equal((await ben.register("Ben", [{ partyId, memberToken: benMemberToken }])).status, 201);
+  const benReg = await ben.register("Ben", [{ partyId, memberToken: benMemberToken }]);
+  assert.equal(benReg.status, 201);
+  // T-32a: claiming retires the guest token; this browser holds a new device token for the seat.
+  benMemberToken = benReg.json.claimed.tokens[0].memberToken;
   cy = new Browser(base);
   await cy.register("Cy");
   dee = new Browser(base);

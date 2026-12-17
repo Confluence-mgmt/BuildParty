@@ -1,0 +1,115 @@
+/**
+ * Signed member tickets and signed links (T-32a, decision 0032a).
+ *
+ * A ticket says "this is member M of party P until time E", signed by the
+ * server with HMAC-SHA256. Anyone may know a member id; only the server can
+ * make a ticket for it. Tickets travel where a bearer token cannot: in the
+ * game world's WebSocket URL (/play/<partyId>?ticket=...), which the /play
+ * proxy checks before it takes a connection slot.
+ *
+ * Format: `bpt1.<payload>.<mac>`, both base64url; payload is JSON
+ * {p: partyId, m: memberId, e: expiry in epoch seconds}.
+ *
+ * Signed links (`signPath`): `?exp=<epoch s>&sig=<mac>` for a path, so an
+ * <img> can load a members-only file (call-out screenshots) without a header.
+ *
+ * The key: TICKET_SECRET when set (32+ characters), else 32 random bytes kept
+ * in the server's SQLite (table server_secrets), so tickets survive restarts.
+ */
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import type Database from "better-sqlite3";
+
+export const TICKET_PREFIX = "bpt1.";
+/** Default ticket life: a play session (the world's reconnects reuse it). */
+export const TICKET_TTL_SECONDS = 12 * 60 * 60;
+
+export interface Ticket {
+  partyId: string;
+  memberId: string;
+  /** Epoch seconds. */
+  expiresAt: number;
+}
+
+export type TicketCheck = { ok: true; ticket: Ticket } | { ok: false; reason: "malformed" | "bad-signature" | "expired" | "wrong-party" };
+
+const b64 = (b: Buffer | string) => Buffer.from(b).toString("base64url");
+
+function mac(key: Buffer, purpose: string, data: string): Buffer {
+  return createHmac("sha256", key).update(purpose).update("\0").update(data).digest();
+}
+
+function sameMac(a: Buffer, b: string): boolean {
+  let other: Buffer;
+  try {
+    other = Buffer.from(b, "base64url");
+  } catch {
+    return false;
+  }
+  return other.length === a.length && timingSafeEqual(a, other);
+}
+
+/** The signing key: TICKET_SECRET, else one random key stored in the database. */
+export function ticketKey(sqlite: Database.Database | undefined, env: { TICKET_SECRET?: string } = process.env): Buffer {
+  const fromEnv = env.TICKET_SECRET?.trim();
+  if (fromEnv) {
+    if (fromEnv.length < 32) throw new Error("TICKET_SECRET must be at least 32 characters");
+    return Buffer.from(fromEnv, "utf8");
+  }
+  if (!sqlite) return randomBytes(32);
+  sqlite.exec("CREATE TABLE IF NOT EXISTS server_secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  sqlite.prepare("INSERT OR IGNORE INTO server_secrets (name, value) VALUES ('ticket-key', ?)").run(randomBytes(32).toString("base64url"));
+  const row = sqlite.prepare("SELECT value FROM server_secrets WHERE name = 'ticket-key'").get() as { value: string };
+  return Buffer.from(row.value, "base64url");
+}
+
+export class Tickets {
+  constructor(
+    private readonly key: Buffer,
+    private readonly now: () => number = () => Date.now(),
+  ) {
+    if (key.length < 16) throw new Error("ticket key too short");
+  }
+
+  private nowSeconds(): number {
+    return Math.floor(this.now() / 1000);
+  }
+
+  issue(partyId: string, memberId: string, ttlSeconds = TICKET_TTL_SECONDS): { ticket: string; expiresAt: number } {
+    const expiresAt = this.nowSeconds() + Math.max(1, Math.floor(ttlSeconds));
+    const payload = b64(JSON.stringify({ p: partyId, m: memberId, e: expiresAt }));
+    return { ticket: `${TICKET_PREFIX}${payload}.${b64(mac(this.key, "ticket", payload))}`, expiresAt };
+  }
+
+  /** Checks signature, expiry and (when given) the party. */
+  verify(ticket: string, partyId?: string): TicketCheck {
+    if (typeof ticket !== "string" || !ticket.startsWith(TICKET_PREFIX) || ticket.length > 1024) return { ok: false, reason: "malformed" };
+    const [payload, sig, ...rest] = ticket.slice(TICKET_PREFIX.length).split(".");
+    if (!payload || !sig || rest.length) return { ok: false, reason: "malformed" };
+    if (!sameMac(mac(this.key, "ticket", payload), sig)) return { ok: false, reason: "bad-signature" };
+    let body: { p?: unknown; m?: unknown; e?: unknown };
+    try {
+      body = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as typeof body;
+    } catch {
+      return { ok: false, reason: "malformed" };
+    }
+    if (typeof body.p !== "string" || typeof body.m !== "string" || typeof body.e !== "number") return { ok: false, reason: "malformed" };
+    if (body.e <= this.nowSeconds()) return { ok: false, reason: "expired" };
+    if (partyId !== undefined && body.p !== partyId) return { ok: false, reason: "wrong-party" };
+    return { ok: true, ticket: { partyId: body.p, memberId: body.m, expiresAt: body.e } };
+  }
+
+  /** `exp=...&sig=...` for a path (no query), valid for ttlSeconds. */
+  signPath(path: string, ttlSeconds: number): string {
+    const exp = this.nowSeconds() + Math.max(1, Math.floor(ttlSeconds));
+    return `exp=${exp}&sig=${b64(mac(this.key, "path", `${path}\n${exp}`))}`;
+  }
+
+  /** True when exp/sig sign this path and have not expired. */
+  checkPath(path: string, exp: unknown, sig: unknown): boolean {
+    if (typeof exp !== "string" || typeof sig !== "string" || !/^\d{1,12}$/.test(exp)) return false;
+    if (Number(exp) <= this.nowSeconds()) return false;
+    return sameMac(mac(this.key, "path", `${path}\n${exp}`), sig);
+  }
+}
+
+export const isTicket = (s: unknown): s is string => typeof s === "string" && s.startsWith(TICKET_PREFIX);

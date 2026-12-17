@@ -1,0 +1,389 @@
+/**
+ * T-32a security hardening on the real party server (decision 0032a). One
+ * named test per brief item:
+ *   a. one member token per device: 6 Continues keep the original seat; My devices
+ *   b. a claimed seat's guest token is revoked (401)
+ *   d. /play checks the member ticket before it takes a slot or counts a player
+ *   g. call-out screenshots: per-party quota, upload budget, TTL sweep
+ *   h. screenshot links: members or a signed link only; an expired link fails
+ *   i. signed member tickets: forged, expired or another party's are refused everywhere
+ * (f: tests/security-proxy.test.ts. c is T-27b's: server/auth/tests/proxy.test.ts and tests/boot-origin.test.ts;
+ *  e and j: server/gamehost/tests/godot/godot.test.ts, server/gamestore/tests/race.test.ts.)
+ */
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, existsSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
+import { connect, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { PartyGame } from "@buildparty/protocol";
+import { GameManager, LocalGameHost, PortPool } from "../../gamehost/src/index.ts";
+import { freeRange, Player } from "../../gamehost/tests/helpers.ts";
+import { Browser } from "../../auth/tests/helpers.ts";
+import { ticketKey, Tickets } from "../../auth/src/index.ts";
+import { partyAgents } from "../src/agents.ts";
+import { MAX_MEMBER_TOKENS, Store } from "../src/db.ts";
+import { createPartyServer, type PartyServer } from "../src/server.ts";
+import { ShotKeeper } from "../src/shots.ts";
+import { Friend, postJson, testConfig, tmpDb, until } from "./helpers.ts";
+import type { Config } from "../src/config.ts";
+
+const FAKE = fileURLToPath(new URL("../../gamehost/tests/fixtures/fake-game-server.mjs", import.meta.url));
+// A 1x1 JPEG (a real header).
+const JPEG =
+  "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=";
+const SHOT = Buffer.from(JPEG.split(",")[1]!, "base64").length;
+
+let app: PartyServer;
+let config: Config;
+let base = "";
+let ws = "";
+let port = 0;
+let games: GameManager;
+const savedTrusted = process.env.TRUSTED_PROXY;
+
+before(async () => {
+  // f: this server sits behind a "proxy" on loopback, so X-Forwarded-For from 127.0.0.1 is believed.
+  process.env.TRUSTED_PROXY = "loopback";
+  const root = mkdtempSync(join(tmpdir(), "bp-security-"));
+  const worlds = join(root, "worlds");
+  mkdirSync(join(worlds, "mp-smoke", "web"), { recursive: true });
+  writeFileSync(join(worlds, "mp-smoke", "web", "index.html"), "<!doctype html><title>mp-smoke</title>");
+  const range = await freeRange(4);
+  const host = new LocalGameHost({
+    ports: new PortPool(range.from, range.to),
+    dataRoot: join(worlds, ".data"),
+    launch: (i) => ({ cmd: process.execPath, args: [FAKE, "--", "--server", `--port=${i.port}`, `--token=${i.token}`], env: {} }),
+  });
+  games = new GameManager(host, { idleMs: 0 });
+  config = await testConfig({ gamesDir: join(root, "games"), playDir: join(root, "play"), models: "fake", adminIds: [] });
+  base = `http://127.0.0.1:${config.port}`;
+  ws = `ws://127.0.0.1:${config.port}`;
+  app = createPartyServer(config, {
+    games,
+    worldsDir: worlds,
+    defaultWorld: "mp-smoke",
+    agents: (store) => partyAgents({ config, store, publicUrl: base, log: () => undefined }),
+    chatRate: { perSecond: 100, burst: 100 },
+    calloutRate: { perSecond: 100, burst: 100 },
+    // g: a small quota and upload budget so the test reaches them.
+    shots: { quotaBytes: 3 * SHOT + Math.floor(SHOT / 2), upload: { burstBytes: 5 * SHOT + Math.floor(SHOT / 2), perHourBytes: 1 } },
+  });
+  port = await app.listen();
+});
+
+after(async () => {
+  await app?.close();
+  if (savedTrusted === undefined) delete process.env.TRUSTED_PROXY;
+  else process.env.TRUSTED_PROXY = savedTrusted;
+});
+
+let ipSeq = 10;
+/** A party (each from its own forwarded address, so the creation limit stays out of the way). */
+async function party(hostName = "Ana") {
+  const r = await postJson(base, "/parties", { hostName }, { "x-forwarded-for": `198.51.100.${ipSeq++}` });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  return r.json as { partyId: string; hostToken: string; inviteToken: string; hostMemberId: string };
+}
+
+async function joinFails(partyId: string, options: Record<string, unknown>): Promise<number | undefined> {
+  try {
+    const f = await Friend.join(ws, partyId, options);
+    await f.room.leave();
+    return undefined;
+  } catch (e) {
+    return (e as { code?: number }).code;
+  }
+}
+
+// ------------------------------------------------------------------ a, b
+
+test("a: 6 Continues keep the original seat (same device, and 6 other devices while it is online); My devices signs one out", async () => {
+  const p = await party("Hana");
+  const gil = await (await Friend.join(ws, p.partyId, { inviteToken: p.inviteToken, name: "Gil" })).ready();
+  const memberId = gil.welcome!.memberId;
+  // Gil saves their stuff on this browser (the original seat now holds a device token).
+  const laptop = new Browser(base);
+  const reg = await laptop.register("Gil", [{ partyId: p.partyId, memberToken: gil.welcome!.memberToken }]);
+  assert.equal(reg.status, 201, JSON.stringify(reg.json));
+  const original = reg.json.claimed.tokens[0].memberToken as string;
+  await gil.room.leave();
+
+  // Six Continues on one phone: one slot, replaced each time; the laptop's seat stays.
+  const phone = new Browser(base);
+  phone.key = laptop.key;
+  assert.equal((await phone.login()).status, 200);
+  let phoneToken = "";
+  for (let i = 0; i < 6; i++) {
+    const c = await phone.req("POST", `/auth/me/games/${p.partyId}/continue`, {});
+    assert.equal(c.status, 200);
+    assert.equal(c.json.memberId, memberId);
+    if (phoneToken) assert.equal(await joinFails(p.partyId, { memberToken: phoneToken }), 401, "the phone's older token was replaced");
+    phoneToken = c.json.memberToken;
+  }
+  assert.equal(app.store.memberTokenCount(p.partyId, memberId), 2, "laptop + phone");
+  const back = await (await Friend.join(ws, p.partyId, { memberToken: original })).ready();
+  assert.equal(back.welcome!.memberId, memberId, "the original seat still works");
+
+  // Six more devices while the laptop is connected: least recently used goes, never the live one.
+  for (let i = 0; i < 6; i++) {
+    const d = new Browser(base);
+    d.key = laptop.key;
+    assert.equal((await d.login()).status, 200);
+    assert.equal((await d.req("POST", `/auth/me/games/${p.partyId}/continue`, {})).status, 200);
+  }
+  assert.equal(app.store.memberTokenCount(p.partyId, memberId), MAX_MEMBER_TOKENS);
+  assert.equal(app.store.memberForToken(p.partyId, original), memberId, "the connected laptop kept its seat");
+  assert.equal(app.store.memberForToken(p.partyId, phoneToken), undefined, "the phone (least recently used) was evicted");
+
+  // My devices: the laptop is listed as this device and online; signing a device out revokes it.
+  const list = await laptop.req("GET", "/auth/me/devices");
+  assert.equal(list.status, 200);
+  const devices = list.json.devices as { id: string; label: string; current: boolean; active: boolean; games: { partyId: string }[] }[];
+  assert.equal(devices.length, MAX_MEMBER_TOKENS);
+  const me = devices.find((d) => d.current)!;
+  assert.ok(me, "this browser is marked");
+  assert.equal(me.active, true);
+  assert.deepEqual(me.games.map((g) => g.partyId), [p.partyId]);
+  const other = devices.find((d) => !d.current)!;
+  assert.equal((await laptop.req("DELETE", `/auth/me/devices/${other.id}`, {})).status, 204);
+  assert.equal((await laptop.req("DELETE", `/auth/me/devices/${other.id}`, {})).status, 404);
+  assert.equal((await laptop.req("GET", "/auth/me/devices")).json.devices.length, MAX_MEMBER_TOKENS - 1);
+  // A stranger's account sees none of them and cannot sign them out.
+  const stranger = new Browser(base);
+  await stranger.register("Stranger");
+  assert.deepEqual((await stranger.req("GET", "/auth/me/devices")).json.devices, []);
+  assert.equal((await stranger.req("DELETE", `/auth/me/devices/${me.id}`, {})).status, 404);
+
+  // Signing out the connected laptop drops its live connection too.
+  const dropped = new Promise<number>((r) => back.room.onLeave((code) => r(code)));
+  assert.equal((await phone.req("DELETE", `/auth/me/devices/${me.id}`, {})).status, 204);
+  assert.equal(await dropped, 4401);
+  assert.equal(await joinFails(p.partyId, { memberToken: original }), 401);
+});
+
+test("b: claiming a seat revokes the guest token: the old guest link gets 401, this browser keeps the seat", async () => {
+  const p = await party("Ivo");
+  const guest = await (await Friend.join(ws, p.partyId, { inviteToken: p.inviteToken, name: "Jo" })).ready();
+  const guestToken = guest.welcome!.memberToken;
+  await guest.room.leave();
+  const b = new Browser(base);
+  assert.equal((await b.register("Jo")).status, 201);
+  const claim = await b.req("POST", "/auth/claim", { seats: [{ partyId: p.partyId, memberToken: guestToken }] });
+  assert.equal(claim.status, 200, JSON.stringify(claim.json));
+  assert.equal(claim.json.tokens.length, 1);
+  const fresh = claim.json.tokens[0].memberToken as string;
+  assert.notEqual(fresh, guestToken);
+  // The old guest token: the room says 401, and member routes refuse it.
+  assert.equal(await joinFails(p.partyId, { memberToken: guestToken }), 401);
+  assert.equal((await postJson(base, `/parties/${p.partyId}/ticket`, {}, { authorization: `Bearer ${guestToken}` })).status, 401);
+  // The claiming browser's new token is the same member.
+  const again = await (await Friend.join(ws, p.partyId, { memberToken: fresh })).ready();
+  assert.equal(again.welcome!.memberId, guest.welcome!.memberId);
+  await again.room.leave();
+  // The host token is the party's own and is not touched by a host's claim.
+  const hostClaim = await b.req("POST", "/auth/claim", { seats: [{ partyId: p.partyId, hostToken: p.hostToken }] });
+  assert.ok([200, 409].includes(hostClaim.status));
+  const host = await (await Friend.join(ws, p.partyId, { hostToken: p.hostToken })).ready();
+  await host.room.leave();
+});
+
+// ------------------------------------------------------------------ d, i (/play)
+
+/** Opens a WebSocket upgrade on /play and keeps the socket; resolves the HTTP status. */
+function upgrade(path: string, headers: Record<string, string> = {}): Promise<{ status: number; sock: Socket }> {
+  return new Promise((resolve) => {
+    const sock = connect({ port, host: "127.0.0.1" }, () => {
+      const extra = Object.entries(headers).map(([k, v]) => `${k}: ${v}\r\n`).join("");
+      sock.write(`GET ${path} HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n${extra}\r\n`);
+    });
+    let buf = "";
+    sock.on("data", (d) => {
+      buf += d.toString("latin1");
+      const m = /^HTTP\/1\.1 (\d+)/.exec(buf);
+      if (m) resolve({ status: Number(m[1]), sock });
+    });
+    sock.on("error", () => resolve({ status: -1, sock }));
+    sock.on("close", () => resolve({ status: -1, sock }));
+  });
+}
+
+async function runningWorld() {
+  const p = await party("Kai");
+  const host = await (await Friend.join(ws, p.partyId, { hostToken: p.hostToken })).ready();
+  const seen: PartyGame[] = [];
+  host.room.onMessage("game", (m: { game: PartyGame | null }) => m.game && seen.push(m.game));
+  host.send({ type: "join-world" });
+  const g = await until(() => seen.find((x) => x.status === "running"), "the world runs", 15_000);
+  return { p, host, game: g };
+}
+
+test("d: 20 bad-ticket connects to /play leave all slots free and count no player; a real player still joins", async () => {
+  const { p, host, game } = await runningWorld();
+  const bad = await Promise.all(
+    Array.from({ length: 20 }, (_, i) => upgrade(`/play/${p.partyId}${i % 2 ? `?ticket=bpt1.forged${i}.x` : ""}`, { "x-forwarded-for": "203.0.113.66" })),
+  );
+  for (const b of bad) b.sock.destroy();
+  const codes = bad.map((b) => b.status);
+  assert.ok(codes.every((c) => c === 401 || c === 429), codes.join(","));
+  assert.ok(codes.filter((c) => c === 401).length <= 10 && codes.includes(429), `failed attempts are rate-limited per client: ${codes.join(",")}`);
+  assert.equal(games.view(p.partyId)?.players, 0, "no player counted");
+  // Another client's failures have their own budget (the limit is per client, not global).
+  assert.equal((await upgrade(`/play/${p.partyId}`, { "x-forwarded-for": "203.0.113.67" })).status, 401);
+  // All 16 slots are free: 16 holders of a real ticket get in at once.
+  const url = game.url;
+  assert.match(url, new RegExp(`^/play/${p.partyId}\\?ticket=bpt1\\.`));
+  const held = await Promise.all(Array.from({ length: 16 }, () => upgrade(url)));
+  assert.deepEqual(held.map((h) => h.status), Array(16).fill(101));
+  for (const h of held) h.sock.destroy();
+  await until(() => games.view(p.partyId)?.players === 0, "slots freed", 5000);
+  // And a real player plays.
+  const player = await Player.join(port, url, game.token);
+  assert.equal(await player.bump(), 1);
+  player.close();
+  await host.room.leave();
+});
+
+test("i: a forged, expired or another party's ticket is refused everywhere; a ticket cannot mint tickets", async () => {
+  const { p, host, game } = await runningWorld();
+  const other = await party("Lou");
+  const store = app.store;
+  const mid = host.welcome!.memberId;
+  // A real ticket from the route, then the bad ones.
+  const issued = await postJson(base, `/parties/${p.partyId}/ticket`, {}, { authorization: `Bearer ${p.hostToken}` });
+  assert.equal(issued.status, 201);
+  assert.equal(issued.json.memberId, mid);
+  const good = issued.json.ticket as string;
+  assert.equal(store.tickets.verify(good, p.partyId).ok, true);
+  const expired = new Tickets(ticketKey(store.sqlite), () => Date.now() - 13 * 3600_000).issue(p.partyId, mid).ticket;
+  const forgedKey = new Tickets(Buffer.alloc(32, 7)).issue(p.partyId, mid).ticket;
+  const [head, payload] = good.split(".");
+  const tampered = `${head}.${Buffer.from(JSON.stringify({ p: p.partyId, m: "m_someone_else", e: 9_999_999_999 })).toString("base64url")}.${good.split(".")[2]}`;
+  assert.notEqual(payload, tampered.split(".")[1]);
+  const otherParty = store.tickets.issue(other.partyId, other.hostMemberId).ticket;
+  const bad = { expired, forgedKey, tampered, otherParty, junk: "bpt1.x.y" };
+  assert.equal(store.tickets.verify(expired, p.partyId).ok, false);
+
+  const shotOk = await postJson(base, `/parties/${p.partyId}/callouts`, { text: "too big", screenshot: JPEG }, { authorization: `Bearer ${good}` });
+  assert.equal(shotOk.status, 202, `a good ticket works on member routes: ${JSON.stringify(shotOk.json)}`);
+  const shotUrl = new URL(shotOk.json.callout.screenshotUrl as string);
+
+  for (const [name, t] of Object.entries(bad)) {
+    const play = await upgrade(`/play/${p.partyId}?ticket=${encodeURIComponent(t)}`, { "x-forwarded-for": `203.0.113.${name.length}` });
+    play.sock.destroy();
+    assert.equal(play.status, 401, `/play with ${name}`);
+    const co = await postJson(base, `/parties/${p.partyId}/callouts`, { text: "x" }, { authorization: `Bearer ${t}` });
+    assert.equal(co.status, 403, `call-out with ${name}`);
+    const shot = await fetch(`${base}${shotUrl.pathname}`, { headers: { authorization: `Bearer ${t}` } });
+    assert.equal(shot.status, 403, `screenshot with ${name}`);
+    await shot.arrayBuffer();
+    const mint = await postJson(base, `/parties/${p.partyId}/ticket`, {}, { authorization: `Bearer ${t}` });
+    assert.equal(mint.status, 401, `ticket route with ${name}`);
+    assert.equal(await joinFails(p.partyId, { memberToken: t }), 401, `room join with ${name}`);
+    // The seat check every member route uses (worlds, patches, export, call-outs).
+    assert.equal(store.seatOf(p.partyId, t), undefined, `seatOf with ${name}`);
+  }
+  // A good ticket cannot renew itself, and is no use on another party.
+  assert.equal((await postJson(base, `/parties/${p.partyId}/ticket`, {}, { authorization: `Bearer ${good}` })).status, 401);
+  assert.equal(store.seatOf(other.partyId, good), undefined);
+  assert.equal(store.seatOf(p.partyId, good)?.memberId, mid);
+  // The good one opens the world.
+  const ok = await upgrade(`/play/${p.partyId}?ticket=${encodeURIComponent(good)}`);
+  ok.sock.destroy();
+  assert.equal(ok.status, 101);
+  assert.match(game.url, /ticket=/);
+  await host.room.leave();
+});
+
+// ------------------------------------------------------------------ g, h
+
+test("g: call-out screenshots: per-member upload budget and per-party quota are enforced", async () => {
+  // Quota: room for 3 screenshots; upload burst: 5 per member (set in before()).
+  const p = await party("Nia");
+  const host = await (await Friend.join(ws, p.partyId, { hostToken: p.hostToken })).ready();
+  const friend = await (await Friend.join(ws, p.partyId, { inviteToken: p.inviteToken, name: "Oz" })).ready();
+  const post = (token: string) => postJson(base, `/parties/${p.partyId}/callouts`, { text: "look", screenshot: JPEG }, { authorization: `Bearer ${token}` });
+  const results: number[] = [];
+  for (let i = 0; i < 4; i++) results.push((await post(friend.welcome!.memberToken)).status);
+  // 3 fit the quota; the 4th is refused: nothing resolved to evict.
+  assert.deepEqual(results.slice(0, 3), [202, 202, 202]);
+  const full = await post(host.welcome!.memberToken);
+  assert.equal(full.status, 507);
+  assert.equal(full.json.code, "shots-full");
+  const shots = readdirSync(join(config.gamesDir, "..", "callouts", p.partyId, "shots"));
+  assert.equal(shots.length, 3, "the quota held on disk");
+  // Upload budget: Oz has used 4 of 5 screenshots' worth by now.
+  const more: number[] = [];
+  for (let i = 0; i < 3; i++) more.push((await post(friend.welcome!.memberToken)).status);
+  assert.ok(more.includes(429), `the member's upload budget runs out: ${more.join(",")}`);
+  await host.room.leave();
+  await friend.room.leave();
+});
+
+test("g: the quota evicts resolved call-outs oldest first, and the sweep deletes expired files", () => {
+  let now = Date.UTC(2026, 11, 1);
+  const root = mkdtempSync(join(tmpdir(), "bp-shots-"));
+  const store = new Store(tmpDb());
+  const keeper = new ShotKeeper({ store, root, quotaBytes: 300, ttlMs: 30 * 24 * 3600_000, now: () => now });
+  const dir = join(root, "p1", "shots");
+  mkdirSync(dir, { recursive: true });
+  const put = (id: string, bytes: number) => writeFileSync(join(dir, `co_${id}.jpg`), Buffer.alloc(bytes, 1));
+  const recs = (statuses: Record<string, string>) =>
+    writeFileSync(
+      join(root, "p1", "callouts.json"),
+      JSON.stringify({ version: 1, recs: Object.entries(statuses).map(([id, status]) => ({ callout: { id: `co_${id}`, status }, shotPath: join(dir, `co_${id}.jpg`) })) }),
+    );
+  put("a", 100);
+  put("b", 100);
+  put("c", 100);
+  recs({ a: "open", b: "fixed", c: "dropped" });
+  keeper.sweep(); // records when b and c were resolved
+  now += 1000;
+  recs({ a: "open", b: "fixed", c: "dropped" });
+  assert.equal(keeper.makeRoom("p1", 100), true, "room made by evicting a resolved shot");
+  assert.equal(existsSync(join(dir, "co_a.jpg")), true, "an open call-out's screenshot is never evicted");
+  assert.equal([existsSync(join(dir, "co_b.jpg")), existsSync(join(dir, "co_c.jpg"))].filter(Boolean).length, 1, "exactly one resolved shot went");
+  assert.equal(keeper.makeRoom("p1", 250), false, "an open shot alone cannot be pushed out");
+
+  // TTL: 30 days after resolution, the sweep deletes it; open ones and fresh orphans stay.
+  put("d", 10); // an orphan: no call-out refers to it
+  now += 29 * 24 * 3600_000;
+  assert.deepEqual(keeper.sweep(), []);
+  utimesSync(join(dir, "co_d.jpg"), new Date(now - 31 * 24 * 3600_000), new Date(now - 31 * 24 * 3600_000));
+  now += 2 * 24 * 3600_000;
+  const gone = keeper.sweep().sort();
+  assert.ok(gone.includes("p1/co_d.jpg"), "an old orphan goes");
+  assert.ok(gone.some((g) => /co_[bc]\.jpg$/.test(g)), `the resolved shot past its TTL goes: ${gone.join(", ")}`);
+  assert.equal(existsSync(join(dir, "co_a.jpg")), true, "the open call-out's shot stays");
+  store.close();
+});
+
+test("h: a screenshot link: a non-member gets 403, a member's token or a fresh signed link works, an expired signed link fails", async () => {
+  const p = await party("Pia");
+  const friend = await (await Friend.join(ws, p.partyId, { inviteToken: p.inviteToken, name: "Quin" })).ready();
+  const r = await postJson(base, `/parties/${p.partyId}/callouts`, { text: "odd", screenshot: JPEG }, { authorization: `Bearer ${friend.welcome!.memberToken}` });
+  assert.equal(r.status, 202, JSON.stringify(r.json));
+  const url = new URL(r.json.callout.screenshotUrl as string);
+  const path = url.pathname;
+  assert.match(path, /^\/callout-shots\/[^/]+\/co_[A-Za-z0-9]{8,}\.jpg$/, "an unguessable id");
+  const get = async (q: string, headers: Record<string, string> = {}) => {
+    const res = await fetch(`${base}${path}${q}`, { headers });
+    await res.arrayBuffer();
+    return res.status;
+  };
+  const strangerParty = await party("Rex");
+  assert.equal(await get(""), 403, "no credential");
+  assert.equal(await get("", { authorization: `Bearer ${strangerParty.hostToken}` }), 403, "another party's host");
+  assert.equal(await get("", { authorization: `Bearer ${friend.welcome!.memberToken}` }), 200, "a member");
+  const signed = app.store.tickets.signPath(path, 60);
+  assert.equal(await get(`?${signed}`), 200, "a signed link");
+  const expired = new Tickets(ticketKey(app.store.sqlite), () => Date.now() - 2 * 3600_000).signPath(path, 60);
+  assert.equal(await get(`?${expired}`), 403, "an expired signed link");
+  const otherFile = path.replace(/co_[A-Za-z0-9]+/, "co_zzzzzzzz");
+  assert.equal(await get(`?${signed}`.replace(/^/, "")), 200);
+  const res = await fetch(`${base}${otherFile}?${signed}`);
+  assert.equal(res.status, 403, "a signature is for one file only");
+  await res.arrayBuffer();
+  await friend.room.leave();
+});

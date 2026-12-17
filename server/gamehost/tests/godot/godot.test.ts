@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
+import { connect } from "node:net";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -81,4 +82,37 @@ test("two parties get two separate Godot worlds through /play/:partyId", { timeo
   assert.equal(joinedA, 1, `party A's world has exactly its own player:\n${manager.logs("pa").map((l) => l.line).join("\n")}`);
   assert.equal(joinedB, 1, "party B's world has exactly its own player");
   assert.ok(!manager.logs("pa").some((l) => /bad token/.test(l.line)), "the intruder never reached party A's world");
+});
+
+/** Opens a TCP connection; resolves "open" or the error code. */
+function probe(host: string, port: number): Promise<string> {
+  return new Promise((r) => {
+    const s = connect({ host, port, timeout: 3000 });
+    s.once("connect", () => {
+      s.destroy();
+      r("open");
+    });
+    s.once("timeout", () => {
+      s.destroy();
+      r("timeout");
+    });
+    s.once("error", (e: NodeJS.ErrnoException) => r(e.code ?? "error"));
+  });
+}
+
+// T-32a: a game server binds 127.0.0.1 by default, so only the /play proxy
+// (same machine) reaches it, whatever ports a container publishes.
+test("T-32a: a world is not reachable on a non-loopback interface", { timeout: 180_000 }, async (t) => {
+  await manager.start({ partyId: "pbind", gameSlug: "mp-smoke", version: "main" });
+  await until("world running", () => manager.view("pbind")?.status === "running", 90_000);
+  const port = manager.target("pbind")!.port;
+  assert.equal(await probe("127.0.0.1", port), "open", "loopback reaches the world");
+  const others = Object.values(networkInterfaces())
+    .flat()
+    .filter((a) => a && !a.internal && a.family === "IPv4")
+    .map((a) => a!.address);
+  if (!others.length) return t.skip("this machine has no non-loopback IPv4 interface");
+  for (const ip of others) assert.notEqual(await probe(ip, port), "open", `the world answered on ${ip}:${port}`);
+  assert.ok(manager.logs("pbind").some((l) => /server on 127\.0\.0\.1 port/.test(l.line)), "Net logged its bind address");
+  await manager.stop("pbind", "test done");
 });

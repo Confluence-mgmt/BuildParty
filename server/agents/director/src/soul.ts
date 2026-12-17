@@ -5,7 +5,7 @@
 // writeOutputs. Guardrails: at most 3 mechanics, the T-06 IP guard, and a
 // scope check against the kit list (trimCreep parks what won't fit; the genre
 // must map to a kit in KITS).
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { AUDIO, TONES, VIBES, type FlowState, type StepId, type AnswerValue } from "../../../flow/src/engine.ts";
 import { findCreep, findIp, oneLine, trimCreep } from "../../../flow/src/guard.ts";
@@ -79,6 +79,28 @@ export function slugFor(title: string, gamesRoot: string): string {
   // T-28: a game store repo (<slug>.git) keeps the slug taken even when its folder is gone.
   for (let n = 2; existsSync(join(gamesRoot, slug)) || existsSync(join(gamesRoot, `${slug}.git`)); n++) slug = `${base}-${n}`;
   return slug;
+}
+
+/**
+ * T-32a: slugFor plus an atomic claim of the folder (an exclusive mkdir, then
+ * the next free name on a clash), so two parties naming the same game at the
+ * same moment never write into one folder. Returns the claimed slug.
+ */
+export function reserveSlug(title: string, gamesRoot: string): string {
+  mkdirSync(gamesRoot, { recursive: true });
+  for (let i = 0; i < 1000; i++) {
+    const slug = slugFor(title, gamesRoot);
+    try {
+      mkdirSync(join(gamesRoot, slug));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EEXIST") continue;
+      throw e;
+    }
+    // A game store repo made for this name in between keeps the name taken.
+    if (existsSync(join(gamesRoot, `${slug}.git`))) continue;
+    return slug;
+  }
+  throw new Error(`no free game folder for ${title}`);
 }
 
 function genreFor(texts: string[], vibeId?: string): Genre {
@@ -236,7 +258,7 @@ export function flowStateFor(input: SoulInput, slug: string): FlowState {
 
 /** Build and write GameSoul.md (plus T-06's style bible and plan) for the winner. Throws if invalid. */
 export async function writeGameSoul(input: SoulInput): Promise<SoulOutput> {
-  const slug = slugFor(input.winner.title, input.gamesRoot);
+  const slug = reserveSlug(input.winner.title, input.gamesRoot);
   const state = flowStateFor(input, slug);
   const outputs = await buildOutputs(state, input.briefModel);
   const gameDir = join(input.gamesRoot, slug);

@@ -50,7 +50,7 @@ const app = createPartyServer(config, {
     express.use(
       worldsRouter({
         store: worlds,
-        auth: { isHost: (p, t) => store.isHostToken(p, t), isMember: (p, t) => store.memberForToken(p, t) !== undefined },
+        auth: { isHost: (p, t) => store.isHostToken(p, t), isMember: (p, t) => store.isSeat(p, t) },
         launcher: worldLauncher(games),
       }),
     ),
