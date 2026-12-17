@@ -1,0 +1,20 @@
+{
+ "Diffuse": {
+  "1k": {
+   "png": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/rocky_terrain/rocky_terrain_diff_1k.png",
+    "size": 100,
+    "md5": "fixture"
+   }
+  }
+ },
+ "nor_gl": {
+  "1k": {
+   "png": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/rocky_terrain/rocky_terrain_nor_gl_1k.png",
+    "size": 100,
+    "md5": "fixture"
+   }
+  }
+ }
+}

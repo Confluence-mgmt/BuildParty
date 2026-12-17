@@ -4,6 +4,7 @@
 // dropped); and cost asks: before a big job the buddies state an estimate and
 // the job waits for the host's yes.
 import type { CostAgent, CostEntry, CostStore } from "./store.ts";
+import { plural, resetDate } from "./words.ts";
 
 /** The host is warned once the party has spent this share of its budget. */
 export const WARN_AT = 0.8;
@@ -20,7 +21,7 @@ export interface PartyHooks {
   board?(): BoardLike;
   /** A line from that member's buddy. */
   say?(memberId: string, text: string): void;
-  /** The Board's "Budget" status line. */
+  /** The Board's "Usage" status line (T-48: a percentage, never money). */
   status?(text: string, pct: number): void;
 }
 
@@ -205,8 +206,8 @@ export class PartyBudget {
     const key = `${pct}|${this.waiters.length}|${b}`;
     if (key === this.lastStatus) return;
     this.lastStatus = key;
-    const waiting = this.waiters.length ? `; ${this.waiters.length} job${this.waiters.length === 1 ? "" : "s"} waiting for budget` : "";
-    this.hooks.status?.(`${usd(s)} of ${usd(b)} used${waiting}`, pct);
+    const waiting = this.waiters.length ? `; ${plural(this.waiters.length, "job")} paused until building resumes` : "";
+    this.hooks.status?.(`Building this month: ${pct}% used${waiting}`, pct);
   }
 
   /** One cost. Crossing 80% warns the host once; reaching 100% says new jobs will wait. */
@@ -229,12 +230,12 @@ export class PartyBudget {
     const lvl = this.level();
     if (lvl !== "ok" && this.warnedFor !== b && s < b) {
       this.warnedFor = b;
-      this.tellHost(`Heads up: this party has used ${usd(s)} of your ${usd(b)} budget (${Math.round((100 * s) / Math.max(b, 1e-9))}%). At ${usd(b)}, new build jobs wait until you raise it (Party tab, Budget).`);
+      this.tellHost(`Heads up: you're close to this month's building allowance (${Math.round((100 * s) / Math.max(b, 1e-9))}% used); your plan resets on ${resetDate(this.now())}. The Party tab shows how much is left.`);
     }
     if (lvl === "full" && this.fullFor !== b) {
       this.fullFor = b;
       this.warnedFor = b;
-      this.tellHost(`The budget is used up (${usd(s)} of ${usd(b)}). New build jobs wait until you raise it in the Party tab. Nothing is lost: they start as soon as you do.`);
+      this.tellHost(`You've used this month's building allowance. Building pauses until ${resetDate(this.now())}, or upgrade your plan. Nothing is lost: waiting jobs start as soon as building is back on.`);
     }
     this.statusLine();
   }
@@ -330,14 +331,10 @@ export class PartyBudget {
       this.armExpiry();
       if (!this.blockedSaid) {
         this.blockedSaid = true;
-        const b = this.budgetUsd();
-        const left = Math.max(0, b - this.spentUsd() - this.reservedUsd());
-        const why =
-          this.level() === "full"
-            ? `the budget is used up (${usd(this.spentUsd())} of ${usd(b)})`
-            : `it needs about ${usd(est)} and only ${usd(left)} of your ${usd(b)} budget is left`;
-        this.tellHost(`"${job.what.slice(0, 80)}" is waiting: ${why}. Raise the budget in the Party tab and the studio picks up again.`);
-        this.tellOthers(`The studio is paused: the party's budget can't cover the next job. ${this.hostName()} can raise it.`);
+        const why = this.level() === "full" ? "this month's building allowance is used up" : "it's bigger than what's left of this month's building";
+        const date = resetDate(this.now());
+        this.tellHost(`"${job.what.slice(0, 80)}" is waiting: ${why}. Building pauses until ${date}, or upgrade your plan. Nothing is lost.`);
+        this.tellOthers(`The studio is paused until building resumes on ${date}. Nothing is lost.`);
       }
       this.statusLine();
     });
@@ -356,8 +353,9 @@ export class PartyBudget {
     if (this.level() === "ok") this.warnedFor = undefined;
     if (this.level() !== "full") this.fullFor = undefined;
     const started = this.pump();
-    if (after !== before) {
-      const line = `${this.hostName()} ${after > before ? "raised" : "set"} the budget to ${usd(after)}.${started ? ` ${started} waiting job${started === 1 ? "" : "s"} start${started === 1 ? "s" : ""} now.` : ""}`;
+    if (after > before) {
+      // T-48: members hear that building is back on, never the amount.
+      const line = `Building is back on.${started ? ` ${plural(started, "waiting job")} start${started === 1 ? "s" : ""} now.` : ""}`;
       const b = this.hooks.board?.();
       for (const m of b?.members ?? []) this.hooks.say?.(m.id, line);
     }
@@ -389,8 +387,8 @@ export class PartyBudget {
   /** yes: the job starts. no: it stays waiting ("not now"). Only the asked member answers. */
   answer(id: string, memberId: string, yes: boolean): { ok: boolean; error?: string } {
     const a = this.asks.get(id);
-    if (!a) return { ok: false, error: "that estimate is no longer waiting" };
-    if (a.memberId !== memberId) return { ok: false, error: "only the host answers cost estimates" };
+    if (!a) return { ok: false, error: "that question is no longer waiting" };
+    if (a.memberId !== memberId) return { ok: false, error: "only the host answers this question" };
     if (!yes) {
       a.held = true;
       return { ok: true };

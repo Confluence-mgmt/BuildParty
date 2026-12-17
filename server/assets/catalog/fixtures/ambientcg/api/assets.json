@@ -1,0 +1,28 @@
+{
+ "foundAssets": [
+  {
+   "id": "Bricks090",
+   "type": "material",
+   "title": "Bricks 090",
+   "url": "https://ambientcg.com/a/Bricks090",
+   "tags": [
+    "bricks",
+    "wall",
+    "red",
+    "pbr"
+   ],
+   "thumbnails": {
+    "256-PNG": "https://ambientcg.com/fixture/Bricks090_thumb.png"
+   },
+   "downloads": [
+    {
+     "attribute": "1K-PNG",
+     "extension": "zip",
+     "size": 483,
+     "url": "https://ambientcg.com/get?file=Bricks090_1K-PNG.zip"
+    }
+   ]
+  }
+ ],
+ "nextPageHttp": null
+}

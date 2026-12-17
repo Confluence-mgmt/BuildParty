@@ -19,7 +19,8 @@ export function readManifest(gameDir: string): Manifest {
 export function writeManifest(gameDir: string, m: Manifest): void {
   const p = manifestPath(gameDir);
   mkdirSync(dirname(p), { recursive: true });
-  const tmp = `${p}.tmp-${process.pid}`;
+  // Unique per write: parallel workers (one process or several) never share a temp file.
+  const tmp = `${p}.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`;
   writeFileSync(tmp, JSON.stringify(m, null, 2) + "\n");
   renameSync(tmp, p);
 }

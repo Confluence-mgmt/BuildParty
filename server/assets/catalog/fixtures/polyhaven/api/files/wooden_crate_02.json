@@ -1,0 +1,18 @@
+{
+ "gltf": {
+  "1k": {
+   "gltf": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/wooden_crate_02/wooden_crate_02_1k.gltf",
+    "size": 100,
+    "md5": "fixture",
+    "include": {
+     "wooden_crate_02.bin": {
+      "url": "https://dl.polyhaven.org/file/ph-assets/wooden_crate_02/wooden_crate_02.bin",
+      "size": 100,
+      "md5": "fixture"
+     }
+    }
+   }
+  }
+ }
+}

@@ -5,6 +5,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { admitted, budgets, GLOBAL_PARTY, setUnscopedWarning, meteredRunner, MemoryCostStore, PartyBudget, recordSpend, SqliteCostStore, withCost, type BoardLike, type SqliteLike } from "../src/index.ts";
+import { buildMinutes, aboutTime, resetDate } from "../src/words.ts";
+
+// T-48: what players and hosts read never talks money.
+const MONEY = /\bbudget|\bcosts?\b|\bspen[dt]|\bdollar|\$\s?\d/i;
 
 function board(budgetUsd = 10): BoardLike {
   return {
@@ -37,7 +41,9 @@ test("budget threshold: the host is warned once at 80%, others are not", () => {
   assert.equal(b.level(), "warn");
   assert.equal(said.length, 1);
   assert.equal(said[0].to, "m-host");
-  assert.match(said[0].text, /\$8\.10 of your \$10\.00 budget \(81%\)/);
+  // T-48: a soft note in usage words, never money.
+  assert.match(said[0].text, /close to this month's building allowance \(81% used\); your plan resets on [A-Z][a-z]+ 1\./);
+  assert.doesNotMatch(said[0].text, MONEY);
   b.record({ usd: 0.5, agent: "buddy", memberId: "m-ben" });
   assert.equal(said.length, 1, "warned once per budget");
 });
@@ -46,15 +52,15 @@ test("budget threshold: at 100% new jobs queue until the host raises the budget"
   const { b, said, status } = meter(2);
   b.record({ usd: 2.2, agent: "studio", laneId: "lane-combat", taskId: "P-01" });
   assert.equal(b.level(), "full");
-  assert.ok(said.some((s) => s.to === "m-host" && /used up/.test(s.text)));
+  assert.ok(said.some((s) => s.to === "m-host" && /Building pauses until [A-Z][a-z]+ 1, or upgrade your plan\./.test(s.text)));
   let started = false;
   const job = b.admit({ what: "P-02: Add the dash", laneId: "lane-combat", taskId: "P-02" }).then(() => (started = true));
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(started, false, "the job waits");
   assert.equal(b.waiting, 1);
   assert.deepEqual(b.view().waiting.map((w) => w.taskId), ["P-02"]);
-  assert.ok(said.some((s) => s.to === "m-ben" && /studio is paused.*Ana can raise it/.test(s.text)), "friends hear why");
-  assert.match(status.at(-1)!.text, /1 job waiting for budget/);
+  assert.ok(said.some((s) => s.to === "m-ben" && /studio is paused until building resumes on [A-Z][a-z]+ 1/.test(s.text)), "friends hear why");
+  assert.match(status.at(-1)!.text, /^Building this month: 100% used; 1 job paused until building resumes$/);
   // A raise that is still under what was spent keeps the job waiting.
   assert.equal(b.raise(2.1).ok, true);
   await new Promise((r) => setTimeout(r, 10));
@@ -65,8 +71,10 @@ test("budget threshold: at 100% new jobs queue until the host raises the budget"
   await job;
   assert.equal(started, true);
   assert.equal(b.level(), "ok");
-  assert.ok(said.some((s) => s.to === "m-ben" && /Ana raised the budget to \$5\.00\. 1 waiting job starts now/.test(s.text)));
+  assert.ok(said.some((s) => s.to === "m-ben" && /^Building is back on\. 1 waiting job starts now\.$/.test(s.text)));
   assert.equal(b.raise(-1).ok, false);
+  for (const s of said) assert.doesNotMatch(s.text, MONEY, `T-48: no money words: ${s.text}`);
+  for (const s of status) assert.doesNotMatch(s.text, MONEY, `T-48: no money words: ${s.text}`);
 });
 
 test("budget threshold: under 100% a job starts at once; a raise re-arms the 80% warning", async () => {
@@ -125,7 +133,7 @@ test("cost asks: a yes starts the job; not now keeps it waiting; only the host a
   let yes: boolean | undefined;
   void answer.then((v) => (yes = v));
   assert.equal(b.asksFor("m-host").length, 1);
-  assert.deepEqual(b.answer(id, "m-ben", true), { ok: false, error: "only the host answers cost estimates" });
+  assert.deepEqual(b.answer(id, "m-ben", true), { ok: false, error: "only the host answers this question" });
   assert.deepEqual(b.answer(id, "m-host", false), { ok: true });
   await new Promise((r) => setTimeout(r, 5));
   assert.equal(yes, undefined, "not now: still waiting");
@@ -191,4 +199,14 @@ test("big jobs: an estimate over $2 or 4+ paid tasks asks; free dry runs never d
   assert.equal(budgets.isBig(1, 1), false);
   assert.equal(budgets.isBig(2, 1), true);
   assert.equal(budgets.isBig(0.4, 4), true);
+});
+
+test("T-48 words: reset date, build time", () => {
+  assert.equal(resetDate(Date.UTC(2026, 11, 17)), "January 1");
+  assert.equal(resetDate(Date.UTC(2027, 1, 3)), "March 1");
+  assert.equal(buildMinutes(12, 3), 20);
+  assert.equal(buildMinutes(1), 5);
+  assert.equal(aboutTime(20), "about 20 minutes");
+  assert.equal(aboutTime(60), "about an hour");
+  assert.equal(aboutTime(150), "about 3 hours");
 });

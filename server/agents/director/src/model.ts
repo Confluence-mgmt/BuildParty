@@ -49,7 +49,7 @@ export class SpendMeter {
 
 export class SpendCapError extends Error {
   constructor() {
-    super("director spend cap reached");
+    super("director usage cap reached");
   }
 }
 
