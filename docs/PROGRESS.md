@@ -38,6 +38,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-08c | **Done (dry).** Input demos prove a mechanic to the gates: the worker writes `.buildparty/demos/<taskId>.json` (timed inputs, optional spawn or scene, up to 6 marked shots, 1 to 20 state checks on the player, a node path or a group count; a point check or a min/max window, optionally relative to time 0; 30 s at most; schema `DemoSchema` in `server/gates/src/demo.ts`, exported to `games/_shared/demo/demo.schema.json`). The replayer `games/_shared/demo/demo.gd` runs inside `playtest.gd --demo` (copied next to it, no autoload entry needed): fixed 30 fps, seeded RNG restarted when the game is in play, marked screenshots, a contact sheet, `demo-result.json`. Playtest gate: a failed expectation fails it; a mechanic task (`GateInput.mechanic`, else a word check) without a demo fails with "Add an input demo"; random play still runs after a passing demo as the crash and soak check. Reviewer gets the demo frames first and every expectation with its measured value; its prompt now judges mechanics from the demo. Harness passes `taskId` to the gates and tells the worker the demo file; the live studio passes the plan task id (the fake studio does not, so dry runs keep T-07 behaviour); CLI `--task-id`. Tests: `server/gates/tests/demo.test.ts` (mocked: schema, missing, invalid, failing and passing demos, reviewer payload snapshot) and `tests/godot/demos.test.ts` (real Godot on the platformer kit: double jump, coin score, critter stomp, each passing on the good build and failing on a broken one; 5 identical runs). No model calls, $0. Decision 0008c ([task](tasks/T-08c-input-demos.md)). **Live validation pending: needs Mike's OK for about $5 to $10 of live studio runs** | T-08c PR |
 | T-21 | M3 wave 3: call-outs in the live world. In-game picker `games/_shared/callout/` (copied to each kit as `addons/bp_callout` by `scripts/game/sync_callout.py`): C key or long-press (0.6 s), physics pick then nearest `bp_id` node, JPEG screenshot with marker, sent to the web shell by same-origin `postMessage`/BroadcastChannel (desktop: `--callout-out` file or `--callout-ws`). Protocol (additive, still v3): `CalloutRequest`, chips, status, `Session.callouts`. Board `addTask` (keeps the approved plan; unknown owner lands in a Director-owned "Call-outs" lane). Router `server/agents/callout/` (`CalloutRouter`: object to scene file to lane by Board path claims, then history, then object id, else Director; Sonnet 5.5 vision drafts title, acceptance and a one-line confirm with a built-in fallback; caller buddy confirms yes/no; task assigned to `lane:<id>`; owner's buddy notified; runs through the harness when the plan is approved and no build is running; "Fixed, take a look!" when the task merges). Server route `POST /parties/:id/callouts` (1.5 MB, member or host token, 1 per 3 s burst 3) and `/callout-shots/`. Web: "Play here" world overlay, call-out sheet (screenshot + marker, chips, text), Call-outs panel linked to Board tasks. Tests: kit GUT pick tests (2D and 3D), `server/agents/callout` router tests plus a real-Godot scripted call-out (`make callout-test`), `server/app/tests/callouts*.test.ts`, web unit + Playwright `callout.spec.ts`; screenshots `docs/screenshots/T-21/`; decision 0021 | T-21 PR |
 | T-23 | M3 wave 4: live merge queue for many lanes. `server/mergequeue/` (`MergeQueue`, one per game, the only writer of the live folder): harness hook `HarnessOptions.submit` (each attempt starts from `queue.copyLive`, a frozen base and its version; an accepted change goes to the queue, not into the folder; base moved in its own lane = another attempt, outcome `queue_rework`); content rebase on the live version; conflicts with another lane's live change or Board claim go to the Director (`DirectorResolver`: line three-way merge when the edits are apart, else asks both owners mine/theirs/either; disagreement keeps the live version); re-gating on live + change with a cache (harness tree hash, `workspace.treeHash`); stacked batches of small patch-safe changes gated in parallel, the passing prefix merges as one version and one live patch; live via T-20 (`liveReloadTarget`), a failed or throwing live step puts the folder back and rejects (batches retry one by one); call-outs first, no change overtaken more than 3 times; Board status lines per task (position, gate in progress via `GateInput.onGate`, ETA). `make mergequeue-test` (in `make test`): unit tests, the 4-lane / 12-change sim through the real harness, and the same on real Godot (platformer kit, real game host and LiveReload, 2 headless friends, Godot parse check as build gate, every merge converged, Ana's speed measured in the running world); screenshot `docs/screenshots/T-23/`; decision 0023 | T-23 PR |
+| T-20b | M3 wave 4b: hot reload wired into the party server ([task](tasks/T-20b-live-wiring.md)). `server/app/src/live.ts` (`LiveWorlds`, one per app, `npm start` turns it on with the local game host; `BP_HOT_RELOAD=off`): every world start goes through `GameManager` `beforeStart`, so a party whose game folder has the Reload addon runs it as a tracked build (`v1`, `v2`, ...); every passed harness run of the party (plan tasks and call-outs) puts the merge into the running world (live or restart), a change that cannot go live is taken back out of the folder and fails the run; no world = queued, no error. Protocol `world` message (additive): `world.reloading`, `world.reloaded`, `world.reload_failed`; web toast (`WorldToast`), Board `World` status line and notices. Call-outs: "Fixed, take a look!" only after `world.reloaded` of the version with the fix (`worldUpdated(taskIds)`), "still being worked on" when the fix could not go live. Members-only `GET /patches/:party/:file` (game token or member/host token, 403 otherwise; 128-bit names). Required fixes: failed reload undoes the merge (`runHarness` `onMerged` and `revertOnFailure`), `onMerged` that throws is logged (merge stands), undo of a patch that adds a broken script (`rolled_back: true`), `class_name` use by an autoload takes the restart path, T-16 rollback test; plus the merge queue's live step that throws synchronously still rolls back, one queue per game (`GameQueues`), and a T-20 bug found by the new test: a restarted server listed its live patches but ran the old code (now mapped in `Reload._init`). Tests: `make live-world-test` (in `make test`: real Godot, platformer kit as the party's game, 2 friends through `/play` and `/patches`, real agents and call-out router: live change without disconnect, Fixed after reloaded, broken fix rolled back and folder put back, late joiner, restart path, world off), `server/app/tests/live.test.ts`, harness, router, queue, classify and web unit tests, 2 more real-Godot tests in `make livereload-test`; decision 0020b | T-20b PR |
 | T-24c | Flaky arena save test fixed and call-out guards made tests: `kits.test.ts`'s kill -9 test failed now and then with "m-sam-a sees m-sam-b's xp as saved, 1 !== 0" because the restored arena keeps playing (unseeded spawns, saws kill, xp rises before the first look). The restored arena server now gets the test-only `--ci-freeze` flag (`games/_kits/arena/kit/world.gd`: heroes frozen from spawn, enemies, gems, saws and the spawner every frame); no assertion changed (xp, kills and the exact enemy list still checked); 20 of 20 local runs pass (log in the PR). Call-outs: a screenshot that is not a real image is now refused with 400 `bad-screenshot` and no call-out (was: dropped, call-out accepted); `imageInfo()` in `server/agents/callout/src/shots.ts` checks the magic bytes and decodes the header (PNG IHDR size, depth and colour type; JPEG SOFn found by walking the markers; 1 to 16384 px). WebP is still refused by the protocol's `ScreenshotData` (JPEG or PNG only; the game sends JPEG). New `server/app/tests/callouts-guard.test.ts`: party B's member and host tokens get 403 on party A, a 1.6 MB body gets 413, three fake screenshots get 400; router tests for the header decoder and the refusal ([task](tasks/T-24c-arena-flake.md)) | T-24c PR |
 
 ## In progress
@@ -307,6 +308,22 @@ from one sentence.
 
 ## Notes for the next worker
 
+- **Hot reload in the party (T-20b).** Decision 0020b. `LiveWorlds` in
+  `server/app/src/live.ts`; `createPartyServer(config, { live })` and
+  `partyAgents({ live })` take the same instance, and the local game host
+  gets `reload: live.hook()` (see `main.ts`). For T-26 and later:
+  (1) register the Reload addon in the kits (`sync_reload.py --register`)
+  so every studio game hot reloads; (2) run the app's harness with the merge
+  queue (`queues.get(slug, ...)` with `live: live.liveTarget(partyId)`)
+  once it runs in-process; (3) web clients on the restart path reload into
+  the image's build, so per-party web builds are needed; (4) a world started
+  again after a stop gets a new token, so its players join again from the
+  party (the reload overlay says so); (5) the app's T-16 rollback does not
+  call `apply()` yet. Test gotchas: world messages reach a client a moment
+  after the harness run returns (wait for them); a restarted server maps its
+  live patches in `Reload._init`, not `_ready` (Godot loads the main scene
+  before any autoload's `_ready`).
+
 - **Merge queue (T-23).** `server/mergequeue/README.md`, decision 0023.
   Throughput, `make mergequeue-test` on real Godot (4 cores, 2 headless
   friends, 4 lanes x 3 changes, workers simulated at 0.3 to 0.9 s, build gate
@@ -318,8 +335,10 @@ from one sentence.
   per change), not the queue: batching cuts live updates to about half the
   merges. CI prints `build/mergequeue/throughput.json`.
 
-  Follow-ups: (1) wire one queue per party game in `server/app` together with
-  T-20 follow-up 1: harness runs with `submit: harnessSubmit(...)`,
+  Follow-ups: (1) T-20b wired hot reload into `server/app` without the
+  queue (the app's harness runs are child processes, so `submit` cannot be
+  passed yet); `LiveWorlds.queues` (`GameQueues`, one queue per game, T-20b)
+  and `LiveWorlds.liveTarget(partyId)` are ready for it. Still to do: harness runs with `submit: harnessSubmit(...)`,
   `live: liveReloadTarget(lr, partyId)`, `claims` from the Board,
   `onView`/`onOutcome` posting `boardLines`/`outcomeLine` status lines,
   `onMerged` calling `agents.callouts.worldUpdated()` (so call-outs' "Fixed"
@@ -353,11 +372,12 @@ from one sentence.
   A friend who joins on the current version while a patch is being prepared
   is sent to catch up before the swap (its own Godot test, 8 tests in all).
 
-  Follow-ups: (1) wire it in `server/app`: a `LiveReload` per app with
-  `reload: lr.hook()` on the local host, a route serving `patchDir`, `track()`
-  when a party's world starts from its own game build, and `onMerged` on the
-  party's harness runs (today worlds run the image's build and studio
-  builds are dry, so there is nothing to wire it to yet). (2) Register the
+  Follow-ups: (1) **done in T-20b** (`server/app/src/live.ts`, decision
+  0020b): a `LiveWorlds` per app, `/patches/` members only, worlds of a
+  party's own reloadable game tracked at start, every passed harness run
+  goes live. Studio builds are still dry, so in production a world only
+  hot reloads once the party's game folder has the Reload addon (see 2).
+  (2) Register the
   Reload addon in the kits (`sync_reload.py games/_kits/<kit> --register`,
   plus the kit contract's autoload list in `tests/games/test_kits.py`); only
   the test's kit copy has it today (the test passes on main with T-24b's
@@ -372,11 +392,11 @@ from one sentence.
   classified live but the autoload keeps the old one until a restart.
   (7) Wiring callers must start a tracked party's world with
   `lr.version(partyId).base` (the app starts worlds as "main" today).
-  (8) With (1), pass `onUpdated` to call `agents.callouts.worldUpdated()` and
-  build the party's call-out router with `waitForWorld: true` (T-21), so
-  "Fixed, take a look!" waits for the world; a reload queued while the world
-  is off does not call `onUpdated` when the world next starts (call
-  `worldUpdated()` on world start too). (9) A failed undo or a timed-out
+  (8) **done in T-20b**: the router has `waitForWorld` with hot reload
+  wired, `worldUpdated(taskIds)` on `world.reloaded`, `worldUpdated()` on a
+  world start. (4) T-16 rollback is tested at the LiveReload level (apply()
+  with the older folder is a live patch everyone converges on); the app's
+  rollback button still does not call it. (9) A failed undo or a timed-out
   patch request marks the world's version unknown: the next change restarts.
 
 - **Call-outs (T-21).** `server/agents/callout/README.md`, decision 0021.
