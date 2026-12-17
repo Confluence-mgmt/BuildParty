@@ -129,16 +129,28 @@ function stems(text: string): Set<string> {
   return new Set((text.toLowerCase().match(/[a-z]{5,}/g) ?? []).map((w) => w.slice(0, 5)));
 }
 
+/** Generic words that never mark an add-on on their own (by their 5-letter stem). */
+const PLAIN = stems(
+  "about after along around before being below between could every first other place player players right since small their there these thing things those three through under until where which while would world level levels safest upward upwards little bigger better faster quick quickly moment",
+);
+
+/** The words that name a parked card: its title's own words, else its line's (stems, minus shared and plain ones). */
+function markers(c: Card, common: Set<string>): string[] {
+  const own = (t: string) => [...stems(t)].filter((w) => !common.has(w) && !PLAIN.has(w));
+  const title = own(c.title);
+  return title.length ? title : own(c.oneLine);
+}
+
 /**
  * T-15b: does the pitch promise a parked add-on? True when it uses a word that
- * only the parked cards use (not the base pitch or the kept add-ons).
+ * names a parked card (its title, or its line when the title has none) and
+ * that neither the base pitch nor the folded-in cards use.
  */
 export function promisesParked(pitch: string, parked: Card[], others: string[]): boolean {
   if (!parked.length) return false;
   const common = stems(others.join(" "));
-  const only = [...stems(parked.map((c) => `${c.title} ${c.oneLine}`).join(" "))].filter((w) => !common.has(w));
   const said = stems(pitch);
-  return only.some((w) => said.has(w));
+  return parked.some((c) => markers(c, common).some((w) => said.has(w)));
 }
 
 /** The answers the solo flow would have collected, built from the group's cards. */
@@ -151,11 +163,13 @@ export function flowStateFor(input: SoulInput, slug: string): FlowState {
   // T-15b: the pitch must not promise an add-on that is parked in Later (a
   // fourth mechanic, or scope creep). Rebuild it from the base and the kept ones.
   let pitch = oneLine(winner.oneLine);
-  const { kept, parked: parkedCards } = splitAddOns(addOns);
-  const others = [input.base?.oneLine ?? "", ...kept.map((c) => `${c.title} ${c.oneLine}`)];
+  // Folded = every add-on that is not parked: kept ideas, accepted pitches and fix cards.
+  const { parked: parkedCards } = splitAddOns(addOns);
+  const folded = addOns.filter((c) => !parkedCards.includes(c));
+  const others = [input.base?.oneLine ?? "", ...folded.map((c) => `${c.title} ${c.oneLine}`)];
   if (promisesParked(pitch, parkedCards, others)) {
     pitch = input.base
-      ? foldInHeuristic(pitchIn(input.base), kept.map(pitchIn)).oneLine
+      ? foldInHeuristic(pitchIn(input.base), folded.map(pitchIn)).oneLine
       : `${clip(winner.title, 120)}: a small game for one sitting.`;
   }
 

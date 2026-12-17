@@ -16,6 +16,7 @@ import type { FlowModel } from "../../../flow/src/model.ts";
 import { buildPlan, OUTPUT_DIR, renderGameSoul, renderStyleBible } from "../../../flow/src/outputs.ts";
 import { nearestStyle, stylesFor } from "../../../flow/src/style.ts";
 import type { BuildPlan, GameSoul, StyleBible } from "../../../flow/src/types.ts";
+import { validate } from "../../../flow/src/schema.ts";
 import { carryDirectorLines } from "./handoff.ts";
 import { boardTaskId, HarnessAdapter, type HarnessRunner } from "./adapter.ts";
 import { ArtDirector, presetOption, type ArtDirectorModel, type StyleFrame, type StyleFrameProvider, type StyleOption } from "./art-director.ts";
@@ -287,7 +288,13 @@ export class RealizeSession {
     const out = await this.flow.finish();
     // T-15b: keep the Director's win condition and "not this" line; the plan's win-screen task follows them.
     this.soul = carryDirectorLines(out.gameSoul, this.o.ideate);
-    const flowPlan = this.soul === out.gameSoul ? out.plan : buildPlan(this.o.game, this.soul, out.styleBible, kitOf(this.flow.state).policy);
+    let flowPlan = out.plan;
+    if (this.soul !== out.gameSoul) {
+      const rebuilt = buildPlan(this.o.game, this.soul, out.styleBible, kitOf(this.flow.state).policy);
+      // A plan that fails its schema keeps the flow's own soul and plan.
+      if (validate("plan", rebuilt).length) this.soul = out.gameSoul;
+      else flowPlan = rebuilt;
+    }
     const style = this.chosenStyle ?? this.styleOptions[0];
     this.styleBible = style ? this.art.styleBible(style, out.styleBible, this.soul) : out.styleBible;
     const dir = join(this.o.gameDir, OUTPUT_DIR);

@@ -264,6 +264,44 @@ describe("one leader", () => {
     assert.doesNotMatch(win.oneLine, /firefl/i, "the Board card falls back to the built-in wording too");
   });
 
+  it("T-15b: a clean Opus line is kept (ordinary words shared with a parked card are not a promise)", async () => {
+    const line = "Climb upward through a giant mushroom forest on a grappling rope, bouncy caps and spore clouds.";
+    const model = new FakeDirectorModel({ foldIn: [{ title: "Spore Hop, together", oneLine: line }] });
+    const p = new TestParty(undefined, { mode: "leader", leaderId: "m1", model });
+    await p.startIdeate();
+    await p.pitch("m1", JUMP[0], JUMP[1]);
+    const ids = [
+      await p.pitch("m2", "Rope swing", "Swing on a grappling rope between giant mushrooms", "idea"),
+      await p.pitch("m3", "Bounce caps", "Bouncy mushroom caps launch you twice as high", "idea"),
+      await p.pitch("m3", "Spore cloud", "Spore clouds slow you down for a moment", "idea"),
+      await p.pitch("m2", "Firefly trail", "Fireflies mark the safest path upward", "idea"),
+    ];
+    for (const id of ids) await p.vote("m1", id);
+    const g = assertDone(p);
+    const win = p.state.cards.find((c) => c.id === p.director.result!.winnerId)!;
+    assert.equal(win.oneLine, line, "the model's line is used on the Board");
+    assert.equal(g.soul.pitch, line, "and in GameSoul.md");
+  });
+
+  it("T-15b: an accepted pitch card that shares a word with a parked idea stays in the pitch (Board and GameSoul agree)", async () => {
+    const p = new TestParty(undefined, { mode: "leader", leaderId: "m1" });
+    await p.startIdeate();
+    await p.pitch("m1", JUMP[0], JUMP[1]);
+    const night = await p.pitch("m2", "Night climb", "Climb at night while fireflies glow in the canopy");
+    const ids = [
+      await p.pitch("m2", "Rope swing", "Swing on a grappling rope between giant mushrooms", "idea"),
+      await p.pitch("m3", "Bounce caps", "Bouncy mushroom caps launch you twice as high", "idea"),
+      await p.pitch("m3", "Spore cloud", "Spore clouds slow you down for a moment", "idea"),
+      await p.pitch("m2", "Firefly trail", "Fireflies mark the safest path upward", "idea"),
+    ];
+    for (const id of [night, ...ids]) await p.vote("m1", id);
+    const g = assertDone(p);
+    assert.ok(g.soul.later.some((l) => /Fireflies mark/.test(l)), "the fourth idea is parked");
+    const win = p.state.cards.find((c) => c.id === p.director.result!.winnerId)!;
+    assert.match(win.oneLine, /at night/, "the accepted pitch is folded in on the Board");
+    assert.equal(g.soul.pitch, win.oneLine, "GameSoul's pitch matches the Board card");
+  });
+
   it("T-15b: an add-on parked as scope creep is not promised either", async () => {
     const p = new TestParty(undefined, { mode: "leader", leaderId: "m1" });
     await p.startIdeate();

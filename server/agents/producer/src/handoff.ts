@@ -3,7 +3,9 @@
 // list); realize must start from all of it, not just the winning card's line.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { findCreep, findIp, oneLine } from "../../../flow/src/guard.ts";
 import { parseGameSoul } from "../../../flow/src/outputs.ts";
+import { validate } from "../../../flow/src/schema.ts";
 import type { GameSoul } from "../../../flow/src/types.ts";
 import type { IdeateResult } from "./types.ts";
 
@@ -39,9 +41,16 @@ export function ideateFromGameDir(gameDir: string, fallbackPitch: string): Ideat
  */
 export function carryDirectorLines(soul: GameSoul, ideate: IdeateResult): GameSoul {
   const out = { ...soul };
-  const ok = (v: string | undefined) => typeof v === "string" && v.length >= 5 && v.length <= 200;
-  if (ok(ideate.winCondition)) out.winCondition = ideate.winCondition!;
+  // Same checks as a model rewrite (T-06): one line, no named IP, no scope creep, schema lengths.
+  const clean = (v: string | undefined) => {
+    const t = typeof v === "string" ? oneLine(v) : "";
+    return t.length >= 5 && t.length <= 200 && !findIp(t) && !findCreep(t, { party: true }).length ? t : undefined;
+  };
+  const win = clean(ideate.winCondition);
+  if (win) out.winCondition = win;
   const online = (soul.playerCount?.max ?? 1) > 1;
-  if (ok(ideate.notThis) && ideate.online !== undefined && ideate.online === online) out.notThis = ideate.notThis!;
-  return out.winCondition === soul.winCondition && out.notThis === soul.notThis ? soul : out;
+  const not = clean(ideate.notThis);
+  if (not && ideate.online !== undefined && ideate.online === online) out.notThis = not;
+  if (out.winCondition === soul.winCondition && out.notThis === soul.notThis) return soul;
+  return validate("gamesoul", out).length ? soul : out;
 }
