@@ -364,6 +364,15 @@ test("unseeableCriterion: log lines, prints and test results are unseeable; scre
     "The unit tests pass",
     "test_crate_moves_one_tile passes",
     "The console shows no warnings",
+    "The game logs 'level complete'",
+    "A message is printed when the level ends",
+    "The test suite passes",
+    "The test for undo passes",
+    "stdout contains 'win'",
+    "Godot output shows no errors",
+    "The debugger shows no errors",
+    "The script defines a speed variable",
+    "speed is set to 400 in player.gd",
   ]) assert.equal(unseeableCriterion(a), true, a);
   for (const a of [
     "The input demo's screenshots show the crate on the plate and the door open",
@@ -371,6 +380,12 @@ test("unseeableCriterion: log lines, prints and test results are unseeable; scre
     "A floating '+1 SCRAP' text is visible near the player",
     "The main screen is mostly in the style bible palette colours",
     "The game plays to the end of the playtest with no audio errors and no other errors",
+    "The arcade console glows green",
+    "The game console overlay in the corner shows HP",
+    "The player can gut the fish at the table",
+    "A Test Passed banner is shown",
+    "The score text says 'Tests passed: 3' on screen",
+    "The log line of trees fills the screen",
   ]) assert.equal(unseeableCriterion(a), false, a);
 });
 

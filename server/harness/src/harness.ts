@@ -158,6 +158,7 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
       if (dropped.length) {
         plan.acceptance = plan.acceptance.filter((a) => !dropped.includes(a));
         log(`[harness] dropped ${dropped.length} criteria the reviewer cannot see: ${dropped.join(" / ")}`);
+        if (plan.acceptance.length === 0) throw new Error(`every lead criterion needed the run log or tests (dropped: ${dropped.join(" / ")})`);
       }
     }
     log(`[lead] ${plan.summary} | acceptance: ${plan.acceptance.join(" / ")}`);
@@ -423,7 +424,14 @@ function baseContentsOf(baseDir: string, changes: Changes): Map<string, Buffer |
  * reviewer never sees those (T-08b batch 7: most rejections were these).
  */
 export function unseeableCriterion(a: string): boolean {
-  return /\b(run log|log (shows|says|contains|line)|console|GUT|unit tests?|tests? (pass|passes|passing|passed)|test_\w+|in the code|script contains)\b|\bprint(s|ed)?\s*["'“(]|\bprint(s|ed)? (a |the )?(line|message)/i.test(a);
+  if (/\bGUT\b/.test(a)) return true; // the test framework, never "gut the fish"
+  return [
+    /\b(run log|log (shows|says|contains)|test suite|unit tests?|test_\w+|in the code|script contains|debugger)\b/i,
+    /\b(the )?(tests?|test for [\w ]+) (pass|passes|passing|passed)\b(?!\s+banner)/i,
+    /\b(console|stdout|stderr|output) (shows|says|contains|prints|logs?)\b|\bin the console\b/i,
+    /\blogs?\s*["'“]|\bprint(s|ed)?\s*["'“(]|\bprint(s|ed)? (a |the )?(line|message)|\bis printed\b/i,
+    /\bthe (code|script|function) (sets|defines|has|calls|uses)\b|\b\w+\.gd\b/i,
+  ].some((r) => r.test(a)) && !/\bon screen\b|\bbanner\b|\b(text|label) (says|reads|shows)\b/i.test(a);
 }
 
 /**

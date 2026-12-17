@@ -34,7 +34,9 @@ var _grab: Callable
 var _press: Callable
 var _release: Callable
 ## Finds the player again (set by playtest.gd): games that reload their level
-## (a grid puzzle on reset) free the player the demo started with.
+## (a grid puzzle on reset) free the player the demo started with. On the one
+## frame between freeing the old level and adding the new one there is no
+## player yet, so time checks a few frames after a reload.
 var _refind: Callable
 
 var _inputs: Array = []
