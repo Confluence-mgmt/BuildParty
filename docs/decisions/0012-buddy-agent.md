@@ -15,6 +15,10 @@ buddy cards), T-15 (wires the hub into the PartyRoom).
    only a clear yes ("yes", "sure", "post it"...). "Yes but...", a no, or
    anything unclear posts nothing: the buddy asks what to change or asks
    again. A rejoin re-shows a pending draft; it never posts it.
+   Edits never guess: without a model the card changes only on a rename to a
+   real name or a new description in the friend's own words; a change request
+   ("make it about dragons") needs the Sonnet rewrite, else the buddy asks for
+   the new line in full. "undo" and "the original" restore earlier versions.
 3. **Reactions are votes, words are cards.** A quick reaction to someone
    else's card ("love it", "not for me") is the friend's own vote and is cast
    directly. A worry or an add-on becomes an objection or idea card with

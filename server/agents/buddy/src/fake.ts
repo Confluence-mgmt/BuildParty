@@ -41,6 +41,7 @@ export class FakeBuddyModel implements BuddyModel {
   async writePitch(req: PitchRequest): Promise<PitchDraft | null> {
     this.charge("pitch", req);
     if (this.script.pitch) return this.script.pitch(req);
+    if (req.change && req.current) return { title: req.current.title, oneLine: `${req.pitch.replace(/[.!]+$/, "")}, reworked: ${req.change}`.slice(0, 200) };
     return { title: "Moonlit Garden Run", oneLine: `${req.pitch.replace(/[.!]+$/, "")}, with ${req.mechanics.length} simple moves.` };
   }
   flowModel(): FlowModel | undefined {

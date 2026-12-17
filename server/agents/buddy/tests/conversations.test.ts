@@ -120,6 +120,8 @@ describe("friend says no", () => {
     await p.chat("m1", "no");
     assert.match(p.last("m1"), /nothing's posted/i);
     await p.chat("m1", "make it about a sleepy dragon who bakes bread at night");
+    assert.match(p.last("m1"), /new line in full/, "no model: the buddy does not guess a rewrite");
+    await p.chat("m1", "A cozy game where a sleepy dragon bakes bread at night");
     assert.match(p.last("m1"), /sleepy dragon/);
     assert.match(p.last("m1"), /May I post this/);
     await p.chat("m1", "hmm");
@@ -140,7 +142,7 @@ describe("friend says no", () => {
     await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
     await p.chat("m1", "ok, just make the title shorter");
     assert.equal(p.posts().length, 0);
-    assert.match(p.last("m1"), /What should I change/);
+    assert.match(p.last("m1"), /What should I change|new line in full/);
     await p.chat("m1", "drop it");
 
     await interview(p, "m2", "A tiny racing game on a kitchen table");
@@ -168,16 +170,21 @@ describe("friend says no", () => {
     assert.match(p.cardsBy("m1")[0].oneLine, /glowing mushrooms/);
   });
 
-  it("a change asked as a question edits the draft", async () => {
-    const p = new TestParty([MIKE, ANA]);
+  it("a change asked as a question goes to the model's rewrite (and asks for a full line without one)", async () => {
+    const p = new TestParty([MIKE, ANA], { modelFor: (_id, meter) => new FakeBuddyModel(meter) });
     await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
     await p.chat("m1", "can you make it about dragons");
-    assert.match(p.last("m1"), /Twist: Dragons/);
+    assert.match(p.last("m1"), /reworked: can you make it about dragons/);
     await p.chat("m1", "could you add a sleepy cat?");
-    assert.match(p.last("m1"), /Twist: A sleepy cat/);
+    assert.match(p.last("m1"), /reworked: could you add a sleepy cat/);
     assert.equal(p.posts().length, 0);
     await p.chat("m1", "sure why not");
     assert.equal(p.posts().length, 1);
+
+    const q = new TestParty([MIKE, ANA]);
+    await interview(q, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+    await q.chat("m1", "can you make it about dragons");
+    assert.match(q.last("m1"), /new line in full/);
   });
 
   it("a yes or 'it's fine' after a no keeps the pitch and asks again", async () => {
@@ -206,31 +213,48 @@ describe("friend says no", () => {
     assert.equal(p.posts().length, 1);
   });
 
-  it("empty 'changes' do not touch the card; renames set the title; undo restores", async () => {
+  it("ordinary replies never rewrite the card; renames need a real name; undo and 'the original' restore", async () => {
     const p = new TestParty([MIKE, ANA]);
-    await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
-    for (const t of ["add it to the board", "use it", "make it so", "make sure it's short"]) {
+    const ORIGINAL = "A cozy game where you grow glowing mushrooms in a cave";
+    await interview(p, "m1", ORIGINAL);
+    for (const t of [
+      "add it to the board", "use it", "make it so", "make sure it's short", "make it happen", "make it official", "make it live",
+      "make it so please", "add it to the board please", "use the old one", "give it to them", "let it rip", "make it better",
+      "change it to be shorter", "give it a better name", "call it a day", "rename it to", "name it better", "make the title shorter",
+      "call it something cooler", "just post it already", "the original is better",
+    ]) {
       await p.chat("m1", t);
-      assert.doesNotMatch(p.last("m1"), /Twist/, t);
+      assert.equal(p.posts().length, 0, t);
+      const d = p.hub.store instanceof Object ? (await p.hub.store.load("m1"))!.data.draft : undefined;
+      if (d) assert.deepEqual([d.title, d.oneLine], ["Cozy game", ORIGINAL], t);
+      if (p.last("m1").includes("dropped")) assert.fail(`${t} dropped the card`);
     }
-    await p.chat("m1", "call it Moon Farm");
+    await p.chat("m1", "call it Moon Farm, yes");
     assert.match(p.last("m1"), /"Moon Farm": A cozy game/);
     await p.chat("m1", "change the title to Spore Song");
     assert.match(p.last("m1"), /"Spore Song": A cozy game/);
-    await p.chat("m1", "ok make it about dragons");
-    assert.match(p.last("m1"), /Twist: Dragons/);
-    await p.chat("m1", "no", "undo");
-    assert.doesNotMatch(p.last("m1"), /Twist/);
-    assert.match(p.last("m1"), /"Spore Song"/);
+    await p.chat("m1", "undo");
+    assert.match(p.last("m1"), /"Moon Farm": A cozy game/);
+    await p.chat("m1", "no, the original");
+    assert.match(p.last("m1"), /"Cozy game": A cozy game/);
+    await p.chat("m1", "call it Spore Song", "A cozy game where a sleepy dragon bakes bread at night", "go back");
+    assert.match(p.last("m1"), /"Spore Song": A cozy game where you grow glowing mushrooms/);
     assert.equal(p.posts().length, 0);
     await p.chat("m1", "yes");
-    assert.deepEqual([p.cardsBy("m1")[0].title, p.cardsBy("m1")[0].oneLine], ["Spore Song", "A cozy game where you grow glowing mushrooms in a cave"]);
+    assert.deepEqual([p.cardsBy("m1")[0].title, p.cardsBy("m1")[0].oneLine], ["Spore Song", ORIGINAL]);
+  });
+
+  it("undo at the consent step, then yes, posts the earlier version", async () => {
+    const p = new TestParty([MIKE, ANA]);
+    await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+    await p.chat("m1", "call it Moon Farm", "undo", "yes");
+    assert.equal(p.cardsBy("m1")[0].title, "Cozy game");
   });
 
   it("an edit then a yes posts the edited card", async () => {
     const p = new TestParty([MIKE, ANA]);
     await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
-    await p.chat("m1", "nope", "make it about a sleepy dragon who bakes bread at night", "yes please");
+    await p.chat("m1", "nope", "A cozy game where a sleepy dragon bakes bread at night", "yes please");
     assert.equal(p.posts().length, 1);
     assert.match(p.cardsBy("m1")[0].oneLine, /sleepy dragon/);
   });
@@ -322,6 +346,9 @@ describe("leader mode", () => {
     assert.equal(worry.kind, "objection");
     assert.deepEqual(worry.refs, [`card:${leaderCard.id}`, "to:m1"]);
 
+    await p.chat("m2", "no, I think the jumping should feel floatier");
+    assert.match(p.last("m2"), /May I post this/, "a 'no, ...' sentence is a point, not 'that's all'");
+    await p.chat("m2", "drop it");
     await p.chat("m2", "that's all");
     assert.match(p.last("m2"), /keep you posted/);
     assert.equal(p.posts("m2").length, 2);

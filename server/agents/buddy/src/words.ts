@@ -43,8 +43,13 @@ export function renameOf(text: string): string | null {
   const c = text.replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
   const m = new RegExp(String.raw`^${LEAD}(?:call it|name it|title it|rename it(?: to)?|change the (?:title|name) to|make the (?:title|name))\s+(.+)$`, "i").exec(c);
   if (!m) return null;
-  const name = m[1].replace(/^["“'‘]|["”'’]$/g, "").trim();
-  return name.length >= 2 ? name : null;
+  const name = m[1]
+    .replace(/[,;]?\s+(?:yes|yeah|ok|okay|please|pls|thanks|thank you)$/i, "")
+    .replace(/^["“'‘]|["”'’]$/g, "")
+    .trim();
+  if (name.length < 2 || name.split(/\s+/).length > 6) return null;
+  if (/^(?:a day|to|it|that|this|better|shorter|longer|cooler|nicer|good|something.*|anything.*|whatever.*|the same|same)$/i.test(name)) return null;
+  return name;
 }
 
 const CHANGE_RE = new RegExp(
@@ -64,6 +69,11 @@ export function changeOf(text: string): string | null {
   return what;
 }
 
+/** Go back to the earlier version ("undo", "no, go back", "use the old one", "the original"). */
+export function isUndo(text: string): boolean {
+  return /^(?:(?:no|nope|nah|actually|hmm|wait)[ ,]+)*(?:undo|undo that|go back|put it back|change it back|back to the original|the old one|use the old one|keep the old one|the first one|the original|keep the original|use the original|original)(?: (?:please|pls|thanks|one|version))*$/.test(NORM(text));
+}
+
 /** A question to the buddy (not an answer). */
 export function isQuestion(text: string): boolean {
   return text.includes("?") || /^(what|why|how|who|where|when|can|could|is|are|do|does|explain)\b/.test(NORM(text));
@@ -81,9 +91,9 @@ export function isKeep(text: string): boolean {
   return /^(?:(?:no|nah|nope|actually|never ?mind|hmm|ok|okay|oh)[ ,]+)*(?:it's fine|its fine|it is fine|that's fine|thats fine|fine|keep it|keep it as is|post it as is|post it like that|post it as it is|post the old one|it's fine as is|its fine as is|fine as is|keep it the same|keep the same|leave it|leave it as is|leave it the same|as is|it's good|its good|it's ok|its ok|all good|same|same as before|undo|go back|put it back|the old one|the first one|the original)(?: (?:actually|then|thanks|please|as is))*$/.test(NORM(text));
 }
 
-/** "That's all" in collect mode. */
+/** "That's all" in collect mode: the whole message, so "no, the jump should be floatier" is not a done. */
 export function isDone(text: string): boolean {
-  return /^(that's all|thats all|nothing|nothing else|no|nope|nah|done|i'm good|im good|all good|no more|that's it|thats it)\b/.test(NORM(text));
+  return /^(?:that's all|thats all|that is all|nothing|nothing else|no|nope|nah|done|i'm done|im done|i'm good|im good|all good|no more|that's it|thats it|nothing more)(?: (?:thanks|thank you|for now|please))*$/.test(NORM(text));
 }
 
 /** Quick reactions to a relayed card that need no model. */

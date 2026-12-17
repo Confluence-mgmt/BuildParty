@@ -33,6 +33,8 @@ export interface Draft {
   aboutTitle?: string;
   /** The version before the last edit, for "undo" / "go back". */
   prev?: { title: string; oneLine: string };
+  /** The version first shown to the friend, for "the original". */
+  original?: { title: string; oneLine: string };
 }
 
 export interface Relay {

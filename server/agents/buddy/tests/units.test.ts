@@ -3,14 +3,14 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { addCard, vote, type ActionResult } from "@buildparty/board";
-import { applyChange, checkCard, fallbackPitch } from "../src/buddy.ts";
+import { checkCard, fallbackPitch } from "../src/buddy.ts";
 import { explainEvent, explainNotice } from "../src/explain.ts";
 import { FakeBuddyModel } from "../src/fake.ts";
 import { BuddyHub } from "../src/hub.ts";
 import { InMemoryStore, addTurn, newRecord } from "../src/memory.ts";
 import { ClaudeBuddyModel, MODELS, SpendMeter, costOf, type BuddyClient } from "../src/model.ts";
 import type { PartyLink } from "../src/types.ts";
-import { guessIntent, quickReaction, readConsent } from "../src/words.ts";
+import { guessIntent, isDone, isDrop, isUndo, quickReaction, readConsent, renameOf } from "../src/words.ts";
 import { TestParty, must } from "./helpers.ts";
 
 describe("consent", () => {
@@ -44,6 +44,17 @@ describe("consent", () => {
   });
 });
 
+describe("keep, drop, undo, rename, done", () => {
+  it("whole-message phrases only", () => {
+    assert.ok(isDrop("drop it") && isDrop("forget it please") && !isDrop("leave it as is") && !isDrop("nevermind, it's fine"));
+    assert.ok(isUndo("undo") && isUndo("no, go back") && isUndo("use the old one") && isUndo("the original") && !isUndo("go back to the cave level"));
+    assert.ok(isDone("that's all") && isDone("no thanks") && !isDone("no, the jump should be floatier") && !isDone("nothing too scary please, kids will play"));
+    assert.equal(renameOf("call it Moon Farm, yes"), "Moon Farm");
+    assert.equal(renameOf("change the title to Spore Song"), "Spore Song");
+    for (const t of ["call it a day", "rename it to", "name it better", "make the title shorter", "call it something cooler"]) assert.equal(renameOf(t), null, t);
+  });
+});
+
 describe("cards", () => {
   it("model cards must fit the Board and the guardrails", () => {
     assert.deepEqual(checkCard({ title: "Spore Garden", oneLine: "Grow glowing mushrooms to light a cave." }), { title: "Spore Garden", oneLine: "Grow glowing mushrooms to light a cave." });
@@ -55,8 +66,6 @@ describe("cards", () => {
 
   it("built-in title and edits", () => {
     assert.equal(fallbackPitch({ pitch: "A cozy game where you grow glowing mushrooms", coreLoop: "" }).title, "Cozy game");
-    assert.match(applyChange("A cozy game.", "make it about a sleepy dragon"), /^A cozy game\. Twist: A sleepy dragon\.$/);
-    assert.equal(applyChange("A cozy game.", "a racing game on a kitchen table"), "A racing game on a kitchen table.");
   });
 });
 
