@@ -17,6 +17,10 @@ Exit 0 when the task passed, 1 when it failed, 2 on a usage error. The JSON
 result and `result.json`, diffs, logs and screenshots go to
 `build/harness/<run id>/` (or `--out`).
 
+With the T-07 gates (build check, playtest, reviewer, then merge), run it
+through `server/gates` instead: `server/gates/bin/gates.mjs run ...` (see
+`server/gates/README.md`). `runHarness()` takes the gates as `deps.gates`.
+
 ## Tests
 
 - `npm test`: mocked models, run by `make test` in CI.

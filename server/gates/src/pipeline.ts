@@ -103,17 +103,21 @@ export class GatePipeline implements GateRunner {
 
   recordFix(failed: GateReport, fixSummary: string, project: string): void {
     if (!this.opts.recordFixes || !failed.failedGate || failed.failedGate === "reviewer") return;
+    const file = this.opts.debugLog ?? DEBUG_LOG;
+    const text = `${failed.reason}\n${failed.logTail ?? ""}`;
+    // A known signature: bump its count and add the project (protocol, decision 0003).
+    const known = matchEntries(readEntries(file), failed.failedGate, text)[0];
     appendEntry(
       {
         kind: "reactive",
-        stage: failed.failedGate,
-        signature: signatureOf(`${failed.reason}\n${errorText(failed.logTail)}`),
+        stage: known?.stage ?? failed.failedGate,
+        signature: known?.signature ?? signatureOf(`${failed.reason}\n${errorText(failed.logTail)}`),
         cause: failed.reason ?? "unknown",
         fix: fixSummary.replace(/\s+/g, " ").slice(0, 300),
         verifiedBy: "harness: all gates passed on the next attempt",
         projects: [project],
       },
-      this.opts.debugLog ?? DEBUG_LOG,
+      file,
     );
   }
 }

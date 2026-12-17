@@ -47,6 +47,7 @@ test("rejected at playtest, then fixed: feedback names the gate, the fix merges 
     { debugLog, recordFixes: true },
   );
   const judge = new FakeJudge();
+  const before = readEntries(debugLog);
   const r = await runHarness(harnessOpts(g), { lead: new FakeLead(), worker, judge, checks: new FakeChecks(), gates });
   assert.equal(r.status, "passed", r.failureReport);
   assert.equal(r.attempts[0].outcome, "playtest_failed");
@@ -58,10 +59,10 @@ test("rejected at playtest, then fixed: feedback names the gate, the fix merges 
   assert.equal(r.merged, true);
   assert.match(readFileSync(join(g.game, "timer.gd"), "utf8"), /fixed/);
   assert.equal(judge.calls.length, 0, "the gates replace the T-05 judge");
-  const added = readEntries(debugLog).filter((e) => e.stage === "playtest");
-  assert.equal(added.length, 1, "the verified fix is appended to the debug log");
-  assert.match(added[0].cause, /crashed/);
-  assert.equal(added[0].projects[0], "smoke");
+  // The crash matches seeded entry D-004, so its count goes up instead of a new row.
+  const d4 = readEntries(debugLog).find((e) => e.id === "D-004")!;
+  assert.equal(d4.count, before.find((e) => e.id === "D-004")!.count + 1, "the verified fix is counted in the debug log");
+  assert.equal(readEntries(debugLog).length, before.length, "no duplicate row for a known signature");
 });
 
 test("rejected every time: no merge, and the result names the failing gate", async () => {
@@ -79,6 +80,28 @@ test("rejected every time: no merge, and the result names the failing gate", asy
   assert.ok(r.attempts.every((a) => a.outcome === "judge_failed" && a.failedGate === "reviewer"));
   assert.match(r.failureReport!, /at the reviewer gate/);
   assert.equal(readFileSync(debugLog, "utf8"), before, "nothing recorded without a verified fix");
+});
+
+test("a fix for a failure no entry knows adds a new debug-log row", async () => {
+  const { g, debugLog } = setup();
+  const worker = new FakeWorker([(t) => t.write("x.gd", "bad"), (t) => t.write("x.gd", "good")]);
+  const reason = "The game stopped responding after about 7 s of play (timed out).";
+  const playtest = new FakePlaytester((c, out): PlaytestReport => {
+    const bad = readFileSync(join(c, "x.gd"), "utf8") === "bad";
+    return {
+      ok: !bad, reason: bad ? reason : "ok", seconds: 7, frames: 1, errors: [], screenshots: [], probes: [], checks: [],
+      logPath: join(out, "p.log"), logTail: "",
+    };
+  });
+  const gates = new GatePipeline({ build: new FakeChecks(), playtest, reviewer: new FakeReviewer() }, { debugLog, recordFixes: true });
+  const before = readEntries(debugLog).length;
+  const r = await runHarness(harnessOpts(g), { lead: new FakeLead(), worker, judge: new FakeJudge(), checks: new FakeChecks(), gates });
+  assert.equal(r.status, "passed", r.failureReport);
+  const after = readEntries(debugLog);
+  assert.equal(after.length, before + 1);
+  const row = after.at(-1)!;
+  assert.equal(row.stage, "playtest");
+  assert.match("The game stopped responding after about 12 s of play (timed out).", new RegExp(row.signature), "the new signature generalises numbers");
 });
 
 test("a build failure is rejected at build and the playtester never runs", async () => {

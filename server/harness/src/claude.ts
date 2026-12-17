@@ -28,6 +28,15 @@ const VerdictSchema = z.object({
   reasons: z.array(z.string()),
 });
 
+/**
+ * JSON Schema for the Agent SDK's outputFormat. Claude Code rejects the
+ * `$schema` (draft 2020-12) tag Zod adds, so it is dropped.
+ */
+export function sdkJsonSchema(schema: z.ZodType): Record<string, unknown> {
+  const { $schema: _drop, ...rest } = z.toJSONSchema(schema) as Record<string, unknown>;
+  return rest;
+}
+
 /** Options every SDK session shares: no user or project settings, no saved sessions. */
 function baseOptions(): Partial<Options> {
   return { settingSources: [], persistSession: false };
@@ -103,7 +112,7 @@ export class ClaudeLead implements LeadAgent {
           hooks: guardHooks(readOnly),
           maxTurns: this.maxTurns,
           maxBudgetUsd: this.maxUsd,
-          outputFormat: { type: "json_schema", schema: z.toJSONSchema(PlanSchema) as Record<string, unknown> },
+          outputFormat: { type: "json_schema", schema: sdkJsonSchema(PlanSchema) },
         },
       }),
     );

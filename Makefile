@@ -16,9 +16,12 @@ harness-test:
 	cd server/harness && npm run typecheck && npm test && npm run test:godot
 
 # Live end to end with real Claude models. Skips without ANTHROPIC_API_KEY.
+# Also runs the T-07 live reviewer check (gates-live), so the manual
+# harness-live workflow covers both.
 harness-live:
 	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
 	cd server/harness && BP_LIVE=1 npm run test:live
+	$(MAKE) gates-live
 
 # T-07 gates: typecheck, mocked tests (no API key), and the real-Godot fixture
 # tests (each broken change caught at the right gate). Those need Xvfb; on a CI
