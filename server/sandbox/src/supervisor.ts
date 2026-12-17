@@ -6,7 +6,11 @@
  * the app's group can reach it) for runs of party code; the supervisor runs
  * each one inside jail.sh as a uid of its own (BP_SANDBOX_UID_BASE + slot,
  * group bpgame), never the app's, never root, and:
- *   - only for a command on its allowlist (BP_SANDBOX_COMMANDS, the image's Godot);
+ *   - only for a command on its allowlist (BP_SANDBOX_COMMANDS, the image's Godot;
+ *     kind "worker", the studio harness's tool processes (T-26e), may also run
+ *     BP_SANDBOX_WORKER_COMMANDS: bash and python3);
+ *   - read-only folders of a "worker" run may also sit under BP_SANDBOX_TOOL_ROOTS
+ *     (the harness's scripts/ci and the Genex check script), never writable;
  *   - only with folders under its allowed roots (BP_SANDBOX_ROOTS); writable
  *     ones are handed to the run's uid (group: the app's, mode 2770) and
  *     handed back to the app, links and special files removed, when it ends;
@@ -35,6 +39,8 @@ const SLOTS = Number(env.BP_SANDBOX_SLOTS ?? 256);
 const COMMANDS = new Set((env.BP_SANDBOX_COMMANDS ?? env.GODOT ?? "").split(":").filter(Boolean).map((c) => realpathOr(c)));
 const ROOTS = (env.BP_SANDBOX_ROOTS ?? "/data:/app/worlds:/tmp:/home/node/.cache/buildparty:/home/node/.local/share/godot").split(":").filter(Boolean).map((r) => realpathOr(r));
 const JAIL_ROOTS = env.BP_SANDBOX_JAILS || "/run/bp-sandbox/roots";
+const WORKER_COMMANDS = new Set((env.BP_SANDBOX_WORKER_COMMANDS ?? "/bin/bash:/usr/bin/python3").split(":").filter(Boolean).map((c) => realpathOr(c)));
+const TOOL_ROOTS = (env.BP_SANDBOX_TOOL_ROOTS ?? "/app/scripts/ci:/app/vendor/genex/src/plugins/godot/scripts").split(":").filter(Boolean).map((r) => realpathOr(r));
 
 function realpathOr(p: string): string {
   try {
@@ -76,21 +82,32 @@ function send(conn: Socket, msg: object): void {
 function vet(plan: JailPlan): void {
   checkPlan(plan);
   const cmd = realpathOr(plan.cmd);
-  if (!COMMANDS.has(cmd)) throw new Error(`command not allowed: ${plan.cmd}`);
+  const worker = plan.kind === "worker";
+  if (!COMMANDS.has(cmd) && !(worker && WORKER_COMMANDS.has(cmd))) throw new Error(`command not allowed: ${plan.cmd}`);
   for (const b of plan.binds) {
     const p = realpathOr(b.path);
     if (p !== b.path) throw new Error(`bind must be a real path: ${b.path}`);
     const system = p === dirname(cmd) || p.startsWith(`${dirname(cmd)}/`);
-    if (!under(p, ROOTS) && !system) throw new Error(`bind outside the allowed roots: ${p}`);
-    if (b.rw && system) throw new Error(`may not write the command's own folder: ${p}`);
+    const tool = worker && !b.rw && under(p, TOOL_ROOTS);
+    if (!under(p, ROOTS) && !system && !tool) throw new Error(`bind outside the allowed roots: ${p}`);
+    if (b.rw && (system || under(p, TOOL_ROOTS))) throw new Error(`may not write the command's own folder or a tool folder: ${p}`);
   }
+  if (plan.tmp !== undefined) {
+    const p = realpathOr(plan.tmp);
+    if (p !== plan.tmp || !under(p, ROOTS) || under(p, TOOL_ROOTS)) throw new Error(`/tmp folder outside the allowed roots: ${plan.tmp}`);
+  }
+}
+
+/** The folders a run may write: its rw binds and its /tmp folder (T-26e). */
+function writable(plan: JailPlan): { path: string }[] {
+  return [...plan.binds.filter((b) => b.rw), ...(plan.tmp ? [{ path: plan.tmp }] : [])];
 }
 
 function start(conn: Socket, id: number, plan: JailPlan, runEnv: Record<string, string>): void {
   vet(plan);
   const n = slot();
   const uid = UID_BASE + n;
-  for (const b of plan.binds) if (b.rw) chownTree(b.path, uid, APP_GID, true);
+  for (const b of writable(plan)) chownTree(b.path, uid, APP_GID, true);
   mkdirSync(JAIL_ROOTS, { recursive: true, mode: 0o700 });
   const root = mkdtempSync(join(JAIL_ROOTS, "r-"));
   const argv = jailArgv(plan, { root, cred: `${uid}:${GAME_GID}`, userns: false });
@@ -138,8 +155,8 @@ function finish(run: Run, code: number | null, signal: NodeJS.Signals | null): v
   watchdog.remove(run.watched);
   // Anything of that uid still alive (it cannot be: the namespace died with its init) would keep files busy; then hand the folders back.
   const removed: string[] = [];
-  for (const b of run.plan.binds) {
-    if (!b.rw || !existsSync(b.path)) continue;
+  for (const b of writable(run.plan)) {
+    if (!existsSync(b.path)) continue;
     removed.push(...sweep(b.path).map((r) => `${b.path}/${r}`));
     chownTree(b.path, APP_UID, APP_GID, false);
   }

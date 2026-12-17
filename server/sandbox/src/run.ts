@@ -55,6 +55,8 @@ export interface RunOptions {
   limits?: Partial<Limits>;
   /** Plain-words lines about the sandbox (caps hit, what a sweep removed). */
   log?: (line: string) => void;
+  /** T-26e: a host folder to mount as the run's /tmp (else a fresh tmpfs). */
+  tmp?: string;
 }
 
 /** What runGodot returns: the parts of a ChildProcess the call sites use. */
@@ -95,6 +97,17 @@ export function planRun(kind: RunKind, cmd: string, args: string[], opts: RunOpt
   const command = real(cmd.includes("/") ? resolve(cmd) : (which(cmd) ?? cmd));
   if (!command) throw new Error(`sandbox: no such command ${cmd}`);
   add(dirname(command), false);
+  const tmp = opts.tmp ? real(resolve(opts.tmp)) : undefined;
+  if (opts.tmp && (!tmp || tmp === "/")) throw new Error(`sandbox: no such folder for /tmp: ${opts.tmp}`);
+  if (kind === "worker") {
+    // T-26e: a harness tool process sees exactly the folders the harness names, never one worked out
+    // from its arguments or env (a worker can steer those), and never a network.
+    for (const w of opts.write ?? []) add(w, true);
+    for (const r of opts.read ?? []) add(r, false);
+    const cwd = opts.cwd ? real(resolve(opts.cwd)) : undefined;
+    if (cwd && !binds.some((b) => cwd === b.path || cwd.startsWith(`${b.path}/`))) throw new Error(`sandbox: worker cwd ${cwd} is not one of its folders`);
+    return { kind, cmd: command, args, cwd: cwd ?? "/tmp", binds, noNetwork: true, limits: { ...DEFAULT_LIMITS.worker, ...opts.limits }, ...(tmp ? { tmp } : {}) };
+  }
   const editor = kind !== "server";
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
@@ -127,7 +140,7 @@ export function planRun(kind: RunKind, cmd: string, args: string[], opts: RunOpt
   const cwd = opts.cwd ? real(resolve(opts.cwd)) : undefined;
   if (cwd && !binds.some((b) => cwd === b.path || cwd.startsWith(`${b.path}/`))) add(cwd, false);
   const limits = { ...DEFAULT_LIMITS[kind], ...opts.limits };
-  return { kind, cmd: command, args, cwd: cwd ?? "/tmp", binds, noNetwork: editor, limits };
+  return { kind, cmd: command, args, cwd: cwd ?? "/tmp", binds, noNetwork: editor, limits, ...(tmp ? { tmp } : {}) };
 }
 
 function which(cmd: string): string | undefined {
@@ -318,7 +331,7 @@ class LocalRun extends RunBase {
   private cleanup(): void {
     if (this.watched) watchdog.remove(this.watched);
     if (this.mode !== "userns") return;
-    for (const b of this.plan.binds) {
+    for (const b of [...this.plan.binds, ...(this.plan.tmp ? [{ path: this.plan.tmp, rw: true }] : [])]) {
       if (!b.rw) continue;
       const removed = sweep(b.path);
       if (removed.length) this.opts.log?.(`sandbox: removed ${removed.length} link(s) or special file(s) the ${this.plan.kind} run left in ${b.path}: ${removed.slice(0, 5).join(", ")}`);

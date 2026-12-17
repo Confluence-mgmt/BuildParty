@@ -16,7 +16,9 @@
 # supervisor) or stays the namespace's root (cred "-": a user namespace, CI and
 # dev), drops every capability, sets no-new-privs and execs the command.
 #
-# usage: jail.sh <new-root-dir> <cred> <cwd> [ro:<abs path>|rw:<abs path>]... -- <cmd> [args...]
+# usage: jail.sh <new-root-dir> <cred> <cwd> [tmp:<abs path>] [ro:<abs path>|rw:<abs path>]... -- <cmd> [args...]
+# tmp:<path> (T-26e, the harness's worker runs): that host folder is the
+# run's /tmp (writable) instead of a fresh tmpfs.
 # Any setup step that fails aborts the run (exit 70): never fail open.
 set -euo pipefail
 fail() { echo "jail.sh: $*" >&2; exit 70; }
@@ -65,11 +67,23 @@ done
 
 # A private /tmp first: folders given under /tmp are bound on top of it.
 mkdir -p -- "$root/tmp"
-mount -t tmpfs -o mode=1777,nosuid,nodev,size=512m tmpfs "$root/tmp" || fail "tmpfs /tmp"
+tmp_dir=""
+for s in "${specs[@]}"; do
+  case "$s" in tmp:*) [ -z "$tmp_dir" ] || fail "two tmp specs"; tmp_dir=${s#tmp:} ;; esac
+done
+if [ -n "$tmp_dir" ]; then
+  case "$tmp_dir" in *$'\n'*) fail "path with a newline" ;; /*) ;; *) fail "tmp must be absolute: $tmp_dir" ;; esac
+  case "$tmp_dir" in /|/proc|/proc/*|/sys|/sys/*|/dev|/dev/*|/run|/run/*) fail "may not use $tmp_dir as /tmp" ;; esac
+  [ -d "$tmp_dir" ] && [ ! -L "$tmp_dir" ] || fail "no such folder $tmp_dir"
+  bind rw "$tmp_dir" "$root/tmp"
+else
+  mount -t tmpfs -o mode=1777,nosuid,nodev,size=512m tmpfs "$root/tmp" || fail "tmpfs /tmp"
+fi
 
 # The run's folders, shallow first (the caller sorts them), so a deeper bind
 # is never hidden by a later bind of its parent.
 for s in "${specs[@]}"; do
+  case "$s" in tmp:*) continue ;; esac
   mode=${s%%:*}
   p=${s#*:}
   case "$mode" in ro|rw) ;; *) fail "bad spec $s" ;; esac
@@ -104,6 +118,12 @@ mount -t tmpfs -o mode=1777,nosuid,nodev,size=64m tmpfs "$root/dev/shm" || fail 
 # A fresh /proc: only this PID namespace's processes.
 mkdir -p "$root/proc"
 mount -t proc -o nosuid,nodev,noexec proc "$root/proc" || fail "mount /proc"
+# Kernel settings read-only (T-26e; as the harness's confine.sh did): as the namespace's root
+# (userns mode) a run could otherwise write some of them, e.g. its hostname.
+for p in "$root/proc/sys" "$root/proc/sysrq-trigger"; do
+  [ -e "$p" ] || continue
+  mount --bind "$p" "$p" && mount -o remount,bind,ro,nosuid,nodev,noexec "$p" || fail "read-only ${p#"$root"}"
+done
 
 # PID 1 of the namespace is a small init (already unprivileged): the kernel
 # ignores signals to a namespace's init that it has no handler for, so a

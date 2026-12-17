@@ -15,8 +15,14 @@ import { fileURLToPath } from "node:url";
 
 export const JAIL = fileURLToPath(new URL("./jail.sh", import.meta.url));
 
-export type RunKind = "server" | "export" | "import";
-export const KINDS: readonly RunKind[] = ["server", "export", "import"];
+/**
+ * "worker" (T-26e, decision 0026e): a studio harness tool process (health
+ * checks, Godot checks, the playtest gate, later the worker's own tools). It
+ * sees only the folders the harness names (no binds worked out from its
+ * arguments), never has a network, and may run a shell or Python.
+ */
+export type RunKind = "server" | "export" | "import" | "worker";
+export const KINDS: readonly RunKind[] = ["server", "export", "import", "worker"];
 
 export interface Bind {
   path: string;
@@ -45,6 +51,8 @@ export const DEFAULT_LIMITS: Record<RunKind, Limits> = {
   server: { cpuSeconds: 0, memoryMb: 768, maxProcs: 16, nproc: 512, fileMb: 256, timeoutMs: 0, nice: 0 },
   export: { cpuSeconds: 900, memoryMb: 1536, maxProcs: 16, nproc: 512, fileMb: 2048, timeoutMs: 600_000, nice: 0 },
   import: { cpuSeconds: 600, memoryMb: 1024, maxProcs: 16, nproc: 512, fileMb: 1024, timeoutMs: 300_000, nice: 0 },
+  // A whole health check (import, GUT, web export, screenshot under Xvfb) is one run: more processes than a Godot run.
+  worker: { cpuSeconds: 900, memoryMb: 4096, maxProcs: 64, nproc: 1024, fileMb: 2048, timeoutMs: 600_000, nice: 0 },
 };
 
 /** What a run needs from the jail, whoever starts it. */
@@ -54,9 +62,11 @@ export interface JailPlan {
   args: string[];
   cwd: string;
   binds: Bind[];
-  /** A network namespace with nothing in it (export, import). */
+  /** A network namespace with nothing in it (export, import, worker). */
   noNetwork: boolean;
   limits: Limits;
+  /** T-26e: a host folder mounted as the run's /tmp (writable), instead of a fresh tmpfs. */
+  tmp?: string;
 }
 
 const BAD_PATH = /^\/(proc|sys|dev|run)(\/|$)/;
@@ -72,6 +82,8 @@ export function checkPlan(p: JailPlan): void {
   for (const b of p.binds) {
     if (!abs(b.path) || BAD_PATH.test(b.path) || b.path === "/") throw new Error(`may not bind ${String(b.path)}`);
   }
+  if (p.tmp !== undefined && (!abs(p.tmp) || BAD_PATH.test(p.tmp) || p.tmp === "/")) throw new Error(`may not use ${String(p.tmp)} as /tmp`);
+  if (p.kind === "worker" && !p.noNetwork) throw new Error("worker runs never have a network");
   const atLeastOne = new Set<keyof Limits>(["memoryMb", "maxProcs", "nproc", "fileMb"]);
   for (const k of Object.keys(DEFAULT_LIMITS.server) as (keyof Limits)[]) {
     const v = p.limits?.[k];
@@ -116,7 +128,7 @@ export function jailArgv(plan: JailPlan, opts: { root: string; cred: string; use
     "--",
   ];
   const nice = l.nice ? ["nice", "-n", String(Math.floor(l.nice)), "--"] : [];
-  const specs = orderBinds(plan.binds).map((b) => `${b.rw ? "rw" : "ro"}:${b.path}`);
+  const specs = [...(plan.tmp ? [`tmp:${plan.tmp}`] : []), ...orderBinds(plan.binds).map((b) => `${b.rw ? "rw" : "ro"}:${b.path}`)];
   return [...ns, "--", "bash", JAIL, opts.root, opts.cred, plan.cwd, ...specs, "--", ...caps, ...nice, plan.cmd, ...plan.args];
 }
 

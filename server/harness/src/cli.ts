@@ -6,6 +6,7 @@ import { ClaudeJudge, ClaudeLead, ClaudeWorker } from "./claude.ts";
 import { GodotChecks } from "./checks.ts";
 import { FakeChecks, FakeJudge, FakeLead, FakeWorker } from "./fake.ts";
 import { runHarness, type HarnessDeps } from "./harness.ts";
+import { realWorkers, workerIsolation } from "./sandbox.ts";
 
 const USAGE = `usage: harness run --game <dir> --task "<text>" [options]
 
@@ -19,8 +20,12 @@ const USAGE = `usage: harness run --game <dir> --task "<text>" [options]
   --no-merge          do not merge a passing copy back into the game
   --keep              keep worker copies
   --fake              fake models and checks (no API key, no Godot)
-  --allow-unisolated  run checks even where Linux namespaces are unavailable
-                      (network and filesystem confinement then not enforced)
+  --allow-unisolated  run checks even where worker tool processes cannot be
+                      isolated (dev laptops only: refused with BP_WORKERS=real
+                      and in production)
+
+Exit codes: 0 passed, 1 failed, 2 usage error, 3 real workers refused because
+worker tool processes cannot be isolated here (T-26e).
 `;
 
 export async function main(argv: string[]): Promise<number> {
@@ -67,6 +72,15 @@ export async function main(argv: string[]): Promise<number> {
       checks: new FakeChecks(),
     };
   } else {
+    // T-26e: real workers' tool processes run only in the workspace jail. Never silently without it.
+    const iso = workerIsolation();
+    if (!iso.ok && (realWorkers() || !values["allow-unisolated"])) {
+      process.stderr.write(
+        `harness: refusing to run real workers: worker tool processes cannot be isolated here (${iso.why}). ` +
+          `Use --fake for a dry run${realWorkers() ? "" : ", or --allow-unisolated on a dev machine"}.\n`,
+      );
+      return 3;
+    }
     if (!process.env.ANTHROPIC_API_KEY) {
       process.stderr.write("ANTHROPIC_API_KEY is not set. Use --fake for a dry run.\n");
       return 2;
