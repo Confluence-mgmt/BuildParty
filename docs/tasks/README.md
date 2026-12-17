@@ -16,3 +16,64 @@ and does nothing outside it. Template:
 ```
 
 The `Allowed protected paths:` line is read by `.claude/hooks/guard.py`.
+
+## Index
+
+Every new task file adds a line here, or `ci` fails (`tests/test_docs.py`).
+
+- [T-01-scaffold.md](T-01-scaffold.md): T-01: Scaffold the repo
+- [T-02-godot-ci.md](T-02-godot-ci.md): T-02: Godot headless CI
+- [T-03-vendor.md](T-03-vendor.md): T-03: Vendor Summer skills and templates plus the Genex Godot plugin
+- [T-04-preview.md](T-04-preview.md): T-04: Hosted web preview per merge
+- [T-04b-preview-deploy-proof.md](T-04b-preview-deploy-proof.md): T-04b: Prove the Cloudflare preview deploy
+- [T-05-harness.md](T-05-harness.md): T-05: Agent harness (lead plus workers, sandbox, judge)
+- [T-05b-ci-followups.md](T-05b-ci-followups.md): T-05b: Live harness workflow, Godot cache and checksum pins
+- [T-06-question-flow.md](T-06-question-flow.md): T-06: Solo question flow that writes GameSoul.md
+- [T-07-gates.md](T-07-gates.md): T-07: Reviewer and playtester gates in the product
+- [T-08-e2e.md](T-08-e2e.md): T-08: End to end, from idea to a hosted playable game
+- [T-08b-live-runs.md](T-08b-live-runs.md): T-08b: Live studio runs and the M1 sign-off
+- [T-08c-input-demos.md](T-08c-input-demos.md): T-08c: input demos so the playtester can see a mechanic work (dry only)
+- [T-09-protocol-board.md](T-09-protocol-board.md): T-09: shared protocol and Board core library
+- [T-10-party-server.md](T-10-party-server.md): T-10: party server (Colyseus PartyRoom, persistence, invites)
+- [T-11-web-client.md](T-11-web-client.md): T-11: web client (join, lobby, Board, buddy chat)
+- [T-12-buddy.md](T-12-buddy.md): T-12: buddy agent (one per friend)
+- [T-13-director.md](T-13-director.md): T-13: Director agent and group modes (ideate together)
+- [T-14-realize.md](T-14-realize.md): T-14: realize together (questions, style vote, lanes, plan approval)
+- [T-15-integration.md](T-15-integration.md): T-15: wire M2 together, with a three-friend end-to-end test
+- [T-15b-director-handoff.md](T-15b-director-handoff.md): T-15b: Director hand-off fixes
+- [T-15c-apt-flake.md](T-15c-apt-flake.md): T-15c: fix the CI apt 403 flake
+- [T-16-feedback.md](T-16-feedback.md): T-16: playtest feedback loop and version rollback
+- [T-17-deploy-readiness.md](T-17-deploy-readiness.md): T-17: Deploy readiness (Docker image, compose, deploy workflow)
+- [T-18-netcode.md](T-18-netcode.md): T-18: game netcode foundation (Net autoload + multiplayer smoke)
+- [T-19-kits.md](T-19-kits.md): T-19: multiplayer genre kits
+- [T-20-hot-reload.md](T-20-hot-reload.md): T-20: hot reload into the live world
+- [T-20b-live-wiring.md](T-20b-live-wiring.md): T-20b: wire hot reload into the party server and players' worlds
+- [T-21-callouts.md](T-21-callouts.md): T-21: call-outs ("that's not how I imagined it")
+- [T-22-gamehost.md](T-22-gamehost.md): T-22: game server manager + hosting adapters
+- [T-23-merge-queue.md](T-23-merge-queue.md): T-23: live merge queue for many lanes at once
+- [T-24-worlds.md](T-24-worlds.md): T-24: persistent worlds (save, sleep, continue tomorrow)
+- [T-24b-kit-worlds.md](T-24b-kit-worlds.md): T-24b: persistent worlds on the multiplayer kits
+- [T-24c-arena-flake.md](T-24c-arena-flake.md): T-24c: fix the flaky arena save test, and harden call-out tests
+- [T-24d-ticket-identity.md](T-24d-ticket-identity.md): T-24d: game servers derive member identity from the world ticket, never from the client
+- [T-25-assets.md](T-25-assets.md): T-25: asset router (2D first) and real style frames
+- [T-26-world-e2e.md](T-26-world-e2e.md): T-26: M3 integration: three friends build live, end to end
+- [T-26b-secrets.md](T-26b-secrets.md): T-26b: game processes never see app secrets, plus four small fixes
+- [T-27-accounts.md](T-27-accounts.md): T-27: accounts (passkeys) + claiming guest identities
+- [T-28-game-store.md](T-28-game-store.md): T-28: game store (one git repo per game) + export
+- [T-29-gallery.md](T-29-gallery.md): T-29: gallery and recipe pages
+- [T-30-remix.md](T-30-remix.md): T-30: remix a public game as your base
+- [T-30b-remix-snapshot.md](T-30b-remix-snapshot.md): T-30b: remix leaks private files and private world saves (real bugs)
+- [T-31-publish-safety.md](T-31-publish-safety.md): T-31: publish safety, content levels, reports
+- [T-31b-gallery-safety-fixes.md](T-31b-gallery-safety-fixes.md): T-31b: gallery and safety bug fixes
+- [T-32a-security.md](T-32a-security.md): T-32a: security hardening (accounts, game host, call-outs, game store)
+- [T-32b-edge-cases-budget.md](T-32b-edge-cases-budget.md): T-32b: session edge cases + cost visibility
+- [T-32c-budget-gaps.md](T-32c-budget-gaps.md): T-32c: budget accounting gaps (follow-up to T-32b)
+- [T-33-m4-e2e.md](T-33-m4-e2e.md): T-33: M4 integration: publish, discover, remix, republish
+- [T-39-observability.md](T-39-observability.md): T-39: observability
+- [T-40-backups.md](T-40-backups.md): T-40: backups + restore drill
+- [T-41-rate-limits.md](T-41-rate-limits.md): T-41: rate-limit and abuse audit across all routes
+- [T-42-legal.md](T-42-legal.md): T-42: legal and licence pages (drafts for Mike's lawyer)
+- [T-43-onboarding.md](T-43-onboarding.md): T-43: onboarding and first-run polish
+- [T-49-docs-rule.md](T-49-docs-rule.md): T-49: make "document everything" a repo rule
+- [T-48-usage-not-budget.md](T-48-usage-not-budget.md): T-48: show usage, not budget (no money talk to players)
+- [T-51-lane-disagreements.md](T-51-lane-disagreements.md): T-51: lane disagreements follow the spec (owners, then leader or vote)

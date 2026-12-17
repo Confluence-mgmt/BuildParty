@@ -1,0 +1,16 @@
+# T-48 strings check allowlist: legitimate money words in scanned files.
+# One per line: <path>: <substring of the flagged text>  # why
+# Keep each entry narrow and give a reason.
+
+# Regex replacement groups, not money.
+app/web/party/src/lib/callout.ts: $1 $2  # "$1 $2" is a regex backreference
+server/agents/callout/src/route.ts: $1 $2  # "$1 $2" is a regex backreference
+
+# The asset worker's own prompt: it never talks to players, and it has to know its image allowance.
+agents/asset-maker/AGENT.md: within the party's image budget  # worker-only prompt
+agents/asset-maker/AGENT.md: **Stay within the budget.**  # worker-only prompt
+agents/asset-maker/AGENT.md: BP_ASSET_BUDGET_USD  # worker-only prompt, env var name
+agents/asset-maker/AGENT.md: seed, cost and license note  # worker-only prompt (manifest field)
+
+# Admin-only: the raise route answers this error to the admin's dollar controls.
+server/budget/src/meter.ts: the budget must be between $0 and $10,000  # admin raise route error

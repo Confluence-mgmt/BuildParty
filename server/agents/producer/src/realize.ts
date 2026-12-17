@@ -20,7 +20,8 @@ import { validate } from "../../../flow/src/schema.ts";
 import { carryDirectorLines } from "./handoff.ts";
 import { boardTaskId, HarnessAdapter, laneAgent, type HarnessRunner } from "./adapter.ts";
 import { existsSync, readFileSync } from "node:fs";
-import { admitted, budgets, meteredRunner, usd, withCost } from "../../../budget/src/index.ts";
+import { admitted, budgets, meteredRunner, withCost } from "../../../budget/src/index.ts";
+import { aboutTime, buildMinutes, plural, resetDate } from "../../../budget/src/words.ts";
 import { chatAsks, partyActions } from "../../buddy/src/asks.ts";
 import { readConsent } from "../../buddy/src/words.ts";
 import { scopeLog } from "./scope.ts";
@@ -119,7 +120,7 @@ export class RealizeSession {
       // (else a waiting job could start in the gap where the finished one counts neither as held nor as spent).
       const runner = admitted(meteredRunner(o.harness.runner, partyId), partyId, (c) => {
         const lane = this.board().lanes.find((l) => l.id === c.laneId);
-        this.o.link.act("pushStatus", { agent: laneAgent(c.laneId), text: `${lane?.name ?? c.laneId}: waiting for budget (the host can raise it)`.slice(0, 280), pct: 0 });
+        this.o.link.act("pushStatus", { agent: laneAgent(c.laneId), text: `${lane?.name ?? c.laneId}: paused until building resumes`.slice(0, 280), pct: 0 });
       });
       this.adapter = new HarnessAdapter(o.link, { gameDir: o.gameDir, outDir: o.harness.outDir, runner, emit: (e) => this.emit(e), paused: (laneId) => this.paused.has(laneId) });
     }
@@ -699,7 +700,7 @@ export class RealizeSession {
     if (!this.adapter || this.stage !== "approved") throw new Error("nothing to build: approve the plan with a harness attached");
     this.stage = "building";
     try {
-      // T-32b: a big job states its cost first and waits for the host's yes.
+      // T-32b: a big job asks the host first (T-48: in plain words, no money).
       await this.cost(() => this.confirmCost(this.adapter!.pending.length));
       await this.cost(() => this.adapter!.runAll());
     } finally {
@@ -729,12 +730,14 @@ export class RealizeSession {
     const { id, answer } = meter.ask({ what: `Build ${tasks} task${tasks === 1 ? "" : "s"}`, usd: est, jobs: tasks, memberId: host });
     this.costAsk = id;
     this.emit({ type: "cost-estimate", usd: est, tasks, askId: id });
+    // T-48: plain words, never money. The estimate stays on the meter (admin pages show it in dollars).
     const left = meter.view().remainingUsd;
-    const over = est > left ? ` That's more than the ${usd(left)} left, so the last tasks will wait until you raise the budget.` : "";
-    this.o.link.act("pushStatus", { agent: "producer", text: `Waiting for ${hostName}'s OK: about ${usd(est)} for ${tasks} tasks`.slice(0, 280), pct: 0 });
-    const changed = reask ? ` The estimate changed since you said yes (was about ${usd(again.was!)}).` : "";
-    this.o.link.say(host, `Before the studio starts: this build is ${tasks} task${tasks === 1 ? "" : "s"}, about ${usd(est)} (around ${usd(per)} each).${changed} Go ahead? Say "yes", "not now" to hold it, or "cancel".${over}`);
-    for (const m of st.members) if (m.id !== host) this.o.link.say(m.id, `The build is about ${usd(est)} for ${tasks} tasks. Waiting for ${hostName}'s OK.`);
+    const over = est > left ? ` Some of it will wait until building resumes on ${resetDate()}.` : "";
+    const time = aboutTime(buildMinutes(tasks, Math.max(1, st.lanes.length)));
+    this.o.link.act("pushStatus", { agent: "producer", text: `Waiting for ${hostName}'s OK on a big build (${plural(tasks, "task")})`.slice(0, 280), pct: 0 });
+    const changed = reask ? " It grew since you said yes." : "";
+    this.o.link.say(host, `Before the studio starts: this is a big one, ${plural(tasks, "task")}, so it'll take a while (${time}).${changed} Go ahead? Say "yes", "not now" to hold it, or "cancel".${over}`);
+    for (const m of st.members) if (m.id !== host) this.o.link.say(m.id, `This build is a big one (${plural(tasks, "task")}). Waiting for ${hostName}'s OK.`);
     chatAsks.open(partyId, {
       id,
       memberId: host,
@@ -747,7 +750,7 @@ export class RealizeSession {
         const c = /^\s*(not now|later|hold|wait)\b/i.test(text) ? "no" : readConsent(text);
         if (c === "unclear") return false;
         const r = meter.answer(id, host, c === "yes");
-        if (r.ok && c === "no") this.o.link.say(host, `OK, holding the build. Say "yes" when you want it (or approve it on the budget meter), or "cancel" to drop it.`);
+        if (r.ok && c === "no") this.o.link.say(host, `OK, holding the build. Say "yes" when you want it (or answer it in the Party tab), or "cancel" to drop it.`);
         return r.ok;
       },
     });

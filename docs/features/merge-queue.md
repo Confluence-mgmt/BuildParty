@@ -120,7 +120,7 @@ All mocked. No live model run.
 - Votes are counted per member; a vote from someone outside the party is
   ignored.
 
-## Borrowed
+## Borrowed from
 
 - The three-way, separate-hunks merge is T-23's `merge3` (line LCS).
 - "Owners, then leader or vote" is the spec's rule; the vote reuses the

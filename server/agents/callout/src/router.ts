@@ -375,7 +375,7 @@ export class CalloutRouter {
         // T-32b/T-32c: the fix waits in line while its estimate does not fit in what is left of the budget.
         const meter = budgets.party(st.party.id);
         const job = { what: task.title, laneId: task.laneId, taskId: task.id };
-        if (meter.wouldWait(job)) this.o.act("pushStatus", { agent: `lane:${task.laneId}`, text: `${task.title.slice(0, 200)}: waiting for budget (the host can raise it)`, pct: 0 });
+        if (meter.wouldWait(job)) this.o.act("pushStatus", { agent: `lane:${task.laneId}`, text: `${task.title.slice(0, 200)}: paused until building resumes`, pct: 0 });
         // T-32c: the fix holds its estimate until it ends; release frees it (its recorded cost frees it too).
         const release = await meter.admit(job);
         const doing = this.o.act("setTaskStatus", { taskId: task.id, status: "doing" });
