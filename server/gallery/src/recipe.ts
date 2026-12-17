@@ -68,6 +68,28 @@ const PATTERNS: RegExp[] = [
   /\bfal[_-]?key[_-]?[A-Za-z0-9:_-]{16,}/gi,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
 ];
+/** High-confidence secrets (provider keys, private keys): a publish with one of these in a file is refused. */
+const KEY_PATTERNS = PATTERNS.slice(1);
+
+/** The first key-shaped string in a text, if any (not emails: license files carry those). */
+export function findKey(text: string): string | undefined {
+  for (const p of KEY_PATTERNS) {
+    const m = new RegExp(p.source, p.flags.replace("g", "")).exec(text);
+    if (m) return m[0];
+  }
+  return undefined;
+}
+
+/** True when the bytes look like text (no NUL in the first 8 KB). */
+export function isText(b: Buffer): boolean {
+  return !b.subarray(0, 8192).includes(0);
+}
+
+/** A recipe file for a download by someone outside the party: text scrubbed, images as they are. */
+export function scrubFile(body: Buffer): Buffer {
+  return isText(body) ? Buffer.from(scrub(body.toString("utf8"))) : body;
+}
+
 /** "api_key = abc", "token: abc", "password=abc": keep the label, hide the value. */
 const LABELLED = /\b((?:[A-Za-z0-9]+[_-])*(?:api[_-]?key|secret|token|password|passwd|bearer|authorization))(\s*[:=]\s*|\s+)("[^"\n]*"|'[^'\n]*'|[^\s,;]+)/gi;
 /** Long random-looking strings (party tokens are 43 base64url characters); plain hex (commit ids) and words stay. */

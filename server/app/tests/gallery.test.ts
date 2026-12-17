@@ -7,11 +7,12 @@
  */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GameStore, LocalObjectStore } from "../../gamestore/src/index.ts";
-import { assertNoSecrets, madeGame, PNG_1PX } from "../../gallery/tests/fixtures.ts";
+import { assertNoSecrets, madeGame, PNG_1PX, write } from "../../gallery/tests/fixtures.ts";
 import type { PublishChecks } from "../../gallery/src/index.ts";
 import { Browser } from "../../auth/tests/helpers.ts";
 import { createPartyServer, type PartyServer } from "../src/server.ts";
@@ -234,7 +235,8 @@ test("visibility matrix: private, link and public for logged-out, guest, strange
   assert.equal((await anon(`/games/link-game/export?version=bp-v2`)).status, 403);
   assert.equal((await anon(`/games/link-game/export?version=bp-v2&k=${linkKey}`)).status, 200);
   assert.equal((await anon(`/games/secret-game/export?version=bp-v2`)).status, 403);
-  // A private game has no Remix button.
+  // A private game has no Remix button and no Download link.
+  assert.equal((await ana.req("GET", "/api/gallery/secret-game")).json.game.downloadUrl, undefined);
   assert.equal((await ana.req("GET", "/api/gallery/secret-game")).json.game.remixUrl, undefined);
 
   // Owner switches visibility; hidden (T-31) shows only to owner and admin.
@@ -311,7 +313,8 @@ test("unpublish: gone for everyone but the host, then publish again; a remix kee
   games.tag("caves-remix-2", "bp-v1");
   assert.equal((await publish(ana, "caves-remix-2", { version: "bp-v1", title: "Caves remix" })).status, 201);
   let credits = (await anon("/api/gallery/caves-remix-2")).json.game.credits;
-  assert.deepEqual(credits.map((c: { gameId: string; status: string; title: string }) => [c.gameId, c.status, c.title]), [["link-game", "ok", "Link game"]]);
+  assert.deepEqual(credits.map((c: { gameId: string; status: string; title: string }) => [c.gameId, c.status, c.title]), [["link-game", "ok", "a friends' game"]], "a link-only original's title stays private");
+  assert.equal(credits[0].url, undefined);
 
   assert.equal((await ben.req("POST", "/api/gallery/link-game/unpublish", {})).status, 403);
   assert.equal((await cy.req("POST", "/api/gallery/link-game/unpublish", {})).status, 403);
@@ -322,7 +325,7 @@ test("unpublish: gone for everyone but the host, then publish again; a remix kee
   assert.equal((await ana.req("GET", "/api/gallery/link-game")).json.game.unpublished, true);
   assert.equal((await anon(`/games/link-game/export?version=bp-v2&k=${k}`)).status, 403);
   credits = (await anon("/api/gallery/caves-remix-2")).json.game.credits;
-  assert.deepEqual(credits.map((c: { status: string; title: string }) => [c.status, c.title]), [["removed", "Link game"]]);
+  assert.deepEqual(credits.map((c: { status: string; title: string }) => [c.status, c.title]), [["removed", "a friends' game"]]);
   assert.equal((await ana.req("GET", "/api/gallery/mine")).json.games.find((x: { gameId: string }) => x.gameId === "link-game").published.live, false);
 
   // The admin can unpublish too; the host publishes again.
@@ -359,4 +362,127 @@ test("a new cover through the asset router (keyless placeholder), then keep it o
   assert.equal(png.readUInt32BE(20), 630);
   const again = await publish(ana, "glow-caves", { cover: "keep" });
   assert.equal(again.json.game.coverUrl, r.json.game.coverUrl);
+});
+
+/** Every file of a zip, unpacked, as text. */
+function unzipText(zip: Buffer): Map<string, string> {
+  const d = mkdtempSync(join(tmpdir(), "bp-gallery-zip-"));
+  writeFileSync(join(d, "x.zip"), zip);
+  const out = join(d, "out");
+  assert.equal(spawnSync("unzip", ["-q", join(d, "x.zip"), "-d", out]).status, 0);
+  const files = new Map<string, string>();
+  const walk = (dir: string, rel: string) => {
+    for (const f of readdirSync(dir)) {
+      const full = join(dir, f);
+      if (statSync(full).isDirectory()) walk(full, `${rel}${f}/`);
+      else files.set(`${rel}${f}`, readFileSync(full, "utf8"));
+    }
+  };
+  walk(out, "");
+  return files;
+}
+
+test("downloads: a public download has the recipe scrubbed, the party's own export keeps it", async () => {
+  const g = (await anon("/api/gallery/glow-caves")).json.game;
+  const pub = await fetch(base + g.downloadUrl);
+  assert.equal(pub.status, 200);
+  const files = unzipText(Buffer.from(await pub.arrayBuffer()));
+  assert.ok(files.has("project.godot") || [...files.keys()].some((f) => f.endsWith("project.godot")), [...files.keys()].join(","));
+  const soul = [...files].find(([f]) => f.endsWith("recipe/GameSoul.md"));
+  assert.ok(soul, "the recipe is in the download");
+  assert.match(soul![1], /^# Glow Caves/);
+  for (const [f, text] of files) assertNoSecrets(text, `public download ${f}`);
+  // The party that made it gets its own files back unchanged (T-28).
+  const own = await fetch(`${base}/games/glow-caves/export?version=bp-v2&party=${partyId}`, { headers: { authorization: `Bearer ${benMemberToken}` } });
+  assert.equal(own.status, 200);
+  const ownSoul = [...unzipText(Buffer.from(await own.arrayBuffer()))].find(([f]) => f.endsWith("recipe/GameSoul.md"))!;
+  assert.match(ownSoul[1], /sk-ant-api03-PLANTED/);
+});
+
+test("publish refuses a version whose project files hold a secret key", async () => {
+  madeGame(games, "keyed-game", { playDir: config.playDir, parties: [partyId] });
+  write(games.workspaceDir("keyed-game"), "player.gd", "extends Node2D\nconst KEY = \"sk-ant-api03-PLANTEDsecretKEY1234567890abcdef\"\n");
+  games.commit("keyed-game", "Oops, a key");
+  games.tag("keyed-game", "bp-v3");
+  write(config.playDir, "keyed-game--v3/index.html", "<p>v3</p>");
+  const r = await publish(ana, "keyed-game", { version: "bp-v3", title: "Keyed" });
+  assert.equal(r.status, 422, JSON.stringify(r.json));
+  assert.deepEqual(r.json.issues.map((i: { field: string }) => i.field), ["player.gd"]);
+  assertNoSecrets(JSON.stringify(r.json), "publish refusal");
+  assert.equal((await anon("/api/gallery/keyed-game")).status, 404);
+  // The version before the key is fine.
+  assert.equal((await publish(ana, "keyed-game", { version: "bp-v2", title: "Keyed" })).status, 201);
+});
+
+test("builds, style frames and covers follow visibility, hiding and unpublishing; party builds of a published game are sandboxed", async () => {
+  madeGame(games, "rot-game", { playDir: config.playDir, parties: [partyId] });
+  assert.equal((await publish(ana, "rot-game", { title: "Rot game" })).status, 201);
+  const urls = async () => {
+    const g = (await ana.req("GET", "/api/gallery/rot-game")).json.game;
+    const r = (await ana.req("GET", "/api/gallery/rot-game/recipe")).json.recipe;
+    return { play: g.playUrl as string, cover: g.coverUrl as string, frame: r.styleFrames[0].url as string };
+  };
+  const status = async (path: string, b?: Browser) => (b ? (await b.req("GET", path)).status : (await anon(path)).status);
+  const pub = await urls();
+  for (const u of Object.values(pub)) assert.equal(await status(u), 200, u);
+
+  // The party's own /play folders of a published game run sandboxed too.
+  for (const folder of ["rot-game--v2", "rot-game--v1"]) {
+    const r = await anon(`/play/${folder}/index.html`);
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get("content-security-policy") ?? "", /^sandbox allow-scripts/, folder);
+  }
+
+  // Narrowing to private: the old build and frame URLs stop working, the cover needs a maker.
+  assert.equal((await ana.req("POST", "/api/gallery/rot-game/visibility", { visibility: "private" })).status, 200);
+  const priv = await urls();
+  assert.notEqual(priv.play, pub.play);
+  assert.equal(await status(pub.play), 404);
+  assert.equal(await status(pub.frame), 404);
+  assert.equal(await status(priv.play), 200, "the new key works for whoever the page gives it to");
+  assert.equal(await status(priv.cover), 404);
+  assert.equal(await status(priv.cover, cy), 404);
+  assert.equal(await status(priv.cover, ben), 200);
+  assert.match((await ana.req("GET", priv.cover)).headers.get("cache-control") ?? "", /private/);
+
+  // Hidden: nothing for anyone but the owner and admin, even with a current URL.
+  assert.equal((await ana.req("POST", "/api/gallery/rot-game/visibility", { visibility: "public" })).status, 200);
+  const before = await urls();
+  app.gallery!.control.setHidden("rot-game", true);
+  assert.equal(await status(before.play), 404);
+  assert.equal(await status(before.frame), 404);
+  assert.equal(await status(before.cover), 404);
+  assert.equal(await status(before.cover, ben), 404);
+  assert.equal(await status(before.cover, ana), 200);
+  assert.equal(await status(before.cover, dee), 200);
+  app.gallery!.control.setHidden("rot-game", false);
+
+  // Unpublished: the same.
+  const live = await urls();
+  assert.equal(await status(live.play), 200);
+  assert.equal((await ana.req("POST", "/api/gallery/rot-game/unpublish", {})).status, 204);
+  assert.equal(await status(live.play), 404);
+  assert.equal(await status(live.cover), 404);
+  assert.equal(await status(live.cover, ana), 200);
+});
+
+test("plays: one per account even without the viewer cookie, and a cap per address per game per day", async () => {
+  madeGame(games, "cap-game", { playDir: config.playDir, parties: [partyId] });
+  assert.equal((await publish(ana, "cap-game", { title: "Cap game" })).status, 201);
+  assert.equal((await cy.req("POST", "/api/gallery/cap-game/play", {})).json.counted, true);
+  cy.cookies.delete("bp_viewer");
+  assert.equal((await cy.req("POST", "/api/gallery/cap-game/play", {})).json.counted, false, "the same account");
+  let plays = 1;
+  for (let i = 0; i < 19; i++) {
+    const r = await new Browser(base).req("POST", "/api/gallery/cap-game/play", {});
+    assert.equal(r.json.counted, true, `viewer ${i}`);
+    plays = r.json.plays;
+  }
+  assert.equal(plays, 20);
+  const over = await new Browser(base).req("POST", "/api/gallery/cap-game/play", {});
+  assert.deepEqual(over.json, { counted: false, plays: 20 }, "a 21st cookie from the same address is not counted");
+  // Another game from the same address still counts.
+  madeGame(games, "cap-game-2", { playDir: config.playDir, parties: [partyId] });
+  assert.equal((await publish(ana, "cap-game-2", { title: "Cap game two" })).status, 201);
+  assert.equal((await new Browser(base).req("POST", "/api/gallery/cap-game-2/play", {})).json.counted, true);
 });

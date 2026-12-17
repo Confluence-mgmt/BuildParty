@@ -20,7 +20,8 @@
  */
 import type { GameStore } from "../../gamestore/src/index.ts";
 import { mountExport } from "./export.ts";
-import { createGallery, type Gallery, type GalleryDeps } from "../../gallery/src/index.ts";
+import { createGallery, scrubFile, type Gallery, type GalleryDeps } from "../../gallery/src/index.ts";
+import { clientAddress, parseTrustedProxy } from "../../auth/src/index.ts";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import express, { type Request, type Response } from "express";
@@ -176,6 +177,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     lastPlayed: opts.lastPlayed,
   });
 
+  const trustedProxy = parseTrustedProxy(process.env.TRUSTED_PROXY);
   // T-29: the gallery, on the same database; who made a game comes from its parties.
   const boardOf = (partyId: string) =>
     (matchMaker.getLocalRoomById(partyId) as PartyRoom | undefined)?.party.state ?? Party.restore(store, partyId, config.snapshotEvery)?.state;
@@ -200,6 +202,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
           },
         },
         playDir: config.playDir,
+        clientKey: (req) => clientAddress(req, trustedProxy),
         playtestsDir: join(config.gamesDir, "..", "playtests"),
         webDir: config.webDir ? resolve(config.webDir) : undefined,
         publicUrl: config.publicUrl,
@@ -244,7 +247,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     express: (app) => {
       // T-21: call-outs carry a screenshot, so they have their own body limit (before the 16 KB parser).
       mountCallouts(app, { store, gamesDir: config.gamesDir, ensureRoom, rate: opts.calloutRate });
-      if (opts.gameStore) mountExport(app, { store, games: opts.gameStore, ensureRoom, allow: gallery ? (id, req) => gallery.allowExport(id, req) : undefined });
+      if (opts.gameStore) mountExport(app, { store, games: opts.gameStore, ensureRoom, allow: gallery ? (id, req) => gallery.allowExport(id, req) : undefined, publicRecipe: (_path, body) => scrubFile(body) });
       app.use(express.json({ limit: "16kb" }));
       // T-20b: patch files for the worlds' Reload addon, members only.
       if (opts.live) {
@@ -373,6 +376,15 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
 
       // /play alone is the old way in; the games friends published are in the gallery (T-29).
       app.get(["/play", "/play/"], (_req, res) => void res.redirect(302, "/gallery"));
+      // T-29: a game in the gallery is played by strangers, so its party builds
+      // (/play/<slug>/ and /play/<slug>--v<n>/) never run with the site's origin either.
+      if (gallery) {
+        app.use("/play/:folder", (req, res, next) => {
+          const slug = String(req.params.folder).replace(/--v\d+$/, "");
+          if (gallery.store.get(slug)) res.set("content-security-policy", gallery.buildCsp);
+          next();
+        });
+      }
       // A party's build (T-15). Plain files; nothing here is secret (the party's own game).
       app.use("/play", express.static(config.playDir, { index: "index.html" }));
       // An unknown play link is a 404, not the web app.

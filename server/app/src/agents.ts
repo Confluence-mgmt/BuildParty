@@ -754,7 +754,7 @@ export class PartyAgents implements BuddyGateway {
       gameDir,
       slug,
       store: new FileFeedbackStore(join(config.gamesDir, "..", "playtests", `${slug}.json`)),
-      preview: this.deps.preview ?? storedPreview(new LocalPreview(config.playDir), this.deps.gameStore, config.playDir, (l) => this.log(l)),
+      preview: storedPreview(this.deps.preview ?? new LocalPreview(config.playDir), this.deps.gameStore, config.playDir, (l) => this.log(l)),
       lanes: () => {
         const focus = new Map((this.realize?.plan?.lanes ?? []).map((l) => [l.id, l.focus]));
         return this.link.board().lanes.map((l) => ({ id: l.id, name: l.name, focus: focus.get(l.id) }));

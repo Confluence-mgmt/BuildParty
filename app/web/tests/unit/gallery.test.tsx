@@ -140,7 +140,7 @@ describe("game page", () => {
     const frame = screen.getByTitle("Glow Caves (playing)");
     expect(frame).toHaveAttribute("src", page.playUrl);
     expect(frame.getAttribute("sandbox")).toBe("allow-scripts allow-pointer-lock allow-popups");
-    expect(a.play).toHaveBeenCalledWith("glow-caves", "key1");
+    expect(a.play).toHaveBeenCalledWith("glow-caves", { k: "key1", seat: undefined });
   });
 
   it("shows makers, the remix chain (removed originals too), versions, Remix, Download and Report", async () => {

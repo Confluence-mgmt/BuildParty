@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { newStore } from "../../gamestore/tests/helpers.ts";
-import { buildRecipe, funScore, genreOf, nameOf, pitchOf, scrub } from "../src/recipe.ts";
-import { assertNoSecrets, madeGame } from "./fixtures.ts";
+import { buildRecipe, findKey, funScore, genreOf, isText, nameOf, pitchOf, scrub, scrubFile } from "../src/recipe.ts";
+import { assertNoSecrets, madeGame, PNG_1PX } from "./fixtures.ts";
 
 test("redaction: the recipe has the how-it-was-made parts and none of the private ones", () => {
   const { store } = newStore();
@@ -57,4 +57,14 @@ test("GameSoul helpers and the fun score", () => {
   assert.equal(genreOf(soul), "Platformer");
   assert.equal(funScore([{ n: 1, notes: [{ fun: 3 }] }, { n: 2, notes: [{ fun: 4 }, {}] }]), 3.5);
   assert.equal(funScore([]), undefined);
+});
+
+test("findKey and scrubFile: keys in project text files are found and scrubbed, binaries are untouched", () => {
+  assert.ok(findKey("var k = 'sk-ant-api03-PLANTEDsecretKEY1234567890abcdef'"));
+  assert.equal(findKey("extends Node2D\n# commit 1a2b3c4d5e6f\n"), undefined);
+  const out = scrubFile(Buffer.from("Ask ana.private@example.com, key AKIAPLANTED000000000\n")).toString("utf8");
+  assertNoSecrets(out, "scrubFile");
+  assert.match(out, /^Ask /);
+  assert.equal(isText(PNG_1PX), false);
+  assert.deepEqual(scrubFile(PNG_1PX), PNG_1PX);
 });

@@ -28,8 +28,11 @@ export function injectMeta(html: string, m: PageMeta): string {
     m.image ? `<meta name="twitter:image" content="${e(m.image)}">` : "",
     m.noindex ? `<meta name="robots" content="noindex">` : "",
   ].filter(Boolean);
-  let out = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${e(m.title)}</title>`);
-  if (!/<title>/i.test(out)) tags.unshift(`<title>${e(m.title)}</title>`);
-  out = out.replace(/<\/head>/i, `${tags.join("\n    ")}\n  </head>`);
+  // Function replacers: "$&", "$'" and "$`" in a title or pitch stay literal text.
+  const title = `<title>${e(m.title)}</title>`;
+  let out = html.replace(/<title>[\s\S]*?<\/title>/i, () => title);
+  if (!/<title>/i.test(out)) tags.unshift(title);
+  const head = `${tags.join("\n    ")}\n  </head>`;
+  out = out.replace(/<\/head>/i, () => head);
   return out;
 }

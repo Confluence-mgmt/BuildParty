@@ -45,7 +45,13 @@ A guest proves their seat with the party's member or host token
 (`Authorization: Bearer`, `?party=`), the same proof the export uses. "No" is
 always a 404, never a 403, so a private game's existence is not told.
 Downloads follow the same rule for the published version only (the T-28
-export's `allow` hook); party tokens keep working as before.
+export's `allow` hook), never for private games; party tokens keep working as
+before. A download by anyone outside the making party gets the recipe files
+scrubbed the same way as the recipe page, and publishing is refused (422)
+while any exported text file of that version holds a provider key or a
+private key block. Credits show another game's title only while it is a live
+public game; otherwise the title frozen at remix time (T-30) or "a friends'
+game".
 
 ## Builds run sandboxed
 
@@ -54,7 +60,13 @@ site's origin: the iframe has `sandbox="allow-scripts allow-pointer-lock
 allow-popups"` (no `allow-same-origin`) and every build file is served with
 `Content-Security-Policy: sandbox ...` (also when opened directly), plus
 `Access-Control-Allow-Origin: *` because the build's own fetches (`.wasm`,
-`.pck`) then come from an opaque origin. Build URLs carry a random build key.
+`.pck`) then come from an opaque origin. Build URLs carry a random build key
+that is the capability: it rotates when the game narrows (public to link to
+private), is hidden or is unpublished, so old URLs die. Build files, style
+frames and covers of a hidden or unpublished game are 404 (covers stay
+visible to owner and admin); a private game's cover needs a maker. The
+party's own `/play/<slug>/` and `/play/<slug>--v<n>/` folders of a published
+game get the same sandbox CSP.
 A Godot 4.6.3 web export of `games/smoke` was checked to boot in this sandbox
 (see the T-29 PR). A separate play host (R2 public bucket or Pages) can
 replace this later without changing the pages.
@@ -74,13 +86,17 @@ if any reaches a response (`server/gallery/tests/recipe.test.ts`,
 
 ## Counters
 
-Plays: once per viewer per game per UTC day (an httpOnly `bp_viewer` cookie).
+Plays: once per viewer per game per UTC day: the account when signed in,
+else an httpOnly `bp_viewer` cookie, and at most 20 counted plays per client
+address (`TRUSTED_PROXY` aware) per game per day, so dropping the cookie
+can't pump the count.
 Remixes: counted from the store (games whose `remixOf` or `fromTag` names
 the original; cached 30 s). Fun: the average of every T-16 playtest score.
 
 ## Seams for T-30 and T-31
 
-- `opts.gallery.checks` (`PublishChecks.run(input) -> {pass, issues, level?}`),
+- `opts.gallery.checks` (`PublishChecks.run(input) -> {pass, issues, level?}`;
+  T-31 requires `publisherId`, which the gallery sends),
   `opts.gallery.report(req, res, slug)`, `opts.gallery.remixUrl(slug, version)`.
 - `PartyServer.gallery.control`: `setHidden`, `unpublish`, `describe`.
 - `PartyServer.gallery.published(gameId)` for T-30's remix source.

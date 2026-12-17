@@ -398,7 +398,7 @@ export function GamePage({ api }: { api: GalleryApi }) {
 
   const play = (url: string) => {
     setPlaying(url);
-    api.play(slug, k).catch(() => undefined);
+    api.play(slug, { k, seat }).catch(() => undefined);
   };
 
   return (
@@ -462,9 +462,11 @@ export function GamePage({ api }: { api: GalleryApi }) {
                 Remix
               </a>
             )}
-            <a className="button secondary" href={page.downloadUrl} download>
-              Download project
-            </a>
+            {page.downloadUrl && (
+              <a className="button secondary" href={page.downloadUrl} download>
+                Download project
+              </a>
+            )}
             {page.canReport && (
               <button type="button" className="secondary" onClick={() => setReporting((r) => !r)}>
                 Report

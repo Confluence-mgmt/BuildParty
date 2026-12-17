@@ -34,7 +34,8 @@ export interface GamePage extends GameCard {
   versions: { version: string; at: number; playUrl: string; current: boolean }[];
   playUrl: string;
   credits: CreditLink[];
-  downloadUrl: string;
+  /** Not for private games (their party downloads them with party tokens). */
+  downloadUrl?: string;
   remixUrl?: string;
   canReport: boolean;
   canEdit: boolean;
@@ -101,7 +102,7 @@ export interface GalleryApi {
   /** `k` is a friends-link key; `seat` a party seat this browser holds (guests of the making party). */
   game(slug: string, o?: { k?: string; seat?: { partyId: string; token: string } }): Promise<GamePage>;
   recipe(slug: string, o?: { k?: string; seat?: { partyId: string; token: string } }): Promise<Recipe>;
-  play(slug: string, k?: string): Promise<void>;
+  play(slug: string, o?: { k?: string; seat?: { partyId: string; token: string } }): Promise<void>;
   report(slug: string, reason: string, text: string): Promise<void>;
   mine(): Promise<{ games: MyPublishable[]; checks: string }>;
   publish(slug: string, input: PublishInput): Promise<{ url: string; game: GamePage }>;
@@ -164,12 +165,12 @@ export function httpGalleryApi(base = partyServerUrl()): GalleryApi {
     async recipe(slug, o) {
       return (await json<{ recipe: Recipe }>(await view(slug, "/recipe", o))).recipe;
     },
-    async play(slug, k) {
+    async play(slug, o = {}) {
       await json(
-        await fetch(`${base}/api/gallery/${encodeURIComponent(slug)}/play${qs({ k })}`, {
+        await fetch(`${base}/api/gallery/${encodeURIComponent(slug)}/play${qs({ k: o.k, party: o.seat?.partyId })}`, {
           method: "POST",
           credentials: "include",
-          headers: { "content-type": "application/json" },
+          headers: { "content-type": "application/json", ...(o.seat ? { authorization: `Bearer ${o.seat.token}` } : {}) },
           body: "{}",
         }),
       );

@@ -31,9 +31,9 @@ import { timingSafeEqual } from "node:crypto";
 import express, { type Request, type Response } from "express";
 import type Database from "better-sqlite3";
 import { z } from "zod";
-import { checkRepoPath, GAME_ID, NotFoundError, VERSION, type GameMeta, type GameStore } from "../../gamestore/src/index.ts";
+import { checkRepoPath, GAME_ID, isExported, NotFoundError, VERSION, type GameMeta, type GameStore } from "../../gamestore/src/index.ts";
 import { stubPublishChecks, type PublishChecks } from "./checks.ts";
-import { buildRecipe, funScore, genreOf, nameOf, pitchOf, type PlaytestVersion, type Recipe } from "./recipe.ts";
+import { buildRecipe, findKey, funScore, genreOf, isText, nameOf, pitchOf, type PlaytestVersion, type Recipe } from "./recipe.ts";
 import { CONTENT_LEVELS, GalleryStore, newKey, SORTS, VISIBILITIES, type ContentLevel, type Published, type Visibility } from "./store.ts";
 import { injectMeta } from "./meta.ts";
 
@@ -63,6 +63,8 @@ export interface GalleryDeps {
   };
   /** Party builds (T-15/T-16 `<slug>--v<n>/`): copied into the object store at publish when the store has none. */
   playDir: string;
+  /** The client's address (behind a trusted proxy, the forwarded one): caps counted plays per address. */
+  clientKey?: (req: Request) => string;
   /** T-16 playtest notes per game (`<slug>.json`). */
   playtestsDir?: string;
   /** The built web client (index.html gets the game's meta tags). */
@@ -100,6 +102,8 @@ export interface GalleryControl {
 
 export interface Gallery {
   router: express.Router;
+  /** The CSP every user-made build is served with (the party server adds it to /play builds of gallery games). */
+  buildCsp: string;
   store: GalleryStore;
   control: GalleryControl;
   /** T-30 `published(gameId)`: the live published version, for remixing. */
@@ -121,6 +125,8 @@ const PublishBody = z
   .strict();
 const VisibilityBody = z.object({ visibility: z.enum(VISIBILITIES) }).strict();
 const PAGE = 24;
+/** [guess] Counted plays one address may add to one game per day (a household or a school shares one). */
+const PLAYS_PER_ADDRESS = 20;
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MAX_COVER = 4 * 1024 * 1024;
 
@@ -268,14 +274,16 @@ export function createGallery(d: GalleryDeps): Gallery {
   const creditChain = (id: string): CreditLink[] => {
     const link = (gameId: string, version: string, title?: string, authors?: string[]): CreditLink => {
       const p = store.get(gameId);
-      const live = !!p && p.unpublishedAt === undefined && !p.hidden;
+      const live = !!p && p.unpublishedAt === undefined && !p.hidden && !!meta(gameId);
+      // A gallery title is shown only for a live public original; else the title frozen at remix time (T-30), else nothing private.
+      const open = live && p!.visibility === "public";
       return {
         gameId,
         version,
-        title: (live ? p!.title : title) ?? p?.title ?? gameId,
-        authors: authors ?? meta(gameId)?.credits ?? [],
-        status: live && meta(gameId) ? "ok" : "removed",
-        url: live && p!.visibility === "public" ? `/gallery/${enc(gameId)}` : undefined,
+        title: open ? p!.title : (title ?? "a friends' game"),
+        authors: open || title ? (authors ?? meta(gameId)?.credits ?? []) : [],
+        status: live ? "ok" : "removed",
+        url: open ? `/gallery/${enc(gameId)}` : undefined,
       };
     };
     type Link = { gameId: string; version: string; title?: string; authors?: string[] };
@@ -301,7 +309,8 @@ export function createGallery(d: GalleryDeps): Gallery {
       versions: p.versions.map((v) => ({ version: v.version, at: v.at, playUrl: playUrl(p, v.version), current: v.version === p.version })).reverse(),
       playUrl: playUrl(p),
       credits: creditChain(p.slug),
-      downloadUrl: `/games/${enc(p.slug)}/export?version=${enc(p.version)}${k}`,
+      // Private games are downloaded from the party (party tokens), not from the gallery.
+      downloadUrl: p.visibility === "private" ? undefined : `/games/${enc(p.slug)}/export?version=${enc(p.version)}${k}`,
       remixUrl: p.visibility !== "private" ? d.remixUrl?.(p.slug, p.version) : undefined,
       canReport: !!d.report,
       canEdit: owner,
@@ -361,6 +370,9 @@ export function createGallery(d: GalleryDeps): Gallery {
   };
 
   // ------------------------------------------------------------ routes
+
+  /** Counted plays per client address per game per day (in memory; a restart only resets the cap). */
+  const addressPlays = new Map<string, number>();
 
   const router = express.Router();
   router.use("/api/gallery", express.json({ limit: "16kb" }));
@@ -448,6 +460,15 @@ export function createGallery(d: GalleryDeps): Gallery {
     }
     const files = d.games.files(slug, b.version);
     const read = readAt(slug, b.version);
+    // Anyone can download a public game's project: a key or private key in its files stops the publish.
+    const keyIssues = [];
+    for (const f of files.filter(isExported)) {
+      const body = read(f);
+      if (!body || body.length > 2 * 1024 * 1024 || !isText(body)) continue;
+      if (findKey(body.toString("utf8"))) keyIssues.push({ field: f, message: `${f} contains what looks like a secret key. Remove it (and rotate the key) before publishing.` });
+      if (keyIssues.length >= 10) break;
+    }
+    if (keyIssues.length) return void res.status(422).json({ error: "the game's files contain secret keys", issues: keyIssues });
     // The cover: the newest screenshot by default, a new one through T-25, or the one already published.
     const old = store.get(slug);
     let cover: Buffer | undefined;
@@ -554,13 +575,20 @@ export function createGallery(d: GalleryDeps): Gallery {
     const seen = canSee(req, store.get(String(req.params.slug)));
     if (!seen) return void res.status(404).json({ error: "no such game" });
     if (!req.is("application/json")) return void res.status(415).json({ error: "send JSON" });
-    // Once per viewer per day: the viewer cookie, else the account, else the address.
+    // Once per viewer per day: the account when signed in, else the viewer cookie; and at most
+    // PLAYS_PER_ADDRESS counted plays per address per game per day, so dropping the cookie can't pump the count.
+    const account = d.auth.accountFor(req);
     let viewer = parseCookies(req.headers.cookie).bp_viewer ?? "";
     if (!/^[A-Za-z0-9_-]{16,64}$/.test(viewer)) {
       viewer = newKey();
       res.append("set-cookie", `bp_viewer=${viewer}; Path=/; Max-Age=${400 * 24 * 3600}; HttpOnly; SameSite=Lax`);
     }
-    const counted = store.countPlay(seen.p.slug, `v:${viewer}`);
+    const day = new Date(now()).toISOString().slice(0, 10);
+    const addrKey = `${d.clientKey?.(req) ?? req.ip ?? "?"}|${seen.p.slug}|${day}`;
+    if (addressPlays.size > 100_000) addressPlays.clear();
+    const used = addressPlays.get(addrKey) ?? 0;
+    const counted = used < PLAYS_PER_ADDRESS && store.countPlay(seen.p.slug, account ? `a:${account.id}` : `v:${viewer}`);
+    if (counted) addressPlays.set(addrKey, used + 1);
     res.json({ counted, plays: store.get(seen.p.slug)!.plays });
   });
 
@@ -574,7 +602,9 @@ export function createGallery(d: GalleryDeps): Gallery {
   router.get(/^\/gallery-files\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/, async (req, res) => {
     const [slug, key, version, file] = [0, 1, 2, 3].map((i) => decodeURIComponent((req.params as Record<string, string>)[i] ?? ""));
     const p = store.get(slug!);
-    if (!p || !sameKey(key!, p.buildKey) || (p.unpublishedAt !== undefined && !roleOf(req, slug!))) return void res.status(404).end();
+    // The build key is the capability (a sandboxed build's own requests carry no cookies); hiding,
+    // unpublishing or narrowing the visibility replaces it, and hidden or unpublished games serve nothing.
+    if (!p || !sameKey(key!, p.buildKey) || p.unpublishedAt !== undefined || p.hidden) return void res.status(404).end();
     if (version === "style-frames") {
       // Recipe style frames, at the published version.
       if (!/^[A-Za-z0-9._-]+\.png$/.test(file!) || file!.startsWith(".")) return void res.status(404).end();
@@ -608,9 +638,13 @@ export function createGallery(d: GalleryDeps): Gallery {
     const m = /^([A-Za-z0-9_-]{8,64})\.png$/.exec(String(req.params.file));
     const p = store.get(slug);
     if (!m || !p || p.cover !== m[1] || !objects) return void res.status(404).end();
+    // Link games' covers unfurl for anyone with the URL; private ones are for their makers, hidden or unpublished ones for hosts and admins.
+    const role = p.visibility === "private" || p.hidden || p.unpublishedAt !== undefined ? roleOf(req, slug) : undefined;
+    if ((p.hidden || p.unpublishedAt !== undefined) && role !== "owner" && role !== "admin") return void res.status(404).end();
+    if (p.visibility === "private" && !role) return void res.status(404).end();
     const b = await objects.get(`games/${slug}/gallery/cover-${m[1]}.png`);
     if (!b) return void res.status(404).end();
-    res.set({ "content-type": "image/png", "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" });
+    res.set({ "content-type": "image/png", "cache-control": p.visibility === "private" ? "private, no-store" : "public, max-age=300", "x-content-type-options": "nosniff" });
     res.end(b);
   });
 
@@ -639,6 +673,7 @@ export function createGallery(d: GalleryDeps): Gallery {
 
   return {
     router,
+    buildCsp: BUILD_CSP,
     store,
     control: {
       setHidden: (slug, hidden) => store.setHidden(slug, hidden),

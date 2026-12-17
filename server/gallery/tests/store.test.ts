@@ -90,3 +90,34 @@ test("meta tags are escaped and replace the title", () => {
   assert.ok(!out.includes("<script>"));
   assert.equal(escapeHtml(`'`), "&#39;");
 });
+
+test("meta: $-patterns in a title or pitch stay literal text", () => {
+  const out = injectMeta("<html><head><title>x</title></head><body></body></html>", { title: "Cash $' and $` and $&", description: "pay $' now $&" });
+  assert.match(out, /<title>Cash \$&#39; and \$` and \$&amp;<\/title>/);
+  assert.match(out, /<meta property="og:description" content="pay \$&#39; now \$&amp;">/);
+  assert.equal(out.match(/<\/head>/g)?.length, 1);
+  assert.ok(out.endsWith("<body></body></html>"));
+});
+
+test("the build key rotates when a game narrows, is unpublished or is hidden, and survives widening", () => {
+  const { store } = make();
+  const first = store.publish(input("caves")).buildKey;
+  store.setVisibility("caves", "public");
+  assert.equal(store.get("caves")!.buildKey, first, "same visibility: same key");
+  store.setVisibility("caves", "link");
+  const second = store.get("caves")!.buildKey;
+  assert.notEqual(second, first, "public to link narrows: new key");
+  store.setVisibility("caves", "public");
+  assert.equal(store.get("caves")!.buildKey, second, "widening keeps the key");
+  store.setVisibility("caves", "private");
+  const third = store.get("caves")!.buildKey;
+  assert.notEqual(third, second);
+  store.setHidden("caves", true);
+  const fourth = store.get("caves")!.buildKey;
+  assert.notEqual(fourth, third);
+  store.setHidden("caves", false);
+  assert.equal(store.get("caves")!.buildKey, fourth);
+  store.unpublish("caves");
+  assert.notEqual(store.get("caves")!.buildKey, fourth);
+  assert.equal(store.get("caves")!.linkKey, store.publish(input("caves")).linkKey, "the share link key is kept");
+});

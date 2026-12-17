@@ -215,19 +215,31 @@ export class GalleryStore {
     return this.get(i.slug)!;
   }
 
-  /** Changes only the visibility of a published game. */
+  /**
+   * A new build key: build and style-frame URLs handed out before stop working (they
+   * are the only capability a sandboxed build's own requests can carry).
+   */
+  private rotate(slug: string): void {
+    this.sqlite.prepare("UPDATE gallery_games SET build_key = ? WHERE slug = ?").run(newKey(), slug);
+  }
+
+  /** Changes only the visibility of a published game. Narrowing it retires the old file URLs. */
   setVisibility(slug: string, visibility: Visibility): void {
+    const old = this.get(slug);
     this.sqlite.prepare("UPDATE gallery_games SET visibility = ?, updated_at = ? WHERE slug = ?").run(visibility, this.now(), slug);
+    if (old && VISIBILITIES.indexOf(visibility) < VISIBILITIES.indexOf(old.visibility)) this.rotate(slug);
   }
 
-  /** Off the gallery and every page (the row stays for credit chains). */
+  /** Off the gallery and every page (the row stays for credit chains); old file URLs stop working. */
   unpublish(slug: string): void {
-    this.sqlite.prepare("UPDATE gallery_games SET unpublished_at = ?, updated_at = ? WHERE slug = ? AND unpublished_at IS NULL").run(this.now(), this.now(), slug);
+    const r = this.sqlite.prepare("UPDATE gallery_games SET unpublished_at = ?, updated_at = ? WHERE slug = ? AND unpublished_at IS NULL").run(this.now(), this.now(), slug);
+    if (r.changes) this.rotate(slug);
   }
 
-  /** T-31 moderation: a hidden game is seen only by its owners and admins. */
+  /** T-31 moderation: a hidden game is seen only by its owners and admins; hiding retires the old file URLs. */
   setHidden(slug: string, hidden: boolean): void {
     this.sqlite.prepare("UPDATE gallery_games SET hidden = ?, updated_at = ? WHERE slug = ?").run(hidden ? 1 : 0, this.now(), slug);
+    if (hidden) this.rotate(slug);
   }
 
   /** Counts a play once per viewer per game per UTC day. True when it counted. */

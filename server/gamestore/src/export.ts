@@ -81,7 +81,12 @@ interface AssetLine {
  * Only files that pass `isExported` go in, each named as a literal pathspec,
  * so nothing is included by a pattern that missed a case.
  */
-export async function exportGame(store: GameStore, id: string, version: string = MAIN): Promise<ExportResult> {
+export interface ExportOptions {
+  /** T-29: rewrites each recipe file (a download by someone outside the party gets the scrubbed recipe). */
+  recipeFile?: (path: string, body: Buffer) => Buffer;
+}
+
+export async function exportGame(store: GameStore, id: string, version: string = MAIN, o: ExportOptions = {}): Promise<ExportResult> {
   const commit = store.resolve(id, version);
   const files = store.files(id, version);
   const recipe = files.filter(isRecipe);
@@ -93,7 +98,8 @@ export async function exportGame(store: GameStore, id: string, version: string =
       const rel = f.slice(".buildparty/".length);
       const local = join(tmp, "recipe", rel);
       mkdirSync(dirname(local), { recursive: true });
-      writeFileSync(local, store.read(id, f, version));
+      const body = store.read(id, f, version);
+      writeFileSync(local, o.recipeFile ? o.recipeFile(f, body) : body);
       const dir = posix.dirname(rel);
       add.push(`--prefix=${id}/recipe/${dir === "." ? "" : dir + "/"}`, `--add-file=${local}`);
     }
