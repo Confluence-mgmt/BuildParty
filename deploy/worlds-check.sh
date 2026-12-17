@@ -37,8 +37,11 @@ wait_running() {
   done
   fail "world of $1 not running after 60 s: $(status "$1")"
 }
-client() { # name partyId token mode
-  dc exec -T -u node app sh -c "XDG_DATA_HOME=/tmp/wc-$1/user timeout 120 \"\$GODOT\" --headless --path /app/worlds/mp-smoke/project -- --url=ws://127.0.0.1:2567/play/$2?token=$3 --ci-out=/tmp/wc-$1 $4 > /tmp/wc-$1.log 2>&1; echo \$? > /tmp/wc-$1.exit" &
+ticket() { # partyId hostToken: a member ticket for the /play proxy (T-32a)
+  curl -fsS -X POST -H 'content-type: application/json' -H "authorization: Bearer $2" -d '{}' "$BASE/parties/$1/ticket" | json ticket
+}
+client() { # name partyId token mode ticket
+  dc exec -T -u node app sh -c "XDG_DATA_HOME=/tmp/wc-$1/user timeout 120 \"\$GODOT\" --headless --path /app/worlds/mp-smoke/project -- '--url=ws://127.0.0.1:2567/play/$2?ticket=$5&token=$3' --ci-out=/tmp/wc-$1 $4 > /tmp/wc-$1.log 2>&1; echo \$? > /tmp/wc-$1.exit" &
 }
 state() { dc exec -T -u node app sh -c "cat /tmp/wc-$1/state.json 2>/dev/null" || true; }
 logs() { # partyId hostToken
@@ -56,9 +59,16 @@ status "$A" | grep -q '"token"' && fail "public world status leaks the token"
 wait_running "$A"; wait_running "$B"
 echo "ok   both worlds running"
 
+echo "== /play without a member ticket is refused before it takes a slot (T-32a)"
+c=$(curl -sS -o /dev/null -w '%{http_code}' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "$BASE/play/$A" || true)
+[ "$c" = 401 ] || fail "/play without a ticket returned $c, want 401"
+echo "ok   no ticket, no slot"
+KA=$(ticket "$A" "$AH"); KB=$(ticket "$B" "$BH")
+[ -n "$KA" ] && [ -n "$KB" ] || fail "no member tickets"
+
 echo "== a player per party through /play/:partyId"
-client a "$A" "$TA" --ci-hold
-client b "$B" "$TB" --ci-hold
+client a "$A" "$TA" --ci-hold "$KA"
+client b "$B" "$TB" --ci-hold "$KB"
 for _ in $(seq 1 120); do
   if state a | grep -q '"joined": true' && state b | grep -q '"joined": true'; then break; fi
   sleep 0.5
@@ -68,7 +78,8 @@ state b | grep -q '"joined": true' || { dc exec -T app cat /tmp/wc-b.log || true
 echo "ok   each party's player joined"
 
 echo "== party A's token on party B's world"
-client x "$B" "$TA" --ci-expect-reject
+# With a member ticket of B (so the proxy lets it through), B's world itself refuses A's game token.
+client x "$B" "$TA" --ci-expect-reject "$KB"
 for _ in $(seq 1 120); do
   [ -n "$(dc exec -T app sh -c 'cat /tmp/wc-x.exit 2>/dev/null' || true)" ] && break
   sleep 0.5

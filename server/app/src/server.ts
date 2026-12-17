@@ -11,7 +11,10 @@
  * - DELETE /parties/:id/invites/:token host only; 204, or 404 when not a live invite of this party
  * - GET  /parties/:id                  200 {partyId, phase, members, maxMembers}; loads the room if needed
  * - GET  /play/:slug/...                a party's build (T-15), from PLAY_DIR
+ *                                      (a gallery game's follow the gallery's canView, T-31b)
  * - GET  /game-files/:slug/.buildparty/style-frames/:file   style frame images for the Board (T-15, T-25)
+ * - POST /parties/:id/ticket           T-32a: a signed /play ticket (Bearer member or host token) {ticket, memberId, expiresAt}
+ * - WS   /play/:partyId?ticket=...      T-32a: the world proxy checks the ticket before it takes a slot
  * - POST /parties/:id/callouts         T-21 call-outs (member token), GET /callout-shots/:id/:file (src/callouts.ts)
  * - /auth/...                           accounts (T-27): passkeys, guest claim, My games (server/auth)
  * - GET /games/:id/remix-info, POST /games/:id/remix, GET /parties/:id/remix   T-30 remix (src/remix.ts)
@@ -23,7 +26,7 @@
 import type { GameStore } from "../../gamestore/src/index.ts";
 import { mountExport } from "./export.ts";
 import { createGallery, scrubFile, type Gallery, type GalleryDeps } from "../../gallery/src/index.ts";
-import { clientAddress, parseTrustedProxy } from "../../auth/src/index.ts";
+import { clientAddress, isTicket, parseTrustedProxy } from "../../auth/src/index.ts";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import express, { type Request, type Response } from "express";
@@ -45,10 +48,20 @@ import { mountRemix } from "./remix.ts";
 import { linkLive, type PublishedLookup, type WorldsLike } from "../../remix/src/index.ts";
 import type { LiveWorlds } from "./live.ts";
 import { createSafetyFor } from "./safety.ts";
+import { ShotKeeper, type ShotKeeperOptions } from "./shots.ts";
 import { mountBudget } from "../../budget/src/index.ts";
 import type { GalleryControl, GameInfo, Safety } from "../../safety/src/index.ts";
 
 export const ROOM_NAME = "party";
+
+/** A raw upgrade request seen through the bit of Express's Request that clientAddress reads. */
+function expressLike(req: import("node:http").IncomingMessage): Request {
+  const get = (name: string) => {
+    const v = req.headers[name.toLowerCase()];
+    return Array.isArray(v) ? v.join(", ") : v;
+  };
+  return { get, header: get, headers: req.headers, socket: req.socket } as unknown as Request;
+}
 export const MAX_WS_PAYLOAD = 32 * 1024;
 
 const CreateBody = z
@@ -102,6 +115,8 @@ export interface PartyServerOptions {
   joinRate?: RoomDeps["joinRate"];
   /** T-21: call-outs per member (default one every 3 s, burst 3). */
   calloutRate?: { perSecond: number; burst: number };
+  /** T-32a: call-out screenshot quota, TTL and upload budget (tests). */
+  shots?: Partial<Pick<ShotKeeperOptions, "quotaBytes" | "ttlMs" | "upload" | "now">>;
   /** POST /parties per client IP per minute. */
   createPerMinute?: number;
   /**
@@ -228,6 +243,10 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         // T-31's checks and reports (safety is made below; these run per request).
         checks: { run: (i) => safety.checks.run({ ...i, publisherId: i.publisherId ?? "" }) },
         report: (req, res, slug) => safety.report(req, res, slug),
+        // T-31b: viewers' content levels, admin unpublish through the audited path, build-hash alerts.
+        viewerLevel: (req) => safety.viewerLevel(req),
+        moderate: (actorId, action, slug, note) => safety.moderate(actorId, action, slug, note),
+        alert: (slug, version, note) => safety.alert(slug, `${version}: ${note}`),
         // T-30: the game page's Remix button opens the remix page at the published version.
         remixUrl: opts.remix ? (slug, version) => `/remix/${encodeURIComponent(slug)}?version=${encodeURIComponent(version)}` : undefined,
         ...opts.gallery,
@@ -243,7 +262,29 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     accounts,
     gallery: opts.moderation?.gallery ?? gallery?.control,
     describe: opts.moderation?.describe ?? (gallery ? (id) => gallery.control.describe(id) : undefined),
+    // T-31b: reports are grouped by device and network, and new accounts that never played don't count.
+    clientAddress: (req) => clientAddress(req, trustedProxy),
+    canSee: gallery ? (req, gameId) => gallery.viewable(req, gameId) : undefined,
+    reporter: (accountId) => {
+      const a = accounts.store.account(accountId);
+      if (!a) return undefined;
+      const joined = accounts.store.membersOf(accountId).filter((m) => m.role !== "host");
+      return { createdAt: a.createdAt, playedWith: [...new Set(joined.flatMap((m) => accounts.store.hostAccountsOf(m.partyId)))] };
+    },
   });
+
+  // T-32a: call-out screenshots: quota, upload budget, TTL sweep (at boot and hourly).
+  const shots = new ShotKeeper({ store, root: join(config.gamesDir, "..", "callouts"), ...opts.shots });
+  const sweepShots = () => {
+    try {
+      const gone = shots.sweep();
+      if (gone.length) console.log(`[buildparty] call-out screenshots: ${gone.length} expired file(s) deleted`);
+    } catch (e) {
+      console.error("[buildparty] call-out screenshot sweep", e);
+    }
+  };
+  const sweepTimer = setInterval(sweepShots, 3600_000);
+  sweepTimer.unref?.();
 
   const createLimiter = new RateLimiter((opts.createPerMinute ?? 10) / 60, opts.createPerMinute ?? 10);
 
@@ -270,9 +311,19 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
   const transport = new WebSocketTransport({ maxPayload: MAX_WS_PAYLOAD });
   // T-22: /play/:partyId goes to the party's game server, before Colyseus sees it.
   const httpServer = (transport as WebSocketTransport & { server?: import("node:http").Server }).server;
+  let offPlayRevoke: (() => void) | undefined;
   if (games && httpServer) {
     const g = games;
-    attachPlayProxy(httpServer, { target: (id) => g.target(id), opened: (id) => g.playerOpened(id), closed: (id) => g.playerClosed(id) });
+    const proxy = attachPlayProxy(httpServer, {
+      target: (id) => g.target(id),
+      opened: (id) => g.playerOpened(id),
+      closed: (id) => g.playerClosed(id),
+      // T-32a: only a member's signed ticket for this party gets a slot; failures are limited per client.
+      authorize: (partyId, ticket) => store.playTicket(partyId, ticket),
+      clientKey: (req) => clientAddress(expressLike(req), trustedProxy),
+    });
+    // T-32a: a revoked token (device signed out, evicted, claimed) closes the world connections its tickets opened.
+    offPlayRevoke = store.onRevoke((partyId) => proxy.recheck(partyId));
   }
 
   const server = new Server({
@@ -281,7 +332,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     gracefullyShutdown: false,
     express: (app) => {
       // T-21: call-outs carry a screenshot, so they have their own body limit (before the 16 KB parser).
-      mountCallouts(app, { store, gamesDir: config.gamesDir, ensureRoom, rate: opts.calloutRate });
+      mountCallouts(app, { store, gamesDir: config.gamesDir, ensureRoom, rate: opts.calloutRate, shots });
       if (opts.gameStore) {
         const g = opts.gameStore;
         mountExport(app, {
@@ -298,7 +349,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       if (opts.live) {
         app.use(
           opts.live.patchRouter({
-            isMember: (partyId, token) => store.hasParty(partyId) && (store.isHostToken(partyId, token) || store.memberForToken(partyId, token) !== undefined),
+            isMember: (partyId, token) => store.isSeat(partyId, token),
           }) as unknown as express.RequestHandler,
         );
         // T-26: each party's own game on the web, at every base build it runs.
@@ -315,7 +366,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       });
 
       // POST /parties, and T-30's remix (same limit, same answer).
-      const allowCreate = (req: Request) => createLimiter.take(req.ip ?? "?");
+      // T-32a: per client; behind Fly the forwarded address counts only from TRUSTED_PROXY.
+      const allowCreate = (req: Request) => createLimiter.take(clientAddress(req, trustedProxy));
       const TOO_MANY = { status: 429, json: { error: "too many parties, try again in a minute" } };
       // The remix route takes its slot from the limiter before it makes anything (limited: false here).
       const newParty = async (req: Request, input: unknown, limited = true): Promise<{ status: number; json: Record<string, unknown> }> => {
@@ -342,6 +394,21 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       app.post("/parties", async (req, res) => {
         const r = await newParty(req, req.body);
         res.status(r.status).json(r.json);
+      });
+
+      // T-32a: a signed /play ticket, bound to the bearer token (revoking that token voids it).
+      // Only a real member or host token gets one (a ticket cannot renew itself or open API routes).
+      app.post("/parties/:id/ticket", async (req, res) => {
+        const partyId = String(req.params.id);
+        if (!store.hasParty(partyId)) return void res.status(404).json({ error: "no such party" });
+        const token = bearer(req);
+        const seat = isTicket(token) ? undefined : store.seatOf(partyId, token);
+        if (!seat) return void res.status(401).json({ error: "member or host token required" });
+        const memberId = seat.host ? (await ensureRoom(partyId))?.party.state.party.hostId : seat.memberId;
+        if (!memberId) return void res.status(404).json({ error: "no such party" });
+        const t = store.issueTicket(partyId, memberId, token);
+        res.set("cache-control", "no-store");
+        res.status(201).json({ ticket: t.ticket, memberId, expiresAt: t.expiresAt });
       });
 
       if (opts.gameStore && opts.remix && published) {
@@ -451,13 +518,12 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       app.get(["/play", "/play/"], (_req, res) => void res.redirect(302, "/gallery"));
       // T-29: a game in the gallery is played by strangers, so its party builds
       // (/play/<slug>/ and /play/<slug>--v<n>/) never run with the site's origin either.
-      if (gallery) {
-        app.use("/play/:folder", (req, res, next) => {
-          const slug = String(req.params.folder).replace(/--v\d+$/, "");
-          if (gallery.store.get(slug)) res.set(gallery.buildHeaders);
-          next();
-        });
-      }
+      // T-31b: and they follow the gallery's view rule (canView): private, link without
+      // its key, hidden, unpublished, taken down or above the viewer's level are 404/403;
+      // strangers get the frozen, hash-checked build of a published version, the party its own folder.
+      // With a gallery, gallery.play answers every /play request itself (the static
+      // handler below then only runs on servers without a gallery).
+      if (gallery) app.use("/play", gallery.play);
       // A party's build (T-15). Plain files; nothing here is secret (the party's own game).
       app.use("/play", express.static(config.playDir, { index: "index.html" }));
       // An unknown play link is a 404, not the web app.
@@ -497,6 +563,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     safety,
     async listen() {
       await server.listen(config.port, config.host);
+      sweepShots();
       // Restore every saved party so members can rejoin by id after a restart.
       for (const id of store.partyIds()) await ensureRoom(id);
       const addr = (server.transport as WebSocketTransport & { server?: { address(): unknown } }).server?.address?.();
@@ -505,6 +572,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     async close() {
       if (closed) return;
       closed = true;
+      clearInterval(sweepTimer);
+      offPlayRevoke?.();
       await server.gracefullyShutdown(false);
       await games?.close();
       setRoomDeps(undefined);

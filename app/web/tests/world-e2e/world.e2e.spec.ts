@@ -491,6 +491,9 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
     await say(ana, "yes");
     for (const [p, fun, note] of [[ben, 3, "I want coins from stomping critters"], [cy, 5, "more caves with glowing mushrooms"]] as const) {
       await tab(p, "Board");
+      // Like a person would: clear the live-update notices off the top of the screen first.
+      const dismiss = p.page.getByRole("status").getByRole("button", { name: "Dismiss" });
+      for (let i = 0; i < 10 && (await dismiss.count()) > 0; i++) await dismiss.first().click();
       const form = p.page.getByRole("form", { name: "Your feedback" });
       await expect(form).toBeVisible({ timeout: 20_000 });
       await form.getByRole("button", { name: `Fun ${fun} of 5` }).click();

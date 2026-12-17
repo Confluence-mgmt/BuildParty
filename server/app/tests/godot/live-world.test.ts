@@ -64,6 +64,8 @@ let partyId = "";
 let memberToken = "";
 let port = 0;
 let token = "";
+/** T-32a: the /play path with a member's signed ticket (from the party's `game` message). */
+let playPath = "";
 let cmdSeq = 0;
 /** Labels LiveWorlds gives builds: v1 on the first start, then one per merge. */
 let nextLabel = 1;
@@ -168,7 +170,7 @@ function startClient(name: string, base = "v1"): ChildProcess {
   const child = spawn(
     GODOT!,
     [...(render ? ["--rendering-method", "gl_compatibility", "--rendering-driver", "opengl3", "--audio-driver", "Dummy", "--resolution", "960x540"] : ["--headless"]),
-      "--path", join(root, "bases", base), "--", `--url=ws://127.0.0.1:${port}/play/${partyId}`, `--token=${token}`, `--name=${name}`,
+      "--path", join(root, "bases", base), "--", `--url=ws://127.0.0.1:${port}${playPath}`, `--token=${token}`, `--name=${name}`,
       `--reload-base=${base}`, `--reload-http=http://127.0.0.1:${port}`, `--reload-bases=${join(root, "bases")}`,
       `--test-cmd=${join(root, `cmd-${n}.json`)}`, `--test-out=${join(root, `out-${n}.json`)}`,
       ...(render ? [`--test-shots=${join(out, "shots")}`] : [])],
@@ -251,6 +253,7 @@ before(async () => {
   ana.send({ type: "join-world" });
   await until("the world running", () => ana.game?.status === "running" && ana.game.token, 90_000);
   token = ana.game!.token;
+  playPath = ana.game!.url;
   assert.equal(ana.game!.version, "v1", "the party's own build, not the image's");
   for (const n of ["Ana", "Ben"]) startClient(n);
   await until("both friends in the world", () => allOn("v1", 0), 60_000);
@@ -438,6 +441,7 @@ test("with the world off a change is queued without an error, and the next start
   }
   for (const n of ["ana", "ben"]) rmSync(join(root, `out-${n}.json`), { force: true });
   token = ana.game!.token;
+  playPath = ana.game!.url;
   VIEWS = ["server", "ana", "ben"];
   for (const n of ["Ana", "Ben"]) startClient(n, label);
   await until("the friends back on the queued change", () => allOn(label, 1), 90_000);

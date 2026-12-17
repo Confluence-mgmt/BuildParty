@@ -77,10 +77,20 @@ export function partyDirectory(d: AccountsDeps): PartyDirectory {
         playUrl: built ? `/play/${slug}/` : undefined,
       };
     },
-    issueMemberToken(partyId, memberId) {
+    issueMemberToken(partyId, memberId, device) {
       const token = newToken();
-      d.store.createMemberToken(partyId, memberId, token);
+      d.store.createMemberToken(partyId, memberId, token, device ?? {});
       return token;
+    },
+    // T-32a: claim revokes the guest tokens; "My devices" lists and signs out devices.
+    revokeGuestTokens(partyId, memberId, proof) {
+      d.store.revokeGuestTokens(partyId, memberId, proof);
+    },
+    devices(partyId, memberId) {
+      return d.store.memberDevices(partyId, memberId);
+    },
+    revokeDevice(partyId, memberId, id) {
+      return d.store.revokeMemberDevice(partyId, memberId, id);
     },
   };
 }

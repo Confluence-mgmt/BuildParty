@@ -6,7 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";
-import { FAKE, Player, rig, until, upgradeStatus, type Rig } from "./helpers.ts";
+import { FAKE, Player, rig, until, upgradeHold, upgradeStatus, type Rig } from "./helpers.ts";
 
 const open: Rig[] = [];
 after(async () => {
@@ -234,8 +234,16 @@ describe("local game host", () => {
     assert.equal(await upgradeStatus(r.port, "/play/nobody"), 503, "still serving after bad input");
     await r.manager.start({ partyId: "p1", gameSlug: "mp-smoke", version: "main" });
     await until("running", () => r.manager.view("p1")?.status === "running");
-    const codes = await Promise.all(Array.from({ length: 24 }, () => upgradeStatus(r.port, "/play/p1")));
+    // Clients that stay connected (T-32a: a client that hangs up frees its slot at once, so hold them).
+    const held = await Promise.all(Array.from({ length: 24 }, () => upgradeHold(r.port, "/play/p1")));
+    const codes = held.map((h) => h.status);
+    for (const h of held) h.sock.destroy();
     assert.equal(codes.filter((c) => c === 101).length, 16, `cap of 16 holds: ${codes.join(",")}`);
+    // T-32a: hanging up frees the slots (half-closed upgrade sockets used to keep them).
+    await until("slots freed", () => r.manager.view("p1")?.players === 0, 5000);
+    const again = await Promise.all(Array.from({ length: 16 }, () => upgradeHold(r.port, "/play/p1")));
+    for (const h of again) h.sock.destroy();
+    assert.deepEqual(again.map((h) => h.status), Array(16).fill(101));
   });
 });
 

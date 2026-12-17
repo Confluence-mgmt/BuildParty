@@ -75,7 +75,7 @@ export async function startApp(overrides: AppOverrides = {}): Promise<{ port: nu
           store: worlds,
           auth: {
             isHost: (p, t) => store.isHostToken(p, t),
-            isMember: (p, t) => store.memberForToken(p, t) !== undefined,
+            isMember: (p, t) => store.isSeat(p, t),
           },
           launcher: worldLauncher(games),
         }),

@@ -128,6 +128,15 @@ describe("Layout", () => {
     expect(screen.getByRole("complementary", { name: "Buddy chat" })).toBeInTheDocument();
   });
 
+  it("shows only the newest two notices, so the sticky bar never covers a phone screen", () => {
+    const notices = [1, 2, 3, 4].map((id) => ({ id, level: "info" as const, text: `Live update ${id}` }));
+    renderParty({ view: { notices } });
+    const bar = screen.getByRole("status");
+    expect(bar).not.toHaveTextContent("Live update 2");
+    expect(bar).toHaveTextContent("Live update 3");
+    expect(bar).toHaveTextContent("Live update 4");
+  });
+
   it("shows notices", () => {
     renderParty({ view: { notices: [{ id: 1, level: "warn", text: "That lane is taken" }] } });
     expect(screen.getByRole("status")).toHaveTextContent("That lane is taken");

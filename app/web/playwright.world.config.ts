@@ -19,6 +19,8 @@ export default defineConfig({
   outputDir: "test-results/world-e2e/output",
   use: {
     trace: "off",
+    // No click or fill waits forever: a missing control fails with its name.
+    actionTimeout: 60_000,
     // Godot's web build draws with WebGL: software GL in headless Chromium.
     launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] },
   },
