@@ -41,8 +41,9 @@ CLI entry point (`addons/gut/gut_cmdln.gd`) with JUnit XML and exit codes.
   version file. GUT is downloaded into `games/<name>/addons/gut/` (gitignored)
   rather than committed, so it is a pinned tool dependency like an npm
   package, not borrowed source that would belong in `vendor/`.
-- Downloads come from the official GitHub release URLs; the scripts log their
-  SHA-256 so a later task can pin checksums.
+- Downloads come from the official GitHub release URLs and are checked
+  against the SHA-256 pins in `scripts/ci/checksums.sha256` (T-05b); a
+  mismatch or a missing pin fails the install.
 
 ## Consequences
 
