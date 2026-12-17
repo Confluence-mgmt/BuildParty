@@ -19,7 +19,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { randomBytes } from "node:crypto";
 import { attachPlayProxy, LocalGameHost, PortPool } from "../../../gamehost/src/index.ts";
+import { worldTicket } from "../../../gamehost/tests/world-ticket.ts";
 import { portIsFree } from "../../../gamehost/src/util.ts";
 import { LiveReload } from "../../../livereload/src/index.ts";
 import { diffGames } from "../../../livereload/src/diff.ts";
@@ -37,6 +39,8 @@ const REPO = resolve(fileURLToPath(new URL("../../../../", import.meta.url)));
 const KIT = join(REPO, "games/_kits/platformer");
 const DRIVER = join(REPO, "server/livereload/tests/godot/fixtures/test_driver.gd");
 const PARTY = "p-lanes";
+/** T-24d: the world takes signed world tickets (as the party server runs it); each friend has their own. */
+const TICKET_KEY = randomBytes(32);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 interface Seen {
@@ -114,7 +118,7 @@ function startClient(name: string, render = false): void {
   const n = name.toLowerCase();
   godot(
     [...(render ? ["--rendering-method", "gl_compatibility", "--rendering-driver", "opengl3", "--audio-driver", "Dummy", "--resolution", "960x540"] : ["--headless"]),
-      "--path", join(root, "bases/v1"), "--", `--url=ws://127.0.0.1:${httpPort}/play/${PARTY}`, `--token=${token}`, `--name=${name}`,
+      "--path", join(root, "bases/v1"), "--", `--url=ws://127.0.0.1:${httpPort}/play/${PARTY}?ticket=${worldTicket(TICKET_KEY, PARTY, `m-${name.toLowerCase()}`, 6 * 3600)}`, `--token=${token}`, `--name=${name}`,
       "--reload-base=v1", `--reload-http=http://127.0.0.1:${httpPort}`, `--reload-bases=${join(root, "bases")}`,
       `--test-cmd=${join(root, `cmd-${n}.json`)}`, `--test-out=${join(root, `out-${n}.json`)}`,
       ...(render ? [`--test-shots=${join(out, "shots")}`] : [])],
@@ -239,7 +243,7 @@ before(async () => {
     failureLog: join(root, "reload-failures.jsonl"),
   });
   host = new LocalGameHost({
-    ports: new PortPool(from, from + 1), dataRoot: join(root, "data"), reload: lr.hook(),
+    ports: new PortPool(from, from + 1), dataRoot: join(root, "data"), reload: lr.hook(), ticketKey: TICKET_KEY,
     readyTimeoutMs: 60_000, maxRestarts: 1, restartDelayMs: 200, memoryMb: 0, cpuPercent: 0,
     launch: (i) => i.projectDir ? {
       cmd: GODOT,
