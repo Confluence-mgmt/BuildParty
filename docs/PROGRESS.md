@@ -24,6 +24,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-14 | M2 wave 3: realize together in `server/agents/producer/`: the group answers T-06's realize questions as quick votes (default preselected, host or leader lock, timeout takes the default), the Art Director (Sonnet) offers 3 style options and writes `style-bible.md` from the winner (style frames: interface plus stub), the Producer (Opus) splits the brief into 3 to 6 lanes with owners proposed from friends' interests, `plan.json` = T-06's plan plus lanes and `laneId`, approval by mode (majority, leader, host), rejections revised, then `HarnessAdapter` queues one harness run per lane task with Board status and StatusLines; `agents/producer/`, `agents/art-director/`, decision 0014; `make producer-test` (5 scenarios plus a real `harness run --fake` on games/smoke), `make producer-live` | T-14 PR |
 | T-18 | M3 wave 1: game netcode foundation. `Net` autoload in `games/_shared/net/` (Godot WebSocket multiplayer: `start_server`, `join` (the brief's `connect`), `start_offline`, join and leave signals, spawn helper, sync helper, `send_to_server` and `sender_owns` for server authority, party token checked in the auth step, `--server` flag), copied into games by `scripts/game/sync_net.py`; `games/mp-smoke/` (squares that move, a shared counter, phone fit); `make mp-test` in `make test`: headless server plus 2 scripted clients agree 1 s after the last change (wrong token refused, screenshot per client), then 2 browsers (desktop and phone) on the Web export see 2 players; decision 0018 | T-18 PR |
 | T-25 | M3 wave 1: asset router in `server/assets/`: one `AssetRouter.generate()` for style frames, sprites, tiles, UI and icons; providers `openai-images` (GPT Image `gpt-image-2.5-flare`), `fal` (FLUX.1 schnell) active only with their key, and a deterministic keyless placeholder (palette-only shapes plus a label); per-party budget with reserve and settle, one retry per provider, fallback to the placeholder; reuse by key; key-out, trim, power-of-two tiles; Godot `.import` (real `godot --import` test); manifest `.buildparty/assets.json`; CLI `server/assets/bin/assets.mjs`; `agents/asset-maker/AGENT.md`; `AssetStyleFrames` fills T-14's `StyleFrameProvider` and the realize step posts 3 Director image cards for the style vote; `make assets-test` (in `make test`), `make assets-live` and harness-live suite `assets`; decision 0025. Needs from Mike (optional): OPENAI_API_KEY or FAL_KEY | T-25 PR |
+| T-24 | M3 wave 2: persistent worlds. `Persist` autoload and helper in `games/_shared/persist/` (copied by `scripts/game/sync_persist.py`): versioned JSON envelope with Godot's typed `from_native` state, `STATE_VERSION` plus `migrate_state()` steps, load the newest save that works and report it (`loaded.json`), autosave while players are in, save on last leave and on a stop request, never before loading. `server/worlds/`: `WorldStore` (SQLite via Drizzle, save files on the data volume, last 10 per world, unchanged state not stored twice, host-only restore that keeps history, thumbnails), `WorldSession` (the hook for T-22's game host: args, collect every 2 s and on exit, stop = save and quit), routes for "Continue a world" mounted on the party server, and the Party panel section in `app/web`. mp-smoke has a WorldState (state 2, with a state-1 migration example). `make worlds-test` (in `make test`): real mp-smoke server round trip, last-leave save, `kill -9` restore within one autosave interval, migration, fallback to the last compatible save, host restore; decision 0024 | T-24 PR |
 
 ## In progress
 
@@ -146,6 +147,24 @@ from one sentence.
 
 ## Notes for the next worker
 
+- **Worlds (T-24).** `server/worlds/README.md`, `games/_shared/persist/README.md`,
+  decision 0024. For T-22: wrap each game server in `worlds.session(partyId,
+  gameSlug, { gameVersion })`: append `session.args()` to the server's user
+  args, `session.attach(child)`, `await session.stop(child)` on idle or
+  shutdown, forward `session.on("notice")` to the Board, and pass a
+  `launcher` to `worldsRouter` in `server/app/src/main.ts` (Continue answers
+  503 until then). For T-19: every kit needs a WorldState node in the group
+  `bp_world_state` plus `python3 scripts/game/sync_persist.py games/_kits/<kit>`
+  and the `Persist` autoload after `Net`; `tests/games/test_persist_copies.py`
+  checks games that have the copy. For T-20: `Persist`'s helper
+  (`persist.gd` snapshot and restore) is the hot-reload snapshot too.
+- **Worlds follow-ups (not done in T-24).** Round trip on a kit: T-19 had not
+  merged, so only mp-smoke is tested; add each kit to the `test:godot` suite
+  (`gameCopy("<kit>")`) once it has a WorldState. No client uploads a
+  thumbnail yet (T-20 or T-26: upload a canvas snapshot when a player leaves);
+  the list shows the game's first letter until then. Autosave 30 s, keep 10
+  and the 512 KiB thumbnail cap are guesses. Saves are not tied to a party
+  member, so a restore can't say who was there.
 - **Assets (T-25).** `server/assets/README.md`, decision 0025. For T-15:
   pass `frames: new AssetStyleFrames({ router, gameDir })` to
   `RealizeSession` (router = `new AssetRouter({ gameDir, budget })`), serve

@@ -1,4 +1,4 @@
-.PHONY: check lint test packages-test web-test app-test app buddy-test buddy-live director-test director-live producer-test producer-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test
+.PHONY: check lint test packages-test web-test app-test app buddy-test buddy-live director-test director-live producer-test producer-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test
 
 check: lint test
 
@@ -6,7 +6,7 @@ lint:
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
 
-test: packages-test web-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test assets-test mp-test
+test: packages-test web-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test assets-test mp-test worlds-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
@@ -24,6 +24,14 @@ mp-test:
 	@if [ "$$CI" = "true" ]; then cd tests/mp && npx playwright install --with-deps chromium >/dev/null; fi
 	GODOT=$$(scripts/ci/install-godot.sh) node tests/mp/web_check.mjs build/ci/mp-smoke/web games/mp-smoke build/ci/mp-smoke/web-check
 	@if [ "$$CI" = "true" ]; then scripts/ci/mp-shots.sh build/ci/mp-smoke; fi
+
+# T-24 persistent worlds: WorldStore unit and route tests, then the real
+# mp-smoke game server (round trip, last-leave save, kill -9 restore within one
+# autosave interval, migration, fallback to the last compatible save, host
+# restore). Installs the pinned Godot when CI=true or BP_GODOT_TESTS=1.
+worlds-test:
+	cd server/worlds && npm ci --no-audit --no-fund --loglevel=error
+	cd server/worlds && npm run typecheck && npm test && npm run test:godot
 
 # T-09 shared packages (root npm workspace): protocol schemas and Board logic.
 # Build, typecheck, tests (protocol doc freshness; Board coverage >= 90%).
@@ -50,12 +58,14 @@ app-test:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/agents/buddy/node_modules || (cd server/agents/buddy && npm ci --no-audit --no-fund --loglevel=error)
+	test -d server/worlds/node_modules || (cd server/worlds && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/app && npm ci --no-audit --no-fund --loglevel=error
 	cd server/app && npm run typecheck && npm test
 
-# Run the party server locally on :2567 (SQLite in server/app/data/).
+# Run the party server locally on :2567 (SQLite in server/app/data/, worlds in server/app/data/worlds/).
 app:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
+	test -d server/worlds/node_modules || (cd server/worlds && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/app && npm ci --no-audit --no-fund --loglevel=error && npm start
 
 # T-05 studio harness: typecheck, mocked tests (no API key), and the real-Godot

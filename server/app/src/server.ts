@@ -10,6 +10,7 @@
  *                                      201 {inviteToken, inviteUrl, expiresAt}
  * - DELETE /parties/:id/invites/:token host only; 204, or 404 when not a live invite of this party
  * - GET  /parties/:id                  200 {partyId, phase, members, maxMembers}; loads the room if needed
+ * - opts.routes (main.ts: server/worlds' "Continue a world" routes under /parties/:id/worlds)
  * - static WEB_DIR at / (SPA fallback to index.html), when set
  */
 import { existsSync } from "node:fs";
@@ -52,6 +53,12 @@ export interface PartyServer {
 }
 
 export interface PartyServerOptions {
+  /**
+   * Extra HTTP routes, mounted after the party routes and before the web
+   * client's static files (T-24: "Continue a world", see server/worlds). Gets
+   * the party store for token checks.
+   */
+  routes?: (app: express.Application, store: Store) => void;
   buddies?: BuddyGatewayFactory;
   /** Override per-member rate limits (tests). */
   rate?: RoomDeps["rate"];
@@ -183,6 +190,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         const s = room.party.state;
         res.json({ partyId: s.party.id, roomName: ROOM_NAME, phase: s.party.phase, members: s.members.length, maxMembers: MAX_MEMBERS });
       });
+
+      opts.routes?.(app, store);
 
       if (config.webDir) {
         const dir = resolve(config.webDir);

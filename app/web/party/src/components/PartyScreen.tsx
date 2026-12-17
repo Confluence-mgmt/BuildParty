@@ -4,6 +4,7 @@ import type { PartyView } from "../lib/partyState";
 import { BoardPanel } from "./BoardPanel";
 import { ChatPanel } from "./ChatPanel";
 import { PartyPanel } from "./PartyPanel";
+import type { WorldsApi } from "../net/worlds";
 
 export type Layout = "phone" | "desktop";
 type TabKey = "chat" | "board" | "party";
@@ -20,10 +21,12 @@ export interface PartyScreenProps {
   inviteUrl?: string;
   onDismissNotice?: (id: number) => void;
   onRetry?: () => void;
+  /** "Continue a world" (T-24); omitted in tests and the mock. */
+  worlds?: WorldsApi;
 }
 
 /** The lobby: Board, buddy chat and party panel; pure over the view. */
-export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry }: PartyScreenProps) {
+export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds }: PartyScreenProps) {
   const [tab, setTab] = useState<TabKey>("chat");
   const id = useId();
   const board = view.board;
@@ -40,7 +43,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
   const panels: Record<TabKey, ReactNode> = {
     chat: <ChatPanel buddyName={buddyName} chat={view.chat} typing={view.buddyTyping} send={send} />,
     board: <BoardPanel board={board} me={me} send={send} />,
-    party: <PartyPanel board={board} me={me} send={send} inviteUrl={inviteUrl} />,
+    party: <PartyPanel board={board} me={me} send={send} inviteUrl={inviteUrl} worlds={worlds} />,
   };
 
   if (layout === "desktop") {

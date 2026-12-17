@@ -145,3 +145,13 @@ legend { font-weight: 700; padding: 0 4px; }
 .mic { background: var(--card); color: var(--muted); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; padding: 4px 8px; }
 .mic-note { font-size: 9px; font-weight: 400; }
 .loading { padding: 24px 16px; }
+
+/* Continue a world (T-24) */
+.world-list { display: grid; gap: 10px; }
+.world { display: flex; gap: 10px; align-items: flex-start; }
+.world .thumb { width: 96px; height: 54px; object-fit: cover; border-radius: 6px; background: var(--card); flex: none; }
+.world .thumb.empty { display: grid; place-items: center; font-weight: 700; color: var(--muted); }
+.world .info { display: grid; gap: 4px; min-width: 0; }
+.world small { color: var(--muted); }
+.backups { display: grid; gap: 4px; font-size: 13px; padding-left: 16px; }
+.backups li { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
