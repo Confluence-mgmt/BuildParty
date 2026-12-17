@@ -34,6 +34,7 @@ Every PR updates this file. Workers: read this first, then your task file in
   clear replies, a model yes on a hedged reply ("fine, after lunch") is
   dropped to unsure, questions, change requests and replies over 120
   characters never reach the model, unsure re-asks once in simpler words.
+  A model yes needs a yes word in the reply and no hedge (decision 0016).
   Live check added to the `buddy` suite (a few cents). Part 2: playtest,
   notes, next sprint, versions and rollback, UI and e2e.
 
