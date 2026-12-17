@@ -40,9 +40,9 @@ export function levelFits(game: ContentLevel, viewer: ContentLevel): boolean {
  * - Owners and admins: always (moderation and their own game).
  * - Unpublished, hidden or taken-down games: nobody else.
  * - Makers: their own party's game, any build, any level.
- * - Everyone else: public games, link games with the key, and only versions
- *   that were published (a party's newer, unpublished builds stay private).
- *   `version` "" means the party's current, unversioned build: never shown.
+ * - Everyone else: public games (any build of them), and link games with the
+ *   key (only versions that were published; `version` "" is the party's
+ *   current, unversioned build).
  *   Above the viewer's content level: refused with `level`.
  */
 export function canView(viewer: Viewer, game: Published | undefined, version?: string): Access {
@@ -53,7 +53,9 @@ export function canView(viewer: Viewer, game: Published | undefined, version?: s
   if (viewer.role === "maker") return { ok: true };
   const open = game.visibility === "public" || (game.visibility === "link" && !!viewer.key && sameKey(viewer.key, game.linkKey));
   if (!open) return no;
-  if (version !== undefined && !game.versions.some((v) => v.version === version)) return no;
+  // A link game's other builds stay with the party; a public game's builds are public
+  // (its party's playtest links keep working for guests without an account).
+  if (version !== undefined && game.visibility !== "public" && !game.versions.some((v) => v.version === version)) return no;
   if (!levelFits(game.contentLevel, viewer.level)) return { ok: false, why: "level" };
   return { ok: true };
 }

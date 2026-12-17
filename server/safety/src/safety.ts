@@ -63,8 +63,12 @@ export interface GameInfo {
 /** T-31b: what decides whether an account's report counts toward auto-hide. */
 export interface ReporterInfo {
   createdAt: number;
-  /** The account has played: it holds a seat in a party. */
-  played: boolean;
+  /**
+   * Host accounts of the parties this account joined as a member (not as host).
+   * Playing in someone else's party counts only when that host's account is old
+   * enough itself, so a fresh account can't vouch for itself with a party it made.
+   */
+  playedWith: string[];
 }
 
 /** IPv4 /24 or IPv6 /48: one household, school or phone carrier cell reads as one network. */
@@ -106,6 +110,11 @@ export interface SafetyOptions {
   reporter?: (accountId: string) => ReporterInfo | undefined;
   /** T-31b: accounts younger than this that never played don't count toward auto-hide. Default 24 (SAFETY_REPORTER_MIN_AGE_HOURS). */
   reporterMinAgeHours?: number;
+  /** T-31b: reports one network (IPv4 /24, IPv6 /48) may file per hour and per day, whatever the cookies. */
+  reportsPerNetworkHour?: number;
+  reportsPerNetworkDay?: number;
+  /** T-31b: may this request see the game (the gallery's view rule)? Reports on games it can't see are 404. */
+  canSee?: (req: Request, gameId: string) => boolean;
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -181,6 +190,9 @@ export function createSafety(o: SafetyOptions): Safety {
   const minAgeMs = Math.max(0, o.reporterMinAgeHours ?? (Number(process.env.SAFETY_REPORTER_MIN_AGE_HOURS) || 24)) * 3600_000;
   const perDeviceHour = o.reportsPerDeviceHour ?? 5;
   const perDeviceDay = o.reportsPerDeviceDay ?? 20;
+  const perNetworkHour = o.reportsPerNetworkHour ?? 10;
+  const perNetworkDay = o.reportsPerNetworkDay ?? 40;
+  log(`audit head at boot ${boot.head ? `${boot.head.seq} ${boot.head.hash}` : "(empty)"}`);
   const threshold = Math.max(1, o.reportThreshold ?? (Number(process.env.SAFETY_REPORT_THRESHOLD) || 3));
   const perHour = o.reportsPerHour ?? 5;
   const perDay = o.reportsPerDay ?? 20;
@@ -224,8 +236,9 @@ export function createSafety(o: SafetyOptions): Safety {
     }
     const address = o.clientAddress?.(req) ?? req.socket.remoteAddress ?? "";
     const info = o.reporter?.(accountId);
+    const old = (i: ReporterInfo | undefined) => !!i && now() - i.createdAt >= minAgeMs;
     // Without account facts (a bare test setup) every report counts, as before.
-    const counts = !o.reporter || (!!info && (info.played || now() - info.createdAt >= minAgeMs));
+    const counts = !o.reporter || old(info) || (!!info && info.playedWith.some((h) => h !== accountId && old(o.reporter!(h))));
     return { device, network: address ? networkOf(address) : "", counts };
   };
 
@@ -233,14 +246,16 @@ export function createSafety(o: SafetyOptions): Safety {
   const fileReport = async (req: Request, res: Response, reporterId: string, gameId: string, reason: ReportReason, text: string) => {
     // Without the gallery's game list nothing is reportable (no made-up ids filling the queue).
     if (!o.describe) return void res.status(503).json({ error: "reports open when the gallery is on" });
-    if (!Id.test(gameId) || !o.describe(gameId)) return void res.status(404).json({ error: "no such game" });
+    if (!Id.test(gameId) || !o.describe(gameId) || (o.canSee && !o.canSee(req, gameId))) return void res.status(404).json({ error: "no such game" });
     const t = now();
     const source = sourceOf(req, res, reporterId);
     if (
       store.reportsSince(reporterId, t - 3600_000) >= perHour ||
       store.reportsSince(reporterId, t - 86_400_000) >= perDay ||
       store.reportsFromDeviceSince(source.device, t - 3600_000) >= perDeviceHour ||
-      store.reportsFromDeviceSince(source.device, t - 86_400_000) >= perDeviceDay
+      store.reportsFromDeviceSince(source.device, t - 86_400_000) >= perDeviceDay ||
+      store.reportsFromNetworkSince(source.network, t - 3600_000) >= perNetworkHour ||
+      store.reportsFromNetworkSince(source.network, t - 86_400_000) >= perNetworkDay
     ) {
       return void res.status(429).json({ error: "You've sent a lot of reports. Try again later." });
     }

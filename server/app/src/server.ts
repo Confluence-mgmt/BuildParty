@@ -247,9 +247,12 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     describe: opts.moderation?.describe ?? (gallery ? (id) => gallery.control.describe(id) : undefined),
     // T-31b: reports are grouped by device and network, and new accounts that never played don't count.
     clientAddress: (req) => clientAddress(req, trustedProxy),
+    canSee: gallery ? (req, gameId) => gallery.viewable(req, gameId) : undefined,
     reporter: (accountId) => {
       const a = accounts.store.account(accountId);
-      return a ? { createdAt: a.createdAt, played: accounts.store.membersOf(accountId).length > 0 } : undefined;
+      if (!a) return undefined;
+      const joined = accounts.store.membersOf(accountId).filter((m) => m.role !== "host");
+      return { createdAt: a.createdAt, playedWith: [...new Set(joined.flatMap((m) => accounts.store.hostAccountsOf(m.partyId)))] };
     },
   });
 
@@ -459,7 +462,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       // T-31b: and they follow the gallery's view rule (canView): private, link without
       // its key, hidden, unpublished, taken down or above the viewer's level are 404/403;
       // strangers get the frozen, hash-checked build of a published version, the party its own folder.
-      if (gallery) app.use("/play/:folder", gallery.play);
+      if (gallery) app.use("/play", gallery.play);
       // A party's build (T-15). Plain files; nothing here is secret (the party's own game).
       app.use("/play", express.static(config.playDir, { index: "index.html" }));
       // An unknown play link is a 404, not the web app.

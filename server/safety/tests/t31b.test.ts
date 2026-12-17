@@ -8,7 +8,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import Database from "better-sqlite3";
-import { createSafety, FakeSafetyClassifier, networkOf, SafetyStore } from "../src/index.ts";
+import { createSafety, FakeSafetyClassifier, networkOf, SafetyStore, type ReporterInfo } from "../src/index.ts";
 import { auditHash } from "../src/store.ts";
 import { Browser, FakeGallery, startApp, type TestApp } from "./helpers.ts";
 
@@ -63,7 +63,7 @@ test("a reporter's response is the gallery's real state, not moderation's last w
 });
 
 test("three fresh accounts from one device don't trigger auto-hide; their reports still reach the queue", async () => {
-  const accounts = new Map<string, { createdAt: number; played: boolean }>();
+  const accounts = new Map<string, ReporterInfo>();
   const t = await startApp({ reportThreshold: 3, reporterMinAgeHours: 24, reporter: (id) => accounts.get(id) });
   try {
     t.gallery.games.set("target", { title: "Target", ownerAccountIds: [] });
@@ -73,7 +73,7 @@ test("three fresh accounts from one device don't trigger auto-hide; their report
       device.cookies.delete("bp_session");
       const r = await device.register(name);
       assert.equal(r.status, 201);
-      accounts.set(r.json.account.id, { createdAt: t.clock.t, played: false });
+      accounts.set(r.json.account.id, { createdAt: t.clock.t, playedWith: [] });
       const rep = await device.req("POST", "/safety/reports", { gameId: "target", reason: "hate", text: "" }, { "x-test-ip": "203.0.113.9" });
       assert.equal(rep.status, 201);
       assert.equal(rep.json.hidden, false);
@@ -83,7 +83,7 @@ test("three fresh accounts from one device don't trigger auto-hide; their report
     assert.equal(t.safety.store.autoHideReporters("target"), 0, "fresh accounts that never played don't count");
 
     // Old accounts from that one device still count once (device), and from one network once.
-    for (const id of accounts.keys()) accounts.set(id, { createdAt: t.clock.t - 48 * 3600_000, played: false });
+    for (const id of accounts.keys()) accounts.set(id, { createdAt: t.clock.t - 48 * 3600_000, playedWith: [] });
     const sqlite = t.sqlite;
     sqlite.prepare("UPDATE safety_reports SET counts = 1").run();
     assert.equal(t.safety.store.autoHideReporters("target"), 1, "one device");
@@ -96,23 +96,59 @@ test("three fresh accounts from one device don't trigger auto-hide; their report
   }
 });
 
-test("reporters that count: older than the minimum age, or played; three real people hide the game", async () => {
-  const accounts = new Map<string, { createdAt: number; played: boolean }>();
+test("reporters that count: older than the minimum age, or played in an older account's party; a party you made yourself doesn't vouch", async () => {
+  const accounts = new Map<string, ReporterInfo>();
   const t = await startApp({ reportThreshold: 3, reporterMinAgeHours: 24, reporter: (id) => accounts.get(id) });
   try {
     t.gallery.games.set("bad", { title: "Bad", ownerAccountIds: [] });
-    const facts = [
-      { createdAt: t.clock.t - 25 * 3600_000, played: false },
-      { createdAt: t.clock.t, played: true },
-      { createdAt: t.clock.t - 30 * 3600_000, played: true },
-    ];
-    for (const [i, f] of facts.entries()) {
-      const u = await t.user(`Real${i}`);
-      accounts.set(u.id, f);
-      const r = await u.req("POST", "/safety/reports", { gameId: "bad", reason: "hate", text: "" }, { "x-test-ip": `198.51.${100 + i}.4` });
+    const fresh = t.clock.t;
+    const aged = t.clock.t - 30 * 3600_000;
+    accounts.set("h_old", { createdAt: aged, playedWith: [] });
+    accounts.set("h_new", { createdAt: fresh, playedWith: [] });
+    const report = async (name: string, info: (id: string) => ReporterInfo, net: number) => {
+      const u = await t.user(name);
+      accounts.set(u.id, info(u.id));
+      const r = await u.req("POST", "/safety/reports", { gameId: "bad", reason: "hate", text: "" }, { "x-test-ip": `198.51.${100 + net}.4` });
       assert.equal(r.status, 201);
-    }
+    };
+    // Fresh accounts that only played in their own party, or in another fresh account's party: don't count.
+    await report("SelfParty", (id) => ({ createdAt: fresh, playedWith: [id] }), 0);
+    await report("FreshHost", () => ({ createdAt: fresh, playedWith: ["h_new"] }), 1);
+    assert.equal(t.safety.store.autoHideReporters("bad"), 0);
+    await report("Old", () => ({ createdAt: t.clock.t - 25 * 3600_000, playedWith: [] }), 2);
+    await report("Guest", () => ({ createdAt: fresh, playedWith: ["h_old"] }), 3);
+    assert.deepEqual(t.gallery.calls, []);
+    await report("Older", () => ({ createdAt: aged, playedWith: [] }), 4);
     assert.deepEqual(t.gallery.calls, ["hide bad"]);
+  } finally {
+    await t.close();
+  }
+});
+
+test("reports are rate-limited per network too: dropping cookies doesn't reset the limit", async () => {
+  const t = await startApp({ reportsPerNetworkHour: 2, reportsPerHour: 100 });
+  try {
+    for (const id of ["n1", "n2", "n3"]) t.gallery.games.set(id, { title: id, ownerAccountIds: [] });
+    const codes: number[] = [];
+    for (const [i, g] of ["n1", "n2", "n3"].entries()) {
+      const fresh = await t.user(`NoCookie${i}`);
+      codes.push((await fresh.req("POST", "/safety/reports", { gameId: g, reason: "other", text: "" }, { "x-test-ip": "192.0.2.50" })).status);
+    }
+    assert.deepEqual(codes, [201, 201, 429]);
+  } finally {
+    await t.close();
+  }
+});
+
+test("the direct report route answers 404 for a game the reporter can't see (no probing private games)", async () => {
+  const t = await startApp({ canSee: (_req, id) => id !== "secret" });
+  try {
+    t.gallery.games.set("secret", { title: "Secret", ownerAccountIds: [] });
+    t.gallery.games.set("open", { title: "Open", ownerAccountIds: [] });
+    const u = await t.user("Prober");
+    assert.equal((await u.req("POST", "/safety/reports", { gameId: "secret", reason: "other", text: "" })).status, 404);
+    assert.equal((await u.req("POST", "/safety/reports", { gameId: "open", reason: "other", text: "" })).status, 201);
+    assert.equal(t.safety.store.reports("secret").length, 0);
   } finally {
     await t.close();
   }
@@ -177,6 +213,14 @@ test("the audit head is anchored: rewriting the chain or cutting rows off the en
   t2.exec("DROP TRIGGER safety_audit_no_delete");
   t2.prepare("DELETE FROM safety_audit WHERE seq = 2").run();
   assert.equal(s2.verifyAudit(), false);
+
+  // The head itself only moves forward and can't be deleted.
+  const t3 = new Database(":memory:");
+  const s3 = new SafetyStore(t3);
+  s3.audit({ actor: "a", action: "hide", targetKind: "game", targetId: "g" });
+  s3.audit({ actor: "a", action: "restore", targetKind: "game", targetId: "g" });
+  assert.throws(() => t3.prepare("UPDATE safety_audit_head SET seq = 1").run(), /only moves forward/);
+  assert.throws(() => t3.prepare("DELETE FROM safety_audit_head").run(), /append-only/);
 });
 
 test("boot: a broken audit log is logged; a log from before the anchor gets its head once", () => {
@@ -184,10 +228,11 @@ test("boot: a broken audit log is logged; a log from before the anchor gets its 
   const s = new SafetyStore(sqlite);
   s.audit({ actor: "a", action: "hide", targetKind: "game", targetId: "g" });
   // A database from T-31: rows but no head.
-  sqlite.exec("DELETE FROM safety_audit_head");
+  sqlite.exec("DROP TRIGGER safety_audit_head_no_delete; DELETE FROM safety_audit_head");
   const logs: string[] = [];
   createSafety({ sqlite, auth: noAuth, classifier: new FakeSafetyClassifier(), gallery: new FakeGallery(), log: (l) => logs.push(l) });
   assert.ok(logs.some((l) => /anchored an existing log/.test(l)), logs.join("\n"));
+  assert.ok(logs.some((l) => /^audit head at boot 1 [0-9a-f]{64}$/.test(l)), "the head is logged at every boot, to compare with the last run");
   assert.equal(new SafetyStore(sqlite).verifyAudit(), true);
   // Now break it and boot again.
   sqlite.exec("DROP TRIGGER safety_audit_no_update");

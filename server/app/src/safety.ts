@@ -25,6 +25,7 @@ export interface SafetyDeps {
   /** T-31b: the client's address (trusted proxy aware) and account facts for counting reporters. */
   clientAddress?: SafetyOptions["clientAddress"];
   reporter?: SafetyOptions["reporter"];
+  canSee?: SafetyOptions["canSee"];
 }
 
 export function createSafetyFor(d: SafetyDeps): Safety {
@@ -37,5 +38,6 @@ export function createSafetyFor(d: SafetyDeps): Safety {
     isPartyHost: (partyId, token) => d.store.hasParty(partyId) && d.store.isHostToken(partyId, token),
     clientAddress: d.clientAddress,
     reporter: d.reporter,
+    canSee: d.canSee,
   });
 }

@@ -55,11 +55,13 @@ test("canView matrix: private, link, public, hidden and unpublished for logged-o
   assert.equal(canView(viewer("logged-out"), undefined).ok, false);
 });
 
-test("canView versions: strangers get only published versions, the party any build", () => {
-  const g = game();
-  assert.equal(canView(viewer("logged-out"), g, "bp-v1").ok, true);
-  assert.equal(canView(viewer("logged-out"), g, "bp-v2").ok, false, "a newer party build nobody published");
-  assert.equal(canView(viewer("logged-out"), g, "").ok, false, "the party's current, unversioned build");
+test("canView versions: a link game's strangers get only published versions, a public game's any build, the party any build", () => {
+  const g = game({ visibility: "link" });
+  const k = { key: g.linkKey };
+  assert.equal(canView(viewer("logged-out", k), g, "bp-v1").ok, true);
+  assert.equal(canView(viewer("logged-out", k), g, "bp-v2").ok, false, "a newer party build nobody published");
+  assert.equal(canView(viewer("logged-out", k), g, "").ok, false, "the party's current, unversioned build");
+  assert.equal(canView(viewer("logged-out"), game(), "bp-v2").ok, true, "public: the party's playtest links work for guests");
   assert.equal(canView(viewer("guest"), g, "bp-v2").ok, true);
   assert.equal(canView(viewer("owner"), g, "").ok, true);
 });

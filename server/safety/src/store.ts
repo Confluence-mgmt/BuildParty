@@ -61,6 +61,10 @@ CREATE TABLE IF NOT EXISTS safety_audit_head (
   hash TEXT NOT NULL,
   at INTEGER NOT NULL
 );
+CREATE TRIGGER IF NOT EXISTS safety_audit_head_forward BEFORE UPDATE ON safety_audit_head
+WHEN NEW.seq <= OLD.seq BEGIN SELECT RAISE(ABORT, 'safety_audit_head only moves forward'); END;
+CREATE TRIGGER IF NOT EXISTS safety_audit_head_no_delete BEFORE DELETE ON safety_audit_head
+BEGIN SELECT RAISE(ABORT, 'safety_audit_head is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS safety_audit_no_update BEFORE UPDATE ON safety_audit
 BEGIN SELECT RAISE(ABORT, 'safety_audit is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS safety_audit_no_delete BEFORE DELETE ON safety_audit
@@ -187,6 +191,12 @@ export class SafetyStore {
   reportsFromDeviceSince(device: string, since: number): number {
     if (!device) return 0;
     return (this.sqlite.prepare("SELECT COUNT(*) AS n FROM safety_reports WHERE device = ? AND created_at >= ?").get(device, since) as { n: number }).n;
+  }
+
+  /** Reports filed from this network since `since` (T-31b: dropping cookies doesn't reset the limit). */
+  reportsFromNetworkSince(network: string, since: number): number {
+    if (!network) return 0;
+    return (this.sqlite.prepare("SELECT COUNT(*) AS n FROM safety_reports WHERE network = ? AND created_at >= ?").get(network, since) as { n: number }).n;
   }
 
   /** "added", or "already" when this account has an open report on the game. */

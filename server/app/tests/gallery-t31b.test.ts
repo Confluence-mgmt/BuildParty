@@ -16,6 +16,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GameStore, LocalObjectStore } from "../../gamestore/src/index.ts";
@@ -73,6 +74,8 @@ before(async () => {
   ana = new Browser(base);
   assert.equal((await ana.register("Ana", [{ partyId, hostToken: p.hostToken }])).status, 201);
   dee = new Browser(base);
+  // Ana's account is older than the 24 h minimum, so friends who played in her party count as reporters.
+  app.store.sqlite.prepare("UPDATE accounts SET created_at = created_at - ? WHERE display_name = 'Ana'").run(48 * 3600_000);
   const d = await dee.register("Dee");
   await app.close();
   config = { ...config, adminIds: [d.json.account.id] };
@@ -102,6 +105,18 @@ async function anon(path: string, headers: Record<string, string> = {}) {
     json = undefined;
   }
   return { status: r.status, text, json, headers: r.headers };
+}
+
+/** GET with the path sent exactly as written. */
+function rawStatus(path: string): Promise<number> {
+  return new Promise((res, rej) => {
+    const r = request({ host: "127.0.0.1", port: config.port, path, method: "GET" }, (m) => {
+      m.resume();
+      res(m.statusCode ?? 0);
+    });
+    r.on("error", rej);
+    r.end();
+  });
 }
 
 const auditRows = () => (app.store.sqlite.prepare("SELECT COUNT(*) AS n FROM safety_audit").get() as { n: number }).n;
@@ -159,17 +174,36 @@ test("1. /play follows the gallery page's rule: private, link, public, hidden an
   // What a stranger gets is the frozen build, sandboxed.
   const r = await anon(`/play/pub-game--v2/index.html`);
   assert.match(r.headers.get("content-security-policy") ?? "", /^sandbox allow-scripts/);
-  // A version nobody published, and the party's unversioned folder, stay with the party.
-  mkdirSync(join(config.playDir, "pub-game"), { recursive: true });
-  writeFileSync(join(config.playDir, "pub-game", "index.html"), "<p>work in progress</p>");
-  for (const path of ["/play/pub-game--v1/index.html", "/play/pub-game/index.html", "/play/pub-game/"]) {
+  // A link game's version nobody published, and its unversioned folder, stay with the party.
+  mkdirSync(join(config.playDir, "link-game"), { recursive: true });
+  writeFileSync(join(config.playDir, "link-game", "index.html"), "<p>work in progress</p>");
+  for (const path of ["/play/link-game--v1/index.html", `/play/link-game--v1/index.html?k=${k}`, "/play/link-game/index.html", "/play/link-game/"]) {
     assert.equal(await as("logged-out", path), 404, path);
     assert.equal(await as("guest", path), 200, `guest ${path}`);
     assert.equal(await as("owner", path), 200, `owner ${path}`);
   }
+  // Review fix: path tricks can't reach a folder the check didn't look at.
+  for (const slug of ["priv-game", "hid-game", "gone-game"]) {
+    for (const path of [`/play//${slug}--v2/index.html`, `/play/./${slug}--v2/index.html`, `/play/%2E/${slug}--v2/index.html`, `/play/${slug}--v2%2F/index.html`, `/play/x/../${slug}--v2/index.html`, `/play/${slug}%2D%2Dv2/index.html`]) {
+      // Raw HTTP: fetch would tidy the path before sending it.
+      assert.equal(await rawStatus(path), 404, path);
+    }
+  }
   // A game that isn't in the gallery is the party's own, as before.
   madeGame(games, "party-only", { playDir: config.playDir, parties: [partyId] });
   assert.equal(await as("logged-out", "/play/party-only--v2/index.html"), 200);
+});
+
+test("1b. a party guest without an account plays a public game's builds from a plain link, subresources too", async () => {
+  // What PlaytestPanel opens: no Authorization header, no cookie.
+  mkdirSync(join(config.playDir, "pub-game--v3"), { recursive: true });
+  writeFileSync(join(config.playDir, "pub-game--v3", "index.html"), "<script src=game.js></script>");
+  writeFileSync(join(config.playDir, "pub-game--v3", "game.js"), "1");
+  for (const path of ["/play/pub-game--v3/", "/play/pub-game--v3/game.js", "/play/pub-game--v2/index.html"]) {
+    const r = await anon(path);
+    assert.equal(r.status, 200, path);
+    assert.match(r.headers.get("content-security-policy") ?? "", /^sandbox/, path);
+  }
 });
 
 test("2. content level: a default viewer can't list or open mature games; a confirmed guest toggle or an account setting can", async () => {
@@ -285,6 +319,14 @@ test("3. reports past the threshold hide the game on every route, and each repor
   assert.equal((await new Browser(base).req("POST", "/api/gallery/rep-game/play", {})).status, 404);
   // The owner still sees it, marked hidden.
   assert.equal((await ana.req("GET", "/api/gallery/rep-game")).json.game.hidden, true);
+});
+
+test("3b. the direct report route can't probe or hide a private game", async () => {
+  const b = new Browser(base);
+  await b.register("Prober");
+  assert.equal((await b.req("POST", "/safety/reports", { gameId: "priv-game", reason: "other", text: "" })).status, 404);
+  assert.equal((await b.req("POST", "/safety/reports", { gameId: "no-such", reason: "other", text: "" })).status, 404);
+  assert.equal(app.safety.store.reports("priv-game").length, 0);
 });
 
 test("5. three fresh accounts from one device don't trigger auto-hide", async () => {
