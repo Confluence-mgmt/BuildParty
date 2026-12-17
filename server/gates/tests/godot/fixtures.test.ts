@@ -13,7 +13,7 @@ import { GodotChecks } from "../../../harness/src/checks.ts";
 import { PaletteReviewer } from "../../src/fake.ts";
 import { readPng, distinctColours } from "../../src/png.ts";
 import { GatePipeline } from "../../src/pipeline.ts";
-import { GodotPlaytester } from "../../src/playtest.ts";
+import { GodotPlaytester, parseEvents } from "../../src/playtest.ts";
 import { applyFixture, baseGame, FIXTURES, slugOf } from "../fixtures.ts";
 
 const canInstall = process.env.CI === "true" || process.env.BP_GODOT_TESTS === "1";
@@ -48,6 +48,12 @@ for (const f of FIXTURES) {
       assert.ok(r.screenshots.some((s) => s.endsWith("sequence.png")), "the frame sequence goes to the reviewer");
       const play = JSON.parse(readFileSync(join(out, "gates.json"), "utf8"));
       assert.equal(play.accepted, true);
+      const presses = parseEvents(readFileSync(join(out, "playtest/playtest.log"), "utf8")).filter((e) => e.event === "menu");
+      if (f.name.includes("title menu")) {
+        assert.deepEqual(presses.map((e) => e.pressed), ["Play"], "pressed Play, never Quit");
+      } else {
+        assert.equal(presses.length, 0, "no menu, no presses");
+      }
       return;
     }
     assert.equal(r.accepted, false, `${f.name} must be rejected`);
