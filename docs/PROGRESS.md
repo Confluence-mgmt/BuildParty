@@ -110,7 +110,12 @@ Every PR updates this file. Workers: read this first, then your task file in
   is broken headless on its own: its Dialogic editor plugin calls
   `get_editor_interface()` during import and the whole-project load pulls in
   Dialogic's editor scripts. Follow-up (not in T-08b): fix or retire that
-  kit; until then the baseline stops it at $0. The game PRs were not opened: the
+  kit; until then the baseline stops it at $0.
+- Second live batch (runs 50024936164, 50024940369, 50024944030): `2d-rpg`
+  stopped at $0 as expected (`main.tscn` references a missing Dialogic
+  `.dtl` file). `2d-vampire-survivor-roguelike` stopped at $0 because the
+  playtest gate also counted the exit leak report; `errorLines` in
+  `server/gates/src/playtest.ts` now skips it with the same exact rule. The game PRs were not opened: the
   repo setting "Allow GitHub Actions to create and approve pull requests" is
   off (needs Mike; the play links work without it).
 

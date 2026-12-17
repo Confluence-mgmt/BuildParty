@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { deflateSync } from "node:zlib";
 import { test } from "node:test";
 import { decodePng, paletteFrom, paletteShare } from "../src/png.ts";
-import { evaluate, moveCheck } from "../src/playtest.ts";
+import { errorLines, evaluate, moveCheck } from "../src/playtest.ts";
 
 const ev = (o: object) => `BP_PLAYTEST ${JSON.stringify(o)}`;
 const start = ev({ event: "start", scene: "res://main.tscn", seconds: 10 });
@@ -125,4 +125,16 @@ test("png reader and palette share", () => {
   const pal = paletteFrom("- #1c2138 navy\n- #ff8c1a orange");
   assert.equal(paletteShare(navy, pal), 1);
   assert.equal(paletteShare(decodePng(png(2, 2, [255, 20, 147])), pal), 0);
+});
+
+test("errorLines skips Godot's exit leak report and keeps everything else", () => {
+  const out = [
+    "ERROR: 1 resources still in use at exit (run with --verbose for details).",
+    "ERROR: 1 resources still in use at exit; SCRIPT ERROR: boom",
+    "SCRIPT ERROR: x (resources still in use at exit)",
+  ].join("\n");
+  assert.deepEqual(errorLines(out), [
+    "ERROR: 1 resources still in use at exit; SCRIPT ERROR: boom",
+    "SCRIPT ERROR: x (resources still in use at exit)",
+  ]);
 });

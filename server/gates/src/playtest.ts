@@ -16,6 +16,12 @@ const TAG = "BP_PLAYTEST ";
 export const FIXED_FPS = 30;
 /** Error lines, the same pattern as scripts/ci/lib.sh bp_fail_on_errors. */
 const ERROR_LINE = /(^|\s)(ERROR|SCRIPT ERROR|USER ERROR|USER SCRIPT ERROR|Parse Error):/;
+/**
+ * Godot's shutdown leak report, exactly as printed on its own line after the
+ * game quits: not an error while playing. Same rule as scripts/ci/lib.sh,
+ * server/harness/src/checks.ts and errorText in pipeline.ts.
+ */
+export const EXIT_LEAK = /^ERROR: \d+ resources still in use at exit( \(run with --verbose for details\)\.)?\s*$/;
 const CRASH_LINE = /(Program crashed with signal|CrashHandlerException|Aborted|Segmentation fault)/;
 
 export interface PlaytestOptions {
@@ -110,7 +116,7 @@ export function parseReport(output: string): ParsedEvents {
 export function errorLines(output: string): string[] {
   const seen = new Set<string>();
   for (const line of output.split("\n")) {
-    if (line.includes(TAG) || !ERROR_LINE.test(line)) continue;
+    if (line.includes(TAG) || !ERROR_LINE.test(line) || EXIT_LEAK.test(line.trim())) continue;
     seen.add(line.trim());
     if (seen.size >= 20) break;
   }
