@@ -264,6 +264,8 @@ export function MyGamesPage({ api }: { api: AccountApi }) {
                 disabled={busy === g.partyId}
                 onClick={async () => {
                   setBusy(g.partyId);
+                  // This browser is already seated there: go straight in (a new token would push out another device's).
+                  if (loadSeat(g.partyId)?.memberToken) return navigate(`/party/${encodeURIComponent(g.partyId)}`);
                   try {
                     const c = await api.continueGame(g.partyId);
                     const { reconnectionToken: _old, ...kept } = loadSeat(g.partyId) ?? { name: g.memberName };

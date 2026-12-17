@@ -66,7 +66,7 @@ export async function startApp(over: Partial<AuthOptions> = {}): Promise<TestApp
   const app = express();
   // Origins are filled in once the port is known.
   const origins: string[] = [];
-  const auth = createAuth({ sqlite, parties, origins, ...over });
+  const auth = createAuth({ sqlite, parties, origins, ceremoniesPerMinute: 100_000, ...over });
   app.use("/auth", auth.router);
   const server: Server = await new Promise((res) => {
     const s = app.listen(0, "127.0.0.1", () => res(s));

@@ -194,3 +194,16 @@ test("the admin route works for a configured admin who signs in with a passkey",
   assert.equal(typeof s.json.accounts, "number");
   await first.close();
 });
+
+test("passkey ceremonies are rate limited per client (no flooding the pending map)", async () => {
+  const app = await startApp({ ceremoniesPerMinute: 3 });
+  try {
+    const b = new Browser(app.base);
+    const codes: number[] = [];
+    for (let i = 0; i < 5; i++) codes.push((await b.req("POST", "/auth/passkey/login/options", {})).status);
+    assert.deepEqual(codes, [200, 200, 200, 429, 429]);
+    assert.equal((await b.req("POST", "/auth/passkey/register/options", { displayName: "x" })).status, 429);
+  } finally {
+    await app.close();
+  }
+});

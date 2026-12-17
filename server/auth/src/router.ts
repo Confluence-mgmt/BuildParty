@@ -44,6 +44,8 @@ import type { AuthProvider } from "./providers.ts";
 export const SESSION_COOKIE = "bp_session";
 export const OAUTH_COOKIE = "bp_oauth";
 const CEREMONY_TTL_MS = 5 * 60_000;
+/** [guess] Passkey ceremonies a client address may start per minute. Generous because behind a proxy every client can share one address. */
+const CEREMONIES_PER_MINUTE = 300;
 const MAX_CEREMONIES = 10_000;
 
 /** A party seat this browser holds: proof that a guest is that member. */
@@ -96,6 +98,8 @@ export interface AuthOptions {
   /** Cookie Secure flag; default true (browsers accept Secure cookies on http://localhost). */
   secureCookies?: boolean;
   sessionTtlMs?: number;
+  /** Passkey ceremonies one client may start per minute. */
+  ceremoniesPerMinute?: number;
   now?: () => number;
 }
 
@@ -155,6 +159,20 @@ export function createAuth(o: AuthOptions): Auth {
   const secure = o.secureCookies ?? true;
   const ttl = o.sessionTtlMs ?? 30 * 24 * 3600_000; // [guess] 30 days
   const ceremonies = new Map<string, Ceremony>();
+  const starts = new Map<string, { n: number; windowStart: number }>();
+  /** A fixed one-minute window per client address; false when over the limit. */
+  const allowStart = (req: Request): boolean => {
+    const key = req.ip ?? req.socket.remoteAddress ?? "?";
+    const t = now();
+    const w = starts.get(key);
+    if (!w || t - w.windowStart >= 60_000) {
+      if (starts.size > 50_000) starts.clear();
+      starts.set(key, { n: 1, windowStart: t });
+      return true;
+    }
+    w.n += 1;
+    return w.n <= (o.ceremoniesPerMinute ?? CEREMONIES_PER_MINUTE);
+  };
 
   const originsFor = (req: Request): string[] => o.origins ?? [`${req.protocol}://${req.get("host")}`];
   const rpIdFor = (origins: string[]): string => o.rpID ?? new URL(origins[0]!).hostname;
@@ -282,6 +300,7 @@ export function createAuth(o: AuthOptions): Auth {
   router.get("/providers", (_req, res) => void res.json({ providers: providerList() }));
 
   router.post("/passkey/register/options", async (req, res) => {
+    if (!allowStart(req)) return void res.status(429).json({ error: "too many passkey requests, wait a minute" });
     const body = RegisterOptionsBody.safeParse(req.body ?? {});
     if (!body.success) return void res.status(400).json({ error: z.prettifyError(body.error) });
     const cookieSession = parseCookies(req.headers.cookie)[SESSION_COOKIE];
@@ -333,20 +352,26 @@ export function createAuth(o: AuthOptions): Auth {
     }
     if (store.passkey(info.credential.id)) return void res.status(409).json({ error: "this passkey is already registered" });
     const deviceName = body.data.deviceName ?? (info.credentialDeviceType === "multiDevice" ? "Synced passkey" : "This device");
-    o.sqlite.transaction(() => {
-      if (c.newAccount) {
-        store.createAccount({ id: c.accountId!, displayName: c.newAccount.displayName, avatar: newAvatarSeed(), isAdmin: false });
-        store.syncAdmins(o.adminIds ?? []);
-      }
-      store.addPasskey({
-        id: info.credential.id,
-        accountId: c.accountId!,
-        publicKey: Buffer.from(info.credential.publicKey).toString("base64url"),
-        counter: info.credential.counter,
-        transports: JSON.stringify(info.credential.transports ?? []),
-        deviceName,
-      });
-    })();
+    try {
+      o.sqlite.transaction(() => {
+        if (c.newAccount) {
+          store.createAccount({ id: c.accountId!, displayName: c.newAccount.displayName, avatar: newAvatarSeed(), isAdmin: false });
+          store.syncAdmins(o.adminIds ?? []);
+        }
+        store.addPasskey({
+          id: info.credential.id,
+          accountId: c.accountId!,
+          publicKey: Buffer.from(info.credential.publicKey).toString("base64url"),
+          counter: info.credential.counter,
+          transports: JSON.stringify(info.credential.transports ?? []),
+          deviceName,
+        });
+      })();
+    } catch (e) {
+      // Two verifies of one passkey at once: the primary key lets one through.
+      if (/UNIQUE|PRIMARY KEY/i.test(String(e))) return void res.status(409).json({ error: "this passkey is already registered" });
+      throw e;
+    }
     const session = c.newAccount ? signIn(req, res, c.accountId) : undefined;
     const claimed = body.data.claim?.length ? claimSeats(c.accountId, body.data.claim) : undefined;
     res.status(c.newAccount ? 201 : 200).json({
@@ -357,6 +382,7 @@ export function createAuth(o: AuthOptions): Auth {
   });
 
   router.post("/passkey/login/options", async (req, res) => {
+    if (!allowStart(req)) return void res.status(429).json({ error: "too many passkey requests, wait a minute" });
     const origins = originsFor(req);
     const rpID = rpIdFor(origins);
     const options = await generateAuthenticationOptions({ rpID, userVerification: "preferred" });
@@ -485,15 +511,22 @@ export function createAuth(o: AuthOptions): Auth {
     let accountId = store.identity(p.id, profile.providerUserId);
     const current = sessionOf(req);
     if (!accountId) {
-      if (current) {
-        // Signed in already: link this provider to the current account.
-        accountId = current.account.id;
-      } else {
-        accountId = newAccountId();
-        store.createAccount({ id: accountId, displayName: profile.displayName, avatar: profile.avatarUrl ?? newAvatarSeed(), isAdmin: false });
-        store.syncAdmins(o.adminIds ?? []);
+      const target = current ? current.account.id : newAccountId();
+      // Create (when needed) and link in one transaction, so a lost race leaves no orphan account.
+      const linked = o.sqlite.transaction(() => {
+        if (!current) store.createAccount({ id: target, displayName: profile.displayName, avatar: profile.avatarUrl ?? newAvatarSeed(), isAdmin: false });
+        const r = store.linkIdentity(p.id, profile.providerUserId, target);
+        if (r === "taken") throw new Error("taken");
+        if (!current) store.syncAdmins(o.adminIds ?? []);
+        return r;
+      });
+      try {
+        linked();
+      } catch (e) {
+        if (e instanceof Error && e.message === "taken") return void res.status(409).json({ error: "already linked elsewhere" });
+        throw e;
       }
-      if (store.linkIdentity(p.id, profile.providerUserId, accountId) === "taken") return void res.status(409).json({ error: "already linked elsewhere" });
+      accountId = target;
     }
     signIn(req, res, accountId);
     res.redirect(302, "/me/games");

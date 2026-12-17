@@ -109,7 +109,6 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
   const accounts = createAccounts({
     config,
     store,
-    ensureRoom,
     loadedRoom: (id) => matchMaker.getLocalRoomById(id) as PartyRoom | undefined,
     lastPlayed: opts.lastPlayed,
   });

@@ -89,6 +89,19 @@ describe("Save my stuff", () => {
   });
 });
 
+describe("My games: continue here", () => {
+  beforeEach(() => localStorage.clear());
+  it("a browser already seated in the party goes straight in without a new token", async () => {
+    saveSeat("p1", { name: "Gil", memberToken: "mine" });
+    const a = api({ games: vi.fn(async () => [{ partyId: "p1", title: "Hana's party", phase: "ideate", role: "member" as const, memberName: "Gil", members: 2, lastPlayedAt: Date.now() }]) }, true);
+    at("/me/games", a);
+    await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("in the party")).toBeInTheDocument();
+    expect(a.continueGame).not.toHaveBeenCalled();
+    expect(loadSeat("p1")?.memberToken).toBe("mine");
+  });
+});
+
 describe("My games", () => {
   beforeEach(() => localStorage.clear());
   const games: MyGame[] = [

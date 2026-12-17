@@ -143,7 +143,13 @@ Optional; accounts work without any of these.
    your id on the account page (`/account`), and set
    `ADMIN_ACCOUNT_IDS=<id>` on the party server.
 3. Guesses to confirm: sessions last 30 days; "last played" in My games is
-   the newest of the party's world times (T-24) and its last Board activity.
+   the newest of the party's world times (T-24) and its last Board activity;
+   300 passkey ceremonies per client address per minute.
+4. Follow-ups (not T-27): passkeys accept sign-in without user verification
+   (`requireUserVerification: false`, for security keys without a PIN); a
+   host who continues on a new device gets a member token but not a new host
+   token (host-only HTTP routes such as new invites still need the first
+   browser); set Express `trust proxy` on Fly so the rate limit is per person.
 
 ## M2: what needs Mike
 

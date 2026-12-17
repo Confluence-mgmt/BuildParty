@@ -5,6 +5,7 @@ import { createPartyServer, type PartyServer } from "../src/server.ts";
 import { Friend, postJson, testConfig } from "./helpers.ts";
 import { Browser } from "../../auth/tests/helpers.ts";
 import type { Config } from "../src/config.ts";
+import { partyDirectory } from "../src/accounts.ts";
 
 let app: PartyServer;
 let config: Config;
@@ -77,6 +78,44 @@ test("accounts and links survive a server restart", async () => {
   const mine = () => b.req("GET", "/auth/me/games").catch(() => b.req("GET", "/auth/me/games"));
   const games = (await mine()).json.games as { partyId: string }[];
   assert.ok(games.some((g) => g.partyId === p.partyId));
+});
+
+test("Save my stuff works after a restart, before anyone reopens the party", async () => {
+  const p = (await postJson(base, "/parties", { hostName: "Jo" })).json;
+  const friend = await (await Friend.join(ws, p.partyId, { inviteToken: p.inviteToken, name: "Kai" })).ready();
+  const kaiToken = friend.welcome!.memberToken;
+  const hostAsMember = await (await Friend.join(ws, p.partyId, { hostToken: p.hostToken })).ready();
+  const joToken = hostAsMember.welcome!.memberToken;
+  await friend.room.leave();
+  await hostAsMember.room.leave();
+  await app.close();
+  app = createPartyServer(config);
+  await app.listen();
+  const k = new Browser(base);
+  const r = await k.register("Kai", [{ partyId: p.partyId, memberToken: kaiToken }]).catch(() => k.register("Kai", [{ partyId: p.partyId, memberToken: kaiToken }]));
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  assert.equal(r.json.claimed.linked.length, 1);
+  const j = new Browser(base);
+  const rj = await j.register("Jo", [{ partyId: p.partyId, memberToken: joToken }]);
+  assert.equal(rj.json.claimed.linked[0].role, "host", "a host claiming with a member token is the host");
+});
+
+test("the party directory answers from storage when no room is loaded (no room is opened for it)", async () => {
+  const p = (await postJson(base, "/parties", { hostName: "Lu" })).json;
+  const f = await (await Friend.join(ws, p.partyId, { inviteToken: p.inviteToken, name: "Mo" })).ready();
+  const dir = partyDirectory({ config, store: app.store, loadedRoom: () => undefined });
+  const moId = f.welcome!.memberId;
+  assert.equal(dir.memberForToken(p.partyId, f.welcome!.memberToken), moId);
+  assert.equal(dir.memberForToken(p.partyId, "nope-nope-nope"), undefined);
+  assert.equal(dir.hostOf(p.partyId), p.hostMemberId);
+  assert.equal(dir.hostForToken(p.partyId, p.hostToken), p.hostMemberId);
+  assert.equal(dir.hostForToken(p.partyId, "wrong"), undefined);
+  const sum = await dir.summary(p.partyId, moId);
+  assert.equal(sum?.memberName, "Mo");
+  assert.equal(sum?.members, 2);
+  assert.equal(sum?.title, "Lu's party");
+  assert.equal(await dir.summary("p_nothere", moId), undefined);
+  await f.room.leave();
 });
 
 test("party server lists only passkeys when Discord is not configured", async () => {
