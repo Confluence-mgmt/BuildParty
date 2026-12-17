@@ -29,6 +29,9 @@ Leave the harness and gate internals alone, apart from a read-only hook to colle
 4. **Evidence bundles.** Keep each run's evidence (demo results, frames, logs, diff summary). Add `make reviewer-rejudge RUN=...`, which re-judges the stored bundles with the current reviewer prompt for about $0.10 per task, with no worker re-run.
 5. **Spend.** One sweep is about $10. This task runs ONE baseline sweep on the current harness, after it merges and within the $200 line. It records the baseline numbers that T-54b and T-54c must beat.
 
+## Borrowed-method rule (Mike, Dec 17: "stop reinventing the wheel")
+Every mechanism in this task must cite the proven open-source method or published research it copies, in docs/features/<area>.md under "Borrowed from". Give the source, the link, and what we kept or changed. Sources: Summer Engine (MIT repo, skills and Board), OpenGame (Debug Skill, repair rounds, hook ablation), Genex (Loop, judge, sandbox), GameDevBench, GameCraft-Bench, GameLogicBench, PlayProof, Anthropic's harness posts, CodeMonkeys (see /mnt/project-files/research/worker-reliability.md and art-and-roles.md). Mechanisms with no cited source need a one-line justification in the decision doc. The reviewer fails the PR if a mechanism has neither.
+
 ## Done when
 - `ci` is green, with verifier validation (reference passes, base fails) for every task.
 - The baseline sweep has run, and its pass@1 and reviewer precision and recall are recorded in docs/worker-eval-results.md.

@@ -16,3 +16,7 @@ and does nothing outside it. Template:
 ```
 
 The `Allowed protected paths:` line is read by `.claude/hooks/guard.py`.
+
+## Index
+
+- [T-54](T-54-worker-eval.md): worker eval suite
