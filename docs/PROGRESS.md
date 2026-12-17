@@ -10,6 +10,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-01 | Repo scaffold: CLAUDE.md, spec, tasks, hooks, CI `ci` gate, test skeleton | T1 scaffold PR |
 | T-02 | Godot 4.6.3 headless CI: import, GUT tests, Web export, screenshot per game; `games/smoke` canary; `scripts/ci/` | T-02 PR |
 | T-03 | Vendored Summer skills and templates, Genex Godot plugin, OpenGame debug protocol, with pins, licenses and checks | T-03 vendor PR |
+| T-05 | Studio harness: `harness run` CLI, lead and workers on the Claude Agent SDK, worker copies, ProcessSandbox, Godot health check, code-blind judge, 3-attempt stuck rule, budgets (`server/harness/`, `docs/decisions/0004-harness.md`). Live acceptance not yet run: needs the API key secret and the live workflow | T-05 harness PR |
 
 ## In progress
 
@@ -24,7 +25,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | 2 | [T-02 Godot headless CI](tasks/T-02-godot-ci.md) | done | T-01 |
 | 2 | [T-03 Vendor Summer skills, templates and Genex Godot plugin](tasks/T-03-vendor.md) | done | T-01 |
 | 3 | [T-04 Hosted web preview per merge](tasks/T-04-preview.md) | deploy proof waits on secrets ([T-04b](tasks/T-04b-preview-deploy-proof.md)) | T-02 |
-| 3 | [T-05 Agent harness](tasks/T-05-harness.md) | in parallel with T-04 | T-02, T-03 |
+| 3 | [T-05 Agent harness](tasks/T-05-harness.md) | done (live test waits on API key and workflow) | T-02, T-03 |
 | 4 | [T-06 Solo question flow writing GameSoul.md](tasks/T-06-question-flow.md) | in parallel with T-07 | T-03, T-05 |
 | 4 | [T-07 Reviewer and playtester gates](tasks/T-07-gates.md) | in parallel with T-06 | T-02, T-05 |
 | 5 | [T-08 End to end: idea to hosted playable game](tasks/T-08-e2e.md) | alone | T-04, T-06, T-07 |
@@ -97,6 +98,26 @@ each PR as `https://pr-<number>.<project>.pages.dev/`.
   Godot each run; give it the Godot jobs' cache and a `timeout-minutes`.
 - **Debug protocol (T-03).** `docs/decisions/0003-debug-protocol.md`; the
   debugger agent appends verified fixes to `docs/debug-log.md`.
+
+- **Harness (T-05).** `server/harness/`, see its README and
+  `docs/decisions/0004-harness.md`. `make test` runs its typecheck, mocked
+  tests and a real-Godot health check (Godot is downloaded in the `test` job,
+  like T-03's template test). Roles take fakes from `src/fake.ts`; T-06 and
+  T-07 call `runHarness()` from `src/harness.ts`.
+- **Harness live test needs Mike.** `make harness-live` needs the
+  `ANTHROPIC_API_KEY` repo secret (a Console key with a monthly spend limit).
+  Its workflow is drafted at `server/harness/ci/harness-live.yml`; T-05 could
+  not add it because its task file does not allow `.github/`. A task that lists
+  `.github/workflows/`, or Mike, copies it in. Until both, the live acceptance
+  (2x speed and red passes; impossible task fails after 3 attempts) is
+  unverified.
+- **Harness follow-ups.** Multi-frame screenshots for motion criteria (Genex
+  `play with keys`); kernel-enforced network allowlist; give workers a
+  sandboxed `check` tool so they can self-verify; flag weakened tests in the
+  worker diff (T-07); build the sandbox root from an allowlist of read-only
+  binds so host Unix sockets are blocked by the kernel, not by a scan (gaps
+  listed in 0004); run `tests/sandbox.test.ts` in the live workflow too, since
+  GitHub's runners skip the namespace tests in the `test` job.
 
 ## Repo settings
 

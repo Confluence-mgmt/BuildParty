@@ -1,0 +1,56 @@
+# Proposed .github/workflows/harness-live.yml (T-05). Not active: CLAUDE.md
+# rule 6 keeps .github/ closed to T-05, so this waits for Mike (or a task that
+# lists .github/workflows/) to copy it in. Not a required check. Skips cleanly
+# when the ANTHROPIC_API_KEY repo secret is missing.
+name: harness-live
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "server/harness/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: harness-live-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  live:
+    name: harness-live
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - name: Skip without the API key
+        if: env.ANTHROPIC_API_KEY == ''
+        run: echo "ANTHROPIC_API_KEY secret not set; live harness test skipped."
+      - if: env.ANTHROPIC_API_KEY != ''
+        uses: actions/checkout@v4
+      - if: env.ANTHROPIC_API_KEY != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - if: env.ANTHROPIC_API_KEY != ''
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/godot
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version') }}
+      - if: env.ANTHROPIC_API_KEY != ''
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-web-templates-${{ hashFiles('scripts/ci/godot-version') }}
+      - name: Install xvfb and Mesa (software OpenGL)
+        if: env.ANTHROPIC_API_KEY != ''
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 > /dev/null
+      - name: Allow unprivileged network namespaces (sandbox "no network" mode)
+        if: env.ANTHROPIC_API_KEY != ''
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - if: env.ANTHROPIC_API_KEY != ''
+        run: make harness-live

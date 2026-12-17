@@ -1,0 +1,214 @@
+// T-05 acceptance checks with fake models (no API key, no Godot).
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { FakeChecks, FakeJudge, FakeLead, FakeWorker } from "../src/fake.ts";
+import { runHarness, type HarnessOptions } from "../src/harness.ts";
+import { FPS_TEMPLATE, scratchGame, SMOKE } from "./helpers.ts";
+
+function opts(g: ReturnType<typeof scratchGame>, extra: Partial<HarnessOptions> = {}): HarnessOptions {
+  return { gameDir: g.game, task: "change the player speed to 2x", artifactsDir: g.out, workRoot: g.work, ...extra };
+}
+
+test("2x speed on a Summer template: worker copy, diff, checks, judge, merge", async () => {
+  const g = scratchGame(FPS_TEMPLATE);
+  const script = "scripts/player_controller.gd";
+  const before = readFileSync(join(g.game, script), "utf8");
+  const worker = new FakeWorker([
+    (t, i) => {
+      assert.notEqual(i.copyDir, g.game, "worker gets a copy, not the game");
+      t.edit(script, "walk_speed: float = 5.0", "walk_speed: float = 10.0");
+      t.edit(script, "sprint_speed: float = 8.0", "sprint_speed: float = 16.0");
+      // Until the judge passes, the game itself is untouched.
+      assert.equal(readFileSync(join(g.game, script), "utf8"), before);
+    },
+  ]);
+  const checks = new FakeChecks();
+  const r = await runHarness(opts(g), { lead: new FakeLead(), worker, judge: new FakeJudge(), checks });
+  assert.equal(r.status, "passed", r.failureReport);
+  assert.equal(r.attempts.length, 1);
+  assert.deepEqual(r.attempts[0].changedFiles, [script]);
+  const diff = readFileSync(r.artifacts.diff!, "utf8");
+  assert.match(diff, /-@export var walk_speed: float = 5\.0/);
+  assert.match(diff, /\+@export var walk_speed: float = 10\.0/);
+  assert.equal(checks.calls.length, 1);
+  assert.equal(r.merged, true);
+  assert.match(readFileSync(join(g.game, script), "utf8"), /walk_speed: float = 10\.0/);
+  assert.ok(existsSync(join(g.out, "result.json")));
+  assert.ok(!existsSync(g.work), "worker copies are cleaned up");
+});
+
+test("workers cannot write outside their copy", async () => {
+  const g = scratchGame();
+  const outside = join(g.root, "escaped.txt");
+  const worker = new FakeWorker([
+    (t) => {
+      t.write("../../escaped.txt", "x");
+    },
+    (t) => {
+      t.write(outside, "x");
+    },
+    (t) => {
+      t.use("Bash", { command: `echo x > ${outside}` });
+    },
+  ]);
+  const r = await runHarness(opts(g), { lead: new FakeLead(), worker, judge: new FakeJudge(), checks: new FakeChecks() });
+  assert.equal(existsSync(outside), false);
+  assert.equal(worker.denied.length, 3);
+  assert.equal(r.status, "failed");
+  assert.ok(r.attempts.every((a) => a.outcome === "no_changes"));
+  assert.equal(r.merged, false);
+});
+
+test("a change that breaks the headless import is rejected and never merged", async () => {
+  const g = scratchGame();
+  const worker = new FakeWorker([(t) => t.edit("player.gd", "extends Node2D", "extends Node2D\nfunc broken(:")]);
+  const checks = new FakeChecks((copy) => (readFileSync(join(copy, "player.gd"), "utf8").includes("broken(:") ? "import" : undefined));
+  const judge = new FakeJudge();
+  const r = await runHarness(opts(g), { lead: new FakeLead(), worker, judge, checks });
+  assert.equal(r.status, "failed");
+  assert.equal(r.attempts.length, 3);
+  assert.ok(r.attempts.every((a) => a.outcome === "checks_failed"));
+  assert.equal(judge.calls.length, 0, "judge never runs on a broken build");
+  assert.doesNotMatch(readFileSync(join(g.game, "player.gd"), "utf8"), /broken/);
+  assert.match(worker.calls[1].feedback!, /Health checks failed \(import\)/);
+});
+
+test("judge is code-blind and returns a score and reasons from screenshot plus GameSoul", async () => {
+  const g = scratchGame();
+  mkdirSync(join(g.game, ".buildparty"), { recursive: true });
+  writeFileSync(join(g.game, ".buildparty/GameSoul.md"), "# GameSoul\nA tiny red racer.\n");
+  const marker = "SECRET_CODE_MARKER_123";
+  const worker = new FakeWorker([(t) => t.edit("player.gd", "const SPEED := 240.0", `const SPEED := 480.0 # ${marker}`)]);
+  const judge = new FakeJudge((i) => ({
+    pass: true,
+    score: 8,
+    reasons: ["Sprite is red.", "Speed test passes."],
+    criteria: i.acceptance.map((c) => ({ criterion: c, pass: true, reason: "seen in screenshot" })),
+  }));
+  const r = await runHarness(opts(g, { acceptance: ["The sprite is red"] }), { lead: new FakeLead(), worker, judge, checks: new FakeChecks() });
+  assert.equal(r.status, "passed");
+  const input = judge.calls[0];
+  assert.deepEqual(Object.keys(input).sort(), ["acceptance", "gameSoul", "runLog", "screenshots", "task"]);
+  assert.equal(JSON.stringify(input).includes(marker), false, "no code reaches the judge");
+  assert.equal(input.screenshots.length, 1);
+  assert.match(input.gameSoul!, /tiny red racer/);
+  assert.deepEqual(input.acceptance, ["The sprite is red"]);
+  assert.equal(r.verdict!.score, 8);
+  assert.deepEqual(r.verdict!.reasons, ["Sprite is red.", "Speed test passes."]);
+});
+
+test("stuck rule: an impossible task fails cleanly after 3 attempts with a report", async () => {
+  const g = scratchGame();
+  let n = 0;
+  const worker = new FakeWorker([(t) => t.write(`try-${++n}.txt`, "x")]);
+  const judge = new FakeJudge(() => false);
+  const r = await runHarness(opts(g, { task: "make it a AAA MMO", maxAttempts: 5 }), { lead: new FakeLead(), worker, judge, checks: new FakeChecks() });
+  assert.equal(r.status, "failed");
+  assert.equal(r.attempts.length, 3, "never more than 3 attempts");
+  assert.ok(r.attempts.every((a) => a.outcome === "judge_failed"));
+  assert.match(r.failureReport!, /after 3 attempt/);
+  assert.match(worker.calls[2].feedback!, /judge rejected/);
+  assert.equal(r.merged, false);
+  assert.equal(existsSync(join(g.game, "try-1.txt")), false);
+});
+
+test("per-worker turn cap: a worker that runs past it is not merged", async () => {
+  const g = scratchGame();
+  const worker = new FakeWorker([(t) => (t.write("a.txt", "x"), { usage: { turns: 41, costUsd: 0.1 } })]);
+  const r = await runHarness(opts(g, { caps: { workerTurns: 40 } }), { lead: new FakeLead(), worker, judge: new FakeJudge(), checks: new FakeChecks() });
+  assert.equal(worker.calls[0].caps.maxTurns, 40);
+  assert.ok(r.attempts.every((a) => a.outcome === "budget_exceeded" && a.worker.stop === "max_turns"));
+  assert.equal(r.merged, false);
+});
+
+test("per-worker spend cap: a worker that reports stopping on budget is not merged", async () => {
+  const g = scratchGame();
+  const worker = new FakeWorker([(t) => (t.write("a.txt", "x"), { stop: "max_budget" as const, usage: { turns: 3, costUsd: 0.5 } })]);
+  const r = await runHarness(opts(g, { caps: { workerUsd: 0.5 } }), { lead: new FakeLead(), worker, judge: new FakeJudge(), checks: new FakeChecks() });
+  assert.equal(worker.calls[0].caps.maxUsd, 0.5);
+  assert.equal(r.attempts[0].worker.stop, "max_budget");
+  assert.notEqual(r.status, "passed");
+  assert.equal(existsSync(join(g.game, "a.txt")), false);
+});
+
+test("task spend cap stops new attempts and is recorded in the result", async () => {
+  const g = scratchGame();
+  const worker = new FakeWorker([(t) => t.write("a.txt", String(Math.random()))], { costUsd: 0.4, turns: 5 });
+  const r = await runHarness(opts(g, { caps: { taskUsd: 1, workerUsd: 0.6 } }), {
+    lead: new FakeLead(undefined, { costUsd: 0.1, turns: 1 }),
+    worker,
+    judge: new FakeJudge(() => false, { costUsd: 0.1, turns: 1 }),
+    checks: new FakeChecks(),
+  });
+  assert.equal(r.status, "budget_exceeded");
+  assert.equal(r.attempts.length, 2);
+  assert.ok(worker.calls[1].caps.maxUsd <= 0.4 + 1e-9, "second worker gets only what is left");
+  assert.equal(r.cost.usd, 1.1);
+  assert.deepEqual(r.cost.caps.taskUsd, 1);
+  assert.equal(r.cost.byRole.worker.costUsd, 0.8);
+});
+
+test("not a game folder: clean error result", async () => {
+  const g = scratchGame();
+  const r = await runHarness(opts(g, { gameDir: g.root }), { lead: new FakeLead(), worker: new FakeWorker([() => {}]), judge: new FakeJudge(), checks: new FakeChecks() });
+  assert.equal(r.status, "error");
+  assert.match(r.error!, /not a Godot game folder/);
+});
+
+test("the repo's games/smoke is never touched by tests", () => {
+  assert.equal(existsSync(join(SMOKE, "HARNESS_FAKE.txt")), false);
+  assert.match(readFileSync(join(SMOKE, "player.gd"), "utf8"), /const SPEED := 240\.0/);
+});
+
+test("a verdict that says pass but fails or skips a criterion is not a pass", async () => {
+  const g = scratchGame();
+  const worker = new FakeWorker([(t) => t.write("a.txt", "x")]);
+  const judge = new FakeJudge((i) => ({
+    pass: true,
+    score: 9,
+    reasons: ["Looks fine overall."],
+    criteria: [{ criterion: i.acceptance[0], pass: false, reason: "sprite is blue" }],
+  }));
+  const r = await runHarness(opts(g, { acceptance: ["sprite is red", "speed test passes"] }), { lead: new FakeLead(), worker, judge, checks: new FakeChecks() });
+  assert.equal(r.status, "failed");
+  assert.ok(r.attempts.every((a) => a.outcome === "judge_failed"));
+  assert.equal(r.merged, false);
+});
+
+test("symlinks written by a worker are rejected before checks run", async () => {
+  const g = scratchGame();
+  const worker = new FakeWorker([(_t, i) => symlinkSync("/etc/passwd", join(i.copyDir, "data.txt"))]);
+  const checks = new FakeChecks();
+  const r = await runHarness(opts(g), { lead: new FakeLead(), worker, judge: new FakeJudge(), checks });
+  assert.equal(r.status, "failed");
+  assert.equal(checks.calls.length, 0);
+  assert.match(r.attempts[0].feedback!, /Symlinks are not allowed/);
+  assert.equal(existsSync(join(g.game, "data.txt")), false);
+});
+
+test("a verdict that repeats one criterion instead of covering all is not a pass", async () => {
+  const g = scratchGame();
+  const worker = new FakeWorker([(t) => t.write("a.txt", "x")]);
+  const judge = new FakeJudge((i) => ({
+    pass: true,
+    score: 9,
+    reasons: ["ok"],
+    criteria: i.acceptance.map(() => ({ criterion: i.acceptance[0], pass: true, reason: "seen" })),
+  }));
+  const r = await runHarness(opts(g, { acceptance: ["sprite is red", "speed test passes"] }), { lead: new FakeLead(), worker, judge, checks: new FakeChecks() });
+  assert.equal(r.merged, false);
+  assert.equal(r.status, "failed");
+});
+
+test("acceptance criteria are matched by name, not count, after de-duplication", async () => {
+  const { verdictPasses } = await import("../src/harness.ts");
+  const crit = (c: string, pass = true) => ({ criterion: c, pass, reason: "" });
+  const v = (criteria: ReturnType<typeof crit>[]) => ({ pass: true, score: 9, reasons: [], criteria });
+  assert.equal(verdictPasses(v([crit("Sprite is red "), crit("speed test passes")]), ["sprite is red", "Speed test passes"]), true);
+  assert.equal(verdictPasses(v([crit("sprite is red"), crit("something else")]), ["sprite is red", "speed test passes"]), false);
+  assert.equal(verdictPasses(v([crit("sprite is red")]), ["sprite is red", "sprite  is red"]), true);
+  assert.equal(verdictPasses(v([crit("sprite is red"), crit("anything")]), ["sprite is red", "Sprite is red"]), false);
+  assert.equal(verdictPasses(v([]), []), false);
+});

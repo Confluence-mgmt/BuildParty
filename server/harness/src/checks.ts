@@ -1,0 +1,148 @@
+// Health checks after each worker: scripts/ci/check.sh <copy> (T-02): import,
+// GUT tests, Web export, screenshot. Godot, its export templates and GUT are
+// installed once by prepare() with network on (trusted harness step); the
+// checks themselves run in the sandbox with no network.
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { runSandboxed, type NetworkPolicy } from "./sandbox.ts";
+import type { CheckResult, CheckRunner, CheckStep } from "./types.ts";
+
+export const REPO_ROOT = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+export const GENEX_CHECK = join(REPO_ROOT, "vendor/genex/src/plugins/godot/scripts/genex_check.gd");
+
+export interface GodotCheckOptions {
+  repoRoot?: string;
+  timeoutMs?: number;
+  cpuSeconds?: number;
+  memoryMb?: number;
+  network?: NetworkPolicy;
+  /** Godot binary; prepare() fills this in when unset. */
+  godot?: string;
+  /**
+   * Run even where namespaces are unavailable (network and filesystem then not
+   * enforced; recorded in the log). Default false: refuse to run unconfined.
+   */
+  allowUnisolated?: boolean;
+  log?: (line: string) => void;
+}
+
+export class GodotChecks implements CheckRunner {
+  private godot?: string;
+  constructor(private opts: GodotCheckOptions = {}) {
+    this.godot = opts.godot ?? process.env.GODOT;
+  }
+
+  private get root(): string {
+    return this.opts.repoRoot ?? REPO_ROOT;
+  }
+
+  /**
+   * Install Godot, web export templates (unless templates is false) and GUT for
+   * gameDir, with network on and outside the sandbox: a trusted harness step.
+   */
+  prepare(gameDir: string, { templates = true } = {}): string {
+    const ci = join(this.root, "scripts/ci");
+    const r = spawnSync(join(ci, "install-godot.sh"), templates ? ["--templates"] : [], { encoding: "utf8" });
+    if (r.status !== 0) throw new Error(`install-godot.sh failed: ${r.stderr}`);
+    this.godot ??= r.stdout.trim().split("\n").pop();
+    if (existsSync(join(gameDir, "tests"))) {
+      const r = spawnSync(join(ci, "install-gut.sh"), [gameDir], { encoding: "utf8" });
+      if (r.status !== 0) throw new Error(`install-gut.sh failed: ${r.stderr}`);
+    }
+    return this.godot!;
+  }
+
+  /**
+   * Sandbox settings for one check run: writes only to the copy and outDir,
+   * a private HOME inside outDir (Godot's settings and caches), the host's
+   * Godot cache and export templates read-only, no network, no host env.
+   */
+  private sandbox(copyDir: string, outDir: string, logPath: string) {
+    const home = join(outDir, "home");
+    const hostTemplates = join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local/share"), "godot/export_templates");
+    const link = join(home, ".local/share/godot/export_templates");
+    if (existsSync(hostTemplates) && !existsSync(link)) {
+      mkdirSync(dirname(link), { recursive: true });
+      symlinkSync(hostTemplates, link);
+    }
+    const env: Record<string, string> = { HOME: home, BP_CI_OUT: outDir };
+    if (this.godot) {
+      env.GODOT = this.godot;
+      env.BP_GODOT_CACHE = dirname(dirname(this.godot));
+    }
+    return {
+      env,
+      cpuSeconds: this.opts.cpuSeconds ?? 900,
+      memoryMb: this.opts.memoryMb ?? 16_384,
+      network: this.opts.network ?? ({ mode: "none" } as const),
+      filesystem: { writable: [copyDir, outDir], tmpDir: join(outDir, "tmp") },
+      requireIsolation: !this.opts.allowUnisolated,
+      logFile: logPath,
+    };
+  }
+
+  async run(copyDir: string, outDir: string): Promise<CheckResult> {
+    mkdirSync(outDir, { recursive: true });
+    const logPath = join(outDir, "checks.log");
+    const started = Date.now();
+    const box = this.sandbox(copyDir, outDir, logPath);
+    const r = await runSandboxed("bash", [join(this.root, "scripts/ci/check.sh"), copyDir], {
+      ...box,
+      cwd: copyDir,
+      timeoutMs: this.opts.timeoutMs ?? 10 * 60_000,
+    });
+    let out = r.stdout + "\n" + r.stderr;
+    const steps = parseSteps(out);
+    // Genex's whole-project load (vendor/genex): catches parse errors and broken
+    // references in scripts and scenes the main scene does not load.
+    if (this.godot && !r.timedOut) {
+      const g = await runSandboxed(this.godot, ["--headless", "--path", copyDir, "-s", GENEX_CHECK], {
+        ...box,
+        cwd: copyDir,
+        timeoutMs: 120_000,
+        cpuSeconds: 300,
+      });
+      const gout = g.stdout + "\n" + g.stderr;
+      out += "\n" + gout;
+      steps.push({ name: "genex-check", ok: genexCheckOk(g.code, gout) });
+    }
+    const shot = join(outDir, basename(copyDir), "screenshot.png");
+    const ok = r.code === 0 && !r.timedOut && steps.length > 0 && steps.every((s) => s.ok);
+    return {
+      ok,
+      steps: r.timedOut ? [...steps, { name: "timeout", ok: false }] : steps,
+      screenshot: existsSync(shot) ? shot : undefined,
+      logPath,
+      logTail: tail(out, 12000),
+      durationMs: Date.now() - started,
+    };
+  }
+}
+
+/** Read the "PASS import.sh" / "FAIL test.sh" summary lines check.sh prints. */
+export function parseSteps(output: string): CheckStep[] {
+  const steps: CheckStep[] = [];
+  for (const m of output.matchAll(/^(PASS|FAIL) ([\w.-]+\.sh)\s*$/gm)) {
+    steps.push({ name: m[2].replace(/\.sh$/, ""), ok: m[1] === "PASS" });
+  }
+  return steps;
+}
+
+export function genexCheckOk(code: number | null, output: string): boolean {
+  return code === 0 && /GENEX_CHECKED \d+/.test(output) && !/(SCRIPT ERROR|Parse Error|^ERROR:)/m.test(output);
+}
+
+export function tail(s: string, n: number): string {
+  return s.length <= n ? s : "...\n" + s.slice(s.length - n);
+}
+
+export function readGameSoul(gameDir: string): string | undefined {
+  for (const p of [".buildparty/GameSoul.md", "GameSoul.md"]) {
+    const f = join(gameDir, p);
+    if (existsSync(f)) return readFileSync(f, "utf8");
+  }
+  return undefined;
+}
