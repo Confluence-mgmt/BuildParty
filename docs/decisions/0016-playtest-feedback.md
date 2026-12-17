@@ -12,10 +12,12 @@ reuse the consent reader), T-22 (real builds replace the dry play page).
    replies over 120 characters are unsure without a model call. Everything
    else goes to `claude-haiku-5-5` (`consent.ts`), which answers yes, no or
    unsure with structured output, metered on the member's buddy cap.
-2. **Code keeps the last word on a yes.** A model yes counts only when the
-   reply has a yes word of its own (yes, sure, ok, works, go, post, good...)
-   and none of the hedge words (but, if, later, hang on, sec, let me, ask,
-   keep, jk, actually, decide, whatever, ignore, answer...). Otherwise it is
+2. **Code keeps the last word on a yes.** A model yes counts only when
+   every word of the reply (lower case, straight apostrophes) is on a small
+   allowlist of yes words and filler (`YES_WORDS`: works, good, go, on,
+   then, post, sure, ok, I, guess, that, me...), at least one is a real yes
+   word, and none is a hedge (but, if, later, keep, decide...). Anything
+   else ("post it next week", "ok, Ana decides", "go away", "in theory") is
    unsure. A model no always counts (it only holds a post back). The
    friend's text is escaped inside the prompt's tags.
 3. **Unsure re-asks once in simpler words** ("Just say yes or no"), then

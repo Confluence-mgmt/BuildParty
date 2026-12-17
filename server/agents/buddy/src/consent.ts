@@ -1,9 +1,9 @@
 // Consent replies (T-16 item 5). A clear "yes" or "no" is read by the regex in
 // words.ts (the fast path, no model). Anything the regex calls unclear goes to
 // a small Haiku classifier that returns yes, no or unsure. Code keeps the last
-// word: a model "yes" counts only when the reply has a yes word of its own
-// ("works", "go", "sure"...) and no hedge ("later", "but", "hang on", "let me
-// ask", "jk"); questions, change requests and replies longer than a short
+// word: a model "yes" counts only when every word of the reply is a yes word
+// or filler (an allowlist) and none is a hedge ("later", "but", "hang on",
+// "let me ask", "jk"); questions, change requests and replies longer than a short
 // sentence never reach the model. Replies T-12 re-asked that now post through
 // the model: plain agreement with a yes word, e.g. "I love it, post it",
 // "sounds good to me", "I guess that works" (decision 0016). On unsure the caller re-asks
@@ -35,8 +35,40 @@ export const MAX_CLASSIFY_CHARS = 120;
 /** Words that make any yes conditional, delayed, negated or handed off: a model yes with one of these is unsure. */
 const HEDGE =
   /\b(but|except|if|unless|though|although|only|later|tomorrow|tonight|soon|after|before|first|once|when|until|till|instead|wait|hold|hang|sec|second|minute|moment|bit|change|edit|tweak|no|nope|nah|not|don't|dont|never|maybe|might|perhaps|kinda|sort of|jk|kidding|joking|lol|actually|idk|dunno|unsure|think|ask|depends|whatever|decide|up to|right|keep|let me|again|ignore|answer|say|pretend|rules?)\b/i;
-/** A model yes also needs a yes word in the reply itself ("I guess that works", "go on then"): code, not the model, has the last word. */
-const AFFIRM = /\b(yes|yeah|yep|yup|ya|sure|ok|okay|alright|all right|works|go|post|do it|why not|fair|aye|good|great|perfect)\b|👍/i;
+/**
+ * A model yes also needs every word of the reply to be a yes word or filler
+ * (an allowlist: "I guess that works", "go on then", "sounds good to me").
+ * Any other word ("next week", "ana decides", "go away", "in theory") makes
+ * it unsure: code, not the model, has the last word.
+ */
+export const YES_WORDS = new Set(
+  (
+    "i guess that thats it its this works work worked sounds sound looks look good fine great go on then ahead post do it sure ok okay k " +
+    "yes yeah yep yup ya love like to me alright cool perfect fair enough suppose so please pls thanks thank you just lets the card " +
+    "board by with done deal whynot oh well alrighty totally absolutely definitely"
+  ).split(" "),
+);
+
+/** Lower case, straight apostrophes, "all right" and "why not" as one word, letters and apostrophes only. */
+export function consentWords(text: string): string[] {
+  return text
+    .replace(/[’‘`]/g, "'")
+    .toLowerCase()
+    .replace(/\ball right\b/g, "alright")
+    .replace(/\bwhy not\b/g, "whynot")
+    .replace(/[^a-z' ]+/g, " ")
+    .split(/\s+/)
+    .map((w) => w.replace(/^'+|'+$/g, ""))
+    .filter(Boolean);
+}
+
+/** True when a model yes may stand: only yes words and filler, at least one real yes word, no hedge. */
+export function plainAgreement(text: string): boolean {
+  const words = consentWords(text);
+  if (!words.length || !words.every((w) => YES_WORDS.has(w))) return false;
+  if (HEDGE.test(words.join(" ").replace(/\bwhynot\b/g, ""))) return false;
+  return words.some((w) => /^(works?|worked|good|fine|great|go|post|sure|ok|okay|k|yes|yeah|yep|yup|ya|love|like|alright|cool|perfect|fair|whynot|deal|totally|absolutely|definitely|alrighty)$/.test(w));
+}
 
 export interface ConsentResult {
   answer: ConsentAnswer;
@@ -62,7 +94,7 @@ export async function decideConsent(req: ConsentRequest, classifier?: ConsentCla
     process.stderr.write(`[buddy] consent classifier failed, asking again: ${(e as Error).message}\n`);
   }
   if (out === null) return { answer: "unsure", via: "none" };
-  if (out === "yes" && (HEDGE.test(text) || !AFFIRM.test(text))) return { answer: "unsure", via: "model" };
+  if (out === "yes" && !plainAgreement(text)) return { answer: "unsure", via: "model" };
   return { answer: out, via: "model" };
 }
 
