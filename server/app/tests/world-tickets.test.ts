@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import type { PartyGame } from "@buildparty/protocol";
 import { GameManager, LocalGameHost, PortPool } from "../../gamehost/src/index.ts";
 import { freeRange, Player } from "../../gamehost/tests/helpers.ts";
-import { ticketKey, Tickets, WORLD_TICKET_TTL_SECONDS } from "../../auth/src/index.ts";
+import { ticketKey, Tickets, WORLD_TICKET_TTL_SECONDS, worldSigningKey } from "../../auth/src/index.ts";
 import { partyAgents } from "../src/agents.ts";
 import { createPartyServer, type PartyServer } from "../src/server.ts";
 import { Friend, postJson, testConfig, until } from "./helpers.ts";
@@ -134,7 +134,7 @@ test("an expired ticket is refused: a copy replayed after two minutes cannot tak
   const parsed = app.store.tickets.verify(fresh.ticket, p.partyId);
   assert.ok(parsed.ok);
   // The same member's real ticket, as it was minted 2 min 1 s ago (signed with the real key and bound to the live token).
-  const stolen = new Tickets(ticketKey(app.store.sqlite), () => Date.now() - (WORLD_TICKET_TTL_SECONDS + 1) * 1000).issue(
+  const stolen = new Tickets(ticketKey(app.store.sqlite), () => Date.now() - (WORLD_TICKET_TTL_SECONDS + 1) * 1000, worldSigningKey(app.store.sqlite)).issue(
     p.partyId,
     parsed.ticket.memberId,
     WORLD_TICKET_TTL_SECONDS,
