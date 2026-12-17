@@ -188,7 +188,8 @@ describe("T-26d: the party's export preset never reaches Godot", { skip, timeout
     // A cache the running world wrote: must not reach the editor run.
     mkdirSync(join(game, ".godot"), { recursive: true });
     writeFileSync(join(game, ".godot", "global_script_class_cache.cfg"), "list=[{ T26D_STALE_CACHE }]\n");
-    setPartyPreset(game, {});
+    // An include filter that matches everything (the private chat too): .buildparty/ is still excluded.
+    writeFileSync(join(game, "export_presets.cfg"), readFileSync(join(game, "export_presets.cfg"), "utf8").replace('include_filter="levels/*.txt"', 'include_filter="levels/*.txt, *.json, *"'));
     const out = join(root, "play", "filters");
     const r = await exportWeb(GODOT!, game, out, 240_000, join(root, "logs", "filters.log"));
     assert.equal(r.ok, true, r.detail);

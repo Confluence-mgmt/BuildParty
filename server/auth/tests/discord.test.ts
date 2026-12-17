@@ -100,6 +100,26 @@ test("a signed-in passkey account links Discord instead of making a second accou
   assert.deepEqual(me.linked, ["discord"]);
 });
 
+test("T-26d: linking still adds to the signed-in account when the callback arrives without the Strict session cookie", async () => {
+  users = { c2b: { id: "2222", username: "pk2", global_name: null, avatar: null } };
+  const b = new Browser(t.base);
+  const reg = await b.register("Strict person");
+  const oldSession = b.cookies.get("bp_session")!;
+  const start = await b.req("GET", "/auth/oauth/discord/start");
+  const state = new URL(start.headers.get("location")!).searchParams.get("state")!;
+  // What a browser does with a SameSite=Strict cookie on the provider's cross-site redirect back.
+  b.cookies.delete("bp_session");
+  const cb = await b.req("GET", `/auth/oauth/discord/callback?code=c2b&state=${state}`);
+  assert.equal(cb.status, 302);
+  const me = (await b.req("GET", "/auth/me")).json.account;
+  assert.equal(me.id, reg.json.account.id, "the same account, not a second one");
+  assert.deepEqual(me.linked, ["discord"]);
+  // The session that started the flow is ended (no fixation), the new one works.
+  const stale = new Browser(t.base);
+  stale.cookies.set("bp_session", oldSession);
+  assert.equal((await stale.req("GET", "/auth/me")).json.account, null);
+});
+
 test("a wrong or missing state is refused (no login CSRF)", async () => {
   users = { c3: { id: "333", username: "x", global_name: "X", avatar: null } };
   const b = new Browser(t.base);

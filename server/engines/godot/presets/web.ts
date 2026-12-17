@@ -63,10 +63,13 @@ interface Section {
 }
 
 /** export_presets.cfg as sections of key -> value. Keys may be quoted in ConfigFile syntax; both spellings count. */
+/** A preset file is a few KB; a bigger one is refused before parsing (party input on the server's thread). */
+export const MAX_PRESET_BYTES = 64 * 1024;
+
 function parse(text: string): Section[] {
   const out: Section[] = [];
   let cur: Section | undefined;
-  let pending: { key: string; val: string } | undefined;
+  let pending: { key: string; val: string; scan: Scan } | undefined;
   const flush = () => {
     if (pending && cur) {
       cur.keys.set(pending.key, value(pending.val));
@@ -78,7 +81,7 @@ function parse(text: string): Section[] {
     if (pending) {
       // A value over several lines (a multi-line string or array): keep reading until it closes.
       pending.val += `\n${line}`;
-      if (balanced(pending.val)) flush();
+      if (pending.scan.feed(`\n${line}`)) flush();
       continue;
     }
     const t = line.trim();
@@ -96,26 +99,31 @@ function parse(text: string): Section[] {
       out.push(cur);
     }
     const key = value(kv[1]!.trim());
-    pending = { key, val: kv[2]! };
-    if (balanced(pending.val)) flush();
+    pending = { key, val: kv[2]!, scan: new Scan() };
+    if (pending.scan.feed(kv[2]!)) flush();
   }
   flush();
   return out;
 }
 
-function balanced(v: string): boolean {
-  let q = false;
-  let depth = 0;
-  for (let i = 0; i < v.length; i++) {
-    const c = v[i]!;
-    if (q) {
-      if (c === "\\") i++;
-      else if (c === '"') q = false;
-    } else if (c === '"') q = true;
-    else if (c === "(" || c === "[" || c === "{") depth++;
-    else if (c === ")" || c === "]" || c === "}") depth--;
+/** Quote and bracket state of a value read line by line (each character scanned once). */
+class Scan {
+  private q = false;
+  private esc = false;
+  private depth = 0;
+  /** Feeds more of the value; true once it is closed. */
+  feed(chunk: string): boolean {
+    for (const c of chunk) {
+      if (this.q) {
+        if (this.esc) this.esc = false;
+        else if (c === "\\") this.esc = true;
+        else if (c === '"') this.q = false;
+      } else if (c === '"') this.q = true;
+      else if (c === "(" || c === "[" || c === "{") this.depth++;
+      else if (c === ")" || c === "]" || c === "}") this.depth--;
+    }
+    return !this.q && this.depth <= 0;
   }
-  return !q && depth <= 0;
 }
 
 const empty = (v: string) => v === "" || v === "false" || v === "0";
@@ -127,6 +135,7 @@ const empty = (v: string) => v === "" || v === "false" || v === "0";
  * outside the game is refused, and so is a filter pattern that leaves the game.
  */
 export function partyPresetProblem(text: string): string | undefined {
+  if (Buffer.byteLength(text) > MAX_PRESET_BYTES) return `export_presets.cfg is too big (over ${MAX_PRESET_BYTES / 1024} KB)`;
   for (const s of parse(text)) {
     for (const [k, v] of s.entries) {
       if (k === "export_path") {
@@ -147,6 +156,7 @@ export function partyPresetProblem(text: string): string | undefined {
 
 /** The party's include and exclude filters from its Web preset (the first preset named Web, else the first preset). */
 export function partyFilters(text: string): PartyFilters {
+  if (Buffer.byteLength(text) > MAX_PRESET_BYTES) return { include: [], exclude: [] };
   const sections = parse(text).filter((s) => /^preset\.\d+$/.test(s.name));
   const web = sections.find((s) => s.keys.get("name") === WEB_PRESET) ?? sections[0];
   const split = (v: string | undefined) => (v ?? "").split(",").map((p) => p.trim()).filter((p) => p !== "" && filterProblem(p) === undefined);

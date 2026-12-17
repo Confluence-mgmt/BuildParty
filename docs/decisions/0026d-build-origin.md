@@ -64,5 +64,10 @@
   unavailable); worlds keep state on the game server, so nothing relied on it.
 - A link into the app from another site lands signed out on its first page view
   (Strict). Passkey sign-in is same-site, so it is unaffected.
+- Discord (OAuth) linking: the provider's redirect back is cross-site, so it
+  arrives without the Strict session; the session that started the flow is
+  kept by its state for 10 minutes (server/auth/src/router.ts).
+- Keeping the opener puts the world tab in the party tab's browsing-context
+  group (possibly one process); the separate build domain removes that.
 - Long term: serve builds from a separate domain (parked in `docs/launch.md`
   "Needs Mike"); the CSP sandbox stays as the second wall.

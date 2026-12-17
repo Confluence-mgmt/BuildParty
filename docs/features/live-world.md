@@ -57,6 +57,7 @@ phone or desktop, while the game keeps changing under them.
 - `make mp-test`, `make gamehost-test` (real Godot), `make live-world-test`,
   `make world-e2e` (CI job: three browsers build live end to end).
   `deploy/worlds-check.sh` in the CI `image` job.
+- Screens from the sandboxed world e2e run: `docs/screenshots/T-26d/`.
 - T-26d: `server/app/tests/godot/export-presets.test.ts` (real Godot: the
   zip-slip and HTML-shell fixtures reproduce the attack with the party's preset
   and show it gone with the server's; filters; no `.godot/`),
@@ -76,6 +77,9 @@ phone or desktop, while the game keeps changing under them.
   build domain exists (`docs/launch.md` "Needs Mike"). Builds have no
   persistent `user://` storage on an opaque origin.
 - Games cannot bring a custom HTML shell or export template.
+- Call-outs from a world tab need it opened by "Join world" in the party tab:
+  when a popup blocker makes the link open the tab itself, the world has no
+  opener and its call-outs are not received (play still works).
 
 ## Borrowed from
 

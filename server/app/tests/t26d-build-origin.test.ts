@@ -9,7 +9,7 @@
  *    (preflight included) without credentials.
  * Real-Godot fixtures: tests/godot/export-presets.test.ts. Browser checks
  * (a build page cannot read the app's storage or use the session):
- * app/web/tests/e2e/build-sandbox.spec.ts.
+ * app/web/tests/remix-e2e/build-sandbox.spec.ts.
  */
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -82,6 +82,17 @@ describe("the server's Web preset", () => {
     // Defaults Godot writes when it saves a preset are fine.
     assert.equal(partyPresetProblem(set("progressive_web_app/display", "1")), undefined);
     assert.equal(partyPresetProblem(set("progressive_web_app/background_color", "Color(0, 0, 0, 1)")), undefined);
+  });
+
+  test("a huge or never-closing preset is refused at once (party input on the server's thread)", () => {
+    const t0 = Date.now();
+    const unclosed = `${KIT_PRESET}\nhtml/head_include="${"x\n".repeat(1_000_000)}`;
+    assert.match(partyPresetProblem(unclosed) ?? "", /too big/);
+    assert.deepEqual(partyFilters(unclosed), { include: [], exclude: [] });
+    // Just under the cap, unclosed: parsed in linear time.
+    const near = `${KIT_PRESET}\nhtml/head_include="${"x\n".repeat(30_000)}`;
+    assert.match(partyPresetProblem(near) ?? "", /head_include/);
+    assert.ok(Date.now() - t0 < 500, `took ${Date.now() - t0} ms`);
   });
 
   test("applyServerWebPreset replaces the copy's file (never writes through a link); a missing file gets the server's", () => {
@@ -193,6 +204,36 @@ describe("the live world's builds", () => {
   (live as unknown as { games: unknown }).games = { view: () => ({ token: "game-token" }) };
   let base = "";
   let server: ReturnType<express.Express["listen"]>;
+  /** p_b's exports: pending until released (the wait page), p_c's fail (the 503 page). */
+  let release: (r: { ok: boolean; detail: string }) => void = () => undefined;
+  const slow = new LiveWorlds({
+    godot: "/opt/godot-for-t26d",
+    gamesDir: join(root, "games"),
+    workDir: join(root, "work-slow"),
+    patchDir: join(root, "patches-slow"),
+    log: () => undefined,
+    exportWeb: (_g, src) => (src.includes("p_c") ? Promise.resolve({ ok: false, detail: "no" }) : new Promise((ok) => (release = ok))),
+  });
+  const slr = slow.lr as unknown as Record<string, unknown>;
+  slr.version = () => ({ base: "v1", patches: [] });
+  slr.bases = () => ["v1"];
+  slr.buildDir = (p: string, b?: string) => ((b ?? "v1") === "v1" ? join(root, "builds", p, "v1") : undefined);
+  (slow as unknown as { webKeys: Map<string, string> }).webKeys.set("p_b", "b".repeat(32));
+  (slow as unknown as { webKeys: Map<string, string> }).webKeys.set("p_c", "c".repeat(32));
+  let slowBase = "";
+  let slowServer: ReturnType<express.Express["listen"]>;
+  before(async () => {
+    const s2 = express();
+    s2.use(slow.webRouter());
+    slowServer = s2.listen(0, "127.0.0.1");
+    await new Promise((r) => slowServer.once("listening", r));
+    slowBase = `http://127.0.0.1:${(slowServer.address() as AddressInfo).port}`;
+  });
+  after(() => {
+    release({ ok: false, detail: "done" });
+    slowServer.closeAllConnections();
+    slowServer.close();
+  });
   before(async () => {
     const app = express();
     app.use(live.patchRouter({ isMember: () => false }));
@@ -224,6 +265,15 @@ describe("the live world's builds", () => {
       const r = await fetch(base + path);
       sandboxed(r.headers, `${path} (${r.status})`);
     }
+    // The failure first: exports run one at a time, so p_b's pending one would queue it.
+    const failed = await fetch(`${slowBase}/party-worlds/p_c/${"c".repeat(32)}/v1/index.html`);
+    assert.equal(failed.status, 503);
+    assert.match(await failed.text(), /could not be built/);
+    sandboxed(failed.headers, "the failure page");
+    const wait = await fetch(`${slowBase}/party-worlds/p_b/${"b".repeat(32)}/v1/index.html`);
+    assert.match(await wait.text(), /Getting the newest version/, "the wait page");
+    sandboxed(wait.headers, "the wait page");
+    release({ ok: false, detail: "done" });
   });
 
   test("patches answer CORS for a sandboxed world (preflight with the game-token header), never with credentials", async () => {
