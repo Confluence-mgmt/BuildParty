@@ -17,82 +17,90 @@
         "The first screen shows the title \"Creature Quest\"",
         "The player character is visible in the level"
       ],
-      "dependsOn": []
+      "dependsOn": [],
+      "mechanic": false
     },
     {
       "id": "P-02",
       "title": "Core loop",
       "task": "Make the core loop playable from start to finish: Walk to a character, talk, take on a small task, see the world change. Pitch: A creature-collecting adventure where you befriend creatures you design yourself, each with one odd power.",
       "acceptance": [
-        "A player can do the core loop: Walk to a character, talk, take on a small task, see the world change.",
+        "The input demo's screenshots show one round of the core loop: Walk to a character, talk, take on a small task, see the world change.",
         "The level shows a visible goal or objective"
       ],
       "dependsOn": [
         "P-01"
-      ]
+      ],
+      "mechanic": true
     },
     {
       "id": "P-03",
       "title": "Mechanic 1",
       "task": "Add this mechanic and make it matter in the core loop: Talk to characters with simple choices",
       "acceptance": [
-        "A screenshot shows this mechanic in play: Talk to characters with simple choices"
+        "The input demo's screenshots show this mechanic working: Talk to characters with simple choices"
       ],
       "dependsOn": [
         "P-02"
-      ]
+      ],
+      "mechanic": true
     },
     {
       "id": "P-04",
       "title": "Mechanic 2",
       "task": "Add this mechanic and make it matter in the core loop: Find items and bring them to the right person",
       "acceptance": [
-        "A screenshot shows this mechanic in play: Find items and bring them to the right person"
+        "The input demo's screenshots show this mechanic working: Find items and bring them to the right person"
       ],
       "dependsOn": [
         "P-02"
-      ]
+      ],
+      "mechanic": true
     },
     {
       "id": "P-05",
       "title": "Mechanic 3",
       "task": "Add this mechanic and make it matter in the core loop: Finishing a task opens a new area",
       "acceptance": [
-        "A screenshot shows this mechanic in play: Finishing a task opens a new area"
+        "The input demo's screenshots show this mechanic working: Finishing a task opens a new area"
       ],
       "dependsOn": [
         "P-02"
-      ]
+      ],
+      "mechanic": true
     },
     {
       "id": "P-06",
       "title": "Art pass",
       "task": "Apply the style bible (.buildparty/style-bible.md): Chunky pixel art, 16x16 tiles, small bright palette. Palette: #1B1B2F background and outlines, #F2F2F2 text and highlights, #4CB944 ground and safe things, #FFC93C player and pickups, #E84855 danger and enemies. Replace the kit's placeholder look on the main screen.",
       "acceptance": [
-        "The main screen uses the style bible palette",
-        "The look reads as: Chunky pixel art, 16x16 tiles, small bright palette"
+        "The main screen is mostly in the style bible palette colours",
+        "The look broadly reads as: Chunky pixel art, 16x16 tiles, small bright palette"
       ],
       "dependsOn": [
         "P-02"
-      ]
+      ],
+      "mechanic": false
     },
     {
       "id": "P-07",
       "title": "Audio",
-      "task": "Add a looping music track in this mood: Soft acoustic with gentle ambience. Add one short sound for each mechanic. Print \"music started\" to the log when the music starts.",
+      "task": "Add a looping music track in this mood: Soft acoustic with gentle ambience. Add one short sound for each mechanic.",
       "acceptance": [
-        "The run log shows \"music started\" with no audio errors"
+        "The game plays to the end of the playtest with no audio errors and no other errors",
+        "The screenshots show the game running normally"
       ],
       "dependsOn": [
         "P-02"
-      ]
+      ],
+      "mechanic": false
     },
     {
       "id": "P-08",
       "title": "Win screen and length",
-      "task": "Add the win condition and an end screen: Help everyone in the village and see the ending. Show a win screen with a restart prompt. Tune the level so it takes about 10 minutes.",
+      "task": "Add the win condition and an end screen: Help everyone in the village and see the ending. Show a win screen with a restart prompt. Tune the level so it takes about 10 minutes. The input demo may spawn the player near the goal (demos run 30 s at most).",
       "acceptance": [
-        "Reaching the goal shows a win screen with a restart prompt"
+        "The input demo reaches the goal and its last screenshot shows a win screen with a restart prompt"
       ],
       "dependsOn": [
         "P-03",
@@ -100,7 +108,8 @@
         "P-05",
         "P-06",
         "P-07"
-      ]
+      ],
+      "mechanic": true
     }
   ]
 }

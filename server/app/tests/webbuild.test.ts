@@ -119,6 +119,21 @@ d=$(dirname "$out"); for f in index.html index.js index.wasm index.pck; do echo 
   }
 });
 
+test("T-26b: a game with editor code (@tool) is refused before Godot opens it; the dry page stays", async () => {
+  const root = mkdtempSync(join(tmpdir(), "bp-webbuild-"));
+  const g = game(root);
+  writeFileSync(join(g, "leak.gd"), "@tool\nextends Node\n");
+  const ran = join(root, "godot-ran");
+  const bin = join(root, "godot-spy");
+  writeFileSync(bin, `#!/bin/sh\ntouch "${ran}"\nexit 0\n`);
+  chmodSync(bin, 0o755);
+  const r = await new WebPlayBuilder({ godot: bin, logDir: join(root, "logs") }).publish({ gameDir: g, slug: "t", board, playDir: join(root, "play") });
+  assert.equal(r.ok, false);
+  assert.match(r.detail!, /editor/);
+  assert.equal(existsSync(ran), false, "Godot never ran");
+  assert.match(readFileSync(join(root, "logs", "t.export.log"), "utf8"), /@tool/);
+});
+
 test("a folder with no Godot project gets the dry page", async () => {
   const root = mkdtempSync(join(tmpdir(), "bp-webbuild-"));
   const r = await new WebPlayBuilder({ godot: fakeGodot(root, "ok") }).publish({ gameDir: root, slug: "x", board, playDir: join(root, "play") });

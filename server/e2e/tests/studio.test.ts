@@ -282,3 +282,15 @@ test("cli: usage errors and no key without --fake", async () => {
     if (key !== undefined) process.env.ANTHROPIC_API_KEY = key;
   }
 });
+
+test("each task reaches the harness with its plan id and mechanic flag", async () => {
+  const s0 = scratch();
+  const seen: { taskId?: string; mechanic?: boolean; acceptance: string[] }[] = [];
+  const base = fakeDeps();
+  const deps: StudioDeps = { ...base, sh: s0.sh, log: () => {}, harness: async (c) => { seen.push({ taskId: c.taskId, mechanic: c.mechanic, acceptance: c.acceptance }); return base.harness(c); } };
+  await studioNew({ idea: IDEA, repoRoot: s0.root, slug: "rooftop-post" }, deps);
+  assert.deepEqual(seen.map((c) => [c.taskId, c.mechanic]), [
+    ["P-01", false], ["P-02", true], ["P-03", true], ["P-04", true], ["P-05", true], ["P-06", false], ["P-07", false], ["P-08", true],
+  ]);
+  assert.ok(seen.every((c) => c.acceptance.every((a) => !/run log|GUT/.test(a))), "no criterion the reviewer can't see");
+});

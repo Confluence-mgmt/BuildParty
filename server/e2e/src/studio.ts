@@ -59,6 +59,8 @@ export interface HarnessCall {
   task: string;
   /** The plan task's id: names its input demo (.buildparty/demos/<id>.json, T-08c). */
   taskId?: string;
+  /** From the plan: the task adds or changes a mechanic, so its demo is required. */
+  mechanic?: boolean;
   acceptance: string[];
   caps: { taskUsd: number; workerUsd: number };
   attempts: number;
@@ -313,7 +315,7 @@ export async function studioNew(opts: StudioOptions, deps: StudioDeps): Promise<
     try {
       r = await deps.harness({
         gameDir, task: `${t.task}\nRead .buildparty/GameSoul.md and .buildparty/style-bible.md first.`,
-        taskId: t.id, acceptance: t.acceptance, caps: { taskUsd: cap, workerUsd: Math.min(workerUsd, cap) },
+        taskId: t.id, mechanic: t.mechanic, acceptance: t.acceptance, caps: { taskUsd: cap, workerUsd: Math.min(workerUsd, cap) },
         attempts: opts.attempts ?? DEFAULTS.attempts, artifactsDir: join(outDir, "tasks", t.id),
       });
     } catch (e) {

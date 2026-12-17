@@ -12,8 +12,8 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, dirname, join, relative, sep } from "node:path";
+import { checkPartyProject, godotEnv } from "../../gamehost/src/godot-env.ts";
 
 /** Files a Web export must leave, else it failed. */
 export const EXPORTED = ["index.html", "index.js", "index.wasm", "index.pck"];
@@ -23,19 +23,6 @@ const skipTop = (root: string) => (p: string) => {
   const rel = relative(root, p);
   return rel !== ".git" && rel !== "build" && !rel.startsWith(`.git${sep}`) && !rel.startsWith(`build${sep}`);
 };
-
-/** The environment an export gets: no server secrets; its own home; the real data home (export templates). */
-function exportEnv(scratch: string): NodeJS.ProcessEnv {
-  const real = process.env.XDG_DATA_HOME || join(homedir(), ".local", "share");
-  return {
-    PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
-    LANG: "C.UTF-8",
-    HOME: join(scratch, "home"),
-    XDG_CONFIG_HOME: join(scratch, "home", ".config"),
-    XDG_CACHE_HOME: join(scratch, "home", ".cache"),
-    XDG_DATA_HOME: real,
-  };
-}
 
 const HAS_PRLIMIT = spawnSync("prlimit", ["--version"], { stdio: "ignore" }).status === 0;
 
@@ -56,7 +43,14 @@ export function exportIsolated(): boolean {
 }
 const warned = new WeakSet<(l: string) => void>();
 function canIsolate(log?: (l: string) => void): boolean {
-  if (isolated === undefined) isolated = spawnSync(UNSHARE[0]!, [...UNSHARE.slice(1), "true"], { stdio: "ignore", timeout: 10_000 }).status === 0;
+  if (isolated === undefined) {
+    const genv = godotEnv({}, { templates: false });
+    try {
+      isolated = spawnSync(UNSHARE[0]!, [...UNSHARE.slice(1), "true"], { stdio: "ignore", timeout: 10_000, env: genv.env }).status === 0;
+    } finally {
+      genv.dispose();
+    }
+  }
   if (!isolated && log && !warned.has(log)) {
     warned.add(log);
     log("WARNING: web exports run without a private PID namespace (unshare refused): game code can read the server's process");
@@ -81,8 +75,17 @@ export async function exportWeb(godot: string, gameDir: string, out: string, tim
   const dest = join(scratch, "web");
   try {
     cpSync(gameDir, src, { recursive: true, filter: skipTop(gameDir) });
+    // T-26b: an editor run executes @tool scripts and editor plugins; refuse those before Godot opens the project.
+    const check = checkPartyProject(src);
+    if (!check.ok) {
+      mkdirSync(dirname(logFile), { recursive: true });
+      writeFileSync(logFile, `${check.reason}\n`);
+      return { ok: false, detail: check.reason };
+    }
     mkdirSync(dest, { recursive: true });
     mkdirSync(join(scratch, "home"), { recursive: true });
+    // No server secrets: only PATH from the host, its own home, the host's export templates linked in (T-26b godotEnv).
+    const genv = godotEnv({ LANG: "C.UTF-8" }, { home: join(scratch, "home") });
     const args = ["--headless", "--path", src, "--export-release", "Web", join(dest, "index.html")];
     // CPU seconds and file size caps (memory caps break Godot's large address-space reservations).
     const capped = HAS_PRLIMIT ? ["prlimit", "--cpu=900", `--fsize=${2 * 1024 ** 3}`, "--", godot, ...args] : [godot, ...args];
@@ -90,7 +93,7 @@ export async function exportWeb(godot: string, gameDir: string, out: string, tim
     let text = "";
     const code = await new Promise<number | null>((done) => {
       // Its own process group: a timeout kills Godot and anything it started (which could hold our pipes open).
-      const child = spawn(cmd!, argv, { stdio: ["ignore", "pipe", "pipe"], env: exportEnv(scratch), detached: true });
+      const child = spawn(cmd!, argv, { stdio: ["ignore", "pipe", "pipe"], env: genv.env, detached: true });
       const killAll = () => {
         try {
           process.kill(-child.pid!, "SIGKILL");

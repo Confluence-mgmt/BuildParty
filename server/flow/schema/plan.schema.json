@@ -29,7 +29,8 @@
           "title": { "type": "string", "minLength": 3, "maxLength": 80 },
           "task": { "type": "string", "minLength": 10, "maxLength": 600 },
           "acceptance": { "type": "array", "minItems": 1, "maxItems": 5, "items": { "type": "string", "minLength": 5 } },
-          "dependsOn": { "type": "array", "items": { "type": "string", "pattern": "^P-[0-9]{2}$" } }
+          "dependsOn": { "type": "array", "items": { "type": "string", "pattern": "^P-[0-9]{2}$" } },
+          "mechanic": { "type": "boolean", "description": "The task adds or changes a mechanic: the gates require its input demo (.buildparty/demos/<id>.json)." }
         }
       }
     }

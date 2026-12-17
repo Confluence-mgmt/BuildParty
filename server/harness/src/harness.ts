@@ -24,6 +24,8 @@ export interface HarnessOptions {
    * worker is told the file name.
    */
   taskId?: string;
+  /** Does the task add or change a mechanic (so it needs an input demo)? Unset: the gates' word check decides. */
+  mechanic?: boolean;
   acceptance?: string[];
   maxAttempts?: number;
   caps?: Partial<BudgetCaps>;
@@ -229,7 +231,7 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
 
       if (deps.gates) {
         // Gate order: build check, playtest, reviewer; merge only when all pass.
-        const g = await deps.gates.run({ task: opts.task, taskId: opts.taskId, acceptance: plan.acceptance, gameDir: baseDir, copyDir, outDir: join(attemptDir, "gates") });
+        const g = await deps.gates.run({ task: opts.task, taskId: opts.taskId, mechanic: opts.mechanic, acceptance: plan.acceptance, gameDir: baseDir, copyDir, outDir: join(attemptDir, "gates") });
         budget.add("reviewer", g.usage);
         rec.gates = g.gates;
         if (g.verdict) rec.verdict = verdict = g.verdict;
@@ -437,8 +439,15 @@ function failureReport(status: string, attempts: AttemptRecord[], error?: string
 }
 
 /** The task as the worker reads it: with a task id, where its input demo goes (T-08c). */
-export function workerTask(opts: Pick<HarnessOptions, "task" | "taskId">): string {
-  if (!opts.taskId) return opts.task;
+export function workerTask(opts: Pick<HarnessOptions, "task" | "taskId" | "mechanic">): string {
+  if (!opts.taskId || opts.mechanic === false) return opts.task;
+  if (opts.mechanic === true) {
+    return (
+      `${opts.task}\n\nTask id: ${opts.taskId}. This task adds or changes a mechanic: also write the input demo ` +
+      `.buildparty/demos/${opts.taskId}.json that proves it works (format in your instructions); the playtester replays it ` +
+      "and the reviewer judges the mechanic from the demo's screenshots and checks."
+    );
+  }
   return (
     `${opts.task}\n\nTask id: ${opts.taskId}. If this task adds or changes a mechanic, also write the input demo ` +
     `.buildparty/demos/${opts.taskId}.json that proves it works (format in your instructions); the playtester replays it.`

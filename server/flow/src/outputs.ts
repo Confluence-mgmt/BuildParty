@@ -151,9 +151,13 @@ export function buildPlan(game: string, soul: GameSoul, style: StyleBible, polic
   const copy = `cp -r ${folder ?? `vendor/summer/templates/${slug}`}/. ${game}/`;
   const setup = policy === "on-demand" ? `scripts/vendor/sync.sh fetch summer-template-${slug} && ${copy}` : copy;
   const tasks: PlanTask[] = [];
-  const add = (title: string, task: string, acceptance: string[], dependsOn: string[]) => {
+  // Acceptance criteria are only things the reviewer can see in a screenshot
+  // (the playtest's or the task's input demo) or the playtester measures: it
+  // never sees the full log, tests or code. Mechanic tasks are marked so the
+  // gates require their demo; the rest never need one.
+  const add = (title: string, task: string, acceptance: string[], dependsOn: string[], mechanic: boolean) => {
     const id = `P-${String(tasks.length + 1).padStart(2, "0")}`;
-    tasks.push({ id, title, task: oneLine(task).slice(0, 600), acceptance, dependsOn });
+    tasks.push({ id, title, task: oneLine(task).slice(0, 600), acceptance, dependsOn, mechanic });
     return id;
   };
   const phone = soul.platforms.includes("mobile-web") ? " Add on-screen touch buttons for every control, sized for a phone." : "";
@@ -164,33 +168,38 @@ export function buildPlan(game: string, soul: GameSoul, style: StyleBible, polic
       : `Turn the starter kit (${soul.kit.label}) into "${soul.name}": show the title "${soul.name}" on the first screen, set window/stretch/mode="canvas_items" so it fills a phone screen, and start the player in one level. Camera: ${soul.camera}. Controls: ${soul.controls}.${phone} Read .buildparty/GameSoul.md first.`,
     [`The first screen shows the title "${soul.name}"`, "The player character is visible in the level"],
     [],
+    false,
   );
   const loop = add(
     "Core loop",
     `Make the core loop playable from start to finish: ${soul.coreLoop} Pitch: ${soul.pitch}`,
-    [`A player can do the core loop: ${soul.coreLoop}`, "The level shows a visible goal or objective"],
+    [`The input demo's screenshots show one round of the core loop: ${soul.coreLoop}`, "The level shows a visible goal or objective"],
     [start],
+    true,
   );
   const mech = soul.mechanics.map((m, i) =>
-    add(`Mechanic ${i + 1}`, `Add this mechanic and make it matter in the core loop: ${m}`, [`A screenshot shows this mechanic in play: ${m}`], [loop]),
+    add(`Mechanic ${i + 1}`, `Add this mechanic and make it matter in the core loop: ${m}`, [`The input demo's screenshots show this mechanic working: ${m}`], [loop], true),
   );
   const art = add(
     "Art pass",
     `Apply the style bible (.buildparty/style-bible.md): ${style.look}. Palette: ${style.palette.map((p) => `${p.hex} ${p.role}`).join(", ")}. Replace the kit's placeholder look on the main screen.`,
-    ["The main screen uses the style bible palette", `The look reads as: ${style.look}`],
+    ["The main screen is mostly in the style bible palette colours", `The look broadly reads as: ${style.look}`],
     [loop],
+    false,
   );
   const audio = add(
     "Audio",
-    `Add a looping music track in this mood: ${soul.audioMood}. Add one short sound for each mechanic. Print "music started" to the log when the music starts.`,
-    ['The run log shows "music started" with no audio errors'],
+    `Add a looping music track in this mood: ${soul.audioMood}. Add one short sound for each mechanic.`,
+    ["The game plays to the end of the playtest with no audio errors and no other errors", "The screenshots show the game running normally"],
     [loop],
+    false,
   );
   add(
     "Win screen and length",
-    `Add the win condition and an end screen: ${soul.winCondition} Show a win screen with a restart prompt. Tune the level so it takes about ${soul.scope.playMinutes} minutes.`,
-    ["Reaching the goal shows a win screen with a restart prompt"],
+    `Add the win condition and an end screen: ${soul.winCondition} Show a win screen with a restart prompt. Tune the level so it takes about ${soul.scope.playMinutes} minutes. The input demo may spawn the player near the goal (demos run 30 s at most).`,
+    ["The input demo reaches the goal and its last screenshot shows a win screen with a restart prompt"],
     [...mech, art, audio],
+    true,
   );
   return { version: 1, engine: soul.engine ?? DEFAULT_ENGINE, game, gameSoul: ".buildparty/GameSoul.md", styleBible: ".buildparty/style-bible.md", kit: { slug, policy, setup }, tasks };
 }
