@@ -142,8 +142,62 @@ Every PR updates this file. Workers: read this first, then your task file in
   presses), a player that polls keys, a spawned player with an engine name.
   Not yet looked at: two worker build failures in batch 4 (a worker-added
   .mp3 missing from the import cache; a parse error `Visuals` not declared).
-- Live spend for T-08b so far: about $32. Next: one $0 dry run, then rerun
-  crate and robots once.
+- Fifth live batch, after PR #36 (crate-doors-4 run 50047031291, 28 min,
+  $5.37; robot-swarm-4 run 50047034870, 22 min, $3.95): menus now pressed
+  and the player found, play links work
+  (<https://studio-50047031291.buildparty.pages.dev/crate-doors-4/>,
+  <https://studio-50047034870.buildparty.pages.dev/robot-swarm-4/>), but no
+  task was accepted. Three causes:
+  1. Every build-gate failure (crate "Visuals not declared", robots
+     "Failed loading resource ...mp3str") was a task whose worker added
+     `tests/`: import.sh then tries to download GUT inside the no-network
+     sandbox, fails before Godot imports, and the whole-project load runs on
+     an unimported project. Fix (this PR): `provideGut` copies the pinned GUT
+     from a host cache into such a copy before the sandboxed check (never
+     through a symlinked addons/ or addons/gut; addons/gut stays copy-only).
+  2. The reviewer was asked about the title screen but only saw the game
+     after the playtester's menu presses. Fix (this PR): the first screen is
+     shot before the first press, goes to the reviewer first (5 images now),
+     and the findings say which buttons were pressed.
+  3. Not fixed, needs a re-plan (new pipeline feature, out of T-08b scope):
+     the reviewer rejects mechanic tasks (push a crate onto a plate, a door
+     opens, level-up cards, win screen) because 10 s of scripted and random
+     input never shows them. Workers need a way to prove a mechanic, for
+     example a per-task demo input script or a scene the playtester runs.
+     Also: acceptance criteria that ask for log lines ("music started") can't
+     pass, since the reviewer only sees error lines.
+- **T-08b spend report (for Mike, 2026-12-17).** Live runs are paused: no
+  paid batch until Mike decides.
+
+  | Batch | Runs | Metered model spend | What it found |
+  |---|---|---|---|
+  | 1 | mushrooms (2d-rpg), crate-doors, robot-swarm | $13.78 | sandbox never started on GitHub runners (PR #20); $0 baseline added (PR #18) |
+  | 2 | crate-plates (rpg and robot baselines stopped at $0) | $4.73 | Godot's exit leak report counted as an error (PRs #23, #28) |
+  | 3 | robot-arena-2 | $3.36 | worker copy hidden by bind order (PR #33) |
+  | 4 | crate-doors-3, robot-swarm-3 | $10.08 | playtests stuck on title menus (PR #36) |
+  | 5 | crate-doors-4, robot-swarm-4 | $9.32 | worker-added tests broke the build gate; reviewer missed the title screen (PR #44) |
+  | **Total** | 9 paid runs | **$41.27** | plus the question flow, under $1 a run and not metered (at most about $9) |
+
+  Dry runs and baselines cost $0.
+- **What still blocks a green run:** the reviewer can't see mechanics.
+  It rejects tasks like "push a crate onto a plate and a door opens",
+  "level-up shows 3 cards" and "the win screen appears", because 10 s of
+  scripted and random input never produces them. This needs a new feature,
+  so it is a new task, not part of T-08b. Proposed T-08c: the worker writes a
+  short demo for its task (`.buildparty/demos/<task>.json`: timed input
+  presses). The playtester replays it after the normal probes and adds the
+  demo's screenshots and sequence for the reviewer. The planner also writes
+  only acceptance criteria that can be seen or measured, never log lines
+  like "music started". Also, the `2d-rpg` kit is still broken headless, so
+  the mushroom idea needs another kit or a fixed `2d-rpg`.
+- **Recommended next batch (needs Mike's go):** after T-08c lands at $0
+  and the mushroom idea has a working kit (fix `2d-rpg` or pick another),
+  run one $0 dry run, then the three acceptance ideas at budget $8 each.
+  That is at most $24 plus about $3 for the flow, so about $27, which
+  takes metered spend to about $68, past the $50 line. A cheaper check is
+  crate and robots at budget $4: about $9, to about $50. Both month
+  figures are metered spend only; the unmetered question flow so far may
+  add up to about $9.
 - The game PRs were not opened: the repo setting "Allow GitHub Actions to
   create and approve pull requests" is off (needs Mike; the play links work
   without it).

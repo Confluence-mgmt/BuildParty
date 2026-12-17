@@ -3,7 +3,7 @@
 // installed once by prepare() with network on (trusted harness step); the
 // checks themselves run in the sandbox with no network.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync, type Stats } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,6 +33,8 @@ export interface GodotCheckOptions {
    */
   mode?: "check" | "import";
   log?: (line: string) => void;
+  /** Where GUT is cached for copies that gained tests/ (default ~/.cache/buildparty/gut). */
+  gutCache?: string;
 }
 
 export class GodotChecks implements CheckRunner {
@@ -100,6 +102,8 @@ export class GodotChecks implements CheckRunner {
     const logPath = join(outDir, "checks.log");
     const started = Date.now();
     const box = this.sandbox(copyDir, outDir, logPath);
+    // A worker that adds tests/ needs GUT, but the sandbox has no network.
+    const gutNote = provideGut(copyDir, this.root, this.opts.gutCache ?? defaultGutCache());
     const script = this.opts.mode === "import" ? "import.sh" : "check.sh";
     // screenshot.sh falls back to xvfb-run, which hangs in the sandbox's pid
     // namespace: give the whole check a display from with-display.sh instead.
@@ -109,7 +113,7 @@ export class GodotChecks implements CheckRunner {
       cwd: copyDir,
       timeoutMs: this.opts.timeoutMs ?? 10 * 60_000,
     });
-    let out = r.stdout + "\n" + r.stderr;
+    let out = (gutNote ? gutNote + "\n" : "") + r.stdout + "\n" + r.stderr;
     const steps = parseSteps(out);
     // import.sh prints no summary line of its own: its exit code is the step.
     if (script === "import.sh") steps.push({ name: "import", ok: r.code === 0 && !r.timedOut });
@@ -143,6 +147,75 @@ export class GodotChecks implements CheckRunner {
       logTail: tail(quiet(out), 12000),
       durationMs: Date.now() - started,
     };
+  }
+}
+
+export function defaultGutCache(): string {
+  return join(process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "buildparty/gut");
+}
+
+/**
+ * Put the pinned GUT into copyDir/addons/gut when the copy has tests/ (a worker
+ * added them) and no GUT of that version. A trusted step outside the sandbox:
+ * GUT is fetched once into cacheDir (network on), then copied in. The copy is
+ * worker-written, so addons/ and addons/gut must be real folders, never
+ * symlinks. Call it only before any untrusted code has run in the copy (the
+ * lstat checks and the copy are not race-free against a running process).
+ * addons/gut is COPY_ONLY: never diffed or merged. Never throws: returns a
+ * note for the log when GUT could not be provided ("" when fine or not needed).
+ */
+export function provideGut(copyDir: string, repoRoot: string, cacheDir: string): string {
+  try {
+    if (!existsSync(join(copyDir, "tests"))) return "";
+    const version = readFileSync(join(repoRoot, "scripts/ci/gut-version"), "utf8").trim();
+    const addons = join(copyDir, "addons");
+    const gut = join(addons, "gut");
+    const stamp = join(gut, ".bp-version");
+    let present = true;
+    for (const [rel, p] of [["addons", addons], ["addons/gut", gut]] as const) {
+      const st: Stats | undefined = present ? lstatSync(p, { throwIfNoEntry: false }) : undefined;
+      if (st && !st.isDirectory()) return `ERROR: GUT not installed: ${rel} is ${st.isSymbolicLink() ? "a symlink" : "not a folder"}.`;
+      present = !!st;
+    }
+    const stampSt: Stats | undefined = present ? lstatSync(stamp, { throwIfNoEntry: false }) : undefined;
+    if (stampSt?.isFile() && readFileSync(stamp, "utf8").trim() === version) return "";
+    const cached = gutCacheDir(repoRoot, cacheDir, version);
+    if (cached.startsWith("ERROR:")) return cached;
+    rmSync(gut, { recursive: true, force: true });
+    mkdirSync(addons, { recursive: true });
+    cpSync(join(cached, "addons/gut"), gut, { recursive: true });
+    return "";
+  } catch (e) {
+    return `ERROR: GUT not installed: ${(e as Error).message.split("\n")[0]}`;
+  }
+}
+
+/** cacheDir/<version> holding addons/gut, fetched once; installed in a temp folder and renamed into place. */
+function gutCacheDir(repoRoot: string, cacheDir: string, version: string): string {
+  const cached = join(cacheDir, version);
+  const ready = () => existsSync(join(cached, "addons/gut/.bp-version"));
+  if (ready()) return cached;
+  mkdirSync(cacheDir, { recursive: true });
+  const tmp = mkdtempSync(join(cacheDir, `.${version}-`));
+  try {
+    writeFileSync(join(tmp, "project.godot"), "config_version=5\n");
+    const r = spawnSync(join(repoRoot, "scripts/ci/install-gut.sh"), [tmp], { encoding: "utf8", env: { ...process.env, BP_CI_OUT: join(tmp, ".out") } });
+    if (r.status !== 0) return `ERROR: GUT ${version} could not be fetched for the copy's tests/: ${(r.stderr || r.stdout).trim().split("\n").pop()}`;
+    try {
+      renameSync(tmp, cached);
+    } catch (e) {
+      // Another harness process may have just filled it: use theirs.
+      if (ready()) return cached;
+      // A leftover folder without a stamp (an old interrupted fill): move it
+      // aside, never delete it in place while another process might copy it.
+      const stale = `${cached}.stale-${process.pid}-${Date.now()}`;
+      renameSync(cached, stale);
+      rmSync(stale, { recursive: true, force: true });
+      renameSync(tmp, cached);
+    }
+    return ready() ? cached : `ERROR: GUT ${version} cache at ${cached} has no stamp after install.`;
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
   }
 }
 
