@@ -78,4 +78,5 @@ Every new task file adds a line here, or `ci` fails (`tests/test_docs.py`).
 - [T-48-usage-not-budget.md](T-48-usage-not-budget.md): T-48: show usage, not budget (no money talk to players)
 - [T-49-docs-rule.md](T-49-docs-rule.md): T-49: make "document everything" a repo rule
 - [T-51-lane-disagreements.md](T-51-lane-disagreements.md): T-51: lane disagreements follow the spec (owners, then leader or vote)
+- [T-51b-live-conflicts.md](T-51b-live-conflicts.md): T-51b: lane conflicts in the live party (Director + Board conflict card)
 - [T-52-asset-catalog.md](T-52-asset-catalog.md): T-52: free asset catalog + search and import tools (library first, no keys)
