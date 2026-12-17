@@ -33,8 +33,13 @@ export type Outcome =
   | { status: "merged"; version: string; batch: string[]; ms: number; cached: GateName[] }
   /** Failed a gate on top of the live version (or could not go live). */
   | { status: "rejected"; reason: string; gate?: GateName; report?: GateReport }
-  /** Lost a conflict: the Director (with both owners) kept the other version. */
-  | { status: "conflict-lost"; reason: string; winner: string }
+  /**
+   * Lost a lane disagreement (T-51): the owners, the leader, a vote or the
+   * Director's pick on timeout kept the other version. Never a silent drop:
+   * `decisionId` is the decision record and `parkedId` the parked copy of
+   * this change, which can come back (undo, or reworked as a new task).
+   */
+  | { status: "conflict-lost"; reason: string; winner: string; decisionId: string; parkedId: string }
   /** Its base moved and it no longer applies: back to its worker with the new base. */
   | { status: "rework"; reason: string; newBase: string; files: string[] }
   /** Replaced by a newer change for the same task. */
@@ -55,11 +60,69 @@ export interface ConflictCase {
   /** The live change that last wrote these files (or the lane holding the Board claim). */
   live: { id: string; laneId: string; ownerId?: string; title: string };
   files: ConflictFile[];
+  /** Every file the queued change touches (parked whole if it loses). */
+  changeFiles?: FileMap;
+  /** The live version when the case opened. */
+  liveVersion?: string;
 }
 
 export type Resolution =
-  | { winner: "live" | "change"; reason: string }
-  | { merged: Map<string, Buffer | null>; reason: string };
+  | { winner: "live" | "change"; reason: string; decision?: DecisionRecord }
+  | { merged: Map<string, Buffer | null>; reason: string; decision?: DecisionRecord };
+
+/** T-51: the versions a disagreement can end on. */
+export type ConflictPick = "change" | "live" | "merged";
+
+/** What an owner answers when their buddy asks. */
+export type OwnerAnswer = "mine" | "theirs" | "either" | "merged";
+
+/** Who settled a disagreement. */
+export type DecidedBy = "clean-merge" | "owners" | "leader" | "vote" | "director" | "timeout";
+
+/**
+ * One lane disagreement, as the task history (and the recipe page) keeps it.
+ * `change` and `live` are the two task ids.
+ */
+export interface DecisionRecord {
+  id: string;
+  at: number;
+  change: string;
+  live: string;
+  files: string[];
+  pick: ConflictPick;
+  by: DecidedBy;
+  /** One plain sentence: what was kept and why. */
+  why: string;
+  answers: Record<string, OwnerAnswer>;
+  leaderId?: string;
+  votes?: Record<string, ConflictPick>;
+  /** The Director's recommendation (applied on timeout). */
+  recommended?: ConflictPick;
+  /** Every version this decision parked. */
+  parked: string[];
+  /** The parked version that undoes this decision (one tap). */
+  undo?: string;
+  /** Announced as reversible with one tap (timeouts and Director picks). */
+  undoable: boolean;
+  undoneAt?: number;
+  resolution: Resolution;
+}
+
+/** A version that lost a disagreement: kept, never deleted (server/mergequeue/src/parking.ts). */
+export interface Parked {
+  id: string;
+  taskId: string;
+  laneId: string;
+  ownerId?: string;
+  title: string;
+  /** What this version wants each file to be. */
+  files: FileMap;
+  parkedAt: number;
+  decisionId: string;
+  reason: string;
+  /** Set when it was brought back; the entry stays. */
+  recovered?: { at: number; how: "undo" | "rework" | "restore" };
+}
 
 /** The Director's side of a conflict (server/mergequeue/src/director.ts implements one). */
 export interface ConflictResolver {

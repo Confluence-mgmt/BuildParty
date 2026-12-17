@@ -1,0 +1,327 @@
+/**
+ * T-51: lane disagreements follow the spec. Owners are asked first; when
+ * they disagree the leader (leader mode) or a group vote (everyone mode)
+ * decides; on timeout the Director's pick applies and one tap undoes it; the
+ * losing version is parked, never deleted. Mocked owners, leader, votes and
+ * Director: $0.
+ */
+import assert from "node:assert/strict";
+import { cpSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { MergeQueue } from "../src/queue.ts";
+import { DirectorResolver, type ConflictCardView, type DirectorResolverOptions, type OwnerQuestion, type PartyRules } from "../src/director.ts";
+import { ParkingLot } from "../src/parking.ts";
+import { outcomeLine } from "../src/board.ts";
+import type { DecisionRecord, Outcome, OwnerAnswer, Parked, Resolution } from "../src/types.ts";
+import { change, FakeGates, FakeWorld, read, sleep, tmp, writeTree } from "./helpers.ts";
+
+const PLAYER = "extends Node\nconst SPEED := 200\n\n\n\nconst HEARTS := 3\nfunc hit():\n\tpass\n";
+const GAME = {
+  "project.godot": "[application]\nconfig/name=\"q\"\n",
+  "scripts/player.gd": PLAYER,
+  "scripts/coin.gd": "extends Node\nconst VALUE := 1\n",
+};
+const speed = (n: number) => PLAYER.replace("200", String(n));
+const NAMES: Record<string, string> = { ana: "Ana", ben: "Ben", cy: "Cy", dee: "Dee" };
+
+type Lost = Extract<Outcome, { status: "conflict-lost" }>;
+
+function rig(o: Partial<DirectorResolverOptions> & { answers?: Record<string, OwnerAnswer> } = {}) {
+  const root = tmp("bp-t51-");
+  const live = writeTree(join(root, "live"), GAME);
+  const v0 = join(root, "v0");
+  cpSync(live, v0, { recursive: true });
+  const world = new FakeWorld(["ana", "ben", "cy"]);
+  world.start(live, "v0");
+  const asked: { owner: string; q: OwnerQuestion }[] = [];
+  const cards: ConflictCardView[] = [];
+  const notices: string[] = [];
+  const history: DecisionRecord[] = [];
+  const offers: { owner: string; parked: Parked }[] = [];
+  const director = new DirectorResolver({
+    ask: async (owner, q) => {
+      asked.push({ owner, q });
+      return o.answers?.[owner] ?? "mine";
+    },
+    name: (m) => NAMES[m] ?? m,
+    card: (c) => cards.push(structuredClone(c)),
+    notice: (t) => notices.push(t),
+    history: (r) => history.push(r),
+    offerRework: (owner, parked) => offers.push({ owner, parked }),
+    ...o,
+  });
+  const q = new MergeQueue({ game: "g", liveDir: live, liveVersion: "v0", workDir: join(root, "work"), gates: new FakeGates(2), live: world, director, patchSafe: () => true });
+  // Ana's faster hero is live; Ben (another lane, same base) wants a slower one on the same line.
+  const first = () => q.enqueue(change(v0, "v0", "ana-faster", "movement", { "scripts/player.gd": speed(260) }, { ownerId: "ana", title: "Faster hero" }));
+  const ben = () => q.enqueue(change(v0, "v0", "ben-slower", "enemies", { "scripts/player.gd": speed(150), "scripts/coin.gd": "extends Node\nconst VALUE := 9\n" }, { ownerId: "ben", title: "Slower hero" }));
+  return { root, live, v0, world, q, director, asked, cards, notices, history, offers, first, ben, done: () => rmSync(root, { recursive: true, force: true }) };
+}
+
+const leader = (leaderId: string, members = ["ana", "ben", "cy"]): (() => PartyRules) => () => ({ mode: "leader", leaderId, members });
+const everyone = (members = ["ana", "ben", "cy"], timeoutMs?: number): (() => PartyRules) => () => ({ mode: "everyone", members, ...(timeoutMs ? { timeoutMs } : {}) });
+
+test("Owners agree: both pick Ben's version, it goes live, and Ana's is parked", async () => {
+  const r = rig({ party: leader("cy"), answers: { ana: "theirs", ben: "mine" } });
+  try {
+    assert.equal((await r.first()).status, "merged");
+    const out = await r.ben();
+    assert.equal(out.status, "merged");
+    assert.match(read(r.live, "scripts/player.gd"), /SPEED := 150/);
+    assert.deepEqual(r.asked.map((a) => a.owner).sort(), ["ana", "ben"]);
+    const d = r.director.decisions.at(-1)!;
+    assert.equal(d.by, "owners");
+    assert.equal(d.pick, "change");
+    assert.equal(r.director.parking.get(d.undo!)!.taskId, "ana-faster", "the losing (live) version is parked");
+    assert.equal(r.director.parking.get(d.undo!)!.files.get("scripts/player.gd")!.toString(), speed(260));
+    // The card: plain words, both sides, then decided.
+    assert.equal(r.cards[0]!.text, 'Ben wants "Slower hero", Ana wants "Faster hero". Both change scripts/player.gd.');
+    assert.equal(r.cards[0]!.stage, "asking-owners");
+    assert.equal(r.cards.at(-1)!.stage, "decided");
+    assert.equal(r.cards.at(-1)!.decided!.by, "owners");
+    assert.equal(r.offers.length, 1);
+    assert.equal(r.offers[0]!.owner, "ana", "the losing owner's buddy offers a rework");
+  } finally {
+    r.done();
+  }
+});
+
+test("Owners disagree in leader mode: the leader decides", async () => {
+  const picks: string[] = [];
+  const r = rig({
+    party: leader("cy"),
+    answers: { ana: "mine", ben: "mine" },
+    leaderPick: async (who, q) => {
+      picks.push(who);
+      assert.deepEqual(q.options.map((o) => o.pick), ["change", "live"]);
+      return "change";
+    },
+  });
+  try {
+    await r.first();
+    const out = await r.ben();
+    assert.equal(out.status, "merged", "Cy (the leader) picked Ben's version");
+    assert.deepEqual(picks, ["cy"]);
+    assert.match(read(r.live, "scripts/player.gd"), /SPEED := 150/);
+    const d = r.director.decisions.at(-1)!;
+    assert.equal(d.by, "leader");
+    assert.equal(d.leaderId, "cy");
+    assert.ok(r.cards.some((c) => c.stage === "leader"));
+    assert.equal(r.director.parking.get(d.undo!)!.taskId, "ana-faster");
+  } finally {
+    r.done();
+  }
+});
+
+test("Owners disagree in leader mode and the leader is an owner: their own answer stands", async () => {
+  let leaderAsked = 0;
+  const r = rig({ party: leader("ana"), answers: { ana: "mine", ben: "mine" }, leaderPick: async () => (leaderAsked++, "change") });
+  try {
+    await r.first();
+    const out = (await r.ben()) as Lost;
+    assert.equal(out.status, "conflict-lost");
+    assert.equal(leaderAsked, 0, "not asked twice");
+    assert.match(out.reason, /Ana leads/);
+    assert.equal(r.director.decisions.at(-1)!.by, "leader");
+  } finally {
+    r.done();
+  }
+});
+
+test("Owners disagree in everyone mode: a quick group vote, with a merged third option", async () => {
+  const merged = new Map([["scripts/player.gd", Buffer.from(speed(205))]]);
+  const r = rig({
+    party: everyone(),
+    answers: { ana: "mine", ben: "mine" },
+    recommender: { recommend: async () => ({ pick: "merged", why: "a bit faster than both", merged }) },
+    vote: async (q, voters) => {
+      assert.deepEqual(voters, ["ana", "ben", "cy"]);
+      assert.deepEqual(q.options.map((o) => o.pick), ["change", "live", "merged"]);
+      return { ana: "live", ben: "merged", cy: "merged", mallory: "change" };
+    },
+  });
+  try {
+    await r.first();
+    const out = await r.ben();
+    assert.equal(out.status, "merged");
+    assert.match(read(r.live, "scripts/player.gd"), /SPEED := 205/);
+    const d = r.director.decisions.at(-1)!;
+    assert.equal(d.by, "vote");
+    assert.equal(d.pick, "merged");
+    assert.deepEqual(d.votes, { ana: "live", ben: "merged", cy: "merged" }, "a non-member's vote does not count");
+    assert.equal(d.parked.length, 2, "a merge parks both versions");
+    assert.ok(r.asked.every((a) => a.q.mergedOffered && /mix of both/.test(a.q.text)));
+    assert.ok(r.cards.some((c) => c.stage === "vote"));
+  } finally {
+    r.done();
+  }
+});
+
+test("Everyone mode, tied vote: the Director's pick breaks it", async () => {
+  const r = rig({ party: everyone(["ana", "ben"]), answers: { ana: "mine", ben: "mine" }, vote: async () => ({ ana: "live", ben: "change" }) });
+  try {
+    await r.first();
+    const out = (await r.ben()) as Lost;
+    assert.equal(out.status, "conflict-lost");
+    assert.match(out.reason, /tied/);
+    assert.equal(r.director.decisions.at(-1)!.recommended, "live");
+  } finally {
+    r.done();
+  }
+});
+
+test("Timeout: nobody decides, the Director's pick applies, is announced, and one tap undoes it", async () => {
+  const r = rig({
+    party: everyone(["ana", "ben", "cy"], 150),
+    // Ben never answers; the vote never ends.
+    ask: async (owner) => (owner === "ana" ? "mine" : new Promise<never>(() => {})),
+    vote: () => new Promise<never>(() => {}),
+  });
+  try {
+    await r.first();
+    const t0 = Date.now();
+    const out = (await r.ben()) as Lost;
+    assert.ok(Date.now() - t0 < 5_000);
+    assert.equal(out.status, "conflict-lost");
+    const d = r.director.decisions.at(-1)!;
+    assert.equal(d.by, "timeout");
+    assert.equal(d.undoable, true);
+    assert.match(r.notices.at(-1)!, /nobody decided[\s\S]*One tap undoes it/);
+    assert.equal(r.cards.at(-1)!.stage, "timed-out");
+    assert.equal(r.cards.at(-1)!.decided!.undoable, true);
+    assert.match(read(r.live, "scripts/player.gd"), /SPEED := 260/);
+    // One tap: Ben's parked version comes back through the queue.
+    const back = await r.q.restore(r.director.undo(d.id));
+    assert.equal(back.status, "merged");
+    assert.match(read(r.live, "scripts/player.gd"), /SPEED := 150/);
+    assert.match(read(r.live, "scripts/coin.gd"), /VALUE := 9/, "the whole parked change comes back");
+    assert.equal(r.cards.at(-1)!.stage, "undone");
+    // Undoing parks the version it replaces, so even an undo loses nothing.
+    const winner = r.director.parking.list().find((p) => p.taskId === "ana-faster")!;
+    assert.equal(winner.files.get("scripts/player.gd")!.toString(), speed(260));
+    assert.ok(d.undoneAt);
+    assert.throws(() => r.director.undo(d.id), /already undone/);
+  } finally {
+    r.done();
+  }
+});
+
+test("A clean merge with no overlap applies without asking anyone", async () => {
+  const r = rig({ party: leader("cy") });
+  try {
+    await r.first();
+    const hearts = await r.q.enqueue(change(r.v0, "v0", "dee-hearts", "ui", { "scripts/player.gd": PLAYER.replace("HEARTS := 3", "HEARTS := 5") }, { ownerId: "dee" }));
+    assert.equal(hearts.status, "merged");
+    assert.match(read(r.live, "scripts/player.gd"), /SPEED := 260[\s\S]*HEARTS := 5/);
+    assert.equal(r.asked.length, 0);
+    assert.equal(r.cards.length, 0, "no card for a clean merge");
+    assert.equal(r.director.decisions.at(-1)!.by, "clean-merge");
+    assert.deepEqual(r.director.decisions.at(-1)!.parked, []);
+  } finally {
+    r.done();
+  }
+});
+
+test("The losing change is parked and can be recovered (also after a restart)", async () => {
+  const root = tmp("bp-t51-park-");
+  try {
+    const parking = new ParkingLot(join(root, "parked"));
+    const r = rig({ party: leader("ana"), answers: { ana: "mine", ben: "mine" }, parking });
+    try {
+      await r.first();
+      const out = (await r.ben()) as Lost;
+      assert.equal(out.status, "conflict-lost");
+      assert.equal(r.offers[0]!.owner, "ben");
+      assert.equal(r.offers[0]!.parked.id, out.parkedId);
+      assert.match(outcomeLine(change(r.v0, "v0", "ben-slower", "enemies", {}), out).text, /^Parked, not lost:/);
+      // A restart: the parked version is still there.
+      const again = new ParkingLot(join(root, "parked"));
+      const p = again.get(out.parkedId)!;
+      assert.equal(p.taskId, "ben-slower");
+      assert.equal(p.files.get("scripts/player.gd")!.toString(), speed(150));
+      assert.equal(p.files.get("scripts/coin.gd")!.toString(), "extends Node\nconst VALUE := 9\n");
+      // Ben takes the rework offer: his version comes back as a new change.
+      const back = await r.q.restore(r.director.parking.recover(out.parkedId, "rework"), { id: "ben-slower-2" });
+      assert.equal(back.status, "merged");
+      assert.match(read(r.live, "scripts/player.gd"), /SPEED := 150/);
+      assert.equal(r.director.parking.list().length, 1, "nothing is ever removed");
+      assert.equal(r.director.parking.get(out.parkedId)!.recovered!.how, "rework");
+    } finally {
+      r.done();
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('The old "live version wins" path is gone: no change is dropped without a decision record and a parked copy', async () => {
+  // A resolver that just says "keep live" with no record (the T-23 behaviour) does not drop the change.
+  const root = tmp("bp-t51-old-");
+  try {
+    const live = writeTree(join(root, "live"), GAME);
+    const v0 = join(root, "v0");
+    cpSync(live, v0, { recursive: true });
+    const bare = { resolve: async (): Promise<Resolution> => ({ winner: "live", reason: "the version players already have stays" }) };
+    const q = new MergeQueue({ game: "g", liveDir: live, liveVersion: "v0", workDir: join(root, "w"), gates: new FakeGates(1), director: bare, patchSafe: () => true });
+    await q.enqueue(change(v0, "v0", "a", "l1", { "scripts/player.gd": speed(260) }, { ownerId: "ana" }));
+    const b = await q.enqueue(change(v0, "v0", "b", "l2", { "scripts/player.gd": speed(150) }, { ownerId: "ben" }));
+    assert.equal(b.status, "rework", "no record: back to its worker, not lost");
+    assert.match((b as { reason: string }).reason, /without recording a decision/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+
+  // The real Director, every way a disagreement can end: each lost change has a record and a parked copy.
+  const ends: Partial<DirectorResolverOptions>[] = [
+    { answers: { ana: "mine", ben: "theirs" } } as never,
+    { party: leader("cy"), leaderPick: async () => "live" },
+    { party: leader("cy"), leaderPick: async () => undefined },
+    { party: everyone(), vote: async () => ({ ana: "live", cy: "live" }) },
+    { party: everyone(), vote: async () => ({}) },
+    { party: everyone(["ana", "ben"], 100), vote: () => new Promise<never>(() => {}) },
+    {},
+  ];
+  for (const [i, o] of ends.entries()) {
+    const r = rig({ answers: { ana: "mine", ben: "mine" }, ...o });
+    try {
+      await r.first();
+      const out = await r.ben();
+      assert.equal(out.status, "conflict-lost", `case ${i}`);
+      const lost = out as Lost;
+      const d = r.director.decisions.find((x) => x.id === lost.decisionId);
+      assert.ok(d, `case ${i}: a decision record`);
+      assert.ok(d.why.length > 0);
+      assert.equal(r.history.at(-1)!.id, d.id, `case ${i}: in the task history`);
+      const p = r.director.parking.get(lost.parkedId);
+      assert.ok(p, `case ${i}: a parked copy`);
+      assert.equal(p.files.get("scripts/player.gd")!.toString(), speed(150));
+      assert.doesNotMatch(lost.reason, /the version players already have stays/);
+    } finally {
+      r.done();
+    }
+  }
+});
+
+test("Both sides pause while a case is open: a later change on the same file waits for the decision", async () => {
+  let decide!: (p: "change" | "live") => void;
+  const r = rig({ party: leader("cy"), answers: { ana: "mine", ben: "mine" }, leaderPick: () => new Promise((res) => (decide = res)) });
+  try {
+    await r.first();
+    const ben = r.ben();
+    for (let i = 0; i < 200 && !decide; i++) await sleep(5);
+    assert.ok(decide, "the leader was asked");
+    // Ana's lane sends another edit to the same file meanwhile: it must not jump in.
+    let anaDone = false;
+    const ana2 = r.q.enqueue(change(r.live, r.q.liveVersion, "ana-hearts", "movement", { "scripts/player.gd": speed(260).replace("HEARTS := 3", "HEARTS := 4") }, { ownerId: "ana" })).then((o) => ((anaDone = true), o));
+    await sleep(80);
+    assert.equal(anaDone, false, "paused behind the open case");
+    assert.match(read(r.live, "scripts/player.gd"), /HEARTS := 3/);
+    decide("change");
+    assert.equal((await ben).status, "merged");
+    // Then it goes on: its HEARTS edit merges cleanly with Ben's winning SPEED.
+    assert.equal((await ana2).status, "merged");
+    assert.match(read(r.live, "scripts/player.gd"), /SPEED := 150[\s\S]*HEARTS := 4/);
+  } finally {
+    r.done();
+  }
+});
