@@ -20,6 +20,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-17 | Deploy readiness: one Docker image (`Dockerfile`: Node 22 LTS, Godot 4.6.3 headless plus Web templates from the CI pins, harness, party server, web build served as static files, drops to the `node` user, healthcheck), `docker-compose.yml` with a SQLite volume, CI `image` job in the `ci` gate (`deploy/ci-image.sh`), `deploy/fly.toml`, `deploy-app.yml` (skips without `FLY_API_TOKEN`), `docs/deploy.md`. Needs from Mike: FLY_API_TOKEN (optional, M2 works without it) | T-17 PR |
 | T-11 | M2 wave 2: web client in `app/web/` (React + Vite + TS): `/` start a party, `/join/:token` name entry, `/party/:id` lobby with Board (cards, votes, merged parents, lanes and claim, tasks by lane with gate badges, live status), host controls (mode, leader, next phase, approve plan), buddy chat (typing, mic "voice later"); phone tabs and desktop three columns; mock Colyseus server on `packages/board` (`app/web/mock/`); Vitest + Playwright (2 browsers on the mock) in `make web-test`; decision 0011 | T-11 PR |
 | T-12 | Buddy agent, one per friend: greets, interviews with the T-06 ideate steps, drafts a pitch card and posts only after a yes to "May I post this?", relays other friends' cards (reaction = vote, worry or add-on = card after consent), leader-mode add-ons and worries addressed to the leader, phase changes and failures in plain words; Haiku for small talk and routing, Sonnet for questions and pitch cards; per-member spend cap; memory behind `MemoryStore`; T-10's `BuddyGateway` (`server/agents/buddy/`, `agents/buddy/AGENT.md`, decision 0012) | T-12 PR |
+| T-14 | M2 wave 3: realize together in `server/agents/producer/`: the group answers T-06's realize questions as quick votes (default preselected, host or leader lock, timeout takes the default), the Art Director (Sonnet) offers 3 style options and writes `style-bible.md` from the winner (style frames: interface plus stub), the Producer (Opus) splits the brief into 3 to 6 lanes with owners proposed from friends' interests, `plan.json` = T-06's plan plus lanes and `laneId`, approval by mode (majority, leader, host), rejections revised, then `HarnessAdapter` queues one harness run per lane task with Board status and StatusLines; `agents/producer/`, `agents/art-director/`, decision 0014; `make producer-test` (5 scenarios plus a real `harness run --fake` on games/smoke), `make producer-live` | T-14 PR |
 
 ## In progress
 
@@ -111,6 +112,19 @@ from one sentence.
 
 ## Notes for the next worker
 
+- **Realize together (T-14).** `server/agents/producer/README.md`. T-15
+  wires `RealizeSession` into the PartyRoom: build it with the room's
+  `PartyLink` once the Director (T-13) picks the idea (`ideate.pitch` = the
+  winning card), route votes and locks from buddy chat or client buttons,
+  call `tick()` every second, call `onMemberLeft` after `leave`, map the
+  client's `approve-plan` to `approve` (the protocol has no reject message
+  yet: T-15 adds one or routes "send it back because..." through the buddy),
+  and pass a harness runner built on the T-07 gates (like `server/e2e`).
+  Follow-ups: register `make producer-live` as a `harness-live.yml` suite
+  (needs `.github/`); T-06's players question still parks online play as
+  Later, so a party game's brief says 1 player until online play exists;
+  retired plan revisions show as `failed` tasks on the Board (no delete
+  action); style frame images are M3.
 - Required status check is named `ci` (the last job in
   `.github/workflows/ci.yml`). Add new jobs to its `needs:` list.
 - The guard hook (`.claude/hooks/guard.py`) blocks pushes to main, force
