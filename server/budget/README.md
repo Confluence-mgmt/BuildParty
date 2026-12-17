@@ -13,3 +13,10 @@ a job queue at 100%, cost estimates that wait for the host's yes.
 
 Tests: `make budget-test` (unit tests, then the routes and a mid-session join
 through the real party server with fake models). Decision 0032b.
+
+T-32c (decision 0032c): `src/spend.ts` (`meterClient`, one price table) meters
+model clients without their own SpendMeter; spend with no scope goes to the
+party's `unscoped` bucket or the global bucket (`GLOBAL_PARTY`), never
+dropped; `admit()` takes an estimate (`Job.usd`, default one harness task)
+and holds it while the job runs, so spent + holds + estimate stays within
+the budget. `tests/gaps.test.ts` walks every model client in the repo.

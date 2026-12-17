@@ -191,9 +191,11 @@ test("budget threshold: at 100% the next task queues until the host raises the b
   const { link, s } = await approved(h.runner);
   let done = false;
   const build = s.build().then(() => (done = true));
-  for (let i = 0; i < 50 && h.calls.length < 3; i++) await tick();
+  for (let i = 0; i < 50 && h.calls.length < 2; i++) await tick();
   await tick();
-  assert.equal(h.calls.length, 3, "$6 spent of $5: the 4th task waits");
+  // T-32c: estimate + spent <= budget. Tasks 1 and 2 have no history ($0 estimate, $4 spent);
+  // task 3's estimate is the party's $2 average and $4 + $2 > $5, so it waits instead of overshooting.
+  assert.equal(h.calls.length, 2, "$4 spent of $5: the 3rd task ($2 estimate) waits");
   assert.equal(done, false);
   assert.equal(budgets.party("p1").view().waiting.length, 1);
   assert.ok(link.state.status.some((l) => /waiting for budget/.test(l.text)));
