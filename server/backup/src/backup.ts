@@ -68,6 +68,15 @@ async function snapshotSqlite(src: string): Promise<Buffer> {
     } finally {
       db.close();
     }
+    // A damaged database must not become the newest backup.
+    const check = new DatabaseSync(dest);
+    let ok: unknown;
+    try {
+      ok = (check.prepare("PRAGMA quick_check").get() as { quick_check?: unknown } | undefined)?.quick_check;
+    } finally {
+      check.close();
+    }
+    if (ok !== "ok") throw new Error(`SQLite check failed for ${src}: ${String(ok)}; backup not taken`);
     return readFileSync(dest);
   } finally {
     rmSync(dir, { recursive: true, force: true });

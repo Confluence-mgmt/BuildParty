@@ -77,8 +77,20 @@ export function parseManifest(text: string): Manifest {
     if (!AREAS.includes(e.area) || !["sqlite", "bundle", "file"].includes(e.kind) || !/^[0-9a-f]{64}$/.test(e.sha256) || !Number.isInteger(e.size) || e.size < 0) throw new Error(`malformed manifest entry ${JSON.stringify(e)}`);
     checkRel(e.path);
   }
+  // Games: only the bundle, the meta file and workspace files (never anything under .git) may be written.
+  const ids = new Set(m.games.map((g) => checkGameId(g.id)));
+  for (const e of m.entries) {
+    if (e.area !== "games") continue;
+    const first = e.path.split("/")[0];
+    const ok =
+      (e.kind === "bundle" && e.path.endsWith(".git.bundle") && ids.has(e.path.slice(0, -".git.bundle".length))) ||
+      (e.kind === "file" && first.endsWith(".git") && ids.has(first.slice(0, -4)) && e.path === `${first}/buildparty.json`) ||
+      (e.kind === "file" && ids.has(first) && !e.path.split("/").includes(".git"));
+    if (!ok) throw new Error(`bad path in backup manifest: games:${e.path} (${e.kind})`);
+  }
   for (const g of m.games) {
     checkGameId(g.id);
+    if ((g.deleted ?? []).some((d) => d.split("/").includes(".git"))) throw new Error(`bad path in backup manifest: deleted file under .git in ${g.id}`);
     if (g.bundle !== undefined && !/^[0-9a-f]{64}$/.test(g.bundle)) throw new Error(`malformed game entry ${g.id}`);
     for (const d of g.deleted ?? []) checkRel(d);
   }

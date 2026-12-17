@@ -20,7 +20,7 @@ import { gitRaw } from "../../gamestore/src/git.ts";
 import type { ObjectStore } from "../../gamestore/src/objects.ts";
 import { GameStore } from "../../gamestore/src/store.ts";
 import { blobKey, idFor, listBackups, readManifest, sha256, type Area, type Manifest } from "./manifest.ts";
-import { mb } from "./backup.ts";
+import { freeBytes, mb } from "./backup.ts";
 import { areaRoots, type DataPaths } from "./paths.ts";
 
 export interface RestoreOptions {
@@ -87,8 +87,13 @@ export async function restore(o: RestoreOptions): Promise<RestoreResult> {
    */
   const safe = (area: Area, p: string) => {
     const abs = target(area, p);
-    mkdirSync(dirname(abs), { recursive: true });
+    mkdirSync(roots[area], { recursive: true });
     const root = realpathSync(roots[area]);
+    // Check the nearest folder that exists before creating any (mkdir would follow a symlink).
+    let existing = dirname(abs);
+    while (!existsSync(existing)) existing = dirname(existing);
+    if (!isInside(realpathSync(existing), root)) throw new Error(`refused ${area}:${p}: its folder leads outside ${roots[area]} through a symlink`);
+    mkdirSync(dirname(abs), { recursive: true });
     if (!isInside(realpathSync(dirname(abs)), root)) throw new Error(`refused ${area}:${p}: its folder leads outside ${roots[area]} through a symlink`);
     try {
       if (lstatSync(abs).isSymbolicLink()) rmSync(abs);
@@ -116,6 +121,9 @@ export async function restore(o: RestoreOptions): Promise<RestoreResult> {
 
   // 1. Download and check everything into staging.
   mkdirSync(paths.dataDir, { recursive: true });
+  const need = [...new Map(m.entries.map((e) => [e.sha256, e.size])).values()].reduce((a, b) => a + b, 0);
+  const free = freeBytes(paths.dataDir);
+  if (free < need + 32 * 1024 * 1024) throw new Error(`not enough free space in ${paths.dataDir}: the backup needs ${mb(need)} plus 32 MB, ${mb(free)} free; nothing was restored`);
   const stamp = idFor((o.now ?? Date.now)());
   const stage = join(paths.dataDir, `.restore-staging-${stamp}`);
   mkdirSync(stage, { recursive: true });
@@ -161,11 +169,19 @@ export async function restore(o: RestoreOptions): Promise<RestoreResult> {
     // 3. Write files (game workspaces come after their repos).
     const gameIds = new Set(m.games.map((g) => g.id));
     const isWorkspaceFile = (area: Area, p: string) => area === "games" && gameIds.has(p.split("/")[0]);
+    // Each staged file is moved into place on its last use (copied before that): no second full copy.
+    const uses = new Map<string, number>();
+    for (const e of m.entries) if (e.kind !== "bundle") uses.set(e.sha256, (uses.get(e.sha256) ?? 0) + 1);
+    const place = (sha: string, to: string) => {
+      const left = (uses.get(sha) ?? 1) - 1;
+      uses.set(sha, left);
+      if (left === 0) renameSync(staged.get(sha)!, to);
+      else copyFileSync(staged.get(sha)!, to);
+    };
     let files = 0;
     for (const e of m.entries) {
       if (e.kind === "bundle" || isWorkspaceFile(e.area, e.path)) continue;
-      const to = safe(e.area, e.path);
-      copyFileSync(staged.get(e.sha256)!, to);
+      place(e.sha256, safe(e.area, e.path));
       files++;
     }
     mkdirSync(paths.gamesDir, { recursive: true });
@@ -183,8 +199,7 @@ export async function restore(o: RestoreOptions): Promise<RestoreResult> {
       }
       for (const e of m.entries) {
         if (e.area !== "games" || !e.path.startsWith(`${g.id}/`)) continue;
-        const to = safe("games", e.path);
-        copyFileSync(staged.get(e.sha256)!, to);
+        place(e.sha256, safe("games", e.path));
         files++;
       }
       for (const d of g.deleted) {

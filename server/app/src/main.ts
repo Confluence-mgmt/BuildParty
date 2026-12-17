@@ -72,16 +72,19 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
   process.on(sig, () => {
     if (stopping) return;
     stopping = true;
+    // T-40: the whole stop, shutdown backup included, stays under Fly's kill_timeout (30 s).
+    const deadline = Date.now() + 27_000;
+    const backupTimeout = () => Math.max(1_000, deadline - Date.now());
     console.log(`[buildparty] ${sig}: shutting down`);
     app.close().then(
       async () => {
         worlds.close();
-        await backups?.stop({ final: true });
+        await backups?.stop({ final: true, timeoutMs: backupTimeout() });
         process.exit(0);
       },
       async (e) => {
         console.error(e);
-        await backups?.stop({ final: true });
+        await backups?.stop({ final: true, timeoutMs: backupTimeout() });
         process.exit(1);
       },
     );

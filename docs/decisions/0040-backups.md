@@ -36,7 +36,12 @@ Status: accepted (T-40, orchestrator call, reversible).
   procedure: Fly volumes are only reachable from the running machine, and a
   restore under a running server would lose its writes. `main.ts` restores
   before it opens anything, as the app's user; `.restored-at` stops a repeat
-  on later restarts; a failed restore stops the boot.
+  on later restarts; a failed restore stops the boot. `latest` is refused
+  there, because setting the secret restarts the machine and its shutdown
+  backup of the current data would be the latest. A backup whose SQLite
+  snapshot fails `quick_check` is not taken.
+- **Manifest paths under games** are limited to the bundle, `<id>.git/buildparty.json`
+  and workspace files outside `.git`, so a tampered store cannot plant git config.
 - **Disk floor:** a local backup is skipped under `BACKUP_MIN_FREE_MB`
   (default 200) free, so backups never fill the volume the database writes to.
 - **Schedule in the party server** (`server/app/src/main.ts`): every

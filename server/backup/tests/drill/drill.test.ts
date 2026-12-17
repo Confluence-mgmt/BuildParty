@@ -215,8 +215,9 @@ test("restore drill: parties, games and saves survive backup, wipe and restore, 
   assert.equal(sha(readFileSync(join(data, "callouts", "p_drillworld1", "shots", "c1.jpg"))), want.shot);
 
   // The server comes up on the restored dir: every party (the late one too), invites and host tokens work.
-  const s2 = await startServer({ BACKUP_EVERY_MINUTES: "0" });
-  await s2.waitFor(/backups off/);
+  // Backups on: its stop takes a shutdown backup, newer than the one restored (as a Fly restart does).
+  const s2 = await startServer({ BACKUP_EVERY_MINUTES: "60" });
+  await s2.waitFor(/backups every 60 min/);
   for (const p of parties) {
     const info = await fetch(`${s2.base}/parties/${p.partyId}`);
     assert.equal(info.status, 200, `party ${p.partyId}`);
@@ -226,10 +227,19 @@ test("restore drill: parties, games and saves survive backup, wipe and restore, 
   }
   assert.equal((await fetch(`${s2.base}/parties/p_nope00000000`)).status, 404);
   assert.equal(await s2.stop(), 0);
+  assert.ok(s2.out.some((l) => /\(shutdown\) done/.test(l)), "the restart took its own shutdown backup");
 
-  // The Fly way (docs/ops/backup.md): BACKUP_RESTORE_AT restores at boot, before the server opens the data.
-  const s3 = await startServer({ BACKUP_EVERY_MINUTES: "0", BACKUP_RESTORE_AT: "latest" });
-  await s3.waitFor(/\[backup\] restored \S+; the data that was there is in/);
+  // The Fly way (docs/ops/backup.md): BACKUP_RESTORE_AT=<id or time> restores at boot, before the server opens the data.
+  // "latest" is refused (it would be the shutdown backup just taken); the id named is the one restored.
+  const refusedBoot = await startServer({ BACKUP_EVERY_MINUTES: "0", BACKUP_RESTORE_AT: "latest" }).then(
+    () => "started",
+    (e: Error) => e.message,
+  );
+  assert.match(refusedBoot, /latest is refused/);
+  const chosen = r.out.match(/restored (\S+) into/)![1];
+  const s3 = await startServer({ BACKUP_EVERY_MINUTES: "0", BACKUP_RESTORE_AT: chosen });
+  const restoredLine = await s3.waitFor(/\[backup\] restored \S+; the data that was there is in/);
+  assert.ok(restoredLine.includes(`restored ${chosen};`), restoredLine);
   for (const p of parties) assert.equal((await fetch(`${s3.base}/parties/${p.partyId}`)).status, 200, `party ${p.partyId} after restore on boot`);
   assert.equal(await s3.stop(), 0);
   log(s3.out.filter((l) => l.includes("[backup]")).join("\n"));

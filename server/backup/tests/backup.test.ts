@@ -306,12 +306,13 @@ test("a manifest with a path out of its folder is refused", async () => {
   const { paths } = seed();
   const objects = new LocalObjectStore(tmp("bp-backup-store-"));
   const m = await runBackup({ paths, objects, reason: "manual" });
-  for (const bad of ["../escape.txt", "/etc/passwd", "a/../../b", "a//b"]) {
+  const meta = m.entries.find((e) => e.path === "game-a.git/buildparty.json")!;
+  for (const [area, bad] of [["db", "../escape.txt"], ["db", "/etc/passwd"], ["db", "a/../../b"], ["db", "a//b"], ["games", "game-a.git/config"], ["games", "game-a/.git/config"], ["games", "other/x.gd"]] as const) {
     const t = structuredClone(m);
-    t.entries[0] = { ...t.entries[0], path: bad };
+    t.entries.push({ ...meta, area, path: bad });
     await objects.put(`${MANIFEST_PREFIX}${m.id}.json`, Buffer.from(JSON.stringify(t)));
     rmSync(paths.dataDir, { recursive: true, force: true });
-    await assert.rejects(restore({ objects, paths, at: "latest" }), /bad path/, bad);
+    await assert.rejects(restore({ objects, paths, at: "latest" }), /bad path/, `${area}:${bad}`);
   }
 });
 
@@ -330,6 +331,12 @@ test("restore never writes or deletes through a symlinked folder that leads out 
   rmSync(paths.dataDir, { recursive: true, force: true });
   await assert.rejects(restore({ objects, paths, at: "latest" }), /symlink/);
   assert.deepEqual(readdirSync(outside), [], "nothing written outside");
+  // A deeper path through the same link: not even a folder is made outside.
+  t.entries[t.entries.length - 1] = { ...blob, path: "game-a/assets-link/sub/deeper/evil.txt" };
+  await objects.put(`${MANIFEST_PREFIX}${m.id}.json`, Buffer.from(JSON.stringify(t)));
+  rmSync(paths.dataDir, { recursive: true, force: true });
+  await assert.rejects(restore({ objects, paths, at: "latest" }), /symlink/);
+  assert.deepEqual(readdirSync(outside), [], "no folder made outside");
   // Deletions too.
   writeFileSync(join(outside, "keep.txt"), "mine");
   const d = structuredClone(m);
@@ -377,14 +384,19 @@ test("BACKUP_RESTORE_AT restores before the server starts, once per value", asyn
   db.exec("DELETE FROM parties");
   db.close();
   assert.equal(await restoreOnBoot(env, paths, () => {}), undefined, "unset: nothing happens");
-  const r = await restoreOnBoot({ ...env, BACKUP_RESTORE_AT: "latest" }, paths, () => {});
+  // "latest" would be the restart's own shutdown backup: refused.
+  await assert.rejects(restoreOnBoot({ ...env, BACKUP_RESTORE_AT: "latest" }, paths, () => {}), /latest is refused/);
+  const id = (await listBackups(new LocalObjectStore(backupDir))).at(-1)!.id;
+  // Even with a newer backup of the bad data (the restart's shutdown backup), the id given is the one restored.
+  await runBackup({ paths, objects: new LocalObjectStore(backupDir), reason: "shutdown", now: () => Date.now() + 5_000 });
+  const r = await restoreOnBoot({ ...env, BACKUP_RESTORE_AT: id }, paths, () => {});
   assert.ok(r?.movedAside, "the data that was there is kept aside");
   const back = new DatabaseSync(paths.databasePath);
   assert.equal((back.prepare("SELECT COUNT(*) AS n FROM parties").get() as { n: number }).n, 2);
   back.exec("DELETE FROM parties WHERE id = 'p_two'");
   back.close();
   // A restart with the same secret still set does not restore again.
-  assert.equal(await restoreOnBoot({ ...env, BACKUP_RESTORE_AT: "latest" }, paths, () => {}), undefined);
+  assert.equal(await restoreOnBoot({ ...env, BACKUP_RESTORE_AT: id }, paths, () => {}), undefined);
   const again = new DatabaseSync(paths.databasePath);
   assert.equal((again.prepare("SELECT COUNT(*) AS n FROM parties").get() as { n: number }).n, 1);
   again.close();
@@ -399,4 +411,18 @@ test("the backup code needs no npm package (the image installs none for it)", ()
   }
   // The CLI finds tsx in server/app, which every install has.
   assert.match(readFileSync(join(import.meta.dirname, "..", "bin", "backup.mjs"), "utf8"), /\.\.\/\.\.\/app\/package\.json/);
+});
+
+test("a damaged SQLite database is not backed up (it must not become the newest backup)", async () => {
+  const { paths } = seed();
+  const objects = new LocalObjectStore(tmp("bp-backup-store-"));
+  // Make the file big enough that a page in the middle can be trashed, then trash it.
+  const db = new DatabaseSync(paths.databasePath);
+  db.exec("PRAGMA journal_mode = DELETE; CREATE TABLE big (x TEXT); WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i < 2000) INSERT INTO big SELECT hex(randomblob(200)) FROM c; CREATE INDEX bx ON big(x);");
+  db.close();
+  const raw = readFileSync(paths.databasePath);
+  raw.fill(0x41, 4096 * 3, 4096 * 6);
+  writeFileSync(paths.databasePath, raw);
+  await assert.rejects(runBackup({ paths, objects, reason: "interval" }), /SQLite check failed|malformed|not a database/);
+  assert.deepEqual(await listBackups(objects), []);
 });
