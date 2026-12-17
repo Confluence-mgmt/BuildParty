@@ -87,49 +87,62 @@ function guardHooks(guard: Guard, log: (l: string) => void = () => {}): Options[
 /** Name of the Agent SDK's structured-output tool (outputFormat json_schema). */
 export const OUTPUT_TOOL = "StructuredOutput";
 
-/** The lead's plan: the structured output, else the last JSON object in its reply text. */
+/** The lead's plan: the structured output, else the last plan-shaped JSON object in its reply text. */
 export function leadPlan(structured: unknown, text: string | undefined): Plan {
   if (structured !== undefined && structured !== null) return PlanSchema.parse(structured);
   const found = lastJsonObject(text ?? "");
   if (found === undefined) {
-    throw new Error(`lead returned no plan (no structured output and no JSON in its reply: ${JSON.stringify((text ?? "").slice(0, 200))})`);
+    throw new Error(`lead returned no plan (no structured output and no plan JSON in its reply: ${JSON.stringify((text ?? "").slice(0, 200))})`);
   }
   return PlanSchema.parse(found);
 }
 
-/** The last parseable top-level {...} in a text (fenced or bare). */
+/** Only the end of a reply is searched: the prompt asks for the plan last, and a full scan of a huge reply is slow. */
+export const PLAN_TAIL_CHARS = 32_000;
+
+/**
+ * The last plan-shaped {...} (summary, steps, acceptance) in a text: fenced
+ * blocks first, then bare objects. Other JSON (a quoted file) is skipped.
+ */
 export function lastJsonObject(text: string): unknown {
-  const fenced = [...text.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/g)].map((m) => m[1]);
+  const tailText = text.slice(-PLAN_TAIL_CHARS);
+  const isPlan = (v: unknown) => PlanSchema.safeParse(v).success;
+  const fenced = [...tailText.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/g)].map((m) => m[1]);
   for (const c of fenced.reverse()) {
     try {
       const v = JSON.parse(c);
-      if (v && typeof v === "object" && !Array.isArray(v)) return v;
+      if (isPlan(v)) return v;
     } catch {
       /* not JSON */
     }
   }
-  // Bare: try each "{" from the end, matched to its closing brace.
-  for (let i = text.lastIndexOf("{"); i >= 0; i = text.lastIndexOf("{", i - 1)) {
-    let depth = 0;
-    let inStr = false;
-    for (let j = i; j < text.length; j++) {
-      const ch = text[j];
-      if (inStr) {
-        if (ch === "\\") j++;
-        else if (ch === '"') inStr = false;
-      } else if (ch === '"') inStr = true;
-      else if (ch === "{") depth++;
-      else if (ch === "}" && --depth === 0) {
-        try {
-          const v = JSON.parse(text.slice(i, j + 1));
-          if (v && typeof v === "object" && !Array.isArray(v) && "summary" in v) return v;
-        } catch {
-          /* keep looking */
-        }
-        break;
-      }
+  // Bare: one string-aware pass pairs each "}" with its "{", so the tail is
+  // scanned once, not once per brace.
+  const opens: number[] = [];
+  const objects: [number, number][] = [];
+  let inStr = false;
+  for (let j = 0; j < tailText.length; j++) {
+    const ch = tailText[j];
+    if (inStr) {
+      if (ch === "\\") j++;
+      else if (ch === '"') inStr = false;
+      else if (ch === "\n" && !opens.length) inStr = false; // prose quotes never span a top-level line
+    } else if (ch === '"') inStr = true;
+    else if (ch === "{") opens.push(j);
+    else if (ch === "}" && opens.length) {
+      // Every matched pair, not only top-level ones: a stray "{" in prose
+      // must not hide the plan after it.
+      objects.push([opens.pop()!, j]);
     }
-    if (i === 0) break;
+  }
+  // Latest-closing first (an outer object before its members), at most 200 tries.
+  for (const [i, j] of objects.reverse().slice(0, 200)) {
+    try {
+      const v = JSON.parse(tailText.slice(i, j + 1));
+      if (isPlan(v)) return v;
+    } catch {
+      /* keep looking */
+    }
   }
   return undefined;
 }
