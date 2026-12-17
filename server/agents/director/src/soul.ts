@@ -5,7 +5,7 @@
 // writeOutputs. Guardrails: at most 3 mechanics, the T-06 IP guard, and a
 // scope check against the kit list (trimCreep parks what won't fit; the genre
 // must map to a kit in KITS).
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { AUDIO, TONES, VIBES, type FlowState, type StepId, type AnswerValue } from "../../../flow/src/engine.ts";
 import { findCreep, findIp, oneLine, trimCreep } from "../../../flow/src/guard.ts";
@@ -83,6 +83,28 @@ export function slugFor(title: string, gamesRoot: string): string {
   // T-28: a game store repo (<slug>.git) keeps the slug taken even when its folder is gone.
   for (let n = 2; existsSync(join(gamesRoot, slug)) || existsSync(join(gamesRoot, `${slug}.git`)); n++) slug = `${base}-${n}`;
   return slug;
+}
+
+/**
+ * T-32a: slugFor plus an atomic claim of the folder (an exclusive mkdir, then
+ * the next free name on a clash), so two parties naming the same game at the
+ * same moment never write into one folder. Returns the claimed slug.
+ */
+export function reserveSlug(title: string, gamesRoot: string): string {
+  mkdirSync(gamesRoot, { recursive: true });
+  for (let i = 0; i < 1000; i++) {
+    const slug = slugFor(title, gamesRoot);
+    try {
+      mkdirSync(join(gamesRoot, slug));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EEXIST") continue;
+      throw e;
+    }
+    // A game store repo made for this name in between keeps the name taken.
+    if (existsSync(join(gamesRoot, `${slug}.git`))) continue;
+    return slug;
+  }
+  throw new Error(`no free game folder for ${title}`);
 }
 
 function genreFor(texts: string[], vibeId?: string): Genre {
@@ -244,14 +266,20 @@ export function flowStateFor(input: SoulInput, slug: string): FlowState {
 /** Build and write GameSoul.md (plus T-06's style bible and plan) for the winner. Throws if invalid. */
 export async function writeGameSoul(input: SoulInput): Promise<SoulOutput> {
   if (input.slug !== undefined && !/^[a-z0-9][a-z0-9-]{0,63}$/.test(input.slug)) throw new Error(`bad game folder ${input.slug}`);
-  const slug = input.slug ?? slugFor(input.winner.title, input.gamesRoot);
-  const state = flowStateFor(input, slug);
-  const outputs = await buildOutputs(state, input.briefModel);
+  const slug = input.slug ?? reserveSlug(input.winner.title, input.gamesRoot);
   const gameDir = join(input.gamesRoot, slug);
-  const files = writeOutputs(gameDir, outputs);
-  const problems = validateGameDir(gameDir);
-  if (problems.length) {
-    throw new Error(`GameSoul output is invalid: ${problems.map((p) => `${p.file}: ${p.errors.join("; ")}`).join(" | ")}`);
+  try {
+    const state = flowStateFor(input, slug);
+    const outputs = await buildOutputs(state, input.briefModel);
+    const files = writeOutputs(gameDir, outputs);
+    const problems = validateGameDir(gameDir);
+    if (problems.length) {
+      throw new Error(`GameSoul output is invalid: ${problems.map((p) => `${p.file}: ${p.errors.join("; ")}`).join(" | ")}`);
+    }
+    return { slug, gameDir, files, outputs, state };
+  } catch (e) {
+    // T-32a: give back the folder this call reserved, so a failed brief does not keep the name.
+    if (input.slug === undefined) rmSync(gameDir, { recursive: true, force: true });
+    throw e;
   }
-  return { slug, gameDir, files, outputs, state };
 }

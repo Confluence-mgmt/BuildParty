@@ -3,7 +3,8 @@ import { HomePage, JoinPage } from "./components/JoinPage";
 import { PartyPage } from "./components/PartyPage";
 import { AccountPage, MyGamesPage } from "./components/AccountPage";
 import { RemixPage } from "./components/RemixPage";
-import { httpAccountApi, type AccountApi } from "./net/account";
+import { httpAccountApi, httpDevicesApi, type AccountApi, type DevicesApi } from "./net/account";
+import { DevicesPage } from "./components/DevicesPage";
 import { httpApi, type PartyApi } from "./net/api";
 import { GalleryPage, GamePage, PublishPage } from "./components/GalleryPages";
 import { httpGalleryApi, type GalleryApi } from "./net/gallery";
@@ -16,6 +17,7 @@ import { httpHealthApi, type HealthApi } from "./net/health";
 const defaultAccounts = httpAccountApi();
 const defaultGallery = httpGalleryApi();
 const defaultSafety = httpSafetyApi();
+const defaultDevices = httpDevicesApi();
 const defaultHealth = httpHealthApi();
 
 export function App({
@@ -24,6 +26,7 @@ export function App({
   accounts = defaultAccounts,
   gallery = defaultGallery,
   safety = defaultSafety,
+  devices = defaultDevices,
   health = defaultHealth,
 }: {
   api?: PartyApi;
@@ -31,6 +34,7 @@ export function App({
   accounts?: AccountApi;
   gallery?: GalleryApi;
   safety?: SafetyApi;
+  devices?: DevicesApi;
   health?: HealthApi;
 }) {
   return (
@@ -41,6 +45,7 @@ export function App({
         <Route path="/party/:id" element={<PartyPage connect={connect} />} />
         <Route path="/account" element={<AccountPage api={accounts} />} />
         <Route path="/me/games" element={<MyGamesPage api={accounts} />} />
+        <Route path="/account/devices" element={<DevicesPage api={devices} />} />
         <Route path="/remix/:gameId" element={<RemixPage />} />
         <Route path="/me/publish" element={<PublishPage api={gallery} />} />
         <Route path="/gallery" element={<GalleryPage api={gallery} />} />

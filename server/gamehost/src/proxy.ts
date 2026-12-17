@@ -4,6 +4,12 @@
  * get wss:// from the same TLS that serves the page. The proxy pipes the raw
  * upgraded TCP stream to the game server's local port; the game server checks
  * the party's game token itself (Net's auth step).
+ *
+ * T-32a: with `authorize`, the proxy checks the caller first (the party server
+ * passes a signed member ticket in `?ticket=`), before it takes a connection
+ * slot or counts a player, so strangers who know a party id cannot fill the
+ * world's slots or keep it from idling out. Failed attempts are rate-limited
+ * per client (`clientKey`); the ticket is not passed on to the game server.
  */
 import type { IncomingMessage, Server } from "node:http";
 import { connect, type Socket } from "node:net";
@@ -20,6 +26,46 @@ export interface PlayProxyOptions {
   closed?(partyId: string): void;
   /** Open connections allowed per party (Godot caps players itself). */
   maxPerParty?: number;
+  /**
+   * T-32a: may this request use the party's world? Gets the `ticket` query
+   * parameter. Without it every request goes through (the game server's token
+   * check only), as in T-22. `recheck` calls it again without `req`.
+   */
+  authorize?(partyId: string, ticket: string, req?: IncomingMessage): boolean;
+  /** T-32a: the client a failed attempt counts against (default: the socket address). */
+  clientKey?(req: IncomingMessage): string;
+  /** T-32a: failed attempts per client: `burst` at once, refilled at `perMinute`. Default 10 and 10. */
+  failures?: { perMinute: number; burst: number };
+}
+
+/** Token bucket per key (failed /play attempts). */
+class Buckets {
+  private b = new Map<string, { n: number; at: number }>();
+  constructor(
+    private perMs: number,
+    private burst: number,
+  ) {}
+  take(key: string): boolean {
+    const t = Date.now();
+    if (this.b.size > 10_000) this.b.clear();
+    const x = this.b.get(key) ?? { n: this.burst, at: t };
+    x.n = Math.min(this.burst, x.n + (t - x.at) * this.perMs);
+    x.at = t;
+    const ok = x.n >= 1;
+    if (ok) x.n -= 1;
+    this.b.set(key, x);
+    return ok;
+  }
+}
+
+/** The query string without `ticket` (the game server never sees it). */
+export function withoutTicket(query: string): { query: string; ticket: string } {
+  if (!query || query === "?") return { query: "", ticket: "" };
+  const params = new URLSearchParams(query.slice(1));
+  const ticket = params.get("ticket") ?? "";
+  params.delete("ticket");
+  const rest = params.toString();
+  return { query: rest ? `?${rest}` : "", ticket };
 }
 
 function refuse(socket: Duplex, code: number, text: string): void {
@@ -29,15 +75,22 @@ function refuse(socket: Duplex, code: number, text: string): void {
   socket.destroy();
 }
 
+/** Detaches the proxy; `recheck` closes a party's connections whose ticket `authorize` now refuses. */
+export type PlayProxy = (() => void) & { recheck(partyId: string): number };
+
 /**
  * Takes `upgrade` requests for /play/... before any other upgrade handler
  * (Colyseus's WebSocket server answers every other path). Returns a detach
- * function.
+ * function with `recheck` (T-32a: call it when a token is revoked, so world
+ * connections opened with its tickets close too).
  */
-export function attachPlayProxy(server: Server, opts: PlayProxyOptions): () => void {
+export function attachPlayProxy(server: Server, opts: PlayProxyOptions): PlayProxy {
   const open = new Map<string, number>();
+  /** T-32a: live authorized connections: party -> (ticket, close). */
+  const live = new Map<string, Set<{ ticket: string; end: () => void }>>();
   const max = opts.maxPerParty ?? 16;
   const originalEmit = server.emit;
+  const fails = new Buckets((opts.failures?.perMinute ?? 10) / 60_000, opts.failures?.burst ?? 10);
 
   function handle(req: IncomingMessage, client: Duplex, head: Buffer): void {
     const m = PLAY_PATH.exec(req.url ?? "");
@@ -49,6 +102,24 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): () => v
     }
     if (!SAFE_ID.test(partyId)) return refuse(client, 404, "no such party");
     if ((req.headers.upgrade ?? "").toLowerCase() !== "websocket") return refuse(client, 400, "WebSocket only");
+    let query = m?.[2] ?? "";
+    let ticket = "";
+    if (opts.authorize) {
+      const q = withoutTicket(query);
+      query = q.query;
+      ticket = q.ticket;
+      let ok = false;
+      try {
+        ok = !!q.ticket && opts.authorize(partyId, q.ticket, req);
+      } catch {
+        ok = false;
+      }
+      if (!ok) {
+        const key = opts.clientKey?.(req) ?? req.socket.remoteAddress ?? "?";
+        if (!fails.take(key)) return refuse(client, 429, "too many failed attempts; wait a minute");
+        return refuse(client, 401, "a party ticket is needed: open the world from the party page");
+      }
+    }
     const target = opts.target(partyId);
     if (!target) return refuse(client, 503, "the world is not running; press Join world");
     if ((open.get(partyId) ?? 0) >= max) return refuse(client, 503, "too many connections to this world");
@@ -66,9 +137,16 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): () => v
     const upstream: Socket = connect({ host: target.host, port: target.port });
     let counted = false;
     let ended = false;
+    const entry = { ticket, end: () => end() };
+    if (opts.authorize) {
+      if (!live.has(partyId)) live.set(partyId, new Set());
+      live.get(partyId)!.add(entry);
+    }
     const end = () => {
       if (ended) return;
       ended = true;
+      const set = live.get(partyId);
+      if (set?.delete(entry) && set.size === 0) live.delete(partyId);
       client.destroy();
       upstream.destroy();
       freeSlot();
@@ -79,8 +157,7 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): () => v
       if (ended) return;
       counted = true;
       opts.opened?.(partyId);
-      // Same request, path rewritten to "/" (plus the query) for the game server.
-      const query = m?.[2] ?? "";
+      // Same request, path rewritten to "/" (plus the query, without the ticket) for the game server.
       const lines = [`GET /${query} HTTP/1.1`];
       const raw = req.rawHeaders;
       for (let i = 0; i < raw.length; i += 2) {
@@ -103,6 +180,9 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): () => v
     upstream.once("close", end);
     client.once("error", end);
     client.once("close", end);
+    // T-32a: a client that half-closes (FIN) is gone too; upgrade sockets allow
+    // half-open, so without this a vanished client could hold its slot.
+    client.once("end", end);
   }
 
   // Intercept at emit so this runs before (and instead of) every other
@@ -130,8 +210,26 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): () => v
   };
   server.on("upgrade", fallback);
 
-  return () => {
+  const detach = () => {
     server.off("upgrade", fallback);
     server.emit = originalEmit;
   };
+  return Object.assign(detach, {
+    recheck(partyId: string): number {
+      let closed = 0;
+      for (const c of [...(live.get(partyId) ?? [])]) {
+        let ok = false;
+        try {
+          ok = !!opts.authorize?.(partyId, c.ticket);
+        } catch {
+          ok = false;
+        }
+        if (!ok) {
+          c.end();
+          closed++;
+        }
+      }
+      return closed;
+    },
+  });
 }
