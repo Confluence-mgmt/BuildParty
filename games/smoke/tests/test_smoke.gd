@@ -23,7 +23,7 @@ func test_player_drifts_without_input() -> void:
 	var player = _player()
 	var start: float = player.position.x
 	player._process(0.5)
-	assert_almost_eq(player.position.x - start, player.IDLE_SPEED * 0.5 + 1.0, 0.01)
+	assert_almost_eq(player.position.x - start, player.IDLE_SPEED * 0.5, 0.01)
 
 
 func test_player_moves_faster_on_input() -> void:
