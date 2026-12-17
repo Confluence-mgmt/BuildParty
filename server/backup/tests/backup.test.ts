@@ -5,12 +5,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { GameStore, LocalObjectStore, git, type ObjectStore } from "../../gamestore/src/index.ts";
-import { runBackup, listBackups, prune, restore, startBackups, defaultPaths, MANIFEST_PREFIX, BLOB_PREFIX, type DataPaths } from "../src/index.ts";
+import { runBackup, listBackups, prune, restore, restoreOnBoot, startBackups, defaultPaths, MANIFEST_PREFIX, BLOB_PREFIX, type DataPaths } from "../src/index.ts";
 import { main } from "../src/cli.ts";
 
 const REPO = join(import.meta.dirname, "..", "..", "..");
@@ -97,7 +97,7 @@ test("a backup has a manifest with a hash for every file, skips derived folders,
     assert.equal(blob.length, e.size);
   }
   const names = m.entries.map((e) => `${e.area}:${e.path}`);
-  for (const want of ["db:buildparty.sqlite", "worlds:worlds.db", "worlds:worlds/w1/saves/s1.json", "worlds:worlds/w1/thumb.png", "data:callouts/p_one/shots/a.jpg", "data:playtests/game-a.json", "data:play/game-a/index.html", "data:objects/builds/game-a/v1/index.html", "games:game-a.git.bundle", "games:game-a.git/buildparty.json", "games:game-a/wip.gd"])
+  for (const want of ["db:buildparty.sqlite", "worlds:worlds.db", "worlds:worlds/w1/saves/s1.json", "worlds:worlds/w1/thumb.png", "side:callouts/p_one/shots/a.jpg", "side:playtests/game-a.json", "play:game-a/index.html", "data:objects/builds/game-a/v1/index.html", "games:game-a.git.bundle", "games:game-a.git/buildparty.json", "games:game-a/wip.gd"])
     assert.ok(names.includes(want), `${want} in ${names.join(", ")}`);
   for (const not of ["worlds:worlds/w1/live/out-1/autosave.json", "data:builds/game-a/t1/log.txt", "data:live-patches/x.pck"]) assert.ok(!names.includes(not), `${not} skipped`);
   assert.deepEqual(m.games.map((g) => g.id), ["game-a"]);
@@ -263,4 +263,140 @@ test("CLI: backup run, list, then restore --at into an empty dir; restore over d
   assert.equal(await main(["restore", "--at", new Date(Date.now() + 60_000).toISOString()], io), 0);
   assert.ok(existsSync(paths.databasePath));
   assert.equal(await main(["restore"], io), 2, "--at is required");
+});
+
+test("CLI restore --data <dir> reads the server's backups and writes every folder under <dir> only", async () => {
+  const { paths } = seed();
+  const env = { DATABASE_PATH: paths.databasePath };
+  const io = { env, log: () => {}, err: () => {} };
+  assert.equal(await main(["run"], io), 0);
+  const scratch = join(tmp("bp-backup-scratch-"), "data");
+  // GAMES_DIR/WORLDS_DIR of the live server must not be touched by a scratch restore.
+  const live = { ...env, GAMES_DIR: paths.gamesDir, WORLDS_DIR: paths.worldsDir, PLAY_DIR: join(paths.dataDir, "play") };
+  const before = files(paths.gamesDir);
+  const out: string[] = [];
+  assert.equal(await main(["restore", "--at", "latest", "--data", scratch], { env: live, log: (l) => out.push(l), err: (l) => out.push(l) }), 0, out.join("\n"));
+  assert.ok(existsSync(join(scratch, "buildparty.sqlite")));
+  assert.ok(existsSync(join(scratch, "games", "game-a.git", "HEAD")));
+  assert.ok(existsSync(join(scratch, "worlds", "worlds", "w1", "saves", "s1.json")));
+  assert.deepEqual(files(paths.gamesDir), before, "live games untouched");
+  assert.ok(!readdirSync(paths.gamesDir).some((n) => n.startsWith(".pre-restore")));
+  assert.equal(await main(["list", "--data", scratch], io), 2, "--data is only for restore");
+});
+
+test("callouts and playtests next to a custom GAMES_DIR, and a custom PLAY_DIR, are backed up and restored there", async () => {
+  const root = tmp("bp-backup-custom-");
+  const paths = defaultPaths(join(root, "db", "buildparty.sqlite"), { gamesDir: join(root, "store", "games"), playDir: join(root, "served") });
+  mkdirSync(paths.dataDir, { recursive: true });
+  new DatabaseSync(paths.databasePath).close();
+  write(join(root, "store"), "callouts/p1/shots/a.jpg", "jpg");
+  write(join(root, "store"), "playtests/g.json", "{}");
+  write(paths.playDir, "g/index.html", "<p>");
+  const objects = new LocalObjectStore(tmp("bp-backup-store-"));
+  const m = await runBackup({ paths, objects, reason: "manual" });
+  const names = m.entries.map((e) => `${e.area}:${e.path}`);
+  for (const want of ["side:callouts/p1/shots/a.jpg", "side:playtests/g.json", "play:g/index.html"]) assert.ok(names.includes(want), `${want} in ${names.join(", ")}`);
+  rmSync(root, { recursive: true, force: true });
+  await restore({ objects, paths, at: "latest" });
+  assert.equal(readFileSync(join(root, "store", "callouts/p1/shots/a.jpg"), "utf8"), "jpg");
+  assert.equal(readFileSync(join(paths.playDir, "g/index.html"), "utf8"), "<p>");
+});
+
+test("a manifest with a path out of its folder is refused", async () => {
+  const { paths } = seed();
+  const objects = new LocalObjectStore(tmp("bp-backup-store-"));
+  const m = await runBackup({ paths, objects, reason: "manual" });
+  for (const bad of ["../escape.txt", "/etc/passwd", "a/../../b", "a//b"]) {
+    const t = structuredClone(m);
+    t.entries[0] = { ...t.entries[0], path: bad };
+    await objects.put(`${MANIFEST_PREFIX}${m.id}.json`, Buffer.from(JSON.stringify(t)));
+    rmSync(paths.dataDir, { recursive: true, force: true });
+    await assert.rejects(restore({ objects, paths, at: "latest" }), /bad path/, bad);
+  }
+});
+
+test("restore never writes or deletes through a symlinked folder that leads out of the data dir", async () => {
+  const { paths, store } = seed();
+  const outside = tmp("bp-backup-outside-");
+  // A game commits a symlink to a folder outside the data dir.
+  symlinkSync(outside, join(store.workspaceDir("game-a"), "assets-link"));
+  store.commit("game-a", "a symlink");
+  const objects = new LocalObjectStore(tmp("bp-backup-store-"));
+  const m = await runBackup({ paths, objects, reason: "manual" });
+  const t = structuredClone(m);
+  const blob = t.entries.find((e) => e.path === "game-a.git/buildparty.json")!;
+  t.entries.push({ ...blob, path: "game-a/assets-link/evil.txt" });
+  await objects.put(`${MANIFEST_PREFIX}${m.id}.json`, Buffer.from(JSON.stringify(t)));
+  rmSync(paths.dataDir, { recursive: true, force: true });
+  await assert.rejects(restore({ objects, paths, at: "latest" }), /symlink/);
+  assert.deepEqual(readdirSync(outside), [], "nothing written outside");
+  // Deletions too.
+  writeFileSync(join(outside, "keep.txt"), "mine");
+  const d = structuredClone(m);
+  d.games[0].deleted = ["assets-link/keep.txt"];
+  await objects.put(`${MANIFEST_PREFIX}${m.id}.json`, Buffer.from(JSON.stringify(d)));
+  rmSync(paths.dataDir, { recursive: true, force: true });
+  await assert.rejects(restore({ objects, paths, at: "latest" }), /symlink/);
+  assert.equal(readFileSync(join(outside, "keep.txt"), "utf8"), "mine");
+});
+
+test("a backup is skipped, not written, when the backup disk is short of free space", async () => {
+  const { paths } = seed();
+  const dir = tmp("bp-backup-store-");
+  const objects = new LocalObjectStore(dir);
+  await assert.rejects(runBackup({ paths, objects, reason: "interval", minFreeBytes: Number.MAX_SAFE_INTEGER }), /skipped: only .* free/);
+  assert.deepEqual(await listBackups(objects), []);
+});
+
+test("stop() is bounded as a whole, even with a slow backup already running", async () => {
+  const { paths } = seed();
+  class Slow extends LocalObjectStore {
+    async put(k: string, b: Buffer) {
+      await new Promise((r) => setTimeout(r, 400));
+      return super.put(k, b);
+    }
+  }
+  const objects = new Slow(tmp("bp-backup-store-"));
+  const logs: string[] = [];
+  const s = startBackups({ paths, objects, everyMs: 20, log: (l) => logs.push(l) });
+  await new Promise((r) => setTimeout(r, 60)); // an interval backup is now uploading slowly
+  const t0 = Date.now();
+  await s.stop({ final: true, timeoutMs: 500 });
+  const took = Date.now() - t0;
+  assert.ok(took < 900, `stop took ${took} ms`);
+  assert.ok(logs.some((l) => /still running after 500 ms/.test(l)), logs.join("\n"));
+});
+
+test("BACKUP_RESTORE_AT restores before the server starts, once per value", async () => {
+  const { paths } = seed();
+  const backupDir = tmp("bp-backup-store-");
+  const env = { DATABASE_PATH: paths.databasePath, BACKUP_DIR: backupDir };
+  await runBackup({ paths, objects: new LocalObjectStore(backupDir), reason: "manual" });
+  // The data changes after the backup (the bad write we want to undo).
+  const db = new DatabaseSync(paths.databasePath);
+  db.exec("DELETE FROM parties");
+  db.close();
+  assert.equal(await restoreOnBoot(env, paths, () => {}), undefined, "unset: nothing happens");
+  const r = await restoreOnBoot({ ...env, BACKUP_RESTORE_AT: "latest" }, paths, () => {});
+  assert.ok(r?.movedAside, "the data that was there is kept aside");
+  const back = new DatabaseSync(paths.databasePath);
+  assert.equal((back.prepare("SELECT COUNT(*) AS n FROM parties").get() as { n: number }).n, 2);
+  back.exec("DELETE FROM parties WHERE id = 'p_two'");
+  back.close();
+  // A restart with the same secret still set does not restore again.
+  assert.equal(await restoreOnBoot({ ...env, BACKUP_RESTORE_AT: "latest" }, paths, () => {}), undefined);
+  const again = new DatabaseSync(paths.databasePath);
+  assert.equal((again.prepare("SELECT COUNT(*) AS n FROM parties").get() as { n: number }).n, 1);
+  again.close();
+  await assert.rejects(restoreOnBoot({ ...env, BACKUP_RESTORE_AT: "1999-01-01T00:00:00Z" }, paths, () => {}), /no backup at or before/);
+});
+
+test("the backup code needs no npm package (the image installs none for it)", () => {
+  const dir = join(import.meta.dirname, "..", "src");
+  for (const f of readdirSync(dir)) {
+    const src = readFileSync(join(dir, f), "utf8");
+    for (const m of src.matchAll(/from "([^"]+)"/g)) assert.ok(m[1].startsWith("node:") || m[1].startsWith("."), `${f} imports ${m[1]}`);
+  }
+  // The CLI finds tsx in server/app, which every install has.
+  assert.match(readFileSync(join(import.meta.dirname, "..", "bin", "backup.mjs"), "utf8"), /\.\.\/\.\.\/app\/package\.json/);
 });

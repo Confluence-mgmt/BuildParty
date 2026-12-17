@@ -1,10 +1,10 @@
 # Backups (T-40)
 
-1. **What:** the party database and world index (SQLite online snapshots), every game repo (a git bundle when it changed, plus uncommitted work), world saves and thumbnails, call-out shots, playtest notes, served builds. Not kept: `builds/`, `live/`, `live-patches/` (rebuilt or transient).
-2. **When:** every 15 minutes while the server runs (`BACKUP_EVERY_MINUTES`, 0 = off) and once on shutdown. Kept: hourly for 48 hours, daily for 30 days, weekly for 12 weeks.
-3. **Where:** `BACKUP_DIR` (default `/data/backups`, the same disk as the data) until the R2 keys exist; then the R2 bucket under `backups/`, which survives losing the disk.
-4. **Check:** `cd /app/server/app && node ../backup/bin/backup.mjs list`.
-5. **Restore:** stop the app, then `node ../backup/bin/backup.mjs restore --at latest` (or `--at 2026-12-17T15:00:00Z`).
-6. Restore checks every file's SHA-256 first; if anything is damaged, nothing is written.
-7. It refuses a data dir that has data. `--force` moves the current data to `/data/.pre-restore-<time>/` (never deleted) and restores.
-8. Start the app again. The `ci` restore drill (`make backup-test`) does this whole loop on every PR.
+1. **What:** party database and world index (SQLite online snapshots), every game repo (git bundle when changed, plus uncommitted work), world saves, thumbnails, call-out shots, playtest notes, served builds. Not kept: `builds/`, `live/`, `live-patches/` (rebuilt or transient).
+2. **When:** every 15 min (`BACKUP_EVERY_MINUTES`, 0 = off) and on shutdown. Kept: hourly 48 h, daily 30 days, weekly 12 weeks.
+3. **Where:** `/data/backups` on the data volume until the R2 keys exist (then the R2 bucket, `backups/`, which survives losing the volume). A local backup is skipped when the volume has under 200 MB free (`BACKUP_MIN_FREE_MB`); unchanged files are stored once, but a busy database adds a full copy per backup, so grow the 1 GB volume if `fly logs` shows "skipped".
+4. **Check:** `fly ssh console -C "sh -c 'cd /app/server/app && node ../backup/bin/backup.mjs list'"`.
+5. **Restore on Fly:** `fly secrets set BACKUP_RESTORE_AT=latest` (or a time like `2026-12-17T15:00:00Z`). The machine restarts and restores before the server opens any data, as the app's own user.
+6. Every file's SHA-256 is checked first; if anything is damaged nothing is written and the app does not start (`fly logs` says why).
+7. The data that was there moves to `/data/.pre-restore-<time>/` (never deleted). Then `fly secrets unset BACKUP_RESTORE_AT`.
+8. Elsewhere (compose, a laptop): stop the app, `node ../backup/bin/backup.mjs restore --at latest` as the app's user (as root: `chown -R node:node /data` after). `make backup-test` runs the whole loop in `ci` on every PR.

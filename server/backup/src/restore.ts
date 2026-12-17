@@ -7,12 +7,13 @@
  *    `PRAGMA integrity_check`. Any mismatch stops the restore before a single
  *    file reaches the data dir.
  * 2. A data dir that already holds data is refused (it may be live), unless
- *    `force`: then its current contents move aside to
- *    `<dataDir>/.pre-restore-<time>/` (kept, never deleted).
+ *    `force`: then the current contents of each data folder move aside into
+ *    a `.pre-restore-<time>/` folder inside it (same filesystem, kept, never
+ *    deleted).
  * 3. Files are written; each game repo is rebuilt from its bundle, its
  *    workspace checked out on main, and uncommitted work put back on top.
  */
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { gitRaw } from "../../gamestore/src/git.ts";
@@ -20,7 +21,7 @@ import type { ObjectStore } from "../../gamestore/src/objects.ts";
 import { GameStore } from "../../gamestore/src/store.ts";
 import { blobKey, idFor, listBackups, readManifest, sha256, type Area, type Manifest } from "./manifest.ts";
 import { mb } from "./backup.ts";
-import type { DataPaths } from "./paths.ts";
+import { areaRoots, type DataPaths } from "./paths.ts";
 
 export interface RestoreOptions {
   objects: ObjectStore;
@@ -73,10 +74,27 @@ export async function restore(o: RestoreOptions): Promise<RestoreResult> {
   const { paths, objects } = o;
   const id = await pickBackup(objects, o.at);
   const m = await readManifest(objects, id);
-  const roots: Record<Area, string> = { db: dirname(paths.databasePath), worlds: paths.worldsDir, games: paths.gamesDir, data: paths.dataDir };
+  const roots: Record<Area, string> = { ...areaRoots(paths) };
   const target = (area: Area, p: string) => {
     const abs = resolve(roots[area], p);
     if (!isInside(abs, resolve(roots[area])) || abs === resolve(roots[area])) throw new Error(`bad path in backup manifest: ${area}:${p}`);
+    return abs;
+  };
+  /**
+   * The path to write or delete, after making its folder: the folder's real
+   * path (symlinks resolved, e.g. one a game commits) must still be inside
+   * the area's root, and the file itself must not be a symlink.
+   */
+  const safe = (area: Area, p: string) => {
+    const abs = target(area, p);
+    mkdirSync(dirname(abs), { recursive: true });
+    const root = realpathSync(roots[area]);
+    if (!isInside(realpathSync(dirname(abs)), root)) throw new Error(`refused ${area}:${p}: its folder leads outside ${roots[area]} through a symlink`);
+    try {
+      if (lstatSync(abs).isSymbolicLink()) rmSync(abs);
+    } catch {
+      // Not there yet.
+    }
     return abs;
   };
   for (const e of m.entries) target(e.area, e.path);
@@ -128,24 +146,25 @@ export async function restore(o: RestoreOptions): Promise<RestoreResult> {
     // 2b. Move the old data aside (force).
     let movedAside: string | undefined;
     if (found.length) {
-      movedAside = join(paths.dataDir, `.pre-restore-${stamp}`);
-      mkdirSync(movedAside, { recursive: true });
+      // Into a folder inside the same root: a rename on one filesystem, never a copy.
+      const asides: string[] = [];
       for (const f of found) {
-        const rel = isInside(f, paths.dataDir) ? relative(paths.dataDir, f) : join("outside", relative("/", f));
-        mkdirSync(dirname(join(movedAside, rel)), { recursive: true });
-        renameSync(f, join(movedAside, rel));
+        const aside = join(dirname(f), `.pre-restore-${stamp}`);
+        mkdirSync(aside, { recursive: true });
+        renameSync(f, join(aside, relative(dirname(f), f)));
+        if (!asides.includes(aside)) asides.push(aside);
       }
-      log(`[backup] moved the data that was there to ${movedAside}`);
+      movedAside = asides.find((a) => dirname(a) === paths.dataDir) ?? asides[0];
+      log(`[backup] moved the data that was there to ${asides.join(", ")}`);
     }
 
     // 3. Write files (game workspaces come after their repos).
     const gameIds = new Set(m.games.map((g) => g.id));
-    const isWorkspaceFile = (area: Area, p: string) => area === "games" && gameIds.has(p.split("/")[0]) && !p.startsWith(`${p.split("/")[0]}.git`);
+    const isWorkspaceFile = (area: Area, p: string) => area === "games" && gameIds.has(p.split("/")[0]);
     let files = 0;
     for (const e of m.entries) {
       if (e.kind === "bundle" || isWorkspaceFile(e.area, e.path)) continue;
-      const to = target(e.area, e.path);
-      mkdirSync(dirname(to), { recursive: true });
+      const to = safe(e.area, e.path);
       copyFileSync(staged.get(e.sha256)!, to);
       files++;
     }
@@ -164,12 +183,14 @@ export async function restore(o: RestoreOptions): Promise<RestoreResult> {
       }
       for (const e of m.entries) {
         if (e.area !== "games" || !e.path.startsWith(`${g.id}/`)) continue;
-        const to = target("games", e.path);
-        mkdirSync(dirname(to), { recursive: true });
+        const to = safe("games", e.path);
         copyFileSync(staged.get(e.sha256)!, to);
         files++;
       }
-      for (const d of g.deleted) rmSync(target("games", `${g.id}/${d}`), { force: true });
+      for (const d of g.deleted) {
+        const p = target("games", `${g.id}/${d}`);
+        if (existsSync(dirname(p))) rmSync(safe("games", `${g.id}/${d}`), { force: true });
+      }
     }
     log(`[backup] restored backup ${id} (${m.createdAt}, ${m.reason}): ${files} files, ${m.games.length} games, ${mb(m.totals?.bytes ?? 0)} into ${paths.dataDir}`);
     return { manifest: m, files, games: m.games.length, movedAside };

@@ -7,19 +7,22 @@
 import type { ObjectStore } from "../../gamestore/src/objects.ts";
 import { runBackup } from "./backup.ts";
 import type { Manifest } from "./manifest.ts";
-import { backupStoreFromEnv, type DataPaths } from "./paths.ts";
+import { backupStoreFromEnv, minFreeBytesFromEnv, type DataPaths } from "./paths.ts";
 import { prune } from "./prune.ts";
 
 export interface Schedule {
   /** Runs a backup now (waits for one already running first). */
   runNow(reason?: Manifest["reason"]): Promise<Manifest | undefined>;
-  /** Stops the timer; with final, waits for a running backup and takes one more ("shutdown"). */
+  /**
+   * Stops the timer; with final, waits for a running backup and takes one
+   * more ("shutdown", not pruned). The whole stop is bounded by timeoutMs.
+   */
   stop(o?: { final?: boolean; timeoutMs?: number }): Promise<void>;
   readonly everyMs: number;
   readonly describe: string;
 }
 
-export function startBackups(o: { paths: DataPaths; objects: ObjectStore; everyMs: number; log?: (l: string) => void; now?: () => number }): Schedule {
+export function startBackups(o: { paths: DataPaths; objects: ObjectStore; everyMs: number; log?: (l: string) => void; now?: () => number; minFreeBytes?: number }): Schedule {
   const log = o.log ?? ((l: string) => console.log(l));
   let running: Promise<Manifest | undefined> | undefined;
   let timer: NodeJS.Timeout | undefined;
@@ -28,8 +31,8 @@ export function startBackups(o: { paths: DataPaths; objects: ObjectStore; everyM
   const once = (reason: Manifest["reason"]): Promise<Manifest | undefined> => {
     const p = (async () => {
       try {
-        const m = await runBackup({ paths: o.paths, objects: o.objects, reason, now: o.now, log });
-        await prune({ objects: o.objects, now: o.now, log });
+        const m = await runBackup({ paths: o.paths, objects: o.objects, reason, now: o.now, log, minFreeBytes: o.minFreeBytes });
+        if (reason !== "shutdown") await prune({ objects: o.objects, now: o.now, log });
         return m;
       } catch (e) {
         log(`[backup] FAILED (${reason}): ${(e as Error).message}`);
@@ -62,17 +65,17 @@ export function startBackups(o: { paths: DataPaths; objects: ObjectStore; everyM
     async stop({ final = false, timeoutMs = 25_000 } = {}) {
       stopped = true;
       if (timer) clearTimeout(timer);
-      if (running) await running;
-      if (!final) return;
+      const work = (async () => {
+        if (running) await running;
+        if (final) await once("shutdown");
+      })();
       let to: NodeJS.Timeout | undefined;
-      const timeout = new Promise<void>((res) => {
-        to = setTimeout(() => {
-          log(`[backup] shutdown backup still running after ${timeoutMs} ms; stopping without it`);
-          res();
-        }, timeoutMs);
+      const timeout = new Promise<"timeout">((res) => {
+        to = setTimeout(() => res("timeout"), timeoutMs);
       });
-      await Promise.race([once("shutdown").then(() => undefined), timeout]);
+      const r = await Promise.race([work.then(() => "done" as const), timeout]);
       if (to) clearTimeout(to);
+      if (r === "timeout") log(`[backup] stop: backup still running after ${timeoutMs} ms; stopping without waiting${final ? " (the shutdown backup may be missing)" : ""}`);
     },
   };
 }
@@ -83,5 +86,5 @@ export function startBackupsFromEnv(env: NodeJS.ProcessEnv, paths: DataPaths, lo
   const minutes = Number(raw);
   if (!Number.isFinite(minutes) || minutes < 0) throw new Error(`BACKUP_EVERY_MINUTES must be a number of minutes (0 = off), got ${raw}`);
   if (minutes === 0) return undefined;
-  return startBackups({ paths, objects: backupStoreFromEnv(env, paths), everyMs: minutes * 60_000, log });
+  return startBackups({ paths, objects: backupStoreFromEnv(env, paths), everyMs: minutes * 60_000, log, minFreeBytes: minFreeBytesFromEnv(env) });
 }

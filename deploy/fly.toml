@@ -26,6 +26,8 @@ kill_timeout = 30
   # copies share this volume; set the R2 keys as Fly secrets for off-site.
   BACKUP_EVERY_MINUTES = "15"
   BACKUP_DIR = "/data/backups"
+  # Skip a local backup when the volume has less free space than this.
+  BACKUP_MIN_FREE_MB = "200"
 
 [[mounts]]
   source = "buildparty_data"

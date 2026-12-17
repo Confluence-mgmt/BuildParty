@@ -3,8 +3,9 @@
 //   main.ts, with its backup schedule) -> an interval backup while it runs ->
 //   more data -> SIGTERM (the shutdown backup) -> wipe the data dir ->
 //   `backup restore --at latest` (the real CLI) -> start the server again on
-//   the restored dir and check that everything is back -> the restored game
-//   still builds (headless Godot import, 0 errors).
+//   the restored dir and check that everything is back -> the same restore
+//   at boot (BACKUP_RESTORE_AT, the Fly way) -> the restored games import
+//   with 0 errors and the platformer builds (Web export).
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -226,6 +227,13 @@ test("restore drill: parties, games and saves survive backup, wipe and restore, 
   assert.equal((await fetch(`${s2.base}/parties/p_nope00000000`)).status, 404);
   assert.equal(await s2.stop(), 0);
 
+  // The Fly way (docs/ops/backup.md): BACKUP_RESTORE_AT restores at boot, before the server opens the data.
+  const s3 = await startServer({ BACKUP_EVERY_MINUTES: "0", BACKUP_RESTORE_AT: "latest" });
+  await s3.waitFor(/\[backup\] restored \S+; the data that was there is in/);
+  for (const p of parties) assert.equal((await fetch(`${s3.base}/parties/${p.partyId}`)).status, 200, `party ${p.partyId} after restore on boot`);
+  assert.equal(await s3.stop(), 0);
+  log(s3.out.filter((l) => l.includes("[backup]")).join("\n"));
+
   // --- 7. The restored game still builds: headless Godot import, 0 errors.
   if (!GODOT) {
     log("GODOT not set: build check skipped (CI sets it)");
@@ -246,5 +254,14 @@ test("restore drill: parties, games and saves survive backup, wipe and restore, 
     assert.ok(existsSync(join(back.workspaceDir(id), ".godot")), `${id} imported`);
     log(`${id}: Godot import exit 0, 0 errors`);
   }
+  // And it builds: the platformer's Web export, the same script CI and the harness use.
+  const exp = spawnSync(join(REPO, "scripts", "ci", "export-web.sh"), [back.workspaceDir("drill-platformer")], {
+    encoding: "utf8",
+    timeout: 600_000,
+    env: { ...process.env, GODOT, BP_CI_OUT: join(OUT, "ci") },
+  });
+  assert.equal(exp.status, 0, `${exp.stdout}\n${exp.stderr}`.slice(-3000));
+  for (const f of ["index.html", "index.wasm", "index.pck"]) assert.ok(existsSync(join(OUT, "ci", "drill-platformer", "web", f)), f);
+  log("drill-platformer: Web export PASS");
   writeFileSync(join(OUT, "result.json"), JSON.stringify({ ok: true, parties: parties.length, games: 2, at: new Date().toISOString() }, null, 2));
 });

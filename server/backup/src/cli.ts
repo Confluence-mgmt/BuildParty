@@ -9,10 +9,10 @@
  *
  * Exit codes: 0 ok, 1 failed (nothing changed when a check failed), 2 usage.
  */
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { runBackup } from "./backup.ts";
 import { listBackups, readManifest } from "./manifest.ts";
-import { backupDirFromEnv, backupStoreFromEnv, pathsFromEnv } from "./paths.ts";
+import { backupDirFromEnv, backupStoreFromEnv, defaultPaths, minFreeBytesFromEnv, pathsFromEnv } from "./paths.ts";
 import { prune } from "./prune.ts";
 import { restore } from "./restore.ts";
 import { mb } from "./backup.ts";
@@ -44,16 +44,17 @@ export async function main(argv: string[], io: Io = { env: process.env, log: (s)
     } else return usage(io, `unknown flag ${a}`);
   }
   try {
-    let env = io.env;
-    if (typeof flags.data === "string") {
-      const dbName = basename(env.DATABASE_PATH || "buildparty.sqlite");
-      env = { ...env, DATABASE_PATH: join(flags.data, dbName) };
-    }
-    const paths = pathsFromEnv(env);
-    const objects = backupStoreFromEnv(env, paths);
+    const env = io.env;
+    // The backups are found from the server's own settings; --data only moves where a restore writes.
+    const serverPaths = pathsFromEnv(env);
+    const objects = backupStoreFromEnv(env, serverPaths);
+    const backupDir = backupDirFromEnv(env, serverPaths);
+    // --data <dir>: every folder in the default layout under <dir> (WORLDS_DIR, GAMES_DIR and PLAY_DIR do not apply).
+    const paths = typeof flags.data === "string" ? defaultPaths(join(resolve(flags.data), basename(serverPaths.databasePath))) : serverPaths;
+    if (typeof flags.data === "string" && cmd !== "restore") return usage(io, "--data is only for restore");
     switch (cmd) {
       case "run": {
-        await runBackup({ paths, objects, reason: "manual", log: io.log });
+        await runBackup({ paths, objects, reason: "manual", log: io.log, minFreeBytes: minFreeBytesFromEnv(env) });
         await prune({ objects, log: io.log });
         return 0;
       }
@@ -73,7 +74,7 @@ export async function main(argv: string[], io: Io = { env: process.env, log: (s)
       }
       case "restore": {
         if (typeof flags.at !== "string") return usage(io, "restore needs --at <time|latest|backup id>");
-        const r = await restore({ objects, paths, at: flags.at, force: flags.force === true, backupDir: backupDirFromEnv(env, paths), log: io.log });
+        const r = await restore({ objects, paths, at: flags.at, force: flags.force === true, backupDir, log: io.log });
         io.log(`restored ${r.manifest.id} into ${paths.dataDir}${r.movedAside ? `; the data that was there is in ${r.movedAside}` : ""}`);
         return 0;
       }

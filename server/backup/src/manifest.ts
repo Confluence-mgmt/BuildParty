@@ -14,9 +14,9 @@ export const MANIFEST_PREFIX = `${PREFIX}manifests/`;
 export const BLOB_PREFIX = `${PREFIX}blobs/`;
 export const PENDING_PREFIX = `${PREFIX}pending/`;
 
-/** Which root a path is relative to: the party database's folder, the worlds dir, the games dir, or the data dir. */
-export type Area = "db" | "worlds" | "games" | "data";
-export const AREAS: Area[] = ["db", "worlds", "games", "data"];
+/** Which root a path is relative to (paths.ts areaRoots): the database's folder, worlds, games, data dir, served builds, the games dir's parent. */
+export type Area = "db" | "worlds" | "games" | "data" | "play" | "side";
+export const AREAS: Area[] = ["db", "worlds", "games", "data", "play", "side"];
 
 export interface Entry {
   area: Area;

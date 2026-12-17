@@ -13,14 +13,14 @@
  * Skipped (rebuilt or transient): builds/, live/, live-patches/, running
  * worlds' live/ folders, games' .versions/ checkouts and .trash/, .godot/.
  */
-import { lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, existsSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statfsSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { backup as sqliteBackup, DatabaseSync } from "node:sqlite";
 import { GAME_ID, gitRaw } from "../../gamestore/src/git.ts";
-import type { ObjectStore } from "../../gamestore/src/objects.ts";
+import { LocalObjectStore, type ObjectStore } from "../../gamestore/src/objects.ts";
 import { blobKey, BLOB_PREFIX, FORMAT, idFor, listBackups, PENDING_PREFIX, MANIFEST_PREFIX, readManifest, sha256, type Area, type Entry, type GameEntry, type Manifest } from "./manifest.ts";
-import { DATA_SUBDIRS, type DataPaths } from "./paths.ts";
+import { areaRoots, COPIED, type DataPaths } from "./paths.ts";
 
 export interface BackupOptions {
   paths: DataPaths;
@@ -28,6 +28,16 @@ export interface BackupOptions {
   reason: Manifest["reason"];
   now?: () => number;
   log?: (line: string) => void;
+  /** Local stores only: skip the backup (an error) when the disk has less free space than this. Default 200 MB. */
+  minFreeBytes?: number;
+}
+
+/** Free bytes on the filesystem that holds `dir` (or its nearest existing parent). */
+export function freeBytes(dir: string): number {
+  let d = dir;
+  while (!existsSync(d) && dirname(d) !== d) d = dirname(d);
+  const s = statfsSync(d);
+  return Number(s.bavail) * Number(s.bsize);
 }
 
 /** Files under `root`/`rel`, as slash paths relative to root. Symlinks are skipped (never followed out of the data dir). */
@@ -100,6 +110,11 @@ export async function runBackup(o: BackupOptions): Promise<Manifest> {
   const createdMs = now();
   const id = idFor(createdMs);
   const { paths, objects } = o;
+  if (objects instanceof LocalObjectStore) {
+    const min = o.minFreeBytes ?? 200 * 1024 * 1024;
+    const free = freeBytes(objects.root);
+    if (free < min) throw new Error(`skipped: only ${mb(free)} free where backups are kept (${objects.root}), under the ${mb(min)} floor (BACKUP_MIN_FREE_MB); a backup could fill the data volume`);
+  }
   const pending = `${PENDING_PREFIX}${id}.json`;
   await objects.put(pending, Buffer.from(JSON.stringify({ id, startedAt: new Date(createdMs).toISOString() })));
 
@@ -151,13 +166,10 @@ export async function runBackup(o: BackupOptions): Promise<Manifest> {
     const worldSkip = (p: string) => /^worlds\.db(-wal|-shm|-journal)?$/.test(p) || /^worlds\/[^/]+\/live$/.test(p);
     for (const rel of walk(paths.worldsDir, "", worldSkip)) await addFile("worlds", paths.worldsDir, rel);
 
-    // 3. Call-out shots, playtest notes, served builds, local build objects.
-    for (const sub of DATA_SUBDIRS) {
-      const abs = join(paths.dataDir, sub);
-      // A folder that is also the worlds or games dir is covered there.
-      if (abs === paths.worldsDir || abs === paths.gamesDir) continue;
-      for (const rel of walk(paths.dataDir, sub)) await addFile("data", paths.dataDir, rel);
-    }
+    // 3. Call-out shots, playtest notes, local build objects, served builds.
+    const roots = areaRoots(paths);
+    for (const c of COPIED) for (const rel of walk(roots[c.area], c.dir)) await addFile(c.area, roots[c.area], rel);
+    for (const rel of walk(paths.playDir, "")) await addFile("play", paths.playDir, rel);
 
     // 4. Games: a bundle per changed game, its meta file, uncommitted work.
     const games: GameEntry[] = [];
@@ -192,7 +204,12 @@ export async function runBackup(o: BackupOptions): Promise<Manifest> {
       try {
         const ws = join(paths.gamesDir, gid);
         const ch = workspaceChanges(ws);
-        for (const f of ch.files) await addFile("games", paths.gamesDir, `${gid}/${f}`);
+        const real = realpathSync(ws);
+        for (const f of ch.files) {
+          // A file reached through a symlinked folder may point outside the game: skip it.
+          if (!realpathSync(join(ws, f)).startsWith(real + sep)) continue;
+          await addFile("games", paths.gamesDir, `${gid}/${f}`);
+        }
         g.deleted = ch.deleted;
       } catch (e) {
         o.log?.(`[backup] ${gid}: uncommitted work not read (${(e as Error).message.split("\n")[0]})`);
