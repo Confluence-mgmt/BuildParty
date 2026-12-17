@@ -80,5 +80,14 @@ passed the publish checks.
   only slows auto-hide; the admin queue still gets every report.
 - Content level is not checked on `/gallery-files/` and `/gallery-covers/`
   (capability URLs handed out by the page, which is checked).
+- A public game's builds nobody published (`/play/<slug>--vN/` from the party
+  folder) are open to anyone so guests' playtest links work; they never went
+  through the publish checks, and the level checked is the published one.
+  T-32a's member ticket could close them to the party.
+- A link game's `/play/...?k=` works for index.html only (relative requests
+  drop `?k=`); link viewers play through `/gallery-files/`.
+- One account older than 24 h can host a party whose fresh members all count
+  as reporters; device and network grouping and the per-network limit are
+  what's left in the way.
 - Hashing each served file costs one SHA-256 per request (browsers cache
   builds for 5 minutes).

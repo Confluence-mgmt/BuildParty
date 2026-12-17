@@ -289,6 +289,9 @@ Optional; accounts work without any of these.
 5. Content level isn't checked on `/gallery-files/` and `/gallery-covers/`
    (capability URLs from the checked page). The audit head also lives in the
    database: compare the `audit head at boot` log line with the last run's.
+6. Open by design (decision 0031b): a public game's never-published builds
+   on `/play` (not content-checked), link `/play?k=` subresources, one aged
+   host vouching for many fresh members.
 
 ## T-31: publish safety, what needs Mike
 
