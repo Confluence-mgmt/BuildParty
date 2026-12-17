@@ -178,7 +178,7 @@ export function RemixBanner({ partyId, api = defaultApi }: { partyId: string; ap
         <strong>{o.status === "ok" ? `Remixing ${o.title}` : "Remixing a game (original removed)"}</strong>
         {o.authors.length ? ` by ${o.authors.join(", ")}` : ""}
       </p>
-      <p className="remix-pitch">{o.pitch}</p>
+      {o.pitch && <p className="remix-pitch">{o.pitch}</p>}
       <p className="lead">When the host starts ideating, the Director shows what this game is and asks what you want to change.</p>
     </section>
   );

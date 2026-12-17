@@ -175,3 +175,26 @@ test("only published games: unknown, private and unpublished look the same (404)
   const plain = await postJson(base, "/parties", { hostName: "Fay" });
   assert.equal((await get(`/parties/${plain.json.partyId}/remix`)).status, 404);
 });
+
+test("over the party limit: 429 before anything is made (no game, nothing in .trash); a removed original hides its pitch", async () => {
+  // A remix party whose original then goes away: the banner keeps the makers but drops title and pitch.
+  seed("gone-game", "Gone Game");
+  const r = await postJson(base, "/games/gone-game/remix", { hostName: "Hal" });
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  pubs.unpublish("gone-game");
+  const banner = await get(`/parties/${r.json.partyId}/remix`);
+  assert.deepEqual(banner.json.original, { authors: ["Ana", "Ben"], status: "removed", pitch: "" });
+
+  let status = 0;
+  for (let i = 0; i < 30 && status !== 429; i++) {
+    const before = games.list().map((m) => m.id);
+    const x = await postJson(base, "/games/crate-quest/remix", { hostName: "Spam" });
+    status = x.status;
+    if (status === 429) assert.deepEqual(games.list().map((m) => m.id), before, "nothing made for a refused request");
+  }
+  assert.equal(status, 429);
+  const before = games.list().length;
+  for (let i = 0; i < 5; i++) assert.equal((await postJson(base, "/games/crate-quest/remix", { hostName: "Spam" })).status, 429);
+  assert.equal(games.list().length, before);
+  assert.deepEqual(games.trash(), [], "no copies parked in .trash");
+});

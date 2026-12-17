@@ -22,7 +22,7 @@ import type { Request, Response } from "express";
 import { z } from "zod";
 import { PartyMode } from "@buildparty/protocol";
 import { GAME_ID, type GameStore } from "../../gamestore/src/index.ts";
-import { copyWorld, createRemix, creditChain, latestSave, remixInfo, RemixError, type PublishedLookup, type WorldsLike } from "../../remix/src/index.ts";
+import { copyWorld, createRemix, creditChain, discardRemix, latestSave, remixInfo, RemixError, type PublishedLookup, type WorldsLike } from "../../remix/src/index.ts";
 import type { Store } from "./db.ts";
 import type { PartyRoom } from "./room.ts";
 
@@ -34,7 +34,9 @@ export interface RemixDeps {
   /** T-24 world saves, for "start from their world". */
   worlds?: WorldsLike;
   ensureRoom: (partyId: string) => Promise<PartyRoom | undefined>;
-  /** Makes a party the way POST /parties does (same limits); returns its JSON answer, or an HTTP error. */
+  /** Takes one slot of POST /parties' per-IP limit; false = over the limit. Called before anything is made. */
+  allowCreate: (req: Request) => boolean;
+  /** Makes a party the way POST /parties does (the limit is already taken); returns its JSON answer, or an HTTP error. */
   newParty: (req: Request, body: { hostName?: string; mode?: PartyMode; budgetUsd?: number }) => Promise<{ status: number; json: Record<string, unknown> }>;
 }
 
@@ -81,6 +83,8 @@ export function mountRemix(app: express.Application, d: RemixDeps): void {
     if (!body.success) return void res.status(400).json({ error: z.prettifyError(body.error) });
     const { start = "fresh", version, ...party } = body.data;
     if (start === "world" && !hasWorld(id)) return void res.status(409).json({ error: "this game has no saved world yet; start fresh instead", code: "no-world" });
+    // The same per-IP limit as POST /parties, taken before a game repo is made.
+    if (!d.allowCreate(req)) return void res.status(429).json({ error: "too many parties, try again in a minute" });
     let remix: { gameId: string };
     try {
       // Checks publication, version and licenses before anything is made.
@@ -95,21 +99,36 @@ export function mountRemix(app: express.Application, d: RemixDeps): void {
       made = { status: 500, json: { error: (e as Error).message } };
     }
     if (made.status !== 201) {
-      d.games.delete(remix.gameId);
+      discardRemix(d.games, remix.gameId);
       return void res.status(made.status).json(made.json);
     }
     const partyId = String(made.json.partyId);
     const room = await d.ensureRoom(partyId);
     const set = room?.act("setGameSlug", { slug: remix.gameId });
     if (!set?.ok) {
-      d.games.delete(remix.gameId);
-      return void res.status(500).json({ error: "could not link the remix to the party" });
+      discardRemix(d.games, remix.gameId);
+      return void res.status(500).json({ error: `could not link the remix to party ${partyId}; that party was made but has no game`, partyId });
     }
     d.games.addParty(remix.gameId, partyId);
     let worldSave: string | undefined;
-    if (start === "world" && d.worlds) worldSave = copyWorld(d.worlds, d.games, { gameId: id }, { partyId, gameId: remix.gameId });
+    let worldError: string | undefined;
+    if (start === "world" && d.worlds) {
+      try {
+        worldSave = copyWorld(d.worlds, d.games, { gameId: id }, { partyId, gameId: remix.gameId });
+      } catch (e) {
+        worldError = (e as Error).message;
+      }
+      // Checked above, but the save may have gone meanwhile: the party starts fresh and the answer says so.
+      if (!worldSave) worldError ??= "their world is gone; the remix starts fresh";
+    }
     const r = d.games.meta(remix.gameId).remixOf!;
-    res.status(201).json({ ...made.json, gameId: remix.gameId, remixOf: { gameId: r.gameId, version: r.version, title: r.title, authors: r.authors }, ...(worldSave ? { worldSave } : {}) });
+    res.status(201).json({
+      ...made.json,
+      gameId: remix.gameId,
+      remixOf: { gameId: r.gameId, version: r.version, title: r.title, authors: r.authors },
+      ...(worldSave ? { worldSave } : {}),
+      ...(worldError ? { world: "failed", worldError } : {}),
+    });
   });
 
   app.get("/parties/:id/remix", async (req, res) => {
@@ -123,8 +142,8 @@ export function mountRemix(app: express.Application, d: RemixDeps): void {
     const chain = creditChain(d.games, slug, d.published);
     res.json({
       gameId: slug,
-      // The original as frozen at remix time; its title and link only while it is still published.
-      original: { ...chain[0], pitch: meta.remixOf.base?.pitch ?? "" },
+      // The original as frozen at remix time; its title, link and pitch only while it is still published (it may be taken down).
+      original: { ...chain[0], pitch: chain[0]?.status === "ok" ? (meta.remixOf.base?.pitch ?? "") : "" },
       chain,
     });
   });

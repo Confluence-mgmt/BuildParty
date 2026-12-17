@@ -38,7 +38,7 @@ import { attachPlayProxy, createGameManagerFromEnv, defaultWorldsDir, publicGame
 import { createAccounts } from "./accounts.ts";
 import { mountCallouts } from "./callouts.ts";
 import { mountRemix } from "./remix.ts";
-import type { PublishedLookup, WorldsLike } from "../../remix/src/index.ts";
+import { linkLive, type PublishedLookup, type WorldsLike } from "../../remix/src/index.ts";
 import type { LiveWorlds } from "./live.ts";
 
 export const ROOM_NAME = "party";
@@ -212,7 +212,11 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     express: (app) => {
       // T-21: call-outs carry a screenshot, so they have their own body limit (before the 16 KB parser).
       mountCallouts(app, { store, gamesDir: config.gamesDir, ensureRoom, rate: opts.calloutRate });
-      if (opts.gameStore) mountExport(app, { store, games: opts.gameStore, ensureRoom });
+      if (opts.gameStore) {
+        const g = opts.gameStore;
+        const published = opts.remix?.published;
+        mountExport(app, { store, games: g, ensureRoom, creditLive: published ? (l) => linkLive(g, l, published) : undefined });
+      }
       app.use(express.json({ limit: "16kb" }));
       // T-20b: patch files for the worlds' Reload addon, members only.
       if (opts.live) {
@@ -230,8 +234,11 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       });
 
       // POST /parties, and T-30's remix (same limit, same answer).
-      const newParty = async (req: Request, input: unknown): Promise<{ status: number; json: Record<string, unknown> }> => {
-        if (!createLimiter.take(req.ip ?? "?")) return { status: 429, json: { error: "too many parties, try again in a minute" } };
+      const allowCreate = (req: Request) => createLimiter.take(req.ip ?? "?");
+      const TOO_MANY = { status: 429, json: { error: "too many parties, try again in a minute" } };
+      // The remix route takes its slot from the limiter before it makes anything (limited: false here).
+      const newParty = async (req: Request, input: unknown, limited = true): Promise<{ status: number; json: Record<string, unknown> }> => {
+        if (limited && !allowCreate(req)) return TOO_MANY;
         const body = CreateBody.safeParse(input ?? {});
         if (!body.success) return { status: 400, json: { error: z.prettifyError(body.error) } };
         const created = Party.create(store, { inviteTtlSeconds: config.inviteTtlSeconds || undefined, ...body.data }, config.snapshotEvery);
@@ -257,7 +264,15 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       });
 
       if (opts.gameStore && opts.remix) {
-        mountRemix(app, { store, games: opts.gameStore, published: opts.remix.published, worlds: opts.remix.worlds, ensureRoom, newParty });
+        mountRemix(app, {
+          store,
+          games: opts.gameStore,
+          published: opts.remix.published,
+          worlds: opts.remix.worlds,
+          ensureRoom,
+          allowCreate,
+          newParty: (req, body) => newParty(req, body, false),
+        });
       }
 
       app.get("/invite/:token", async (req, res) => {

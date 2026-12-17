@@ -15,7 +15,7 @@
  */
 import type express from "express";
 import type { Request, Response } from "express";
-import { exportGame, GAME_ID, NotFoundError, VERSION, type GameStore } from "../../gamestore/src/index.ts";
+import { exportGame, GAME_ID, NotFoundError, VERSION, type ExportOptions, type GameStore } from "../../gamestore/src/index.ts";
 import type { Store } from "./db.ts";
 import type { PartyRoom } from "./room.ts";
 import { RateLimiter } from "./ratelimit.ts";
@@ -27,6 +27,8 @@ export interface ExportDeps {
   /** Extra rule (T-29 visibility): true lets anyone export that game. */
   allow?: (gameId: string, req: Request) => boolean;
   perMinute?: number;
+  /** T-30: a remix's README marks credit-chain links that are no longer live as "(original removed)". */
+  creditLive?: ExportOptions["creditLive"];
   /** Exports running at once on this server (default 2); more get 503. */
   concurrent?: number;
 }
@@ -59,7 +61,7 @@ export function mountExport(app: express.Application, d: ExportDeps): void {
     if (running >= maxRunning) return void res.status(503).json({ error: "the server is busy making other downloads, try again in a minute" });
     running++;
     try {
-      const r = await exportGame(d.games, id, version);
+      const r = await exportGame(d.games, id, version, { creditLive: d.creditLive });
       res.set({
         "content-type": "application/zip",
         "content-disposition": `attachment; filename="${r.filename}"`,

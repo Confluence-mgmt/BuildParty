@@ -54,6 +54,8 @@ export interface CreditLink {
   version: string;
   title: string;
   authors: string[];
+  /** The game's createdAt when it was credited: a later game reusing a deleted id is not the same game. */
+  createdAt?: string;
 }
 
 /** The original a remix started from, plus that original's own chain (nearest first). */

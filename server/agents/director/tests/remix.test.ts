@@ -7,7 +7,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { linkValues } from "@buildparty/board";
 import { findIp } from "../../../flow/src/guard.ts";
-import { KITS } from "../../../flow/src/kits.ts";
+import { KITS, kitFor } from "../../../flow/src/kits.ts";
 import type { RemixBase } from "../src/director.ts";
 import { TestParty } from "./helpers.ts";
 
@@ -19,6 +19,8 @@ const BASE: RemixBase = {
   mechanics: ["Push crates", "Pressure plates open doors", "A timer per room"],
 };
 
+const PUZZLE_KIT = kitFor("puzzle", { party: true }).slug;
+
 function remixParty(mode: "everyone" | "leader" | "inspire" = "everyone", leaderId?: string): TestParty {
   const p = new TestParty(undefined, { mode, leaderId, director: { remix: () => BASE } });
   // The remix game's workspace already exists (GameStore.create from the original's tag).
@@ -28,6 +30,8 @@ function remixParty(mode: "everyone" | "leader" | "inspire" = "everyone", leader
 
 function done(p: TestParty) {
   const g = p.gameSoul();
+  assert.match(g.md, /\*\*Genre:\*\* Puzzle/, "the original's genre, whatever the changes say");
+  assert.equal(g.soul.kit.slug, PUZZLE_KIT, "the original's kit (its code is already in the folder)");
   assert.deepEqual(g.errors, [], `GameSoul.md is schema-valid:\n${g.md}`);
   assert.equal(p.state.party.phase, "realize");
   assert.equal(p.director.stage, "done");
@@ -57,6 +61,8 @@ describe("remix: everyone pitches", () => {
 
     const ice = await p.pitch("m2", "Ice floors", "Icy floors make the crates slide until they hit a wall", "idea");
     const lava = await p.pitch("m3", "Lava", "Lava rooms that melt crates", "idea");
+    const racer = await p.pitch("m3", "Racer", "Make it a racing game with cars on a track", "idea");
+    for (const m of ["m1", "m2"]) await p.vote(m, racer);
     await p.vote("m1", ice); // host: yes
     await p.vote("m3", ice, -1);
     await p.vote("m1", lava, -1);
@@ -65,7 +71,7 @@ describe("remix: everyone pitches", () => {
     const g = done(p);
     const win = p.state.cards.find((c) => c.id === p.director.result!.winnerId)!;
     assert.equal(win.kind, "merged");
-    assert.deepEqual(win.parentIds, [base.id, ice], "base plus the change that won (ice: Ana, Mike yes, Bo no)");
+    assert.deepEqual(win.parentIds, [base.id, ice, racer], "base plus the changes that won (ice: Ana, Mike yes, Bo no)");
     assert.match(g.soul.pitch, /push crates onto plates/i, "the original's pitch is the base");
     assert.match(g.soul.pitch, /icy floors/i);
     assert.doesNotMatch(g.md, /lava/i, "the change the group voted down is not in the game");

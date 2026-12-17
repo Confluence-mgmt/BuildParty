@@ -397,6 +397,8 @@ export class Director {
     if (this.o.model) {
       try {
         const ideas = s.cards.filter((c) => c.authorId !== DIRECTOR && (c.kind === "idea" || c.kind === "pitch")).map((c) => ({ title: c.title, oneLine: c.oneLine }));
+        // T-30: the twists are on the original, so the model sees it first.
+        if (this.remixing) ideas.unshift({ title: `The game being remixed: ${this.remixing.title}`, oneLine: this.remixing.pitch });
         pitches = validatePitches(await this.o.model.inspire({ vibe: { id: vibe.id, label: vibe.oneLine }, ideas }));
       } catch (e) {
         this.o.log?.(`[director] inspire model failed, using built-in pitches: ${(e as Error).message}`);

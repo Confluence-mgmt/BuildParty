@@ -7,6 +7,8 @@
  * published, at which version, under which title and visibility" through
  * `PublishedLookup`, so the gallery's store plugs in as is.
  */
+import { existsSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { NotFoundError, type CreditLink, type GameMeta, type GameStore, type RemixOf } from "../../gamestore/src/index.ts";
 import { blockMessage, remixBlockers, type Blocker } from "./licenses.ts";
 import { readSoul } from "./soul.ts";
@@ -46,9 +48,23 @@ export class RemixError extends Error {
 const SOUL = ".buildparty/GameSoul.md";
 const ASSETS = ".buildparty/assets.json";
 
-/** People can remix a game anyone with the link may see: friends (link) or public. */
+/**
+ * Only public games can be remixed (the brief: "take any public game"). A
+ * friends game is "anyone with the link", but game ids are guessable slugs,
+ * so a friends game's code, recipe and credits stay with its friends.
+ */
 export function remixable(p: Publication | undefined): p is Publication {
-  return !!p && (p.visibility === "public" || p.visibility === "friends");
+  return !!p && p.visibility === "public";
+}
+
+/** True while the game a credit link names is still that same game (not a new one that reused a deleted id). */
+export function sameGame(store: GameStore, l: { gameId: string; createdAt?: string }): boolean {
+  try {
+    if (!store.exists(l.gameId)) return false;
+    return !l.createdAt || store.meta(l.gameId).createdAt === l.createdAt;
+  } catch {
+    return false;
+  }
 }
 
 function readText(store: GameStore, id: string, path: string, version: string): string | undefined {
@@ -68,30 +84,36 @@ export function authorsOf(meta: GameMeta): string[] {
 /** The frozen chain of a remix, nearest first (empty for an original game). */
 export function chainOf(meta: GameMeta): CreditLink[] {
   if (!meta.remixOf) return [];
-  const { gameId, version, title, authors } = meta.remixOf;
-  return [{ gameId, version, title, authors }, ...meta.remixOf.chain];
+  const { gameId, version, title, authors, createdAt } = meta.remixOf;
+  return [{ gameId, version, title, authors, ...(createdAt ? { createdAt } : {}) }, ...meta.remixOf.chain];
+}
+
+/** A chain link is live while it is the same game and still published for everyone. */
+export function linkLive(store: GameStore, l: CreditLink, published: PublishedLookup): boolean {
+  try {
+    return sameGame(store, l) && remixable(published(l.gameId));
+  } catch {
+    return false;
+  }
 }
 
 /**
- * The chain as shown on a game page: each link is "ok" while that game exists
- * and is published (friends or public), else "removed" (no title, no link;
- * the makers stay credited).
+ * The chain as shown on a game page: each link is "ok" while that same game
+ * exists and is published (public), else "removed" (no title, no link; the
+ * makers stay credited).
  */
 export function creditChain(store: GameStore, gameId: string, published: PublishedLookup): ChainView[] {
   return chainOf(store.meta(gameId)).map((l) => {
-    let live = false;
-    try {
-      live = store.exists(l.gameId) && remixable(published(l.gameId));
-    } catch {
-      live = false;
-    }
+    const live = linkLive(store, l, published);
     return live ? { gameId: l.gameId, version: l.version, title: l.title, authors: l.authors, status: "ok" } : { authors: l.authors, status: "removed" };
   });
 }
 
 /** Remixes of a game: how many were ever made, and the public ones to list. */
 export function remixesOf(store: GameStore, gameId: string, published: PublishedLookup): { count: number; public: { gameId: string; title: string; authors: string[]; version: string }[] } {
-  const all = store.list().filter((m) => m.remixOf?.gameId === gameId);
+  const created = store.meta(gameId).createdAt;
+  // Same id and same game: remixes of a deleted game whose id was reused are not this game's.
+  const all = store.list().filter((m) => m.remixOf?.gameId === gameId && (!m.remixOf.createdAt || m.remixOf.createdAt === created));
   const listed: { gameId: string; title: string; authors: string[]; version: string }[] = [];
   for (const m of all) {
     const p = published(m.id);
@@ -182,6 +204,7 @@ export function createRemix(store: GameStore, published: PublishedLookup, input:
     version: pub.version,
     title: pub.title.slice(0, 120),
     authors: authorsOf(meta),
+    createdAt: meta.createdAt,
     chain: chainOf(meta).slice(0, 50),
     base: { pitch: (pub.pitch ?? soul.pitch ?? pub.title).slice(0, 300), ...(soul.genre ? { genre: soul.genre } : {}), mechanics: soul.mechanics },
   };
@@ -204,4 +227,16 @@ export function remixBase(store: GameStore, gameId: string): RemixBase | undefin
   const r = store.meta(gameId).remixOf;
   if (!r) return undefined;
   return { gameId, title: r.title, pitch: r.base?.pitch ?? r.title, genre: r.base?.genre, mechanics: r.base?.mechanics ?? [] };
+}
+
+/**
+ * Removes a remix game that was made for a request that then failed (no
+ * party): for good, not to .trash, so failed requests can't fill the disk.
+ */
+export function discardRemix(store: GameStore, gameId: string): void {
+  if (!store.exists(gameId) || !store.meta(gameId).remixOf) return;
+  rmSync(store.workspaceDir(gameId), { recursive: true, force: true });
+  const versions = join(store.root, ".versions", gameId);
+  if (existsSync(versions)) rmSync(versions, { recursive: true, force: true });
+  rmSync(store.repoDir(gameId), { recursive: true, force: true });
 }

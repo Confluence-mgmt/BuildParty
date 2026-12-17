@@ -184,7 +184,8 @@ export function flowStateFor(input: SoulInput, slug: string): FlowState {
   const ip = findIp(winnerText);
   if (ip) pitch = ip.take;
 
-  const genre = genreFor([winnerText, ...(input.remix?.genre ? [input.remix.genre] : []), ...parentTexts], vibeId);
+  // T-30: a remix keeps the original's genre (its folder already holds the original's code and kit).
+  const genre = genreFor(input.remix?.genre ? [input.remix.genre, winnerText, ...parentTexts] : [winnerText, ...parentTexts], vibeId);
   // The kit must be one we have (KITS); kitFor falls back to the default genre's kit.
   // A party gets the genre's shared-world kit first (T-19): that kit plays online
   // from the first build, so online play is not parked.

@@ -18,7 +18,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { git, gitRawAsync } from "./git.ts";
-import { MAIN, type GameStore } from "./store.ts";
+import { MAIN, type CreditLink, type GameStore } from "./store.ts";
 
 /** Files under .buildparty/ that are the recipe (everything else there stays private). */
 export const RECIPE = [
@@ -81,7 +81,16 @@ interface AssetLine {
  * Only files that pass `isExported` go in, each named as a literal pathspec,
  * so nothing is included by a pattern that missed a case.
  */
-export async function exportGame(store: GameStore, id: string, version: string = MAIN): Promise<ExportResult> {
+export interface ExportOptions {
+  /**
+   * T-30: is an ancestor in a remix's credit chain still live (the same game,
+   * still published)? Default: it still exists. A link that isn't live is
+   * marked "(original removed)" in the README.
+   */
+  creditLive?: (link: CreditLink) => boolean;
+}
+
+export async function exportGame(store: GameStore, id: string, version: string = MAIN, o: ExportOptions = {}): Promise<ExportResult> {
   const commit = store.resolve(id, version);
   const files = store.files(id, version);
   const recipe = files.filter(isRecipe);
@@ -102,7 +111,7 @@ export async function exportGame(store: GameStore, id: string, version: string =
     const readmeName = files.includes("README.md") ? "BUILDPARTY.md" : "README.md";
     const readmeDir = join(tmp, "readme");
     mkdirSync(readmeDir);
-    writeFileSync(join(readmeDir, readmeName), readme(store, id, version, commit, files, recipe));
+    writeFileSync(join(readmeDir, readmeName), readme(store, id, version, commit, files, recipe, o));
     add.push(`--prefix=${id}/`, `--add-file=${join(readmeDir, readmeName)}`);
     const keep = files.filter(isExported).map((f) => `:(literal)${f}`);
     if (keep.reduce((n, f) => n + f.length + 1, 0) > 1_500_000) throw new Error(`${id} has too many files to export`);
@@ -127,7 +136,7 @@ function section(md: string, heading: RegExp): string | undefined {
     .trim();
 }
 
-function readme(store: GameStore, id: string, version: string, commit: string, files: string[], recipe: string[]): string {
+function readme(store: GameStore, id: string, version: string, commit: string, files: string[], recipe: string[], o: ExportOptions): string {
   const meta = store.meta(id);
   const text = (f: string) => (files.includes(f) ? store.read(id, f, version).toString("utf8") : undefined);
   const date = git(["show", "-s", "--format=%cI", commit], { gitDir: store.repoDir(id) });
@@ -168,7 +177,13 @@ function readme(store: GameStore, id: string, version: string, commit: string, f
     out.push("", "## Remix of", "");
     for (const [i, l] of [meta.remixOf, ...meta.remixOf.chain].entries()) {
       const by = l.authors.length ? ` by ${l.authors.map(cell).join(", ")}` : "";
-      const gone = store.exists(l.gameId) ? "" : " (original removed)";
+      let live = false;
+      try {
+        live = o.creditLive ? o.creditLive(l) : store.exists(l.gameId);
+      } catch {
+        live = false;
+      }
+      const gone = live ? "" : " (original removed)";
       out.push(`${i === 0 ? "- Remix of" : "- which remixed"} "${cell(l.title)}"${by} (\`${cell(l.gameId)}\` version \`${cell(l.version)}\`)${gone}`);
     }
   }

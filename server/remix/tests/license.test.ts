@@ -2,10 +2,25 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { newStore, tinyKit, write } from "../../gamestore/tests/helpers.ts";
-import { createRemix, FilePublications, forbidsDerivatives, remixBlockers, remixInfo, RemixError } from "../src/index.ts";
+import { blockMessage, createRemix, FilePublications, forbidsDerivatives, remixBlockers, remixInfo, RemixError } from "../src/index.ts";
 
 test("licenses that forbid derivatives are recognised; the providers' own licenses are not", () => {
-  for (const l of ["CC BY-ND 4.0", "CC-BY-NC-ND-4.0", "Creative Commons Attribution-NoDerivatives 4.0", "No derivatives allowed", "All rights reserved", "Proprietary, licensed to Ana", "May not be modified"]) {
+  for (const l of [
+    "CC BY-ND 4.0",
+    "CC-BY-NC-ND-4.0",
+    "cc by-nd 4.0",
+    "CC ND",
+    "Creative Commons Attribution-NoDerivatives 4.0",
+    "No derivatives allowed",
+    "All rights reserved",
+    "Proprietary, licensed to Ana",
+    "May not be modified",
+    "Do not modify",
+    "may not be edited",
+    "No remixing allowed",
+    "unmodified redistribution only",
+    "Editorial use only",
+  ]) {
     assert.ok(forbidsDerivatives(l), l);
   }
   for (const l of [
@@ -16,11 +31,17 @@ test("licenses that forbid derivatives are recognised; the providers' own licens
     "CC0",
     "MIT",
     "Second hand art", // "nd" inside words is not ND
+    "2ND edition",
+    "Brand ND Studio",
   ]) {
     assert.equal(forbidsDerivatives(l), undefined, l);
   }
   assert.deepEqual(remixBlockers(undefined), []);
   assert.equal(remixBlockers("{not json")[0].file, ".buildparty/assets.json");
+  // An asset with no license can't be checked: it blocks too.
+  const none = remixBlockers(JSON.stringify({ assets: [{ file: "a.png", provider: "upload" }] }));
+  assert.equal(none.length, 1);
+  assert.equal(blockMessage(none), "This game can't be remixed: a.png has no license, so we can't tell it allows changed copies.");
 });
 
 test("remixing a game with a no-derivatives asset is blocked and says why", () => {

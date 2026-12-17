@@ -13,14 +13,19 @@ export interface Blocker {
   reason: string;
 }
 
+const CC_ND = "a Creative Commons NoDerivatives (ND) license";
+const CHANGES = "a license that forbids changes";
 const FORBIDS: { re: RegExp; why: string }[] = [
-  // CC BY-ND, CC-BY-NC-ND-4.0, "CC BY ND": ND as its own upper-case token.
-  { re: /(^|[^A-Za-z])ND([^A-Za-z]|$)/, why: "a Creative Commons NoDerivatives (ND) license" },
+  // CC BY-ND, CC-BY-NC-ND-4.0, "cc by nd", "CC ND": the ND part of a Creative Commons name, any case.
+  { re: /\bby[\s_-]*(?:nc[\s_-]*)?nd\b/i, why: CC_ND },
+  { re: /\bcc[\s_-]*(?:by[\s_-]*)?(?:nc[\s_-]*)?nd\b/i, why: CC_ND },
   { re: /no[\s_-]*deriv/i, why: "a no-derivatives license" },
   { re: /all\s+rights\s+reserved/i, why: "all rights reserved" },
   { re: /proprietary/i, why: "a proprietary license" },
-  { re: /(may|must)\s+not\s+be\s+(modified|changed|adapted|altered)/i, why: "a license that forbids changes" },
-  { re: /\bno\s+(modifications?|changes|adaptations?)\b/i, why: "a license that forbids changes" },
+  { re: /\b(?:do|must|may|shall|can)\s*(?:not|n't)\s+(?:be\s+)?(?:modif|edit|alter|adapt|remix|chang)/i, why: CHANGES },
+  { re: /\bno\s+(?:modifications?|changes|adaptations?|edits?|remix(?:es|ing)?)\b/i, why: CHANGES },
+  { re: /\bunmodified\b/i, why: CHANGES },
+  { re: /\beditorial\s+use\s+only\b/i, why: "an editorial-use-only license" },
 ];
 
 /** Why a license forbids derivatives, or undefined when it allows them (or says nothing we recognise). */
@@ -45,8 +50,9 @@ export function remixBlockers(manifest: string | undefined): Blocker[] {
   for (const a of assets) {
     if (!a || typeof a !== "object") continue;
     const { file, license } = a as { file?: unknown; license?: unknown };
-    const lic = typeof license === "string" ? license : "";
-    const why = forbidsDerivatives(lic);
+    const lic = typeof license === "string" ? license.trim() : "";
+    // No license at all: we can't tell it allows changes.
+    const why = lic ? forbidsDerivatives(lic) : "no license, so it can't be checked";
     if (why) out.push({ file: String(file ?? "?").slice(0, 200), license: lic.slice(0, 300), reason: why });
   }
   return out;
@@ -57,5 +63,6 @@ export function blockMessage(blockers: Blocker[]): string {
   if (!blockers.length) return "";
   const first = blockers[0];
   const more = blockers.length > 1 ? ` (and ${blockers.length - 1} more)` : "";
-  return `This game can't be remixed: ${first.file}${more} uses ${first.reason}, which doesn't allow changed copies.`;
+  const why = first.license ? `uses ${first.reason}, which doesn't allow changed copies` : "has no license, so we can't tell it allows changed copies";
+  return `This game can't be remixed: ${first.file}${more} ${why}.`;
 }
