@@ -113,6 +113,9 @@ Rules for kit authors:
 - Clients can only call the server: the server turns off Godot's
   `server_relay`, so a client cannot RPC another client through it.
 - Keep test or debug drivers out of the web export (`exclude_filter`).
+- Don't remove and re-add a world that holds spawned players: Godot's
+  replication logs "An error happened during last spawn". `Net.leave()`
+  first, or free the world and instance a new one.
 
 ## Tests
 

@@ -93,14 +93,18 @@ func test_spawner_disconnects_when_world_is_freed() -> void:
 
 
 func test_spawner_reconnects_when_world_is_re_added() -> void:
+	# Empty the world first: Godot's replication cannot re-add a subtree that
+	# holds already-spawned nodes (engine error), which is not Net's concern.
+	Net.leave()
+	await wait_physics_frames(2)
 	var parent := main.get_parent()
 	parent.remove_child(main)
 	assert_eq(Net.player_left.get_connections().size(), 0)
 	parent.add_child(main)
 	assert_eq(Net.player_left.get_connections().size(), 1)
-	Net.leave()
-	await wait_physics_frames(2)
-	assert_eq(get_tree().get_nodes_in_group(&"player").size(), 0)
+	Net.start_offline()
+	await wait_physics_frames(3)
+	assert_eq(get_tree().get_nodes_in_group(&"player").size(), 1)
 
 
 func test_counter_bumps_on_the_authority() -> void:
