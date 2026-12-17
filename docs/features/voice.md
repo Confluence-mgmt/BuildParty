@@ -53,7 +53,7 @@ tasks can restyle or move `VoiceSlot` without touching the voice code.
 600 characters read per reply, 2 MB per clip, audio types only. The routes are
 not mounted yet (see "Limits").
 
-## How to test
+## How to test it
 
 - `make web-test`: unit tests `app/web/tests/unit/voice.test.tsx` (selection
   matrix, transcript to chat, TTS on buddy-say, barge-in, mute, voice per
@@ -80,10 +80,19 @@ not mounted yet (see "Limits").
   different on two different phones (but always the same on one).
 - Push-to-talk only; hands-free voice is "Later" in the decision.
 
-## Needs Mike (optional, not blocking)
+## Borrowed from
 
-- A Deepgram key (`DEEPGRAM_API_KEY`, $200 free credit) and/or an ElevenLabs
-  key on a paid plan (`ELEVENLABS_API_KEY`) for better voices, in the "go
-  hosted" session.
-- Lawyer review of the two privacy-draft lines about voice
-  (`docs/legal/privacy.md`).
+- [LiveKit Agents](https://github.com/livekit/agents) (Apache-2.0) and
+  [Pipecat](https://github.com/pipecat-ai/pipecat) (BSD-2-Clause): interruption
+  handling (user speech cancels the agent's audio and its queue) and sentence
+  chunking before text-to-speech. Ideas only, no code copied.
+- MDN's Web Speech API examples: interim results for the live preview,
+  `continuous` recognition while the button is held.
+- Deepgram and ElevenLabs REST API docs for the two hosted adapters.
+
+## Needs Mike
+
+Optional keys are parked in [launch.md](../launch.md) under "Needs Mike":
+`DEEPGRAM_API_KEY` and/or `ELEVENLABS_API_KEY` for the "go hosted" session.
+The voice lines in `docs/legal/privacy.md` go with the rest of the legal
+drafts' review.

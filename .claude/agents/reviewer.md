@@ -23,7 +23,18 @@ Check:
 4. **Correctness.** Real bugs only: logic errors, broken edge cases, races,
    security holes. Not style.
 5. **Borrowing.** Borrowed code is in `vendor/` with a license row.
+6. **Docs (decision 0049).** A PR that changes user-visible behaviour or
+   architecture must update the docs in the same PR: the area's
+   `docs/features/<area>.md` (what it does, how it works, how to test it,
+   limits, borrowed from), `docs/architecture.md` when the system map or a
+   cross-cutting rule changes, a `docs/decisions/` page for a choice later
+   tasks depend on, and `docs/PROGRESS.md`. New docs are linked from
+   `docs/README.md` or their folder's README. A paid live run has a row in
+   `docs/spend-log.md`; a Mike-only item is in `docs/launch.md` "Needs
+   Mike". If any is missing, `REQUEST CHANGES` and name the missing page by
+   path (for example "docs/features/call-outs.md not updated for the new
+   chip"). Check that what the page says matches the diff.
 
 Output: `APPROVE` or `REQUEST CHANGES`, then a numbered list of findings,
 each with file, line and the fix you expect. Approve only when every
-acceptance check is covered and green.
+acceptance check is covered and green and the docs check passes.
