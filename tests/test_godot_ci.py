@@ -132,9 +132,6 @@ class SmokeProjectTest(unittest.TestCase):
         self.assertIn("games/*/addons/gut/", (ROOT / ".gitignore").read_text())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class FailOnErrorsTest(unittest.TestCase):
     """bp_fail_on_errors: real errors fail, Godot's exit leak report does not."""
@@ -158,5 +155,13 @@ class FailOnErrorsTest(unittest.TestCase):
         self.assertEqual(self.run_check(log), 0)
 
     def test_real_errors_still_fail(self) -> None:
-        for line in ("SCRIPT ERROR: Invalid call.", "ERROR: Cannot load res://x.tscn", "   Parse Error: bad"):
+        for line in ("SCRIPT ERROR: Invalid call.", "ERROR: Cannot load res://x.tscn", "   Parse Error: bad",
+                     "SCRIPT ERROR: Invalid get index (resources still in use at exit)",
+                     "USER ERROR: ObjectDB instances leaked at exit",
+                     "ERROR: res://a.gd: 2 resources still in use at exit"):
             self.assertEqual(self.run_check(f"ok\n{line}\nERROR: 1 resources still in use at exit\n"), 1, line)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
