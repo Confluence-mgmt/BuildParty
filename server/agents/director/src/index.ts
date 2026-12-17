@@ -4,3 +4,4 @@ export { writeGameSoul, flowStateFor, slugFor, reserveSlug, MAX_MECHANICS } from
 export { mergeHeuristic, notesFor, inspirePitches, validatePlan, validatePitches, VIBE_CHIPS } from "./merge.ts";
 export { FakeDirectorModel } from "./fake.ts";
 export * from "./types.ts";
+export { ClaudeConflictRecommender, checkRecommendation, conflictContent, CONFLICT_TASK, MAX_FILE_CHARS } from "./conflict.ts";
