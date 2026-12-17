@@ -164,7 +164,7 @@ export function parseSteps(output: string): CheckStep[] {
 const GODOT_ERROR = /(SCRIPT ERROR|Parse Error|^ERROR:)/m;
 const ANSI = /\x1b\[[0-9;]*m/g;
 /** Godot's shutdown leak report: printed after quit, not a sign the game broke (same rule as scripts/ci/lib.sh). */
-export const EXIT_LEAK = /^ERROR: \d+ resources still in use at exit/;
+export const EXIT_LEAK = /^ERROR: \d+ resources still in use at exit( \(run with --verbose for details\)\.)?\s*$/;
 const errorLines = (out: string) => out.replace(ANSI, "").split("\n").filter((l) => GODOT_ERROR.test(l) && !EXIT_LEAK.test(l));
 
 export function genexCheckOk(code: number | null, output: string): boolean {

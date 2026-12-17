@@ -35,7 +35,7 @@ bp_ensure_imported() {
 # after the game has quit and says nothing about whether it ran; unmodified
 # Summer kits print it. Anchored after grep -n's "N:" so an error that merely
 # quotes the phrase still fails.
-BP_EXIT_LEAK='^[0-9]+:ERROR: [0-9]+ resources still in use at exit'
+BP_EXIT_LEAK='^[0-9]+:ERROR: [0-9]+ resources still in use at exit( \(run with --verbose for details\)\.)?$'
 
 # Fail if a Godot log shows an engine or script error (the exit leak report aside).
 bp_fail_on_errors() {

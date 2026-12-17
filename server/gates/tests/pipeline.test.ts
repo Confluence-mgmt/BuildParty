@@ -128,4 +128,5 @@ test("errorText skips Godot's exit leak report and keeps real errors", () => {
   assert.equal(errorText(log), "SCRIPT ERROR: Invalid call. (at res://main.gd:4)");
   assert.equal(errorText("ERROR: 1 resources still in use at exit"), "");
   assert.equal(errorText("SCRIPT ERROR: x (resources still in use at exit)"), "SCRIPT ERROR: x (resources still in use at exit)");
+  assert.equal(errorText("ERROR: 1 resources still in use at exit; SCRIPT ERROR: boom"), "ERROR: 1 resources still in use at exit; SCRIPT ERROR: boom");
 });
