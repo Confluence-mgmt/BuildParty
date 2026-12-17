@@ -32,4 +32,4 @@ result and `result.json`, diffs, logs and screenshots go to
   worker tool guard · `src/workspace.ts` worker copies, diff, merge ·
   `src/checks.ts` Godot checks · `src/budget.ts` caps · `src/fake.ts` fakes
 - `agents/<role>/AGENT.md` role prompts (lead, gameplay-programmer, judge)
-- `ci/harness-live.yml` proposed live workflow (not active yet)
+- `ci/harness-live.yml` pointer: the live workflow is `.github/workflows/harness-live.yml` (manual run)
