@@ -55,7 +55,11 @@ export function createFlowServer(opts: FlowServerOptions = {}): Server {
         const id = randomUUID();
         const s = new FlowSession(game, opts.model);
         sessions.set(id, s);
-        if (sessions.size > MAX_SESSIONS) sessions.delete(sessions.keys().next().value!);
+        if (sessions.size > MAX_SESSIONS) {
+          const oldest = sessions.keys().next().value!;
+          sessions.delete(oldest);
+          written.delete(oldest);
+        }
         return send(res, 201, { id, question: await s.question(), done: false });
       }
 

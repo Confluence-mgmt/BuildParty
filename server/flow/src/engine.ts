@@ -590,7 +590,7 @@ function acceptPitch(st: FlowState, q: Question, raw: string): Reply {
     const fallback = VIBES.find((v) => v.genre === (detectGenre(raw)?.id ?? DEFAULT_GENRE))?.pitch ?? VIBES[1].pitch;
     const trimmed = `${t.kept.slice(0, 250).trim()} you can finish in one sitting.`;
     // Fall back to a stock pitch when trimming left too little, or anything that still reads as creep.
-    const kept = t.kept.length >= 8 && t.cut.length && !findCreep(trimmed).length ? trimmed : fallback;
+    const kept = t.kept.length >= 8 && t.cut.length && !findCreep(trimmed).length && !findIp(trimmed) ? trimmed : fallback;
     const message =
       `That's several games in one. For a version you can play in about 10 minutes I'd keep: "${kept}" ` +
       `and park for later: ${t.cut.join("; ")}. Say "ok" to go with that, or write a smaller pitch.`;

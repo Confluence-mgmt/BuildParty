@@ -62,6 +62,31 @@ export function draftStyleBible(st: FlowState, soul: GameSoul): StyleBible {
   };
 }
 
+/**
+ * Last line of the IP guard: answers are checked as they come in, but text can
+ * still end up naming IP after trimming or editing. Any such field falls back
+ * to the genre's own default.
+ */
+export function scrubIp(soul: GameSoul, st: FlowState): GameSoul {
+  const g = genreOf(st);
+  const s = structuredClone(soul);
+  if (findIp(s.name)) s.name = "Untitled Game";
+  if (findIp(s.pitch)) s.pitch = `A ${g.label.split(" (")[0].toLowerCase()} game with a hero and world of your own.`;
+  if (findIp(s.coreLoop)) s.coreLoop = g.coreLoop;
+  if (s.mechanics.some((m) => findIp(m))) s.mechanics = [...g.mechanics];
+  for (const k of ["tone", "artDirection", "audioMood", "controls", "genre"] as const) if (findIp(s[k])) s[k] = k === "genre" ? g.label : draftDefault(k, st);
+  s.later = s.later.filter((l) => !findIp(l));
+  return s;
+}
+
+function draftDefault(k: "tone" | "artDirection" | "audioMood" | "controls", st: FlowState): string {
+  const kit = kitOf(st);
+  if (k === "controls") return kit.controls;
+  if (k === "tone") return TONES[0].label;
+  if (k === "audioMood") return AUDIO[0].label;
+  return nearestStyle("", kit.dim).label;
+}
+
 // ---------------------------------------------------------------- model merge
 
 const SOUL_TEXT: { key: keyof GameSoul; min: number; max: number; scope?: boolean }[] = [
@@ -312,7 +337,7 @@ export async function buildOutputs(st: FlowState, model?: FlowModel): Promise<Fl
       process.stderr.write(`[flow] brief model failed, using the flow's own brief: ${(e as Error).message}\n`);
     }
   }
-  let { soul, style } = mergeBrief(soul0, style0, rewrite);
+  let { soul, style } = mergeBrief(scrubIp(soul0, st), style0, rewrite);
   // Belt and braces: anything that fails the schema after the merge falls back to the draft.
   if (validate("gamesoul", soul).length) soul = soul0;
   if (validate("style-bible", style).length) style = { ...style0, name: soul.name };

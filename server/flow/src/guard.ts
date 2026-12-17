@@ -33,10 +33,11 @@ const IP: [RegExp, string][] = [
 ];
 
 export function findIp(text: string): IpHit | null {
-  const t = text.toLowerCase();
+  // Strip accents (combining marks too) so "Poke\u0301mon" matches like "Pokemon".
+  const t = text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   for (const [re, take] of IP) {
     const m = new RegExp(`(^|[^a-z0-9])(${re.source})([^a-z0-9]|$)`).exec(t);
-    if (m) return { name: text.substr(m.index + m[1].length, m[2].length), take };
+    if (m) return { name: m[2], take };
   }
   return null;
 }

@@ -4,7 +4,7 @@ import { findCreep, findIp, splitList, trimCreep } from "../src/guard.ts";
 
 describe("IP guard", () => {
   it("finds named commercial games and characters", () => {
-    for (const t of ["pokemon clone", "Pokémon", "like Minecraft", "a Mario game", "Among Us but cats", "Fortnite", "Zelda-like", "Harry Potter wizard school", "Clash Royale", "flappy bird"]) {
+    for (const t of ["pokemon clone", "Pokémon", "like Minecraft", "a Mario game", "Among Us but cats", "Fortnite", "Zelda-like", "Harry Potter wizard school", "Clash Royale", "flappy bird", "Poke\u0301mon"]) {
       assert.ok(findIp(t), t);
     }
   });

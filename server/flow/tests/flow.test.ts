@@ -225,6 +225,30 @@ describe("odd answers (review fixes)", () => {
     });
   }
 
+  for (const pitch of ["A Star online Wars space shooter", "A Harry co-op Potter wizard school platformer", "A Poke multiplayer mon collecting adventure"]) {
+    it(`trimming scope creep never assembles an IP name: "${pitch}"`, async () => {
+      const s = new FlowSession("games/x");
+      await s.question();
+      await s.answer(pitch);
+      await s.answer("ok");
+      while (!s.done) await s.answer("");
+      const out = await s.finish();
+      const { findIp } = await import("../src/guard.ts");
+      assert.equal(findIp(out.files["GameSoul.md"]), null, out.gameSoul.pitch);
+      assert.equal(findIp(out.files["plan.json"]), null);
+    });
+  }
+
+  it("scrubIp replaces any field that still names IP", async () => {
+    const { scrubIp } = await import("../src/outputs.ts");
+    const run = await runScript(loadScript("normal"), {});
+    const dirty = { ...run.outputs.gameSoul, pitch: "A Zelda game", mechanics: ["Throw a Poke Ball"], tone: "Like Minecraft" };
+    const clean = scrubIp(dirty, run.session.state);
+    const { findIp } = await import("../src/guard.ts");
+    assert.equal(findIp(JSON.stringify(clean)), null);
+    assert.deepEqual(validate("gamesoul", clean), []);
+  });
+
   it("scope creep typed as the core loop or controls is parked, not written into the brief", async () => {
     const s = new FlowSession("games/x");
     await reach(s, "coreLoop");
