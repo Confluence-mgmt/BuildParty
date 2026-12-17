@@ -32,6 +32,7 @@ import {
   type StyleFrameProvider,
 } from "../../agents/producer/src/index.ts";
 import { AssetBudget, AssetRouter, AssetStyleFrames } from "../../assets/src/index.ts";
+import { SafetyStore } from "../../safety/src/store.ts";
 import { ClaudeConsentClassifier, type ConsentClassifier } from "../../agents/buddy/src/index.ts";
 import {
   ClaudeSprintModel,
@@ -39,6 +40,8 @@ import {
   LocalPreview,
   Playtest,
   sprintPlan,
+  tagFor,
+  versionFolder,
   type PreviewDeployer,
   type Proposal,
   type SprintModel,
@@ -251,6 +254,7 @@ export class PartyAgents implements BuddyGateway {
   private offLive?: () => void;
   private readonly harness: HarnessRunner;
   private readonly builder: PlayBuilder;
+  private readonly safety: SafetyStore;
 
   constructor(
     readonly partyId: string,
@@ -262,9 +266,13 @@ export class PartyAgents implements BuddyGateway {
     const run = deps.live && deps.mergeQueue !== false ? this.withQueue(inner, deps.live) : this.withLive(inner);
     this.harness = storeCommits(run, deps.gameStore, (l) => this.log(l));
     this.builder = deps.builder ?? new DryPlayBuilder();
+    // T-31: buddies and images follow the party's content level (set by the host at /safety/levels/party/:id).
+    this.safety = new SafetyStore(deps.store.sqlite as unknown as ConstructorParameters<typeof SafetyStore>[0]);
+    const contentLevel = () => this.safety.partyLevel(partyId);
     this.hub = new BuddyHub({
       store: new SqliteMemoryStore(deps.store, partyId),
-      modelFor: config.models === "none" ? undefined : (_id, meter) => (config.models === "fake" ? new FakeBuddyModel(meter) : new ClaudeBuddyModel(meter)),
+      modelFor:
+        config.models === "none" ? undefined : (_id, meter) => (config.models === "fake" ? new FakeBuddyModel(meter) : new ClaudeBuddyModel(meter, undefined, { contentLevel })),
     });
   }
 
@@ -697,7 +705,11 @@ export class PartyAgents implements BuddyGateway {
     const models = this.models;
     const base = (this.deps.publicUrl ?? config.publicUrl ?? `http://localhost:${config.port}`).replace(/\/+$/, "");
     const frames: StyleFrameProvider = new AssetStyleFrames({
-      router: new AssetRouter({ gameDir: result.gameDir, budget: new AssetBudget(Math.max(0, st.party.budgetUsd * ASSET_SHARE)) }),
+      router: new AssetRouter({
+        gameDir: result.gameDir,
+        budget: new AssetBudget(Math.max(0, st.party.budgetUsd * ASSET_SHARE)),
+        contentLevel: () => this.safety.partyLevel(this.partyId),
+      }),
       gameDir: result.gameDir,
       urlFor: (f) => `${base}/game-files/${encodeURIComponent(result.slug)}/${f.file.split("/").map(encodeURIComponent).join("/")}`,
     });
@@ -827,7 +839,7 @@ export class PartyAgents implements BuddyGateway {
       gameDir,
       slug,
       store: new FileFeedbackStore(join(config.gamesDir, "..", "playtests", `${slug}.json`)),
-      preview: this.deps.preview ?? new LocalPreview(config.playDir),
+      preview: storedPreview(this.deps.preview ?? new LocalPreview(config.playDir), this.deps.gameStore, config.playDir, (l) => this.log(l)),
       lanes: () => {
         const focus = new Map((this.realize?.plan?.lanes ?? []).map((l) => [l.id, l.focus]));
         return this.link.board().lanes.map((l) => ({ id: l.id, name: l.name, focus: focus.get(l.id) }));
@@ -892,4 +904,26 @@ export function storeCommits(run: HarnessRunner, games: GameStore | undefined, l
 
 export function partyAgents(deps: AgentDeps): BuddyGatewayFactory {
   return (partyId) => new PartyAgents(partyId, deps);
+}
+
+/**
+ * T-29: a frozen playtest version's build also goes into the game store's
+ * object store (bp-v<n>), where the gallery publishes it from. A failure to
+ * store it only logs: the playtest itself goes on (publishing copies the
+ * party folder later if it is still there).
+ */
+export function storedPreview(inner: PreviewDeployer, games: GameStore | undefined, playDir: string, log: (l: string) => void = () => undefined): PreviewDeployer {
+  if (!games?.objects) return inner;
+  return {
+    async deploy(i) {
+      const r = await inner.deploy(i);
+      try {
+        if (games.exists(i.slug)) await games.saveBuild(i.slug, tagFor(i.version), join(playDir, versionFolder(i.slug, i.version)));
+      } catch (e) {
+        log(`could not store the build of ${i.slug} v${i.version}: ${(e as Error).message}`);
+      }
+      return r;
+    },
+    restore: inner.restore ? (x) => inner.restore!(x) : undefined,
+  };
 }

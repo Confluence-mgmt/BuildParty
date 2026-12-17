@@ -210,6 +210,27 @@ describe("ClaudeBuddyModel (fake client)", () => {
     await new ClaudeBuddyModel(new SpendMeter(1), client).chat({ buddyName: "b", friendName: "f", summary: [], turns: [], purpose: "greet", draft: "hi" });
     assert.match(system, /May I\.\.\.\?/);
     assert.match(system, /Originals only/);
+    assert.ok(!/Content level:/.test(system), "no level line unless the party has one");
+  });
+
+  it("T-31: follows the party's content level, read at each call", async () => {
+    const systems: string[] = [];
+    const client = {
+      create: (async (body: { system: { text: string }[] }) => {
+        systems.push(body.system[0].text);
+        return { stop_reason: "end_turn", usage: {}, content: [{ type: "text", text: "hi" }] };
+      }) as unknown as BuddyClient["create"],
+      parse: (async () => ({})) as unknown as BuddyClient["parse"],
+    };
+    let level: "everyone" | "teen" | "mature" = "everyone";
+    const m = new ClaudeBuddyModel(new SpendMeter(1), client, { contentLevel: () => level });
+    const ctx = { buddyName: "b", friendName: "f", summary: [], turns: [], purpose: "greet" as const, draft: "hi" };
+    await m.chat(ctx);
+    level = "mature";
+    await m.chat(ctx);
+    assert.match(systems[0]!, /Content level: Everyone\. .*no blood, no swearing/);
+    assert.match(systems[1]!, /Content level: Mature\./);
+    for (const s of systems) assert.match(s, /Never, at any level: sexual content involving minors/);
   });
 });
 

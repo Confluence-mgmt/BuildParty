@@ -6,6 +6,7 @@ import { ChatPanel } from "./ChatPanel";
 import { NowPanel, PhaseBanner } from "./NowPanel";
 import { PartyPanel } from "./PartyPanel";
 import type { WorldsApi } from "../net/worlds";
+import type { PartyLevelApi } from "../net/safety";
 import type { CalloutsApi } from "../net/callouts";
 import { calloutIsOurs, listenForCallouts, type GameCallout } from "../lib/callout";
 import { CalloutSheet } from "./CalloutSheet";
@@ -31,10 +32,12 @@ export interface PartyScreenProps {
   worlds?: WorldsApi;
   /** T-21: sends call-outs from the game; without it the sheet does not open. */
   callouts?: CalloutsApi;
+  /** T-31: the party's content level (host only). */
+  level?: PartyLevelApi;
 }
 
 /** The lobby: Board, buddy chat and party panel; pure over the view. */
-export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds, callouts }: PartyScreenProps) {
+export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds, callouts, level }: PartyScreenProps) {
   const [tab, setTab] = useState<TabKey>("chat");
   const id = useId();
   // T-21: a call-out from the game (a "Play here" frame or a game tab of this site) opens the sheet.
@@ -66,7 +69,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
         <BoardPanel board={board} me={me} send={send} />
       </>
     ),
-    party: <PartyPanel board={board} me={me} send={send} inviteUrl={inviteUrl} game={view.game} worlds={worlds} />,
+    party: <PartyPanel board={board} me={me} send={send} inviteUrl={inviteUrl} game={view.game} worlds={worlds} level={level} />,
   };
 
   const sheet =

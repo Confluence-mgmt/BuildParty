@@ -254,6 +254,16 @@ export class AuthStore {
     return this.db.select().from(accountMembers).where(eq(accountMembers.accountId, accountId)).orderBy(desc(accountMembers.linkedAt)).all();
   }
 
+  /** Accounts that hold the host seat of a party (T-29: game owners). */
+  hostAccountsOf(partyId: string): string[] {
+    return this.db
+      .select({ a: accountMembers.accountId })
+      .from(accountMembers)
+      .where(and(eq(accountMembers.partyId, partyId), eq(accountMembers.role, "host")))
+      .all()
+      .map((r) => r.a);
+  }
+
   // ------------------------------------------------------------------- oauth
 
   identity(provider: string, providerUserId: string): string | undefined {
