@@ -69,7 +69,7 @@ async function seenStrings(page: Page, obs: Observation): Promise<string> {
   } catch {
     clip = "";
   }
-  return [obs.text, obs.url, ...obs.elements.map((e) => `${e.name} ${e.value ?? ""}`), ...hrefs, clip].join("\n");
+  return [obs.fullText, obs.url, ...obs.elements.map((e) => `${e.name} ${e.value ?? ""}`), ...hrefs, clip].join("\n");
 }
 
 export async function act(page: Page, obs: Observation, action: Action, me: string, chat: GroupChat): Promise<ActResult> {
@@ -125,7 +125,8 @@ export async function act(page: Page, obs: Observation, action: Action, me: stri
         return { ok: true, did };
       }
       case "open_link": {
-        const posted = chat.inbox(me).some((m) => m.text.includes(action.url));
+        // The exact link a friend posted, not a shorter piece of it.
+        const posted = chat.inbox(me).some((m) => (m.text.match(URL_RE) ?? []).some((u) => u.replace(/[.,!?]+$/, "") === action.url));
         if (!posted) return fail(`nobody sent you ${action.url}; open only links from the group chat`);
         await page.goto(action.url, { timeout: 30_000 });
         return { ok: true, did };

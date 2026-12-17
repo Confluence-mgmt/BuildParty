@@ -42,8 +42,7 @@ function findingBlock(f: Finding, shotDir: string): string {
   return lines.join("\n");
 }
 
-export function renderReport(t: Transcript, ff: FindingsFile): string {
-  const name = reportName(t);
+export function renderReport(t: Transcript, ff: FindingsFile, name = reportName(t)): string {
   const shotDir = `${name}`;
   const count = (s: string) => ff.findings.filter((f) => f.severity === s).length;
   const out: string[] = [];

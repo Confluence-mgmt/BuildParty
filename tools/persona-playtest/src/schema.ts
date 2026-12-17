@@ -81,6 +81,9 @@ export const Scenario = z
         slow_method: z.string().default("POST"),
         slow_ms: z.number().int().min(100).max(120_000).default(60_000),
         invite_route: z.string().default("**/invite/**"),
+        /** Screens the seeds' bugs show up on, for scoring calibration. */
+        start_screen: z.string().default("/"),
+        join_screen: z.string().default("/join/"),
       })
       .prefault({}),
   })
@@ -164,8 +167,10 @@ export interface Observation {
   elements: Element[];
   /** Playwright aria snapshot of the page (the accessibility tree), trimmed. */
   aria: string;
-  /** Visible text, trimmed. */
+  /** Visible text for the model: the top and the newest part when long. */
   text: string;
+  /** All visible text, for the content-level check and change detection. */
+  fullText: string;
   /** Busy feedback on screen: a spinner, progress bar, aria-busy or "loading" words. */
   busy: boolean;
   moreBelow: boolean;
@@ -201,6 +206,9 @@ export const ActorResult = z.object({
   outcome: z.enum(["success", "gave_up", "out_of_steps", "out_of_time", "error", "never_started"]),
   scores: Scores.optional(),
   steps: z.number().int(),
+  /** Seconds since the run started when this actor's browser opened and closed. */
+  started_t: z.number().default(0),
+  ended_t: z.number().default(0),
 });
 export type ActorResult = z.infer<typeof ActorResult>;
 
@@ -222,6 +230,8 @@ export const Transcript = z.object({
   target: z.string(),
   content_level: z.string(),
   seeds: z.array(SeedId),
+  /** Where the seeds hook in (the scenario's seed_targets), for scoring calibration. */
+  seed_targets: z.object({ start_screen: z.string(), join_screen: z.string() }).optional(),
   duration_s: z.number(),
   usage: Usage,
   actors: z.array(ActorResult),

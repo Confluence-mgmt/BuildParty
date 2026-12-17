@@ -163,7 +163,7 @@ export function findingsFile(t: Transcript, findings: Finding[], delight: Findin
       })),
   };
   if (t.seeds.length) {
-    const found = t.seeds.filter((id) => seedFound(SEEDS[id], findings));
+    const found = t.seeds.filter((id) => seedFound(SEEDS[id], findings, t.seed_targets));
     file.calibration = { seeds: t.seeds, found, missed: t.seeds.filter((s) => !found.includes(s)), passed: found.length >= Math.min(2, t.seeds.length) };
   }
   return file;

@@ -55,7 +55,13 @@ const LOG = `| Date | Suite | Task | Cost (USD) | Result |
 
 test("spend: the log is read, the $180 stop holds, and runs are appended", () => {
   assert.equal(loggedSpend(LOG), 63);
-  assert.equal(loggedSpend(LOG.replace("about **$63**", "about **$10**")), 24.78, "the summed cells win when larger");
+  // 13.78 + 11 + a pending row with no cap counted at $15.
+  assert.equal(loggedSpend(LOG.replace("about **$63**", "about **$10**")), 39.78, "the summed cells win when larger");
+  assert.equal(
+    loggedSpend(LOG.replace("about **$63**", "about **$10**").replace("| pending | later |", "| pending | later, cap about $40 |")),
+    64.78,
+    "a pending row counts at its stated cap",
+  );
   const f = join(tmp(), "spend-log.md");
   writeFileSync(f, LOG);
   assert.equal(spendGuard(10, f).ok, true);
@@ -68,6 +74,31 @@ test("spend: the log is read, the $180 stop holds, and runs are appended", () =>
   logSpend({ date: "2026-12-18", suite: "persona-playtest first-time-phone", task: "T-55", cost: 4.256, result: "3 findings | 1 high" }, f);
   const rows = readFileSync(f, "utf8").split("\n").filter((l) => l.startsWith("| 2026"));
   assert.equal(rows.at(-1), "| 2026-12-18 | persona-playtest first-time-phone | T-55 | 4.26 | 3 findings / 1 high |");
+  const after = readFileSync(f, "utf8");
+  assert.match(after, /Total metered: \$18\.04\*\*/, "the metered total moves with the new row");
+  assert.match(after, /about \*\*\$67\.26\*\*/, "the stated cumulative total moves with the new row");
+  assert.equal(loggedSpend(after), 67.26);
+});
+
+test("the live runner and calibration stop at the $180 line before any browser starts", async () => {
+  const saved = { key: process.env.ANTHROPIC_API_KEY, live: process.env.PERSONA_LIVE, log: process.env.PERSONA_SPEND_LOG };
+  const f = join(tmp(), "spend-log.md");
+  writeFileSync(f, LOG.replace("$63", "$175"));
+  try {
+    process.env.ANTHROPIC_API_KEY = "test-not-a-key";
+    process.env.PERSONA_LIVE = "1";
+    process.env.PERSONA_SPEND_LOG = f;
+    await assert.rejects(main(["run", "--scenario", "first-time-phone", "--live"]), /spend stop: .*\$175\.00/);
+    await assert.rejects(main(["calibrate", "--live"]), /spend stop/);
+    // Calibration checks its three runs at once: $160 + $6 fits one run, but $160 + $22 passes $180.
+    writeFileSync(f, LOG.replace("$63", "$160"));
+    await assert.rejects(main(["calibrate", "--live"]), /spend stop: .*\$160\.00.*\$22/);
+  } finally {
+    for (const [k, v] of [["ANTHROPIC_API_KEY", saved.key], ["PERSONA_LIVE", saved.live], ["PERSONA_SPEND_LOG", saved.log]] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
 });
 
 test("the live runner refuses without the key or the opt-in", async () => {

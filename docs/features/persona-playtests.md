@@ -64,11 +64,19 @@ the coordinator turns into task briefs. Task: [T-55](../tasks/T-55-persona-playt
   invisible, a request held for 60 s with nothing on screen, and invite
   lookups answering 404. Each runs alone on the scenario whose path it sits
   on; the run passes when at least 2 of the 3 are found, scored by code.
-- **Spend**: live runs need `ANTHROPIC_API_KEY` and `PERSONA_LIVE=1` (the
-  make target sets it), refuse to start when
+- **Spend**: live runs need `ANTHROPIC_API_KEY` and `PERSONA_LIVE=1`.
+  `make persona-playtest` sets `PERSONA_LIVE=1` itself (that make call is
+  the opt-in; `DRY=1` turns it off). A run refuses to start when
   [the spend log](../spend-log.md) plus the scenario's cap would pass the
-  $180 stop, stop when the run's metered cost reaches its cap, and append
-  their row to the spend log.
+  $180 stop (`calibrate` checks its three caps together, $22). Pending rows
+  count at their stated cap, else $15. A run stops when its metered cost
+  reaches its cap, and its row is appended even if the run or the judge
+  breaks half-way; the log's "Total metered" and "about $N" totals move with
+  it. Cost is priced by the model that answered (a server-side fallback can
+  answer from another model). `PERSONA_SPEND_LOG` points the guard at a copy
+  of the log, for tests.
+- **Reports never overwrite**: a second run on the same day gets a time
+  suffix; `rejudge` rewrites a stored run in place.
 
 ## How to test it
 
@@ -78,8 +86,12 @@ the coordinator turns into task briefs. Task: [T-55](../tasks/T-55-persona-playt
   detector and its control, content-level hits, push-to-talk, a host and a
   friend running at once with the invite shared from the screen; the report
   sections and `findings.json` from a fixture transcript; config validation;
-  the spend stop; the live model and judge with a mocked client; and the dry
-  calibration (finds 3 of 3 on the fixture, nothing on a clean run).
+  the spend stop (log parsing, pending rows, totals, and `run --live` /
+  `calibrate --live` refusing at the line before a browser starts); the
+  content check on a page longer than the model's view; exact-link
+  `open_link`; the live model and judge with a mocked client; the seed
+  scorer (screen and words, never repro text); and the dry calibration
+  (finds 3 of 3 on the fixture, no cross-seed hits, nothing on a clean run).
 - `cd tools/persona-playtest && npm run dry-calibration -- <dir>` writes the
   dry calibration reports (the samples in docs/ux-findings were made so).
 - Live (paid, about $5 to $10 a scenario): start the stack with live models

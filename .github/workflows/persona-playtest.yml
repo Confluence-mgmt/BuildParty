@@ -31,26 +31,30 @@ jobs:
     name: persona-playtest (${{ inputs.scenario }})
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # The key itself goes only to the two steps that call Claude; the rest
+    # (checkout, npm ci, playwright install) never sees it.
     env:
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
       SCENARIO: ${{ inputs.scenario }}
     steps:
       - name: Skip without the API key
-        if: env.ANTHROPIC_API_KEY == ''
+        if: env.HAS_KEY != 'true'
         run: |
           echo "::notice title=persona-playtest skipped::ANTHROPIC_API_KEY secret not set; nothing spent."
           echo "Skipped: ANTHROPIC_API_KEY is not set, nothing spent." >> "$GITHUB_STEP_SUMMARY"
-      - if: env.ANTHROPIC_API_KEY != ''
+      - if: env.HAS_KEY == 'true'
         uses: actions/checkout@v4
-      - if: env.ANTHROPIC_API_KEY != ''
+      - if: env.HAS_KEY == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: "22"
       - name: Build the app image
-        if: env.ANTHROPIC_API_KEY != ''
+        if: env.HAS_KEY == 'true'
         run: docker build -t buildparty:persona .
       - name: Start the app with live models
-        if: env.ANTHROPIC_API_KEY != ''
+        if: env.HAS_KEY == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           docker run -d --name bp -p 2567:2567 \
             -e ANTHROPIC_API_KEY -e BUILDPARTY_MODELS=live \
@@ -62,20 +66,22 @@ jobs:
           docker logs bp
           exit 1
       - name: Install Chromium for the personas
-        if: env.ANTHROPIC_API_KEY != ''
+        if: env.HAS_KEY == 'true'
         run: |
           scripts/ci/apt-install.sh --update-only
           cd tools/persona-playtest
           npm ci --no-audit --no-fund --loglevel=error
           npx playwright install --with-deps chromium
       - name: Run the personas
-        if: env.ANTHROPIC_API_KEY != ''
+        if: env.HAS_KEY == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           set -o pipefail
           cp docs/spend-log.md "$RUNNER_TEMP/spend-before.md"
           make persona-playtest SCENARIO="$SCENARIO" TARGET=http://localhost:2567 2>&1 | tee "$RUNNER_TEMP/persona.log"
       - name: Summary
-        if: always() && env.ANTHROPIC_API_KEY != ''
+        if: always() && env.HAS_KEY == 'true'
         run: |
           {
             echo "### persona-playtest: \`$SCENARIO\`"
@@ -88,7 +94,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           docker logs bp > "$RUNNER_TEMP/app.log" 2>&1 || true
       - name: Upload reports, screenshots and logs
-        if: always() && env.ANTHROPIC_API_KEY != ''
+        if: always() && env.HAS_KEY == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: persona-playtest

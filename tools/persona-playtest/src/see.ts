@@ -90,8 +90,11 @@ function collect(selector: string) {
   }
   w.__ppRefs = refs;
   const text = (document.body?.innerText ?? "").replace(/\n{3,}/g, "\n\n").trim();
+  // Busy = a real progress element, or loading words in a status or live region
+  // (ordinary page text that says "building" doesn't count).
+  const live = Array.from(document.querySelectorAll("[role=status],[aria-live]:not([aria-live=off])")).map((e) => (e as HTMLElement).innerText).join("\n");
   const busy = !!document.querySelector("[aria-busy=true],progress,[role=progressbar],.spinner,[data-loading=true]") ||
-    /\b(loading|working on it|building|please wait|connecting|exporting|saving)\b|\u2026$/im.test(text.slice(0, 4000));
+    /\b(loading|working on it|building|please wait|connecting|exporting|saving)\b|\u2026/i.test(live);
   const moreBelow = document.documentElement.scrollHeight - (window.scrollY + vh) > 40;
   return { elements: out, text, busy, moreBelow };
 }
@@ -113,10 +116,11 @@ export async function observe(page: Page, opts: { screenshot?: boolean } = {}): 
   } catch {
     aria = "(accessibility tree not available)";
   }
-  const text = got.text.slice(0, 3000);
+  // The model gets the top and the newest (bottom) text; checks get all of it.
+  const text = got.text.length <= 3000 ? got.text : `${got.text.slice(0, 1000)}\n…\n${got.text.slice(-2000)}`;
   const signature = createHash("sha1")
     .update(page.url())
-    .update(text)
+    .update(got.text)
     .update(JSON.stringify(got.elements.map((e) => [e.role, e.name, e.value, e.disabled, e.checked])))
     .digest("hex");
   const screenshot = opts.screenshot === false ? Buffer.alloc(0) : await page.screenshot({ type: "jpeg", quality: 60 });
@@ -126,6 +130,7 @@ export async function observe(page: Page, opts: { screenshot?: boolean } = {}): 
     elements: got.elements,
     aria: aria.slice(0, 4000),
     text,
+    fullText: got.text,
     busy: got.busy,
     moreBelow: got.moreBelow,
     signature,

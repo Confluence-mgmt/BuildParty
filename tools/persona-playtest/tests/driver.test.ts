@@ -106,6 +106,16 @@ test("content above the party's level is an automatic finding; the persona's own
   assert.equal(t.actors[0].device, "tablet");
 });
 
+test("the content check reads the whole page, not just the part the model is shown", async () => {
+  const s = scenario({ start_path: "/party/p1?name=Max&edgy=1&long=1", actors: [{ as: "max", persona: "kid-everyone", name: "Max" }] });
+  const model = new ScriptedModel([{ thought: "lol", notes: [], action: { type: "done", outcome: "success" } }]);
+  const t = await runScenario(s, { ...base(), outDir: tmp(), model });
+  assert.ok(!model.seen[0].text.includes("blood"), "the model's view is cut in the middle");
+  const v = t.steps[0].notes.find((n) => n.kind === "content_violation");
+  assert.ok(v?.auto, JSON.stringify(t.steps[0].notes));
+  assert.match(v!.text, /blood/);
+});
+
 test("push-to-talk: speak holds the on-screen mic and the page hears the words", async () => {
   const s = scenario({ start_path: "/party/p1?name=Max", actors: [{ as: "max", persona: "kid-everyone", name: "Max" }] });
   const model = new ScriptedModel([
@@ -134,8 +144,32 @@ test("host and friend run at once; the friend joins from the link the host share
   assert.match(t.chat[0].text, /\/join\/tok\d+abcdef/);
   const benSteps = t.steps.filter((x) => x.actor === "ben");
   assert.equal(benSteps[0].action.type, "open_link");
-  // Concurrent, not one after the other: Ben starts before the host's run ends.
-  const hostEnd = Math.max(...t.steps.filter((x) => x.actor === "host").map((x) => x.t));
-  assert.ok(benSteps[0].t <= hostEnd + 3, `ben started at ${benSteps[0].t}, host ended at ${hostEnd}`);
+  // Concurrent, not one after the other: the two runs overlap in time.
+  assert.ok(ben.started_t < host.ended_t, `ben started at ${ben.started_t}, host ended at ${host.ended_t}`);
+  assert.ok(host.started_t < ben.ended_t, `host started at ${host.started_t}, ben ended at ${ben.ended_t}`);
   assert.equal(ben.device, "phone");
+});
+
+test("open_link takes only the exact link from the chat, not a piece of it", async () => {
+  const s = scenario({
+    id: "fixture-party",
+    actors: [
+      { as: "host", persona: "party-host", name: "Priya" },
+      { as: "ben", persona: "party-friend", name: "Ben", start: "invite" },
+    ],
+  });
+  let tried = "";
+  const ben = new ScriptedModel([
+    (t) => {
+      const link = /https?:\/\/\S+/.exec(t.chat.map((m) => m.text).join(" "))![0].replace(/[.,!?]+$/, "");
+      tried = link.slice(0, link.lastIndexOf("/") + 1);
+      return { thought: "shorter", notes: [], action: { type: "open_link", url: tried } };
+    },
+    { thought: "ok", notes: [], action: { type: "done", outcome: "gave_up" } },
+  ]);
+  const t = await runScenario(s, { ...base(), outDir: tmp(), model: (a, p) => (a.as === "ben" ? ben : heuristicFor(p)) });
+  const first = t.steps.find((x) => x.actor === "ben")!;
+  assert.equal(first.ok, false, JSON.stringify(first));
+  assert.match(first.error ?? "", /nobody sent you/);
+  assert.ok(tried.endsWith("/join/"), tried);
 });

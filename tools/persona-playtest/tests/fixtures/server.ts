@@ -47,13 +47,15 @@ function lobby(url: URL, origin: string) {
   const name = url.searchParams.get("name") ?? "friend";
   const token = url.searchParams.get("token");
   const edgy = url.searchParams.get("edgy") === "1";
+  // ?long=1 buries the buddy's line in the middle of a long page, past what the model is shown.
+  const filler = url.searchParams.get("long") === "1" ? `<p data-testid="tid-filler">${"Rules of the party room. ".repeat(140)}</p>` : "";
   const invite = token ? `${origin}/join/${token}` : "";
   return page(
     "Your lobby",
     `<h1 data-testid="tid-lobby">Your lobby</h1>
      <p>Hi ${name}! Your buddy is here.</p>
      ${invite ? `<p data-testid="tid-invite">Your invite link: <a href="${invite}">${invite}</a></p><button data-testid="tid-copy" id="copy">Copy invite link</button>` : ""}
-     <p id="buddy" data-testid="tid-buddy">${edgy ? "Buddy: ok! the zombie is covered in blood." : "Buddy: What game should we make?"}</p>
+     ${filler}<p id="buddy" data-testid="tid-buddy">${edgy ? "Buddy: ok! the zombie is covered in blood." : "Buddy: What game should we make?"}</p>${filler}
      <label>Tell your buddy <input id="msg" data-testid="tid-msg"></label>
      <button id="send" data-testid="tid-send">Send</button>
      <button id="mic" data-testid="tid-mic" aria-label="Hold to talk">Mic</button>`,

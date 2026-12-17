@@ -20,6 +20,9 @@ const PRICES: Record<string, [number, number, number, number]> = {
   "claude-sonnet-5-5": [2, 10, 0.1, 2.5],
   "claude-haiku-5-5": [0.1, 0.5, 0.01, 0.125],
   "claude-opus-5-5": [4, 20, 0.2, 5],
+  // Server-side fallbacks may answer from another model; price by res.model.
+  "claude-sonnet-5": [2, 10, 0.2, 2.5],
+  "claude-opus-5": [5, 25, 0.5, 6.25],
 };
 
 export function costOf(model: string, u: Partial<Usage>): number {
@@ -171,7 +174,7 @@ export class ClaudePersona implements PersonaModel {
         },
       ],
     });
-    const usage = usageOf(this.model, res.usage);
+    const usage = usageOf(res.model ?? this.model, res.usage);
     const call = res.content.find((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use" && b.name === "act");
     if (res.stop_reason === "refusal" || !call) {
       return {
@@ -179,7 +182,14 @@ export class ClaudePersona implements PersonaModel {
         decision: Decision.parse({ thought: "(the model gave no action this turn)", action: { type: "wait", seconds: 2 } }),
       };
     }
-    const raw = ActInput.parse(call.input);
+    const input = ActInput.safeParse(call.input);
+    if (!input.success) {
+      return {
+        usage,
+        decision: Decision.parse({ thought: "(the model's action did not fit the tool; waiting)", action: { type: "wait", seconds: 2 } }),
+      };
+    }
+    const raw = input.data;
     const clamp = (n: number) => Math.min(5, Math.max(1, Math.round(n)));
     const parsed = Decision.safeParse({
       ...raw,
@@ -222,7 +232,7 @@ export class ClaudeJudge {
       output_config: { format: { type: "json_schema", schema: (({ $schema: _drop, ...rest }) => rest)(z.toJSONSchema(Rejudged) as Record<string, unknown>) } },
       messages: [{ role: "user", content: `Scenario: ${t.title}. Outcomes: ${outcomes}.\nFindings:\n${JSON.stringify(evidence, null, 1)}` }],
     });
-    const usage = usageOf(this.model, res.usage);
+    const usage = usageOf(res.model ?? this.model, res.usage);
     const text = res.content.find((b): b is Anthropic.TextBlock => b.type === "text")?.text ?? "";
     const parsed = Rejudged.safeParse((() => { try { return JSON.parse(text); } catch { return null; } })());
     if (!parsed.success) return { findings, usage };

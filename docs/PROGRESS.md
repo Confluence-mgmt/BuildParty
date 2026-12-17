@@ -374,6 +374,10 @@ restore work. Models are mocked: CI spends $0. Local run Dec 17 2026: 2.9 min.
   because tsx adds a `__name` helper that doesn't exist in the page.
 - New personas (a remixer, a Roblox fan) are a new `.md` plus a scenario JSON;
   `config.test.ts` pins the current scenario list, update it there.
+- Spend: a live run logs its row in a `finally`, so a crash still records
+  what it cost; pending rows in the spend log count at their cap (else $15).
+  Seed matchers read only a finding's title, quote and screen, never repro
+  steps (repro text always mentions invites and waits).
 
 ## T-41: rate limits, notes for the next worker
 

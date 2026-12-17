@@ -10,9 +10,26 @@ export interface Seed {
   id: SeedId;
   what: string;
   apply(ctx: BrowserContext, s: Scenario): Promise<void>;
-  /** A finding matches when its kind is listed and its text hits the pattern. */
-  matches: { kinds: Finding["kind"][]; text: RegExp };
+  /**
+   * A finding counts as "found it" when its kind is listed, the persona's own
+   * words (title and quote, never the generated repro) hit the pattern, and
+   * it sits where the bug is.
+   */
+  matches: { kinds: Finding["kind"][]; text: RegExp; where: (f: Finding, at: SeedPlaces) => boolean };
 }
+
+export interface SeedPlaces {
+  start_screen: string;
+  join_screen: string;
+}
+
+const pathOf = (url: string) => {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return "";
+  }
+};
 
 /** Makes the primary button see-through (opacity 0) as soon as it renders. */
 function hidePrimary(label: string) {
@@ -34,7 +51,12 @@ export const SEEDS: Record<SeedId, Seed> = {
     async apply(ctx, s) {
       await ctx.addInitScript({ content: pageScript(hidePrimary, s.seed_targets.primary_button) });
     },
-    matches: { kinds: ["missing", "dead_end", "confusion"], text: /button|start|can'?t find|don'?t see|nothing (to|i can) (tap|click)|no way (in|forward|to start)/i },
+    // On the screen the persona starts from, saying it can't find the way in.
+    matches: {
+      kinds: ["missing", "dead_end", "confusion"],
+      text: /button|start|can'?t find|don'?t see|nothing (to|i can) (tap|click)|no way (in|forward|to start)/i,
+      where: (f, at) => pathOf(f.url) === at.start_screen,
+    },
   },
   "silent-wait": {
     id: "silent-wait",
@@ -47,7 +69,12 @@ export const SEEDS: Record<SeedId, Seed> = {
         await route.fallback().catch(() => undefined);
       });
     },
-    matches: { kinds: ["slow_wait", "confusion", "dead_end"], text: /wait|nothing (is )?happen|no (visible )?change|frozen|stuck|loading|slow/i },
+    // A wait finding, anywhere before the join screen (the held request is the party start).
+    matches: {
+      kinds: ["slow_wait", "confusion", "dead_end"],
+      text: /\bwait|nothing('s| is)? happen|no (visible )?change|frozen|loading|slow|took \d+ s/i,
+      where: (f, at) => (f.kind === "slow_wait" || /\bwait|took \d+ s|nothing('s| is)? happen/i.test(f.title)) && !pathOf(f.url).startsWith(at.join_screen),
+    },
   },
   "broken-invite": {
     id: "broken-invite",
@@ -59,15 +86,22 @@ export const SEEDS: Record<SeedId, Seed> = {
           : route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "not found" }) }),
       );
     },
-    matches: { kinds: ["dead_end", "missing", "confusion", "error"], text: /invite|link|join|expired|doesn'?t work|not found|broken|can'?t get in/i },
+    // On the join screen a friend lands on from the invite link.
+    matches: {
+      kinds: ["dead_end", "missing", "confusion", "error"],
+      text: /invite|link|join|expired|doesn'?t work|not found|broken|can'?t get in|stuck|nothing/i,
+      where: (f, at) => pathOf(f.url).startsWith(at.join_screen),
+    },
   },
 };
 
-export function seedFound(seed: Seed, findings: Finding[], actorsTouched?: Set<string>): boolean {
-  return findings.some(
-    (f) =>
-      seed.matches.kinds.includes(f.kind) &&
-      seed.matches.text.test(`${f.title} ${f.quote} ${f.repro.join(" ")}`) &&
-      (!actorsTouched || actorsTouched.has(f.actor)),
-  );
+export const DEFAULT_PLACES: SeedPlaces = { start_screen: "/", join_screen: "/join/" };
+
+export function seedFound(seed: Seed, findings: Finding[], at: SeedPlaces = DEFAULT_PLACES): boolean {
+  return findings.some((f) => seed.matches.kinds.includes(f.kind) && seed.matches.text.test(`${f.title} ${f.quote}`) && seed.matches.where(f, at));
+}
+
+/** The findings that count for this seed (for the calibration table). */
+export function seedEvidence(seed: Seed, findings: Finding[], at: SeedPlaces = DEFAULT_PLACES): Finding[] {
+  return findings.filter((f) => seedFound(seed, [f], at));
 }

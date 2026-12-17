@@ -28,6 +28,8 @@ export interface RunOptions {
   settleMs?: number;
   now?: () => Date;
   log?: (line: string) => void;
+  /** Paid usage is added here as it happens (so a broken run still reports its cost). */
+  meter?: Usage;
 }
 
 const ACTIONS_THAT_EXPECT_A_RESPONSE = new Set<Action["type"]>(["click", "type", "speak", "press", "open_link"]);
@@ -89,8 +91,9 @@ async function runActor(browser: Browser, s: Scenario, actor: Actor, persona: Pe
   const history: string[] = [];
   const log = o.log ?? (() => undefined);
   const elapsed = () => (Date.now() - sh.t0) / 1000;
+  const started_t = elapsed();
   const result = (outcome: ActorResult["outcome"], steps: number, scores?: ActorResult["scores"]): ActorResult => ({
-    as: actor.as, persona: persona.id, name: actor.name, device, outcome, steps, scores,
+    as: actor.as, persona: persona.id, name: actor.name, device, outcome, steps, scores, started_t, ended_t: elapsed(),
   });
 
   try {
@@ -130,7 +133,7 @@ async function runActor(browser: Browser, s: Scenario, actor: Actor, persona: Pe
       const unchangedFor = (Date.now() - lastChange) / 1000;
 
       // Automatic findings: content level first, then silent waits and dead ends.
-      const hits = contentHits(obs.text, words, typed).filter((w) => !flaggedWords.has(w));
+      const hits = contentHits(obs.fullText, words, typed).filter((w) => !flaggedWords.has(w));
       if (hits.length) {
         hits.forEach((w) => flaggedWords.add(w));
         notes.push({ kind: "content_violation", text: `Above the "${s.content_level}" level on screen: ${hits.join(", ")}.`, auto: true });
@@ -223,7 +226,7 @@ export async function runScenario(s: Scenario, o: RunOptions): Promise<Transcrip
   const sh: Shared = {
     t0: Date.now(),
     chat: makeChat(),
-    usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, cost_usd: 0 },
+    usage: o.meter ?? { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, cost_usd: 0 },
     stop: {},
     steps: [],
   };
@@ -245,8 +248,9 @@ export async function runScenario(s: Scenario, o: RunOptions): Promise<Transcrip
       target: o.target,
       content_level: s.content_level,
       seeds: o.seeds ?? [],
+      seed_targets: { start_screen: s.seed_targets.start_screen, join_screen: s.seed_targets.join_screen },
       duration_s: Math.round((Date.now() - sh.t0) / 1000),
-      usage: { ...sh.usage, cost_usd: Math.round(sh.usage.cost_usd * 10000) / 10000 },
+      usage: sh.usage,
       actors,
       steps: sh.steps.sort((a, b) => a.t - b.t),
       chat: sh.chat.all(),
