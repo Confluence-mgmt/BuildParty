@@ -18,6 +18,8 @@ export type Stage =
   | "editing" // the friend said no: waiting for what to change
   | "reaction" // relayed someone's card, waiting for a quick reaction
   | "collect" // leader mode, non-leader: collecting add-ons and worries
+  | "offer" // T-32b: joined mid-session, offered an open lane or the playtester role
+  | "scope" // T-32b: the Producer flagged a request as scope creep; waiting for smaller / later
   | "idle";
 
 /** A card the buddy has drafted but not posted. Never posted without a yes. */
@@ -65,6 +67,10 @@ export interface BuddyData {
   asks: number;
   /** T-16: the classifier was unsure once and the buddy re-asked in simpler words. */
   simpler?: boolean;
+  /** T-32b: the friend took the playtester role (joined mid-session). */
+  role?: "playtester";
+  /** T-32b: a request the Producer flagged as scope creep, waiting for the friend's choice. */
+  scope?: { ask: string; items: string[]; smaller: string; scope: string };
 }
 
 export interface BuddyRecord {

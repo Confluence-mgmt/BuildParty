@@ -10,6 +10,9 @@ import { STEP_ORDER, VIBES, FlowSession, type Question, type StepId } from "../.
 import { findCreep, findIp } from "../../../flow/src/guard.ts";
 import { genreById } from "../../../flow/src/kits.ts";
 import { decideConsent, type ConsentClassifier } from "./consent.ts";
+import { partyActions } from "./asks.ts";
+import { catchUp, isMidSession, laneAsked, wantsPlaytester } from "./catchup.ts";
+import { readScopeChoice, scopeFlag, scopeLog, scopeQuestion } from "../../producer/src/scope.ts";
 import { explainEvent, explainNotice } from "./explain.ts";
 import { addTurn, note, type BuddyRecord, type Draft, type Relay, type Stage } from "./memory.ts";
 import type { BuddyModel, ModelContext, RouteIntent, SpendMeter } from "./model.ts";
@@ -108,6 +111,9 @@ export class Buddy {
       await this.resume();
       return;
     }
+    // T-32b: joining a party that is already under way: a 30-second catch-up from the Board first.
+    const st = this.deps.port.state();
+    if (isMidSession(st, this.memberId)) return this.catchUpGreet();
     const draft = `Hi ${this.friendName}, I'm ${this.buddyName}, your buddy for this party. ${WARMUP}`;
     const line = this.clean(await this.ask((m) => m.chat({ ...this.ctx(), purpose: "greet", draft })), draft);
     this.set("warmup");
@@ -131,8 +137,101 @@ export class Buddy {
         return this.reaction(text);
       case "collect":
         return this.collect(text);
+      case "offer":
+        return this.offer(text);
+      case "scope":
+        return this.scopeAnswer(text);
       case "idle":
         return this.idle(text);
+    }
+  }
+
+  // ------------------------------------------------------------ T-32b: mid-session join
+
+  /** Hi, the catch-up, and an offer: an open lane or the playtester role (ideate: an idea or a vote). */
+  private async catchUpGreet(): Promise<void> {
+    const st = this.deps.port.state();
+    const c = catchUp(st, this.memberId);
+    note(this.rec, `Joined mid-session (${st.party.phase})`);
+    await this.say(`Hi ${this.friendName}, ${this.buddyName} here. ${c.text}`);
+    // Still picking an idea: the usual warm-up leads to their own pitch.
+    this.set(c.playtester ? "offer" : "warmup");
+  }
+
+  /** The answer to the catch-up's offer. Anything else is ordinary chat. */
+  private async offer(text: string): Promise<void> {
+    const st = this.deps.port.state();
+    const open = st.lanes.filter((l) => !l.ownerId || l.ownerId === "director");
+    const lane = laneAsked(text, open.map((l) => ({ id: l.id, name: l.name }))) ?? laneAsked(text, st.lanes.map((l) => ({ id: l.id, name: l.name })));
+    if (lane) {
+      const claim = partyActions.get(st.party.id).claimLane;
+      const r = claim ? claim(this.memberId, lane.id) : await this.apply({ type: "claimLane", input: { memberId: this.memberId, laneId: lane.id } });
+      if (r.ok) {
+        this.set("idle");
+        note(this.rec, `Took the ${lane.name} lane`);
+        await this.say(`Done: you direct ${lane.name} now. Its next tasks are yours to steer; tell me what you'd change.`);
+      } else if (r.error?.code === "lane-taken") {
+        await this.say(`Someone just took ${lane.name}. ${open.length > 1 ? `Still open: ${open.filter((l) => l.id !== lane.id).map((l) => l.name).join(", ")}.` : 'Say "playtester" to try each build first instead.'}`);
+      } else {
+        this.set("idle");
+        await this.say(`I couldn't give you ${lane.name} (${r.error?.message ?? "not right now"}). You can tap Claim on the Board's Lanes, or say "playtester".`);
+      }
+      return;
+    }
+    if (wantsPlaytester(text)) {
+      this.rec.data.role = "playtester";
+      this.set("idle");
+      note(this.rec, "Playtester");
+      const built = st.party.phase === "play";
+      await this.say(built ? "You're our playtester! Open the play link and tell me what feels off; I'll pass it to the group." : "You're our playtester! I'll ping you as soon as there's a build to try.");
+      return;
+    }
+    this.set("idle");
+    return this.idle(text);
+  }
+
+  // ------------------------------------------------------------ T-32b: scope creep
+
+  /** A friend's request bigger than the GameSoul: the Producer offers a smaller version now or a later sprint. */
+  private async scopeCheck(text: string): Promise<boolean> {
+    const st = this.deps.port.state();
+    if (st.party.phase === "lobby" || st.party.phase === "ideate") return false; // the Director parks creep in Later there
+    const f = scopeFlag(text, scopeLog.soul(st.party.id));
+    if (!f) return false;
+    this.rec.data.scope = f;
+    this.set("scope");
+    await this.say(scopeQuestion(f));
+    return true;
+  }
+
+  private async scopeAnswer(text: string): Promise<void> {
+    const f = this.rec.data.scope;
+    const choice = readScopeChoice(text);
+    if (!f) {
+      this.set("idle");
+      return this.idle(text);
+    }
+    if (!choice) {
+      await this.say(`Say "a" for the smaller version now (${f.smaller}), or "b" to park it for a later sprint.`);
+      return;
+    }
+    const partyId = this.deps.port.state().party.id;
+    scopeLog.record(partyId, { at: Date.now(), memberId: this.memberId, ask: f.ask, items: f.items, choice, ...(choice === "smaller" ? { smaller: f.smaller } : {}) });
+    this.rec.data.scope = undefined;
+    this.set("idle");
+    note(this.rec, `Scope: ${f.items.join(", ")} -> ${choice}`);
+    if (choice === "later") {
+      await this.say(`Parked for a later sprint: ${f.items.join(", ")}. It's on the record, so it comes back when we plan the next one.`);
+    } else if (choice === "dropped") {
+      await this.say("OK, dropped. Tell me anything else you'd change.");
+    } else {
+      // The smaller version becomes their idea card (choosing it was the yes).
+      const r = await this.apply({ type: "addCard", input: { authorId: this.memberId, kind: "idea", title: fit(`Smaller: ${f.smaller}`, 60), oneLine: fit(f.smaller, 200), links: [] } });
+      if (r.ok) {
+        const e = r.events.find((x) => x.type === "card-added");
+        if (e && e.type === "card-added") this.rec.data.posted.push(e.cardId);
+      }
+      await this.say(r.ok ? `On the Board as an idea: ${f.smaller}. The rest is parked for later.` : `Noted: ${f.smaller}. I couldn't put it on the Board just now.`);
     }
   }
 
@@ -151,6 +250,9 @@ export class Buddy {
     const tasks = this.deps.port.state().tasks;
     const text = explainEvent(e, (id) => tasks.find((t) => t.id === id)?.title);
     if (text) await this.say(text);
+    if (e.type === "phase-started" && e.phase === "play" && this.rec.data.role === "playtester") {
+      await this.say("You're our playtester: try it first and tell me the one thing you'd change.");
+    }
   }
 
   async notice(n: NoticeInput): Promise<void> {
@@ -591,6 +693,7 @@ export class Buddy {
       await this.say(this.phaseLine());
       return;
     }
+    if (intent !== "objection" && (intent !== "smalltalk" || /\b(add|make it|let'?s|can we|could we|should|want|need)\b/i.test(text)) && (await this.scopeCheck(text))) return;
     if (intent === "idea" || intent === "addon" || intent === "objection") {
       return this.draftFree(text, intent === "objection", r?.point, "idle");
     }
@@ -635,6 +738,8 @@ export class Buddy {
       return;
     }
     if (this.stage === "collect") return this.startCollect();
+    if (this.stage === "scope" && d.scope) return void (await this.say(scopeQuestion(d.scope)));
+    if (this.stage === "offer") return this.catchUpGreet();
     await this.flush();
   }
 }

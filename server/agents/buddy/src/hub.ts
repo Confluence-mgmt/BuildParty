@@ -3,9 +3,11 @@
 // memory). Work for one member runs one call at a time, in order.
 import type { Card } from "@buildparty/protocol";
 import { Buddy } from "./buddy.ts";
-import { DEFAULT_MAX_TURNS, InMemoryStore, newRecord, type MemoryStore } from "./memory.ts";
+import { addTurn, DEFAULT_MAX_TURNS, InMemoryStore, newRecord, type MemoryStore } from "./memory.ts";
 import { SpendMeter, type BuddyModel } from "./model.ts";
 import { portFromLink, type BoardEvent, type BoardPort, type BuddyGateway, type NoticeInput, type PartyLink } from "./types.ts";
+import { chatAsks } from "./asks.ts";
+import { budgets, withCost } from "../../../budget/src/registry.ts";
 
 /** Per-member cap when there is no Board to read a budget from (tests, tools) [guess]. */
 export const DEFAULT_CAP_USD = 0.5;
@@ -54,12 +56,23 @@ export class BuddyHub implements BuddyGateway {
     return this.port;
   }
 
+  /** The party (from the Board), for its budget meter and chat asks. */
+  private partyId(): string | undefined {
+    try {
+      return this.port?.state().party.id;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Run fn for one member after anything already queued for them; save afterwards. */
   private run(memberId: string, fn: (b: Buddy) => Promise<void>): Promise<void> {
     const prev = this.chains.get(memberId) ?? Promise.resolve();
+    const partyId = this.partyId();
     const next = prev
       .catch(() => undefined)
-      .then(async () => {
+      // T-32b: this buddy's model calls are charged to its friend on the party's meter.
+      .then(() => withCost({ partyId, agent: "buddy", memberId }, async () => {
         const b = await this.buddy(memberId);
         this.meters.get(memberId)!.capUsd = this.capFor();
         try {
@@ -68,7 +81,7 @@ export class BuddyHub implements BuddyGateway {
           b.rec.spentUsd = this.meters.get(memberId)!.spentUsd;
           await this.store.save(b.rec);
         }
-      });
+      }));
     this.chains.set(memberId, next);
     return next;
   }
@@ -107,6 +120,12 @@ export class BuddyHub implements BuddyGateway {
 
   attach(link: PartyLink): void {
     this.port = portFromLink(link);
+    // T-32b: the budget meter speaks through the buddies and keeps a Budget status line on the Board.
+    budgets.attach(link.partyId, {
+      board: () => link.board(),
+      say: (memberId, text) => void this.say(memberId, text).catch(() => undefined),
+      status: (text, pct) => void link.act("pushStatus", { agent: "Budget", text: text.slice(0, 280), pct }),
+    });
   }
 
   onMemberJoined(memberId: string): Promise<void> {
@@ -114,7 +133,23 @@ export class BuddyHub implements BuddyGateway {
   }
 
   onChat(memberId: string, text: string): Promise<void> {
-    return this.run(memberId, (b) => b.hear(text));
+    return this.run(memberId, async (b) => {
+      // T-32b: another agent's question to this friend (the Director about a friend's lanes, a cost estimate) reads the line first.
+      const partyId = this.partyId();
+      for (const a of partyId ? chatAsks.for(partyId, memberId) : []) {
+        let took = false;
+        try {
+          took = await a.hear(text);
+        } catch {
+          took = false;
+        }
+        if (took) {
+          addTurn(b.rec, { who: "friend", text }, this.o.maxTurns ?? DEFAULT_MAX_TURNS);
+          return;
+        }
+      }
+      await b.hear(text);
+    });
   }
 
   say(memberId: string, text: string): Promise<void> {

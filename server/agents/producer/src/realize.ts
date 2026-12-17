@@ -18,7 +18,12 @@ import { nearestStyle, stylesFor } from "../../../flow/src/style.ts";
 import type { BuildPlan, GameSoul, StyleBible } from "../../../flow/src/types.ts";
 import { validate } from "../../../flow/src/schema.ts";
 import { carryDirectorLines } from "./handoff.ts";
-import { boardTaskId, HarnessAdapter, type HarnessRunner } from "./adapter.ts";
+import { boardTaskId, HarnessAdapter, laneAgent, type HarnessRunner } from "./adapter.ts";
+import { existsSync, readFileSync } from "node:fs";
+import { admitted, budgets, meteredRunner, usd, withCost } from "../../../budget/src/index.ts";
+import { chatAsks, partyActions } from "../../buddy/src/asks.ts";
+import { readConsent } from "../../buddy/src/words.ts";
+import { scopeLog } from "./scope.ts";
 import { ArtDirector, presetOption, type ArtDirectorModel, type StyleFrame, type StyleFrameProvider, type StyleOption } from "./art-director.ts";
 import { Producer, type MemberInterest, type PartyPlan, type ProducerModel } from "./producer.ts";
 import type { ActionResult, IdeateResult, RealizeEvent, RealizeLink, Settled } from "./types.ts";
@@ -87,20 +92,51 @@ export class RealizeSession {
   private art: ArtDirector;
   private producer: Producer;
   private now: () => number;
+  /** T-32b: lanes whose friend left: who left, and whether the host kept them for later. */
+  readonly paused = new Map<string, { memberId: string; name: string; kept: boolean }>();
+  /** Members' names as last seen (a friend who left is no longer on the Board). */
+  private names = new Map<string, string>();
+  /** T-32b: asset costs already on the meter (a reused style frame is not charged twice). */
+  private charged = new Set<string>();
+  /** T-32b: the cost estimate waiting for the host's yes, if any. */
+  costAsk?: string;
 
   constructor(private o: RealizeOptions) {
     this.art = new ArtDirector(o.artDirector, o.frames);
     this.producer = new Producer(o.producer);
     this.now = o.now ?? Date.now;
+    const partyId = o.link.partyId;
+    // The meter reads the host's budget from the Board (the party's buddies attach it too).
+    if (!budgets.party(partyId).hooks.board) budgets.attach(partyId, { board: () => o.link.board() });
     if (o.harness) {
-      this.adapter = new HarnessAdapter(o.link, { gameDir: o.gameDir, outDir: o.harness.outDir, runner: o.harness.runner, emit: (e) => this.emit(e) });
+      // T-32b: each task's cost goes on the party's meter; at 100% of the budget new tasks wait for the host to raise it.
+      const runner = meteredRunner(
+        admitted(o.harness.runner, partyId, (c) => {
+          const lane = this.board().lanes.find((l) => l.id === c.laneId);
+          this.o.link.act("pushStatus", { agent: laneAgent(c.laneId), text: `${lane?.name ?? c.laneId}: waiting for budget (the host can raise it)`.slice(0, 280), pct: 0 });
+        }),
+        partyId,
+      );
+      this.adapter = new HarnessAdapter(o.link, { gameDir: o.gameDir, outDir: o.harness.outDir, runner, emit: (e) => this.emit(e), paused: (laneId) => this.paused.has(laneId) });
     }
+    // T-32b: the buddies record scope choices next to this game; a buddy's lane claim goes through realize.
+    scopeLog.register(partyId, { gameDir: o.gameDir, soul: () => this.soul });
+    partyActions.set(partyId, { claimLane: (memberId, laneId) => this.claim(memberId, laneId) });
+  }
+
+  /** Runs fn with model spend charged to this party (the Producer, unless fn says otherwise). */
+  private cost<T>(fn: () => T, agent: "producer" | "art-director" = "producer"): T {
+    return withCost({ partyId: this.o.link.partyId, agent }, fn);
   }
 
   // ---------------------------------------------------------------- questions
 
   /** Feeds the picked idea to T-06's ideate steps, then opens the first realize vote. */
   async start(): Promise<void> {
+    return this.cost(() => this.startNow());
+  }
+
+  private async startNow(): Promise<void> {
     if (this.stage !== "idle") throw new Error("realize already started");
     this.flow = new FlowSession(this.o.game, this.o.flowModel);
     // A party flow: co-op and multiplayer answers are expected, not parked (T-15).
@@ -150,10 +186,15 @@ export class RealizeSession {
     if (q.step === "artStyle") {
       const kit = kitBySlug(String(this.flow.state.answers.kit));
       const dim = kit?.dim ?? "2d";
-      const { options: opts, frames } = await this.art.options(
-        { pitch: String(this.flow.state.answers.pitch ?? ""), tone: String(this.flow.state.answers.tone ?? ""), kitLabel: kit?.label ?? "", dim, presets: stylesFor(dim) },
-        q.recommended,
+      const { options: opts, frames } = await this.cost(
+        () =>
+          this.art.options(
+            { pitch: String(this.flow.state.answers.pitch ?? ""), tone: String(this.flow.state.answers.tone ?? ""), kitLabel: kit?.label ?? "", dim, presets: stylesFor(dim) },
+            q.recommended,
+          ),
+        "art-director",
       );
+      this.chargeAssets(frames, "style frames");
       this.styleOptions = opts;
       options = opts.map((s) => ({ id: s.id, label: s.label }));
       recommended = "s1";
@@ -171,6 +212,10 @@ export class RealizeSession {
 
   /** A member's vote: a letter, an option id, their own words, or "ok" for the default. */
   async vote(memberId: string, text: string): Promise<VoteReply> {
+    return this.cost(() => this.voteNow(memberId, text));
+  }
+
+  private async voteNow(memberId: string, text: string): Promise<VoteReply> {
     const open = this.open;
     if (!open) return { ok: false, note: "There is no question open right now." };
     if (!this.board().members.some((m) => m.id === memberId)) return { ok: false, note: "Only party members vote." };
@@ -183,6 +228,10 @@ export class RealizeSession {
 
   /** The host (or the leader in leader mode) settles the open question now. */
   async lock(actorId: string, text: string): Promise<VoteReply> {
+    return this.cost(() => this.lockNow(actorId, text));
+  }
+
+  private async lockNow(actorId: string, text: string): Promise<VoteReply> {
     const open = this.open;
     if (!open) return { ok: false, note: "There is no question open right now." };
     if (!this.canSteer(actorId)) return { ok: false, note: "Only the host (or the leader) can lock an answer." };
@@ -194,7 +243,7 @@ export class RealizeSession {
 
   /** Call regularly (T-15: every second). Past the deadline, everyone who has not voted takes the default. */
   async tick(): Promise<void> {
-    if (this.open && this.now() >= this.open.deadline) await this.check(true);
+    if (this.open && this.now() >= this.open.deadline) await this.cost(() => this.check(true));
   }
 
   private ballot(open: Open, text: string): Ballot | null {
@@ -375,7 +424,11 @@ export class RealizeSession {
       this.emit({ type: "lane-conflict", laneId, memberId, ownerId });
       this.o.link.say(memberId, `${owner} already owns ${lane}. Ask them to release it, or pick a free lane${free.length ? `: ${free.join(", ")}` : " (none left right now)"}.`);
     }
-    if (r.ok) this.syncOwners();
+    if (r.ok) {
+      this.syncOwners();
+      // T-32b: claiming a paused lane (a friend left) picks its parked tasks back up.
+      if (this.paused.has(laneId)) this.resumeLanes([laneId], "claimed");
+    }
     return r;
   }
 
@@ -385,19 +438,120 @@ export class RealizeSession {
     return r;
   }
 
-  /** After the room's `leave`: say which lanes went back to the Director, and recount votes. */
+  /**
+   * After the room's `leave` (spec "Edge cases: Friend leaves"): their lanes
+   * pause (a task being built finishes, the rest wait, nothing is dropped),
+   * and the Director asks the host to reassign them or keep them for later.
+   * Votes are recounted.
+   */
   async onMemberLeft(memberId: string, lanesToDirector: string[]): Promise<void> {
+    return this.cost(() => this.memberLeft(memberId, lanesToDirector));
+  }
+
+  private async memberLeft(memberId: string, lanesToDirector: string[]): Promise<void> {
     this.approvals.delete(memberId);
     this.rejections.delete(memberId);
     if (lanesToDirector.length) {
       const st = this.board();
-      const names = lanesToDirector.map((id) => st.lanes.find((l) => l.id === id)?.name ?? id);
+      const who = this.names.get(memberId) ?? "A friend";
+      const lanes = lanesToDirector.map((id) => ({ id, name: st.lanes.find((l) => l.id === id)?.name ?? id }));
       this.emit({ type: "lane-orphaned", laneIds: lanesToDirector, memberId });
-      this.sayAll(`A friend left, so ${names.join(", ")} went back to the Director. Anyone can claim ${names.length > 1 ? "them" : "it"}; if nobody does, the Director builds ${names.length > 1 ? "them" : "it"}.`);
+      for (const l of lanes) this.paused.set(l.id, { memberId, name: who, kept: false });
+      this.emit({ type: "lanes-paused", laneIds: lanesToDirector, memberId });
+      const names = list(lanes.map((l) => l.name));
+      const doing = st.tasks.filter((t) => lanesToDirector.includes(t.laneId) && t.status === "doing").map((t) => t.title);
+      const waiting = st.tasks.filter((t) => lanesToDirector.includes(t.laneId) && t.status === "todo").length;
+      for (const l of lanes) this.o.link.act("pushStatus", { agent: laneAgent(l.id), text: `${l.name}: paused, ${who} left (waiting for the host)`.slice(0, 280), pct: 0 });
+      const host = st.party.hostId;
+      const hostName = st.members.find((m) => m.id === host)?.name ?? "the host";
+      for (const m of st.members) {
+        if (m.id === host) continue;
+        this.o.link.say(m.id, `${who} left, so ${names} went back to the Director and ${lanes.length > 1 ? "are" : "is"} paused${doing.length ? ` (${list(doing)} still finishes)` : ""}. The Director is asking ${hostName} what to do; you can also claim ${lanes.length > 1 ? "them" : "it"}.`);
+      }
+      this.o.link.say(
+        host,
+        `The Director asks: ${who} left, so ${names} went back to the Director and ${lanes.length > 1 ? "are" : "is"} paused` +
+          `${doing.length ? `; ${list(doing)} still finishes` : ""}${waiting ? `; ${waiting} task${waiting === 1 ? " waits" : "s wait"}` : ""}. ` +
+          `Say "reassign" (the Director builds ${lanes.length > 1 ? "them" : "it"} and anyone can claim ${lanes.length > 1 ? "them" : "it"}), "give ${lanes[0].name} to <name>", or "keep" to park ${lanes.length > 1 ? "them" : "it"} for later.`,
+      );
+      chatAsks.open(this.o.link.partyId, { id: `lanes-${memberId}`, memberId: host, hear: (text) => this.laneDecision(memberId, text) });
     }
     this.syncOwners();
     if (this.open) await this.check();
     if (this.stage === "approval") await this.decide();
+  }
+
+  /** The host's answer about a friend's paused lanes. False: not about the lanes (the buddy takes the line). */
+  laneDecision(leftId: string, text: string): boolean {
+    const mine = [...this.paused].filter(([, p]) => p.memberId === leftId).map(([id]) => id);
+    const partyId = this.o.link.partyId;
+    if (!mine.length) {
+      chatAsks.close(partyId, `lanes-${leftId}`);
+      return false;
+    }
+    const st = this.board();
+    const host = st.party.hostId;
+    const t = text.toLowerCase();
+    const laneNamed = (s: string) =>
+      mine.find((id) => {
+        const name = (st.lanes.find((l) => l.id === id)?.name ?? id).toLowerCase();
+        return s.includes(name) || name.includes(s.replace(/\b(lane|the)\b/g, "").trim()) || s.includes(id.toLowerCase());
+      });
+    const give = /\b(?:give|hand|assign|reassign)\s+(?:(?:the\s+)?(.+?)\s+)?to\s+(\w+)/.exec(t);
+    if (give) {
+      const to = st.members.find((m) => m.name.toLowerCase() === give[2] || m.name.toLowerCase().startsWith(give[2]));
+      const which = give[1] ? laneNamed(give[1]) : mine[0];
+      if (!to || !which) {
+        this.o.link.say(host, `I couldn't match that. Say "give ${st.lanes.find((l) => l.id === mine[0])?.name ?? mine[0]} to <a friend's name>", "reassign" or "keep".`);
+        return true;
+      }
+      const r = this.o.link.act("claimLane", { memberId: to.id, laneId: which });
+      if (!r.ok) {
+        this.o.link.say(host, `${to.name} can't take it (${r.error.message}).`);
+        return true;
+      }
+      this.syncOwners();
+      const lane = st.lanes.find((l) => l.id === which)?.name ?? which;
+      this.o.link.say(to.id, `${st.members.find((m) => m.id === host)?.name ?? "The host"} gave you ${lane}. Its next tasks are yours to steer.`);
+      this.o.link.say(host, `${lane} is ${to.name}'s now; its tasks pick up again.`);
+      this.resumeLanes([which], "given");
+      return true;
+    }
+    if (/\b(keep|later|park|hold|save)\b/.test(t)) {
+      for (const id of mine) this.paused.get(id)!.kept = true;
+      const names = list(mine.map((id) => st.lanes.find((l) => l.id === id)?.name ?? id));
+      for (const id of mine) this.o.link.act("pushStatus", { agent: laneAgent(id), text: `${st.lanes.find((l) => l.id === id)?.name ?? id}: kept for later (parked)`.slice(0, 280), pct: 0 });
+      this.emit({ type: "lanes-kept", laneIds: mine });
+      this.o.link.say(host, `Kept for later: ${names}. Its tasks stay parked on the Board, nothing is lost. Say "resume" (or claim it) when you want it built.`);
+      return true;
+    }
+    if (/\b(reassign|resume|director|anyone|go ahead|build it|unpause|continue)\b/.test(t) || (mine.some((id) => this.paused.get(id)!.kept) && readConsent(text) === "yes")) {
+      const names = list(mine.map((id) => st.lanes.find((l) => l.id === id)?.name ?? id));
+      this.o.link.say(host, `${names} ${mine.length > 1 ? "go" : "goes"} to the Director; anyone can still claim ${mine.length > 1 ? "them" : "it"}. The parked tasks pick up again.`);
+      this.resumeLanes(mine, "reassign");
+      return true;
+    }
+    return false;
+  }
+
+  /** Lanes no longer paused: their parked tasks go back into the queue (and run now if the studio is idle). */
+  resumeLanes(laneIds: string[], how: "reassign" | "claimed" | "given"): void {
+    const back = laneIds.filter((id) => this.paused.delete(id));
+    if (!back.length) return;
+    this.emit({ type: "lanes-resumed", laneIds: back, how });
+    const n = this.adapter?.resume() ?? 0;
+    if (n && this.stage === "built" && this.adapter && !this.adapter.running) void this.runParked().catch(() => undefined);
+  }
+
+  /** Parked tasks picked up after the build finished: run them now (each change still goes through the gates). */
+  private async runParked(): Promise<void> {
+    if (!this.adapter) return;
+    this.stage = "building";
+    try {
+      await this.cost(() => this.adapter!.runAll());
+    } finally {
+      this.stage = "built";
+    }
   }
 
   private syncOwners(): void {
@@ -414,6 +568,10 @@ export class RealizeSession {
    * then run as the host (or leader), the only roles it accepts.
    */
   async approve(memberId: string): Promise<VoteReply> {
+    return this.cost(() => this.approveNow(memberId));
+  }
+
+  private async approveNow(memberId: string): Promise<VoteReply> {
     if (this.stage !== "approval") return { ok: false, note: "There is no plan waiting for approval." };
     if (!this.board().members.some((m) => m.id === memberId)) return { ok: false, note: "Only party members approve." };
     this.rejections.delete(memberId);
@@ -425,6 +583,10 @@ export class RealizeSession {
 
   /** One member rejects with a reason. When the rejection carries (see approve), the Producer revises. */
   async reject(memberId: string, reason: string): Promise<VoteReply> {
+    return this.cost(() => this.rejectNow(memberId, reason));
+  }
+
+  private async rejectNow(memberId: string, reason: string): Promise<VoteReply> {
     if (this.stage !== "approval") return { ok: false, note: "There is no plan waiting for approval." };
     if (!this.board().members.some((m) => m.id === memberId)) return { ok: false, note: "Only party members can reject." };
     const why = oneLine(reason ?? "") || "no reason given";
@@ -516,14 +678,85 @@ export class RealizeSession {
   async build(): Promise<void> {
     if (!this.adapter || this.stage !== "approved") throw new Error("nothing to build: approve the plan with a harness attached");
     this.stage = "building";
-    await this.adapter.runAll();
-    this.stage = "built";
+    try {
+      // T-32b: a big job states its cost first and waits for the host's yes.
+      await this.cost(() => this.confirmCost(this.adapter!.pending.length));
+      await this.cost(() => this.adapter!.runAll());
+    } finally {
+      this.stage = "built";
+    }
+  }
+
+  /**
+   * Spec "Edge cases: Cost runaway": before a big job (many tasks, or an
+   * estimate over the threshold) the buddies say what it will cost and the
+   * build waits for the host's yes, in chat or on the meter. Free (dry) runs
+   * and small jobs go straight on.
+   */
+  private async confirmCost(tasks: number): Promise<void> {
+    const partyId = this.o.link.partyId;
+    const meter = budgets.party(partyId);
+    const per = meter.taskUsd();
+    const est = per * tasks;
+    if (!budgets.isBig(est, tasks)) return;
+    const st = this.board();
+    const host = st.party.hostId;
+    const hostName = st.members.find((m) => m.id === host)?.name ?? "the host";
+    const { id, answer } = meter.ask({ what: `Build ${tasks} task${tasks === 1 ? "" : "s"}`, usd: est, jobs: tasks, memberId: host });
+    this.costAsk = id;
+    this.emit({ type: "cost-estimate", usd: est, tasks, askId: id });
+    const left = meter.view().remainingUsd;
+    const over = est > left ? ` That's more than the ${usd(left)} left, so the last tasks will wait until you raise the budget.` : "";
+    this.o.link.act("pushStatus", { agent: "producer", text: `Waiting for ${hostName}'s OK: about ${usd(est)} for ${tasks} tasks`.slice(0, 280), pct: 0 });
+    this.o.link.say(host, `Before the studio starts: this build is ${tasks} tasks, about ${usd(est)} (around ${usd(per)} each). Go ahead? Say "yes", or "not now" to hold it.${over}`);
+    for (const m of st.members) if (m.id !== host) this.o.link.say(m.id, `The build is about ${usd(est)} for ${tasks} tasks. Waiting for ${hostName}'s OK.`);
+    chatAsks.open(partyId, {
+      id,
+      memberId: host,
+      hear: (text) => {
+        const c = /^\s*(not now|later|hold|wait)\b/i.test(text) ? "no" : readConsent(text);
+        if (c === "unclear") return false;
+        const r = meter.answer(id, host, c === "yes");
+        if (r.ok && c === "no") this.o.link.say(host, `OK, holding the build. Say "yes" when you want it, or approve it on the budget meter.`);
+        return r.ok;
+      },
+    });
+    const yes = await answer;
+    chatAsks.close(partyId, id);
+    this.costAsk = undefined;
+    if (!yes) throw new Error("the build was cancelled before it started");
+    this.emit({ type: "cost-approved", askId: id });
+    this.o.link.act("pushStatus", { agent: "producer", text: `${hostName} said yes: building ${tasks} tasks`.slice(0, 280), pct: 0 });
+  }
+
+  /** Image costs from the asset router's manifest (\`.buildparty/assets.json\`), once per file. */
+  private chargeAssets(frames: (StyleFrame | undefined)[] | undefined, what: string): void {
+    const files = (frames ?? []).map((f) => (f as { file?: string } | undefined)?.file).filter((f): f is string => !!f);
+    if (!files.length) return;
+    const path = join(this.o.gameDir, OUTPUT_DIR, "assets.json");
+    if (!existsSync(path)) return;
+    try {
+      const m = JSON.parse(readFileSync(path, "utf8")) as { assets?: { id?: string; file?: string; cost?: number }[] } | { id?: string; file?: string; cost?: number }[];
+      const recs = Array.isArray(m) ? m : (m.assets ?? []);
+      let sum = 0;
+      for (const r of recs) {
+        const key = `${r.id ?? r.file}:${r.cost ?? 0}`;
+        if (!r.file || !files.includes(r.file) || this.charged.has(key)) continue;
+        this.charged.add(key);
+        sum += Number(r.cost ?? 0);
+      }
+      if (sum > 0) budgets.party(this.o.link.partyId).record({ usd: sum, agent: "assets", what });
+    } catch {
+      // A manifest we cannot read costs nothing here; the router still kept its own budget.
+    }
   }
 
   // ---------------------------------------------------------------- helpers
 
   private board(): BoardState {
-    return this.o.link.board();
+    const st = this.o.link.board();
+    for (const m of st.members) this.names.set(m.id, m.name);
+    return st;
   }
 
   private canSteer(id: string): boolean {
@@ -543,6 +776,11 @@ export class RealizeSession {
   private must(r: ActionResult, what: string): void {
     if (!r.ok) throw new Error(`${what} refused: ${r.error.code} ${r.error.message}`);
   }
+}
+
+function list(names: string[]): string {
+  if (names.length <= 1) return names.join("");
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
 /**

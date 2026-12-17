@@ -13,6 +13,7 @@ import { ClaudeModel, type FlowModel, type ParseClient as FlowParseClient } from
 import { ClaudeConsentClassifier, type ConsentAnswer, type ConsentRequest } from "./consent.ts";
 import type { Turn } from "./memory.ts";
 import { levelRule, type ContentLevel } from "../../../safety/src/levels.ts";
+import { recordSpend } from "../../../budget/src/registry.ts";
 
 export const MODELS = { small: "claude-haiku-5-5", writer: "claude-sonnet-5-5" } as const;
 
@@ -42,7 +43,11 @@ export class SpendMeter {
     return this.spentUsd < this.capUsd;
   }
   add(model: string, usage: Usage | undefined | null): void {
-    if (usage) this.spentUsd += costOf(model, usage);
+    if (!usage) return;
+    const c = costOf(model, usage);
+    this.spentUsd += c;
+    // T-32b: the party's budget meter (charged to the scope the call runs in).
+    recordSpend(c);
   }
 }
 

@@ -9,6 +9,7 @@ import type { Gate } from "@buildparty/protocol";
 import { REPO_ROOT } from "./model.ts";
 import type { PartyPlan, PartyTask } from "./producer.ts";
 import type { RealizeEvent, RealizeLink } from "./types.ts";
+import { meteredRunner } from "../../../budget/src/registry.ts";
 
 export const HARNESS_BIN = join(REPO_ROOT, "server/harness/bin/harness.mjs");
 
@@ -50,6 +51,12 @@ export function harnessTask(t: PartyTask): string {
  * and Godot, and T-15 should pass the gates runner from server/e2e instead.
  */
 export function cliHarnessRunner(opts: { fake: boolean; bin?: string; extraArgs?: string[] }): HarnessRunner {
+  // T-32b: the run's cost (from the harness result) goes on the party's meter for its task and lane,
+  // once, whoever called it (a plan task or a call-out fix).
+  return meteredRunner(cliRun(opts));
+}
+
+function cliRun(opts: { fake: boolean; bin?: string; extraArgs?: string[] }): HarnessRunner {
   return (c) =>
     new Promise((res, rej) => {
       const args = [
@@ -91,12 +98,23 @@ export const laneAgent = (laneId: string) => `lane:${laneId}`;
 
 export class HarnessAdapter {
   private queued: PartyTask[] = [];
+  /** T-32b: tasks of paused lanes (a friend left), kept in plan order until the host decides. Never dropped. */
+  private parkedTasks: PartyTask[] = [];
   private plan?: PartyPlan;
   results = new Map<string, HarnessOutcome>();
+  /** True while runAll works through the queue. */
+  running = false;
 
   constructor(
     private link: RealizeLink,
-    private opts: { gameDir: string; outDir: string; runner: HarnessRunner; emit?: (e: RealizeEvent) => void },
+    private opts: {
+      gameDir: string;
+      outDir: string;
+      runner: HarnessRunner;
+      emit?: (e: RealizeEvent) => void;
+      /** T-32b: a lane whose tasks wait (its friend left and the host has not decided yet, or kept it for later). */
+      paused?: (laneId: string) => boolean;
+    },
   ) {}
 
   /** Queue every task of an approved plan; each lane gets a "queued" status line. */
@@ -104,6 +122,7 @@ export class HarnessAdapter {
     if (!this.link.board().party.planApproved) throw new Error("the plan is not approved");
     this.plan = plan;
     this.queued = [...plan.tasks];
+    this.parkedTasks = [];
     for (const lane of plan.lanes) {
       const n = plan.tasks.filter((t) => t.laneId === lane.id).length;
       if (n) this.status(lane.id, `${lane.name}: ${n} task${n === 1 ? "" : "s"} queued`, 0);
@@ -117,17 +136,63 @@ export class HarnessAdapter {
     return this.queued.map((t) => t.id);
   }
 
+  /** Plan ids of tasks parked because their lane is paused. */
+  get parked(): string[] {
+    return this.parkedTasks.map((t) => t.id);
+  }
+
+  /**
+   * Tasks parked in lanes that are no longer paused go back into the queue,
+   * in plan order (with any parked task that waited on them). Returns how many.
+   */
+  resume(): number {
+    const plan = this.plan;
+    if (!plan || !this.parkedTasks.length) return 0;
+    const paused = this.opts.paused ?? (() => false);
+    const back: PartyTask[] = [];
+    const still: PartyTask[] = [];
+    for (const t of this.parkedTasks) {
+      const waitsOn = t.dependsOn.some((d) => still.some((x) => x.id === d));
+      (paused(t.laneId) || waitsOn ? still : back).push(t);
+    }
+    if (!back.length) return 0;
+    this.parkedTasks = still;
+    const order = new Map(plan.tasks.map((t, i) => [t.id, i]));
+    this.queued = [...this.queued, ...back].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+    for (const t of back) {
+      const lane = plan.lanes.find((l) => l.id === t.laneId);
+      this.status(t.laneId, `${lane?.name ?? t.laneId}: ${t.title} queued again`, 0);
+    }
+    return back.length;
+  }
+
   /** Runs the queue in order. A task whose dependency failed is skipped (left todo). */
   async runAll(): Promise<void> {
     const plan = this.plan;
-    if (!plan) return;
+    if (!plan || this.running) return;
+    this.running = true;
+    try {
+      await this.drain(plan);
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private async drain(plan: PartyPlan): Promise<void> {
     const failed = new Set<string>();
     const total = plan.tasks.length;
-    let finished = 0;
+    let finished = plan.tasks.filter((t) => this.results.has(boardTaskId(plan.revision, t.id))).length;
     while (this.queued.length) {
       const t = this.queued.shift()!;
       const id = boardTaskId(plan.revision, t.id);
       const lane = plan.lanes.find((l) => l.id === t.laneId)!;
+      // T-32b: a paused lane's task (or one that needs a parked task) waits; it is never dropped.
+      if (this.opts.paused?.(t.laneId) || t.dependsOn.some((d) => this.parkedTasks.some((x) => x.id === d))) {
+        this.parkedTasks.push(t);
+        this.status(t.laneId, `${lane.name}: ${t.title} parked (lane paused)`, pct(finished, total));
+        this.opts.emit?.({ type: "run", taskId: id, status: "parked" });
+        continue;
+      }
       const blocker = t.dependsOn.find((d) => failed.has(d));
       if (blocker) {
         failed.add(t.id);
