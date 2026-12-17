@@ -40,6 +40,7 @@ export type RealizeEvent =
   | { type: "question"; step: string; text: string; options: { id: string; label: string }[]; recommended: string; deadline: number }
   | { type: "answer"; step: string; value: string; label: string; how: Settled; counts: Record<string, number> }
   | { type: "style-options"; options: { id: string; label: string }[] }
+  | { type: "style-frames"; frames: { optionId: string; cardId: string; url: string }[] }
   | { type: "style-bible"; path: string; optionId: string }
   | { type: "lanes"; lanes: { id: string; name: string; ownerId: string }[] }
   | { type: "lane-conflict"; laneId: string; memberId: string; ownerId: string }

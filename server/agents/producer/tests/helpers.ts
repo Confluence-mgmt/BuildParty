@@ -14,6 +14,7 @@ import type { RealizeLink } from "../src/types.ts";
 
 const ACTIONS: Record<string, (s: BoardState, i: any) => ActionResult> = {
   join: board.join,
+  addCard: board.addCard,
   leave: board.leave,
   setConnected: board.setConnected,
   claimLane: board.claimLane,
