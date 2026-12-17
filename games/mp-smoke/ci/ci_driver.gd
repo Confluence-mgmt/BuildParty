@@ -155,7 +155,7 @@ func _on_connected(_id: int) -> void:
 
 
 func _on_failed(reason: String) -> void:
-	_write({"rejected": true, "reason": reason})
+	_write({"rejected": true, "reason": reason, "text": Net.failure_text(reason)})
 	_quit(0 if _expect_reject else 5)
 
 

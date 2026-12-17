@@ -29,8 +29,15 @@ import type Database from "better-sqlite3";
 import { worldTicketKey } from "./worldkey.ts";
 
 export const TICKET_PREFIX = "bpt1.";
-/** Default ticket life: a play session (the world's reconnects reuse it). */
+/** Default ticket life: a play session (play links; tests). */
 export const TICKET_TTL_SECONDS = 12 * 60 * 60;
+/**
+ * T-24e: life of a world-seat ticket the party server hands a member (POST
+ * /parties/:id/ticket, the party's `game` message). The world's client fetches
+ * a fresh one right before every join and retry, so a copied ticket is only
+ * good for two minutes and cannot take a member's seat after that.
+ */
+export const WORLD_TICKET_TTL_SECONDS = 2 * 60;
 
 export interface Ticket {
   partyId: string;
@@ -106,8 +113,12 @@ export class Tickets {
     return { ticket: `${TICKET_PREFIX}${payload}.${b64(mac(this.signingKey(partyId, use), "ticket", payload))}`, expiresAt };
   }
 
-  /** Checks signature, expiry and (when given) the party. */
-  verify(ticket: string, partyId?: string): TicketCheck {
+  /**
+   * Checks signature, expiry and (when given) the party. `ignoreExpiry`: for a
+   * connection that was let in while its ticket was valid (T-24e: the /play
+   * proxy's revoke recheck must not close every seat older than two minutes).
+   */
+  verify(ticket: string, partyId?: string, opts: { ignoreExpiry?: boolean } = {}): TicketCheck {
     if (typeof ticket !== "string" || !ticket.startsWith(TICKET_PREFIX) || ticket.length > 1024) return { ok: false, reason: "malformed" };
     const [payload, sig, ...rest] = ticket.slice(TICKET_PREFIX.length).split(".");
     if (!payload || !sig || rest.length) return { ok: false, reason: "malformed" };
@@ -124,7 +135,7 @@ export class Tickets {
       return sameMac(mac(this.key, "ticket", payload), sig) ? { ok: false, reason: "malformed" } : { ok: false, reason: "bad-signature" };
     }
     if (!sameMac(mac(this.signingKey(body.p, body.u), "ticket", payload), sig)) return { ok: false, reason: "bad-signature" };
-    if (body.e <= this.nowSeconds()) return { ok: false, reason: "expired" };
+    if (!opts.ignoreExpiry && body.e <= this.nowSeconds()) return { ok: false, reason: "expired" };
     if (partyId !== undefined && body.p !== partyId) return { ok: false, reason: "wrong-party" };
     return { ok: true, ticket: { partyId: body.p, memberId: body.m, expiresAt: body.e, source: typeof body.s === "string" ? body.s : "", use: body.u } };
   }

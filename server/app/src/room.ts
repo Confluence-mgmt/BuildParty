@@ -20,7 +20,7 @@ import { Party, randomId, type ApplyOutcome, type ServerActionName } from "./par
 import { diff } from "./patch.ts";
 import { signShotUrl } from "./shots.ts";
 import { withPlayTicket } from "../../gallery/src/access.ts";
-import type { TicketUse } from "../../auth/src/ticket.ts";
+import { WORLD_TICKET_TTL_SECONDS, type TicketUse } from "../../auth/src/ticket.ts";
 import { RateLimiter } from "./ratelimit.ts";
 import type { BuddyGateway, BuddyGatewayFactory, CalloutResult } from "./buddy.ts";
 import { gameMessage, type GameManager, type GameView } from "./game.ts";
@@ -426,9 +426,10 @@ export class PartyRoom extends Room {
    * T-32a: each member's `game` message carries their own signed ticket in a
    * same-origin /play URL (`/play/<partyId>?ticket=...`), which the /play proxy
    * checks before it gives out a slot. Clients use the URL as it is. The
-   * ticket is bound to the connection's token (revoking it voids the ticket)
-   * and reused while more than an hour is left, so status updates do not
-   * change the URL and reload the world frame.
+   * ticket is bound to the connection's token (revoking it voids the ticket).
+   * T-24e: a two-minute ticket, renewed once under a minute is left; the
+   * world's client fetches its own fresh one before each join and retry, and
+   * the web shell keeps an open world frame's URL when only the ticket changed.
    */
   private sendGameView(client: Client, v: GameView): void {
     const msg = gameMessage(v, this.d.gameWeb?.(v.partyId));
@@ -453,8 +454,10 @@ export class PartyRoom extends Room {
     const nowS = Math.floor(Date.now() / 1000);
     const key = `${use}\0${token}`;
     const had = this.ticketOf.get(key);
-    if (had && had.expiresAt - nowS > 3600) return had.ticket;
-    const t = this.d.store.issueTicket(this.party.id, memberId, token, undefined, use);
+    // T-24e: world seats last two minutes (kept for a minute, so a burst of updates shares one URL).
+    const world = use === "world";
+    if (had && had.expiresAt - nowS > (world ? WORLD_TICKET_TTL_SECONDS / 2 : 3600)) return had.ticket;
+    const t = this.d.store.issueTicket(this.party.id, memberId, token, world ? WORLD_TICKET_TTL_SECONDS : undefined, use);
     this.ticketOf.set(key, t);
     return t.ticket;
   }

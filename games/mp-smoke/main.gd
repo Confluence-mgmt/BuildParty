@@ -21,7 +21,7 @@ var _web_state_timer := 0.0
 func _ready() -> void:
 	Net.spawn_players(PLAYER, $Players, _setup_player)
 	Net.connected.connect(func(id: int) -> void: _note = "connected as %d" % id)
-	Net.connection_failed.connect(func(reason: String) -> void: _note = "could not join: " + reason)
+	Net.connection_failed.connect(func(reason: String) -> void: _note = Net.failure_text(reason))
 	Net.disconnected.connect(func() -> void: _note = "server gone")
 	$HUD/Bump.pressed.connect(counter.request_bump)
 	if Net.cli.extra.has("ci-out"):

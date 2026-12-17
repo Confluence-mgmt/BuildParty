@@ -235,15 +235,18 @@ export class Store {
     return t.ok && this.hasParty(t.ticket.partyId) && this.playTicket(t.ticket.partyId, ticket, "build") ? t.ticket.partyId : undefined;
   }
 
-  /** T-32a: the member a live world ticket seats (the /play proxy caps connections per member), else undefined. */
-  worldSeat(partyId: string, ticket: string): string | undefined {
-    if (!this.playTicket(partyId, ticket, "world")) return undefined;
-    const t = this.tickets.verify(ticket, partyId);
+  /**
+   * T-32a: the member a live world ticket seats (the /play proxy caps connections per member), else undefined.
+   * T-24e: `ignoreExpiry` for the revoke recheck of connections already in (world tickets last two minutes).
+   */
+  worldSeat(partyId: string, ticket: string, opts: { ignoreExpiry?: boolean } = {}): string | undefined {
+    if (!this.playTicket(partyId, ticket, "world", opts)) return undefined;
+    const t = this.tickets.verify(ticket, partyId, opts);
     return t.ok ? t.ticket.memberId : undefined;
   }
 
-  playTicket(partyId: string, ticket: string, use: TicketUse = "world"): boolean {
-    const t = this.tickets.verify(ticket, partyId);
+  playTicket(partyId: string, ticket: string, use: TicketUse = "world", opts: { ignoreExpiry?: boolean } = {}): boolean {
+    const t = this.tickets.verify(ticket, partyId, opts);
     if (!t.ok || !t.ticket.source || t.ticket.use !== use) return false;
     const src = t.ticket.source;
     const host = this.db.select({ h: parties.hostTokenHash }).from(parties).where(eq(parties.id, partyId)).get();
