@@ -7,6 +7,8 @@
  * - events: append-only log of every accepted Board action, replayed on top of
  *   the snapshot when a party is restored.
  * - invites, member_tokens: secrets are stored as SHA-256 hashes only.
+ * - buddy_memory: each member's buddy record (summary, last turns, stage) as
+ *   JSON, so buddies survive a restart (T-15).
  */
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -53,6 +55,17 @@ export const memberTokens = sqliteTable("member_tokens", {
   createdAt: integer("created_at").notNull(),
 });
 
+export const buddyMemory = sqliteTable(
+  "buddy_memory",
+  {
+    partyId: text("party_id").notNull(),
+    memberId: text("member_id").notNull(),
+    record: text("record").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.partyId, t.memberId] })],
+);
+
 /** Kept in step with the Drizzle tables above (a test round-trips every table). */
 const DDL = `
 CREATE TABLE IF NOT EXISTS parties (
@@ -84,6 +97,13 @@ CREATE TABLE IF NOT EXISTS member_tokens (
   party_id TEXT NOT NULL,
   member_id TEXT NOT NULL,
   created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS buddy_memory (
+  party_id TEXT NOT NULL,
+  member_id TEXT NOT NULL,
+  record TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (party_id, member_id)
 );
 `;
 
@@ -228,5 +248,25 @@ export class Store {
       .where(and(eq(memberTokens.tokenHash, hashToken(token)), eq(memberTokens.partyId, partyId)))
       .get();
     return row?.memberId;
+  }
+
+  /** A member's saved buddy record (JSON), if any. */
+  loadBuddy(partyId: string, memberId: string): unknown {
+    const row = this.db
+      .select({ record: buddyMemory.record })
+      .from(buddyMemory)
+      .where(and(eq(buddyMemory.partyId, partyId), eq(buddyMemory.memberId, memberId)))
+      .get();
+    return row ? JSON.parse(row.record) : undefined;
+  }
+
+  saveBuddy(partyId: string, memberId: string, record: unknown): void {
+    const json = JSON.stringify(record);
+    const at = this.now();
+    this.db
+      .insert(buddyMemory)
+      .values({ partyId, memberId, record: json, updatedAt: at })
+      .onConflictDoUpdate({ target: [buddyMemory.partyId, buddyMemory.memberId], set: { record: json, updatedAt: at } })
+      .run();
   }
 }
