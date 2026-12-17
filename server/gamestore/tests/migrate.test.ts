@@ -62,8 +62,8 @@ test("migration moves each studio game into its own repo with its history, and o
   // History: two commits, authors, dates and messages kept, only the game's files.
   const log = git(["log", "--format=%an|%aI|%s", "main"], { gitDir: store.repoDir("crate-doors") }).split("\n");
   assert.equal(log.length, 2);
-  assert.match(log[0], /^buildparty-studio\|2026-12-17T08:05:00\+00:00\|Studio: level$/);
-  assert.match(log[1], /^buildparty-studio\|2026-12-17T08:00:00\+00:00\|Studio: Crate Doors/);
+  assert.match(log[0], /^buildparty-studio\|2026-12-17T08:05:00(Z|\+00:00)\|Studio: level$/);
+  assert.match(log[1], /^buildparty-studio\|2026-12-17T08:00:00(Z|\+00:00)\|Studio: Crate Doors/);
   assert.deepEqual(store.files("crate-doors").sort(), [".buildparty/plan.json", "level.gd", "project.godot"]);
   assert.equal(store.meta("crate-doors").origin, "migrated");
   assert.equal(store.meta("crate-doors").kit?.name, "2d-grid-puzzle");
