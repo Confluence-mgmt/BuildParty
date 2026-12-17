@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { PROTOCOL_VERSION, type ClientMessage, type PartyGame } from "@buildparty/protocol";
 import { worldLink } from "../lib/world";
 
@@ -17,6 +17,8 @@ const STATUS_TEXT: Record<PartyGame["status"], string> = {
  */
 export function WorldPanel({ game, send, who }: { game?: PartyGame; send: Send; who?: { id: string; name?: string } }) {
   const id = useId();
+  // T-21: "Play here" runs the world inside the party page, so a call-out opens the sheet right over it.
+  const [here, setHere] = useState(false);
   const running = game?.status === "running";
   const starting = game?.status === "starting";
   return (
@@ -28,13 +30,27 @@ export function WorldPanel({ game, send, who }: { game?: PartyGame; send: Send; 
         {game?.status === "crashed" && game.error && <span className="world-error"> {game.error}</span>}
       </p>
       {running && game ? (
-        <a className="button" href={worldLink(game, window.location, who)} target="_blank" rel="noopener">
-          Join world
-        </a>
+        <div className="row">
+          <a className="button" href={worldLink(game, window.location, who)} target="_blank" rel="noopener">
+            Join world
+          </a>
+          <button type="button" className="secondary" onClick={() => setHere(true)}>
+            Play here
+          </button>
+        </div>
       ) : (
         <button type="button" disabled={starting} onClick={() => send({ v: PROTOCOL_VERSION, type: "join-world" })}>
           {starting ? "Starting world…" : "Join world"}
         </button>
+      )}
+      {running && game && <p className="world-hint">Something off? Press C or long-press, then tap it.</p>}
+      {here && running && game && (
+        <div className="world-frame" role="dialog" aria-label="Game world">
+          <iframe src={worldLink(game, window.location, who)} title="Game world" allow="fullscreen; gamepad" />
+          <button type="button" className="secondary world-close" onClick={() => setHere(false)}>
+            Close
+          </button>
+        </div>
       )}
     </section>
   );
