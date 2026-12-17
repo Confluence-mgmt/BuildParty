@@ -48,7 +48,7 @@ export function renameOf(text: string): string | null {
     .replace(/^["“'‘]|["”'’]$/g, "")
     .trim();
   if (name.length < 2 || name.split(/\s+/).length > 6) return null;
-  if (/^(?:a day|quits|to|it|that|this|better|shorter|longer|cooler|nicer|good|something.*|anything.*|whatever.*|the same|same)$/i.test(name)) return null;
+  if (/^(?:a day|a night|quits|even|to|it|that|this|better|shorter|longer|cooler|nicer|good|something.*|anything.*|whatever.*|the same|same)$/i.test(name)) return null;
   return name;
 }
 
@@ -96,14 +96,19 @@ export function isDone(text: string): boolean {
   return /^(?:that's all|thats all|that is all|nothing|nothing else|no|nope|nah|done|i'm done|im done|i'm good|im good|all good|no more|that's it|thats it|nothing more|no worries|all set)(?: (?:thanks|thank you|for now|please))*$/.test(NORM(text));
 }
 
+const PRAISE = new Set(["love", "loved", "loving", "nailed", "great", "awesome", "amazing", "fun", "cool", "nice", "perfect", "brilliant", "best", "lovely", "sweet", "wow", "yes", "yeah", "yay"]);
+const FILLER = new Set(["it", "that", "this", "idea", "buddy", "you", "players", "people", "will", "would", "so", "really", "very", "the", "a", "is", "what", "an", "i", "we", "all", "totally", "super", "omg", "oh", "sounds", "looks", "one", "game", "!", "lol", "haha"]);
+
 /** Quick reactions to a relayed card that need no model. */
 export function quickReaction(text: string): "up" | "down" | "skip" | null {
   const t = NORM(text);
   if (/^(\+1|love it|love that|i love it|like it|i like it|yes|yeah|yep|nice|cool|awesome|great|fun|sounds fun|sounds great|amazing|into it|i'm in|im in|count me in|up|thumbs up)( it)?[ !.]*$/.test(t)) return "up";
   if (/^(-1|not for me|meh|no|nope|nah|not really|pass on it|boring|don't like it|dont like it|thumbs down|down)[ !.]*$/.test(t)) return "down";
   if (/^(?:hmm )?(skip|later|no opinion|no idea|dunno|idk|whatever|don't care|dont care|either way|not sure|i'm not sure|im not sure|maybe|eh)[ !.]*$/.test(t)) return "skip";
-  // Short praise with no worry in it is a +1 ("you nailed it buddy", "players will love it").
-  if (t.split(" ").length <= 6 && /\b(love|loved|nailed|great|awesome|amazing|fun|cool|nice|perfect|brilliant|best)\b/.test(t) && !/\b(not|no|but|worr|too|hate|boring)\w*/.test(t)) return "up";
+  // Pure praise is a +1 ("you nailed it buddy", "players will love it"): every word must be praise or filler,
+  // so "love it, add dragons" or "great if it were shorter" go on to become cards.
+  const words = t.split(" ");
+  if (words.length <= 6 && words.some((w) => PRAISE.has(w)) && words.every((w) => PRAISE.has(w) || FILLER.has(w))) return "up";
   return null;
 }
 

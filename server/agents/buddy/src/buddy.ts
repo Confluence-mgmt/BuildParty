@@ -304,7 +304,7 @@ export class Buddy {
     // A line the friend wrote is only used after "Use this as the new line?" gets a yes.
     const proposed = this.rec.data.proposed;
     this.rec.data.proposed = undefined;
-    if (proposed !== undefined && readConsent(text) === "yes") {
+    if (proposed !== undefined && (readConsent(text) === "yes" || /^(?:(?:yes|yeah|ok|okay|sure)[, ]+)?(?:use (?:it|that|this)|that one|use that line|that's it|thats it)[.!]*$/i.test(text.trim()))) {
       return this.showDraft({ ...draft, oneLine: proposed, prev: { title: draft.title, oneLine: draft.oneLine }, original: draft.original ?? { title: draft.title, oneLine: draft.oneLine } });
     }
     if (isDrop(text)) return this.drop(draft);
@@ -322,7 +322,7 @@ export class Buddy {
     let card: { title: string; oneLine: string } | null = null;
     if (rename !== null) {
       card = { title: fit(rename.charAt(0).toUpperCase() + rename.slice(1), 60), oneLine: draft.oneLine };
-    } else if (readConsent(text) === "yes" || isKeep(text) || /\b(original|old one|as is|post it|already|it's fine|its fine|that's ok|thats ok|it's good|its good)\b/i.test(text)) {
+    } else if (readConsent(text) === "yes" || isKeep(text) || /^(?:yes|yeah|yep|ok|okay|sure)\b/i.test(text.trim()) || /\b(original|old one|as is|post it|already|it's fine|its fine|that's ok|thats ok|it's good|its good)\b/i.test(text)) {
       // A yes or "keep it" (in any words) re-shows the card as it is, for a fresh yes.
       return this.showDraft(draft);
     } else if (change !== null) {

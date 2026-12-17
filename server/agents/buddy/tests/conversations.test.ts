@@ -81,9 +81,14 @@ describe("normal path", () => {
     await p.chat("m2", "what is this?");
     assert.match(p.last("m2"), /It's Mike's card/);
     assert.equal(p.posts("m2").length, 1, "a question is not an add-on");
+    await p.chat("m2", "love it, add dragons");
+    assert.match(p.last("m2"), /add-on[\s\S]*May I post this/);
+    assert.equal(p.votes("m2").length, 0, "an add-on is not a vote");
+    await p.chat("m2", "drop it");
+    const second = p.postAs("m1", "Second Idea", "Another idea from Mike to react to.");
+    await p.settle();
     await p.chat("m2", "love it!");
-    const mikeCard = p.cardsBy("m1")[0];
-    assert.equal(p.board.cards.find((c) => c.id === mikeCard.id)!.votes.m2, 1);
+    assert.equal(p.board.cards.find((c) => c.id === second)!.votes.m2, 1);
     assert.equal(p.votes("m2").length, 1);
 
     // Leo was idle (not joined): relays reach him when he is free; "not for me" is a -1.
