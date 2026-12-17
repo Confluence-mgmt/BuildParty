@@ -41,4 +41,16 @@ from one sentence.
 
 ## Repo settings
 
-BRANCH_PROTECTION_STATUS
+**Not set yet (needs Mike).** The Claude GitHub proxy refuses repository
+settings writes, so T-01 could not set these. Mike sets them once in GitHub:
+
+1. Settings, General, Pull Requests: tick **Allow auto-merge** and
+   **Automatically delete head branches**.
+2. Settings, Branches (or Rules, Rulesets), add a rule for `main`:
+   require a pull request before merging (0 approvals, because reviewer
+   sessions run as the same GitHub account and GitHub does not let an author
+   approve their own PR), require status check `ci`, block force pushes,
+   block deletions.
+
+Until then the guard hook and CLAUDE.md rule 5 are the only protection, and
+the orchestrator merges green, reviewer-approved PRs itself.
