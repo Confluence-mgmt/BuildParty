@@ -62,7 +62,21 @@ export interface HarnessCall {
   artifactsDir: string;
 }
 
+/** The gates on the untouched kit, before any model spend. */
+export interface BaselineResult {
+  ok: boolean;
+  /** Plain words: which gate failed and why. */
+  reason?: string;
+  /** Log tail of the failing gate. */
+  details?: string;
+}
+
 export interface StudioDeps {
+  /**
+   * Build check and playtest on the kit as copied (no model, $0). A kit that
+   * fails here fails every task, so the run stops before spending anything.
+   */
+  baseline?: (gameDir: string, outDir: string) => Promise<BaselineResult>;
   /** Flow model (Sonnet questions, Opus brief); undefined = built-in questions and brief. */
   model?: FlowModel;
   /** One plan task through the harness with the gates. */
@@ -161,6 +175,20 @@ function defaultSh(cmd: string, args: string[], cwd: string) {
 const round = (n: number) => Math.round(n * 100) / 100;
 const tail = (s: string, n = 30) => s.trim().split("\n").slice(-n).join("\n");
 
+/**
+ * The part of a gate's feedback that says what broke: the gate's reason, the
+ * build log tail and known debug-log entries. The debugger instructions that
+ * follow ("How to fix it:") are the same every time, so they are left out.
+ */
+export function feedbackHead(feedback: string, n = 80): string {
+  const cut = feedback.indexOf("\nHow to fix it:");
+  const head = (cut >= 0 ? feedback.slice(0, cut) : feedback).trim().split("\n");
+  // Over the cap: keep the opening reason and the end, where build errors usually are.
+  if (head.length <= n) return head.join("\n");
+  const top = Math.min(10, n);
+  return [...head.slice(0, top), `... (${head.length - n} lines left out)`, ...head.slice(head.length - (n - top))].join("\n");
+}
+
 export async function studioNew(opts: StudioOptions, deps: StudioDeps): Promise<StudioSummary> {
   const repo = resolve(opts.repoRoot ?? REPO_ROOT);
   const now = deps.now ?? Date.now;
@@ -241,6 +269,24 @@ export async function studioNew(opts: StudioOptions, deps: StudioDeps): Promise<
   writeFileSync(join(outDir, "normalize.log"), norm.output);
   if (!norm.ok) return done(`the kit could not be set up for the web:\n${tail(norm.output, 15)}`);
 
+  // 2b. Baseline: the gates on the untouched kit.
+  if (deps.baseline) {
+    log(`[studio] baseline: build check and playtest on the untouched kit ($0)`);
+    let b: BaselineResult;
+    try {
+      b = await deps.baseline(gameDir, join(outDir, "baseline"));
+    } catch (e) {
+      b = { ok: false, reason: `the baseline check crashed: ${(e as Error).message}` };
+    }
+    writeFileSync(join(outDir, "baseline.txt"), `${b.ok ? "PASS" : "FAIL"} ${b.reason ?? ""}\n${b.details ?? ""}\n`);
+    if (!b.ok) {
+      log(`[studio] baseline FAIL: ${b.reason ?? ""}\n${tail(b.details ?? "", 40)}`);
+      return done(`the ${plan.kit.slug} kit fails the gates before any change, so every task would fail ` +
+        `(nothing spent on tasks):\n${b.reason ?? ""}\n${tail(b.details ?? "", 25)}`);
+    }
+    log(`[studio] baseline PASS`);
+  }
+
   // 3. Plan tasks through the harness with the gates.
   const tasks = plan.tasks.slice(0, opts.maxTasks ?? plan.tasks.length);
   for (const [i, t] of tasks.entries()) {
@@ -284,7 +330,13 @@ export async function studioNew(opts: StudioOptions, deps: StudioDeps): Promise<
       artifacts: r?.artifacts.dir,
     };
     if (!passed) {
-      ts.reason = err ?? firstLine(r?.failureReport ?? r?.error ?? r?.status ?? "failed");
+      // The whole report (each attempt, gate and reason) goes to the run log; the summary keeps one line.
+      const last = r?.attempts.at(-1);
+      log(`[studio] ${t.id} failure report:\n${err ?? r?.failureReport ?? r?.error ?? ""}` +
+        (last?.gates?.length ? `\n[studio] ${t.id} gates: ${last.gates.map((g) => `${g.gate} ${g.skipped ? "skip" : g.ok ? "pass" : `FAIL (${g.reason ?? ""})`}`).join("; ")}` : "") +
+        (last?.feedback ? `\n[studio] ${t.id} last feedback:\n${feedbackHead(last.feedback)}` : ""));
+      const gateReason = last?.feedback?.split("\n")[0];
+      ts.reason = err ?? (gateReason ? `${firstLine(gateReason)}` : firstLine(r?.failureReport ?? r?.error ?? r?.status ?? "failed"));
       if (failedDeps.length) ts.reason += ` (it builds on ${failedDeps.join(", ")}, which did not pass)`;
     }
     if (shot && existsSync(shot)) {
