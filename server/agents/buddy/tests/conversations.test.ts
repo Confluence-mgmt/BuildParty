@@ -1,0 +1,248 @@
+// T-12 acceptance: scripted conversations with mocked (or no) models. Each path
+// must emit the right Board actions and never post without a yes.
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { FakeBuddyModel } from "../src/fake.ts";
+import { TestParty } from "./helpers.ts";
+
+const MIKE = { id: "m1", name: "Mike" };
+const ANA = { id: "m2", name: "Ana" };
+const LEO = { id: "m3", name: "Leo" };
+
+/** Greet, warm up, pitch, then take the defaults for genre, core loop and mechanics. */
+async function interview(p: TestParty, id: string, pitch: string): Promise<void> {
+  await p.join(id);
+  await p.chat(id, "That little farming game, so relaxing", pitch, "ok", "ok", "ok");
+}
+
+function noIp(text: string): void {
+  assert.doesNotMatch(text, /pok[eé]mon|pikachu|mario|zelda|minecraft/i);
+}
+
+describe("normal path", () => {
+  it("greets, interviews with the T-06 steps, asks May I, posts only after yes", async () => {
+    const p = new TestParty([MIKE, ANA]);
+    await p.join("m1");
+    const hello = p.last("m1");
+    assert.match(hello, /Mike/);
+    assert.match(hello, /Mike's buddy/);
+    assert.equal((hello.match(/\?/g) ?? []).length, 1, "one warm-up question");
+
+    await p.chat("m1", "That little farming game, so relaxing");
+    assert.match(p.last("m1"), /One sentence: what kind of game/);
+    await p.chat("m1", "A cozy game where you grow glowing mushrooms in a cave");
+    assert.match(p.last("m1"), /genre/i);
+    assert.match(p.last("m1"), /a\) /, "options are lettered");
+    await p.chat("m1", "ok");
+    assert.match(p.last("m1"), /loop/i);
+    await p.chat("m1", "ok");
+    assert.match(p.last("m1"), /mechanic/i);
+    await p.chat("m1", "ok");
+
+    assert.match(p.last("m1"), /May I post this to the Board\?/);
+    assert.match(p.last("m1"), /glowing mushrooms/);
+    assert.equal(p.posts().length, 0, "nothing posted before consent");
+
+    await p.chat("m1", "yes");
+    assert.equal(p.posts().length, 1);
+    const [card] = p.cardsBy("m1");
+    assert.equal(card.kind, "pitch");
+    assert.match(card.oneLine, /glowing mushrooms/);
+    assert.match(p.last("m1"), /Posted!/);
+  });
+
+  it("uses Sonnet's pitch card and Haiku's wording when a model is set", async () => {
+    const models: FakeBuddyModel[] = [];
+    const p = new TestParty([MIKE, ANA], { modelFor: (_id, meter) => (models.push(new FakeBuddyModel(meter)), models.at(-1)) });
+    await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+    await p.chat("m1", "yep");
+    const [card] = p.cardsBy("m1");
+    assert.equal(card.title, "Moonlit Garden Run");
+    const m = models[0];
+    assert.ok(m.count("pitch") >= 1, "pitch written by the model");
+    assert.ok(m.count("chat") >= 2, "greeting and warm-up reaction worded by the model");
+    assert.ok(m.flow.questionCalls.length >= 3, "interview questions phrased through the T-06 flow model");
+  });
+
+  it("relays the card to the other friends and their reaction becomes a vote", async () => {
+    const p = new TestParty([MIKE, ANA, LEO]);
+    await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+    await p.join("m2");
+    await p.chat("m2", "racing games");
+    // Ana is mid-interview: the relay waits.
+    await p.chat("m1", "yes");
+    assert.ok(!p.linesFor("m2").some((l) => l.includes("Mike posted")), "no relay while interviewing");
+
+    await p.chat("m2", "A tiny racing game on a kitchen table", "ok", "ok", "ok", "yes");
+    const relay = p.linesFor("m2").find((l) => l.includes("Mike posted"));
+    assert.ok(relay, "relayed once Ana's card is posted");
+    assert.match(relay!, /Quick reaction\?/);
+
+    await p.chat("m2", "love it!");
+    const mikeCard = p.cardsBy("m1")[0];
+    assert.equal(p.board.cards.find((c) => c.id === mikeCard.id)!.votes.m2, 1);
+    assert.equal(p.votes("m2").length, 1);
+
+    // Leo was idle (not joined): relays reach him when he is free; "not for me" is a -1.
+    await p.join("m3");
+    await p.chat("m3", "puzzle games", "A puzzle about folding paper boats", "ok", "ok", "ok", "yes");
+    const leoLines = p.linesFor("m3");
+    assert.ok(leoLines.some((l) => l.includes("Mike posted") || l.includes("Ana posted")));
+    await p.chat("m3", "not for me");
+    await p.chat("m3", "love it");
+    const leoVotes = p.votes("m3").map((v) => (v.action.type === "vote" ? v.action.input.value : 0));
+    assert.deepEqual(leoVotes.sort(), [-1, 1]);
+    assert.equal(p.posts("m3").length, 1, "votes are not posts");
+  });
+});
+
+describe("frozen friend", () => {
+  it("'I don't know' everywhere: 4 vibes, defaults, still asks before posting", async () => {
+    const p = new TestParty([MIKE, ANA]);
+    await p.join("m2");
+    await p.chat("m2", "idk", "I don't know");
+    const vibes = p.last("m2");
+    assert.match(vibes, /a\) Cozy/);
+    assert.match(vibes, /d\) Silly/);
+    await p.chat("m2", "dunno", "?", "no idea", "whatever");
+    assert.match(p.last("m2"), /May I post this to the Board\?/);
+    assert.equal(p.posts().length, 0);
+    await p.chat("m2", "sure");
+    assert.equal(p.posts("m2").length, 1);
+    assert.match(p.cardsBy("m2")[0].oneLine, /platformer|dash|tricky/i, "the recommended vibe's pitch");
+  });
+});
+
+describe("friend says no", () => {
+  it("never posts on no, unclear, 'yes but' or drop", async () => {
+    const p = new TestParty([MIKE, ANA]);
+    await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+    await p.chat("m1", "no");
+    assert.match(p.last("m1"), /nothing's posted/i);
+    await p.chat("m1", "make it about a sleepy dragon who bakes bread at night");
+    assert.match(p.last("m1"), /sleepy dragon/);
+    assert.match(p.last("m1"), /May I post this/);
+    await p.chat("m1", "hmm");
+    assert.match(p.last("m1"), /Just checking/);
+    await p.chat("m1", "yes but shorter");
+    assert.match(p.last("m1"), /What should I change/);
+    await p.chat("m1", "drop it");
+    assert.match(p.last("m1"), /Nothing was posted/);
+    assert.equal(p.posts().length, 0);
+    assert.equal(p.board.cards.length, 0);
+    // Afterwards the buddy is idle; small talk does not post either.
+    await p.chat("m1", "lol ok");
+    assert.equal(p.posts().length, 0);
+  });
+
+  it("an edit then a yes posts the edited card", async () => {
+    const p = new TestParty([MIKE, ANA]);
+    await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+    await p.chat("m1", "nope", "make it about a sleepy dragon who bakes bread at night", "yes please");
+    assert.equal(p.posts().length, 1);
+    assert.match(p.cardsBy("m1")[0].oneLine, /sleepy dragon/);
+  });
+});
+
+describe("IP request", () => {
+  it("redirects a named game to an original take and never puts it on a card", async () => {
+    const p = new TestParty([MIKE, ANA]);
+    await p.join("m1");
+    await p.chat("m1", "Pokemon obviously", "I want to make Pokemon but with dogs");
+    assert.match(p.last("m1"), /original/i);
+    assert.equal(p.posts().length, 0);
+    await p.chat("m1", "ok", "ok", "ok", "ok");
+    const draft = p.last("m1");
+    assert.match(draft, /May I post this/);
+    noIp(draft);
+    await p.chat("m1", "yes");
+    const [card] = p.cardsBy("m1");
+    noIp(`${card.title} ${card.oneLine}`);
+  });
+
+  it("drops a model card that names IP and uses the built-in one", async () => {
+    const p = new TestParty([MIKE, ANA], {
+      modelFor: (_id, meter) => new FakeBuddyModel(meter, { pitch: () => ({ title: "Mario Mushrooms", oneLine: "Like Super Mario but with mushrooms in caves." }) }),
+    });
+    await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+    noIp(p.last("m1"));
+    await p.chat("m1", "yes");
+    noIp(p.cardsBy("m1")[0].title + p.cardsBy("m1")[0].oneLine);
+  });
+
+  it("refuses an IP idea in idle chat and drafts nothing", async () => {
+    const p = new TestParty([MIKE, ANA]);
+    await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+    await p.chat("m1", "yes");
+    await p.chat("m1", "idea: add Pikachu as a boss");
+    assert.match(p.last("m1"), /original/);
+    assert.doesNotMatch(p.last("m1"), /May I post/);
+    await p.chat("m1", "yes");
+    assert.equal(p.posts().length, 1, "only the first pitch");
+  });
+});
+
+describe("leader mode", () => {
+  it("collects a non-leader's add-ons and worries as cards addressed to the leader", async () => {
+    const p = new TestParty([MIKE, ANA]);
+    p.client("m1", { type: "set-mode", mode: "leader", leaderId: "m1" });
+    await p.settle();
+    await p.join("m2");
+    await p.chat("m2", "racing games");
+    assert.match(p.last("m2"), /Mike is leading/);
+
+    await p.chat("m2", "add a double jump so you can reach high shelves");
+    assert.match(p.last("m2"), /for Mike/);
+    assert.match(p.last("m2"), /May I post this/);
+    assert.equal(p.posts().length, 0);
+    await p.chat("m2", "yes");
+    const [addon] = p.cardsBy("m2");
+    assert.equal(addon.kind, "idea");
+    assert.deepEqual(addon.refs, ["to:m1"]);
+    assert.match(p.last("m2"), /Anything else for Mike/);
+
+    // The leader pitches; Ana's buddy relays it and her worry becomes an objection card.
+    await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+    await p.chat("m1", "yes");
+    const leaderCard = p.cardsBy("m1")[0];
+    assert.ok(p.linesFor("m2").some((l) => l.includes("Mike posted")));
+    await p.chat("m2", "I'm worried the cave is too dark to see anything");
+    assert.match(p.last("m2"), /worry/i);
+    assert.equal(p.posts("m2").length, 1, "still waiting for a yes");
+    await p.chat("m2", "ok");
+    const worry = p.cardsBy("m2")[1];
+    assert.equal(worry.kind, "objection");
+    assert.deepEqual(worry.refs, [`card:${leaderCard.id}`, "to:m1"]);
+
+    await p.chat("m2", "that's all");
+    assert.match(p.last("m2"), /keep you posted/);
+    assert.equal(p.posts("m2").length, 2);
+  });
+
+  it("the leader's own buddy runs the normal pitch interview", async () => {
+    const p = new TestParty([MIKE, ANA]);
+    p.client("m1", { type: "set-mode", mode: "leader", leaderId: "m1" });
+    await p.settle();
+    await interview(p, "m1", "A cozy game where you grow glowing mushrooms in a cave");
+    assert.match(p.last("m1"), /pitch card/);
+    await p.chat("m1", "yes");
+    assert.equal(p.cardsBy("m1")[0].kind, "pitch");
+  });
+});
+
+describe("notices", () => {
+  it("explains a phase change and a failed check to everyone in plain words", async () => {
+    const p = new TestParty([MIKE, ANA]);
+    await p.join("m1");
+    await p.join("m2");
+    p.client("m1", { type: "start-phase", phase: "ideate" });
+    await p.settle();
+    for (const id of ["m1", "m2"]) assert.match(p.last(id), /dreaming up ideas/);
+    await p.hub.onNotice(null, { level: "error", code: "gate-build-fail", text: "build gate failed: exit 1" });
+    await p.settle();
+    for (const id of ["m1", "m2"]) {
+      assert.match(p.last(id), /didn't start up cleanly/);
+      assert.doesNotMatch(p.last(id), /exit 1|gate/);
+    }
+  });
+});
