@@ -102,6 +102,21 @@ describe("asset router", () => {
     assert.notEqual(c.file, a.file);
   });
 
+  it("replaces a placeholder with a real image once a key exists, keeping the file name", async () => {
+    const game = tempGame();
+    const keyless = await new AssetRouter({ gameDir: game, providers: [new FakeProvider("openai-images", { key: false })], ...quiet }).generate({ kind: "sprite", prompt: "mushroom knight", styleBible: BIBLE, name: "hero" });
+    assert.equal(keyless.provider, "placeholder");
+    const again = await new AssetRouter({ gameDir: game, providers: [new FakeProvider("openai-images", { key: false })], ...quiet }).generate({ kind: "sprite", prompt: "mushroom knight", styleBible: BIBLE, name: "hero" });
+    assert.equal(again.reused, true, "still no key: the placeholder is reused");
+    const keyed = await new AssetRouter({ gameDir: game, providers: [new FakeProvider("openai-images", { alpha: true })], ...quiet }).generate({ kind: "sprite", prompt: "mushroom knight", styleBible: BIBLE, name: "hero" });
+    assert.equal(keyed.provider, "openai-images");
+    assert.equal(keyed.reused, false);
+    assert.equal(keyed.file, keyless.file);
+    const m = readManifest(game).assets;
+    assert.equal(m.length, 1);
+    assert.equal(m[0].provider, "openai-images");
+  });
+
   it("keys out a flat background for sprites from providers without transparency, and trims", async () => {
     const r = new AssetRouter({ gameDir: tempGame(), providers: [new FakeProvider("fal")], ...quiet });
     const a = await r.generate({ kind: "sprite", prompt: "slime", styleBible: BIBLE, size: { width: 64, height: 64 } });

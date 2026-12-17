@@ -26,7 +26,9 @@ the first party playtest with real images.
   real cost. Default $1 (`BP_ASSET_BUDGET_USD`, a guess); T-15 should carve
   it from the host's party budget. One retry per provider, then the next.
 - **Reuse.** A reuse key (kind, prompt, style hash, size, transparency) in
-  the manifest returns the saved file instead of paying again.
+  the manifest returns the saved file instead of paying again. A saved
+  placeholder is reused only while no paid provider is available; once a
+  key exists, the same request draws a real image under the same file name.
 - **sharp (Apache-2.0)** for decode, trim, resize, key-out and SVG
   rendering: prebuilt binaries from npm, no system packages.
 - **Godot import.** Game assets go to `assets/generated/<kind>/` with a
@@ -48,3 +50,8 @@ the first party playtest with real images.
 - Corner-colour key-out works for flat backgrounds only; a matting model
   (fal has background-removal endpoints) is the upgrade if sprites come back
   with busy backgrounds.
+- A failed paid call refunds its whole reservation; a call that timed out on
+  our side may still have been billed, so the budget can under-count.
+- The manifest write is atomic per file but not locked: two processes
+  writing the same game's manifest at once can lose a line. One router per
+  party (T-15) avoids it; add a lock file if parallel workers call the CLI.

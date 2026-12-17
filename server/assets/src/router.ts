@@ -92,7 +92,8 @@ export class AssetRouter {
     const key = sha256(JSON.stringify([req.kind, subject, sHash, size.width, size.height, transparent, req.seed ?? null]));
 
     const old = findReusable(this.o.gameDir, key);
-    if (old) {
+    // A placeholder is only reused while no paid provider could do better (no key yet).
+    if (old && !(old.provider === "placeholder" && this.chain(req.kind).length > 0)) {
       this.log(`reuse ${old.file} for "${subject}"`);
       return { ...old, path: join(this.o.gameDir, old.file), reused: true };
     }
@@ -123,7 +124,8 @@ export class AssetRouter {
     img ??= await this.placeholder.generate(preq);
 
     const post = await postProcess(img.bytes, { kind: req.kind, size, transparent, alpha: img.alpha, kernel: img.provider === "placeholder" ? "nearest" : "lanczos3" });
-    const name = this.freeName(req.kind, req.name ? slugify(req.name) : slugify(subject));
+    // Upgrading a placeholder keeps its file name, so the game's references still work.
+    const name = old ? old.id.slice(req.kind.length + 1) : this.freeName(req.kind, req.name ? slugify(req.name) : slugify(subject));
     const file = req.kind === "style-frame" ? join(".buildparty", "style-frames", `${name}.png`) : join("assets", "generated", req.kind, `${name}.png`);
     const abs = join(this.o.gameDir, file);
     mkdirSync(dirname(abs), { recursive: true });

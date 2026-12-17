@@ -10,7 +10,8 @@
 #
 # Not a required check. Each suite skips with a notice when the
 # ANTHROPIC_API_KEY repo secret is missing. The assets suite also skips (and
-# spends nothing) when neither OPENAI_API_KEY nor FAL_KEY is set.
+# spends nothing) when neither OPENAI_API_KEY nor FAL_KEY is set; like every
+# suite here it also needs the ANTHROPIC_API_KEY secret to start.
 name: harness-live
 
 on:
