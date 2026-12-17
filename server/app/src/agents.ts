@@ -250,7 +250,12 @@ export class PartyAgents implements BuddyGateway {
     return async (call) => {
       const r = await run(call);
       if (r.status !== "passed" || (r as { merged?: boolean }).merged === false) return r;
-      const m = await live.merged(this.partyId, { gameDir: call.gameDir, task: call.task.slice(0, 280), taskId: call.taskId, who: this.laneWho(call.laneId) });
+      // The harness reports the files of the attempt it merged.
+      const files = (r as { attempts?: { changedFiles?: string[] }[] }).attempts?.at(-1)?.changedFiles;
+      const m = await live.merged(this.partyId, {
+        gameDir: call.gameDir, task: call.task.slice(0, 280), taskId: call.taskId, who: this.laneWho(call.laneId),
+        ...(Array.isArray(files) && files.length ? { files } : {}),
+      });
       if (m.ok) return Object.assign(r, { live: m });
       const error = `the change passed its gates but could not go live in the world: ${m.error ?? "unknown error"}`;
       return Object.assign({ ...r, status: "failed" as const, error, failureReport: `${r.failureReport ? `${r.failureReport}\n` : ""}${error}` }, { live: m });

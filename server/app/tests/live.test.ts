@@ -29,7 +29,10 @@ class FakeHost implements GameHost {
   }
   async stop(partyId: string) {
     const i = this.infos.get(partyId);
-    if (i) this.infos.set(partyId, { ...i, status: "stopped" });
+    if (!i) return;
+    const next = { ...i, status: "stopped" as const };
+    this.infos.set(partyId, next);
+    for (const l of this.ls) l(next);
   }
   status(partyId: string) {
     return this.infos.get(partyId);
@@ -112,4 +115,35 @@ test("a world starts on the image's build unless the party's game folder has the
 test("a merge for a party with no world is queued for the next start, never an error", async () => {
   const r = await live.merged("p_none", { gameDir: join(root, "games", "plain"), task: "x" });
   assert.deepEqual(r, { ok: true, queued: true });
+});
+
+test("a reload through the merge queue's live step settles: a later world start is still announced", async () => {
+  const p = (await postJson(base, "/parties", { hostName: "Dee", budgetUsd: 5 })).json;
+  // A reloadable, imported-looking game (no Godot needed to track it).
+  const dir = join(root, "games", "relo");
+  for (const [f, t] of Object.entries({
+    "project.godot": "config_version=5\n",
+    "addons/bp_reload/reload.gd": "extends Node\n",
+    ".godot/global_script_class_cache.cfg": "list=[]\n",
+    ".godot/imported/.keep": "",
+  })) {
+    mkdirSync(join(dir, f, ".."), { recursive: true });
+    writeFileSync(join(dir, f), t);
+  }
+  await games.start({ partyId: p.partyId, gameSlug: "relo", version: "main" });
+  assert.equal(host.starts.at(-1)!.version, "v1", "tracked: the party's own build");
+  const events: string[] = [];
+  const off = live.onEvent((id, e) => id === p.partyId && events.push(e.kind === "reload" ? e.reload.event : e.kind));
+  try {
+    writeFileSync(join(dir, "project.godot"), "config_version=5\n[input]\njump={}\n");
+    // The fake host never launches Godot, so the world has no control folder: the restart is queued.
+    const r = await live.liveTarget(p.partyId).apply({ gameDir: dir, version: "v2", changes: [] } as never);
+    assert.equal(r.ok, true);
+    assert.ok(events.includes("world.reloading"));
+    await games.stop(p.partyId);
+    await games.start({ partyId: p.partyId, gameSlug: "relo", version: "main" });
+    assert.ok(events.includes("started"), `a start after a queue reload is announced: ${events}`);
+  } finally {
+    off();
+  }
 });

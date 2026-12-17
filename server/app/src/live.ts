@@ -37,6 +37,8 @@ export type LiveEvent =
 
 export interface MergedChange {
   gameDir: string;
+  /** The change's own files (relative): only these leave the folder if it cannot go live. */
+  files?: string[];
   /** Who asked for it (a member's or lane's name). */
   who?: string;
   task?: string;
@@ -104,6 +106,12 @@ export class LiveWorlds {
       onReloading: (p, req, s) => {
         this.reloading.set(p, (this.reloading.get(p) ?? 0) + 1);
         this.emit(p, { kind: "reload", reload: { event: "world.reloading", path: s.path, what: clip(s.what, 280), ...about(req) } });
+      },
+      // Counted up and down by LiveReload itself, whoever asked (merged() or a merge queue's liveTarget()).
+      onSettled: (p) => {
+        const n = (this.reloading.get(p) ?? 1) - 1;
+        if (n > 0) this.reloading.set(p, n);
+        else this.reloading.delete(p);
       },
       onUpdated: (p, req, r) =>
         this.emit(p, {
@@ -183,6 +191,7 @@ export class LiveWorlds {
     }
     const req: ReloadRequest = {
       partyId, gameDir: c.gameDir, version: this.nextBuild(partyId), revertOnFailure: true,
+      ...(c.files?.length ? { files: c.files } : {}),
       ...(c.who ? { who: c.who } : {}), ...(c.task ? { task: c.task } : {}), ...(c.taskId ? { taskId: c.taskId } : {}),
     };
     try {
@@ -193,10 +202,6 @@ export class LiveWorlds {
       // apply() rejects only for an untracked party (forgotten meanwhile): same as no world.
       this.log(`party ${partyId}: hot reload skipped (${(e as Error).message}); the change applies on the next world start`);
       return { ok: true, queued: true };
-    } finally {
-      const n = (this.reloading.get(partyId) ?? 1) - 1;
-      if (n > 0) this.reloading.set(partyId, n);
-      else this.reloading.delete(partyId);
     }
   }
 

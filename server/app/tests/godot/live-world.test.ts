@@ -18,7 +18,7 @@
 // Needs GODOT (scripts/ci/install-godot.sh); skipped without it.
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
@@ -160,11 +160,15 @@ async function runSpeed(): Promise<number[]> {
 function startClient(name: string, base = "v1"): ChildProcess {
   const n = name.toLowerCase();
   const fd = openSync(join(root, `${n}.log`), "a");
+  // Cy renders when there is a display (CI: xvfb), for the PR's screenshots.
+  const render = name === "Cy" && process.env.DISPLAY;
   const child = spawn(
     GODOT!,
-    ["--headless", "--path", join(root, "bases", base), "--", `--url=ws://127.0.0.1:${port}/play/${partyId}`, `--token=${token}`, `--name=${name}`,
+    [...(render ? ["--rendering-method", "gl_compatibility", "--rendering-driver", "opengl3", "--audio-driver", "Dummy", "--resolution", "960x540"] : ["--headless"]),
+      "--path", join(root, "bases", base), "--", `--url=ws://127.0.0.1:${port}/play/${partyId}`, `--token=${token}`, `--name=${name}`,
       `--reload-base=${base}`, `--reload-http=http://127.0.0.1:${port}`, `--reload-bases=${join(root, "bases")}`,
-      `--test-cmd=${join(root, `cmd-${n}.json`)}`, `--test-out=${join(root, `out-${n}.json`)}`],
+      `--test-cmd=${join(root, `cmd-${n}.json`)}`, `--test-out=${join(root, `out-${n}.json`)}`,
+      ...(render ? [`--test-shots=${join(out, "shots")}`] : [])],
     { stdio: ["ignore", fd, fd], env: { ...process.env, XDG_DATA_HOME: mkdtempSync(join(root, "xdg-")) } },
   );
   procs.push(child);
@@ -376,6 +380,8 @@ test("a late joiner gets the patched version", { skip: !GODOT, timeout: 120_000 
   assert.match(readFileSync(join(root, "cy.log"), "utf8"), /Reload: caught up to/);
   // Cy's downloads went through the members-only route with the party's game token.
   assert.doesNotMatch(readFileSync(join(root, "cy.log"), "utf8"), /HTTP 403/);
+  // Visual proof (rendered Cy, with a display): the late joiner in the patched world.
+  if (process.env.DISPLAY) await until("Cy's screenshot on v1 + 3 patches", () => existsSync(join(out, "shots")) && readdirSync(join(out, "shots")).some((f) => /-v1-3\.png$/.test(f)), 20_000);
 });
 
 test("an autoload change takes the restart path; the friends come back on their own", { skip: !GODOT, timeout: 240_000 }, async () => {

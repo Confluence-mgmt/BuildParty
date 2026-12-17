@@ -23,12 +23,12 @@
  * debugger (docs/debug-log.md rows are added once a fix is verified).
  */
 import { randomBytes } from "node:crypto";
-import { appendFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import type { GameInfo, ReloadHook, StartRequest, StartResult } from "../../gamehost/src/index.ts";
 import { classify, type Classification, type ReloadPath } from "./classify.ts";
 import { Control, readJson, writeJsonAtomic, type ControlResult } from "./control.ts";
-import { diffGames, type GameDiff } from "./diff.ts";
+import { diffGames, resourceOf, type GameDiff } from "./diff.ts";
 import { buildPack, importGame, ROOT_SKIP } from "./pack.ts";
 
 export interface PatchInfo {
@@ -63,6 +63,12 @@ export interface ReloadRequest {
    * harness runs); the merge queue puts its own folder back.
    */
   revertOnFailure?: boolean;
+  /**
+   * The change's own files (relative to gameDir). With revertOnFailure only
+   * these are put back, so another change merged into the folder meanwhile
+   * (not live yet) stays. Default: everything that differs from what is live.
+   */
+  files?: string[];
 }
 
 /** What a reload is about to do (before it builds anything). */
@@ -98,6 +104,8 @@ export interface ReloadResult {
   version?: string;
   /** T-20b: the game folder's change was put back to the live version (revertOnFailure). */
   reverted?: boolean;
+  /** T-20b: files not put back because a newer change wrote them meanwhile. */
+  keptNewer?: string[];
 }
 
 interface Party {
@@ -142,6 +150,8 @@ export interface LiveReloadOptions {
   onFailed?: (partyId: string, req: ReloadRequest, result: ReloadResult) => void;
   /** T-20b: a reload starts (after it chose its path, before it builds): the party's world.reloading event. */
   onReloading?: (partyId: string, req: ReloadRequest, start: ReloadStart) => void;
+  /** T-20b: a reload that called onReloading is over (after its notice, onUpdated or onFailed). */
+  onSettled?: (partyId: string, req: ReloadRequest, result: ReloadResult) => void;
   /** How long the game server may take to apply a patch (clients included). Default 45 s. */
   applyTimeoutMs?: number;
   /** How long a restart may take until clients are back. Default 30 s. */
@@ -164,19 +174,40 @@ export function describe(files: string[], reasons: string[]): string {
 
 const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
-/** Puts a game folder's diffed files back to the live mirror; true when it could. */
-function revert(gameDir: string, tree: string, d: GameDiff): boolean {
+/**
+ * Puts a game folder's changed files back to the live mirror; true when it
+ * could. Only files that still hold the bytes this reload took (`taken`):
+ * a file changed again meanwhile belongs to a newer change and stays.
+ */
+function revert(gameDir: string, tree: string, taken: Map<string, Buffer | null>, skipped: string[]): boolean {
   try {
-    for (const f of [...d.changed, ...d.removed]) {
-      mkdirSync(dirname(join(gameDir, f)), { recursive: true });
-      cpSync(join(tree, f), join(gameDir, f));
+    for (const [f, bytes] of taken) {
+      const cur = readOrNull(join(gameDir, f));
+      if (!sameBytes(cur, bytes)) {
+        skipped.push(f);
+        continue;
+      }
+      const live = join(tree, f);
+      if (existsSync(live)) {
+        mkdirSync(dirname(join(gameDir, f)), { recursive: true });
+        cpSync(live, join(gameDir, f));
+      } else rmSync(join(gameDir, f), { force: true });
     }
-    for (const f of d.added) rmSync(join(gameDir, f), { force: true });
     return true;
   } catch {
     return false;
   }
 }
+
+function readOrNull(file: string): Buffer | null {
+  try {
+    return readFileSync(file);
+  } catch {
+    return null;
+  }
+}
+
+const sameBytes = (a: Buffer | null, b: Buffer | null) => (a === null || b === null ? a === b : a.equals(b));
 
 export class LiveReload {
   private parties = new Map<string, Party>();
@@ -261,6 +292,14 @@ export class LiveReload {
   private async applyNow(p: Party, req: ReloadRequest): Promise<ReloadResult> {
     const t0 = Date.now();
     const d = diffGames(p.tree, req.gameDir);
+    // What this reload takes from the folder (its own files when the caller names them).
+    const own = req.files ? new Set(req.files.map((f) => f.replace(/^res:\/\//, ""))) : undefined;
+    const taken = new Map<string, Buffer | null>();
+    if (req.revertOnFailure) {
+      for (const f of [...d.changed, ...d.added, ...d.removed]) {
+        if (!own || own.has(f) || own.has(resourceOf(f, req.gameDir))) taken.set(f, readOrNull(join(req.gameDir, f)));
+      }
+    }
     const c = classify(d, p.tree, req.gameDir);
     if (p.unsure && c.path === "live") {
       c.path = "restart";
@@ -283,8 +322,17 @@ export class LiveReload {
     }
     r.what = what;
     r.version = this.label(req.partyId);
-    if (!r.ok && req.revertOnFailure) r.reverted = revert(req.gameDir, p.tree, d);
+    if (!r.ok && req.revertOnFailure) {
+      const skipped: string[] = [];
+      r.reverted = revert(req.gameDir, p.tree, taken, skipped);
+      if (skipped.length) r.keptNewer = skipped;
+    }
     this.report(req, r);
+    try {
+      this.o.onSettled?.(req.partyId, req, r);
+    } catch {
+      /* a listener never fails a reload */
+    }
     return r;
   }
 

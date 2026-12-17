@@ -190,3 +190,11 @@ test("T-20b: an autoload that uses a class by its class_name takes the restart p
   const own = { ...base, "scripts/game_manager.gd": "extends Node\n# Stats\nvar n := \"Stats\"\n" };
   assert.equal(pair({ "scripts/stats.gd": "class_name Stats\nextends RefCounted\nconst MAX := 5\n" }, own).c.path, "live");
 });
+
+test("T-20b: a class named only inside a triple-quoted string is not a use", () => {
+  const base = {
+    "scripts/stats.gd": "class_name Stats\nextends RefCounted\nconst MAX := 3\n",
+    "scripts/game_manager.gd": 'extends Node\nconst HELP := """\nStats are shown\nin the menu\n"""\n',
+  };
+  assert.equal(autoloadClosure(game(base)).has("res://scripts/stats.gd"), false);
+});

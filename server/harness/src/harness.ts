@@ -107,6 +107,8 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
   let merged = false;
   /** gameDir's bytes of every merged file before the merge (null: new): undone when the hot reload fails. */
   let preMerge: Map<string, Buffer | null> | undefined;
+  /** The same files right after the merge (null: deleted): only files that still hold these go back. */
+  let postMerge: Map<string, Buffer | null> | undefined;
   let status: HarnessResult["status"] = "failed";
   let error: string | undefined;
   let lastDiff: string | undefined;
@@ -251,6 +253,7 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
           rec.outcome = "passed";
           if (opts.merge !== false) {
             preMerge = baseContentsOf(gameDir, changes);
+            postMerge = mergedContents(snap);
             mergeBack(snap, gameDir);
             merged = true;
             log(`[harness] merge gate: merged ${rec.changedFiles.length} file(s) into ${gameDir}`);
@@ -305,6 +308,7 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
         rec.outcome = "passed";
         if (opts.merge !== false) {
           preMerge = baseContentsOf(gameDir, changes);
+          postMerge = mergedContents(snap);
           mergeBack(snap, gameDir);
           merged = true;
           log(`[harness] merged ${rec.changedFiles.length} file(s) into ${gameDir}`);
@@ -337,9 +341,9 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
         // or every later change would carry the broken file into its reload.
         if (preMerge) {
           try {
-            restoreFiles(gameDir, preMerge);
+            const kept = restoreFiles(gameDir, preMerge, postMerge);
             merged = false;
-            log(`[harness] merge undone: ${preMerge.size} file(s) back to the live version`);
+            log(`[harness] merge undone: ${preMerge.size - kept.length} file(s) back to the live version${kept.length ? `; kept ${kept.join(", ")} (changed again since the merge)` : ""}`);
           } catch (e) {
             log(`[harness] could not undo the merge: ${(e as Error).message}`);
           }
@@ -356,17 +360,38 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
   return finish();
 }
 
-/** Puts files back as they were (null: the file did not exist, so it goes). */
-function restoreFiles(dir: string, before: Map<string, Buffer | null>): void {
+/**
+ * Puts files back as they were (null: the file did not exist, so it goes),
+ * but only files that still hold what the merge wrote (`after`): a file
+ * another change wrote since is left alone. Returns the files left alone.
+ */
+function restoreFiles(dir: string, before: Map<string, Buffer | null>, after?: Map<string, Buffer | null>): string[] {
+  const kept: string[] = [];
   for (const [f, data] of before) {
     const dest = join(dir, f);
     assertInside(dir, dest);
+    if (after?.has(f)) {
+      const now = existsSync(dest) ? readFileSync(dest) : null;
+      const want = after.get(f) ?? null;
+      if (now === null || want === null ? now !== want : !now.equals(want)) {
+        kept.push(f);
+        continue;
+      }
+    }
     if (data === null) rmSync(dest, { force: true });
     else {
       mkdirSync(dirname(dest), { recursive: true });
       writeFileSync(dest, data);
     }
   }
+  return kept;
+}
+
+/** What a merge writes: new bytes of added and modified files, null for deleted ones. */
+function mergedContents(snap: Snapshot): Map<string, Buffer | null> {
+  const out = new Map<string, Buffer | null>(snap.contents);
+  for (const f of snap.changes.deleted) out.set(f, null);
+  return out;
 }
 
 /** The base bytes of every file a change touches (null: the file is new). */

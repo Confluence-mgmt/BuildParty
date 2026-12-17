@@ -309,3 +309,28 @@ test("T-20b: a hot reload hook that throws (no world for the party) does not cra
   assert.equal(r.merged, true, "the merge stands; it goes live with the next world start");
   assert.match(readFileSync(join(g.game, script), "utf8"), /walk_speed: float = 10\.0/);
 });
+
+test("T-20b: undoing a merge leaves a file another change wrote since", async () => {
+  const script = "scripts/player_controller.gd";
+  const g = scratchGame(FPS_TEMPLATE);
+  const r = await runHarness(
+    opts(g, {
+      onMerged: async (i) => {
+        // Another lane writes the same file before this reload's verdict.
+        writeFileSync(join(i.gameDir, script), readFileSync(join(i.gameDir, script), "utf8").replace("walk_speed: float = 10.0", "walk_speed: float = 12.0"));
+        writeFileSync(join(i.gameDir, "extra.txt"), "other lane\n");
+        return { ok: false, error: "does not load" };
+      },
+    }),
+    {
+      lead: new FakeLead(),
+      worker: new FakeWorker([(t) => (t.edit(script, "walk_speed: float = 5.0", "walk_speed: float = 10.0"), t.write("added.gd", "extends Node\n"))]),
+      judge: new FakeJudge(),
+      checks: new FakeChecks(),
+    },
+  );
+  assert.equal(r.status, "failed");
+  assert.match(readFileSync(join(g.game, script), "utf8"), /walk_speed: float = 12\.0/, "the newer write stays");
+  assert.equal(existsSync(join(g.game, "added.gd")), false, "this change's own untouched file goes");
+  assert.equal(existsSync(join(g.game, "extra.txt")), true);
+});

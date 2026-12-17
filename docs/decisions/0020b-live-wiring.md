@@ -52,6 +52,10 @@ Status: accepted (T-20b). Builds on 0020 (hot reload), 0021 (call-outs),
   now mapped in `_init`.
 - The merge queue's live step is inside the promise chain, so an adapter
   that throws synchronously still rolls the folder back.
+- Undo is scoped and careful: a failed reload puts back only the change's
+  own files (`files`), and only where the folder still holds the bytes it
+  read; newer bytes from another lane are kept (`keptNewer`). The harness
+  undo of a merge follows the same rule.
 
 ## Not done
 
