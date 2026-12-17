@@ -166,3 +166,20 @@ func test_rejoining_friend_gets_their_state_when_they_appear() -> void:
 
 
 const KitUtil := preload("res://addons/bp_kit/kit_util.gd")
+
+
+func test_malformed_state_is_refused_and_changes_nothing() -> void:
+	world.freeze()
+	var before: Variant = KitUtil.rounded(world.world_state.get_state())
+	var lvl: String = world.level_path
+	for bad in [
+		{"kit": "platformer", "version": 1, "level": lvl, "things": {"coin_5_7": {"collected": true}, "x": 5}},
+		{"kit": "platformer", "version": 1, "level": lvl, "things": [1]},
+		{"kit": "platformer", "version": 1, "level": lvl, "things": {"coin_5_7": {"collected": true}}, "players": 3},
+		{"kit": "platformer", "version": 1, "level": lvl, "players": {"Ana": {"hearts": [[1]]}}},
+		{"kit": "platformer", "version": 1, "level": 7},
+		{"kit": "platformer", "version": "one"},
+	]:
+		assert_false(world.world_state.set_state(bad), str(bad))
+	await wait_physics_frames(1)
+	assert_eq(KitUtil.rounded(world.world_state.get_state()), before)

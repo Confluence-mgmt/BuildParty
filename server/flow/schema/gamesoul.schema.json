@@ -9,6 +9,8 @@
     "name", "pitch", "genre", "coreLoop", "mechanics", "tone", "artDirection", "audioMood",
     "scope", "winCondition", "notThis", "kit", "camera", "controls", "playerCount", "platforms", "later"
   ],
+  "if": { "type": "object", "properties": { "kit": { "type": "object", "properties": { "slug": { "type": "string", "pattern": "^mp-" } } } } },
+  "else": { "type": "object", "properties": { "playerCount": { "type": "object", "properties": { "max": { "const": 1 } } } } },
   "properties": {
     "name": { "type": "string", "minLength": 1, "maxLength": 80 },
     "pitch": { "type": "string", "minLength": 8, "maxLength": 300 },

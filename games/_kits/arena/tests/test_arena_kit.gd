@@ -127,3 +127,30 @@ func test_state_round_trip() -> void:
 
 func test_set_state_refuses_another_kit() -> void:
 	assert_false(world.world_state.set_state({"kit": "platformer", "version": 1}))
+
+
+func test_malformed_state_is_refused_and_changes_nothing() -> void:
+	world.spawner.spawn_enemy("enemy", Vector2(300, 0))
+	world.spawner.spawn_enemy("fast", Vector2(-300, 0))
+	world.freeze()
+	var before: Variant = KitUtil.rounded(world.world_state.get_state())
+	var good := {"kind": "enemy", "pos": [1, 2], "health": 5.0}
+	for bad in [
+		{"kit": "arena", "version": 1, "enemies": {"a": good, "b": 5}},
+		{"kit": "arena", "version": 1, "enemies": [1, 2]},
+		{"kit": "arena", "version": 1, "gems": {"g": {"pos": [{}, 1]}}},
+		{"kit": "arena", "version": 1, "players": {"Ana": {"health": NAN}}},
+		{"kit": "arena", "version": 1, "players": {"Ana": {"health": "lots"}}},
+		{"kit": "arena", "version": 1, "next_id": [3]},
+		{"kit": "arena", "version": [1]},
+	]:
+		assert_false(world.world_state.set_state(bad), str(bad))
+	await wait_physics_frames(1)
+	assert_eq(KitUtil.rounded(world.world_state.get_state()), before)
+
+
+func test_restored_ids_never_collide_with_new_ones() -> void:
+	assert_true(world.world_state.set_state({"kit": "arena", "version": 1, "next_id": 1,
+		"enemies": {"enemy_12": {"kind": "enemy", "pos": [100, 0], "health": 5.0}}}))
+	await wait_physics_frames(1)
+	assert_eq(world.spawner.spawn_enemy("enemy", Vector2.ZERO).name, &"enemy_13")

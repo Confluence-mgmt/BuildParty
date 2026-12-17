@@ -73,3 +73,54 @@ static func array_to_vec3(a: Variant, fallback := Vector3.ZERO) -> Vector3:
 		if v.is_finite():
 			return v
 	return fallback
+
+
+## True for a state header this kit can read: kit name and version match
+## exactly (version a whole number), so a foreign or broken state is refused.
+static func is_state_for(state: Dictionary, kit: String, version: int) -> bool:
+	var v: Variant = state.get("version")
+	return state.get("kit") is String and state.get("kit") == kit \
+		and (v is int or (v is float and is_finite(v))) and int(v) == version
+
+
+## True when `section` (a part of a saved state, e.g. "enemies") is absent or a
+## Dictionary of plain entries (see is_plain_entry). set_state() checks every
+## section before it changes anything, so a bad state leaves the world as it was.
+static func is_plain_section(section: Variant) -> bool:
+	if section == null:
+		return true
+	if not section is Dictionary:
+		return false
+	for id in section:
+		if not (id is String or id is StringName) or not is_plain_entry(section[id]):
+			return false
+	return true
+
+
+## An entry is a Dictionary of finite numbers, bools, number arrays (vectors)
+## and, under "kind" only, a String. Everything kits read with int(), float()
+## or bool() is then safe.
+static func is_plain_entry(entry: Variant) -> bool:
+	if not entry is Dictionary:
+		return false
+	for key in entry:
+		var v: Variant = entry[key]
+		match typeof(v):
+			TYPE_BOOL, TYPE_INT:
+				pass
+			TYPE_FLOAT:
+				if not is_finite(v):
+					return false
+			TYPE_ARRAY:
+				if v.size() > 4:
+					return false
+				for n in v:
+					if not (n is int or (n is float and is_finite(n))):
+						return false
+			TYPE_STRING, TYPE_STRING_NAME:
+				if String(key) != "kind" or String(v).length() > 32:
+					return false
+			_:
+				return false
+	return true
+

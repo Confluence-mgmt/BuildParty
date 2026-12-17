@@ -9,7 +9,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { AUDIO, TONES, VIBES, type FlowState, type StepId, type AnswerValue } from "../../../flow/src/engine.ts";
 import { findCreep, findIp, oneLine, trimCreep } from "../../../flow/src/guard.ts";
-import { DEFAULT_GENRE, detectGenre, genreById, kitBySlug, kitFor, type Genre } from "../../../flow/src/kits.ts";
+import { DEFAULT_GENRE, detectGenre, genreById, kitFor, type Genre } from "../../../flow/src/kits.ts";
 import type { FlowModel } from "../../../flow/src/model.ts";
 import { buildOutputs, writeOutputs } from "../../../flow/src/outputs.ts";
 import { validateGameDir } from "../../../flow/src/schema.ts";
@@ -120,7 +120,7 @@ export function flowStateFor(input: SoulInput, slug: string): FlowState {
   // The kit must be one we have (KITS); kitFor falls back to the default genre's kit.
   // A party gets the genre's shared-world kit first (T-19): that kit plays online
   // from the first build, so online play is not parked.
-  const kit = kitFor(genre.id, { party: true }) ?? kitBySlug(genre.kit) ?? kitFor(DEFAULT_GENRE);
+  const kit = kitFor(genre.id, { party: true });
   const shared = kit.policy === "multiplayer";
 
   // Scope check: cut what won't fit one sitting; park it in Later.

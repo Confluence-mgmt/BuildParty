@@ -364,6 +364,14 @@ describe("party flow (T-15)", () => {
     assert.equal(out.plan.kit.policy, "multiplayer");
     assert.match(out.plan.kit.setup, /games\/_kits\/platformer\/\. /);
   });
+  it("the schema allows more than 1 player only on a shared-world kit", async () => {
+    const run = await runScript(loadScript("normal"), {});
+    const soul = run.outputs.gameSoul;
+    assert.notEqual(soul.kit.slug.slice(0, 3), "mp-");
+    assert.notDeepEqual(validate("gamesoul", { ...soul, playerCount: { min: 1, max: 6 } }), []);
+    assert.deepEqual(validate("gamesoul", { ...soul, kit: { slug: "mp-platformer", label: "Shared platformer" }, playerCount: { min: 1, max: 6 } }), []);
+    assert.notDeepEqual(validate("gamesoul", { ...soul, kit: { slug: "mp-platformer", label: "Shared platformer" }, playerCount: { min: 1, max: 7 } }), []);
+  });
   it("inside a party, local play on one screen still keeps a solo first build", async () => {
     const { s } = await toPlayers("A platformer about a frog");
     const r = await s.answer("b");

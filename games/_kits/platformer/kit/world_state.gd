@@ -5,6 +5,7 @@ extends Node
 ## Players are keyed by display name, so a friend who rejoins under the same
 ## name gets their hearts, coins and place back (applied when they appear).
 
+const KitUtil := preload("res://addons/bp_kit/kit_util.gd")
 const KIT := "platformer"
 const VERSION := 1
 
@@ -25,21 +26,30 @@ func get_state() -> Dictionary:
 	return {"kit": KIT, "version": VERSION, "level": world().level_path, "things": things, "players": players}
 
 
-## Returns false (and changes nothing) for another kit's state or a
-## different level file.
+## Returns false (and changes nothing) on a client, for another kit's state,
+## a different level file, or a malformed state.
 func set_state(state: Dictionary) -> bool:
-	if state.get("kit") != KIT or int(state.get("version", 0)) != VERSION:
+	if not Net.is_server():
+		push_warning("WorldState: set_state runs on the server only")
+		return false
+	if not KitUtil.is_state_for(state, KIT, VERSION):
 		push_warning("WorldState: not a %s v%d state" % [KIT, VERSION])
 		return false
-	if state.get("level", world().level_path) != world().level_path:
-		push_warning("WorldState: state is for %s, world runs %s" % [state.get("level"), world().level_path])
+	var level: Variant = state.get("level", world().level_path)
+	if not level is String or level != world().level_path:
+		push_warning("WorldState: state is for %s, world runs %s" % [str(level), world().level_path])
 		return false
-	var things: Dictionary = state.get("things", {})
+	for section in ["things", "players"]:
+		if not KitUtil.is_plain_section(state.get(section)):
+			push_warning("WorldState: malformed %s" % section)
+			return false
+	var things: Dictionary = state.get("things") if state.get("things") != null else {}
 	for id in things:
 		var node: Node = world().level.get_node_or_null(NodePath(String(id)))
-		if node != null and node.has_method("set_state") and things[id] is Dictionary:
+		if node != null and node.has_method("set_state"):
 			node.set_state(things[id])
-	_pending_players = (state.get("players", {}) as Dictionary).duplicate(true)
+	var players: Dictionary = state.get("players") if state.get("players") != null else {}
+	_pending_players = players.duplicate(true)
 	_apply_pending()
 	return true
 

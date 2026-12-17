@@ -103,3 +103,18 @@ func test_set_state_refuses_another_world() -> void:
 	s["generator"]["seed"] = 99
 	assert_false(world.world_state.set_state(s))
 	assert_false(world.world_state.set_state({"kit": "arena", "version": 1}))
+
+
+func test_malformed_state_is_refused_and_changes_nothing() -> void:
+	world.freeze()
+	var before: Variant = KitUtil.rounded(world.world_state.get_state())
+	for bad in [
+		{"kit": "open-world", "version": 1, "things": {"beacon_0": {"collected": true}, "drone_0": "x"}},
+		{"kit": "open-world", "version": 1, "things": {"beacon_0": {"collected": true}}, "players": [1]},
+		{"kit": "open-world", "version": 1, "generator": [1847]},
+		{"kit": "open-world", "version": 1, "generator": {"seed": "1847"}},
+		{"kit": "open-world", "version": 1, "players": {"Ana": {"yaw": INF}}},
+	]:
+		assert_false(world.world_state.set_state(bad), str(bad))
+	await wait_physics_frames(1)
+	assert_eq(KitUtil.rounded(world.world_state.get_state()), before)

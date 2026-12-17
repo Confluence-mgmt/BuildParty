@@ -29,23 +29,37 @@ func get_state() -> Dictionary:
 		"things": things, "players": players}
 
 
-## Returns false for another kit, or a state made for a different world
-## (seed or size): regenerating the terrain is a restart, not a set_state.
+## Returns false (and changes nothing) on a client, for another kit, a state
+## made for a different world (seed or size: regenerating the terrain is a
+## restart, not a set_state), or a malformed state.
 func set_state(state: Dictionary) -> bool:
-	if state.get("kit") != KIT or int(state.get("version", 0)) != VERSION:
+	if not Net.is_server():
+		push_warning("WorldState: set_state runs on the server only")
+		return false
+	if not KitUtil.is_state_for(state, KIT, VERSION):
 		push_warning("WorldState: not a %s v%d state" % [KIT, VERSION])
 		return false
+	var want: Variant = state.get("generator", {})
+	if want == null:
+		want = {}
+	if not KitUtil.is_plain_entry(want):
+		push_warning("WorldState: malformed generator")
+		return false
 	var gen = world().generator
-	var want: Dictionary = state.get("generator", {})
 	if int(want.get("seed", gen.world_seed)) != gen.world_seed or int(want.get("chunks", gen.chunk_count)) != gen.chunk_count:
 		push_warning("WorldState: state is for another world (seed or size)")
 		return false
-	var things: Dictionary = state.get("things", {})
+	for section in ["things", "players"]:
+		if not KitUtil.is_plain_section(state.get(section)):
+			push_warning("WorldState: malformed %s" % section)
+			return false
+	var things: Dictionary = state.get("things") if state.get("things") != null else {}
 	for id in things:
 		var node: Node = world().things.get_node_or_null(NodePath(String(id)))
-		if node != null and node.has_method("set_state") and things[id] is Dictionary:
+		if node != null and node.has_method("set_state"):
 			node.set_state(things[id])
-	_pending_players = (state.get("players", {}) as Dictionary).duplicate(true)
+	var players: Dictionary = state.get("players") if state.get("players") != null else {}
+	_pending_players = players.duplicate(true)
 	_apply_pending()
 	return true
 
