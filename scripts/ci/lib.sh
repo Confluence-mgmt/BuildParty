@@ -1,0 +1,39 @@
+# Shared helpers for scripts/ci/*.sh. Source it; do not run it.
+# Sets: HERE (this folder), ROOT (repo root), GAME (absolute game folder),
+# NAME (game folder name), OUT (absolute output folder for logs and builds).
+
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+ROOT=$(cd "$HERE/../.." && pwd)
+
+bp_game() {
+  if [ $# -lt 1 ] || [ ! -f "$1/project.godot" ]; then
+    echo "usage: $0 games/<name>   (folder with a project.godot)" >&2
+    exit 64
+  fi
+  GAME=$(cd "$1" && pwd)
+  NAME=$(basename "$GAME")
+  OUT=${BP_CI_OUT:-$ROOT/build/ci}/$NAME
+  mkdir -p "$OUT"
+}
+
+bp_godot() {
+  if [ -z "${GODOT:-}" ]; then
+    GODOT=$("$HERE/install-godot.sh")
+  fi
+  export GODOT
+}
+
+# Run the import once per checkout so every step sees the class and resource caches.
+bp_ensure_imported() {
+  if [ ! -d "$GAME/.godot/imported" ] || [ ! -f "$GAME/.godot/global_script_class_cache.cfg" ]; then
+    "$HERE/import.sh" "$GAME"
+  fi
+}
+
+# Fail if a Godot log shows an engine or script error.
+bp_fail_on_errors() {
+  if grep -nE '(^|[[:space:]])(ERROR|SCRIPT ERROR|USER ERROR|USER SCRIPT ERROR|Parse Error):' "$1"; then
+    echo "FAIL: errors in $1 (lines above)" >&2
+    return 1
+  fi
+}

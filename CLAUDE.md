@@ -70,3 +70,6 @@ plus a Colyseus room). Games are git repos with a `.buildparty/` folder.
 ## Checks
 
 Run `make check` before you push; CI runs the same plus the `ci` gate.
+For a Godot game, `scripts/ci/check.sh games/<name>` runs the CI Godot jobs
+locally (import, GUT tests, Web export, screenshot) into `build/ci/<name>/`.
+Pinned Godot and GUT versions: `docs/decisions/0002-godot-version.md`.

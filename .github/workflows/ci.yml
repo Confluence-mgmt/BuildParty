@@ -37,24 +37,154 @@ jobs:
           python-version: "3.12"
       - run: make test
 
-  # TODO(T-02): Godot headless job. Replace this placeholder with:
-  #   - install a pinned Godot 4.x headless build (cached)
-  #   - godot --headless --import on games/hello
-  #   - run GDScript tests (GUT or gdUnit4)
-  #   - web export, upload as artifact
-  #   - headless screenshot, upload and link on the PR
-  godot:
-    name: godot (TODO T-02)
+  # T-02 Godot checks. `games` finds every folder under games/ with a project.godot,
+  # and each job below runs once per game through scripts/ci/ (the same scripts a
+  # worker runs locally with scripts/ci/check.sh games/<name>).
+  games:
+    name: find games
     runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.find.outputs.list }}
     steps:
-      - run: echo "Godot headless import/test/web-export/screenshot lands in T-02"
+      - uses: actions/checkout@v4
+      - id: find
+        run: |
+          list=$(find games -mindepth 2 -maxdepth 2 -name project.godot -printf '%h\n' \
+            | xargs -r -n1 basename | sort | jq -R . | jq -sc .)
+          echo "Games: $list"
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+
+  godot-import:
+    name: godot-import (${{ matrix.game }})
+    needs: games
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        game: ${{ fromJson(needs.games.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/godot
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version') }}
+      - run: scripts/ci/import.sh games/${{ matrix.game }}
+
+  godot-test:
+    name: godot-test (${{ matrix.game }})
+    needs: games
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        game: ${{ fromJson(needs.games.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/godot
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version') }}
+      - run: scripts/ci/test.sh games/${{ matrix.game }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-${{ matrix.game }}
+          path: build/ci/${{ matrix.game }}/junit.xml
+          if-no-files-found: ignore
+
+  web-export:
+    name: web-export (${{ matrix.game }})
+    needs: games
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        game: ${{ fromJson(needs.games.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/godot
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-web-templates-${{ hashFiles('scripts/ci/godot-version') }}
+      - run: scripts/ci/export-web.sh games/${{ matrix.game }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-${{ matrix.game }}
+          path: build/ci/${{ matrix.game }}/web/
+          if-no-files-found: error
+
+  screenshot:
+    name: screenshot (${{ matrix.game }})
+    needs: games
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        game: ${{ fromJson(needs.games.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/godot
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version') }}
+      - name: Install xvfb and Mesa (software OpenGL)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 > /dev/null
+      - run: scripts/ci/screenshot.sh games/${{ matrix.game }}
+      - id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-${{ matrix.game }}
+          path: build/ci/${{ matrix.game }}/screenshot.png
+          if-no-files-found: error
+      - name: Post or update the screenshot comment on the PR
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v7
+        env:
+          GAME: ${{ matrix.game }}
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        with:
+          script: |
+            const game = process.env.GAME;
+            const marker = `<!-- buildparty-screenshot:${game} -->`;
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = [
+              marker,
+              `### Screenshot: \`games/${game}\``,
+              ``,
+              `Headless run (xvfb, GL Compatibility), captured after 2 seconds, commit ${context.sha.slice(0, 7)}.`,
+              ``,
+              `[Download screenshot-${game}.zip](${process.env.ARTIFACT_URL}) · [CI run](${run})`,
+            ].join('\n');
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(
+              github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
+            const mine = comments.find(c => c.body && c.body.includes(marker));
+            if (mine) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
 
   # Required status check. Branch protection requires a check named "ci".
   # Every new job must be added to needs below.
   ci:
     name: ci
     if: always()
-    needs: [lint, test, godot]
+    needs: [lint, test, games, godot-import, godot-test, web-export, screenshot]
     runs-on: ubuntu-latest
     steps:
       - name: All gates passed
