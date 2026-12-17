@@ -7,6 +7,9 @@
 //      restore; clients show "world updating...", come back on the new build.
 //   3. broken patch: kit/player.gd no longer parses: the server rolls back,
 //      the world keeps running, clients never change, the failure is logged.
+//   T-20b: a patch that adds a broken new script rolls back cleanly and the
+//   folder is reverted (the next good change goes live); going back to an
+//   older build (T-16 rollback) is a live patch everyone converges on.
 // Needs GODOT (scripts/ci/install-godot.sh); skipped without it.
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -516,6 +519,63 @@ test("a friend who joins on the current version while a patch is prepared still 
   assert.equal(updated.length, updatesBefore + 1, "onUpdated fired once for the live patch");
 });
 
+test("T-20b: a patch that adds a broken NEW script rolls back cleanly, the folder is reverted, the next good change live-patches", { skip: !GODOT, timeout: 240_000 }, async () => {
+  const before = seen("server")!;
+  const pid = host.pid(PARTY);
+  const live = lr.version(PARTY)!;
+  // A changed file (so there is an undo pack) plus a new script that does not parse.
+  const v7 = join(root, "games/v7");
+  nextBuild(join(root, "games/v6"), v7, "scripts/player.gd", (x) => x.replace(/const SPEED := [\d.]+/, "const SPEED := 250.0"));
+  writeFileSync(join(v7, "kit/new_enemy.gd"), "extends Node2D\nfunc _ready() -> void\n\tthis is not gdscript (\n");
+  const r = await lr.apply({ partyId: PARTY, gameDir: v7, version: "v7", who: "Ana", task: "a new enemy, broken on purpose", revertOnFailure: true });
+  assert.equal(r.ok, false);
+  assert.equal(r.path, "live");
+  assert.match(r.error ?? "", /kit\/new_enemy\.gd/);
+  assert.equal(r.rolledBack, true, `undo must not trip over the added file: ${r.error}`);
+  assert.equal(r.reverted, true);
+  assert.equal(existsSync(join(v7, "kit/new_enemy.gd")), false, "the added file left the game folder");
+  assert.match(readFileSync(join(v7, "scripts/player.gd"), "utf8"), /const SPEED := 400\.0/, "the changed file is back to the live version");
+  assert.deepEqual(lr.version(PARTY), live, "nothing went live");
+  assert.equal(host.pid(PARTY), pid);
+  await sleep(800);
+  assert.ok(allOn({ base: live.base, patches: live.patches.length }), "nobody moved");
+  assert.ok(near(seen("server")!.players.Ana!.pos, before.players.Ana!.pos, 2));
+
+  // The next good change: from the (reverted) folder, live, without the broken file.
+  const v8 = join(root, "games/v8");
+  nextBuild(v7, v8, "scripts/player.gd", (x) => x.replace(/const SPEED := [\d.]+/, "const SPEED := 300.0"));
+  const good = await lr.apply({ partyId: PARTY, gameDir: v8, version: "v8", who: "Ben", task: "a bit slower", revertOnFailure: true });
+  assert.equal(good.ok, true, `${good.error}\n${tail()}`);
+  assert.equal(good.path, "live", "not forced to restart: the world's version is known");
+  assert.deepEqual(good.files, ["res://scripts/player.gd"]);
+  await until("everyone on the good patch", () => allOn({ base: live.base, patches: live.patches.length + 1 }), 60_000);
+  const speeds = await runSpeed();
+  assert.ok(speeds.every((v) => Math.abs(v - 300) < 0.5), `everyone runs the good change: ${speeds}`);
+});
+
+test("T-20b (T-16 rollback): going back to an older build after a live patch: clients converge on it and keep their state", { skip: !GODOT, timeout: 180_000 }, async () => {
+  command("server", { coins: { Ana: 4, Ben: 9 } });
+  await until("coins everywhere", () => ["server", "ana", "ben"].every((n) => seen(n)?.players.Ana?.coins === 4 && seen(n)?.players.Ben?.coins === 9));
+  const before = seen("server")!.players;
+  const live = lr.version(PARTY)!;
+  // v6 is the version before the good patch (speed 400): T-16's rollback hands its folder to apply().
+  const r = await lr.apply({ partyId: PARTY, gameDir: join(root, "games/v6"), version: "v6", who: "Ana", task: "roll back to the version before" });
+  assert.equal(r.ok, true, `${r.error}\n${tail()}`);
+  assert.equal(r.path, "live");
+  assert.deepEqual(r.files, ["res://scripts/player.gd"]);
+  await until("everyone back on the old code, places and coins kept", () =>
+    allOn({ base: live.base, patches: live.patches.length + 1 }) &&
+    ["server", "ana", "ben"].every((n) => {
+      const p = seen(n)!.players;
+      return ["Ana", "Ben"].every((who) => near(p[who]!.pos, before[who]!.pos, 2) && p[who]!.coins === before[who]!.coins);
+    }),
+  60_000);
+  const ids = VIEWS.map((n) => seen(n)!.version.patches.at(-1));
+  assert.ok(ids.every((id) => id === r.patch), `every view converged on ${r.patch}: ${ids}`);
+  const speeds = await runSpeed();
+  assert.ok(speeds.every((v) => Math.abs(v - 400) < 0.5), `everyone runs the older build's speed again: ${speeds}`);
+});
+
 test("no unexpected errors in any log (only the broken patch's own parse error on the server)", { skip: !GODOT }, () => {
   const bad = (f: string, allowed: RegExp[]) =>
     readFileSync(join(root, f), "utf8")
@@ -528,7 +588,8 @@ test("no unexpected errors in any log (only the broken patch's own parse error o
   // disconnect noise (seen about once in 11 runs). The swap-time cause is
   // fixed: not-ready peers get _resync and leave before the world swaps.
   const closing = /ERROR: Condition "ready_state != STATE_OPEN" is true\. Returning: FAILED$/;
-  assert.deepEqual(bad("server.log", [/Parse Error: .*/, /Failed to load script "res:\/\/kit\/player\.gd" with error "Parse error"/, closing]), []);
+  // The parse errors of the two broken patches (kit/player.gd, then the new kit/new_enemy.gd) are expected.
+  assert.deepEqual(bad("server.log", [/Parse Error: .*/, /Failed to load script "res:\/\/kit\/(player|new_enemy)\.gd" with error "Parse error"/, closing]), []);
   const closes = readFileSync(join(root, "server.log"), "utf8").split("\n").filter((l) => closing.test(l)).length;
   assert.ok(closes <= 3, `${closes} sends to closing peers: more than the odd one`);
   // While a world restarts, a client's reconnect can reach the /play proxy

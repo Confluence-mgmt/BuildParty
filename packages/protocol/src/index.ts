@@ -528,8 +528,44 @@ export const GameMsg = z
   .describe("The party's game world: on join (when one exists), on join-world, and on every change");
 export type GameMsg = z.infer<typeof GameMsg>;
 
+export const ReloadPath = z.enum(["live", "restart"]).describe('"live": a patch swaps into the running world; "restart": a new build, players come back on their own');
+
+const ReloadCommon = {
+  path: ReloadPath,
+  what: z.string().max(280).describe("What changed, in plain words (files or the reason for a restart)"),
+  who: z.string().max(80).optional().describe("Who asked for the change"),
+  task: z.string().max(280).optional().describe("The task, in plain words"),
+  taskId: z.string().max(64).optional().describe("The Board task the change belongs to"),
+};
+
+export const WorldReload = z
+  .discriminatedUnion("event", [
+    z.object({ event: z.literal("world.reloading"), ...ReloadCommon }),
+    z.object({
+      event: z.literal("world.reloaded"),
+      ...ReloadCommon,
+      version: z.string().max(64).describe("The world's version now (a restart's new build, or the live patch's base)"),
+      patch: z.string().max(64).optional().describe("The live patch's id"),
+      ms: z.number().int().min(0).describe("From the start of the update to every player on it"),
+      lagging: z.number().int().min(0).optional().describe("Players still catching up (they reconnect on their own)"),
+    }),
+    z.object({
+      event: z.literal("world.reload_failed"),
+      ...ReloadCommon,
+      reason: z.string().max(1000),
+      rollbackVersion: z.string().max(64).describe("The version the world runs after the failure (the one before the change)"),
+    }),
+  ])
+  .describe("A change on its way into the party's running world (T-20b)");
+export type WorldReload = z.infer<typeof WorldReload>;
+
+export const WorldMsg = z
+  .object({ v, type: z.literal("world"), reload: WorldReload })
+  .describe("Hot reload of the party's world: reloading, then reloaded or reload_failed (T-20b, additive)");
+export type WorldMsg = z.infer<typeof WorldMsg>;
+
 export const ServerMessage = z
-  .union([StateMsg, BuddySayMsg, NoticeMsg, WelcomeMsg, SessionMsg, GameMsg])
+  .union([StateMsg, BuddySayMsg, NoticeMsg, WelcomeMsg, SessionMsg, GameMsg, WorldMsg])
   .describe("Server to client");
 export type ServerMessage = z.infer<typeof ServerMessage>;
 
@@ -550,6 +586,7 @@ export const SCHEMAS = {
   BoardState,
   Session,
   PartyGame,
+  WorldReload,
   ClientMessage,
   ServerMessage,
 } as const;

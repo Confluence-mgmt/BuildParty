@@ -3,12 +3,12 @@
 // passing copy is merged back. At most maxAttempts workers per task.
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { Budget, overCaps } from "./budget.ts";
 import { readGameSoul, REPO_ROOT, tail } from "./checks.ts";
 import { log as logLine } from "./sandbox.ts";
-import { allChanged, changedFiles, changedSymlinks, createWorkerCopy, diffText, isGameDir, mergeBack, snapshot, treeHash, type Changes, type Snapshot } from "./workspace.ts";
+import { allChanged, assertInside, changedFiles, changedSymlinks, createWorkerCopy, diffText, isGameDir, mergeBack, snapshot, treeHash, type Changes, type Snapshot } from "./workspace.ts";
 import type {
   AttemptRecord, BudgetCaps, CheckRunner, GateName, GateReport, GateRunner, HarnessResult, JudgeAgent, LeadAgent, Plan, Verdict, WorkerAgent,
 } from "./types.ts";
@@ -36,8 +36,11 @@ export interface HarnessOptions {
    * T-20 hot reload: runs once right after a passing copy merged into
    * gameDir; server/livereload's LiveReload.apply puts the change into the
    * party's running world. `ok: false` (the world rolled itself back) marks
-   * the run "failed" with that error so the task goes back to the queue; the
-   * merge itself stays.
+   * the run "failed" with that error so the task goes back to the queue, and
+   * the merge is undone in gameDir (T-20b: the folder matches the live world
+   * again, so a later change never resends the broken file). A hook that
+   * throws (no world for the party) is logged and ignored: the merge stands
+   * and goes live with the next world start.
    */
   onMerged?: (info: { gameDir: string; task: string; changedFiles: string[] }) => Promise<{ ok: boolean; error?: string } | void>;
   /**
@@ -102,6 +105,8 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
   let plan: Plan | undefined;
   let verdict: Verdict | undefined;
   let merged = false;
+  /** gameDir's bytes of every merged file before the merge (null: new): undone when the hot reload fails. */
+  let preMerge: Map<string, Buffer | null> | undefined;
   let status: HarnessResult["status"] = "failed";
   let error: string | undefined;
   let lastDiff: string | undefined;
@@ -245,6 +250,7 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
         if (g.accepted && (!g.verdict || verdictPasses(g.verdict, plan.acceptance))) {
           rec.outcome = "passed";
           if (opts.merge !== false) {
+            preMerge = baseContentsOf(gameDir, changes);
             mergeBack(snap, gameDir);
             merged = true;
             log(`[harness] merge gate: merged ${rec.changedFiles.length} file(s) into ${gameDir}`);
@@ -298,6 +304,7 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
       if (verdictPasses(j.verdict, plan.acceptance)) {
         rec.outcome = "passed";
         if (opts.merge !== false) {
+          preMerge = baseContentsOf(gameDir, changes);
           mergeBack(snap, gameDir);
           merged = true;
           log(`[harness] merged ${rec.changedFiles.length} file(s) into ${gameDir}`);
@@ -313,12 +320,31 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
     }
     if (merged && status === "passed" && opts.onMerged && !opts.submit) {
       const files = attempts[attempts.length - 1]?.changedFiles ?? [];
-      const r = await opts.onMerged({ gameDir, task: opts.task, changedFiles: files });
+      let r: { ok: boolean; error?: string } | void;
+      try {
+        r = await opts.onMerged({ gameDir, task: opts.task, changedFiles: files });
+      } catch (e) {
+        // No world to put it in (an untracked party, a stopped world): the
+        // merge stands and the change goes live with the next world start.
+        r = undefined;
+        log(`[harness] hot reload skipped (${(e as Error).message}): the change applies on the next world start`);
+      }
       if (r && !r.ok) {
         status = "failed";
         error = `hot reload into the live world failed: ${r.error ?? "unknown error"}`;
         log(`[harness] ${error}`);
-      } else {
+        // The world went back to its live version: so does the game folder,
+        // or every later change would carry the broken file into its reload.
+        if (preMerge) {
+          try {
+            restoreFiles(gameDir, preMerge);
+            merged = false;
+            log(`[harness] merge undone: ${preMerge.size} file(s) back to the live version`);
+          } catch (e) {
+            log(`[harness] could not undo the merge: ${(e as Error).message}`);
+          }
+        }
+      } else if (r) {
         log(`[harness] hot reload: done`);
       }
     }
@@ -328,6 +354,19 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
     log(`[harness] error: ${error}`);
   }
   return finish();
+}
+
+/** Puts files back as they were (null: the file did not exist, so it goes). */
+function restoreFiles(dir: string, before: Map<string, Buffer | null>): void {
+  for (const [f, data] of before) {
+    const dest = join(dir, f);
+    assertInside(dir, dest);
+    if (data === null) rmSync(dest, { force: true });
+    else {
+      mkdirSync(dirname(dest), { recursive: true });
+      writeFileSync(dest, data);
+    }
+  }
 }
 
 /** The base bytes of every file a change touches (null: the file is new). */

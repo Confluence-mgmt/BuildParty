@@ -47,9 +47,12 @@ export function harnessSubmit(queue: MergeQueue, t: LaneTask, onOutcome?: (o: Ou
 }
 
 /** The queue's live step through T-20 (one LiveReload.apply per merged version). */
-export function liveReloadTarget(lr: { apply(req: ReloadRequest): Promise<ReloadResult> }, partyId: string): LiveTarget {
+export function liveReloadTarget(lr: { apply(req: ReloadRequest): Promise<ReloadResult>; version?(partyId: string): unknown }, partyId: string): LiveTarget {
   return {
     async apply(req) {
+      // T-20b: no world for the party (lobby, stopped, never started): the
+      // merge stands and the world starts with it next time.
+      if (lr.version && lr.version(partyId) === undefined) return { ok: true, ms: 0 };
       const r = await lr.apply({ partyId, gameDir: req.gameDir, version: req.version, who: req.who, task: req.task });
       return { ok: r.ok, error: r.error, ms: r.ms, lagging: r.lagging };
     },

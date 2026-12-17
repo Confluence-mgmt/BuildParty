@@ -245,7 +245,9 @@ test("T-20: onMerged runs after the merge; a failed hot reload marks the run fai
     checks: new FakeChecks(),
   });
   assert.equal(bad.status, "failed");
-  assert.equal(bad.merged, true);
+  // T-20b: the world rolled back, so the folder goes back to the live version too.
+  assert.equal(bad.merged, false);
+  assert.match(readFileSync(join(g.game, script), "utf8"), /walk_speed: float = 5\.0/, "merge undone");
   assert.match(bad.error ?? "", /hot reload into the live world failed: script kit\/player\.gd does not load/);
   assert.match(bad.failureReport ?? "", /hot reload/);
 
@@ -259,4 +261,51 @@ test("T-20: onMerged runs after the merge; a failed hot reload marks the run fai
   });
   assert.equal(off.status, "passed");
   assert.equal(called, false, "no merge, no hot reload");
+});
+
+test("T-20b: a broken change followed by a good one: the good one goes live without the broken file", async () => {
+  const script = "scripts/player_controller.gd";
+  const g = scratchGame(FPS_TEMPLATE);
+  const before = readFileSync(join(g.game, script), "utf8");
+  // A tiny "world": what is live; a reload fails when the folder holds the broken marker.
+  const live = new Map<string, string>([[script, before]]);
+  const seen: string[][] = [];
+  const onMerged = async (i: { gameDir: string; changedFiles: string[] }) => {
+    const sent = [...new Set([...i.changedFiles, ...live.keys()])].filter((f) => existsSync(join(i.gameDir, f)) && readFileSync(join(i.gameDir, f), "utf8") !== live.get(f));
+    seen.push(sent);
+    if (sent.some((f) => readFileSync(join(i.gameDir, f), "utf8").includes("BROKEN"))) return { ok: false, error: `${sent.join(", ")} does not load` };
+    for (const f of sent) live.set(f, readFileSync(join(i.gameDir, f), "utf8"));
+    return { ok: true };
+  };
+  const run = (edit: (t: { edit: (f: string, a: string, b: string) => void; write: (f: string, s: string) => void }) => void) =>
+    runHarness(opts(g, { onMerged }), { lead: new FakeLead(), worker: new FakeWorker([edit]), judge: new FakeJudge(), checks: new FakeChecks() });
+
+  const broken = await run((t) => {
+    t.edit(script, "walk_speed: float = 5.0", "walk_speed: float = 6.0 # BROKEN");
+    t.write("scripts/new_enemy.gd", "extends Node # BROKEN\n");
+  });
+  assert.equal(broken.status, "failed");
+  assert.equal(readFileSync(join(g.game, script), "utf8"), before, "changed file back to the live version");
+  assert.equal(existsSync(join(g.game, "scripts/new_enemy.gd")), false, "added file removed again");
+
+  const good = await run((t) => t.edit(script, "walk_speed: float = 5.0", "walk_speed: float = 10.0"));
+  assert.equal(good.status, "passed", good.error);
+  assert.deepEqual(seen.at(-1), [script], "only the good change is sent");
+  assert.match(live.get(script)!, /walk_speed: float = 10\.0/);
+});
+
+test("T-20b: a hot reload hook that throws (no world for the party) does not crash the run", async () => {
+  const script = "scripts/player_controller.gd";
+  const g = scratchGame(FPS_TEMPLATE);
+  const r = await runHarness(
+    opts(g, {
+      onMerged: async () => {
+        throw new Error("party p1 has no tracked world (call track() first)");
+      },
+    }),
+    { lead: new FakeLead(), worker: new FakeWorker([(t) => t.edit(script, "walk_speed: float = 5.0", "walk_speed: float = 10.0")]), judge: new FakeJudge(), checks: new FakeChecks() },
+  );
+  assert.equal(r.status, "passed", r.error);
+  assert.equal(r.merged, true, "the merge stands; it goes live with the next world start");
+  assert.match(readFileSync(join(g.game, script), "utf8"), /walk_speed: float = 10\.0/);
 });

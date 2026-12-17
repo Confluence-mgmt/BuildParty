@@ -81,6 +81,7 @@ var _carry := {}
 ## Server: the patch in flight and the peers asked to take it (acks for
 ## anything else are ignored).
 var _inflight := ""
+var _withdrawn := {}  # res:// path -> true: added by a patch that was undone (still mapped, never used)
 var _asked: Array[int] = []
 var _state_restored := true
 var _restore_wait := 0.0
@@ -237,17 +238,30 @@ func _serve_patch(p: Variant) -> Dictionary:
 		await get_tree().process_frame
 	var prepare_ms := Time.get_ticks_msec() - t0
 	var state: Variant = _get_state()
+	# What the world has before the patch: a file the patch adds has nothing to
+	# go back to, so the undo pack holds only the files that existed.
+	var existed: Array = p.files.filter(func(f: Variant) -> bool: return _exists(str(f)))
+	var added: Array = p.files.filter(func(f: Variant) -> bool: return not existed.has(f))
 	var err := "the world has no WorldState to carry over" if state == null else _load_and_check(str(p.pck), p.files)
 	if not err.is_empty():
 		var undo := str(p.get("undo", ""))
 		var undo_err := ""
+		# A pack cannot be unloaded: the files this patch added stay mapped,
+		# so they are withdrawn instead (never compiled again, never part of
+		# a later check) until a patch brings them back.
+		for f in added:
+			_withdrawn[str(f)] = true
 		if not undo.is_empty() and FileAccess.file_exists(undo):
-			undo_err = _load_and_check(undo, p.files)
+			undo_err = _load_and_check(undo, existed)
+		elif not existed.is_empty():
+			undo_err = "no undo pack for %d changed file(s)" % existed.size()
 		for peer_id in _present(peers):
 			_cancel.rpc_id(peer_id, str(p.id))
 		_inflight = ""
 		print("Reload: patch %s failed on the server, rolled back: %s" % [p.id, err])
 		return {"ok": false, "error": err, "rolled_back": undo_err.is_empty(), "undo_error": undo_err}
+	for f in p.files:
+		_withdrawn.erase(str(f))
 	patches.append(info)
 	var swap_t := Time.get_ticks_msec()
 	# Clients that are not ready leave first (catch up and join again), so the
@@ -285,6 +299,10 @@ func _serve_patch(p: Variant) -> Dictionary:
 	if not restored:
 		out["warning"] = "the world state did not fit the new version: the world started fresh"
 	return out
+
+
+func _exists(path: String) -> bool:
+	return not _withdrawn.has(path) and (ResourceLoader.exists(path) or FileAccess.file_exists(path) or FileAccess.file_exists(path + ".remap"))
 
 
 func _present(ids: Array) -> Array[int]:
@@ -426,7 +444,7 @@ func _walk(dir: String, out: Array[String], skip: Dictionary) -> void:
 		var name := f.trim_suffix(".remap")
 		if name.get_extension() == "gd":
 			var path := dir.path_join(name)
-			if not skip.has(path) and not out.has(path):
+			if not skip.has(path) and not out.has(path) and not _withdrawn.has(path):
 				out.append(path)
 
 
