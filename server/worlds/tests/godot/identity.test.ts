@@ -206,13 +206,15 @@ for (const g of GAMES) {
           second = sam(one.port, one.token, t.ticket(party, "m-ana"), "m-ana", 0);
           await waitFor("the server swapped the peers", () => /member m-ana joined again as peer \d+; peer \d+ dropped/.test(one.srv.log()), 60000);
           await waitFor("the new client sees its hero", () => !!second!.view() && g.me(second!.view()!) === "m-ana", 60000);
+          // The client may write its first view before the old hero's despawn reaches it.
+          const playersIn = (v: NonNullable<ReturnType<typeof first.view>>) => (g.slug === "mp-smoke" ? v.state.players : v.players);
+          await waitFor("the new client sees one player", () => playersIn(second!.view()!) === 1, 10000).catch(() => undefined);
           const v = second.view()!;
           const seen = g.seen(v);
           assert.deepEqual(Object.keys(seen).filter((m) => m.startsWith("m-ana")), ["m-ana"], "one hero for Ana, no ~2");
           const d = dist(seen["m-ana"]!, was);
           assert.ok(d <= g.drift, `the hero carried on where it was (${d.toFixed(1)} away)`);
-          const players = g.slug === "mp-smoke" ? v.state.players : v.players;
-          assert.equal(players, 1, "the old connection is gone");
+          assert.equal(playersIn(v), 1, "the old connection is gone");
           assert.doesNotMatch(one.srv.log(), /~2/, "no extra connection kept");
         } finally {
           await killAll(first.c, second?.c, one.srv);
