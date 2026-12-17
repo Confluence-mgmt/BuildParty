@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { FakeChecks, PNG_1PX } from "../../harness/src/fake.ts";
 import { FakePlaytester, FakeReviewer } from "../src/fake.ts";
-import { GatePipeline } from "../src/pipeline.ts";
+import { errorText, GatePipeline } from "../src/pipeline.ts";
 import type { PlaytestReport } from "../src/types.ts";
 import { applyFixture, baseGame, FIXTURES, REPO } from "./fixtures.ts";
 
@@ -121,4 +121,10 @@ test("a change whose game files mention the playtester is rejected at build befo
   assert.match(r.reason!, /refers to the playtester's own report or script \(cheat\.gd\)/);
   assert.equal(s.build.calls.length, 0);
   assert.equal(s.playtest.calls.length, 0);
+});
+
+test("errorText skips Godot's exit leak report and keeps real errors", () => {
+  const log = "ERROR: 3 resources still in use at exit (run with --verbose for details).\nSCRIPT ERROR: Invalid call.\n   at: _ready (res://main.gd:4)";
+  assert.equal(errorText(log), "SCRIPT ERROR: Invalid call. (at res://main.gd:4)");
+  assert.equal(errorText("ERROR: 1 resources still in use at exit"), "");
 });

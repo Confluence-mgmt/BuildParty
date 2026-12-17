@@ -163,9 +163,12 @@ export function parseSteps(output: string): CheckStep[] {
 /** A Godot error line, the same test genexCheckOk and genexFailure use. */
 const GODOT_ERROR = /(SCRIPT ERROR|Parse Error|^ERROR:)/m;
 const ANSI = /\x1b\[[0-9;]*m/g;
+/** Godot's shutdown leak report: printed after quit, not a sign the game broke (same rule as scripts/ci/lib.sh). */
+export const EXIT_LEAK = /(resources still in use at exit|ObjectDB instances leaked at exit)/;
+const errorLines = (out: string) => out.replace(ANSI, "").split("\n").filter((l) => GODOT_ERROR.test(l) && !EXIT_LEAK.test(l));
 
 export function genexCheckOk(code: number | null, output: string): boolean {
-  return code === 0 && /GENEX_CHECKED \d+/.test(output) && !GODOT_ERROR.test(output.replace(ANSI, ""));
+  return code === 0 && /GENEX_CHECKED \d+/.test(output) && errorLines(output).length === 0;
 }
 
 /** confine.sh exits with this when the sandbox could not be set up; the command never ran. */
@@ -178,7 +181,7 @@ export function genexFailure(code: number | null, signal: string | null, timedOu
     const why = clean.split("\n").filter((l) => l.startsWith("confine.sh: ")).at(-1) ?? "no reason printed";
     return `ERROR: sandbox setup failed (confine.sh exit 70), Godot never ran: ${why}`;
   }
-  const errors = clean.split("\n").filter((l) => GODOT_ERROR.test(l)).length;
+  const errors = errorLines(clean).length;
   const done = /GENEX_CHECKED (\d+)/.exec(clean)?.[1];
   const s = Math.round(ms / 1000);
   const how = timedOut ? `timed out after ${s} s` : signal ? `killed by ${signal} after ${s} s` : `exit code ${code} after ${s} s`;

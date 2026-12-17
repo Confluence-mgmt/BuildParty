@@ -30,9 +30,17 @@ bp_ensure_imported() {
   fi
 }
 
-# Fail if a Godot log shows an engine or script error.
+# Godot's shutdown leak report ("ERROR: 1 resources still in use at exit",
+# "ObjectDB instances leaked at exit") is printed after the game has quit and
+# says nothing about whether it ran; unmodified Summer kits print it.
+BP_EXIT_LEAK='(resources still in use at exit|ObjectDB instances leaked at exit)'
+
+# Fail if a Godot log shows an engine or script error (exit leak reports aside).
 bp_fail_on_errors() {
-  if grep -nE '(^|[[:space:]])(ERROR|SCRIPT ERROR|USER ERROR|USER SCRIPT ERROR|Parse Error):' "$1"; then
+  local hits
+  hits=$(grep -nE '(^|[[:space:]])(ERROR|SCRIPT ERROR|USER ERROR|USER SCRIPT ERROR|Parse Error):' "$1" | grep -vE "$BP_EXIT_LEAK" || true)
+  if [ -n "$hits" ]; then
+    printf '%s\n' "$hits"
     echo "FAIL: errors in $1 (lines above)" >&2
     return 1
   fi
