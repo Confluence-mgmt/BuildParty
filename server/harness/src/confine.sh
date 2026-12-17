@@ -107,8 +107,12 @@ done
 
 # Writable dirs: bind each real dir again and make that bind writable. Dirs
 # under /tmp are bound into the private tmp at the same path, because the
-# private tmp replaces /tmp below.
-for w in "${writable[@]}"; do
+# private tmp replaces /tmp below. Bind shallow targets first: a later
+# (non-recursive) bind of a parent would hide a bind made inside it, e.g. a
+# /tmp worker copy bound under <outDir>/tmp, then outDir itself bound again,
+# left the copy looking empty (every task gate on GitHub runners).
+mapfile -t ordered < <(for w in "${writable[@]}"; do t=$(target_of "$w"); printf '%s\t%s\n' "$(tr -cd / <<<"$t" | wc -c)" "$w"; done | sort -n -s -k1,1 | cut -f2-)
+for w in "${ordered[@]}"; do
   target=$(target_of "$w")
   mount --bind "$w" "$target" || fail "bind $w"
   mount -T "$nofstab" -o remount,bind,rw "$target" || fail "writable $w"

@@ -204,6 +204,26 @@ test("host Unix sockets are unreachable from confined code", { skip: !netnsAvail
   }
 });
 
+test("a /tmp copy stays visible when the out dir (and the private tmp) live outside /tmp", { skip: !netnsAvailable() && "no unprivileged namespaces here" }, async () => {
+  // The harness layout: worker copy under /tmp, gate output in the repo's build/ folder,
+  // private tmp inside the output. Binding the output after the copy used to hide the copy.
+  const copy = join(mkdtempSync(join(tmpdir(), "bp-order-")), "game");
+  mkdirSync(copy);
+  writeFileSync(join(copy, "project.godot"), "; test\n");
+  const buildDir = fileURLToPath(new URL("../../../build/", import.meta.url));
+  mkdirSync(buildDir, { recursive: true });
+  const out = mkdtempSync(join(buildDir, "bp-order-out-"));
+  const r = await runSandboxed("bash", ["-c", `cat ${copy}/project.godot && echo x > ${copy}/w && echo y > ${out}/w && echo BOTH_WRITABLE`], {
+    ...base,
+    filesystem: { writable: [copy, out], tmpDir: join(out, "tmp") },
+    requireIsolation: true,
+  });
+  rmSync(out, { recursive: true, force: true });
+  assert.match(r.stdout, /; test/, r.stderr.split("\n").filter((l) => !l.startsWith("find:")).join("\n"));
+  assert.match(r.stdout, /BOTH_WRITABLE/);
+  assert.ok(existsSync(join(copy, "w")));
+});
+
 test("confinement works when /etc/fstab names the root by UUID (GitHub runners)", { skip: !netnsAvailable() && "no unprivileged namespaces here" }, () => {
   // mount(8) used to look "/" up in fstab on remount and fail: "can't find UUID=...".
   const dir = mkdtempSync(join(tmpdir(), "bp-fstab-"));
