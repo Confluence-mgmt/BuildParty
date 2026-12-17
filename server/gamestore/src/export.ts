@@ -173,7 +173,8 @@ function readme(store: GameStore, id: string, version: string, commit: string, f
   out.push("3. Press Play (F5). Multiplayer games start offline when no server is given.", "");
   out.push("## Kit", "");
   out.push(meta.kit ? `Started from the \`${meta.kit.name}\` kit.` : "No kit recorded.");
-  if (meta.fromTag) out.push("", `Made from \`${meta.fromTag.gameId}\` version \`${meta.fromTag.version}\`.`);
+  // A remix's origin is in "Remix of" below, which hides a removed original's name.
+  if (meta.fromTag && !meta.remixOf) out.push("", `Made from \`${meta.fromTag.gameId}\` version \`${meta.fromTag.version}\`.`);
   if (attribution) out.push("", attribution);
   if (meta.remixOf) {
     // T-30: the credit chain, frozen when the remix was made (nearest first).
@@ -186,8 +187,9 @@ function readme(store: GameStore, id: string, version: string, commit: string, f
       } catch {
         live = false;
       }
-      const gone = live ? "" : " (original removed)";
-      out.push(`${i === 0 ? "- Remix of" : "- which remixed"} "${cell(l.title)}"${by} (\`${cell(l.gameId)}\` version \`${cell(l.version)}\`)${gone}`);
+      const lead = i === 0 ? "- Remix of" : "- which remixed";
+      // Decision 0030: a removed original keeps its makers' credit but loses its title, id and version (it may have been taken down).
+      out.push(live ? `${lead} "${cell(l.title)}"${by} (\`${cell(l.gameId)}\` version \`${cell(l.version)}\`)` : `${lead} a game that was removed${by} (original removed)`);
     }
   }
   out.push("", "## Credits", "");

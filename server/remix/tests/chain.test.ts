@@ -149,7 +149,7 @@ test("unpublishing or deleting the original: the remix keeps working, the credit
   const live = (l: Parameters<typeof linkLive>[1]) => linkLive(store, l, pubs.get);
   const readme1 = readZipFile((await exportGame(store, c.gameId, "bp-v1", { creditLive: live })).zip, `${c.gameId}/README.md`);
   assert.match(readme1, /- Remix of "Ice" by Cy \(`crate-quest-remix` version `bp-v1`\)\n/);
-  assert.match(readme1, /"Crate Quest" by Ana, Ben \(`crate-quest` version `bp-v1`\) \(original removed\)/);
+  assert.match(readme1, /- which remixed a game that was removed by Ana, Ben \(original removed\)\n/);
   // The unpublished original can't be remixed any more.
   assert.throws(() => createRemix(store, pubs.get, { gameId: "crate-quest" }), (e: unknown) => e instanceof RemixError && e.code === "not-published");
 
@@ -163,7 +163,7 @@ test("unpublishing or deleting the original: the remix keeps working, the credit
   assert.ok(store.files(b.gameId, "bp-v1").includes("project.godot"));
   assert.ok(store.checkout(c.gameId, "bp-v1"));
   const readme = readZipFile((await exportGame(store, c.gameId, "bp-v1")).zip, `${c.gameId}/README.md`);
-  assert.match(readme, /"Crate Quest" by Ana, Ben \(`crate-quest` version `bp-v1`\) \(original removed\)/);
+  assert.match(readme, /- which remixed a game that was removed by Ana, Ben \(original removed\)\n/);
 });
 
 test("only the published version of a public game can be remixed (friends-only games stay with their friends)", () => {

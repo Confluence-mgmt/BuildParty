@@ -336,6 +336,11 @@ Optional; accounts work without any of these.
    starts on the gallery page (seed `server/app/tests/remix-e2e-seed.ts`).
    Still open: the gallery counts remixes itself (`remixCounts`, all
    remixes) while the remix page lists only public ones; both match today.
+   Also open: a link-only ancestor shows as "a friends' game" on the
+   gallery's Credits but as "original removed" in the remix banner and the
+   export README (both hide the title); pick one rule in 0030. The export
+   README now hides a removed original's title, id and version too (as 0030
+   says) and a remix no longer prints "Made from <original id>".
 2. Publishing should freeze the chain shown: it already is frozen in
    `GameMeta.remixOf`; T-29 only needs to read it.
 3. The remix count scans every game's meta; add an index if the gallery

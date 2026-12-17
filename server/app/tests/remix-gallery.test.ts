@@ -9,6 +9,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { readZipFile } from "../../remix/tests/helpers.ts";
 import { dirname, join } from "node:path";
 import { GameStore } from "../../gamestore/src/index.ts";
 import { WorldStore } from "../../worlds/src/index.ts";
@@ -19,6 +20,7 @@ let app: PartyServer;
 let base = "";
 let games: GameStore;
 let worlds: WorldStore;
+let remixHost = "";
 
 function put(dir: string, f: string, body: string) {
   mkdirSync(dirname(join(dir, f)), { recursive: true });
@@ -83,6 +85,7 @@ test("the gallery's public game has a Remix button to the remix page and can be 
   const r = await postJson(base, "/games/crate-quest/remix", { hostName: "Cy", version: "bp-v1" });
   assert.equal(r.status, 201, JSON.stringify(r.json));
   assert.equal(r.json.gameId, "crate-quest-remix");
+  remixHost = r.json.hostToken;
 });
 
 test("link, hidden and unknown games cannot be remixed through the gallery", async () => {
@@ -104,4 +107,11 @@ test("unpublished in the gallery: no more remixes, and the remix's chain says or
   assert.equal(banner.json.chain[0].status, "removed", JSON.stringify(banner.json));
   assert.equal(banner.json.original.title, undefined, "a removed original shows no title");
   assert.equal(banner.json.original.pitch, "", "nor its pitch");
+
+  // The remix's download names the original's makers and marks it removed (the gallery's answer).
+  const zip = await fetch(`${base}/games/crate-quest-remix/export?party=${partyId}`, { headers: { authorization: `Bearer ${remixHost}` } });
+  assert.equal(zip.status, 200);
+  const readme = readZipFile(Buffer.from(await zip.arrayBuffer()), "crate-quest-remix/README.md");
+  assert.match(readme, /- Remix of a game that was removed by Ana \(original removed\)\n/);
+  assert.doesNotMatch(readme, /Crate Quest/, "a removed original's title stays out of the README");
 });
