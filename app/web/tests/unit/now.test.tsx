@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import type { BoardState, Session } from "@buildparty/protocol";
-import { HomePage } from "../../party/src/components/JoinPage";
+import { HomePage } from "../../party/src/components/Landing";
 import { phaseLine } from "../../party/src/components/NowPanel";
 import type { PartyApi } from "../../party/src/net/api";
 import { demoBoard, renderParty } from "./fixtures";
@@ -131,9 +131,13 @@ describe("mode at creation", () => {
         </Routes>
       </MemoryRouter>,
     );
-    await userEvent.type(screen.getByLabelText("Your name"), "Mike");
-    await userEvent.click(screen.getByRole("radio", { name: /Inspire us/ }));
+    // T-43: tap 1 opens the start sheet (name prefilled), tap 2 opens the lobby.
     await userEvent.click(screen.getByRole("button", { name: "Start a party" }));
+    await userEvent.clear(screen.getByLabelText("Your name"));
+    await userEvent.type(screen.getByLabelText("Your name"), "Mike");
+    await userEvent.click(screen.getByText(/How will you decide\?/));
+    await userEvent.click(screen.getByRole("radio", { name: /Inspire us/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Open my lobby" }));
     expect(createParty).toHaveBeenCalledWith("Mike", "inspire");
     expect(await screen.findByText("in the party")).toBeInTheDocument();
   });

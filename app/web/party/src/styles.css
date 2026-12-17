@@ -375,3 +375,56 @@ button.link { min-height: 44px; min-width: 44px; }
 .health-table th, .health-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .health-errors { list-style: none; padding: 0; display: grid; gap: 8px; }
 .health-errors .card { height: auto; }
+
+/* T-43: landing, first run, share sheet, empty states, error pages */
+.landing { max-width: 720px; margin: 0 auto; }
+.hero { padding: 24px 0 8px; }
+.hero .brand { color: var(--accent); font-weight: 800; letter-spacing: .04em; margin-bottom: 4px; }
+.hero h1 { font-size: clamp(28px, 7vw, 44px); line-height: 1.1; margin-bottom: 12px; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.hero-actions .big { font-size: 19px; min-height: 56px; padding: 12px 28px; }
+.hero-actions a.button { min-height: 56px; }
+.start-sheet { margin-top: 12px; padding: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.start-sheet .name-form { margin-top: 0; }
+.start-sheet button[type="submit"] { min-height: 52px; font-size: 18px; }
+.mode-more summary, .share-text summary { cursor: pointer; color: var(--muted); font-size: 14px; min-height: 44px; display: flex; align-items: center; }
+.steps ol { display: grid; gap: 8px; margin-top: 4px; counter-reset: step; }
+.steps li { background: var(--panel); border-radius: var(--radius); padding: 10px 12px; color: var(--muted); }
+.steps li strong { display: block; color: var(--text); }
+.steps, .examples { margin-top: 28px; }
+.example-list { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+.example { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; display: grid; gap: 6px; align-content: start; }
+.example p { color: var(--muted); font-size: 14px; margin: 0; }
+.example .tag { justify-self: start; }
+.example-link { color: var(--text); }
+
+.share-sheet h2 { margin-bottom: 4px; }
+.share-actions { margin-top: 6px; }
+.share-actions button { padding: 6px 12px; font-size: 14px; }
+.share-text pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: inherit; font-size: 13px; line-height: 1.4; background: var(--card); padding: 8px; border-radius: 8px; margin: 6px 0 0; }
+.qr { margin: 10px 0 0; display: grid; justify-items: center; gap: 6px; }
+.qr svg { width: min(220px, 70vw); height: auto; border-radius: 8px; }
+.qr figcaption { color: var(--muted); font-size: 13px; }
+
+.tour { margin: 8px 12px 12px; padding: 14px; border-radius: var(--radius); background: linear-gradient(135deg, #2b2640, var(--card)); border: 1px solid var(--accent); }
+.col-board .tour { margin: 0 0 16px; }
+.tour h2 { color: var(--text); text-transform: none; letter-spacing: 0; font-size: 18px; }
+.tour-step { font-size: 12px; color: var(--accent); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 2px; }
+.tour-dots { display: flex; gap: 6px; margin: 6px 0 10px; }
+.tour-dots span { width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+.tour-dots span.on { background: var(--accent); }
+.tour button.link { min-height: 44px; }
+
+.msg.greeting { border: 1px solid var(--accent); }
+
+.empty-state { display: grid; justify-items: start; gap: 8px; padding: 14px; border: 1px dashed var(--line); border-radius: var(--radius); margin: 4px 0 16px; }
+.empty-state .empty-icon, .error-icon { font-size: 32px; line-height: 1; margin: 0; }
+.empty-state .lead, .empty-state .empty { margin: 0; }
+.lone-host h2 { margin: 0; }
+
+.level-gate { display: block; margin: 12px 0; border-color: var(--accent); }
+.level-gate h2 { color: var(--text); text-transform: none; letter-spacing: 0; font-size: 17px; }
+
+.error-page { text-align: center; padding-top: 12vh; }
+.error-page .error-icon { font-size: 56px; margin-bottom: 12px; }
+.error-page .lead { margin: 8px 0 20px; }

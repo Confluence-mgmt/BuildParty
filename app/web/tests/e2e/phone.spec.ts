@@ -16,8 +16,9 @@ async function hostOnPhone(browser: Browser) {
   const ctx = await browser.newContext({ viewport: PHONE, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();
   await page.goto("/");
-  await page.getByLabel("Your name").fill("Mike");
   await page.getByRole("button", { name: "Start a party" }).click();
+  await page.getByLabel("Your name").fill("Mike");
+  await page.getByRole("button", { name: "Open my lobby" }).click();
   await expect(page).toHaveURL(/\/party\/p[0-9a-f]+$/);
   const partyId = new URL(page.url()).pathname.split("/").at(-1)!;
   await page.getByRole("tab", { name: "Party" }).click();

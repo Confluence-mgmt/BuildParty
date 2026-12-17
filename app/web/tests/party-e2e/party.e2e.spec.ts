@@ -72,10 +72,12 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
 
   // --- the host starts a party (mode picked at creation) and shares the link
   await ana.page.goto("/");
+  await ana.page.getByRole("button", { name: "Start a party" }).click();
   await ana.page.getByLabel("Your name").fill("Ana");
+  await ana.page.getByText(/How will you decide\?/).click();
   await ana.page.getByRole("radio", { name: /Everyone pitches/ }).check();
   await shot(ana, "01-start");
-  await ana.page.getByRole("button", { name: "Start a party" }).click();
+  await ana.page.getByRole("button", { name: "Open my lobby" }).click();
   await expect(ana.page).toHaveURL(/\/party\/p_\w+$/);
   const invite = await ana.page.getByLabel("Invite link").inputValue();
 

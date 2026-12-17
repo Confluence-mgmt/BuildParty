@@ -1,5 +1,6 @@
 import type { PartyMode } from "@buildparty/protocol";
 import { partyServerUrl } from "./config";
+import { HttpError } from "../lib/errors";
 
 export interface CreatedParty {
   partyId: string;
@@ -12,6 +13,8 @@ export interface InviteInfo {
   partyId: string;
   hostName?: string;
   members?: number;
+  /** T-43: the party already has its 6 people. */
+  full?: boolean;
 }
 
 /** The party server's HTTP side (T-10: POST /parties, GET /invite/:token). */
@@ -29,7 +32,7 @@ async function json<T>(res: Response): Promise<T> {
     } catch {
       /* not JSON */
     }
-    throw new Error(text);
+    throw new HttpError(text, res.status);
   }
   return (await res.json()) as T;
 }

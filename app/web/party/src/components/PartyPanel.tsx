@@ -8,6 +8,7 @@ import { ContentLevelPicker } from "./Safety";
 import type { PartyLevelApi } from "../net/safety";
 import type { BudgetApi } from "../lib/budget";
 import { BudgetMeter } from "./BudgetMeter";
+import { ShareSheet } from "./ShareSheet";
 
 const v = PROTOCOL_VERSION;
 type Send = (msg: ClientMessage) => void;
@@ -21,6 +22,7 @@ export function PartyPanel({
   worlds,
   level,
   budget,
+  onChat,
 }: {
   board: BoardState;
   me?: string;
@@ -31,13 +33,17 @@ export function PartyPanel({
   level?: PartyLevelApi;
   /** T-32b: the host's budget meter (host token). */
   budget?: BudgetApi;
+  /** T-43: "Go solo" also opens the buddy chat. */
+  onChat?: () => void;
 }) {
+  const alone = board.members.length === 1 && me === board.party.hostId;
   return (
     <div className="party">
       <p className="phase">
         Phase: <strong>{board.party.phase}</strong> · Mode: <strong>{MODE_LABEL[board.party.mode]}</strong>
       </p>
-      {inviteUrl && <Invite url={inviteUrl} />}
+      {inviteUrl && <ShareSheet url={inviteUrl} board={board} />}
+      {alone && <LoneHost board={board} send={send} onChat={onChat} />}
       <p className="save-stuff">
         <a href="/account">Save my stuff</a> to keep this party on any device.
       </p>
@@ -52,25 +58,25 @@ export function PartyPanel({
   );
 }
 
-function Invite({ url }: { url: string }) {
+/** T-43: the host is alone: invite friends or go solo. */
+function LoneHost({ board, send, onChat }: { board: BoardState; send: Send; onChat?: () => void }) {
   const id = useId();
-  const [copied, setCopied] = useState(false);
+  const lobby = board.party.phase === "lobby";
   return (
-    <div className="invite">
-      <label htmlFor={id}>Invite link</label>
-      <div className="row">
-        <input id={id} readOnly value={url} onFocus={(e) => e.currentTarget.select()} />
-        <button
-          type="button"
-          className="secondary"
-          onClick={() => {
-            void navigator.clipboard?.writeText(url).then(() => setCopied(true), () => setCopied(false));
-          }}
-        >
-          {copied ? "Copied" : "Copy"}
-        </button>
-      </div>
-    </div>
+    <section className="empty-state lone-host" aria-labelledby={id}>
+      <h2 id={id}>Just you so far</h2>
+      <p className="empty">Invite friends with the link above, or go solo: your buddy is happy to build a game with just you. Friends can still join later.</p>
+      <button
+        type="button"
+        className="secondary"
+        onClick={() => {
+          if (lobby) send({ v, type: "start-phase", phase: "ideate" });
+          onChat?.();
+        }}
+      >
+        Go solo
+      </button>
+    </section>
   );
 }
 
