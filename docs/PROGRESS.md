@@ -301,6 +301,11 @@ each, 2 attempts) is under $10 and has never run: Mike-funded follow-up.
     follow-up), and a dropped client still has no auto-reconnect.
 12. The sticky notice bar now shows the newest 2 notices (was 5): on a
     phone, live-update notices covered the playtest feedback form.
+13. One local run of 4 after merging main: Cy's second call-out opened no
+    sheet (the click or its message was lost; not seen in CI). The e2e now
+    retries like a person (up to 6 tries) and logs the picker's state and
+    Reload's overlay for each miss (`call-out try N: no sheet`), so the next
+    miss says which side dropped it.
 
 ## T-43: onboarding follow-ups
 
@@ -469,6 +474,10 @@ Optional; accounts work without any of these.
    worlds their own user and a minimal env.
 4. A world checks the ticket on join only; revoking a token closes its world
    connections through the `/play` proxy's `recheck` (T-32a), not in the world.
+5. `PlayerRoster.bind` still restores a T-24b name-keyed save by the
+   display name when a member has no entry yet (a migration path; at first
+   bind that name is the server default "Player N"). Drop it, or use it only
+   for a unique, non-default name, once old saves are gone.
 
 ## T-32a: security follow-ups
 

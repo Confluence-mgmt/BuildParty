@@ -12,6 +12,7 @@ extends Node
 
 var _since := 0.0
 var _out := ""
+var _picks := 0  # call-outs the picker sent from this tab
 
 
 func _ready() -> void:
@@ -58,6 +59,8 @@ func _snapshot() -> Dictionary:
 	var critters := 0
 	var on_screen: Variant = null
 	var picker := get_tree().root.find_child("Callout", true, false)
+	if picker != null and picker.has_signal(&"picked") and not picker.is_connected(&"picked", _on_picked):
+		picker.connect(&"picked", _on_picked)
 	for n in get_tree().get_nodes_in_group(&"kit_freezable"):
 		var s: Script = n.get_script()
 		if s != null and _extends(s, "critter.gd"):
@@ -76,8 +79,14 @@ func _snapshot() -> Dictionary:
 		"t": Time.get_ticks_msec(), "mode": Net.mode(), "me": Net.my_id(),
 		"version": v, "overlay": Reload.overlay_text() if has_node("/root/Reload") else "",
 		"players": players, "tuning": tuning, "critters": critters, "critter_on_screen": on_screen,
+		# The call-out picker's state: in call-out mode, and how many picks it sent (to tell a missed click from a lost message).
+		"callout": {"active": bool(picker.get("active")), "sent": _picks} if picker != null else {},
 		"window": [DisplayServer.window_get_size().x, DisplayServer.window_get_size().y],
 	}
+
+
+func _on_picked(_msg: Dictionary) -> void:
+	_picks += 1
 
 
 func _constants(s: Script) -> Dictionary:

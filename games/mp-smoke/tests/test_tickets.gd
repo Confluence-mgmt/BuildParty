@@ -137,3 +137,22 @@ func test_member_ids() -> void:
 		assert_true(U.is_member_id(ok), ok)
 	for bad in ["", "-x", "m~2", "../x", "m/x", "m x", "x".repeat(65)]:
 		assert_false(U.is_member_id(bad), bad)
+
+
+func test_a_second_server_start_keeps_the_ticket_key() -> void:
+	# Review round 2: start_server unsets the key from the env after reading it, so
+	# a later start in the same process must keep it (never token-only joins).
+	var net: Node = load("res://addons/bp_net/net.gd").new()
+	add_child_autofree(net)
+	net.cli["party"] = "p-one"
+	OS.set_environment(U.TICKET_KEY_ENV, KEY_B64)
+	assert_eq(net.start_server(19377, "tok", 4, "127.0.0.1"), OK)
+	assert_false(OS.has_environment(U.TICKET_KEY_ENV), "the key leaves the env")
+	net.leave()
+	net.cli["party"] = ""
+	assert_eq(net.start_server(19377, "tok", 4, "127.0.0.1"), OK)
+	var join: Dictionary = U.check_join("tok", JSON.stringify({"v": U.PROTOCOL, "token": "tok"}).to_utf8_buffer(), net._ticket_key, net._party_id, NOW)
+	assert_false(bool(join.ok), "a token alone still cannot join")
+	assert_eq(net._party_id, "p-one")
+	assert_true(bool(U.check_join("tok", JSON.stringify({"v": U.PROTOCOL, "ticket": GOOD}).to_utf8_buffer(), net._ticket_key, net._party_id, NOW).ok))
+	net.leave()

@@ -102,13 +102,17 @@ func start_server(port: int = NetUtil.DEFAULT_PORT, token: String = "",
 	_expected_token = token
 	# T-24d: read the verifying key once and take it out of the environment, so
 	# game code and anything it starts cannot read it there.
-	_ticket_key = NetUtil.ticket_key_from_env(OS.get_environment(NetUtil.TICKET_KEY_ENV))
+	# A key seen once is kept for this process (leave() does not drop it), so a
+	# second start_server cannot fall back to token-only joins.
 	if OS.has_environment(NetUtil.TICKET_KEY_ENV):
+		_ticket_key = NetUtil.ticket_key_from_env(OS.get_environment(NetUtil.TICKET_KEY_ENV))
 		if _ticket_key.is_empty():
 			push_error("Net: %s is set but is not a usable key: nobody can join" % NetUtil.TICKET_KEY_ENV)
 			_ticket_key = PackedByteArray([0])  # fail closed: verify_ticket refuses short keys
 		OS.unset_environment(NetUtil.TICKET_KEY_ENV)
-	_party_id = String(cli.get("party", ""))
+	var party := String(cli.get("party", ""))
+	if _party_id.is_empty() or _ticket_key.is_empty():
+		_party_id = party
 	if not _ticket_key.is_empty() and _party_id.is_empty():
 		push_error("Net: a ticket key but no --party: nobody can join")
 	_max_players = clampi(max_players, 1, NetUtil.MAX_PLAYERS_LIMIT)
