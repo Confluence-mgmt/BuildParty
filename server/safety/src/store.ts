@@ -156,6 +156,23 @@ export class SafetyStore {
     return (this.sqlite.prepare("SELECT COUNT(DISTINCT reporter_id) AS n FROM safety_reports WHERE game_id = ? AND status = 'open'").get(gameId) as { n: number }).n;
   }
 
+  /**
+   * Open reporters that count toward auto-hide: an account whose earlier
+   * report on this game an admin answered with "restore" no longer counts
+   * (its new reports still reach the queue), so the same people can't hide a
+   * game again and again.
+   */
+  autoHideReporters(gameId: string): number {
+    return (
+      this.sqlite
+        .prepare(
+          `SELECT COUNT(DISTINCT reporter_id) AS n FROM safety_reports WHERE game_id = ? AND status = 'open'
+           AND reporter_id NOT IN (SELECT reporter_id FROM safety_reports WHERE game_id = ? AND status = 'resolved' AND resolution = 'restored')`,
+        )
+        .get(gameId, gameId) as { n: number }
+    ).n;
+  }
+
   reports(gameId: string, status?: "open" | "resolved"): Report[] {
     const rows = this.sqlite
       .prepare(`SELECT * FROM safety_reports WHERE game_id = ? ${status ? "AND status = ?" : ""} ORDER BY id DESC`)
@@ -185,6 +202,17 @@ export class SafetyStore {
   gameState(gameId: string): { state: GameState; auto: boolean } {
     const r = this.sqlite.prepare("SELECT state, auto FROM safety_games WHERE game_id = ?").get(gameId) as { state: GameState; auto: number } | undefined;
     return r ? { state: r.state, auto: r.auto === 1 } : { state: "visible", auto: false };
+  }
+
+  /** Visible to hidden in one statement; true only for the caller that changed it (no double auto-hide). */
+  hideIfVisible(gameId: string, auto: boolean): boolean {
+    return (
+      this.sqlite
+        .prepare(
+          "INSERT INTO safety_games (game_id, state, auto, updated_at) VALUES (?, 'hidden', ?, ?) ON CONFLICT (game_id) DO UPDATE SET state = 'hidden', auto = excluded.auto, updated_at = excluded.updated_at WHERE safety_games.state = 'visible'",
+        )
+        .run(gameId, auto ? 1 : 0, this.now()).changes === 1
+    );
   }
 
   setGameState(gameId: string, state: GameState, auto = false): void {

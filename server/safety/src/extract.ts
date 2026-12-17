@@ -10,8 +10,8 @@ import { REPO_ROOT } from "./policy.ts";
 
 export const sha256 = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
 
-/** Folders whose files are known-safe when a game holds an exact copy. */
-export const KNOWN_ROOTS = ["games/_kits", "games/_shared"];
+/** Folders whose files are known-safe when a game holds an exact copy (our kits and vendored templates). */
+export const KNOWN_ROOTS = ["games/_kits", "games/_shared", "vendor"];
 
 let kitCache: Set<string> | undefined;
 /** SHA-256 of every file under the kit folders (computed once). */
@@ -38,44 +38,52 @@ export function kitHashes(root = REPO_ROOT): Set<string> {
   return out;
 }
 
-const SCENE_PROP = /^\s*(text|title|placeholder_text|tooltip_text|dialog_text|bbcode_text|window_title)\s*=\s*"((?:[^"\\]|\\.)*)"\s*$/;
-const GD_STRING = /"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'/g;
-
 function unescape(s: string): string {
   return s.replace(/\\n/g, "\n").replace(/\\t/g, " ").replace(/\\(["'\\])/g, "$1");
 }
 
-/** A string a player could read: has letters, is not a path, node name, signal or format code. */
+/**
+ * A string a player could read. No upper length limit (long text is split
+ * later; the publish's character cap blocks, never skips). Dropped: no
+ * letters, a resource or web path, or a code identifier (one token with
+ * _ . / : % # @ $ in it). Plain single words ("Mario", "Pikachu") are kept.
+ */
 export function readable(s: string): boolean {
   const t = s.trim();
-  if (t.length < 2 || t.length > 2000) return false;
+  if (t.length < 2) return false;
   if (!/\p{L}/u.test(t)) return false;
   if (/^(res|user|uid|http|https):\/\//.test(t)) return false;
-  // Single identifier-like tokens (node paths, actions, groups, signals, keys).
-  if (!/\s/.test(t) && /^[\w./:%#@$-]+$/.test(t)) return false;
+  if (!/\s/.test(t) && /[_./:%#@$]/.test(t) && /^[\w./:%#@$-]+$/.test(t)) return false;
   return true;
 }
 
-/** Player-facing strings in a scene or resource file. */
-export function sceneStrings(src: string): string[] {
+/** Every quoted string in a Godot text file (scenes, resources, project.godot, cfg), multi-line ones too. */
+export function quotedStrings(src: string): string[] {
   const out: string[] = [];
-  for (const line of src.split("\n")) {
-    const m = SCENE_PROP.exec(line);
-    if (m && readable(unescape(m[2]!))) out.push(unescape(m[2]!));
+  for (const m of src.matchAll(/"((?:[^"\\]|\\.)*)"/g)) {
+    const v = unescape(m[1]!);
+    if (readable(v)) out.push(v);
   }
   return out;
 }
 
-/** Player-facing string literals in a GDScript file (comments dropped). */
+/** Player-facing strings in a scene or resource file (every string value). */
+export const sceneStrings = quotedStrings;
+
+/** String literals in a GDScript file: triple-quoted, then single-line; full-line comments dropped. */
 export function scriptStrings(src: string): string[] {
   const out: string[] = [];
-  for (const raw of src.split("\n")) {
-    // Drop a trailing comment that is not inside a string (good enough for literals).
-    const line = raw.replace(/^\s*#.*$/, "");
-    for (const m of line.matchAll(GD_STRING)) {
-      const s = unescape(m[1] ?? m[2] ?? "");
-      if (readable(s)) out.push(s);
-    }
+  let rest = src.replace(/("""|''')([\s\S]*?)\1/g, (_m, _q, body: string) => {
+    if (readable(body)) out.push(body);
+    return '""';
+  });
+  rest = rest
+    .split("\n")
+    .map((l) => l.replace(/^\s*#.*$/, ""))
+    .join("\n");
+  for (const m of rest.matchAll(/"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'/g)) {
+    const v = unescape(m[1] ?? m[2] ?? "");
+    if (readable(v)) out.push(v);
   }
   return out;
 }
@@ -87,7 +95,7 @@ export function svgStrings(src: string): string[] {
   return out;
 }
 
-/** Every string value in a JSON document (keys too short to matter are skipped). */
+/** Every string value in a JSON document. */
 export function jsonStrings(src: string): string[] {
   const out: string[] = [];
   const walk = (v: unknown) => {
@@ -113,12 +121,17 @@ export function imageMime(b: Buffer): ImageMime | undefined {
 }
 
 export const IMAGE_EXT = /\.(png|jpe?g|gif|webp)$/i;
+/** Pictures the vision check can't take: blocked unless they are exact kit copies. */
+export const UNCHECKABLE_EXT = /\.(svg|bmp|tga|tiff?|exr|hdr|dds|ktx2?|psd|ico|avif|heic|scn|res)$/i;
+/** Text the game can show: read everywhere in the game. */
+const GODOT_TEXT = /(\.(tscn|tres|cfg|ini)|(^|\/)project\.godot)$/i;
+const PLAIN_TEXT = /\.(md|txt|csv|po|pot|yaml|yml|html?)$/i;
 const SKIP_DIR = /(^|\/)(\.godot|\.git|\.import|node_modules|addons\/gut)\//;
 
 export interface Extracted {
   texts: { where: string; text: string }[];
   images: { where: string; bytes: Buffer }[];
-  /** Image files whose content is not a picture we can check. */
+  /** Files the check can't read (binary scenes, unsupported picture formats, broken images). */
   unreadable: string[];
   /** Files skipped because they are exact copies of kit files. */
   kitFiles: number;
@@ -132,11 +145,12 @@ export interface Source {
 /** Recipe files first, then scenes and scripts, then style frames and other images. */
 export function extract(src: Source, known: Set<string>): Extracted {
   const out: Extracted = { texts: [], images: [], unreadable: [], kitFiles: 0 };
-  const files = [...src.files].filter((f) => !SKIP_DIR.test(f) && !f.endsWith(".import")).sort((a, b) => order(a) - order(b) || a.localeCompare(b));
+  const files = [...src.files].filter((f) => !SKIP_DIR.test(f) && !f.endsWith(".import") && !f.endsWith(".uid")).sort((a, b) => order(a) - order(b) || a.localeCompare(b));
   for (const f of files) {
-    const isText = /\.(tscn|tres|gd|svg|md|json|txt|cfg)$/i.test(f) && (f.startsWith(".buildparty/") || /\.(tscn|tres|gd|svg)$/i.test(f) || /\.txt$/i.test(f));
     const isImage = IMAGE_EXT.test(f);
-    if (!isText && !isImage) continue;
+    const isOpaque = UNCHECKABLE_EXT.test(f);
+    const kind = GODOT_TEXT.test(f) ? "godot" : /\.gd$/i.test(f) ? "gd" : /\.json$/i.test(f) ? "json" : PLAIN_TEXT.test(f) ? "plain" : undefined;
+    if (!isImage && !isOpaque && !kind) continue;
     const b = src.read(f);
     if (!b) continue;
     if (known.has(sha256(b))) {
@@ -148,13 +162,12 @@ export function extract(src: Source, known: Set<string>): Extracted {
       else out.unreadable.push(f);
       continue;
     }
+    if (isOpaque) {
+      out.unreadable.push(f);
+      continue;
+    }
     const s = b.toString("utf8");
-    let strings: string[];
-    if (/\.(tscn|tres)$/i.test(f)) strings = sceneStrings(s);
-    else if (/\.gd$/i.test(f)) strings = scriptStrings(s);
-    else if (/\.svg$/i.test(f)) strings = svgStrings(s);
-    else if (/\.json$/i.test(f)) strings = jsonStrings(s);
-    else strings = readable(s) ? [s] : [];
+    const strings = kind === "godot" ? quotedStrings(s) : kind === "gd" ? scriptStrings(s) : kind === "json" ? jsonStrings(s) : readable(s) ? [s] : [];
     const joined = [...new Set(strings)].join("\n");
     if (joined.trim()) out.texts.push({ where: f, text: joined });
   }

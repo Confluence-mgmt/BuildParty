@@ -25,8 +25,8 @@ export interface PublishCheckInput {
   read(path: string): Buffer | undefined;
   /** Every file of the game at this version. */
   files: string[];
-  /** The account publishing (banned accounts fail). */
-  publisherId?: string;
+  /** The account publishing (required: an empty id fails, so a ban can't be skipped). */
+  publisherId: string;
 }
 
 export type IssueCategory = Category | "level" | "check" | "banned";
@@ -157,7 +157,11 @@ export function createPublishChecks(o: PublishChecksOptions): PublishChecks {
       let imageCount = 0;
       let kitFiles = 0;
 
-      if (input.publisherId && o.isBanned?.(input.publisherId)) {
+      if (!input.publisherId?.trim()) {
+        add("account", "check", "Publishing needs a signed-in account.", "Sign in, then publish again.");
+        return done();
+      }
+      if (o.isBanned?.(input.publisherId)) {
         add("account", "banned", "This account can't publish right now (an admin turned publishing off).", "Ask an admin if you think that's a mistake.");
         return done();
       }
@@ -189,7 +193,10 @@ export function createPublishChecks(o: PublishChecksOptions): PublishChecks {
 
       // 3. Images: the cover first, then the game's own art (kit copies skipped).
       const imgs: { where: string; bytes: Buffer }[] = [...(input.cover ? [{ where: "cover", bytes: input.cover }] : []), ...ex.images];
-      for (const f of ex.unreadable) add(f, "check", `"${f}" is not a picture the check can read.`, "Save it as PNG, JPEG, GIF or WebP, or remove it.");
+      for (const f of ex.unreadable) {
+        if (/\.(scn|res)$/i.test(f)) add(f, "check", `"${f}" is a binary scene or resource the check can't read.`, "Save it as text (.tscn or .tres), or remove it.");
+        else add(f, "check", `"${f}" is not a picture the check can read.`, "Save it as PNG, JPEG, GIF or WebP, or remove it.");
+      }
       const imageItems: ImageItem[] = [];
       for (const im of imgs) {
         const mime = imageMime(im.bytes);

@@ -16,20 +16,30 @@ Status: accepted (T-31, orchestrator call, reversible). Revisit before a public 
   that into issues. Any model error, refusal, skipped item, spend cap or a
   missing key **blocks** (fail closed). Live mode makes one classifier per
   publish with a $0.50 cap.
-- **What is read.** Title, pitch, tags; the recipe (`.buildparty/*.md`,
-  `plan.json`, `assets.json` prompts); player-facing strings from `.tscn`/`.tres`
-  text properties, GDScript string literals and SVG text; every PNG, JPEG,
-  GIF and WebP plus the cover. Files byte-identical to our kit files
-  (`games/_kits`, `games/_shared`) are skipped, so a kit game costs only what
-  the group added. Limits: 48 new images, 80,000 characters, 3.75 MB a
-  picture; over a limit blocks with what to do.
+- **What is read.** Title, pitch, tags; every string in Godot text files
+  (`.tscn`, `.tres`, `project.godot`, `.cfg`), multi-line ones included;
+  GDScript string literals (triple-quoted too); JSON anywhere; `.md`, `.txt`,
+  `.csv`, `.po`, `.yaml` anywhere; every PNG, JPEG, GIF and WebP plus the
+  cover. Only paths and code identifiers (one token with `_ . / : %` and the
+  like) are dropped; single words and long texts are kept (long text is split
+  into pieces). Pictures the vision API can't take (SVG, BMP, TGA and other
+  formats) and binary `.scn`/`.res` block with what to do. Files
+  byte-identical to our kit and vendored files (`games/_kits`,
+  `games/_shared`, `vendor`) are skipped, so a kit game costs only what the
+  group added. Limits: 48 new images, 80,000 characters, 3.75 MB a picture;
+  over a limit blocks with what to do. `publisherId` is required, so a ban
+  can't be skipped.
 - **Content levels** everyone / teen / mature per party, per game (falls back to
   the party's) and per viewer (gallery default "everyone"). The party's level
   is the last line of every buddy system prompt and of every image prompt.
   Publishing blocks when the check rates the game above its set level.
 - **Reports** need an account (T-27): one open report per account per game,
   5 an hour and 20 a day per account. 3 distinct open reporters
-  (`SAFETY_REPORT_THRESHOLD`) hide the game pending review. Guests can't
+  (`SAFETY_REPORT_THRESHOLD`) hide the game pending review; the hide is one
+  conditional update, so reports that arrive together hide it once. After an
+  admin restores a game, its earlier reporters no longer count toward
+  auto-hide (their reports still reach the queue). Without the gallery's
+  game list (`describe`) reports are refused. Guests can't
   report, so a crowd of throwaway tabs can't hide a game (accounts are
   passkeys, still cheap: an admin restores, and restore clears the reports).
 - **Admin** = `isAdmin` from `ADMIN_ACCOUNT_IDS` (T-27). Actions: hide,

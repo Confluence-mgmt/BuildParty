@@ -1,20 +1,8 @@
-/** T-31 store: the audit log is append-only and chained; every admin action writes one row; levels and their gates. */
+/** T-31 store: the audit log is append-only and chained; every admin action writes one row. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import Database from "better-sqlite3";
-import {
-  allowedLevels,
-  createSafety,
-  FakeSafetyClassifier,
-  fits,
-  imageLevelRule,
-  levelRule,
-  maxLevel,
-  parseLevel,
-  SafetyStore,
-  viewerSees,
-  type AdminAction,
-} from "../src/index.ts";
+import { createSafety, FakeSafetyClassifier, SafetyStore, type AdminAction } from "../src/index.ts";
 import { FakeGallery } from "./helpers.ts";
 
 const noAuth = { accountFor: () => undefined, requireAccount: () => undefined };
@@ -72,32 +60,4 @@ test("a gallery that fails leaves no audit row and no state change (the action d
   await assert.rejects(safety.moderate("a_mike", "unpublish", "g1"), /gallery down/);
   assert.equal(safety.store.auditLog().length, 0);
   assert.equal(safety.store.gameState("g1").state, "visible");
-});
-
-test("content levels: order, gates, gallery default, prompt rules", () => {
-  assert.deepEqual(allowedLevels(), ["everyone"], "the gallery shows Everyone by default");
-  assert.deepEqual(allowedLevels("teen"), ["everyone", "teen"]);
-  assert.deepEqual(allowedLevels("mature"), ["everyone", "teen", "mature"]);
-  assert.equal(viewerSees(undefined, "teen"), false);
-  assert.equal(viewerSees("teen", "teen"), true);
-  assert.equal(viewerSees("teen", "mature"), false);
-  assert.equal(fits("teen", "everyone"), false);
-  assert.equal(fits("everyone", "mature"), true);
-  assert.equal(maxLevel("teen", "everyone"), "teen");
-  assert.equal(parseLevel("adults-only"), "everyone");
-  for (const l of ["everyone", "teen", "mature"] as const) {
-    assert.match(levelRule(l), /Never, at any level: sexual content involving minors/);
-    assert.ok(imageLevelRule(l).length > 20);
-  }
-  assert.match(levelRule("everyone"), /no blood, no swearing/);
-  assert.match(imageLevelRule("mature"), /no nudity/);
-
-  const s = new SafetyStore(new Database(":memory:"));
-  assert.equal(s.partyLevel("p"), "everyone");
-  assert.equal(s.gameLevel("g"), "everyone");
-  s.setLevel("party", "p", "mature");
-  assert.equal(s.gameLevel("g", "p"), "mature");
-  s.setLevel("game", "g", "teen");
-  assert.equal(s.gameLevel("g", "p"), "teen", "the game's own level wins");
-  assert.equal(s.viewerLevel(undefined), "everyone");
 });

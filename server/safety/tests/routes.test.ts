@@ -181,3 +181,41 @@ test("policy route: the markdown shown at publish time, categories, levels and r
   assert.deepEqual(p.levels.map((l: { id: string }) => l.id), ["everyone", "teen", "mature"]);
   assert.ok(p.reasons.some((r: { id: string }) => r.id === "copyright"));
 });
+
+test("review fix: after an admin restores a game, the same reporters can't hide it again (their reports still reach the queue)", async () => {
+  t.gallery.games.set("comeback", { title: "Comeback", ownerAccountIds: [] });
+  const admin = await t.user("Ivy", true);
+  const crew = [await t.user("R1"), await t.user("R2"), await t.user("R3")];
+  for (const b of crew) await b.req("POST", "/safety/reports", { gameId: "comeback", reason: "other", text: "" });
+  assert.equal(t.safety.store.gameState("comeback").state, "hidden");
+  const rs = await admin.req("POST", "/safety/admin/games/comeback/restore", {});
+  assert.equal(rs.status, 200, JSON.stringify(rs.json));
+  for (const b of crew) assert.equal((await b.req("POST", "/safety/reports", { gameId: "comeback", reason: "other", text: "again" })).json.hidden, false);
+  assert.equal(t.safety.store.gameState("comeback").state, "visible");
+  assert.equal(t.safety.store.reports("comeback", "open").length, 3, "still in the queue for the admin");
+  // Three new people still can.
+  const fresh = [await t.user("N1"), await t.user("N2"), await t.user("N3")];
+  const last = [];
+  for (const b of fresh) last.push((await b.req("POST", "/safety/reports", { gameId: "comeback", reason: "hate", text: "" })).json.hidden);
+  assert.deepEqual(last, [false, false, true]);
+});
+
+test("review fix: reports that reach the threshold together hide the game once, with one audit row", async () => {
+  t.gallery.games.set("rush", { title: "Rush", ownerAccountIds: [] });
+  const people = await Promise.all(["Q1", "Q2", "Q3", "Q4", "Q5"].map((n) => t.user(n)));
+  const before = t.gallery.calls.filter((c) => c === "hide rush").length;
+  await Promise.all(people.map((b) => b.req("POST", "/safety/reports", { gameId: "rush", reason: "other", text: "" })));
+  assert.equal(t.gallery.calls.filter((c) => c === "hide rush").length - before, 1);
+  assert.equal(t.safety.store.auditLog(1000, "rush").filter((e) => e.action === "auto-hide").length, 1);
+});
+
+test("review fix: without the gallery's game list, reports are refused (no made-up ids in the queue)", async () => {
+  const bare = await startApp({ describe: undefined });
+  try {
+    const b = await bare.user("Zed");
+    assert.equal((await b.req("POST", "/safety/reports", { gameId: "made-up", reason: "other", text: "" })).status, 503);
+    assert.equal(bare.safety.store.queueGameIds().length, 0);
+  } finally {
+    await bare.close();
+  }
+});

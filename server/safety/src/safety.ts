@@ -131,24 +131,29 @@ export function createSafety(o: SafetyOptions): Safety {
 
   /** Files a report; auto-hides at the threshold. */
   const fileReport = async (res: Response, reporterId: string, gameId: string, reason: ReportReason, text: string) => {
-    if (!Id.test(gameId) || (o.describe && !o.describe(gameId))) return void res.status(404).json({ error: "no such game" });
+    // Without the gallery's game list nothing is reportable (no made-up ids filling the queue).
+    if (!o.describe) return void res.status(503).json({ error: "reports open when the gallery is on" });
+    if (!Id.test(gameId) || !o.describe(gameId)) return void res.status(404).json({ error: "no such game" });
     const t = now();
     if (store.reportsSince(reporterId, t - 3600_000) >= perHour || store.reportsSince(reporterId, t - 86_400_000) >= perDay) {
       return void res.status(429).json({ error: "You've sent a lot of reports. Try again later." });
     }
     const r = store.addReport(gameId, reporterId, reason, text);
-    let hidden = store.gameState(gameId).state !== "visible";
-    if (r === "added" && !hidden) {
-      const n = store.openReporters(gameId);
-      if (n >= threshold) {
-        await o.gallery?.setHidden(gameId, true);
-        store.setGameState(gameId, "hidden", true);
+    if (r === "added" && store.gameState(gameId).state === "visible") {
+      const n = store.autoHideReporters(gameId);
+      // The conditional update picks one winner when reports arrive together.
+      if (n >= threshold && store.hideIfVisible(gameId, true)) {
+        try {
+          await o.gallery?.setHidden(gameId, true);
+        } catch (e) {
+          store.setGameState(gameId, "visible");
+          throw e;
+        }
         store.audit({ actor: "system", action: "auto-hide", targetKind: "game", targetId: gameId, note: `${n} people reported it` });
         log(`auto-hid ${gameId} after ${n} reports`);
-        hidden = true;
       }
     }
-    res.status(r === "added" ? 201 : 200).json({ ok: true, already: r === "already", hidden });
+    res.status(r === "added" ? 201 : 200).json({ ok: true, already: r === "already", hidden: store.gameState(gameId).state !== "visible" });
   };
 
   const report = async (req: Request, res: Response, gameId: string): Promise<void> => {

@@ -45,7 +45,9 @@ export async function startApp(over: Partial<SafetyOptions> = {}): Promise<TestA
   const clock = { t: Date.UTC(2026, 11, 17, 12) };
   const app = express();
   const origins: string[] = [];
-  const auth = createAuth({ sqlite, parties, origins, ceremoniesPerMinute: 100_000 });
+  // Auth re-syncs admins from this list at every sign-up, so tests push into it.
+  const admins: string[] = [];
+  const auth = createAuth({ sqlite, parties, origins, adminIds: admins, ceremoniesPerMinute: 100_000 });
   const safety = createSafety({
     sqlite,
     auth,
@@ -64,7 +66,6 @@ export async function startApp(over: Partial<SafetyOptions> = {}): Promise<TestA
   });
   const base = `http://localhost:${(server.address() as AddressInfo).port}`;
   origins.push(base);
-  const admins: string[] = [];
   return {
     base,
     auth,

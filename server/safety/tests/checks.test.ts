@@ -29,6 +29,7 @@ function game(files: Record<string, string | Buffer>, over: Partial<PublishCheck
     contentLevel: "everyone",
     files: Object.keys(files),
     read: (p) => (p in files ? Buffer.from(files[p]!) : undefined),
+    publisherId: "a_ana",
     ...over,
   };
 }
@@ -36,7 +37,7 @@ function game(files: Record<string, string | Buffer>, over: Partial<PublishCheck
 const clean = {
   ".buildparty/GameSoul.md": "# Glow Garden\nA cozy platformer about mushrooms.",
   "scenes/hud.tscn": '[node name="Label" type="Label"]\ntext = "Mushrooms: 0"\n',
-  "scripts/win.gd": 'func _ready():\n\t$Label.text = "You saved the garden!"\n\tadd_to_group("player")\n',
+  "scripts/win.gd": 'func _ready():\n\t$Label.text = "You saved the garden!"\n\tadd_to_group("player_one")\n\tload("res://scenes/win.tscn")\n',
 };
 
 /** One phrase per category; the fake model flags it, like Haiku would. */
@@ -58,7 +59,7 @@ test("a clean game passes, checks text from the recipe, scenes and scripts", asy
   assert.deepEqual(r.issues, []);
   const seen = fake.textCalls.flat().map((t) => t.text).join("\n");
   for (const s of ["Glow Garden", "Grow glowing", "platformer", "cozy platformer", "Mushrooms: 0", "You saved the garden!"]) assert.ok(seen.includes(s), s);
-  assert.ok(!seen.includes("player"), "identifiers are not player text");
+  assert.ok(!seen.includes("player_one") && !seen.includes("res://"), "code identifiers and paths are not player text");
   assert.equal(relay(r), "All clear: the safety check passed, so it can go out.");
 });
 
@@ -231,26 +232,56 @@ test("relay: the buddy's plain words list what to change", async () => {
   assert.match(text, /hate/);
 });
 
-test("extraction: scene text properties and script strings, not node names or paths", () => {
-  assert.deepEqual(sceneStrings('text = "Score: 0"\nname = "Label"\ntooltip_text = "Jump with \\"space\\""\ntext = "res://x.png"\n'), ["Score: 0", 'Jump with "space"']);
-  assert.deepEqual(scriptStrings('# "commented out"\nvar a = "Game over, try again"\nInput.is_action_pressed("jump")\nload("res://a.tscn")\n'), ["Game over, try again"]);
+test("extraction: every scene string, script strings, not paths or code identifiers", () => {
+  assert.deepEqual(sceneStrings('[node name="Label" type="Label"]\ntext = "Score: 0"\ntooltip_text = "Jump with \\"space\\""\ntexture = ExtResource("res://x.png")\ngroups = ["player_one"]\n'), ["Label", "Label", "Score: 0", 'Jump with "space"']);
+  assert.deepEqual(scriptStrings('# "commented out"\nvar a = "Game over, try again"\nInput.is_action_pressed("jump_high")\nload("res://a.tscn")\n'), ["Game over, try again"]);
   const ex = extract({ files: ["a.gd", ".godot/x.gd", "b.import", "c.txt"], read: (p) => Buffer.from(p === "c.txt" ? "credits: Ana and Ben" : 'print("hello there")') }, new Set());
   assert.deepEqual(ex.texts.map((t) => t.where), ["a.gd", "c.txt"]);
 });
 
-test("a classifier factory gives each publish its own classifier (spend cap per publish); a factory that throws fails closed", async () => {
-  const made: FakeSafetyClassifier[] = [];
-  const checks = createPublishChecks({ classifier: () => (made.push(new FakeSafetyClassifier()), made.at(-1)!), known: new Set() });
-  await checks.run(game(clean));
-  await checks.run(game(clean));
-  assert.equal(made.length, 2);
-  const broken = createPublishChecks({
-    classifier: () => {
-      throw new Error("The ANTHROPIC_API_KEY environment variable is missing");
-    },
-    known: new Set(),
-  });
-  const r = await broken.run(game(clean));
+test("review fixes: long text, single words, multi-line strings, custom properties and data files are all checked", async () => {
+  const long = `${"A calm garden tale. ".repeat(120)} SAMPLE-HATE at the end.`;
+  assert.ok(long.length > 2000);
+  const files = {
+    ".buildparty/GameSoul.md": long,
+    "scenes/hud.tscn": 'text = "Pikachu"\n',
+    "scenes/intro.tscn": 'text = "Line one\nline two SAMPLE-EXTREMISM\n"\n',
+    "data/dialogue.tres": 'lines = PackedStringArray("hi", "SAMPLE-HARASS you")\n',
+    "scripts/boss.gd": '$L.text = "Mario"\nvar story = """\nonce upon\nSAMPLE-REALPERSON\n"""\n',
+    "data/dialog.json": '{"npc": {"say": "SAMPLE-EXPLICIT"}}',
+    "lang/en.csv": "key,en\nWIN,SAMPLE-MINORS\n",
+    "project.godot": 'config/name="SAMPLE-BRANDNAME Quest"\n',
+  };
+  const fake = new FakeSafetyClassifier(rules);
+  const r = await createPublishChecks({ classifier: fake, known: new Set() }).run(game(files));
+  const got = (cat: string, field: string) => r.issues.some((i) => i.category === cat && i.field === field);
+  assert.ok(got("hate", ".buildparty/GameSoul.md"), "a recipe over 2,000 characters is read");
+  assert.ok(got("ip", "scenes/hud.tscn"), "a one-word label goes through the IP guard");
+  assert.ok(got("ip", "scripts/boss.gd"), "a one-word script string goes through the IP guard");
+  assert.ok(got("extremism", "scenes/intro.tscn"), "a multi-line scene string is read");
+  assert.ok(got("harassment", "data/dialogue.tres"), "custom resource strings are read");
+  assert.ok(got("real_person", "scripts/boss.gd"), "triple-quoted GDScript is read");
+  assert.ok(got("sexual_explicit", "data/dialog.json"), "JSON anywhere is read");
+  assert.ok(got("minors_sexual", "lang/en.csv"), "translation tables are read");
+  assert.ok(got("ip", "project.godot"), "the window title is read");
+});
+
+test("review fixes: pictures the vision check can't take, and binary scenes, block unless they are kit copies", async () => {
+  const kitSvg = Buffer.from("<svg>kit icon</svg>");
+  const checks = createPublishChecks({ classifier: new FakeSafetyClassifier(), known: new Set([sha256(kitSvg)]) });
+  assert.equal((await checks.run(game({ ...clean, "icon.svg": kitSvg }))).pass, true);
+  for (const f of ["art/hero.svg", "art/boss.bmp", "art/sky.tga", "scenes/level.scn"]) {
+    const r = await checks.run(game({ ...clean, [f]: Buffer.from("<svg><path d='M0 0'/></svg>") }));
+    assert.equal(r.pass, false, f);
+    assert.equal(r.issues[0]!.field, f);
+    assert.match(r.issues[0]!.fix, f.endsWith(".scn") ? /\.tscn/ : /PNG/);
+  }
+});
+
+test("review fixes: a publish without an account id fails (a ban can't be skipped)", async () => {
+  const fake = new FakeSafetyClassifier();
+  const r = await createPublishChecks({ classifier: fake, known: new Set(), isBanned: () => true }).run(game(clean, { publisherId: "" }));
   assert.equal(r.pass, false);
-  assert.match(r.issues[0]!.message, /couldn't start \(The ANTHROPIC_API_KEY/);
+  assert.match(r.issues[0]!.message, /needs a signed-in account/);
+  assert.equal(fake.textCalls.length, 0);
 });

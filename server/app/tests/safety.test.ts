@@ -60,7 +60,7 @@ test("admin routes on the real server: 401 signed out, 403 signed in, 200 once t
 });
 
 test("publish checks on the server: fake models pass a clean game, the IP guard still blocks a named one; no models fail closed", async () => {
-  const input = { gameId: "glow-garden", version: "bp-v1", title: "Glow Garden", pitch: "Grow glowing mushrooms.", tags: [], contentLevel: "everyone" as const, files: [], read: () => undefined };
+  const input = { gameId: "glow-garden", version: "bp-v1", title: "Glow Garden", pitch: "Grow glowing mushrooms.", tags: [], contentLevel: "everyone" as const, files: [], read: () => undefined, publisherId: "a_hana" };
   assert.equal((await app.safety.checks.run(input)).pass, true);
   const named = await app.safety.checks.run({ ...input, title: "Minecraft Garden" });
   assert.equal(named.pass, false);
