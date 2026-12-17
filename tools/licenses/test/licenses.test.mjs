@@ -93,6 +93,17 @@ test("CI fails when a production dependency has a disallowed or unknown licence"
   assert.match(problems.join("\n"), /mystery@0\.0\.1.*no licence/);
 });
 
+test("an old v1 lockfile fails loudly instead of checking nothing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lic-"));
+  cpSync(fixture, dir, { recursive: true });
+  writeFileSync(join(dir, "server/a/package-lock.json"), JSON.stringify({ lockfileVersion: 1, dependencies: { x: { version: "1.0.0" } } }));
+  assert.throws(() => collectNpm(dir), /lockfile v1/);
+});
+
+test("bare BSD is not guessed to be a specific BSD licence", () => {
+  assert.equal(verdict("BSD", policy, "x").ok, false);
+});
+
 test("asset manifests: licences grouped per game with their files", () => {
   const manifest = JSON.parse(readFileSync(join(fixture, "games/demo/.buildparty/assets.json"), "utf8"));
   const groups = assetLicences(manifest.assets);

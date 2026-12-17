@@ -27,7 +27,7 @@ Last updated: [date]. Controller: [Company legal name], [address],
 | Game content | each game's git history: code, scenes, art, sound, its recipe (GameSoul, style bible, plan, prompts), versions, playtest notes | to build, run, version and roll back your game | until the game is deleted, plus [N] days in the trash |
 | World saves | the state of a running game world | so a world picks up where you left it | the last 10 saves per world |
 | Screenshots | playtest and call-out screenshots, gallery covers, style frames | so agents and friends can see what you mean, and to show published games | with the game |
-| Published games | title, pitch, tags, cover, play counts (one per viewer per day), reports | to run the gallery and keep it safe | while published, plus moderation records |
+| Published games | title, pitch, tags, cover, play counts (one per viewer per day, using your account or the `bp_viewer` cookie, see [cookies](/legal/cookies)), reports | to run the gallery and keep it safe | while published, plus moderation records |
 | Moderation records | reports, publish checks, admin actions (an append-only audit log) | safety, appeals and legal obligations | [retention to decide] |
 | Costs | what each AI job cost, per party | budgets and billing | [retention to decide] |
 | Logs | requests, errors and timings, with a request id; IP address for rate limits and abuse | security, debugging and keeping the service up | [30] days [to decide] |

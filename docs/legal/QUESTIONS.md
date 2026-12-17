@@ -61,9 +61,13 @@ checked. Answer in place or mark the page to change.
 
 ## Cookies and storage
 
-- **Q21.** We use only essential cookies and local storage (session, CSRF, device id,
-  party seats). Confirm no consent banner is required in the EU and UK for
-  these, and that a short notice is enough.
+- **Q21.** We use only first-party cookies and local storage: `bp_session`
+  (sign-in, 30 days), `bp_oauth` (Discord sign-in, 10 minutes), `bp_viewer`
+  (a random id that counts gallery plays once per viewer per day, 400 days),
+  plus local storage for party seats, the device id and the cookie notice.
+  Confirm no consent banner is required in the EU and UK for these, and in
+  particular whether `bp_viewer` counts as strictly necessary or should be
+  dropped (count by account and address only) or shortened.
 
 ## Platform rules
 

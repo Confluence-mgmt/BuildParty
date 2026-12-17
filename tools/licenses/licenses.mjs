@@ -85,6 +85,8 @@ export function collectNpm(root, policy = loadPolicy()) {
   for (const file of lockfiles(root, policy)) {
     const where = relative(root, dirname(file)).split(sep).join("/") || "root";
     const lock = JSON.parse(readFileSync(file, "utf8"));
+    if (!lock.packages || (lock.lockfileVersion ?? 1) < 2)
+      throw new Error(`${relative(root, file)}: lockfile v1 has no per-package licences; run npm install with npm 7+ to upgrade it`);
     for (const [path, p] of Object.entries(lock.packages ?? {})) {
       if (!path.includes("node_modules/") || p.dev || p.link) continue;
       const name = path.slice(path.lastIndexOf("node_modules/") + "node_modules/".length);

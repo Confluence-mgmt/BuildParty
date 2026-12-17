@@ -323,7 +323,7 @@ export function CookieNotice() {
   return (
     <section className="cookie-notice" role="region" aria-label="Cookies">
       <p>
-        BuildParty uses only essential cookies (your sign-in session, a CSRF guard and your device id). No ads, no tracking.{" "}
+        BuildParty uses only essential cookies and browser storage (your sign-in, your party seats, your device id and a gallery play counter). No ads, no tracking.{" "}
         <Link to="/legal/cookies">About cookies</Link>
       </p>
       <button
