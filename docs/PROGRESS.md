@@ -54,6 +54,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-42 | M5 wave 1: legal and licence pages (**drafts for Mike's lawyer**). `docs/legal/`: Terms of Service, Privacy Policy (what we store: accounts, passkeys, sessions, seats, chats, game content, saves, screenshots, published games, moderation records, costs, logs, backups; retention placeholders; Anthropic and the optional image, hosting, storage, game-server, error and Discord providers as processors; no ad tracking), AI-generated content notice, Acceptable Use, Cookies (essential only); Content Policy is T-31's `docs/policy/content.md` as is; every page says "DRAFT, needs lawyer review. Not legal advice", no compliance claims, placeholders like `[Company legal name]` left visible; `docs/legal/QUESTIONS.md` lists 29 questions for the lawyer. `tools/licenses/` (plain Node): one report from `vendor/LICENSES.md`, production packages of every `package-lock.json` (294 today), `tools.json` (Godot, export templates, GUT, Rojo, Lune, Selene, StyLua, luau-lsp, Roblox terms), kit attribution and game asset manifests; `make licenses-test` (in `make test`, so in `ci`) fails on a licence not in `policy.json` or none (MPL-2.0 for tools only; reviewed exceptions: sharp's libvips LGPL, Claude Agent SDK). Web (`app/web/legal/`): `/legal`, `/legal/:page`, `/legal/licenses` (built from the same report by a Vite plugin at build time, lazy chunk, package search), footer on every page, cookie notice in the footer (OK remembered in local storage, no cookie), consent line under passkey "Save my stuff", "Licences" section on each game page from its asset manifest (recipe `assets`). Tests: `tools/licenses/test/` (13), `app/web/tests/unit/legal.test.tsx` (24), Playwright `tests/e2e/legal.spec.ts` (phone and desktop, screenshots `screenshots/T-42/`); decision 0042 ([task](tasks/T-42-legal.md)). **Mike: lawyer review of docs/legal/ before launch** | T-42 PR |
 | T-39 | M5 wave 1: observability in `server/obs/` (no new dependency), mounted by one `mountObs` line in the party server: JSON log lines with `reqId` and `partyId` on every line (request context, `x-request-id` in and out; console lines bridged in production or with `BP_LOG_FORMAT=json`); redaction of secrets, tokens and emails by key and by value in logs, metric labels, error reports and the health page; `GET /metrics` (Prometheus text) for admin accounts or `Bearer $METRICS_TOKEN`, plus an optional no-auth internal port (`METRICS_PORT`, `METRICS_HOST` default 127.0.0.1): HTTP latency, requests and 5xx per route, parties stored/loaded/active, players, members, game servers by status, Board tasks by status, gate failures from the event log, model spend last hour and total by agent (T-32b `budget_costs`), hot reload durations and failures (T-20b events), process memory, event loop, uptime; `ErrorReporter` (Sentry envelope when `SENTRY_DSN`, else logs only; thrown route errors and uncaught exceptions; last 50 kept); `GET /api/admin/health` and the web page `/admin/health` (uptime, key metrics, recent errors, disk use of the data volume, database, game repos, screenshots, world saves, builds). Tests: `make obs-test` (in `make test`): redaction, text format, logger, Sentry against a mock fetch and a local mock server, disk, Express mount (401/403/200, route labels, reported errors), and a scripted party run through the real party server whose metrics and log lines are checked; web `tests/unit/health.test.tsx`; screenshots `docs/screenshots/T-39/`; decision 0039. **Optional: SENTRY_DSN** (and `METRICS_TOKEN` for a scraper) | T-39 PR |
 | T-24d | Game servers take who a player is from the world ticket, never from the client ([task](tasks/T-24d-ticket-identity.md), decision 0024d). Net protocol 2: the client sends its `/play` URL's signed world ticket (or the party token when it has none) and no member field; a world started by the party server's game host (env `BP_TICKET_KEY` from `ticketKey(store.sqlite)`, never an argument; `--party=<id>`) verifies the T-32a ticket itself (exact signature, kind `world`, expiry, party, member id shape) before `complete_auth`, so nothing spawns for a forged, expired, other-party, play-link or token-only join; `Net.member_of(peer_id)` / `peer_of(member)` (keyless local server `peer-<id>`, offline `local`); one connection per member (a second join drops the older peer, state carries over). Kits set `member_id` at spawn from `Net.member_of` (the `set_member_id` RPC, `--member`, `?member=` and device ids are gone; `worldLink` no longer adds `member`); mp-smoke saves each member's place (optional `places` in state 2). Game host: `setTicketKey` (local adapter only; Edgegap gets no key), the key redacted from every world log line in base64url, base64, hex and raw form, the app's `TICKET_SECRET` not inherited. Tests: `server/worlds/tests/godot/identity.test.ts` (real Godot, 3 kits + mp-smoke: bad tickets refused before spawn, two "Sam"s each claiming the other keep separate saves, a returning Sam gets their own save and leaves the other's alone, same member twice), `server/gamehost/tests/godot/tickets.test.ts` (the world refuses bad joins with no proxy check; the key is in no Web export file even when the build ran with it in the env), `local.test.ts` (env, command line, logs), GUT `test_tickets.gd`, `kit_check.py` (client claims ignored), `deploy/worlds-check.sh` (A's ticket straight to B's world: `wrong-party`); `kits.test.ts` joins with tickets | T-24d PR |
+| T-26b | Party game code never sees the app's secrets ([task](tasks/T-26b-secrets.md), decision 0026b; spot-check of PR 54/64). Every Godot run on a party's game (game server, per-party web export, the merge queue's parse gate `--import`/`--check-only`, hot reload's import and `.pck` export) gets `godotEnv()` (`server/gamehost/src/godot-env.ts`): PATH, a private HOME and XDG_* folders, linked export templates, the host's `BP_GAME_*` settings for the game server, nothing else; secret-looking names refused. A lint test fails on any server Godot spawn/execFile that passes `process.env` or no env. `checkPartyProject()` refuses games with enabled `[editor_plugins]`, `@tool` scripts (files and built-in scripts in scenes) or `.gdextension` before Godot opens them: the parse gate fails with plain words for the buddy, web export and hot reload refuse too (GUT vetted only in the harness's own sandboxed runs). World tickets are signed with a per-party world key (`server/auth/src/worldkey.ts`, HMAC of the ticket key and party id); the game host passes only that key (`BP_WORLD_KEY`, was the ticket key itself as `BP_TICKET_KEY`), so another party's ticket and play-link tickets now fail as `bad-signature` in the world. Also: Discord-safe invite text (host name and pitch escaped, `@everyone`/`<@id>` broken, `[ ] ( )` escaped, one line per field), call-outs from a world the party ran a moment ago are kept and every drop is counted (`window.__bpCalloutDrops`) and logged, the world probe reports every hero and critter instance and the e2e needs all to agree, a sent call-out with no sheet fails the e2e (no retry), and live changes must keep the base friends joined on. Tests: `server/app/tests/godot/secrets.test.ts` (real Godot: a `@tool` autoload and an editor plugin read the key in a raw-env `--import`, read nothing under godotEnv; the game server's autoload sees no secret; parse gate, web export and hot-reload import get only godotEnv; plugin and `@tool` games refused by all three before Godot starts), `server/gamehost/tests/godot-env.test.ts` (env, project check, lint), `server/auth/tests/worldkey.test.ts`, updated T-24d tests (ticket parity, identity, gamehost tickets, `deploy/worlds-check.sh`), web unit tests (invite text, drops, probe check), `make world-e2e` | T-26b PR |
 | T-43 | M5 wave 2: onboarding and first-run polish in `app/web` ([task](tasks/T-43-onboarding.md)). Landing page (`party/src/components/Landing.tsx`): "Make games with your friends and your AI buddies", **Start a party in 2 taps** (tap 1 opens the start sheet with the name prefilled from the last name used or a suggestion like "Pixel Fox", tap 2 "Open my lobby"; mode behind a fold), Browse games, How it works, 3 examples from the gallery (most played, topped up with built-in starters on a new server). Lobby first run: the buddy's two-sentence greeting with the three steps (client-side until the real buddy speaks), a 3-card inline tour (never a dialog; Skip or Let's go, remembered per browser in `buildparty.tourDone`), share sheet (`ShareSheet.tsx`: link + Copy, "Copy for Discord" text with the best pitch, the phone's Share menu, QR code via `qrcode-generator` 2.0.4, MIT), lone host card ("Just you so far", Go solo = start ideate + open chat). Empty states: Board with no pitches ("Tell my buddy an idea"), gallery filter with no match (Clear filters), empty gallery, My games. Error pages (`ErrorPage.tsx`, also at `/oops/<kind>`): not found (every unknown path), invite expired (404/410 invite), party full (invite `full` or the room's "party is full"), game hidden (gallery 404), server busy (429/5xx or unreachable, Try again). T-31b follow-up 2 done: the gallery and a game page ask "Show teen/mature games?" when the server caps the viewer's level (`viewerLevel` in the list, 403 `gate: "level"`), and `setViewerLevel(level, true)` sends `confirm: true` for guests. PWA: `party/public/manifest.webmanifest`, icons 192/512/maskable/apple-touch, no service worker. Tests: `tests/unit/onboarding.test.tsx` (34; also the Discord text cannot ping `@everyone`), `tests/e2e/onboarding.spec.ts` (phone and desktop: landing to a lobby with an invite link in exactly 2 counted taps; error pages and real 404/bad-invite paths; empty gallery, empty filter, the level gate and empty My games; manifest and icons; also fixed the gallery search row scrolling sideways at 360 px), existing specs moved to the 2-tap start; screenshots `docs/screenshots/T-43/` | T-43 PR |
 
 ## In progress
@@ -246,7 +247,8 @@ each world shows it (server and all 3 clients, local run, Dec 17 2026):
 | critter too fast (call-out) | Cy | 17.9 s | 19.0 s |
 | run faster + critter slower again (two lanes at once) | Ana, Cy | 27.6 s | 27.9 s |
 
-Median 19.2 s, worst 27.9 s over 9 client samples (final code after review; earlier runs: 19.4 to 22.4 s median, 29.8 to 32.4 s worst). About 8 s of each is
+These are pipeline latency with a fake (scripted) worker, not what a real
+worker takes. Median 19.2 s, worst 27.9 s over 9 client samples (final code after review; earlier runs: 19.4 to 22.4 s median, 29.8 to 32.4 s worst). About 8 s of each is
 the scripted worker, about 9 s is the live patch
 (export pack, download, reload on 3 clients); the rest is chat, routing and
 the merge queue's parse gate. Real workers add their own minutes.
@@ -302,10 +304,13 @@ each, 2 attempts) is under $10 and has never run: Mike-funded follow-up.
 12. The sticky notice bar now shows the newest 2 notices (was 5): on a
     phone, live-update notices covered the playtest feedback form.
 13. One local run of 4 after merging main: Cy's second call-out opened no
-    sheet (the click or its message was lost; not seen in CI). The e2e now
-    retries like a person (up to 6 tries) and logs the picker's state and
-    Reload's overlay for each miss (`call-out try N: no sheet`), so the next
-    miss says which side dropped it.
+    sheet (the click or its message was lost; not seen in CI). T-26b: the e2e
+    retries only a click the picker never sent; a sent call-out with no
+    sheet fails with the probe state. The likely cause (`calloutIsOurs`
+    dropping while `view.game` is briefly empty after a live change) is
+    fixed: the party tab also accepts the last 3 worlds the party ran, and
+    every drop is counted (`window.__bpCalloutDrops`), logged and fails the
+    e2e.
 
 ## T-43: onboarding follow-ups
 
@@ -458,20 +463,34 @@ Optional; accounts work without any of these.
    route, `allowedLevels(viewer)` for the filter, and show `PolicyNotice` and
    `ReportButton` (`app/web/party/src/components/Safety.tsx`).
 
+## T-26b: follow-ups
+
+1. Low priority: rotate the `/party-worlds` key (`live.ts` web key) when a
+   member is removed; today it rotates only when the party switches games,
+   so a removed member keeps the build link (joining the world still needs a
+   ticket).
+2. The parse gate checks only changed `.gd` files; a broken `.tscn` passes
+   and fails at live apply (then reverts). Fine for now (spot-check PR 54
+   gap 8).
+3. Game servers still run as the app's OS user, with network access:
+   `godotEnv()` removes the secrets, not the process's other powers.
+4. The editor-code check is a file scan (`@tool` anywhere in a `.gd`,
+   scene or resource text, plugins, `.gdextension`); a `@tool` mention in a
+   string also refuses a game. The refusal says how to fix it.
+
 ## T-24d: follow-ups
 
 1. Edgegap worlds get no ticket key (the adapter is off until
    `EDGEGAP_TOKEN`): they keep T-22's token check and name players
    `peer-<id>`, so kit saves there do not follow a friend across reconnects.
-   Sending the party server's master key to a third-party machine is not
-   acceptable; a per-world key needs a ticket signed with a derived key (a
-   `server/auth` change).
+   Since T-26b world tickets are signed with a per-party world key
+   (`Tickets.worldKey(partyId)`), so the Edgegap adapter can now pass that
+   key (never the ticket key) to a deployment.
 2. The ticket has no game id (one world per party binds it today). If a
    party ever runs two worlds, add a game field to world tickets.
-3. Worlds inherit the app's environment (other provider keys) and share its
-   user (T-22 follow-up). Net drops `BP_TICKET_KEY` from its env after
-   reading it, but agent-written game code runs in the same process: give
-   worlds their own user and a minimal env.
+3. **Env done in T-26b** (worlds get `godotEnv()` and their party's world
+   key only). Worlds still share the app's OS user and network (T-22
+   follow-up): give them their own user.
 4. A world checks the ticket on join only; revoking a token closes its world
    connections through the `/play` proxy's `recheck` (T-32a), not in the world.
 5. `PlayerRoster.bind` still restores a T-24b name-keyed save by the

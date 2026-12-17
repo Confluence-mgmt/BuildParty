@@ -13,7 +13,7 @@ BP_TICKET_KEY, Cloudflare and R2 keys) or mint tickets.
 ## Do
 
 1. One `godotEnv(extra)` helper builds an allowlisted environment for every
-   Godot spawn: PATH, HOME (a per-run temp dir), XDG_* in that temp dir, and
+   Godot spawn: `PATH`, `HOME` (a per-run temp dir), `XDG_*` in that temp dir, and
    the BP_GAME_* values the game needs. Nothing else. The game server
    (`server/gamehost/src/local.ts`), the per-party web export
    (`server/app/src/live.ts` exportWeb) and the queue's parse gate
@@ -37,19 +37,19 @@ BP_TICKET_KEY, Cloudflare and R2 keys) or mint tickets.
 
 ## Acceptance checks
 
-- [ ] Real Godot: a party game that prints OS.get_environment for each secret
+- [x] Real Godot: a party game that prints OS.get_environment for each secret
       name sees empty values in the game server, web export and parse gate.
-- [ ] A project enabling an editor plugin is refused before import.
-- [ ] A @tool script outside the vetted paths is refused.
-- [ ] The godotEnv lint catches a raw process.env spawn.
-- [ ] The game server's env has no BP_TICKET_KEY; a ticket signed with the
+- [x] A project enabling an editor plugin is refused before import.
+- [x] A @tool script outside the vetted paths is refused.
+- [x] The godotEnv lint catches a raw process.env spawn.
+- [x] The game server's env has no BP_TICKET_KEY; a ticket signed with the
       main key for another party is refused by the world.
-- [ ] A host named "@everyone" and a pitch titled [click](https://evil)
+- [x] A host named "@everyone" and a pitch titled [click](https://evil)
       render inert in the invite text.
-- [ ] One mismatched hero or critter instance fails the probe check.
-- [ ] Call-out retry only when unsent; drops counted; base unchanged after
+- [x] One mismatched hero or critter instance fails the probe check.
+- [x] Call-out retry only when unsent; drops counted; base unchanged after
       live patch.
-- [ ] `ci` green; PROGRESS.md closes the spot-check items, logs the
+- [x] `ci` green; PROGRESS.md closes the spot-check items, logs the
       follow-up (rotate the /party-worlds key on member removal) and marks
       T-26b done.
 
