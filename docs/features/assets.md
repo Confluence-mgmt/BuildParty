@@ -1,6 +1,6 @@
-# Assets: free library first, generation second
+# Assets
 
-Nobody builds art from scratch. A party's agents search a catalog of free
+Free library first, generation second. Nobody builds art from scratch. A party's agents search a catalog of free
 game assets (models, sprites, textures, sounds, fonts) from Kenney,
 Quaternius, Poly Haven and ambientCG, pick one, and import it into the game
 with its licence and credit tracked. Only when nothing fits does the asset
@@ -45,7 +45,9 @@ placeholder. Everything works with no keys.
   refused. Material maps (kind `texture`) import with mipmaps, normal maps
   marked as normal maps.
 
-Layout inside a game: `server/assets/catalog/LIBRARY.md`.
+Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
+[0025](../decisions/0025-asset-router.md) (router),
+[0052](../decisions/0052-asset-licences.md) (licence classes, sources).
 
 ## How it works
 
@@ -70,7 +72,7 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`.
 4. `npm run catalog -- search "wooden crate" --kind 3d` and `-- stats` for a
    quick look.
 
-## How to test
+## How to test it
 
 - `make assets-test` (in `make test`, so in `ci`, all dry, $0):
   - `server/assets/catalog/tests/`: licence table; fixture packs for the 4
