@@ -9,13 +9,15 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DIRECTOR, type BoardState, type PartyMode } from "@buildparty/protocol";
-import { FlowSession, isDefaultAnswer, matchOption, STEP_ORDER, type Question, type StepId } from "../../../flow/src/engine.ts";
+import { FlowSession, isDefaultAnswer, kitOf, matchOption, STEP_ORDER, type Question, type StepId } from "../../../flow/src/engine.ts";
 import { findIp, oneLine } from "../../../flow/src/guard.ts";
 import { kitBySlug } from "../../../flow/src/kits.ts";
 import type { FlowModel } from "../../../flow/src/model.ts";
-import { OUTPUT_DIR, renderGameSoul, renderStyleBible } from "../../../flow/src/outputs.ts";
+import { buildPlan, OUTPUT_DIR, renderGameSoul, renderStyleBible } from "../../../flow/src/outputs.ts";
 import { nearestStyle, stylesFor } from "../../../flow/src/style.ts";
 import type { BuildPlan, GameSoul, StyleBible } from "../../../flow/src/types.ts";
+import { validate } from "../../../flow/src/schema.ts";
+import { carryDirectorLines } from "./handoff.ts";
 import { boardTaskId, HarnessAdapter, type HarnessRunner } from "./adapter.ts";
 import { ArtDirector, presetOption, type ArtDirectorModel, type StyleFrame, type StyleFrameProvider, type StyleOption } from "./art-director.ts";
 import { Producer, type MemberInterest, type PartyPlan, type ProducerModel } from "./producer.ts";
@@ -284,16 +286,24 @@ export class RealizeSession {
 
   private async finishQuestions(): Promise<void> {
     const out = await this.flow.finish();
-    this.soul = out.gameSoul;
+    // T-15b: keep the Director's win condition and "not this" line; the plan's win-screen task follows them.
+    this.soul = carryDirectorLines(out.gameSoul, this.o.ideate);
+    let flowPlan = out.plan;
+    if (this.soul !== out.gameSoul) {
+      const rebuilt = buildPlan(this.o.game, this.soul, out.styleBible, kitOf(this.flow.state).policy);
+      // A plan that fails its schema keeps the flow's own soul and plan.
+      if (validate("plan", rebuilt).length) this.soul = out.gameSoul;
+      else flowPlan = rebuilt;
+    }
     const style = this.chosenStyle ?? this.styleOptions[0];
-    this.styleBible = style ? this.art.styleBible(style, out.styleBible, out.gameSoul) : out.styleBible;
+    this.styleBible = style ? this.art.styleBible(style, out.styleBible, this.soul) : out.styleBible;
     const dir = join(this.o.gameDir, OUTPUT_DIR);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "GameSoul.md"), renderGameSoul(this.soul));
     writeFileSync(join(dir, "style-bible.md"), renderStyleBible(this.styleBible));
     this.emit({ type: "style-bible", path: join(dir, "style-bible.md"), optionId: style?.id ?? "flow" });
-    const { plan } = await this.producer.plan(this.planInput(out.plan));
-    this.flowPlan = out.plan;
+    const { plan } = await this.producer.plan(this.planInput(flowPlan));
+    this.flowPlan = flowPlan;
     await this.post(plan);
   }
 

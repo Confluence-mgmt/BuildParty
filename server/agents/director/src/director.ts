@@ -18,7 +18,7 @@ import {
   type PitchOut,
 } from "./merge.ts";
 import type { DirectorModel } from "./model.ts";
-import { writeGameSoul } from "./soul.ts";
+import { promisesParked, splitAddOns, writeGameSoul } from "./soul.ts";
 import { cardSafe, clip, LINE_MAX, TITLE_MAX } from "./text.ts";
 import { realTimers, type BoardEvent, type DirectorLink, type DirectorResult, type Stage, type Timers } from "./types.ts";
 
@@ -460,18 +460,25 @@ export class Director {
     // The leader's vote decides each suggestion, whatever the others voted; no vote is a pass.
     const accepted = fresh.filter((c) => c.votes[leaderId] === 1);
     if (!accepted.length) return this.finish(base.id, []);
+    // T-15b: an accepted add-on that GameSoul parks in Later (scope creep, or a
+    // fourth mechanic) stays a parent of the merged card but is not folded into
+    // its wording, so the pitch never promises it.
+    const { parked } = splitAddOns(accepted);
+    const folded = accepted.filter((c) => !parked.some((p) => p.id === c.id));
     let card: PitchOut | null = null;
-    if (this.o.model) {
+    if (this.o.model && folded.length) {
       try {
-        const r = (await this.o.model.foldIn({ base: this.pitchIn(base), accepted: accepted.map((c) => this.pitchIn(c)) })) as { title?: unknown; oneLine?: unknown } | null;
+        const r = (await this.o.model.foldIn({ base: this.pitchIn(base), accepted: folded.map((c) => this.pitchIn(c)) })) as { title?: unknown; oneLine?: unknown } | null;
         const title = cardSafe(r?.title, TITLE_MAX);
         const line = cardSafe(r?.oneLine, LINE_MAX);
-        if (title && line) card = { title, oneLine: line };
+        // A model line that still names a parked add-on falls back to the built-in wording.
+        const others = [base.oneLine, ...folded.map((c) => `${c.title} ${c.oneLine}`)];
+        if (title && line && !promisesParked(line, parked, others)) card = { title, oneLine: line };
       } catch (e) {
         this.o.log?.(`[director] fold-in model failed, using built-in wording: ${(e as Error).message}`);
       }
     }
-    card ??= foldInHeuristic(this.pitchIn(base), accepted.map((c) => this.pitchIn(c)));
+    card ??= foldInHeuristic(this.pitchIn(base), folded.map((c) => this.pitchIn(c)));
     const id = this.merge([base.id, ...accepted.map((c) => c.id)], card.title, card.oneLine);
     return this.finish(id ?? base.id, accepted);
   }
@@ -487,9 +494,11 @@ export class Director {
     const parents = (winner.parentIds ?? []).map((id) => this.card(id, s)).filter((c): c is Card => !!c);
     this.status(`The group picked "${clip(winner.title, 120)}". Writing the game's soul...`, 90);
     try {
+      const used = addOns ?? parents;
       const out = await writeGameSoul({
         winner,
-        addOns: addOns ?? parents,
+        addOns: used,
+        base: parents.find((p) => !used.some((a) => a.id === p.id)),
         vibeId: this.vibeId,
         gamesRoot: this.o.gamesRoot,
         briefModel: this.o.model?.brief,

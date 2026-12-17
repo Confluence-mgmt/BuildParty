@@ -16,7 +16,10 @@ import { validateGameDir } from "../../../flow/src/schema.ts";
 import { nearestStyle } from "../../../flow/src/style.ts";
 import type { FlowOutputs } from "../../../flow/src/types.ts";
 import type { Card } from "./types.ts";
+import { foldInHeuristic, type PitchIn } from "./merge.ts";
 import { clip } from "./text.ts";
+
+const pitchIn = (c: Card): PitchIn => ({ id: c.id, author: c.authorId, title: c.title, oneLine: c.oneLine });
 
 export const MAX_MECHANICS = 3;
 
@@ -30,6 +33,8 @@ export interface SoulInput {
   winner: Card;
   /** Cards the winner merges or the leader accepted: used for genre and mechanics. */
   addOns: Card[];
+  /** Leader mode: the leader's base pitch (the merged winner's first parent). */
+  base?: Card;
   /** Inspire mode: the vibe the group picked. */
   vibeId?: string;
   /** Folder that holds game folders (the repo's games/ in production). */
@@ -84,24 +89,68 @@ function genreFor(texts: string[], vibeId?: string): Genre {
   return (vibe && genreById(vibe.genre)) || genreById(DEFAULT_GENRE)!;
 }
 
-/** Up to 3 mechanics: add-ons first (scope-checked, no IP), then the genre's own. */
-export function mechanicsFor(addOns: Card[], genre: Genre): { mechanics: string[]; later: string[] } {
-  const out: string[] = [];
-  const later: string[] = [];
+/**
+ * Which add-ons become mechanics and which are parked in Later: scope creep,
+ * then anything past the third mechanic. The Director's own cards and named-IP
+ * ideas are neither. Parked comes in Later order (creep first, then overflow).
+ */
+export function splitAddOns(addOns: Card[]): { kept: Card[]; parked: Card[] } {
+  const kept: Card[] = [];
+  const creep: Card[] = [];
+  const overflow: Card[] = [];
+  const seen = new Set<string>();
   for (const c of addOns) {
     if (c.kind !== "idea" || c.authorId === "director") continue;
     const text = oneLine(c.oneLine);
     if (findIp(text)) continue;
     if (findCreep(text, { party: true }).length) {
-      later.push(clip(text, 160));
+      creep.push(c);
       continue;
     }
-    if (text.length >= 3 && !out.includes(text)) out.push(clip(text, 160));
+    const line = clip(text, 160);
+    if (text.length < 3 || seen.has(line)) continue;
+    seen.add(line);
+    (kept.length < MAX_MECHANICS ? kept : overflow).push(c);
   }
+  return { kept, parked: [...creep, ...overflow] };
+}
+
+/** Up to 3 mechanics: add-ons first (scope-checked, no IP), then the genre's own. */
+export function mechanicsFor(addOns: Card[], genre: Genre): { mechanics: string[]; later: string[] } {
+  const { kept, parked } = splitAddOns(addOns);
+  const out = kept.map((c) => clip(oneLine(c.oneLine), 160));
   for (const m of genre.mechanics) if (out.length < MAX_MECHANICS && !out.includes(m)) out.push(m);
   // Anything past the third mechanic is parked, never dropped silently.
-  later.push(...out.slice(MAX_MECHANICS));
-  return { mechanics: out.slice(0, MAX_MECHANICS), later };
+  return { mechanics: out, later: parked.map((c) => clip(oneLine(c.oneLine), 160)) };
+}
+
+/** Word stems (first 5 letters of words with 5 or more) in a text. */
+function stems(text: string): Set<string> {
+  return new Set((text.toLowerCase().match(/[a-z]{5,}/g) ?? []).map((w) => w.slice(0, 5)));
+}
+
+/** Generic words that never mark an add-on on their own (by their 5-letter stem). */
+const PLAIN = stems(
+  "about after along around before being below between could every first other place player players right since small their there these thing things those three through under until where which while would world level levels little bigger better faster quick quickly moment",
+);
+
+/** The words that name a parked card: its title's own words, else its line's (stems, minus shared and plain ones). */
+function markers(c: Card, common: Set<string>): string[] {
+  const own = (t: string) => [...stems(t)].filter((w) => !common.has(w) && !PLAIN.has(w));
+  const title = own(c.title);
+  return title.length ? title : own(c.oneLine);
+}
+
+/**
+ * T-15b: does the pitch promise a parked add-on? True when it uses a word that
+ * names a parked card (its title, or its line when the title has none) and
+ * that neither the base pitch nor the folded-in cards use.
+ */
+export function promisesParked(pitch: string, parked: Card[], others: string[]): boolean {
+  if (!parked.length) return false;
+  const common = stems(others.join(" "));
+  const said = stems(pitch);
+  return parked.some((c) => markers(c, common).some((w) => said.has(w)));
 }
 
 /** The answers the solo flow would have collected, built from the group's cards. */
@@ -111,8 +160,20 @@ export function flowStateFor(input: SoulInput, slug: string): FlowState {
   const parentTexts = addOns.map((c) => `${c.title}. ${c.oneLine}`);
   const later: string[] = [];
 
-  // IP guard (T-06): a named commercial game becomes an original take.
+  // T-15b: the pitch must not promise an add-on that is parked in Later (a
+  // fourth mechanic, or scope creep). Rebuild it from the base and the kept ones.
   let pitch = oneLine(winner.oneLine);
+  // Folded = every add-on that is not parked: kept ideas, accepted pitches and fix cards.
+  const { parked: parkedCards } = splitAddOns(addOns);
+  const folded = addOns.filter((c) => !parkedCards.includes(c));
+  const others = [input.base?.oneLine ?? "", ...folded.map((c) => `${c.title} ${c.oneLine}`)];
+  if (promisesParked(pitch, parkedCards, others)) {
+    pitch = input.base
+      ? foldInHeuristic(pitchIn(input.base), folded.map(pitchIn)).oneLine
+      : `${clip(winner.title, 120)}: a small game for one sitting.`;
+  }
+
+  // IP guard (T-06): a named commercial game becomes an original take.
   const ip = findIp(winnerText);
   if (ip) pitch = ip.take;
 
