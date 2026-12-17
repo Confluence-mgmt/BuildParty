@@ -14,6 +14,7 @@ advertising cookies, no analytics cookies, no tracking across sites.
 | CSRF token | kept in the page's memory, sent as a header | stops other sites from acting as you | while the page is open |
 | Party seats (`buildparty.seat.<party>`) | browser local storage | your guest seat in each party (member or host token), so you can come back | until you clear it |
 | Device id | the game's own browser storage (IndexedDB) | tells your devices apart in a game world, so two friends with the same name don't mix up saves | until you clear it |
+| Gallery content level (`buildparty.contentLevel`) | browser local storage | the content level you picked for browsing the gallery | until you clear it |
 | Cookie notice (`buildparty.cookie-notice`) | browser local storage | remembers that you closed this notice | until you clear it |
 
 Because these are needed to make BuildParty work, there is nothing to switch

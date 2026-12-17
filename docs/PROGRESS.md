@@ -239,7 +239,9 @@ Notes for the next worker: a new production dependency with a licence not in
 why). T-35: when you pin Rojo, Lune, Selene, StyLua and luau-lsp, re-check
 each licence upstream and set `status` to `in use` in
 `tools/licenses/tools.json`. Self-service account deletion is still missing
-(the Privacy Policy says "email us" until then).
+(the Privacy Policy says "email us" until then). Gallery owner: the
+`bp_viewer` cookie (server/gallery/src/routes.ts) is set without `Secure`,
+unlike `bp_session`; add it, then update docs/legal/cookies.md.
 
 ## M4: what needs Mike
 
