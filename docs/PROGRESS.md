@@ -82,7 +82,18 @@ Every PR updates this file. Workers: read this first, then your task file in
   `/etc/fstab` (`UUID=... /`) and could not resolve it, because the
   sandbox's `/dev` is its own tmpfs. Fix: every remount passes `-T` with an
   empty fstab. A sandbox test binds a UUID fstab over `/etc/fstab` and fails
-  on the old confine.sh. The game PRs were not opened: the
+  on the old confine.sh.
+- $0 dry runs after PR #20: `2d-grid-puzzle` passes end to end (baseline,
+  8 fake tasks, export, play link
+  <https://studio-50020665590.buildparty.pages.dev/dry2-crates/>, run
+  50020665590). `2d-vampire-survivor-roguelike` failed only on Godot's exit
+  leak report (`ERROR: 1 resources still in use at exit`), printed after
+  the game quits; `bp_fail_on_errors`, genex-check and the gate's error
+  summary now ignore that one report (tests cover both sides). `2d-rpg`
+  is broken headless on its own: its Dialogic editor plugin calls
+  `get_editor_interface()` during import and the whole-project load pulls in
+  Dialogic's editor scripts. Follow-up (not in T-08b): fix or retire that
+  kit; until then the baseline stops it at $0. The game PRs were not opened: the
   repo setting "Allow GitHub Actions to create and approve pull requests" is
   off (needs Mike; the play links work without it).
 

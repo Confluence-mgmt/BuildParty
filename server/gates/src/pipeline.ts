@@ -176,6 +176,7 @@ export function errorText(log = ""): string {
   const out: string[] = [];
   for (let i = 0; i < lines.length && out.length < 5; i++) {
     if (!/^(SCRIPT ERROR|Parse Error|ERROR:|USER ERROR|USER SCRIPT ERROR)/.test(lines[i])) continue;
+    if (/^ERROR: \d+ resources still in use at exit( \(run with --verbose for details\)\.)?\s*$/.test(lines[i])) continue; // Godot's leak report after quit
     const at = lines[i + 1]?.match(/^at: .*?\((res:\/\/[^)]+)\)/)?.[1];
     const line = at ? `${lines[i]} (at ${at})` : lines[i];
     if (!out.includes(line)) out.push(line);
