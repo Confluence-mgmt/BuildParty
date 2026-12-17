@@ -27,6 +27,10 @@ func _ready() -> void:
 		var driver: Node = load("res://ci/ci_driver.gd").new()
 		driver.name = "CiDriver"
 		add_child(driver)
+	if Net.cli.extra.has("ci-bump-every"):  # T-24 persistence check only
+		var bumper: Node = load("res://ci/bumper.gd").new()
+		bumper.name = "CiBumper"
+		add_child(bumper)
 	_start()
 
 

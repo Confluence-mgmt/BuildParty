@@ -21,6 +21,11 @@ for dir in server/assets server/agents/buddy server/agents/director server/agent
   [ -f "$dir/package.json" ] && (cd "$dir" && npmci --omit=dev)
 done
 
+if [ -f server/worlds/package.json ]; then
+  echo "== server/worlds (T-24 world saves; the party server imports it)"
+  (cd server/worlds && npmci --omit=dev)
+fi
+
 if [ -f server/app/package.json ]; then
   echo "== server/app (party server)"
   (cd server/app && npmci)

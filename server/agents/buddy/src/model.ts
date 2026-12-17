@@ -10,6 +10,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { ClaudeModel, type FlowModel, type ParseClient as FlowParseClient } from "../../../flow/src/model.ts";
+import { ClaudeConsentClassifier, type ConsentAnswer, type ConsentRequest } from "./consent.ts";
 import type { Turn } from "./memory.ts";
 
 export const MODELS = { small: "claude-haiku-5-5", writer: "claude-sonnet-5-5" } as const;
@@ -105,6 +106,8 @@ export interface BuddyModel {
   writePitch(req: PitchRequest): Promise<PitchDraft | null>;
   /** Phrases the T-06 interview questions. Undefined keeps the flow's own wording. */
   flowModel(): FlowModel | undefined;
+  /** T-16: reads a reply the consent regex calls unclear (Haiku). Absent or null: unsure. */
+  consent?(req: ConsentRequest): Promise<ConsentAnswer | null>;
 }
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../../..");
@@ -131,10 +134,11 @@ const PitchSchema = z.object({ title: z.string(), oneLine: z.string() });
 export type BuddyClient = Pick<Anthropic["messages"], "create" | "parse">;
 
 export class ClaudeBuddyModel implements BuddyModel {
-  calls = { chat: 0, route: 0, summarize: 0, pitch: 0, question: 0 };
+  calls = { chat: 0, route: 0, summarize: 0, pitch: 0, question: 0, consent: 0 };
   private client: BuddyClient;
   private system = buddySystemPrompt();
   private flow: FlowModel;
+  private consentReader: ClaudeConsentClassifier;
 
   constructor(private meter: SpendMeter, client?: BuddyClient) {
     this.client = client ?? new Anthropic().messages;
@@ -148,6 +152,12 @@ export class ClaudeBuddyModel implements BuddyModel {
     };
     // Two copies of the SDK types (ours and server/flow's): same version, so the cast is safe.
     this.flow = new ClaudeModel({ parse } as unknown as FlowParseClient);
+    this.consentReader = new ClaudeConsentClassifier({ canSpend: () => this.meter.canSpend(), add: (m, u) => this.meter.add(m, u as Usage) }, this.client);
+  }
+
+  async consent(req: ConsentRequest): Promise<ConsentAnswer | null> {
+    this.calls.consent++;
+    return this.consentReader.classify(req);
   }
 
   flowModel(): FlowModel | undefined {

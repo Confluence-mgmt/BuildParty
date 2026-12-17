@@ -9,6 +9,7 @@ import type { Card, CardLink, Member } from "@buildparty/protocol";
 import { STEP_ORDER, VIBES, FlowSession, type Question, type StepId } from "../../../flow/src/engine.ts";
 import { findCreep, findIp } from "../../../flow/src/guard.ts";
 import { genreById } from "../../../flow/src/kits.ts";
+import { decideConsent, type ConsentClassifier } from "./consent.ts";
 import { explainEvent, explainNotice } from "./explain.ts";
 import { addTurn, note, type BuddyRecord, type Draft, type Relay, type Stage } from "./memory.ts";
 import type { BuddyModel, ModelContext, RouteIntent, SpendMeter } from "./model.ts";
@@ -85,6 +86,13 @@ export class Buddy {
     const t = text.trim();
     if (!t || t.length > max || findIp(t)) return fallback;
     return t;
+  }
+
+  /** The model's consent reader, when there is a model with budget left. */
+  private consentReader(): ConsentClassifier | undefined {
+    const m = this.deps.model;
+    if (!m?.consent || !this.deps.meter.canSpend()) return undefined;
+    return { classify: (req) => m.consent!(req) };
   }
 
   private async apply(action: BuddyAction) {
@@ -236,6 +244,7 @@ export class Buddy {
     this.rec.data.draft = draft;
     this.rec.data.proposed = undefined; // a typed line is only good for the very next reply
     this.rec.data.asks = 1;
+    this.rec.data.simpler = false;
     this.set("consent");
     const what: Record<Draft["purpose"], string> = {
       pitch: "Here's your pitch card:",
@@ -273,7 +282,24 @@ export class Buddy {
       );
       return;
     }
-    // Anything else ("I love it, post it", "keep it"): ask again, showing the whole card. Never post.
+    // Anything else: the Haiku classifier reads it (T-16). Code still decides: a hedged
+    // "yes" is unsure (consent.ts), and without a model nothing is ever posted from here.
+    const read = await decideConsent({ question: "May I post this to the Board?", reply: text, about: "posts this card on the shared Board for the whole party" }, this.consentReader());
+    if (read.answer === "yes") return this.post(draft);
+    if (read.answer === "no") {
+      this.rec.data.proposed = undefined;
+      this.set("editing");
+      await this.say(`No problem, nothing's posted. What should I change? (Or say "drop it".)`);
+      return;
+    }
+    if (read.via === "model" && !this.rec.data.simpler) {
+      // Unsure: ask once more, in simpler words.
+      this.rec.data.simpler = true;
+      this.rec.data.asks++;
+      await this.say(`Sorry, I'm not sure what you meant. Should I put "${draft.title}" on the Board? Just say yes or no.`);
+      return;
+    }
+    // Still unsure, or no model ("I love it, post it", "keep it"): ask again, showing the whole card. Never post.
     this.rec.data.asks++;
     await this.say(`Just checking, this card:\n${cardLine(draft)}\nMay I post it to the Board? Yes, or no to change it.`);
   }
