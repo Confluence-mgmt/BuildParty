@@ -43,7 +43,7 @@ Decision: [0026c](../decisions/0026c-game-isolation.md).
 
 - Game servers keep the host network (bound to 127.0.0.1).
 - The studio harness's worker sandbox still sees the file system (follow-up
-  T-26d).
+  T-26e).
 - Game servers still hold their party's HMAC world key: public-key tickets
   are the second T-26c PR.
 - Caps are rlimits plus a watchdog, not cgroups.

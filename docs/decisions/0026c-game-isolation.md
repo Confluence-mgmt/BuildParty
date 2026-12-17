@@ -110,7 +110,7 @@ key, every token hash), the git game store and the call-out screenshots.
   127.0.0.1; it can still reach the app's own port (T-24e limits loopback).
 - The harness's ProcessSandbox (studio gates, playtests) confines writes but
   leaves the file system readable: a worker's game code there can read the
-  data volume when the studio runs inside the app. Proposed: T-26d, run its
+  data volume when the studio runs inside the app. Proposed: T-26e, run its
   Godot through `runGodot`.
 - Same-party ticket minting by game servers (item 4 of the brief): verify-only
   public keys, as a second PR under T-26c.

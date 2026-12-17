@@ -624,7 +624,7 @@ Optional; accounts work without any of these.
 
 ## T-26c: follow-ups
 
-1. **HIGH, proposed T-26d: the harness's ProcessSandbox leaves the file
+1. **HIGH, proposed T-26e: the harness's ProcessSandbox leaves the file
    system readable.** `server/harness/src/confine.sh` makes every mount
    read-only, not invisible, and runs as the app's uid: when the studio runs
    inside the party server (T-47's real workers), a worker's game code in a
