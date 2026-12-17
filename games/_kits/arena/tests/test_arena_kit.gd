@@ -136,19 +136,19 @@ func test_malformed_state_is_refused_and_changes_nothing() -> void:
 	var before: Variant = KitUtil.rounded(world.world_state.get_state())
 	var good := {"kind": "enemy", "pos": [1, 2], "health": 5.0}
 	for bad in [
-		{"kit": "arena", "version": 1, "enemies": {"a": good, "b": 5}},
-		{"kit": "arena", "version": 1, "enemies": [1, 2]},
-		{"kit": "arena", "version": 1, "gems": {"g": {"pos": [{}, 1]}}},
-		{"kit": "arena", "version": 1, "players": {"Ana": {"health": NAN}}},
-		{"kit": "arena", "version": 1, "players": {"Ana": {"health": "lots"}}},
-		{"kit": "arena", "version": 1, "next_id": [3]},
+		{"kit": "arena", "version": 2, "enemies": {"a": good, "b": 5}},
+		{"kit": "arena", "version": 2, "enemies": [1, 2]},
+		{"kit": "arena", "version": 2, "gems": {"g": {"pos": [{}, 1]}}},
+		{"kit": "arena", "version": 2, "players": {"m-ana": {"health": NAN}}},
+		{"kit": "arena", "version": 2, "players": {"m-ana": {"health": "lots"}}},
+		{"kit": "arena", "version": 2, "next_id": [3]},
 		{"kit": "arena", "version": [1]},
-		{"kit": "arena", "version": 1.5},
-		{"kit": "arena", "version": 1, "players": {"Ana": {"health": [1]}}},
-		{"kit": "arena", "version": 1, "enemies": {"a": good, "b": {"kind": 5, "pos": [0, 0]}}},
-		{"kit": "arena", "version": 1, "enemies": {"a": {"kind": "enemy", "pos": [0, 0], 5: "x"}}},
-		{"kit": "arena", "version": 1, "gems": {"g": {"pos": [1]}}},
-		{"kit": "arena", "version": 1, "gems": {"g": {"pos": [0, 0], "xp": "3"}}},
+		{"kit": "arena", "version": 2.5},
+		{"kit": "arena", "version": 2, "players": {"m-ana": {"health": [1]}}},
+		{"kit": "arena", "version": 2, "enemies": {"a": good, "b": {"kind": 5, "pos": [0, 0]}}},
+		{"kit": "arena", "version": 2, "enemies": {"a": {"kind": "enemy", "pos": [0, 0], 5: "x"}}},
+		{"kit": "arena", "version": 2, "gems": {"g": {"pos": [1]}}},
+		{"kit": "arena", "version": 2, "gems": {"g": {"pos": [0, 0], "xp": "3"}}},
 	]:
 		assert_false(world.world_state.set_state(bad), str(bad))
 	await wait_physics_frames(1)
@@ -156,7 +156,7 @@ func test_malformed_state_is_refused_and_changes_nothing() -> void:
 
 
 func test_restored_ids_never_collide_with_new_ones() -> void:
-	assert_true(world.world_state.set_state({"kit": "arena", "version": 1, "next_id": 1,
+	assert_true(world.world_state.set_state({"kit": "arena", "version": 2, "next_id": 1,
 		"enemies": {"enemy_12": {"kind": "enemy", "pos": [100, 0], "health": 5.0}}}))
 	await wait_physics_frames(1)
 	assert_eq(world.spawner.spawn_enemy("enemy", Vector2.ZERO).name, &"enemy_13")
@@ -168,6 +168,6 @@ func test_set_state_runs_on_the_server_only() -> void:
 	var count: int = world.spawner.enemy_nodes().size()
 	Net.leave()
 	assert_false(Net.is_server())
-	assert_false(world.world_state.set_state({"kit": "arena", "version": 1, "enemies": {}}))
+	assert_false(world.world_state.set_state({"kit": "arena", "version": 2, "enemies": {}}))
 	await wait_physics_frames(1)
 	assert_eq(world.spawner.enemy_nodes().size(), count)

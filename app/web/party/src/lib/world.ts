@@ -7,8 +7,19 @@ export function worldSocketUrl(game: Pick<PartyGame, "url">, page: Pick<Location
   return `${scheme}//${page.host}${game.url.startsWith("/") ? "" : "/"}${game.url}`;
 }
 
-/** The world's web build, told where its server is and the party's game token. */
-export function worldLink(game: Pick<PartyGame, "url" | "gameSlug" | "token">, page: Pick<Location, "protocol" | "host">): string {
+/**
+ * The world's web build, told where its server is and the party's game token,
+ * and who is playing: the member id keeps their hero's save (T-24b; the kits
+ * key saves by it, so two friends with the same name keep their own) and the
+ * name goes on their name tag.
+ */
+export function worldLink(
+  game: Pick<PartyGame, "url" | "gameSlug" | "token">,
+  page: Pick<Location, "protocol" | "host">,
+  who?: { id: string; name?: string },
+): string {
   const q = new URLSearchParams({ server: worldSocketUrl(game, page), token: game.token });
+  if (who?.name) q.set("name", who.name);
+  if (who?.id) q.set("member", who.id);
   return `/worlds/${encodeURIComponent(game.gameSlug)}/index.html?${q.toString()}`;
 }

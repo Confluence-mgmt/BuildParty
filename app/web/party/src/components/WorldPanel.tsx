@@ -15,7 +15,7 @@ const STATUS_TEXT: Record<PartyGame["status"], string> = {
  * T-22: the party's live game world. "Join world" starts it (join-world) and,
  * once it runs, opens the game's web build pointed at the party's server.
  */
-export function WorldPanel({ game, send }: { game?: PartyGame; send: Send }) {
+export function WorldPanel({ game, send, who }: { game?: PartyGame; send: Send; who?: { id: string; name?: string } }) {
   const id = useId();
   const running = game?.status === "running";
   const starting = game?.status === "starting";
@@ -28,7 +28,7 @@ export function WorldPanel({ game, send }: { game?: PartyGame; send: Send }) {
         {game?.status === "crashed" && game.error && <span className="world-error"> {game.error}</span>}
       </p>
       {running && game ? (
-        <a className="button" href={worldLink(game, window.location)} target="_blank" rel="noopener">
+        <a className="button" href={worldLink(game, window.location, who)} target="_blank" rel="noopener">
           Join world
         </a>
       ) : (

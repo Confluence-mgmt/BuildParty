@@ -28,6 +28,12 @@ class PersistCopies(unittest.TestCase):
     def test_mp_smoke_uses_the_persist_module(self) -> None:
         self.assertIn(ROOT / "games/mp-smoke", sync_persist.games_with_persist())
 
+    def test_the_kits_use_the_persist_module(self) -> None:
+        # T-24b: the three multiplayer starters save their worlds too.
+        have = set(sync_persist.games_with_persist())
+        for kit in ("platformer", "arena", "open-world"):
+            self.assertIn(ROOT / "games/_kits" / kit, have)
+
     def test_every_copy_matches_the_source(self) -> None:
         found = []
         for game in sync_persist.games_with_persist():

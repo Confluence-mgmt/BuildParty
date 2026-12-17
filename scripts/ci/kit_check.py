@@ -14,7 +14,10 @@ Usage: scripts/ci/kit_check.py games/_kits/<kit>
    changed the world (ci.json "expect_true" names a server-decided change,
    such as a coin taken; "expect_nonempty" names lists the server fills,
    such as spawned enemies), so it must catch up on state it never saw
-   change.
+   change. The server keeps the world as it was when the late hero appeared
+   ("at_late_join"): every "expect_true" path must already be true there
+   (the change came before the late client), and true in the late client's
+   own final view (it sees the coin gone).
 4. Passes when every client sees the same players at the same positions as
    the server (0.5 px or units), the same WorldState (get_state(), floats
    within the same tolerance), every "expect_true" path is true and every
@@ -138,14 +141,14 @@ def main(argv: list[str]) -> int:
             name = f"client{i}"
             c = mp.start(base + render + [
                 "--", f"--url=ws://127.0.0.1:{port}/?token={token}", f"--ci-out={out / name}",
-                f"--ci-dir={direction}", f"--name=Friend {i}", "--touch"], out / name)
+                f"--ci-dir={direction}", f"--name=Friend {i}", f"--member=friend-{i}", "--touch"], out / name)
             clients.append((name, c))
             procs.append(c)
         wait_for_line(out / "server" / "log.txt", "ci_driver: go with players", server, 60)
         time.sleep(1.0)
         late = mp.start(base[:1] + ["--headless"] + base[1:] + [
             "--", f"--url=ws://127.0.0.1:{port}/?token={token}", f"--ci-out={out / 'late'}",
-            "--name=Late Friend"], out / "late")
+            "--name=Late Friend", "--member=late-friend"], out / "late")
         clients.append(("late", late))
         procs.append(late)
         for name, c in clients:
@@ -189,8 +192,26 @@ def main(argv: list[str]) -> int:
     for path in expect_nonempty:
         if not lookup(srv, path):
             mp.fail(f"server state {path} is empty, want something there after the scripted run")
-    if names != ["Friend 1", "Friend 2", "Late Friend"]:
-        mp.fail(f"server WorldState players are {names}, want the names the clients sent")
+    if names != ["friend-1", "friend-2", "late-friend"]:
+        mp.fail(f"server WorldState players are {names}, want the member ids the clients sent")
+    shown = sorted(p.get("name") for p in world["players"].values())
+    if shown != ["Friend 1", "Friend 2", "Late Friend"]:
+        mp.fail(f"server WorldState player names are {shown}, want the names the clients sent")
+    before_late = srv.get("at_late_join")
+    if not isinstance(before_late, dict):
+        mp.fail("server did not record the world when the late client joined (at_late_join)")
+    for path in expect_true:
+        if lookup(before_late, path) is not True:
+            mp.fail(f"{path} was {lookup(before_late, path)!r} when the late client joined "
+                    f"({srv.get('late_join_after_go_ms')} ms after go): the change must come before it, "
+                    "or the late client never has to catch up")
+    for path in expect_nonempty:
+        if not lookup(before_late, path):
+            mp.fail(f"{path} was empty when the late client joined, want it filled before")
+    late_view = mp.read_state(out / "late", "late")
+    for path in expect_true:
+        if lookup(late_view, path) is not True:
+            mp.fail(f"the late client sees {path} = {lookup(late_view, path)!r}, want true (it missed the change)")
 
     for name, _ in clients:
         st = mp.read_state(out / name, name)
