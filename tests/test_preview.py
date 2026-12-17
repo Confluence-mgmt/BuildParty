@@ -168,7 +168,7 @@ class LargeFileTest(unittest.TestCase):
             self.assertNotIn("index.pck", manifest)
 
     def test_shim_joins_parts_back_to_the_original_bytes(self) -> None:
-        """Runs the real shim (Node; Chromium too when Playwright is installed) against a local server."""
+        """Runs the real shim in Node against a local server (shim_check.mjs --browser does Chromium by hand)."""
         import functools
         import hashlib
         import random
@@ -193,6 +193,7 @@ class LargeFileTest(unittest.TestCase):
             handler = functools.partial(_Quiet, directory=str(site))
             srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
             threading.Thread(target=srv.serve_forever, daemon=True).start()
+            self.addCleanup(srv.server_close)
             self.addCleanup(srv.shutdown)
             base = f"http://127.0.0.1:{srv.server_address[1]}"
             check = str(SCRIPTS / "shim_check.mjs")
@@ -211,7 +212,7 @@ class LargeFileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             web = fake_export(Path(tmp), "kit")
             (web / "index.pck").write_bytes(b"x" * 5000)
-            for bad in ("0", "-5", str(26 * 1024 * 1024)):
+            for bad in ("0", "-5", str(26 * 1024 * 1024), "20MiB"):
                 res = build_site(Path(tmp) / f"site{bad}", f"kit={web}",
                                  env={"BP_PREVIEW_GZIP_OVER_BYTES": "1000", "BP_PREVIEW_PART_BYTES": bad})
                 self.assertNotEqual(res.returncode, 0, bad)
