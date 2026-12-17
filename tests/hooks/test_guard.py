@@ -108,6 +108,48 @@ class GuardTest(unittest.TestCase):
                               capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0)
 
+    # Review findings on PR 1
+    def test_blocks_push_head_from_main(self) -> None:
+        self.git("checkout", "-q", "-b", "main")
+        self.assertEqual(self.bash("git push -u origin HEAD"), 2)
+        self.assertEqual(self.bash("git push origin @"), 2)
+        self.assertEqual(self.bash("git push --all"), 2)
+        self.assertEqual(self.bash("git push -uf origin x"), 2)
+
+    def test_allows_push_head_from_task_branch(self) -> None:
+        self.assertEqual(self.bash("git push -u origin HEAD"), 0)
+
+    def test_redirect_heuristic_has_no_false_positives(self) -> None:
+        self.assertEqual(self.bash("git commit -m 'block secret files -> done'"), 0)
+        self.assertEqual(self.bash("grep -rn secret . 2>&1 | head"), 0)
+        self.assertEqual(self.bash("make test > /tmp/out.txt 2>&1"), 0)
+
+    def test_blocks_protected_paths_via_bash(self) -> None:
+        self.assertEqual(self.bash("sed -i 's/a/b/' .github/workflows/ci.yml"), 2)
+        self.assertEqual(self.bash("git rm .github/workflows/ci.yml"), 2)
+        self.assertEqual(self.bash("rm vendor/LICENSES.md"), 2)
+        self.assertEqual(self.bash("cp /tmp/x vendor/y"), 2)
+
+    def test_blocks_test_deletes_in_other_forms(self) -> None:
+        (self.root / "tests").mkdir()
+        self.assertEqual(self.bash("cd tests && rm x.py"), 2)
+        self.assertEqual(self.bash("git -C . rm tests/README.md"), 2)
+        self.assertEqual(self.bash("mv tests/README.md /tmp/"), 2)
+        self.assertEqual(self.bash("rm -rf ."), 2)
+
+    def test_allows_pycache_cleanup(self) -> None:
+        self.assertEqual(self.bash("rm -rf tests/__pycache__"), 0)
+        self.assertEqual(self.bash("rm tests/hooks/x.pyc"), 0)
+
+    def test_secret_patterns_do_not_block_source_files(self) -> None:
+        for path in ["server/src/secrets.ts", "games/kit/keymap.json", "app/src/keyboard.ts",
+                     "server/src/apiKeys.md"]:
+            with self.subTest(path=path):
+                self.assertEqual(self.run_guard("Write", {"file_path": path}), 0)
+        for path in ["service-account-prod.json", "android/release.keystore", "config/api_key.json"]:
+            with self.subTest(path=path):
+                self.assertEqual(self.run_guard("Write", {"file_path": path}), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
