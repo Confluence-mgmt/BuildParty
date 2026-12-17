@@ -87,10 +87,17 @@ jobs:
         with:
           path: ~/.local/share/godot/export_templates
           key: godot-web-templates-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      # T-15c: apt goes through the wrapper (retries, 403 fallback) and the
+      # .deb cache, keyed on the runner image and the package list.
+      - id: apt
+        name: apt cache key
+        run: scripts/ci/apt-install.sh --cache-key -f scripts/ci/display-packages.txt >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/apt
+          key: ${{ steps.apt.outputs.key }}
       - name: Install xvfb and Mesa (software OpenGL)
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb xauth libgl1 libgl1-mesa-dri libglx-mesa0 > /dev/null
+        run: scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt
       - name: Allow unprivileged network namespaces (worker sandbox)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - name: Install packages
@@ -154,6 +161,7 @@ jobs:
         if: steps.link.outcome == 'success'
         run: |
           npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" "playwright@$PLAYWRIGHT_VERSION"
+          scripts/ci/apt-install.sh --update-only  # T-15c: harden apt before playwright uses it
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
       - name: Open the live game in a browser (desktop and phone)
         id: browser

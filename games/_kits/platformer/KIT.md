@@ -33,9 +33,17 @@ lives in `kit/` and extends them.
 ## World state
 
 `WorldState.get_state()` returns
-`{kit: "platformer", version: 1, level, things: {<bp_id>: {...}}, players: {<name>: {pos, hearts, coins, goals}}}`.
+`{kit: "platformer", version: 2, level, things: {<bp_id>: {...}}, players: {<member id>: {pos, hearts, coins, goals, name}}, legacy_players: {<name>: {...}}}`.
 `set_state()` refuses another kit, version or level file, and applies a
-player's saved state when that player (by display name) joins.
+player's saved state when that player (by member id) joins.
+
+## Saves
+
+The world saves itself on the game server (T-24b): `Persist` autosaves while friends play, on the last leave and on stop, and loads the newest save at start. What persists: the level file, coins and hearts taken, critters stomped, and each friend's place, hearts, coins and goals. Not saved: velocity, crumble blocks (they grow back), moving platforms (they loop).
+To make a new feature persist: give its node `get_state()`/`set_state()` with plain values only (numbers, bools, `pos`, `kind`; see `KitUtil.is_plain_entry`), like `kit/coin.gd`, and keep it where `kit/world_state.gd` already looks, or add a section there (checked with `KitUtil.is_plain_section` before anything changes); a player stat goes in the player's `get_state()`/`set_state()`.
+Changed a saved field's shape or meaning? Bump `STATE_VERSION` in `kit/world_state.gd` and add a `migrate_state(<old>, state)` step that returns the new shape, so old saves still load.
+Players are keyed by member id (`addons/bp_kit/player_roster.gd`), never by display name; don't key anything else by name either.
+Check: `scripts/ci/check.sh games/_kits/platformer` (GUT `tests/test_saves.gd`) and `make worlds-test` (real server killed and restored).
 
 ## Live edits
 

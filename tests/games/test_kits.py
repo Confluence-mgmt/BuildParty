@@ -54,8 +54,23 @@ class KitContract(unittest.TestCase):
                 section = (kit / "project.godot").read_text().split("[autoload]")[1].split("\n[")[0]
                 names = re.findall(r'(?m)^(\w+)=', section)
                 self.assertEqual(names[0], "Net")
-                for name in names[1:]:
+                self.assertEqual(names[1], "Persist", "T-24b: world saves, right after Net")
+                for name in names[2:]:
                     self.assertIn(name, ("GameManager", "Sfx"), "template autoloads only (music, sounds)")
+
+    def test_world_state_saves_through_persist(self) -> None:
+        # T-24b: Persist finds the WorldState by group; a schema version with a
+        # migration step; players keyed by member id; KIT.md tells agents.
+        for kit in KITS:
+            with self.subTest(kit=kit.name):
+                ws = (kit / "kit/world_state.gd").read_text()
+                self.assertIn('add_to_group(&"bp_world_state")', ws)
+                self.assertRegex(ws, r"(?m)^const STATE_VERSION := \d+$")
+                self.assertIn("func migrate_state(from_version: int, state: Dictionary) -> Variant:", ws)
+                self.assertIn("PlayerRoster", ws)
+                self.assertNotIn("display_name]", ws, "players are keyed by member id, not display name")
+                self.assertTrue((kit / "addons/bp_persist/world_saver.gd").is_file())
+                self.assertIn("## Saves", (kit / "KIT.md").read_text())
 
     def test_names_do_not_clash_with_games(self) -> None:
         games = {p.parent.name for p in (ROOT / "games").glob("*/project.godot")}

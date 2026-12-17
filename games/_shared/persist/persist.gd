@@ -16,7 +16,7 @@ extends RefCounted
 ##                  (ints stay ints, Vector2 stays Vector2)
 ##
 ## A WorldState node (T-19 contract) has get_state() -> Dictionary and
-## set_state(state: Dictionary). Optional: const STATE_VERSION := N (default 1)
+## set_state(state: Dictionary) (returning false means "refused"). Optional: const STATE_VERSION := N (default 1)
 ## and migrate_state(from_version: int, state: Dictionary) -> Variant, which
 ## returns the state in the shape of from_version + 1, or null when it can't.
 
@@ -116,7 +116,11 @@ static func restore(world_state: Object, text: String) -> Dictionary:
 	var m := migrate(parsed.state, env.state_version, target, migrator)
 	if not m.ok:
 		return m
-	world_state.call("set_state", m.state)
+	# A set_state() that returns false (the T-19 kits do for a state they
+	# refuse) failed: report it, so Persist tries the next older save.
+	var applied: Variant = world_state.call("set_state", m.state)
+	if applied is bool and not applied:
+		return _err("the game refused the saved state")
 	return {
 		"ok": true,
 		"migrated_from": env.state_version if env.state_version != target else 0,
