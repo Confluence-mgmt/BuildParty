@@ -45,7 +45,28 @@ git, so no apt step runs).
 ## Accounts (T-27)
 
 Passkeys are bound to the site's hostname, so set `PUBLIC_URL` to the real
-origin (fly.toml does). Optional: `ADMIN_ACCOUNT_IDS` (your account id from
+origin (fly.toml does).
+
+### PUBLIC_URL and TLS proxies (T-27b)
+
+- `PUBLIC_URL` (e.g. `https://buildparty.fly.dev`) is **required when
+  `NODE_ENV=production`** (the Docker image sets that). Without it the server
+  stops at boot with `PUBLIC_URL is required in production`. It must be just
+  the origin: scheme, host and optional port, no path. The accounts origin
+  check, the passkey domain and the session cookie's `Secure` flag all come
+  from it, so a TLS proxy in front (Fly, Cloudflare, nginx) no longer turns
+  every POST into a 403.
+- `TRUSTED_PROXY` (optional): who may set `X-Forwarded-Proto`,
+  `X-Forwarded-Host` and `X-Forwarded-For`. A comma list of IP addresses,
+  CIDR ranges (`10.0.0.0/8`, `fdaa::/16`) and the words `loopback` and
+  `private` (RFC 1918 plus IPv6 unique local). From any other peer those
+  headers are ignored. fly.toml sets `private`. With it, the passkey rate
+  limit counts each person (the last `X-Forwarded-For` hop) instead of the
+  proxy's single address. Behind two proxies (Cloudflare in front of Fly),
+  that last hop is Cloudflare's address, so the limit is per Cloudflare edge.
+- Dev (no `NODE_ENV=production`): `PUBLIC_URL` may be left out; the origin
+  is then the request's own (the `Host` header, or the forwarded headers from
+  a trusted proxy, e.g. a local tunnel). Optional: `ADMIN_ACCOUNT_IDS` (your account id from
 `GET /auth/me`, then restart) and `DISCORD_CLIENT_ID` plus
 `DISCORD_CLIENT_SECRET` for "Continue with Discord". Details:
 `server/auth/README.md`.

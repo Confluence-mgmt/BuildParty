@@ -5,7 +5,7 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { createAuth, providersFromEnv, type Auth, type GameSummary, type PartyDirectory } from "../../auth/src/index.ts";
+import { createAuth, deployOriginFromEnv, providersFromEnv, type Auth, type GameSummary, type PartyDirectory } from "../../auth/src/index.ts";
 import type { Config } from "./config.ts";
 import { newToken, type Store } from "./db.ts";
 import type { PartyRoom } from "./room.ts";
@@ -87,14 +87,22 @@ export function partyDirectory(d: AccountsDeps): PartyDirectory {
 
 export function createAccounts(d: AccountsDeps): Auth {
   const env = d.env ?? process.env;
-  const origins = d.config.publicUrl ? [d.config.publicUrl] : undefined;
+  // T-27b: PUBLIC_URL is required in production (throws here, at boot);
+  // forwarded headers count only from TRUSTED_PROXY.
+  const { publicUrl, trustedProxy } = deployOriginFromEnv({
+    NODE_ENV: env.NODE_ENV,
+    PUBLIC_URL: d.config.publicUrl ?? "",
+    TRUSTED_PROXY: env.TRUSTED_PROXY,
+  });
   return createAuth({
     sqlite: d.store.sqlite as unknown as Parameters<typeof createAuth>[0]["sqlite"],
     parties: partyDirectory(d),
-    origins,
+    publicUrl,
+    trustedProxy,
     rpID: env.AUTH_RP_ID || undefined,
     adminIds: d.config.adminIds,
     providers: providersFromEnv(env),
-    secureCookies: env.AUTH_INSECURE_COOKIES !== "1",
+    // Default: Secure unless PUBLIC_URL is plain http on a non-localhost host.
+    secureCookies: env.AUTH_INSECURE_COOKIES === "1" ? false : undefined,
   });
 }

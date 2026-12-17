@@ -13,7 +13,8 @@ and shares its SQLite file. Routes are listed at the top of `src/router.ts`.
 
 | Variable | What |
 |---|---|
-| `PUBLIC_URL` | The site's origin. Passkeys are bound to its hostname and only this origin may call `/auth`. Set it in production. |
+| `PUBLIC_URL` | The site's origin. Passkeys are bound to its hostname, only this origin may call `/auth`, and cookies are `Secure` unless it is plain `http://` off localhost. **Required with `NODE_ENV=production`**: boot fails without it (T-27b). |
+| `TRUSTED_PROXY` | Optional. Comma list of IPs, CIDR ranges, `loopback`, `private`: the only peers whose `X-Forwarded-Proto`/`-Host`/`-For` are believed (origin in dev, per-person rate limit). Everyone else's are ignored. |
 | `AUTH_RP_ID` | Optional passkey domain override (default: the hostname of `PUBLIC_URL`, or of the request). |
 | `ADMIN_ACCOUNT_IDS` | Comma separated account ids that are admins. Nothing else can make an admin. Sign up, read your id from `GET /auth/me`, add it, restart. |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | Optional. Turns on "Continue with Discord". Redirect URL to register in the Discord app: `<PUBLIC_URL>/auth/oauth/discord/callback`. |
