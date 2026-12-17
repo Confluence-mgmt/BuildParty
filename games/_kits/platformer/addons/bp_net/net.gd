@@ -19,7 +19,15 @@ extends Node
 
 const NetUtil := preload("net_util.gd")
 ## Seconds a new connection has to send its party token (T-26: Godot's 3 s default dropped slow web clients).
+## T-24e: the client side uses it too (--auth-timeout=S changes it, tests only).
 const AUTH_TIMEOUT_S := 15.0
+## T-24e: a join that fails before it is in is tried once more, on a fresh ticket.
+const JOIN_TRIES := 2
+## T-24e: seconds to wait for a fresh ticket (the party page, or --ticket-from).
+const TICKET_WAIT_S := 5.0
+## T-24e: the web page asks the party page that opened it over this channel
+## (and window.parent.postMessage when it is a frame). Same origin only.
+const TICKET_CHANNEL := "bp-ticket"
 
 ## A player is in the game (server: authenticated peer; offline: you, id 1).
 ## Emitted on the server and in offline mode, where spawning happens.
@@ -32,6 +40,8 @@ signal connected(my_peer_id: int)
 signal connection_failed(reason: String)
 ## This client lost the server after being connected.
 signal disconnected
+## T-24e (internal): a fresh ticket arrived from the party page: {"nonce", "ticket"}.
+signal _web_ticket_came(answer: Dictionary)
 
 ## Parsed command line (NetUtil.parse_args): server, port, url, token,
 ## max_players, extra. Read it in your main scene to pick a mode.
@@ -60,6 +70,24 @@ var _refused: Dictionary = {}
 ## Spawn slot per player (NetUtil.free_slot), handed to spawn_players' setup.
 var _slots: Dictionary = {}
 var _was_connected := false
+
+## T-24e: where a fresh world ticket comes from, fetched right before every
+## join and every retry (a ticket is never reused). A Callable that returns a
+## ticket String (it may await) overrides the built-in sources:
+##   web:    the page has ?fresh=1 (the party page opened it): ask that page
+##           (window.parent.postMessage, BroadcastChannel "bp-ticket"); it
+##           answers with a ticket from POST /parties/<id>/ticket.
+##   native: --ticket-from=<url> (POST, Authorization: Bearer --ticket-token).
+var ticket_source: Callable
+## Client: what join() was asked, kept for the retry.
+var _join_url := ""
+var _join_tries_left := 0
+## A newer join() or leave() cancels an older join still waiting for its ticket.
+var _join_seq := 0
+## A retry is scheduled: late failure events of the attempt that failed are ignored.
+var _retry_pending := false
+var _js_answer_cb: JavaScriptObject
+var _web_nonce := ""
 
 
 func _ready() -> void:
@@ -142,21 +170,173 @@ func start_server(port: int = NetUtil.DEFAULT_PORT, token: String = "",
 ## ?token= and is sent in the auth message, never in the handshake URL. A
 ## ?ticket= (the party's /play link) stays in the URL for the /play proxy and
 ## is also sent in the auth message; the game server checks it again.
+## T-24e: with a ticket source (see ticket_source) a fresh ticket replaces the
+## URL's before every try; a join that fails before it is in (auth timeout,
+## refused, unreachable) is tried once more on a fresh ticket, then
+## connection_failed fires (failure_text() says it in words).
 ## Named join because Object.connect is taken.
 func join(url: String, token: String = "") -> Error:
 	leave()
 	_token = token if not token.is_empty() else NetUtil.token_from_url(url)
+	_join_url = url
+	_join_tries_left = JOIN_TRIES - 1
+	if not _has_ticket_source():
+		return _dial(url)
+	_mode = "client"
+	_was_connected = false
+	_dial_fresh(true)
+	return OK
+
+
+## T-24e: the words a player sees when a join failed (kits put it on screen).
+func failure_text(reason: String) -> String:
+	match reason:
+		"no ticket":
+			return "could not get a new ticket: open the world again from the party page"
+		"bad url":
+			return "could not join: bad world link"
+	if JOIN_TRIES > 1:
+		return "could not join (%s, tried twice): open the world again from the party page" % reason
+	return "could not join: " + reason
+
+
+## Connects now, with the ticket in `url` (or none).
+func _dial(url: String) -> Error:
 	_ticket = NetUtil.ticket_from_url(url)
 	var peer := WebSocketMultiplayerPeer.new()
 	var err := peer.create_client(NetUtil.url_without_token(url))
 	if err != OK:
-		connection_failed.emit("bad url")
+		_mode = "client"
+		_join_tries_left = 0
+		_fail("bad url")
 		return err
 	multiplayer.auth_callback = _client_auth
+	# T-24e: the client's own auth window (Godot's default is 3 s: a busy browser starting the engine missed it).
+	multiplayer.auth_timeout = _auth_timeout()
 	multiplayer.multiplayer_peer = peer
 	_mode = "client"
 	_was_connected = false
 	return OK
+
+
+## Fetches a fresh ticket, then connects with it. first: the URL's own ticket
+## may stand in when no fresh one comes (a retry never reuses one).
+func _dial_fresh(first: bool) -> void:
+	var seq := _join_seq
+	var fresh := await _fresh_ticket()
+	if seq != _join_seq or _mode != "client":
+		return  # left, or joined again, while waiting
+	var url := _join_url
+	if not fresh.is_empty():
+		url = NetUtil.url_with_ticket(url, fresh)
+	elif not NetUtil.ticket_from_url(url).is_empty() and not first:
+		print("Net: no fresh ticket for the retry")
+		_join_tries_left = 0
+		_fail("no ticket")
+		return
+	elif not NetUtil.ticket_from_url(url).is_empty():
+		print("Net: no fresh ticket; joining with the link's")
+	_dial(url)
+
+
+func _auth_timeout() -> float:
+	var v := String(cli.get("extra", {}).get("auth-timeout", ""))
+	return clampf(float(v), 1.0, 60.0) if v.is_valid_float() else AUTH_TIMEOUT_S
+
+
+func _has_ticket_source() -> bool:
+	if ticket_source.is_valid():
+		return true
+	if OS.has_feature("web"):
+		return _page_param("fresh") == "1" and _is_own_play_url(_join_url)
+	return not String(cli.get("extra", {}).get("ticket-from", "")).is_empty()
+
+
+## T-24e: a fresh ticket goes only to this page's own party server: a
+## ws(s)://<this page's host>/play/<party> URL. A crafted link pointing the
+## game at another host gets no ticket request (it would leak a live ticket).
+func _is_own_play_url(url: String) -> bool:
+	if not OS.has_feature("web"):
+		return false
+	var host: Variant = JavaScriptBridge.eval("window.location.host")
+	var secure: Variant = JavaScriptBridge.eval("window.location.protocol === 'https:'")
+	if host == null or String(host).is_empty():
+		return false
+	return NetUtil.is_play_url_on(url, String(host), bool(secure))
+
+
+## A fresh world ticket, or "" when none came in TICKET_WAIT_S.
+func _fresh_ticket() -> String:
+	if ticket_source.is_valid():
+		var t: Variant = await ticket_source.call()
+		return String(t) if t != null else ""
+	if OS.has_feature("web"):
+		return await _web_ticket()
+	return await _http_ticket()
+
+
+## Native: POST --ticket-from (the party server's /parties/<id>/ticket).
+func _http_ticket() -> String:
+	var extra: Dictionary = cli.get("extra", {})
+	var http := HTTPRequest.new()
+	http.timeout = TICKET_WAIT_S
+	add_child(http)
+	var headers := PackedStringArray(["Content-Type: application/json"])
+	var bearer := String(extra.get("ticket-token", ""))
+	if not bearer.is_empty():
+		headers.append("Authorization: Bearer " + bearer)
+	if http.request(String(extra.get("ticket-from", "")), headers, HTTPClient.METHOD_POST, "{}") != OK:
+		http.queue_free()
+		return ""
+	var res: Array = await http.request_completed
+	http.queue_free()
+	if res[0] != HTTPRequest.RESULT_SUCCESS or res[1] < 200 or res[1] >= 300:
+		print("Net: ticket fetch failed (result %d, HTTP %d)" % [res[0], res[1]])
+		return ""
+	var body: Variant = JSON.parse_string((res[3] as PackedByteArray).get_string_from_utf8())
+	var t: Variant = body.get("ticket") if body is Dictionary else null
+	return String(t) if typeof(t) == TYPE_STRING and String(t).begins_with(NetUtil.TICKET_PREFIX) else ""
+
+
+## Web: ask the party page (same origin) for a fresh ticket for this member.
+func _web_ticket() -> String:
+	if _js_answer_cb == null:
+		_js_answer_cb = JavaScriptBridge.create_callback(_on_web_ticket)
+		JavaScriptBridge.get_interface("window").__bpTicketAnswer = _js_answer_cb
+	var nonce := "%d-%d" % [Time.get_ticks_usec(), randi()]
+	_web_nonce = nonce
+	var ask := {
+		"type": "bp-ticket-request",
+		"v": 1,
+		"nonce": nonce,
+		"party": NetUtil.play_party(_join_url),
+		"member": NetUtil.ticket_member(NetUtil.ticket_from_url(_join_url)),
+	}
+	JavaScriptBridge.eval(("(function(m,ms){var done=false,ch=null;"
+		+ "function fin(t){if(done)return;done=true;window.removeEventListener('message',on);if(ch)ch.close();window.__bpTicketAnswer(m.nonce,t);}"
+		+ "function take(d){if(d&&d.type==='bp-ticket'&&d.nonce===m.nonce)fin(String(d.ticket||''));}"
+		+ "function on(e){if(e.origin===window.location.origin)take(e.data);}"
+		+ "window.addEventListener('message',on);"
+		+ "if(window.BroadcastChannel){ch=new BroadcastChannel('%s');ch.onmessage=function(e){take(e.data);};ch.postMessage(m);}"
+		+ "if(window.parent&&window.parent!==window){window.parent.postMessage(m,window.location.origin);}"
+		+ "setTimeout(function(){fin('');},ms);})(%s,%d)") % [TICKET_CHANNEL, JSON.stringify(ask), int(TICKET_WAIT_S * 1000)])
+	var a: Dictionary = await _web_ticket_came
+	while a.get("nonce") != nonce:
+		a = await _web_ticket_came
+	var t := String(a.get("ticket", ""))
+	return t if t.begins_with(NetUtil.TICKET_PREFIX) else ""
+
+
+func _on_web_ticket(args: Array) -> void:
+	if args.size() >= 2:
+		_web_ticket_came.emit({"nonce": String(args[0]), "ticket": String(args[1])})
+
+
+func _page_param(key: String) -> String:
+	if not OS.has_feature("web"):
+		return ""
+	var v: Variant = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('%s') || ''" % key.uri_encode())
+	return String(v) if v != null else ""
 
 
 ## Play alone with no server: this process is peer 1 and the authority, and
@@ -187,6 +367,8 @@ func leave() -> void:
 	_members.clear()
 	_ticket = ""
 	_was_connected = false
+	_join_seq += 1
+	_retry_pending = false
 
 
 ## "none", "server", "client" or "offline".
@@ -439,8 +621,33 @@ func _on_server_disconnected() -> void:
 
 
 func _fail(reason: String) -> void:
-	if _mode != "client":
+	if _mode != "client" or _retry_pending:
+		return
+	# T-24e: not in yet (an auth timeout, a refusal, unreachable): once more, on a fresh ticket.
+	# Never on the same ticket: without a ticket source only a ticketless join is retried.
+	if not _was_connected and _join_tries_left > 0 and (_has_ticket_source() or NetUtil.ticket_from_url(_join_url).is_empty()):
+		_join_tries_left -= 1
+		print("Net: join failed (%s); trying once more%s" % [reason, " on a fresh ticket" if _has_ticket_source() else ""])
+		_join_seq += 1
+		_retry_pending = true
+		_retry.call_deferred(_join_seq)
 		return
 	_mode = "none"
 	_was_connected = false
+	print("Net: could not join: %s" % reason)
 	connection_failed.emit(reason)
+
+
+func _retry(seq: int) -> void:
+	if seq != _join_seq or _mode != "client":
+		return
+	# Swap the peer out first (its late events no longer reach us), then close it.
+	var old := multiplayer.multiplayer_peer
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	if old != null and not (old is OfflineMultiplayerPeer):
+		old.close()
+	_retry_pending = false
+	if _has_ticket_source():
+		_dial_fresh(false)
+	else:
+		_dial(_join_url)

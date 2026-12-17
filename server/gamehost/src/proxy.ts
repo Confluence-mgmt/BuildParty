@@ -32,7 +32,7 @@ export interface PlayProxyOptions {
    * parameter. Without it every request goes through (the game server's token
    * check only), as in T-22. `recheck` calls it again without `req`.
    */
-  authorize?(partyId: string, ticket: string, req?: IncomingMessage): boolean | string;
+  authorize?(partyId: string, ticket: string, req?: IncomingMessage, ctx?: { recheck?: boolean }): boolean | string;
   /** T-32a: the client a failed attempt counts against (default: the socket address). */
   clientKey?(req: IncomingMessage): string;
   /**
@@ -49,6 +49,69 @@ export interface PlayProxyOptions {
    * Without it bytes are piped unread, as before.
    */
   messages?: MessageCaps;
+  /**
+   * T-24e: called once for every /play connection that ends, refused or not,
+   * with a reason code. Default: one `[gamehost] /play close ...` log line.
+   */
+  onClose?(e: PlayClose): void;
+}
+
+/**
+ * T-24e: why a /play connection ended.
+ * Refused before the world: "bad ticket" (401), "too many failures" (429),
+ * "slot full" (per-member or per-world cap), "not running" (503),
+ * "world unreachable" (502), "bad request".
+ * After the upgrade: "auth timeout" (it ended after AUTH_TIMEOUT_GUESS_MS or
+ * more while the world had sent almost nothing past its handshake: the join
+ * never finished), "refused by world" (the world closed it fast, before
+ * sending game data), "peer closed" (the client went), "world closed",
+ * "too big" (1009), "flood" (1008), "protocol error" (1002), "revoked"
+ * (its ticket's token was revoked: `recheck`).
+ */
+export type PlayCloseReason =
+  | "bad ticket"
+  | "too many failures"
+  | "slot full"
+  | "not running"
+  | "world unreachable"
+  | "bad request"
+  | "auth timeout"
+  | "refused by world"
+  | "peer closed"
+  | "world closed"
+  | "too big"
+  | "flood"
+  | "protocol error"
+  | "revoked";
+
+export interface PlayClose {
+  partyId: string;
+  reason: PlayCloseReason;
+  /** The member the ticket seats, when the proxy knows it. */
+  member?: string;
+  /** HTTP status of a refusal, or the WebSocket close code the proxy sent. */
+  code?: number;
+  /** How long the connection was open (0 for a refusal). */
+  ms: number;
+  /** Bytes the client sent past the handshake, and the world sent past its 101 answer. */
+  fromClient: number;
+  fromWorld: number;
+}
+
+/**
+ * T-24e: a connection that ends at least this long after it opened, with the
+ * world having sent no more than JOIN_BYTES past its handshake, was waiting
+ * on the auth step (Godot's own timeout is 3 s unless Net sets it; Net uses 15 s).
+ */
+export const AUTH_TIMEOUT_GUESS_MS = 2500;
+const JOIN_BYTES = 256;
+
+export function logPlayClose(e: PlayClose): void {
+  const parts = [`party=${e.partyId}`, `reason="${e.reason}"`];
+  if (e.member) parts.push(`member=${e.member}`);
+  if (e.code !== undefined) parts.push(`code=${e.code}`);
+  parts.push(`ms=${e.ms}`, `client_bytes=${e.fromClient}`, `world_bytes=${e.fromWorld}`);
+  console.log(`[gamehost] /play close ${parts.join(" ")}`);
 }
 
 /** Token bucket per key (failed /play attempts). */
@@ -100,7 +163,7 @@ export type PlayProxy = (() => void) & { recheck(partyId: string): number };
 export function attachPlayProxy(server: Server, opts: PlayProxyOptions): PlayProxy {
   const open = new Map<string, number>();
   /** T-32a: live authorized connections: party -> (ticket, close). */
-  const live = new Map<string, Set<{ ticket: string; end: () => void }>>();
+  const live = new Map<string, Set<{ ticket: string; end: () => void; revoke: () => void }>>();
   /** T-32a: open connections per ticket, so one ticket cannot fill the world's slots. */
   const perTicket = new Map<string, number>();
   const maxPerTicket = opts.perTicket ?? 4;
@@ -108,16 +171,33 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): PlayPro
   const originalEmit = server.emit;
   const fails = new Buckets((opts.failures?.perMinute ?? 10) / 60_000, opts.failures?.burst ?? 10);
 
+  const report = opts.onClose ?? logPlayClose;
+  const told = (e: PlayClose) => {
+    try {
+      report(e);
+    } catch (err) {
+      console.error("[gamehost] /play close report", err);
+    }
+  };
+
   function handle(req: IncomingMessage, client: Duplex, head: Buffer): void {
     const m = PLAY_PATH.exec(req.url ?? "");
     let partyId = "";
+    let seatMember = "";
+    const refused = (code: number, text: string, reason: PlayCloseReason) => {
+      told({ partyId: partyId || "?", reason, member: seatMember || undefined, code, ms: 0, fromClient: 0, fromWorld: 0 });
+      refuse(client, code, text);
+    };
     try {
       partyId = m ? decodeURIComponent(m[1]!) : "";
     } catch {
-      return refuse(client, 404, "no such party");
+      return refused(404, "no such party", "bad request");
     }
-    if (!SAFE_ID.test(partyId)) return refuse(client, 404, "no such party");
-    if ((req.headers.upgrade ?? "").toLowerCase() !== "websocket") return refuse(client, 400, "WebSocket only");
+    if (!SAFE_ID.test(partyId)) {
+      partyId = ""; // never log a party id that failed the check (it could carry a newline)
+      return refused(404, "no such party", "bad request");
+    }
+    if ((req.headers.upgrade ?? "").toLowerCase() !== "websocket") return refused(400, "WebSocket only", "bad request");
     let query = m?.[2] ?? "";
     let ticket = "";
     let seat = "";
@@ -130,20 +210,21 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): PlayPro
         const r = q.ticket ? opts.authorize(partyId, q.ticket, req) : false;
         ok = !!r;
         seat = typeof r === "string" && r ? r : q.ticket;
+        if (typeof r === "string") seatMember = r;
       } catch {
         ok = false;
       }
       if (!ok) {
         const key = opts.clientKey?.(req) ?? req.socket.remoteAddress ?? "?";
-        if (!fails.take(key)) return refuse(client, 429, "too many failed attempts; wait a minute");
-        return refuse(client, 401, "a party ticket is needed: open the world from the party page");
+        if (!fails.take(key)) return refused(429, "too many failed attempts; wait a minute", "too many failures");
+        return refused(401, "a party ticket is needed: open the world from the party page", "bad ticket");
       }
     }
     const target = opts.target(partyId);
-    if (!target) return refuse(client, 503, "the world is not running; press Join world");
+    if (!target) return refused(503, "the world is not running; press Join world", "not running");
     const ticketKey = seat ? `${partyId}\0${seat}` : "";
-    if (ticketKey && (perTicket.get(ticketKey) ?? 0) >= maxPerTicket) return refuse(client, 429, "too many connections for this player");
-    if ((open.get(partyId) ?? 0) >= max) return refuse(client, 503, "too many connections to this world");
+    if (ticketKey && (perTicket.get(ticketKey) ?? 0) >= maxPerTicket) return refused(429, "too many connections for this player", "slot full");
+    if ((open.get(partyId) ?? 0) >= max) return refused(503, "too many connections to this world", "slot full");
     if (ticketKey) perTicket.set(ticketKey, (perTicket.get(ticketKey) ?? 0) + 1);
 
     // The slot is taken now, so a burst cannot get past the cap while connecting.
@@ -164,7 +245,17 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): PlayPro
     const upstream: Socket = connect({ host: target.host, port: target.port });
     let counted = false;
     let ended = false;
-    const entry = { ticket, end: () => end() };
+    const openedAt = Date.now();
+    /** T-24e: who ended it first, for the close log. */
+    let why: { reason: PlayCloseReason; code?: number } | undefined;
+    const because = (reason: PlayCloseReason, code?: number) => {
+      why ??= { reason, code };
+    };
+    let fromClient = 0;
+    let fromWorld = 0;
+    let worldHeaderDone = false;
+    let worldHeader = "";
+    const entry = { ticket, end: () => end(), revoke: () => because("revoked") };
     if (opts.authorize) {
       if (!live.has(partyId)) live.set(partyId, new Set());
       live.get(partyId)!.add(entry);
@@ -172,6 +263,14 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): PlayPro
     const end = () => {
       if (ended) return;
       ended = true;
+      const ms = Date.now() - openedAt;
+      let r = why ?? { reason: "peer closed" as PlayCloseReason };
+      if (r.reason === "peer closed" || r.reason === "world closed") {
+        const joined = fromWorld > JOIN_BYTES;
+        if (!joined && ms >= AUTH_TIMEOUT_GUESS_MS) r = { reason: "auth timeout" };
+        else if (!joined && r.reason === "world closed" && counted) r = { reason: "refused by world" };
+      }
+      told({ partyId, reason: r.reason, member: seatMember || undefined, code: r.code, ms, fromClient, fromWorld });
       const set = live.get(partyId);
       if (set?.delete(entry) && set.size === 0) live.delete(partyId);
       client.destroy();
@@ -196,6 +295,18 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): PlayPro
       const prior = req.headers["x-forwarded-for"];
       lines.push(`X-Forwarded-For: ${prior ? `${String(prior)}, ${ip}` : ip}`);
       upstream.write(lines.join("\r\n") + "\r\n\r\n");
+      // T-24e: count what each side sends (the close log tells a join that never finished from a game that ran).
+      fromClient += head.length;
+      client.on("data", (d: Buffer) => (fromClient += d.length));
+      upstream.on("data", (d: Buffer) => {
+        if (worldHeaderDone) return void (fromWorld += d.length);
+        worldHeader += d.toString("latin1");
+        const at = worldHeader.indexOf("\r\n\r\n");
+        if (at < 0) return void (worldHeader = worldHeader.slice(-4096));
+        worldHeaderDone = true;
+        fromWorld += worldHeader.length - at - 4;
+        worldHeader = "";
+      });
       if (!opts.messages) {
         if (head.length) upstream.write(head);
         client.pipe(upstream);
@@ -207,6 +318,7 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): PlayPro
       const forward = (chunk: Buffer): void => {
         const v = meter.feed(chunk);
         if (v) {
+          because(v.code === 1009 ? "too big" : v.code === 1008 ? "flood" : "protocol error", v.code);
           // Stop forwarding, send the client a close frame, then drop both sides.
           // If the game server was mid-frame, the close frame lands inside it and the
           // browser reports 1006 instead of 1009/1008; either way the connection ends.
@@ -224,15 +336,26 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): PlayPro
       upstream.pipe(client);
     });
     upstream.once("error", () => {
-      if (!counted) refuse(client, 502, "the world did not answer");
+      if (!counted) {
+        because("world unreachable", 502);
+        refuse(client, 502, "the world did not answer");
+      } else because("world closed");
       end();
     });
-    upstream.once("close", end);
-    client.once("error", end);
-    client.once("close", end);
+    upstream.once("end", () => because("world closed"));
+    upstream.once("close", () => {
+      because("world closed");
+      end();
+    });
+    const clientGone = () => {
+      because("peer closed");
+      end();
+    };
+    client.once("error", clientGone);
+    client.once("close", clientGone);
     // T-32a: a client that half-closes (FIN) is gone too; upgrade sockets allow
     // half-open, so without this a vanished client could hold its slot.
-    client.once("end", end);
+    client.once("end", clientGone);
   }
 
   // Intercept at emit so this runs before (and instead of) every other
@@ -270,11 +393,13 @@ export function attachPlayProxy(server: Server, opts: PlayProxyOptions): PlayPro
       for (const c of [...(live.get(partyId) ?? [])]) {
         let ok = false;
         try {
-          ok = !!opts.authorize?.(partyId, c.ticket);
+          // T-24e: says it is the recheck of a seat already in (the party server then looks past ticket expiry).
+          ok = !!opts.authorize?.(partyId, c.ticket, undefined, { recheck: true });
         } catch {
           ok = false;
         }
         if (!ok) {
+          c.revoke();
           c.end();
           closed++;
         }
