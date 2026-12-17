@@ -17,6 +17,8 @@
  * - opts.routes (main.ts: server/worlds' "Continue a world" routes under /parties/:id/worlds, T-24)
  * - static WEB_DIR at / (SPA fallback to index.html), when set
  */
+import type { GameStore } from "../../gamestore/src/index.ts";
+import { mountExport } from "./export.ts";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import express, { type Request, type Response } from "express";
@@ -95,6 +97,8 @@ export interface PartyServerOptions {
   games?: GameManager | null;
   /** Folder of built worlds (<slug>/web is served at /worlds/<slug>/). Default BP_WORLDS_DIR or /app/worlds. */
   worldsDir?: string;
+  /** T-28: the game store; mounts GET /games/:id/export (download the Godot project). */
+  gameStore?: GameStore;
   /** World for join-world when the party has no gameSlug yet. Default BP_DEFAULT_WORLD or mp-smoke. */
   defaultWorld?: string;
   /**
@@ -203,6 +207,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     express: (app) => {
       // T-21: call-outs carry a screenshot, so they have their own body limit (before the 16 KB parser).
       mountCallouts(app, { store, gamesDir: config.gamesDir, ensureRoom, rate: opts.calloutRate });
+      if (opts.gameStore) mountExport(app, { store, games: opts.gameStore, ensureRoom });
       app.use(express.json({ limit: "16kb" }));
       // T-20b: patch files for the worlds' Reload addon, members only.
       if (opts.live) {
