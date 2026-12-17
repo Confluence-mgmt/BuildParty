@@ -64,11 +64,14 @@ export interface SandboxResult {
 
 let netnsProbe: boolean | undefined;
 
-/** Can this machine make an empty network namespace without root? */
+/** Namespaces every confined run gets: user, mount, pid (fresh /proc), hostname, IPC. */
+const NS_FLAGS = ["-r", "-m", "-p", "-u", "-i", "--fork", "--kill-child", "--mount-proc"];
+
+/** Can this machine make unprivileged user, mount, pid and network namespaces? */
 export function netnsAvailable(): boolean {
   if (netnsProbe === undefined) {
-    const r = spawnSync("unshare", ["-rn", "true"], { stdio: "ignore", timeout: 5000 });
-    netnsProbe = r.status === 0;
+    const r = spawnSync("unshare", [...NS_FLAGS, "-n", "true"], { stdio: "ignore", timeout: 5000 });
+    netnsProbe = r.status === 0 && spawnSync("setpriv", ["--help"], { stdio: "ignore" }).status === 0;
   }
   return netnsProbe;
 }
@@ -109,7 +112,7 @@ export async function runSandboxed(cmd: string, args: string[], opts: SandboxOpt
     filesystem = "confined";
   }
   if (ns && (wantNet || filesystem === "confined")) {
-    argv = ["unshare", wantNet ? "-rmn" : "-rm", "--", ...argv];
+    argv = ["unshare", ...NS_FLAGS, ...(wantNet ? ["-n"] : []), "--", ...argv];
   }
 
   if (prlimitAvailable()) {
@@ -120,6 +123,8 @@ export async function runSandboxed(cmd: string, args: string[], opts: SandboxOpt
       "--",
       ...argv,
     ];
+  } else if (opts.requireIsolation) {
+    throw new Error("sandbox: isolation required but prlimit (CPU and memory caps) is not available");
   } else {
     log(opts.logFile, "[sandbox] WARNING prlimit not found: CPU and memory caps not applied");
   }

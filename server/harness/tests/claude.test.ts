@@ -33,6 +33,12 @@ test("lead: Opus, read-only tools, structured plan, caller criteria kept", async
   assert.equal(o.outputFormat.type, "json_schema");
   assert.deepEqual(o.settingSources, []);
   assert.deepEqual(r.plan.acceptance, ["sprite is red", "x"]);
+  const sig = { signal: new AbortController().signal };
+  assert.equal((await o.canUseTool("Read", { file_path: "/root/.ssh/id_rsa" }, sig)).behavior, "deny");
+  assert.equal((await o.canUseTool("Read", { file_path: "/g/main.tscn" }, sig)).behavior, "allow");
+  assert.equal((await o.canUseTool("Write", { file_path: "/g/main.tscn" }, sig)).behavior, "deny");
+  const h = await o.hooks.PreToolUse[0].hooks[0]({ hook_event_name: "PreToolUse", tool_name: "Grep", tool_input: { pattern: "KEY", path: "/home" } }, "id", sig);
+  assert.equal(h.hookSpecificOutput.permissionDecision, "deny");
   assert.deepEqual(r.usage, { costUsd: 0.12, turns: 4 });
 });
 

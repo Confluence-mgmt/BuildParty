@@ -203,7 +203,10 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
  * skips one, does not count.
  */
 export function verdictPasses(v: Verdict, acceptance: string[]): boolean {
-  return v.pass && v.criteria.length === acceptance.length && v.criteria.every((c) => c.pass);
+  if (!v.pass || v.criteria.length !== acceptance.length || !v.criteria.every((c) => c.pass)) return false;
+  const norm = (t: string) => t.trim().toLowerCase();
+  const named = new Set(v.criteria.map((c) => norm(c.criterion)));
+  return acceptance.every((a) => named.has(norm(a)));
 }
 
 function failureReport(status: string, attempts: AttemptRecord[], error?: string): string {

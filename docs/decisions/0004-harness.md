@@ -24,7 +24,7 @@ the repo map puts services under `server/` and the task file names
 | Workers | Claude Agent SDK, `claude-sonnet-5-5`, tools Read, Write, Edit, MultiEdit, Glob, Grep only (no shell, web or sub-agents); SDK `maxTurns` and `maxBudgetUsd` set from the budget | Worker per task |
 | Worker copy | Folder copy per attempt (minus `.godot/`). The worker's changes are snapshotted before any check runs code in the copy; only that snapshot (what was diffed) is merged, after checks and judge pass. Symlinks are rejected | `worker_start` / mark-used, but copies instead of git worktrees (a game folder is not always its own repo yet) |
 | Tool guard | `canUseTool` and a `PreToolUse` hook both call one guard: writes only inside the copy (symlinks resolved), reads only in the copy and `.claude/skills` | ProcessSandbox idea, applied to tools |
-| ProcessSandbox | Every spawned process: wall-clock timeout (kills the process group), `prlimit` CPU seconds and address space, a minimal environment (PATH, HOME, locale, display; no API keys or tokens), network `none` (own empty network namespace) or `allowlist` (local proxy that only forwards listed hosts), and a mount namespace where every mount is read-only except the writable dirs, with a private `/tmp` and `/dev/shm` (`src/confine.sh`). All logged | ProcessSandbox |
+| ProcessSandbox | Every spawned process: wall-clock timeout (kills the process group), `prlimit` CPU seconds and address space, a minimal environment (PATH, HOME, locale, display; no API keys or tokens), network `none` (own empty network namespace) or `allowlist` (local proxy that only forwards listed hosts), and namespaces (user, mount, pid with a fresh `/proc`, hostname, IPC): every mount read-only except the writable dirs, private `/tmp` and `/dev/shm`, a minimal `/dev`, `/sys` and `/proc/sys` read-only, then every capability dropped with no-new-privs so the code cannot undo it (`src/confine.sh`). Any failed setup step aborts. All logged | ProcessSandbox |
 | Health check | `scripts/ci/check.sh <copy>` (T-02: import, GUT, Web export, screenshot) plus Genex's `genex_check.gd` whole-project load, in the sandbox: no network, writes only to the copy and the attempt's output dir, a private HOME there (the host's Godot cache and export templates read-only). Godot, templates and GUT install first, outside the sandbox. Refuses to run unconfined unless told to (`--allow-unisolated`) | Genex check tool |
 | Judge | One Messages API call, `claude-opus-5-5`, structured output. Input type has no diff field: acceptance list, GameSoul, screenshots, run log tail (marked untrusted: the game wrote part of it). A pass needs overall pass and a passing entry for every criterion. Refusal or no parse fails closed | Judge |
 | Stuck rule | At most 3 attempts; each failed attempt's reason (checks log tail or judge reasons) is the next attempt's feedback; then a failure report | Retry with feedback |
@@ -56,7 +56,14 @@ writes it with diffs and logs to `build/harness/<run id>/`.
 - The 16 GB address-space cap is a guess that worked for Godot 4.6.3 headless
   checks locally.
 - The worker process itself (Claude Code) is not under `prlimit` or a
-  namespace: it needs the API. Its tools are what we confine.
+  namespace: it needs the API. Its tools are what we confine. The lead gets
+  the same guard, read-only, limited to the game folder and skills.
+- If the harness runs as host root, confined code is uid 0 on the host for
+  file ownership. Read-only mounts, the minimal `/dev`, read-only `/sys` and
+  `/proc/sys`, and dropped capabilities cover what we found; running the
+  harness as a non-root user is still the safer default for hosting.
+- In `allowlist` network mode there is no network namespace, so host abstract
+  Unix sockets stay reachable.
 - Workers can edit tests. CLAUDE.md forbids weakening tests; a later gate
   (T-07 reviewer) should flag deleted or weakened tests in the diff.
 - Judge cost is priced from token usage at list prices; lead and worker cost

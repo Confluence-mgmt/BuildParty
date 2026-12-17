@@ -54,11 +54,37 @@ function usageOf(r: SDKResultMessage): Usage {
 
 export type QueryFn = typeof query;
 
+type Guard = (tool: string, input: Record<string, unknown>) => { allow: true } | { allow: false; reason: string };
+
+/** A PreToolUse hook that runs the guard on every tool call (second line behind canUseTool). */
+function guardHooks(guard: Guard, log: (l: string) => void = () => {}): Options["hooks"] {
+  return {
+    PreToolUse: [
+      {
+        hooks: [
+          async (h) => {
+            if (h.hook_event_name !== "PreToolUse") return {};
+            const d = guard(h.tool_name, (h.tool_input ?? {}) as Record<string, unknown>);
+            if (d.allow) return {};
+            log(`[guard] DENY ${h.tool_name}: ${d.reason}`);
+            return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: d.reason } };
+          },
+        ],
+      },
+    ],
+  };
+}
+
 export class ClaudeLead implements LeadAgent {
   constructor(private maxTurns = 15, private maxUsd = 1, private q: QueryFn = query) {}
 
   async plan(input: LeadInput): Promise<{ plan: Plan; usage: Usage }> {
     const profile = loadAgent("lead");
+    // The lead reads only the game folder and the skills: the task text comes
+    // from players, and the game holds earlier worker output.
+    const guard = makeWorkerGuard(input.gameDir, [SKILLS_DIR]);
+    const readOnly = (tool: string, toolInput: Record<string, unknown>) =>
+      ["Read", "Glob", "Grep"].includes(tool) ? guard(tool, toolInput) : ({ allow: false, reason: `lead cannot use ${tool}` } as const);
     const given = input.acceptance?.length ? `\nAcceptance criteria from the caller (keep all):\n- ${input.acceptance.join("\n- ")}` : "";
     const r = await collect(
       this.q({
@@ -69,8 +95,12 @@ export class ClaudeLead implements LeadAgent {
           cwd: input.gameDir,
           systemPrompt: profile.prompt,
           tools: ["Read", "Glob", "Grep"],
-          allowedTools: ["Read", "Glob", "Grep"],
-          permissionMode: "dontAsk",
+          permissionMode: "default",
+          canUseTool: async (tool, toolInput) => {
+            const d = readOnly(tool, toolInput);
+            return d.allow ? { behavior: "allow" } : { behavior: "deny", message: d.reason };
+          },
+          hooks: guardHooks(readOnly),
           maxTurns: this.maxTurns,
           maxBudgetUsd: this.maxUsd,
           outputFormat: { type: "json_schema", schema: z.toJSONSchema(PlanSchema) as Record<string, unknown> },
@@ -115,23 +145,7 @@ export class ClaudeWorker implements WorkerAgent {
             if (!d.allow) input.log(`[guard] DENY ${tool}: ${d.reason}`);
             return d.allow ? { behavior: "allow" } : { behavior: "deny", message: d.reason };
           },
-          hooks: {
-            PreToolUse: [
-              {
-                hooks: [
-                  async (h) => {
-                    if (h.hook_event_name !== "PreToolUse") return {};
-                    const d = guard(h.tool_name, (h.tool_input ?? {}) as Record<string, unknown>);
-                    if (d.allow) return {};
-                    input.log(`[guard] DENY ${h.tool_name}: ${d.reason}`);
-                    return {
-                      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: d.reason },
-                    };
-                  },
-                ],
-              },
-            ],
-          },
+          hooks: guardHooks(guard, input.log),
         },
       }),
       input.log,

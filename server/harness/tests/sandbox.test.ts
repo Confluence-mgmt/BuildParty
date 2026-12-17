@@ -123,6 +123,49 @@ test("filesystem: writes land only in the writable dirs", { skip: !netnsAvailabl
   assert.ok(existsSync(join(root, "tmp/scratch.txt")), "the process's /tmp is the private tmp dir");
 });
 
+test("confined code cannot undo its confinement or reach host devices", { skip: !netnsAvailable() && "no unprivileged namespaces here" }, async () => {
+  const root = mkdtempSync(join(tmpdir(), "bp-undo-"));
+  const ok = join(root, "copy");
+  const victim = join(root, "victim");
+  mkdirSync(ok);
+  mkdirSync(victim);
+  const script = [
+    "grep CapEff /proc/self/status",
+    "umount -l /tmp 2>/dev/null; mount -o remount,bind,rw / 2>/dev/null; mount -o remount,rw /tmp 2>/dev/null",
+    `echo pwned > ${victim}/pwned 2>/dev/null && echo WROTE_OUTSIDE`,
+    "echo probe > /proc/sys/kernel/hostname 2>/dev/null && echo HOSTNAME_CHANGED",
+    "ls /dev/vda /dev/sda /dev/nvme0n1 2>/dev/null && echo HOST_DISK_VISIBLE",
+    "echo 1 > /sys/fs/cgroup/bp-probe 2>/dev/null && echo SYS_WRITABLE",
+    "ps -e -o pid= | wc -l",
+    "echo ok > /dev/null && echo DEV_NULL_OK",
+  ].join("; ");
+  const r = await runSandboxed("bash", ["-c", script], {
+    ...base,
+    filesystem: { writable: [ok], tmpDir: join(root, "tmp") },
+    requireIsolation: true,
+  });
+  assert.match(r.stdout, /CapEff:\s+0+\s/);
+  for (const bad of ["WROTE_OUTSIDE", "HOSTNAME_CHANGED", "HOST_DISK_VISIBLE", "SYS_WRITABLE"]) assert.doesNotMatch(r.stdout, new RegExp(bad));
+  assert.match(r.stdout, /DEV_NULL_OK/);
+  assert.equal(existsSync(join(victim, "pwned")), false);
+  const procs = Number(r.stdout.trim().split("\n").filter((l) => /^\s*\d+\s*$/.test(l)).pop());
+  assert.ok(procs < 10, `host processes hidden (saw ${procs})`);
+});
+
+test("a timed-out process that left its process group is still killed", { skip: !netnsAvailable() && "no unprivileged namespaces here" }, async () => {
+  const marker = join(dir, `survivor-${Date.now()}`);
+  const r = await runSandboxed("bash", ["-c", `setsid bash -c 'sleep 3; touch ${marker}' & sleep 30`], {
+    ...base,
+    timeoutMs: 500,
+    network: { mode: "none" },
+    filesystem: { writable: [dir], tmpDir: join(dir, "t2") },
+    requireIsolation: true,
+  });
+  assert.equal(r.timedOut, true);
+  await new Promise((res) => setTimeout(res, 4000));
+  assert.equal(existsSync(marker), false, "setsid child died with the pid namespace");
+});
+
 test("filesystem policy without namespaces: refused when required", { skip: netnsAvailable() && "namespaces available here" }, async () => {
   await assert.rejects(
     runSandboxed("true", [], { ...base, filesystem: { writable: [dir], tmpDir: join(dir, "t") }, requireIsolation: true }),

@@ -187,3 +187,17 @@ test("symlinks written by a worker are rejected before checks run", async () => 
   assert.match(r.attempts[0].feedback!, /Symlinks are not allowed/);
   assert.equal(existsSync(join(g.game, "data.txt")), false);
 });
+
+test("a verdict that repeats one criterion instead of covering all is not a pass", async () => {
+  const g = scratchGame();
+  const worker = new FakeWorker([(t) => t.write("a.txt", "x")]);
+  const judge = new FakeJudge((i) => ({
+    pass: true,
+    score: 9,
+    reasons: ["ok"],
+    criteria: i.acceptance.map(() => ({ criterion: i.acceptance[0], pass: true, reason: "seen" })),
+  }));
+  const r = await runHarness(opts(g, { acceptance: ["sprite is red", "speed test passes"] }), { lead: new FakeLead(), worker, judge, checks: new FakeChecks() });
+  assert.equal(r.merged, false);
+  assert.equal(r.status, "failed");
+});
