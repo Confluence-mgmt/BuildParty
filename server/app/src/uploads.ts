@@ -72,7 +72,12 @@ export function mountUploads(app: express.Application, deps: UploadDeps): void {
     const w = who(req, res);
     if (!w) return;
     res.set("cache-control", "no-store");
-    res.json(uploadsOf(w.dir));
+    try {
+      res.json(uploadsOf(w.dir));
+    } catch (e) {
+      if (!(e instanceof UploadError)) throw e;
+      res.status(409).json({ error: e.message, code: e.code });
+    }
   });
 
   app.post(

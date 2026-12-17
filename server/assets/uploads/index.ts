@@ -108,7 +108,9 @@ const mb = (n: number) => `${Math.round(n / MB)} MB`;
 export function uploadFiles(gameDir: string): { file: string; bytes: number }[] {
   const root = join(gameDir, UPLOADS_DIR);
   if (!existsSync(root)) return [];
-  if (!lstatSync(root).isDirectory()) throw new UploadError("bad-name", "The game's uploads folder isn't a folder; it can't take uploads.");
+  const st = lstatSync(root);
+  if (st.isSymbolicLink()) throw new UploadError("bad-name", "The game's uploads folder is a link; it can't take uploads.");
+  if (!st.isDirectory()) throw new UploadError("bad-name", "The game's uploads folder isn't a folder; it can't take uploads.");
   const out: { file: string; bytes: number }[] = [];
   for (const e of readdirSync(root, { withFileTypes: true, recursive: true })) {
     if (!(e.isFile() || e.isSymbolicLink()) || e.name.endsWith(".import") || e.name.includes(".tmp-")) continue;
