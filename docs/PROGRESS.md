@@ -37,7 +37,7 @@ Every PR updates this file. Workers: read this first, then your task file in
   A model yes counts only when every word of the reply is on a yes/filler
   allowlist, with no hedge and no emoji (decision 0016). Follow-up (T-12
   fast path, not this PR): `readConsent` strips emoji, so "yes 👎" and
-  "sounds good 🚫" read as a clear yes.
+  "sounds good 🚫" (and "oké") read as a clear yes.
   Live check added to the `buddy` suite (a few cents). Part 2: playtest,
   notes, next sprint, versions and rollback, UI and e2e.
 
