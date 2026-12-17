@@ -250,7 +250,8 @@ from one sentence.
   a member (Board `leave` exists, no client message yet); invite join limits
   are one bucket per party today, because Colyseus reads the client address
   from proxy headers it does not verify (a trusted-proxy setting would allow a
-  per-address limit).
+  per-address limit). Behind a proxy, `POST /parties`'s per-address limit sees
+  the proxy's address until Express `trust proxy` is set to the real hop count.
 
 ## Repo settings
 
