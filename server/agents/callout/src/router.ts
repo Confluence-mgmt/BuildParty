@@ -17,7 +17,7 @@ import { dirname } from "node:path";
 import { DIRECTOR, type BoardState, type Callout, type CalloutChip, type CalloutRequest, type Gate } from "@buildparty/protocol";
 import type { ActionResult, BoardEvent } from "@buildparty/board";
 import { decideConsent, type ConsentClassifier } from "../../buddy/src/consent.ts";
-import { draftCallout, type CalloutModel, type Draft } from "./model.ts";
+import { draftCallout, MODEL_TIMEOUT_MS, within, type CalloutModel, type Draft } from "./model.ts";
 import { DIRECTOR_LANE, gamePath, OwnershipMemory, routeCallout, thingName, type Route } from "./route.ts";
 import type { ShotStore } from "./shots.ts";
 
@@ -57,6 +57,8 @@ export interface RouterOptions {
   say(memberId: string, text: string): void | Promise<void>;
   model?: CalloutModel;
   consent?: ConsentClassifier;
+  /** Model calls (draft, consent) slower than this fall back to built-in wording / "unsure". Default 20 s. */
+  modelTimeoutMs?: number;
   shots?: ShotStore;
   /** The lane's agent; absent: the task waits on the Board for the lane's next build. */
   run?: CalloutRunner;
@@ -117,8 +119,11 @@ export class CalloutRouter {
     return this.recs.some((r) => r.callout.memberId === memberId && r.callout.status === "confirming");
   }
 
-  /** The caller's answer to the confirm line. */
-  hear(memberId: string, text: string): Promise<void> {
+  /**
+   * The caller's answer to the confirm line. Resolves false when, by the time
+   * the line's turn came, nothing was waiting (pass the line to the buddy then).
+   */
+  hear(memberId: string, text: string): Promise<boolean> {
     return this.serial(() => this.doHear(memberId, text));
   }
 
@@ -133,6 +138,14 @@ export class CalloutRouter {
         } else if (e.type === "task-status") {
           const rec = this.recs.find((r) => r.callout.taskId === e.taskId);
           if (rec) changed = this.taskMoved(rec, e.status) || changed;
+        } else if (e.type === "member-left") {
+          // Nobody is left to say yes: their unconfirmed call-outs go.
+          for (const rec of this.recs) {
+            if (rec.callout.memberId === e.memberId && rec.callout.status === "confirming") {
+              rec.callout.status = "dropped";
+              changed = true;
+            }
+          }
         }
       }
       if (changed) this.changed();
@@ -205,6 +218,7 @@ export class CalloutRouter {
       },
       this.o.model,
       (l) => this.log(l),
+      this.o.modelTimeoutMs ?? MODEL_TIMEOUT_MS,
     );
     const callout: Callout = {
       id,
@@ -235,10 +249,13 @@ export class CalloutRouter {
 
   // ---------------------------------------------------------------- answers
 
-  private async doHear(memberId: string, text: string): Promise<void> {
+  private async doHear(memberId: string, text: string): Promise<boolean> {
     const rec = this.recs.find((r) => r.callout.memberId === memberId && r.callout.status === "confirming");
-    if (!rec) return;
-    const { answer } = await decideConsent({ question: rec.callout.confirm ?? "", reply: text, about: "makes a task for the game's builders" }, this.o.consent);
+    if (!rec) return false;
+    const consent = this.o.consent;
+    const ms = this.o.modelTimeoutMs ?? MODEL_TIMEOUT_MS;
+    const timed: ConsentClassifier | undefined = consent && { classify: (req) => within(consent.classify(req), ms, "the consent reader") };
+    const { answer } = await decideConsent({ question: rec.callout.confirm ?? "", reply: text, about: "makes a task for the game's builders" }, timed);
     if (answer === "yes") {
       await this.accept(rec);
     } else if (answer === "no") {
@@ -251,11 +268,12 @@ export class CalloutRouter {
       rec.reasks++;
       await this.o.say(memberId, `Just yes or no: ${rec.callout.confirm}`);
       this.changed();
-      return;
+      return true;
     }
     const next = this.recs.find((r) => r.callout.memberId === memberId && r.callout.status === "confirming");
     if (next) await this.o.say(memberId, next.callout.confirm ?? "");
     this.changed();
+    return true;
   }
 
   private async accept(rec: Rec): Promise<void> {

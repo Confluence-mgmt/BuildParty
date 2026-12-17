@@ -87,10 +87,22 @@ export function checkDraft(d: Omit<Draft, "by"> | null | undefined): d is Omit<D
 }
 
 /** Model draft when it passes the checks, else the built-in one. Never throws. */
-export async function draftCallout(input: DraftInput, model?: CalloutModel, log?: (l: string) => void): Promise<Draft> {
+/** A model call slower than this falls back to the built-in wording (the router is serial per party). */
+export const MODEL_TIMEOUT_MS = 20_000;
+
+/** Rejects when `p` takes longer than `ms`. */
+export function within<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} took longer than ${ms} ms`)), ms);
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+}
+
+export async function draftCallout(input: DraftInput, model?: CalloutModel, log?: (l: string) => void, timeoutMs = MODEL_TIMEOUT_MS): Promise<Draft> {
   if (model) {
     try {
-      const d = await model.draft(input);
+      const d = await within(model.draft(input), timeoutMs, "the call-out draft");
       if (checkDraft(d)) return { confirm: oneLine(d.confirm), title: oneLine(d.title), acceptance: d.acceptance.map(oneLine), by: "model" };
       log?.("call-out draft failed the checks; using the built-in wording");
     } catch (e) {

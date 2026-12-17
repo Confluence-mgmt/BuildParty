@@ -227,6 +227,15 @@ func nearest_on_screen(screen_pos: Vector2, radius: float) -> Node:
 	return best
 
 
+## The party world this build plays in: on the web, the `server` the shell put
+## in the page link (the shell drops call-outs from another party's world).
+func world_url() -> String:
+	if OS.has_feature("web"):
+		var v: Variant = JavaScriptBridge.eval("new URLSearchParams(location.search).get('server') || ''", true)
+		return String(v).substr(0, 2048) if v != null else ""
+	return ""
+
+
 ## Pick, capture and send. Returns the call-out (also emitted as `picked`).
 func call_out_at(screen_pos: Vector2) -> Dictionary:
 	var hit := pick_at(screen_pos)
@@ -241,6 +250,9 @@ func call_out_at(screen_pos: Vector2) -> Dictionary:
 			"y": clampf(screen_pos.y / maxf(size.y, 1.0), 0.0, 1.0),
 		},
 	}
+	var world := world_url()
+	if not world.is_empty():
+		msg.world = world
 	var node: Node = hit.node
 	if node:
 		msg.objectId = hit.bp_id

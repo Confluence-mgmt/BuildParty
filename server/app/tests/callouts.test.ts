@@ -56,6 +56,10 @@ test("a call-out from the sheet: confirm, yes, a task on the Board with the scre
   // Who may call out, and what.
   assert.equal((await post(partyId, { text: "x" })).status, 403, "a member token is needed");
   assert.equal((await post(partyId, { text: "x" }, "nope")).status, 403);
+  // The token is checked before the (up to 1.5 MB) body is read: a stranger's broken body is a 403, not a 400.
+  const raw = await fetch(`${base}/parties/${partyId}/callouts`, { method: "POST", headers: { "content-type": "application/json" }, body: "{" + "x".repeat(100_000) });
+  assert.equal(raw.status, 403);
+  await raw.arrayBuffer();
   assert.equal((await post("p_nope", { text: "x" }, boToken)).status, 404);
   assert.equal((await post(partyId, { text: "" }, boToken)).status, 400, "text or a chip");
   assert.equal((await post(partyId, { text: "x", screenshot: "data:image/svg+xml;base64,PHN2Zz4=" }, boToken)).status, 400);

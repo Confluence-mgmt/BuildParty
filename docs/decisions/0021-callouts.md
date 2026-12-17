@@ -20,7 +20,8 @@ live reload lands (it should call `worldUpdated()`).
   the world in an iframe in the party page, so the sheet opens over the game.
   A game in its own tab reaches a party tab of the same site through
   BroadcastChannel `bp-callout`. The page checks `event.origin` and every
-  field. Desktop: one WebSocket text message to `--callout-ws` (a desktop
+  field, and the web picker names its world (the `server` from its page
+  link), so a party tab drops call-outs from another party's world. Desktop: one WebSocket text message to `--callout-ws` (a desktop
   shell, later), or a file for CI.
 - **The screenshot goes over HTTP, not the room socket.** `POST
   /parties/:id/callouts` (member or host token, 1.5 MB body limit, 3 per
@@ -52,4 +53,12 @@ live reload lands (it should call `worldUpdated()`).
   build for call-outs.
 - Call-out tasks run one at a time. One that is waiting when the server
   restarts stays `todo` until the next build's `kick()`.
+- Worlds are served from the app's own origin (T-22), so game code (written
+  by agents from friends' words) runs same-origin with the party page, in the
+  "Play here" frame and in the "Join world" tab alike, and could read the
+  page's tokens. The world filter above stops honest mix-ups only. Fix: serve
+  `/worlds/` from a separate origin (needs a deploy change), then sandbox the
+  frame and check `event.source`.
+- Builds and call-out fixes share the game folder: a build waits for the
+  running call-out fix, and no call-out fix starts during a build.
 - Voice call-outs (out of scope).

@@ -227,3 +227,28 @@ test("ready() false holds the task on the Board until kick()", async () => {
   assert.equal(h.jobs.length, 1);
   assert.equal(h.router.list()[0].status, "fixed");
 });
+
+test("review fixes: a slow model falls back; a caller who leaves drops their unconfirmed call-outs; a line with nothing waiting is not swallowed", async () => {
+  const never = new Promise<never>(() => undefined);
+  const h = setup({
+    model: new FakeCalloutModel(() => never as never),
+    consent: { classify: () => never },
+    modelTimeoutMs: 30,
+  });
+  const r = await h.router.submit("m3", req({ chips: ["too-big"], objectId: "coin_1_1", scene: "res://kit/scenes/Coin.tscn" }));
+  assert.ok(r.ok);
+  assert.equal(r.ok && r.callout.confirm, "Make the coin smaller?", "built-in wording after the timeout");
+  // An unclear answer goes to the (stuck) consent reader: unsure after the timeout, so it asks again.
+  assert.equal(await h.router.hear("m3", "sure i guess"), true);
+  assert.match(h.lines("m3").at(-1)!, /^Just yes or no/);
+  // Ana's line with nothing waiting: hear() says so, the buddy gets it.
+  assert.equal(await h.router.hear("m3", "yes"), true);
+  assert.equal(await h.router.hear("m3", "also, nice game"), false);
+  // Bo leaves while being asked.
+  await h.router.submit("m2", req({ text: "the sky is wrong", objectId: "sky" }));
+  assert.equal(h.router.list().at(-1)!.status, "confirming");
+  await h.router.onBoardEvents([{ type: "member-left", memberId: "m2", lanesToDirector: [] }]);
+  assert.equal(h.router.list().at(-1)!.status, "dropped");
+  assert.equal(h.router.wants("m2"), false);
+  await h.router.settled();
+});

@@ -205,6 +205,8 @@ export class PartyAgents implements BuddyGateway {
   private style?: string;
   private plan?: { revision: number; approvals: Map<string, Approval> };
   private build?: NonNullable<Session["build"]>;
+  /** T-21: the call-out run editing the game right now; a build or rollback waits for it (one writer per game folder). */
+  private calloutRun?: Promise<unknown>;
   private realizeFailed?: string;
   /** T-16: the playtest loop of the current game (made after its first build). */
   playtest?: Playtest;
@@ -286,7 +288,11 @@ export class PartyAgents implements BuddyGateway {
     }
     // T-21: the caller's answer to "Make the slime slower?".
     if (this.callouts?.wants(memberId)) {
-      return this.callouts.hear(memberId, text).catch((e) => this.log(`call-out hear: ${e}`));
+      // A line that finds nothing waiting by its turn (a second quick line) still reaches the buddy.
+      return this.callouts.hear(memberId, text).then(
+        (heard) => (heard ? undefined : this.hub.onChat(memberId, text)),
+        (e) => this.log(`call-out hear: ${e}`),
+      );
     }
     return this.hub.onChat(memberId, text);
   }
@@ -306,7 +312,16 @@ export class PartyAgents implements BuddyGateway {
     if (!slug) return { ok: false, detail: "there is no game yet" };
     const out = join(this.deps.config.gamesDir, "..", "builds", slug, job.taskId);
     mkdirSync(out, { recursive: true });
-    const r = await this.harness({ gameDir: join(this.deps.config.gamesDir, slug), task: job.task, acceptance: job.acceptance, out, taskId: job.taskId, laneId: job.laneId });
+    // The router checked ready() in this same tick, so no build is running; a build that starts
+    // later waits for this run (calloutRun) before it touches the game folder.
+    const run = this.harness({ gameDir: join(this.deps.config.gamesDir, slug), task: job.task, acceptance: job.acceptance, out, taskId: job.taskId, laneId: job.laneId });
+    this.calloutRun = run;
+    let r: Awaited<typeof run>;
+    try {
+      r = await run;
+    } finally {
+      if (this.calloutRun === run) this.calloutRun = undefined;
+    }
     return { ok: r.status === "passed", gate: gateOf(r), detail: r.failureReport ?? r.error };
   }
 
@@ -413,7 +428,7 @@ export class PartyAgents implements BuddyGateway {
       case "rollback": {
         if (!this.playtest) return tell("warn", "There are no versions yet.", "not-allowed");
         const stage = this.realize?.stage;
-        if (this.build?.status === "running" || stage === "approved" || stage === "building" || stage === "revising") {
+        if (this.build?.status === "running" || this.calloutRun || stage === "approved" || stage === "building" || stage === "revising") {
           return tell("warn", "Wait for the build to finish before rolling back.", "not-allowed");
         }
         if (memberId !== this.link.board().party.hostId) return tell("warn", "Only the host can roll the game back.", "not-allowed");
@@ -606,6 +621,9 @@ export class PartyAgents implements BuddyGateway {
     const gameDir = join(this.deps.config.gamesDir, slug);
     this.build = { status: "running", detail: "the studio is building, lane by lane" };
     this.changed();
+    // T-21: a call-out fix already editing the game finishes first (ready() keeps new ones out now).
+    await this.calloutRun?.catch(() => undefined);
+    if (!current()) return;
     const phase = this.link.act("startPhase", { actorId: host, phase: "implement" });
     if (!phase.ok) this.log(`startPhase implement refused: ${phase.error.code}`);
     try {

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { ClientMessage } from "@buildparty/protocol";
 import type { PartyView } from "../lib/partyState";
 import { BoardPanel } from "./BoardPanel";
@@ -7,7 +7,7 @@ import { NowPanel, PhaseBanner } from "./NowPanel";
 import { PartyPanel } from "./PartyPanel";
 import type { WorldsApi } from "../net/worlds";
 import type { CalloutsApi } from "../net/callouts";
-import { listenForCallouts, type GameCallout } from "../lib/callout";
+import { calloutIsOurs, listenForCallouts, type GameCallout } from "../lib/callout";
 import { CalloutSheet } from "./CalloutSheet";
 import { CalloutsPanel } from "./CalloutsPanel";
 
@@ -38,7 +38,13 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
   const id = useId();
   // T-21: a call-out from the game (a "Play here" frame or a game tab of this site) opens the sheet.
   const [draft, setDraft] = useState<GameCallout>();
-  useEffect(() => (callouts ? listenForCallouts(setDraft) : undefined), [callouts]);
+  // Only from this party's world: another party's game in another tab says its own world.
+  const game = useRef(view.game);
+  game.current = view.game;
+  useEffect(
+    () => (callouts ? listenForCallouts(setDraft, window, (c) => calloutIsOurs(c, game.current, window.location)) : undefined),
+    [callouts],
+  );
   const board = view.board;
   if (!board) {
     return (

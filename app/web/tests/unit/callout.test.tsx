@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Callout, CalloutRequest, PartyGame } from "@buildparty/protocol";
 import { CalloutRequest as CalloutRequestSchema } from "@buildparty/protocol";
 import { PartyScreen } from "../../party/src/components/PartyScreen";
-import { calloutRequest, listenForCallouts, readGameCallout, thingName } from "../../party/src/lib/callout";
+import { calloutIsOurs, calloutRequest, listenForCallouts, readGameCallout, thingName } from "../../party/src/lib/callout";
 import { demoBoard, renderParty, viewFor } from "./fixtures";
 
 const SHOT = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
@@ -56,6 +56,25 @@ describe("T-21 call-outs: the game's message", () => {
     expect(calloutRequest({ type: "bp-callout", v: 1, scene: "res://../x" }, "x", []).scene).toBeUndefined();
     expect(thingName({ objectId: "enemy_12" })).toBe("enemy");
     expect(thingName({})).toBe("this spot");
+  });
+
+  it("takes call-outs from this party's world only", () => {
+    const page = { protocol: "https:", host: "bp.example" };
+    const game = { url: "/play/p1" };
+    const ours = readGameCallout({ ...fromGame, world: "wss://bp.example/play/p1" })!;
+    const theirs = readGameCallout({ ...fromGame, world: "wss://bp.example/play/p2" })!;
+    expect(ours.world).toBe("wss://bp.example/play/p1");
+    expect(calloutIsOurs(ours, game, page)).toBe(true);
+    expect(calloutIsOurs(theirs, game, page)).toBe(false);
+    expect(calloutIsOurs(ours, undefined, page)).toBe(false);
+    expect(calloutIsOurs(readGameCallout(fromGame)!, undefined, page)).toBe(true);
+    const got = vi.fn();
+    const stop = listenForCallouts(got, window, (c) => calloutIsOurs(c, game, page));
+    post({ ...fromGame, world: "wss://bp.example/play/p2" });
+    expect(got).not.toHaveBeenCalled();
+    post({ ...fromGame, world: "wss://bp.example/play/p1" });
+    expect(got).toHaveBeenCalledTimes(1);
+    stop();
   });
 
   it("listens to same-origin frames only", () => {

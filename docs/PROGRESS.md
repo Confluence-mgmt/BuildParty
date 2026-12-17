@@ -249,6 +249,9 @@ from one sentence.
   `kick()` (a build or a new call-out); the 5% budget share, rate limit
   (1 per 3 s, burst 3) and 3 waiting call-outs per member are guesses; picker
   runs only in kits (other games need `sync_callout.py` and a `Callout` node).
+  Security follow-up: worlds run on the app's own origin, so agent-written
+  game code can reach the party page (also true of T-22's Join world tab);
+  serve `/worlds/` from a separate origin, then sandbox the "Play here" frame.
 
 - **Game worlds (T-22).** `server/gamehost/README.md`, decision 0022. The
   party server owns one `GameManager` (`createPartyServer(config, {games})`,

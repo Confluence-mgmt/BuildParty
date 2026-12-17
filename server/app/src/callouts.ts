@@ -35,6 +35,10 @@ export function mountCallouts(
   const { store } = deps;
   const rate = deps.rate ?? CALLOUT_RATE;
   const limiter = new RateLimiter(rate.perSecond, rate.burst);
+  // Before the 1.5 MB body is read: only a party's own token gets that far, and
+  // even then a looser per-token limit caps how many bodies it can make us parse
+  // (the call-out limit itself is taken after parsing, so a bad body costs no call-out).
+  const bodies = new RateLimiter(Math.max(rate.perSecond * 3, 1), rate.burst * 2);
   const big = express.json({ limit: "1500kb" });
 
   const memberOf = (req: Request, res: Response): { partyId: string; memberId: string } | undefined => {
@@ -53,9 +57,16 @@ export function mountCallouts(
     return { partyId, memberId };
   };
 
-  app.post("/parties/:id/callouts", big, async (req, res) => {
+  const authFirst = (req: Request, res: Response, next: express.NextFunction): void => {
     const who = memberOf(req, res);
     if (!who) return;
+    if (!bodies.take(`${who.partyId}:${who.memberId}`)) return void res.status(429).json({ error: "one call-out at a time: wait a moment" });
+    res.locals.who = who;
+    next();
+  };
+
+  app.post("/parties/:id/callouts", authFirst, big, async (req, res) => {
+    const who = res.locals.who as { partyId: string; memberId: string };
     const room = await deps.ensureRoom(who.partyId);
     if (!room) return void res.status(404).json({ error: "no such party" });
     const memberId = who.memberId === "host" ? room.party.state.party.hostId : who.memberId;

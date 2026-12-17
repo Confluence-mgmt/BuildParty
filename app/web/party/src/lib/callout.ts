@@ -1,4 +1,5 @@
-import type { CalloutChip, CalloutRequest } from "@buildparty/protocol";
+import type { CalloutChip, CalloutRequest, PartyGame } from "@buildparty/protocol";
+import { worldSocketUrl } from "./world";
 
 /**
  * T-21: what the game's call-out picker (games/_shared/callout) sends to the
@@ -9,6 +10,8 @@ export interface GameCallout {
   type: "bp-callout";
   v: 1;
   game?: string;
+  /** The party world's server URL from the game's page link: which party's world sent it. */
+  world?: string;
   objectId?: string;
   label?: string;
   scene?: string;
@@ -36,6 +39,7 @@ export function readGameCallout(data: unknown): GameCallout | undefined {
   if (d.type !== "bp-callout" || d.v !== 1) return undefined;
   const out: GameCallout = { type: "bp-callout", v: 1 };
   if (str(d.game, 200)) out.game = d.game;
+  if (str(d.world, 2048)) out.world = d.world;
   if (str(d.objectId, 256)) out.objectId = d.objectId;
   if (str(d.label, 200)) out.label = d.label;
   if (str(d.scene, 512)) out.scene = d.scene;
@@ -53,6 +57,17 @@ function gameFile(p?: string): string | undefined {
   if (!p) return undefined;
   const bare = p.replace(/^res:\/\//, "").replace(/^\/+/, "");
   return bare && !bare.split("/").includes("..") ? bare : undefined;
+}
+
+/**
+ * True when a call-out came from this party's world. The web picker names its
+ * world (the `server` from its page link); one that names another party's world
+ * is dropped. Desktop builds name none and are taken. This filters honest games
+ * only: any script on this origin can post anything (see decision 0021).
+ */
+export function calloutIsOurs(c: GameCallout, game: Pick<PartyGame, "url"> | null | undefined, page: Pick<Location, "protocol" | "host">): boolean {
+  if (!c.world) return true;
+  return !!game && c.world === worldSocketUrl(game, page);
 }
 
 /** The POST body: the game's pointer plus the caller's words and chips. */
@@ -89,20 +104,24 @@ export function thingName(c: Pick<GameCallout, "objectId" | "label">): string {
  * (postMessage, same origin only), from this window, or from a game tab of
  * the same site (BroadcastChannel "bp-callout"). Returns a stop function.
  */
-export function listenForCallouts(on: (c: GameCallout) => void, win: Window = window): () => void {
+export function listenForCallouts(
+  on: (c: GameCallout) => void,
+  win: Window = window,
+  ours: (c: GameCallout) => boolean = () => true,
+): () => void {
+  const take = (data: unknown) => {
+    const c = readGameCallout(data);
+    if (c && ours(c)) on(c);
+  };
   const onMessage = (e: MessageEvent) => {
     if (e.origin !== win.location.origin) return;
-    const c = readGameCallout(e.data);
-    if (c) on(c);
+    take(e.data);
   };
   win.addEventListener("message", onMessage);
   let channel: BroadcastChannel | undefined;
   if (typeof BroadcastChannel !== "undefined") {
     channel = new BroadcastChannel("bp-callout");
-    channel.onmessage = (e) => {
-      const c = readGameCallout(e.data);
-      if (c) on(c);
-    };
+    channel.onmessage = (e) => take(e.data);
   }
   return () => {
     win.removeEventListener("message", onMessage);
