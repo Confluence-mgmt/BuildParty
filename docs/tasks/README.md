@@ -16,3 +16,5 @@ and does nothing outside it. Template:
 ```
 
 The `Allowed protected paths:` line is read by `.claude/hooks/guard.py`.
+
+- [T-54c](T-54c.md): code-first reviewer (must/should tiers, palette CIEDE2000, per-criterion evidence)
