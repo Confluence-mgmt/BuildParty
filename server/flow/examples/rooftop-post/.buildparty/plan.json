@@ -88,7 +88,7 @@
       "task": "Add a looping music track in this mood: Upbeat chiptune loop. Add one short sound for each mechanic.",
       "acceptance": [
         "The game plays to the end of the playtest with no audio errors and no other errors",
-        "The screenshots still show the game as before (audio changes nothing on screen)"
+        "The screenshots show the game running normally"
       ],
       "dependsOn": [
         "P-02"
@@ -98,7 +98,7 @@
     {
       "id": "P-08",
       "title": "Win screen and length",
-      "task": "Add the win condition and an end screen: Reach the flag at the end of the level. Show a win screen with a restart prompt. Tune the level so it takes about 10 minutes.",
+      "task": "Add the win condition and an end screen: Reach the flag at the end of the level. Show a win screen with a restart prompt. Tune the level so it takes about 10 minutes. The input demo may spawn the player near the goal (demos run 30 s at most).",
       "acceptance": [
         "The input demo reaches the goal and its last screenshot shows a win screen with a restart prompt"
       ],

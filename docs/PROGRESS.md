@@ -247,8 +247,11 @@ Every PR updates this file. Workers: read this first, then your task file in
     flags), `server/e2e/tests/studio.test.ts` (flag reaches the harness),
     `server/harness/tests/harness.test.ts` (worker prompt, flag reaches
     the gates). Example plans regenerated.
-  - Not changed: the party Producer's own plans (server/agents/producer)
-    still have a "music started" log criterion; follow-up.
+  - Not changed (follow-up): the party Producer's own plans
+    (server/agents/producer) still have a "music started" log criterion,
+    and the party server's harness calls (server/app/src/agents.ts,
+    server/agents/producer/src/adapter.ts) pass no `mechanic`, so party
+    builds still use the word check.
 - **T-08c done (dry), see the Done table.** Its live check ran as T-08b
   batch 6 with demos on and missed the bar (at least 2 of 3 genres approved):
   crate 1 of 8 tasks, fox 0 of 8, robots stopped at the $0 baseline. See

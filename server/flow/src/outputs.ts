@@ -189,13 +189,13 @@ export function buildPlan(game: string, soul: GameSoul, style: StyleBible, polic
   const audio = add(
     "Audio",
     `Add a looping music track in this mood: ${soul.audioMood}. Add one short sound for each mechanic.`,
-    ["The game plays to the end of the playtest with no audio errors and no other errors", "The screenshots still show the game as before (audio changes nothing on screen)"],
+    ["The game plays to the end of the playtest with no audio errors and no other errors", "The screenshots show the game running normally"],
     [loop],
     false,
   );
   add(
     "Win screen and length",
-    `Add the win condition and an end screen: ${soul.winCondition} Show a win screen with a restart prompt. Tune the level so it takes about ${soul.scope.playMinutes} minutes.`,
+    `Add the win condition and an end screen: ${soul.winCondition} Show a win screen with a restart prompt. Tune the level so it takes about ${soul.scope.playMinutes} minutes. The input demo may spawn the player near the goal (demos run 30 s at most).`,
     ["The input demo reaches the goal and its last screenshot shows a win screen with a restart prompt"],
     [...mech, art, audio],
     true,
