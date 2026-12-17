@@ -17,7 +17,7 @@ export interface PipelineOptions {
   debugLog?: string;
   /** Append verified fixes to the debug log. Default false (tests and dry runs). */
   recordFixes?: boolean;
-  /** Most images the reviewer gets. Default 4 (3 shots and the frame sequence). */
+  /** Most images the reviewer gets. Default 5: the first screen when the game opens on a start menu, 3 shots and the frame sequence. */
   maxImages?: number;
 }
 
@@ -85,7 +85,7 @@ export class GatePipeline implements GateRunner {
     outcomes.push({ gate: "playtest", ok: true, reason: play.reason });
 
     // 3. Reviewer (code-blind). GameSoul and style bible come from the untouched game, never the worker's copy.
-    const images = pickImages(shots, this.opts.maxImages ?? 4);
+    const images = pickImages(shots, this.opts.maxImages ?? 5);
     if (!images.length) {
       const reason = "No screenshots to review: the game rendered nothing a player could see.";
       outcomes.push({ gate: "reviewer", ok: false, reason });

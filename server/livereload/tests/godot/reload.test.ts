@@ -43,6 +43,7 @@ const procs: ChildProcess[] = [];
 const notices: string[] = [];
 const lines: string[] = [];
 const failed: ReloadResult[] = [];
+const updated: ReloadResult[] = [];
 const timings: Record<string, number> = {};
 let host: LocalGameHost;
 let lr: LiveReload;
@@ -61,6 +62,10 @@ function copyServerLog(): void {
 let startedToken = "";
 /** Patch files whose first download gets a 503 (one client's failure). */
 const failFirst = new Set<string>();
+/** Patch files whose downloads wait until `holdUntil()` is true (a slow download). */
+const held = new Set<string>();
+let holdUntil: () => boolean = () => true;
+let onHeld: () => void = () => {};
 
 function godot(args: string[], log?: string): ChildProcess {
   const fd = log ? openSync(log, "a") : "ignore";
@@ -124,12 +129,12 @@ async function until<T>(what: string, fn: () => T | undefined | false, ms = 20_0
     }
     await sleep(100);
   }
-  const views = ["server", "ana", "ben", "cy"].map((n) => `${n}: ${JSON.stringify(seen(n))}`).join("\n");
+  const views = ["server", "ana", "ben", "cy", "dee"].map((n) => `${n}: ${JSON.stringify(seen(n))}`).join("\n");
   throw new Error(`timed out waiting for ${what}${last ? ` (${(last as Error).message})` : ""}\n${views}\n${tail()}`);
 }
 
 function tail(): string {
-  return ["server", "ana", "ben", "cy"]
+  return ["server", "ana", "ben", "cy", "dee"]
     .map((n) => {
       const f = join(root, `${n}.log`);
       return existsSync(f) ? `--- ${n}.log\n${readFileSync(f, "utf8").split("\n").slice(-25).join("\n")}` : "";
@@ -139,6 +144,24 @@ function tail(): string {
 
 let VIEWS = ["server", "ana", "ben"];
 const near = (a: number[], b: number[], tol: number) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!) <= tol;
+
+/** The running world's own status (Reload's status.json in the newest launch's control folder). */
+function worldStatus(): { current?: number; version?: { base: string; patches: string[] } } | undefined {
+  const files: string[] = [];
+  const walk = (d: string) => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      if (e.isDirectory()) walk(join(d, e.name));
+      else if (e.name === "status.json") files.push(join(d, e.name));
+    }
+  };
+  walk(join(root, "data"));
+  files.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+  try {
+    return files[0] ? JSON.parse(readFileSync(files[0], "utf8")) : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** Every view (server, Ana, Ben) sees both heroes, on the given version. */
 function allOn(version: { base: string; patches: number }, views = VIEWS): boolean {
@@ -162,13 +185,13 @@ async function runSpeed(): Promise<number[]> {
 }
 
 /** A friend's client on their own copy of v1 (headless; Cy renders when there is a display, for screenshots). */
-function startClient(name: string): void {
+function startClient(name: string, base = "v1"): void {
   const n = name.toLowerCase();
   const render = name === "Cy" && process.env.DISPLAY;
   godot(
     [...(render ? ["--rendering-method", "gl_compatibility", "--rendering-driver", "opengl3", "--audio-driver", "Dummy", "--resolution", "960x540"] : ["--headless"]),
-      "--path", join(root, "bases/v1"), "--", `--url=ws://127.0.0.1:${httpPort}/play/${PARTY}`, `--token=${startedToken}`, `--name=${name}`,
-      "--reload-base=v1", `--reload-http=http://127.0.0.1:${httpPort}`, `--reload-bases=${join(root, "bases")}`,
+      "--path", join(root, `bases/${base}`), "--", `--url=ws://127.0.0.1:${httpPort}/play/${PARTY}`, `--token=${startedToken}`, `--name=${name}`,
+      `--reload-base=${base}`, `--reload-http=http://127.0.0.1:${httpPort}`, `--reload-bases=${join(root, "bases")}`,
       `--test-cmd=${join(root, `cmd-${n}.json`)}`, `--test-out=${join(root, `out-${n}.json`)}`,
       ...(render ? [`--test-shots=${join(out, "shots")}`] : [])],
     join(root, `${n}.log`),
@@ -192,8 +215,15 @@ before(async () => {
     const file = m ? join(patchDir, m[1]!, m[2]!) : "";
     if (!file || !existsSync(file)) return void res.writeHead(404).end();
     if (failFirst.delete(m![2]!)) return void res.writeHead(503).end();
-    res.writeHead(200, { "content-type": "application/octet-stream", "content-length": statSync(file).size });
-    createReadStream(file).pipe(res);
+    const send = () => {
+      res.writeHead(200, { "content-type": "application/octet-stream", "content-length": statSync(file).size });
+      createReadStream(file).pipe(res);
+    };
+    if (!held.has(m![2]!)) return send();
+    onHeld();
+    const wait = setInterval(() => {
+      if (holdUntil()) clearInterval(wait), send();
+    }, 20);
   });
   // Clients join through T-22's /play proxy, as on the app's origin: its URL
   // stays the same when the restart path moves the world to a new port.
@@ -213,6 +243,7 @@ before(async () => {
     statusLine: (_p, line) => lines.push(line),
     failureLog: join(root, "reload-failures.jsonl"),
     onFailed: (_p, _req, r) => failed.push(r),
+    onUpdated: (_p, _req, r) => updated.push(r),
   });
   host = new LocalGameHost({
     ports: new PortPool(from, from + 1),
@@ -249,7 +280,7 @@ after(async () => {
   if (host) copyServerLog();
   for (const p of procs) if (p.exitCode === null) p.kill("SIGKILL");
   // Restarted clients are new processes (Godot's restart-on-exit): stop them by their own pid.
-  for (const n of ["ana", "ben", "cy"]) {
+  for (const n of ["ana", "ben", "cy", "dee"]) {
     const pid = seen(n)?.pid;
     if (pid) {
       try {
@@ -262,7 +293,7 @@ after(async () => {
   await host?.close();
   http?.close();
   if (Object.keys(timings).length) writeFileSync(join(out, "timings.json"), JSON.stringify(timings, null, 2) + "\n");
-  for (const f of ["server.log", "ana.log", "ben.log", "cy.log", "reload-failures.jsonl"]) {
+  for (const f of ["server.log", "ana.log", "ben.log", "cy.log", "dee.log", "reload-failures.jsonl"]) {
     if (existsSync(join(root, f))) cpSync(join(root, f), join(out, f));
   }
   writeFileSync(join(out, "notices.txt"), notices.join("\n") + "\n");
@@ -441,6 +472,47 @@ test("restart to a build that does not start: the old build comes back from the 
   assert.match(notices.at(-1) ?? "", /could not go live: .*The world went back to the version before it/);
 });
 
+test("a friend who joins on the current version while a patch is prepared still gets it", { skip: !GODOT, timeout: 180_000 }, async () => {
+  // Everyone is on v3 (no patches). Dee starts on v3 too, so their hello
+  // matches the server's version, but it arrives while the next patch's
+  // downloads are held: Dee was never asked to prepare it and must not be
+  // left on the old version.
+  const updatesBefore = updated.length;
+  const v6 = join(root, "games/v6");
+  nextBuild(join(root, "games/v3"), v6, "scripts/player.gd", (x) => x.replace(/const JUMP_VELOCITY := -?[\d.]+/, "const JUMP_VELOCITY := -620.0"));
+  const old = new Set(listPatches());
+  let deeStarted = 0;
+  let deeInAt = 0;
+  // The first held download means the others were asked to prepare: Dee starts now.
+  onHeld = () => {
+    if (deeStarted) return;
+    deeStarted = Date.now();
+    startClient("Dee", "v3");
+  };
+  // Downloads wait until the server counts Dee as current (their hello matched).
+  holdUntil = () => deeInAt > 0 || (deeStarted > 0 && Date.now() - deeStarted > 8000);
+  const watch = setInterval(() => {
+    for (const f of listPatches()) if (!old.has(f)) old.add(f) && held.add(f);
+    if (deeStarted && !deeInAt && seen("server")?.players.Dee && (worldStatus()?.current ?? 0) >= 4) deeInAt = Date.now();
+  }, 10);
+  let r: ReloadResult;
+  try {
+    r = await lr.apply({ partyId: PARTY, gameDir: v6, version: "v6", who: "Dee", task: "even higher jumps" });
+  } finally {
+    clearInterval(watch);
+    held.clear();
+    holdUntil = () => true;
+    onHeld = () => {};
+  }
+  assert.equal(r.ok, true, `${r.error}\n${tail()}`);
+  assert.equal(r.path, "live");
+  assert.ok(deeInAt > 0, "Dee was current before the patch went live (the race this test is for)");
+  VIEWS = ["server", "ana", "ben", "cy", "dee"];
+  await until("all five views on v3 + 1 patch", () => allOn({ base: "v3", patches: 1 }) && seen("server")!.players.Dee, 60_000);
+  assert.equal(seen("dee")!.version.patches[0], seen("server")!.version.patches[0]);
+  assert.equal(updated.length, updatesBefore + 1, "onUpdated fired once for the live patch");
+});
+
 test("no unexpected errors in any log (only the broken patch's own parse error on the server)", { skip: !GODOT }, () => {
   const bad = (f: string, allowed: RegExp[]) =>
     readFileSync(join(root, f), "utf8")
@@ -454,8 +526,10 @@ test("no unexpected errors in any log (only the broken patch's own parse error o
   // fixed: not-ready peers get _resync and leave before the world swaps.
   const closing = /ERROR: Condition "ready_state != STATE_OPEN" is true\. Returning: FAILED$/;
   assert.deepEqual(bad("server.log", [/Parse Error: .*/, /Failed to load script "res:\/\/kit\/player\.gd" with error "Parse error"/, closing]), []);
+  const closes = readFileSync(join(root, "server.log"), "utf8").split("\n").filter((l) => closing.test(l)).length;
+  assert.ok(closes <= 3, `${closes} sends to closing peers: more than the odd one`);
   // While a world restarts, a client's reconnect can reach the /play proxy
   // before the new server listens: the proxy answers 503 to the handshake.
   const handshake = [/^ERROR: Invalid status code\. Got: '503', expected '101'\.$/, /^ERROR: Invalid response headers\.$/];
-  for (const n of ["ana", "ben", "cy"]) assert.deepEqual(bad(`${n}.log`, handshake), [], `${n}.log`);
+  for (const n of ["ana", "ben", "cy", "dee"]) assert.deepEqual(bad(`${n}.log`, handshake), [], `${n}.log`);
 });

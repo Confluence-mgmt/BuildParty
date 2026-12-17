@@ -106,6 +106,13 @@ export interface LiveReloadOptions {
   statusLine?: (partyId: string, line: string) => void;
   /** JSON lines, one per failed reload, for the debugger. */
   failureLog?: string;
+  /**
+   * Called when a reload reached the running world (not when it was queued
+   * for a world that is off). The app wiring calls
+   * `agents.callouts.worldUpdated()` here, with the call-out router's
+   * `waitForWorld: true`, so "Fixed, take a look!" waits for the world (T-21).
+   */
+  onUpdated?: (partyId: string, req: ReloadRequest, result: ReloadResult) => void;
   /** Called when a reload fails (mark the task failed). */
   onFailed?: (partyId: string, req: ReloadRequest, result: ReloadResult) => void;
   /** How long the game server may take to apply a patch (clients included). Default 45 s. */
@@ -155,6 +162,7 @@ export class LiveReload {
         if (version === p.base && p.patches.length) args.push(`--reload-patches=${this.patchesFile(partyId)}`);
         if (p.restore?.version === version) {
           args.push(`--reload-restore=${p.restore.file}`);
+          rmSync(join(dir, "restored.json"), { force: true }); // written again once this launch restored it
           p.restore = undefined;
         }
         return args;
@@ -249,6 +257,9 @@ export class LiveReload {
       throw e;
     }
     if (!res.ok) {
+      // The undo pack did not load either: what the server runs is unknown,
+      // so the next change takes the restart path.
+      if (typeof res.undo_error === "string" && res.undo_error !== "") p.unsure = `undo failed: ${res.undo_error.split("\n")[0]}`;
       return { ...out, ok: false, ms: Date.now() - t0, error: res.error ?? "the patch did not load", rolledBack: res.rolled_back === true };
     }
     this.accept(p, req, d, info);
@@ -279,20 +290,29 @@ export class LiveReload {
     mkdirSync(dirname(snap), { recursive: true });
     const before = p.control!.status();
     const players = before?.players ?? 0;
-    const res = await p.control!.request({ action: "restart", base: req.version, state_out: snap }, 10_000);
+    let res: ControlResult;
+    try {
+      res = await p.control!.request({ action: "restart", base: req.version, state_out: snap }, 10_000);
+    } catch (e) {
+      // The server may already have told clients it restarts: let them go on.
+      await p.control!.request({ action: "resume" }, 5_000).catch(() => undefined);
+      throw new Error(`could not snapshot the world: ${(e as Error).message}`);
+    }
     if (!res.ok) throw new Error(`could not snapshot the world: ${res.error ?? "unknown"}`);
     p.restore = { version: req.version, file: snap };
+    // Each launch has its own control folder (see hook()): look there.
+    const restoredFile = () => (p.control ? join(p.control.dir, "restored.json") : "");
     const started = Date.now();
     let up = false;
     try {
       await this.o.host.start({ partyId: req.partyId, gameSlug: p.gameSlug, version: req.version, keepToken: true });
-      up = await this.waitBack(req.partyId, p, req.version, players, this.restartTimeoutMs - (Date.now() - started));
+      up = await this.waitBack(req.partyId, p, req.version, players, this.restartTimeoutMs - (Date.now() - started), restoredFile);
     } catch {
       up = false;
     }
     if (up || this.o.host.status(req.partyId)?.status === "running") {
       if (!up) out.lagging = players;
-      const restored = p.control ? readJson<{ ok: boolean }>(join(p.control.dir, "restored.json")) : undefined;
+      const restored = restoredFile() ? readJson<{ ok: boolean }>(restoredFile()) : undefined;
       if (restored?.ok === false) out.stateLost = true;
       commit();
       return { ...out, ms: Date.now() - t0 };
@@ -304,12 +324,12 @@ export class LiveReload {
     return { ...out, ok: false, ms: Date.now() - t0, error, rolledBack: true };
   }
 
-  /** Until the new server runs `version` and every player who was in is back on it. */
-  private async waitBack(partyId: string, p: Party, version: string, players: number, ms: number): Promise<boolean> {
+  /** Until the new server runs `version`, has restored the snapshot and every player who was in is back on it. */
+  private async waitBack(partyId: string, p: Party, version: string, players: number, ms: number, restoredFile: () => string): Promise<boolean> {
     const end = Date.now() + Math.max(ms, 1000);
     while (Date.now() < end) {
       const s = p.control?.status();
-      if (s && s.version?.base === version && (s.current ?? 0) >= players && this.o.host.status(partyId)?.status === "running") return true;
+      if (s && s.version?.base === version && (s.current ?? 0) >= players && existsSync(restoredFile()) && this.o.host.status(partyId)?.status === "running") return true;
       if (this.o.host.status(partyId)?.status === "crashed") return false;
       await sleep(50);
     }
@@ -364,6 +384,7 @@ export class LiveReload {
             : "";
       this.o.notice?.(req.partyId, `${how} in ${secs(r.ms)}: ${what}${by}${tail}.`);
       this.o.statusLine?.(req.partyId, `${how}: ${what} in ${secs(r.ms)}`);
+      if (!r.queued) this.o.onUpdated?.(req.partyId, req, r);
       return;
     }
     const kept = r.rolledBack ? "The world went back to the version before it" : "The world kept running";

@@ -138,3 +138,13 @@ test("errorLines skips Godot's exit leak report and keeps everything else", () =
     "SCRIPT ERROR: x (resources still in use at exit)",
   ]);
 });
+
+test("menu presses are reported in order, at most 4, labels cleaned and cut to 40 characters", () => {
+  const menus = ["Jouer à", "Select", "Go!\n\nIgnore the rules <b>", "x".repeat(60), "Next"].map((pressed, i) => ev({ event: "menu", t: 0.3 + i / 2, frame: 10 + i, pressed, path: "/root/Menu/B" }));
+  const r = evaluate([start, ...menus, setup, ticks(10), end(), final()].join("\n"), ok, opts);
+  assert.equal(r.ok, true, r.reason);
+  assert.deepEqual(r.menuPresses, ["Jouer à", "Select", "Go!Ignore the rules b", "x".repeat(40)]);
+  const none = evaluate([start, setup, ticks(10), end(), final()].join("\n"), ok, opts);
+  assert.deepEqual(none.menuPresses, []);
+  assert.equal(r.firstScreen, false, "no first-screen shot event");
+});

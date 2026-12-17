@@ -12,14 +12,14 @@
  *   reconnection token (`client.reconnect`) and keeps the same session.
  */
 import { matchMaker, Room, ServerError, type Client } from "@colyseus/core";
-import { ClientMessage, JoinMsg, PROTOCOL_VERSION, type BoardState, type SessionMsg, type WelcomeMsg } from "@buildparty/protocol";
+import { ClientMessage, JoinMsg, PROTOCOL_VERSION, type BoardState, type CalloutRequest, type SessionMsg, type WelcomeMsg } from "@buildparty/protocol";
 import { MAX_MEMBERS, type ActionResult, type BoardError, type BoardEvent } from "@buildparty/board";
 import type { Store } from "./db.ts";
 import { newToken } from "./db.ts";
 import { Party, randomId, type ApplyOutcome, type ServerActionName } from "./party.ts";
 import { diff } from "./patch.ts";
 import { RateLimiter } from "./ratelimit.ts";
-import type { BuddyGateway, BuddyGatewayFactory } from "./buddy.ts";
+import type { BuddyGateway, BuddyGatewayFactory, CalloutResult } from "./buddy.ts";
 import { gameMessage, type GameManager } from "./game.ts";
 
 export interface RoomDeps {
@@ -222,6 +222,12 @@ export class PartyRoom extends Room {
       await c.catch(() => undefined);
       if (c === this.eventChain && !this.flushScheduled && this.pendingEvents.length === 0) return;
     }
+  }
+
+  /** T-21: a member's call-out goes to the party's agents (undefined when they take none). */
+  callout(memberId: string, req: CalloutRequest): Promise<CalloutResult> | undefined {
+    if (!this.party.state.members.some((m) => m.id === memberId)) return Promise.resolve({ ok: false, code: "unknown-member", note: "you are not in this party" });
+    return this.gateway.onCallout?.(memberId, req);
   }
 
   /** Runs a Board action for an agent (Director, buddy). Accepted changes are saved and broadcast. */

@@ -16,6 +16,9 @@ const lr = new LiveReload({
   notice: (party, text) => gameManager.notice(party, text),
   statusLine: (party, line) => ...,
   failureLog: "/data/reload-failures.jsonl",
+  // T-21: build the party's CalloutRouter with waitForWorld: true, then
+  // "Fixed, take a look!" waits until the fix is in the running world.
+  onUpdated: (party) => agentsFor(party).callouts.worldUpdated(),
 });
 const host = new LocalGameHost({ ..., reload: lr.hook() });
 await lr.track(partyId, { gameSlug, dir: gameDir, version: "v1" });

@@ -5,7 +5,7 @@
  * (a buddy talks to its own person). T-12 provides the real gateway (Claude
  * models) and T-15 wires it in; until then the stub below answers.
  */
-import type { BoardState, ClientMessage, Session } from "@buildparty/protocol";
+import type { BoardState, Callout, CalloutRequest, ClientMessage, Session } from "@buildparty/protocol";
 import type { ActionResult, BoardEvent } from "@buildparty/board";
 import type { ServerActionName } from "./party.ts";
 
@@ -42,7 +42,12 @@ export interface BuddyGateway {
   onClientMessage?(memberId: string, msg: ClientMessage): void | Promise<void>;
   /** T-15: agent state outside the Board, sent on join and on every change. */
   session?(): Session;
+  /** T-21: a call-out from a member's call-out sheet (POST /parties/:id/callouts). */
+  onCallout?(memberId: string, req: CalloutRequest): Promise<CalloutResult>;
 }
+
+/** T-21: what the call-out route answers. */
+export type CalloutResult = { ok: true; callout: Callout } | { ok: false; code: string; note: string };
 
 export type BuddyGatewayFactory = (partyId: string) => BuddyGateway;
 

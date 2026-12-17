@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { ClientMessage } from "@buildparty/protocol";
 import type { PartyView } from "../lib/partyState";
 import { BoardPanel } from "./BoardPanel";
@@ -6,6 +6,10 @@ import { ChatPanel } from "./ChatPanel";
 import { NowPanel, PhaseBanner } from "./NowPanel";
 import { PartyPanel } from "./PartyPanel";
 import type { WorldsApi } from "../net/worlds";
+import type { CalloutsApi } from "../net/callouts";
+import { calloutIsOurs, listenForCallouts, type GameCallout } from "../lib/callout";
+import { CalloutSheet } from "./CalloutSheet";
+import { CalloutsPanel } from "./CalloutsPanel";
 
 export type Layout = "phone" | "desktop";
 type TabKey = "chat" | "board" | "party";
@@ -24,12 +28,23 @@ export interface PartyScreenProps {
   onRetry?: () => void;
   /** "Continue a world" (T-24); omitted in tests and the mock. */
   worlds?: WorldsApi;
+  /** T-21: sends call-outs from the game; without it the sheet does not open. */
+  callouts?: CalloutsApi;
 }
 
 /** The lobby: Board, buddy chat and party panel; pure over the view. */
-export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds }: PartyScreenProps) {
+export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds, callouts }: PartyScreenProps) {
   const [tab, setTab] = useState<TabKey>("chat");
   const id = useId();
+  // T-21: a call-out from the game (a "Play here" frame or a game tab of this site) opens the sheet.
+  const [draft, setDraft] = useState<GameCallout>();
+  // Only from this party's world: another party's game in another tab says its own world.
+  const game = useRef(view.game);
+  game.current = view.game;
+  useEffect(
+    () => (callouts ? listenForCallouts(setDraft, window, (c) => calloutIsOurs(c, game.current, window.location)) : undefined),
+    [callouts],
+  );
   const board = view.board;
   if (!board) {
     return (
@@ -46,15 +61,28 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
     board: (
       <>
         <NowPanel board={board} me={me} session={view.session} send={send} />
+        <CalloutsPanel board={board} callouts={view.session?.callouts} />
         <BoardPanel board={board} me={me} send={send} />
       </>
     ),
     party: <PartyPanel board={board} me={me} send={send} inviteUrl={inviteUrl} game={view.game} worlds={worlds} />,
   };
 
+  const sheet =
+    draft && callouts ? (
+      <CalloutSheet
+        callout={draft}
+        api={callouts}
+        onClose={() => setDraft(undefined)}
+        // The buddy asks to confirm in chat: show it on a phone.
+        onSent={() => setTab("chat")}
+      />
+    ) : null;
+
   if (layout === "desktop") {
     return (
       <div className="screen desktop">
+        {sheet}
         <Notices view={view} onDismiss={onDismissNotice} onRetry={onRetry} />
         <PhaseBanner board={board} me={me} session={view.session} send={send} />
         <div className="columns">
@@ -82,6 +110,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
 
   return (
     <div className="screen phone">
+      {sheet}
       <Notices view={view} onDismiss={onDismissNotice} onRetry={onRetry} />
       <PhaseBanner board={board} me={me} session={view.session} send={send} />
       <div

@@ -12,6 +12,7 @@ const KitBoot := preload("res://addons/bp_kit/kit_boot.gd")
 const KitUtil := preload("res://addons/bp_kit/kit_util.gd")
 const NetUtil := preload("res://addons/bp_net/net_util.gd")
 const TouchControls := preload("res://addons/bp_kit/touch_controls.gd")
+const Callout := preload("res://addons/bp_callout/callout.gd")
 const PLAYER := preload("res://kit/scenes/Player.tscn")
 ## Heroes start in a small circle around the middle (the boulders keep clear
 ## of a 260 px radius there).
@@ -32,6 +33,9 @@ func _ready() -> void:
 	Net.connected.connect(func(id: int) -> void: note = "connected as %d" % id)
 	Net.connection_failed.connect(func(reason: String) -> void: note = "could not join: " + reason)
 	Net.disconnected.connect(func() -> void: note = "server gone")
+	# T-21: point at a thing and say what's wrong (C, or a long-press on a phone).
+	if not Net.wants_server():
+		add_child(Callout.new())
 	if KitBoot.wants_touch():
 		var touch := TouchControls.new()
 		touch.name = "Touch"

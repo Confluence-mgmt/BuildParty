@@ -19,3 +19,4 @@ games/*/addons/buildparty_ci/
 coverage/
 games/_kits/*/addons/gut/
 games/_kits/*/addons/buildparty_ci/
+*.tsbuildinfo

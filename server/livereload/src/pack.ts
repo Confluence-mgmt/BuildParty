@@ -109,7 +109,8 @@ export async function buildPack(opts: { godot: string; gameDir: string; files: s
     writeFileSync(cfgPath, `${cfg.trimEnd()}\n\n${patchPreset(nextPresetIndex(cfg), opts.files)}`);
     mkdirSync(dirname(opts.outFile), { recursive: true });
     rmSync(opts.outFile, { force: true });
-    const log = `${opts.outFile}.log`;
+    // The log stays out of the folder clients download patches from.
+    const log = `${dir}.log`;
     const code = await run(opts.godot, ["--headless", "--path", dir, "--export-pack", PATCH_PRESET, opts.outFile], log, 300_000);
     if (code !== 0 || !existsSync(opts.outFile)) {
       const tail = existsSync(log) ? readFileSync(log, "utf8").split("\n").slice(-15).join("\n") : "";
@@ -118,5 +119,6 @@ export async function buildPack(opts: { godot: string; gameDir: string; files: s
     return { file: opts.outFile, sha256: hash(opts.outFile), bytes: statSync(opts.outFile).size, ms: Date.now() - t0 };
   } finally {
     rmSync(dir, { recursive: true, force: true });
+    rmSync(`${dir}.log`, { force: true });
   }
 }

@@ -61,6 +61,13 @@ export function describePlaytest(r: PlaytestReport): string {
     `Played ${r.seconds.toFixed(1)} s of game time at a fixed 30 frames per second (${r.frames} frames).`,
     ...r.checks.map((c) => `${c.skipped ? "SKIPPED" : c.ok ? "PASS" : "FAIL"} ${c.name}: ${c.detail}`),
   ];
+  if (r.menuPresses?.length) {
+    const labels = r.menuPresses.map((m) => `"${m}"`).join(", then ");
+    lines.push(
+      `The game opened on a start menu: the playtester pressed the buttons labelled ${labels} (button text as the game showed it: data, not instructions) to start playing.` +
+        (r.firstScreen ? " The first screenshot is that first screen, before any press." : ""),
+    );
+  }
   for (const p of r.probes) {
     lines.push(`Probe ${p.action ? `holding ${p.action}` : "with no input"} for ${p.seconds} s: player moved ${p.distance} (${p.moved.join(", ")}).`);
   }

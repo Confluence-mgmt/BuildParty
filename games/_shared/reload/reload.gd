@@ -199,6 +199,11 @@ func _poll_request() -> void:
 			result = await _serve_patch(req.get("patch", {}))
 		"restart":
 			result = _serve_restart(str(req.get("base", "")), str(req.get("state_out", "")))
+		"resume":
+			# A restart that did not happen after all: clients drop the overlay.
+			for peer_id in _client_peers():
+				_version.rpc_id(peer_id, {"base": base, "patches": patches})
+			result = {"ok": true}
 		_:
 			result = {"ok": false, "error": "unknown action %s" % str(req.get("action"))}
 	result["seq"] = _seq_done
@@ -246,8 +251,13 @@ func _serve_patch(p: Variant) -> Dictionary:
 	patches.append(info)
 	var swap_t := Time.get_ticks_msec()
 	# Clients that are not ready leave first (catch up and join again), so the
-	# new world's spawns never go to a closing connection.
+	# new world's spawns never go to a closing connection. So do clients that
+	# said hello on the old version while this patch was being prepared: they
+	# were never asked, and would stay on the old version for good.
 	var resync := _present(peers).filter(func(id: int) -> bool: return _ready_peers.get(id, false) != true)
+	for peer_id in _present(_current.keys()):
+		if not peers.has(peer_id) and not resync.has(peer_id):
+			resync.append(peer_id)
 	for peer_id in resync:
 		_catching_up[peer_id] = true
 		_current.erase(peer_id)
