@@ -9,6 +9,7 @@ import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { setPriority } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { godotEnv } from "./godot-env.ts";
 import type { PortPool } from "./ports.ts";
 import type { GameHost, GameInfo, LogLine, ProxyTarget, StartRequest, StartResult } from "./types.ts";
 import { canConnect, checkId, copyInfo, Emitter, LogBook, newGameToken, sleep } from "./util.ts";
@@ -308,7 +309,8 @@ export class LocalGameHost implements GameHost {
     try {
       child = spawn(spec.cmd, args, {
         cwd: spec.cwd,
-        env: { ...process.env, XDG_DATA_HOME: dataDir, ...spec.env },
+        // T-26b: party code runs here, so only an allowlisted env (no app secrets).
+        env: godotEnv(spec.env, { home: join(dataDir, "home"), dataHome: dataDir, templates: false }).env,
         stdio: ["ignore", "pipe", "pipe"],
       });
     } catch (err) {

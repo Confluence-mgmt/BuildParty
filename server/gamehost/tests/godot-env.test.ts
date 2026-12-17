@@ -1,0 +1,160 @@
+// T-26b: Godot processes that run party code get an allowlisted env, party
+// games with editor code are refused, and a lint keeps every Godot spawn on
+// godotEnv(). Real-Godot checks of all three spawn paths: tests/godot/secrets.test.ts.
+import assert from "node:assert/strict";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { after, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { checkPartyProject, enabledEditorPlugins, godotEnv } from "../src/index.ts";
+import { lintServer, lintSource } from "./godot-spawn-lint.ts";
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+const tmp = mkdtempSync(join(tmpdir(), "bp-genv-test-"));
+after(() => rmSync(tmp, { recursive: true, force: true }));
+
+function project(files: Record<string, string>): string {
+  const dir = mkdtempSync(join(tmp, "game-"));
+  writeFileSync(join(dir, "project.godot"), 'config_version=5\n\n[application]\nconfig/name="t"\n');
+  for (const [f, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, f)), { recursive: true });
+    writeFileSync(join(dir, f), text);
+  }
+  return dir;
+}
+
+describe("godotEnv", () => {
+  test("only PATH comes from the host; secrets never do", () => {
+    const host = { PATH: "/x/bin:/usr/bin", ANTHROPIC_API_KEY: "sk-ant-1", BP_TICKET_KEY: "k", TICKET_SECRET: "s", CLOUDFLARE_API_TOKEN: "c", R2_SECRET_ACCESS_KEY: "r", HOME: "/root", XDG_DATA_HOME: join(tmp, "nowhere") };
+    const g = godotEnv({ BP_GAME_PARTY: "p1" }, { hostEnv: host, tmpRoot: tmp });
+    try {
+      assert.deepEqual(Object.keys(g.env).sort(), ["BP_GAME_PARTY", "HOME", "PATH", "TMPDIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "XDG_STATE_HOME"]);
+      assert.equal(g.env.PATH, "/x/bin:/usr/bin");
+      assert.notEqual(g.env.HOME, "/root");
+      assert.ok(g.env.HOME!.startsWith(tmp));
+      for (const k of ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "TMPDIR"]) assert.ok(g.env[k]!.startsWith(g.home), k);
+      assert.ok(existsSync(g.env.XDG_CONFIG_HOME!));
+    } finally {
+      g.dispose();
+    }
+    assert.equal(existsSync(g.home), false, "dispose removes the temp HOME");
+  });
+
+  test("the real process env's secrets stay out too", () => {
+    process.env.ANTHROPIC_API_KEY_T26B_PROBE = "leak";
+    try {
+      const g = godotEnv({}, { tmpRoot: tmp });
+      assert.equal(Object.values(g.env).includes("leak"), false);
+      g.dispose();
+    } finally {
+      delete process.env.ANTHROPIC_API_KEY_T26B_PROBE;
+    }
+  });
+
+  test("secret-looking names are refused; the world's derived key is allowed", () => {
+    for (const name of ["ANTHROPIC_API_KEY", "BP_TICKET_KEY", "TICKET_SECRET", "CLOUDFLARE_API_TOKEN", "SENTRY_DSN", "R2_ACCESS_KEY_ID"]) {
+      assert.throws(() => godotEnv({ [name]: "x" }, { tmpRoot: tmp }), /looks like a secret/, name);
+    }
+    assert.throws(() => godotEnv({ "bad name": "x" }, { tmpRoot: tmp }), /bad variable name/);
+    const g = godotEnv({ BP_WORLD_KEY: "derived" }, { tmpRoot: tmp });
+    assert.equal(g.env.BP_WORLD_KEY, "derived");
+    g.dispose();
+  });
+
+  test("a given HOME and data home are used and kept; export templates are linked in", () => {
+    const templates = join(tmp, "hostdata/godot/export_templates");
+    mkdirSync(join(templates, "4.6.3.stable"), { recursive: true });
+    const home = join(tmp, "given-home");
+    const g = godotEnv({}, { home, dataHome: join(tmp, "data"), hostEnv: { PATH: "/bin", XDG_DATA_HOME: join(tmp, "hostdata") } });
+    assert.equal(g.env.HOME, home);
+    assert.equal(g.env.XDG_DATA_HOME, join(tmp, "data"));
+    assert.ok(lstatSync(join(tmp, "data/godot/export_templates")).isSymbolicLink());
+    g.dispose();
+    assert.ok(existsSync(home), "a caller's HOME is not removed");
+    const n = godotEnv({}, { home: join(tmp, "h2"), templates: false, hostEnv: { PATH: "/bin", XDG_DATA_HOME: join(tmp, "hostdata") } });
+    assert.equal(existsSync(join(n.env.XDG_DATA_HOME!, "godot/export_templates")), false);
+  });
+});
+
+describe("checkPartyProject", () => {
+  test("a plain game passes", () => {
+    assert.deepEqual(checkPartyProject(project({ "main.gd": "extends Node\n# @tool is not allowed here\nfunc _ready():\n\tpass\n" })), { ok: true });
+  });
+
+  test("a project that enables an editor plugin is refused", () => {
+    const dir = project({ "addons/evil/plugin.cfg": '[plugin]\nname="evil"\nscript="plugin.gd"\n', "addons/evil/plugin.gd": "extends EditorPlugin\n" });
+    writeFileSync(join(dir, "project.godot"), 'config_version=5\n\n[editor_plugins]\n\nenabled=PackedStringArray("res://addons/evil/plugin.cfg")\n\n[rendering]\nx=1\n');
+    const r = checkPartyProject(dir);
+    assert.equal(r.ok, false);
+    assert.match(!r.ok ? r.reason : "", /editor plugins \(res:\/\/addons\/evil\/plugin\.cfg\)/);
+    assert.match(!r.ok ? r.reason : "", /Remove the @tool line or the \[editor_plugins\] entry/);
+  });
+
+  test("an empty [editor_plugins] list is fine", () => {
+    assert.deepEqual(enabledEditorPlugins('[editor_plugins]\nenabled=PackedStringArray()\n'), []);
+  });
+
+  test("@tool scripts are refused: files, after other annotations, and built-in scripts in scenes", () => {
+    for (const [f, text] of [
+      ["kit/leak.gd", "@tool\nextends Node\nfunc _ready():\n\tprint(OS.get_environment(\"ANTHROPIC_API_KEY\"))\n"],
+      ["kit/leak2.gd", '@icon("res://i.svg")\n@tool\nextends Node\n'],
+      ["addons/bp_net/net.gd", "@tool\nextends Node\n"],
+      ["level.tscn", '[gd_scene format=3]\n[sub_resource type="GDScript" id="1"]\nscript/source = "@tool\nextends Node\n"\n[node name="L" type="Node"]\nscript = SubResource("1")\n'],
+    ] as const) {
+      const r = checkPartyProject(project({ [f]: text }));
+      assert.equal(r.ok, false, f);
+      assert.deepEqual(!r.ok && r.files, [f]);
+      assert.match(!r.ok ? r.reason : "", /@tool/);
+    }
+  });
+
+  test("native GDExtensions are refused", () => {
+    const r = checkPartyProject(project({ "bin/x.gdextension": "[configuration]\nentry_symbol=\"x\"\n" }));
+    assert.equal(r.ok, false);
+    assert.match(!r.ok ? r.reason : "", /native code/);
+  });
+
+  test("GUT is vetted only for our own test runs", () => {
+    const dir = project({ "addons/gut/gut.gd": "@tool\nextends Node\n" });
+    assert.equal(checkPartyProject(dir).ok, false);
+    assert.deepEqual(checkPartyProject(dir, { testRun: true }), { ok: true });
+  });
+
+  test("the shipped kits and sample games pass", () => {
+    for (const g of ["_kits/platformer", "_kits/arena", "_kits/open-world", "mp-smoke", "smoke"]) {
+      assert.deepEqual(checkPartyProject(join(REPO, "games", g)), { ok: true }, g);
+    }
+  });
+});
+
+describe("godot spawn lint", () => {
+  test("catches a raw process.env spawn, a spawn with no env, and a hand-made env", () => {
+    const bad = [
+      `spawn(this.o.godot, ["--headless"], { env: { ...process.env, X: "1" } });`,
+      `execFile(godot, args, { encoding: "utf8" }, cb);`,
+      `spawnSync(godotBin, ["--import"], { env: { HOME: "/tmp" } });`,
+      `child = spawn(spec.cmd, args, {\n  cwd: spec.cwd,\n  env: { ...process.env },\n});`,
+      `spawn(opts.godot, [a, b]);`,
+    ];
+    for (const src of bad) assert.equal(lintSource("x.ts", src).length, 1, src);
+    assert.match(lintSource("x.ts", bad[0]!)[0]!.problem, /process\.env/);
+  });
+
+  test("passes godotEnv spawns and ignores non-Godot commands", () => {
+    const good = [
+      `spawn(this.o.godot, ["--headless"], { stdio: "pipe", env: genv.env });`,
+      `execFile(godot, args, { timeout: 1, env: env.env }, cb);`,
+      `spawn(spec.cmd, args, { env: godotEnv(spec.env, { home }).env });`,
+      `spawnSync("git", ["status"], { env: { ...process.env } });`,
+      `spawnSync(join(ci, "install-godot.sh"), [], { encoding: "utf8" });`,
+      `const m = /godot/.exec(text);`,
+    ];
+    for (const src of good) assert.deepEqual(lintSource("x.ts", src), [], src);
+  });
+
+  test("no server source starts Godot with the app's env", () => {
+    const findings = lintServer(REPO);
+    assert.deepEqual(findings.map((f) => `${f.file}:${f.line} ${f.call}: ${f.problem}`), []);
+  });
+});

@@ -26,7 +26,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFile
 import { join, normalize, resolve as resolvePath } from "node:path";
 import express from "express";
 import type { WorldReload } from "@buildparty/protocol";
-import type { GameManager, ReloadHook, StartRequest } from "../../gamehost/src/index.ts";
+import { checkPartyProject, godotEnv, type GameManager, type ReloadHook, type StartRequest } from "../../gamehost/src/index.ts";
 import { LiveReload, type ReloadRequest, type ReloadResult } from "../../livereload/src/index.ts";
 import { GameQueues, liveReloadTarget, type LiveTarget } from "../../mergequeue/src/index.ts";
 
@@ -397,10 +397,19 @@ export class LiveWorlds {
     rmSync(out, { recursive: true, force: true });
     mkdirSync(out, { recursive: true });
     cpSync(src, tmp, { recursive: true });
+    const log = join(`${out}.export.log`);
+    // T-26b: an export is an editor run (@tool scripts and editor plugins execute): refuse those, and no app secrets.
+    const safe = checkPartyProject(tmp);
+    if (!safe.ok) {
+      writeFileSync(log, `${safe.reason}\n`);
+      this.log(`web export ${out}: refused: ${safe.reason}`);
+      rmSync(tmp, { recursive: true, force: true });
+      return false;
+    }
+    const genv = godotEnv();
     try {
-      const log = join(`${out}.export.log`);
       const code = await new Promise<number | null>((done) => {
-        const child = spawn(this.o.godot, ["--headless", "--path", tmp, "--export-release", "Web", join(out, "index.html")], { stdio: ["ignore", "pipe", "pipe"] });
+        const child = spawn(this.o.godot, ["--headless", "--path", tmp, "--export-release", "Web", join(out, "index.html")], { stdio: ["ignore", "pipe", "pipe"], env: genv.env });
         let text = "";
         child.stdout.on("data", (d) => (text += d));
         child.stderr.on("data", (d) => (text += d));
@@ -417,6 +426,7 @@ export class LiveWorlds {
       return ok;
     } finally {
       rmSync(tmp, { recursive: true, force: true });
+      genv.dispose();
     }
   }
 
