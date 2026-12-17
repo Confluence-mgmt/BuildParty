@@ -257,3 +257,29 @@ test("stub buddy greets and echoes through the link; messages fit the protocol",
   assert.ok(ServerMessage.safeParse(msg).success);
   store.close();
 });
+
+test("protocol 2 restore (T-15): version 1 client messages and string-ref cards replay from the event log", async () => {
+  const { cardLinks } = await import("@buildparty/board");
+  const path = tmpDb();
+  const store = new Store(path);
+  const { party, hostMemberId } = newParty(store, 1000); // no snapshot: every event replays
+  party.apply("join", { id: "m_b", name: "Ben" });
+  party.apply("client", { actorId: hostMemberId, message: { v: 1, type: "start-phase", phase: "ideate" } });
+  party.apply("addCard", { id: "c0", authorId: "m_b", kind: "pitch", title: "Base", oneLine: "the base" });
+  party.apply("addCard", { id: "c1", authorId: "m_b", kind: "idea", title: "Add", oneLine: "an add-on", refs: ["to:" + hostMemberId, "card:c0"] });
+  party.apply("client", { actorId: "m_b", message: { v: 1, type: "vote", cardId: "c0", value: 1 } });
+  party.apply("addCard", { id: "c2", authorId: "m_b", kind: "idea", title: "New", oneLine: "typed", links: [{ kind: "card", value: "c0" }] });
+  const want = structuredClone(party.state);
+  for (const m of want.members) m.connected = false;
+  store.close();
+
+  const again = new Store(path);
+  assert.equal(again.load(party.id)!.events.length, 6, "all six events replay (none in a snapshot)");
+  const restored = Party.restore(again, party.id, 1000)!;
+  assert.deepEqual(restored.replayErrors, []);
+  assert.deepEqual(restored.state, want);
+  assert.equal(restored.state.cards[0].votes.m_b, 1, "the version 1 vote replayed");
+  assert.deepEqual(cardLinks(restored.state.cards[1]), [{ kind: "member", value: hostMemberId }, { kind: "card", value: "c0" }]);
+  assert.deepEqual(cardLinks(restored.state.cards[2]), [{ kind: "card", value: "c0" }]);
+  again.close();
+});

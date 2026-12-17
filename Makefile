@@ -114,7 +114,7 @@ buddy-test:
 	cd server/agents/buddy && npm run typecheck && npm test
 
 # Live: real Haiku and Sonnet, two friends, under $1. Skips without ANTHROPIC_API_KEY.
-# Not yet a harness-live.yml suite (.github is outside T-12): T-15 adds `suite: buddy`.
+# Also harness-live.yml `suite: buddy` (T-15).
 buddy-live:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
@@ -131,8 +131,7 @@ director-test:
 	cd server/agents/director && npm run typecheck && npm test
 
 # Live: real Opus merges, inspire pitches and the GameSoul brief, under $2.
-# Skips without ANTHROPIC_API_KEY. Not yet a harness-live.yml suite (.github is
-# outside T-13).
+# Skips without ANTHROPIC_API_KEY. Also harness-live.yml `suite: director` (T-15).
 director-live:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
@@ -150,7 +149,7 @@ producer-test:
 	cd server/agents/producer && npm run typecheck && npm test
 
 # Live: real Sonnet (Art Director) and Opus (Producer), three friends, capped at $1.
-# Skips without ANTHROPIC_API_KEY. Not yet a harness-live.yml suite (.github is outside T-14).
+# Skips without ANTHROPIC_API_KEY. Also harness-live.yml `suite: producer` (T-15).
 producer-live:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)

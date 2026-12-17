@@ -21,7 +21,8 @@ export const BUDDY_FLOOR_USD = 0.25;
  */
 export function buddyCapUsd(budgetUsd: number, members: number): number {
   const share = (Math.max(0, budgetUsd) * BUDDY_SHARE) / Math.max(1, members);
-  return Math.max(BUDDY_FLOOR_USD, Math.round(share * 100) / 100);
+  // Whole cents, rounded down so the buddies never get more than their share (above the floor).
+  return Math.max(BUDDY_FLOOR_USD, Math.floor(share * 100) / 100);
 }
 
 export interface HubOptions {

@@ -388,7 +388,7 @@ export class Buddy {
     }
     const res = await this.apply({
       type: "addCard",
-      input: { authorId: this.memberId, kind: draft.kind, title: draft.title, oneLine: draft.oneLine, links: draft.links ?? [] },
+      input: { authorId: this.memberId, kind: draft.kind, title: draft.title, oneLine: draft.oneLine, links: draftLinks(draft) },
     });
     this.rec.data.draft = undefined;
     this.set(draft.then);
@@ -659,3 +659,12 @@ export function fallbackPitch(a: { pitch: string; coreLoop: string }): { title: 
 }
 
 export { STEP_ORDER };
+
+/** A draft's typed links; a draft saved before protocol 2 had string refs (`card:<id>`, `to:<memberId>`). */
+export function draftLinks(draft: { links?: CardLink[]; refs?: string[] }): CardLink[] {
+  if (draft.links) return draft.links;
+  return (draft.refs ?? []).flatMap((r): CardLink[] => {
+    const m = /^(card|to):(.+)$/.exec(r);
+    return m ? [{ kind: m[1] === "to" ? "member" : "card", value: m[2] }] : [];
+  });
+}
