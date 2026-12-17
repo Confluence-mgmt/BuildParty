@@ -26,6 +26,8 @@ export interface ExportDeps {
   ensureRoom: (partyId: string) => Promise<PartyRoom | undefined>;
   /** Extra rule (T-29 visibility): true lets anyone export that game. */
   allow?: (gameId: string, req: Request) => boolean;
+  /** T-29: how recipe files are rewritten for someone allowed only by `allow` (not the party): scrubbed. */
+  publicRecipe?: (path: string, body: Buffer) => Buffer;
   perMinute?: number;
   /** Exports running at once on this server (default 2); more get 503. */
   concurrent?: number;
@@ -48,18 +50,20 @@ export function mountExport(app: express.Application, d: ExportDeps): void {
     // Only a party linked to the game learns more than 403 (not even whether it exists).
     const refuse = () => void res.status(403).json({ error: "only the party that made this game can download it" });
     if (!publicOk && (!member || !exists)) return refuse();
-    let ok = publicOk;
-    if (!ok) {
+    let party = false;
+    if (member && exists) {
       const worked = (d.games.meta(id).parties ?? []).includes(partyId);
       const room = worked ? undefined : await d.ensureRoom(partyId);
-      ok = worked || (room?.party.state.party.gameSlug === id && !(d.games.meta(id).parties ?? []).length);
+      party = worked || (room?.party.state.party.gameSlug === id && !(d.games.meta(id).parties ?? []).length);
     }
+    const ok = party || publicOk;
     if (!ok) return void res.status(403).json({ error: "only the party that made this game can download it" });
     if (!limit.take(partyId || req.ip || "?")) return void res.status(429).json({ error: "too many downloads, try again in a minute" });
     if (running >= maxRunning) return void res.status(503).json({ error: "the server is busy making other downloads, try again in a minute" });
     running++;
     try {
-      const r = await exportGame(d.games, id, version);
+      // Only the party gets its recipe as written; everyone else gets it scrubbed like the Recipe tab.
+      const r = await exportGame(d.games, id, version, party ? {} : { recipeFile: d.publicRecipe ?? (() => Buffer.alloc(0)) });
       res.set({
         "content-type": "application/zip",
         "content-disposition": `attachment; filename="${r.filename}"`,

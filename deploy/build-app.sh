@@ -16,8 +16,8 @@ for dir in server/harness server/gates server/flow; do
   [ -f "$dir/package.json" ] && (cd "$dir" && npmci --omit=dev)
 done
 
-echo "== agents, asset router, accounts and game store the party server runs (T-12..T-14, T-16, T-21, T-25, T-27, T-28, T-31)"
-for dir in server/assets server/auth server/gamestore server/safety server/agents/buddy server/agents/director server/agents/producer server/agents/feedback server/agents/callout; do
+echo "== agents, asset router, accounts, game store, gallery and safety the party server runs (T-12..T-14, T-16, T-21, T-25, T-27, T-28, T-29, T-31)"
+for dir in server/assets server/auth server/gamestore server/gallery server/safety server/agents/buddy server/agents/director server/agents/producer server/agents/feedback server/agents/callout; do
   [ -f "$dir/package.json" ] && (cd "$dir" && npmci --omit=dev)
 done
 

@@ -40,6 +40,8 @@ import {
   LocalPreview,
   Playtest,
   sprintPlan,
+  tagFor,
+  versionFolder,
   type PreviewDeployer,
   type Proposal,
   type SprintModel,
@@ -762,7 +764,7 @@ export class PartyAgents implements BuddyGateway {
       gameDir,
       slug,
       store: new FileFeedbackStore(join(config.gamesDir, "..", "playtests", `${slug}.json`)),
-      preview: this.deps.preview ?? new LocalPreview(config.playDir),
+      preview: storedPreview(this.deps.preview ?? new LocalPreview(config.playDir), this.deps.gameStore, config.playDir, (l) => this.log(l)),
       lanes: () => {
         const focus = new Map((this.realize?.plan?.lanes ?? []).map((l) => [l.id, l.focus]));
         return this.link.board().lanes.map((l) => ({ id: l.id, name: l.name, focus: focus.get(l.id) }));
@@ -815,4 +817,26 @@ export function storeCommits(run: HarnessRunner, games: GameStore | undefined, l
 
 export function partyAgents(deps: AgentDeps): BuddyGatewayFactory {
   return (partyId) => new PartyAgents(partyId, deps);
+}
+
+/**
+ * T-29: a frozen playtest version's build also goes into the game store's
+ * object store (bp-v<n>), where the gallery publishes it from. A failure to
+ * store it only logs: the playtest itself goes on (publishing copies the
+ * party folder later if it is still there).
+ */
+export function storedPreview(inner: PreviewDeployer, games: GameStore | undefined, playDir: string, log: (l: string) => void = () => undefined): PreviewDeployer {
+  if (!games?.objects) return inner;
+  return {
+    async deploy(i) {
+      const r = await inner.deploy(i);
+      try {
+        if (games.exists(i.slug)) await games.saveBuild(i.slug, tagFor(i.version), join(playDir, versionFolder(i.slug, i.version)));
+      } catch (e) {
+        log(`could not store the build of ${i.slug} v${i.version}: ${(e as Error).message}`);
+      }
+      return r;
+    },
+    restore: inner.restore ? (x) => inner.restore!(x) : undefined,
+  };
 }
