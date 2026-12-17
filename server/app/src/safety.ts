@@ -32,7 +32,7 @@ export function createSafetyFor(d: SafetyDeps): Safety {
   return createSafety({
     sqlite: d.store.sqlite as unknown as Parameters<typeof createSafety>[0]["sqlite"],
     auth: d.accounts,
-    classifier: d.classifier ?? safetyClassifier(d.config.models),
+    classifier: d.classifier ?? safetyClassifier(d.config.safetyModels ?? d.config.models),
     gallery: d.gallery,
     describe: d.describe,
     isPartyHost: (partyId, token) => d.store.hasParty(partyId) && d.store.isHostToken(partyId, token),

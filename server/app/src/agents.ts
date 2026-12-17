@@ -870,7 +870,14 @@ export class PartyAgents implements BuddyGateway {
       gameDir,
       slug,
       store: new FileFeedbackStore(join(config.gamesDir, "..", "playtests", `${slug}.json`)),
-      preview: storedPreview(this.deps.preview ?? new LocalPreview(config.playDir), this.deps.gameStore, config.playDir, (l) => this.log(l)),
+      // T-33: the frozen version's page is built from the frozen game (changes since the build, such as
+      // requests and call-outs that went live, are in it), then stored for the gallery.
+      preview: storedPreview(
+        this.deps.preview ?? rebuiltPreview(new LocalPreview(config.playDir), (i) => this.builder.publish({ gameDir: i.gameDir, slug: i.slug, board: this.link.board(), playDir: config.playDir }), (l) => this.log(l)),
+        this.deps.gameStore,
+        config.playDir,
+        (l) => this.log(l),
+      ),
       lanes: () => {
         const focus = new Map((this.realize?.plan?.lanes ?? []).map((l) => [l.id, l.focus]));
         return this.link.board().lanes.map((l) => ({ id: l.id, name: l.name, focus: focus.get(l.id) }));
@@ -935,6 +942,27 @@ export function storeCommits(run: HarnessRunner, games: GameStore | undefined, l
 
 export function partyAgents(deps: AgentDeps): BuddyGatewayFactory {
   return (partyId) => new PartyAgents(partyId, deps);
+}
+
+/**
+ * T-33: builds the game again (the party's builder: the web export, or the
+ * dry page) before the version's page is copied, so a frozen version plays
+ * what was frozen, not the game as it was at the last plan build. A failed
+ * rebuild only logs: the last build's page is frozen instead, as before.
+ */
+export function rebuiltPreview(inner: PreviewDeployer, rebuild: (i: { gameDir: string; slug: string }) => Promise<{ ok: boolean; detail?: string }>, log: (l: string) => void = () => undefined): PreviewDeployer {
+  return {
+    async deploy(i) {
+      try {
+        const r = await rebuild(i);
+        if (!r.ok) log(`rebuild of ${i.slug} for v${i.version}: ${r.detail ?? "not ok"}`);
+      } catch (e) {
+        log(`could not rebuild ${i.slug} for v${i.version}: ${(e as Error).message}`);
+      }
+      return inner.deploy(i);
+    },
+    restore: inner.restore ? (x) => inner.restore!(x) : undefined,
+  };
 }
 
 /**

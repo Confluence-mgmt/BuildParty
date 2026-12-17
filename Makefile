@@ -1,4 +1,4 @@
-.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test world-e2e live-world-live licenses-test obs-test backup-test
+.PHONY: check lint test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test world-e2e live-world-live licenses-test obs-test backup-test remix-e2e remix-live
 
 check: lint test
 
@@ -283,6 +283,30 @@ world-e2e: app-test-deps
 live-world-live:
 	@test -n "$$ANTHROPIC_API_KEY" || (echo "live-world-live needs ANTHROPIC_API_KEY" >&2; exit 1)
 	BP_WORLD_LIVE=1 $(MAKE) world-e2e
+
+# T-33 (M4 done): two friend groups publish, discover, remix and republish,
+# end to end. The party server as `npm start` wires it (fake models, $0; a
+# scripted lane agent), real Godot for every web build, the remix's world and
+# its live patch; five browsers (an admin, group A on desktops, group B's
+# guest on a phone and a friend on desktop): passkeys, publish, gallery play,
+# recipe, remix, live change, republish, credit chain, export import,
+# unpublish, reports, restore. Videos and screenshots in
+# app/web/test-results/remix-e2e/. CI job `remix-e2e`.
+remix-e2e: app-test-deps
+	for d in server/assets server/auth server/worlds server/gamestore server/gamehost server/livereload server/mergequeue server/gallery server/safety server/remix app/web; do \
+	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
+	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
+	cd app/web && VITE_PARTY_SERVER= npx vite build >/dev/null
+	cd app/web && GODOT=$$(../../scripts/ci/install-godot.sh --templates) npx playwright test -c playwright.remix.config.ts --trace off
+
+# T-33 live variant (manual, Mike-funded, never in CI): the same two-group
+# e2e, but Gus's asked change is made by the real harness with a Claude worker
+# (at most $1.50, 2 attempts) and both publishes run the real Haiku safety
+# checks (well under $1). Under $10 in all. The party chat stays scripted.
+# Needs ANTHROPIC_API_KEY; harness-live suite `remix`.
+remix-live:
+	@test -n "$$ANTHROPIC_API_KEY" || (echo "remix-live needs ANTHROPIC_API_KEY" >&2; exit 1)
+	BP_REMIX_LIVE=1 $(MAKE) remix-e2e
 
 # Run the party server locally on :2567 (SQLite in server/app/data/).
 app:

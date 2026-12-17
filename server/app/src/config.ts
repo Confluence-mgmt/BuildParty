@@ -29,6 +29,12 @@ export interface Config {
    * a key, else none.
    */
   models: ModelMode;
+  /**
+   * T-33: the publish safety classifier's models (SAFETY_MODELS, same values;
+   * default: `models`). The remix-live e2e runs the real Haiku checks while the
+   * party chat stays scripted.
+   */
+  safetyModels?: ModelMode;
   /** T-15: Director waits (pitches, votes, review) and each realize question, in ms. */
   waits: { pitchMs: number; voteMs: number; reviewMs: number; questionMs: number };
   /** T-27: account ids that are admins (ADMIN_ACCOUNT_IDS, comma separated). Nothing else makes an admin. */
@@ -63,6 +69,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     gamesDir: resolve(env.GAMES_DIR || join(dataDir, "games")),
     playDir: resolve(env.PLAY_DIR || join(dataDir, "play")),
     models: models(env.BUILDPARTY_MODELS, !!env.ANTHROPIC_API_KEY),
+    ...(env.SAFETY_MODELS ? { safetyModels: models(env.SAFETY_MODELS, !!env.ANTHROPIC_API_KEY) } : {}),
     // [guess] 5, 3 and 5 minutes for the Director (T-13), 60 s per realize question (T-14); the host can skip.
     waits: {
       pitchMs: int("PITCH_WAIT_MS", env.PITCH_WAIT_MS, 5 * 60_000),

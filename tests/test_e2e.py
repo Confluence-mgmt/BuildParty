@@ -119,7 +119,7 @@ class M2LiveSuitesTest(unittest.TestCase):
 
     def test_only_godot_suites_install_godot(self) -> None:
         # T-26: the world suite runs real Godot worlds too.
-        self.assertIn("""NEEDS_GODOT: ${{ contains(fromJSON('["gates", "harness", "all", "world"]'), inputs.suite) }}""", self.text)
+        self.assertIn("""NEEDS_GODOT: ${{ contains(fromJSON('["gates", "harness", "all", "world", "remix"]'), inputs.suite) }}""", self.text)
 
     def test_world_suite_is_manual_and_capped(self) -> None:
         """T-26: `world` runs make live-world-live (under $10), only by hand, never in ci."""
@@ -197,3 +197,27 @@ class WorldE2eJobTest(unittest.TestCase):
         makefile = (ROOT / "Makefile").read_text()
         self.assertIn("playwright.world.config.ts", makefile)
         self.assertIn("install-godot.sh --templates", makefile)
+
+
+class RemixE2eJobTest(unittest.TestCase):
+    """T-33: the two-group publish and remix e2e is a CI job inside the `ci` gate; its live variant is manual."""
+
+    def test_remix_e2e_job_feeds_ci(self) -> None:
+        ci = (WF / "ci.yml").read_text()
+        self.assertRegex(ci, r"(?m)^  remix-e2e:$")
+        self.assertIn("run: make remix-e2e", ci)
+        self.assertRegex(ci, r"needs: \[[^\]]*\bremix-e2e\b[^\]]*\]")
+        self.assertIn("app/web/test-results/remix-e2e/videos/", ci)
+        makefile = (ROOT / "Makefile").read_text()
+        self.assertIn("playwright.remix.config.ts", makefile)
+        self.assertRegex(makefile, r"(?m)^remix-e2e: app-test-deps$")
+
+    def test_remix_suite_is_manual_and_capped(self) -> None:
+        live = (WF / "harness-live.yml").read_text()
+        makefile = (ROOT / "Makefile").read_text()
+        self.assertRegex(triggers(live), r"options: \[[^\]]*\bremix\b")
+        self.assertIn('remix) targets="remix-live"; cost="under \\$10"', live)
+        self.assertIn('"world", "remix"]', live)
+        self.assertRegex(makefile, r"(?m)^remix-live:$")
+        self.assertIn("BP_REMIX_LIVE=1 $(MAKE) remix-e2e", makefile)
+        self.assertNotIn("remix-live", (WF / "ci.yml").read_text())
