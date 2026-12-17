@@ -463,7 +463,11 @@ from one sentence.
   not touch. For T-21: point at nodes by their `bp_id` meta (`coin_5_7`,
   `enemy_12`, `beacon_0`, `player_<peer id>`). For T-24: the state is a
   plain Dictionary with `kit` and `version`; players are keyed by display
-  name and restored when they rejoin. For T-22: kits take the same server
+  name and restored when they rejoin; set_state returns false (changing
+  nothing) on a client or for malformed data, so T-24b's Persist fallback
+  can try the next save. T-24b: Persist's README says players are not part of
+  the state, but the kits keep players by name on purpose (stats come back on
+  rejoin); keep that or drop `players` in a STATE_VERSION 2. For T-22: kits take the same server
   flags as mp-smoke (`--server --port --token`), clients `--url`, `--name`,
   or `?server=&token=&name=` on the web.
 - **Kit follow-ups (not done in T-19).** Platformer: boss tile skipped (not
