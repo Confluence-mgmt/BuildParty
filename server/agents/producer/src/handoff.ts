@@ -4,6 +4,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseGameSoul } from "../../../flow/src/outputs.ts";
+import type { GameSoul } from "../../../flow/src/types.ts";
 import type { IdeateResult } from "./types.ts";
 
 /** Every ideate field from a GameSoul.md; `fallbackPitch` fills a missing pitch. */
@@ -16,6 +17,10 @@ export function ideateFromGameSoul(md: string, fallbackPitch: string): IdeateRes
   if (s.tone) out.tone = s.tone;
   if (s.scope?.size) out.scope = s.scope.size;
   if (s.later.length) out.later = s.later;
+  // T-15b: the Director's own lines, which realize used to regenerate.
+  if (s.winCondition) out.winCondition = s.winCondition;
+  if (s.notThis) out.notThis = s.notThis;
+  if (s.playerCount?.max) out.online = s.playerCount.max > 1;
   return out;
 }
 
@@ -24,4 +29,19 @@ export function ideateFromGameDir(gameDir: string, fallbackPitch: string): Ideat
   const file = join(gameDir, ".buildparty", "GameSoul.md");
   if (!existsSync(file)) return { pitch: fallbackPitch };
   return ideateFromGameSoul(readFileSync(file, "utf8"), fallbackPitch);
+}
+
+/**
+ * T-15b: realize's GameSoul keeps the Director's win condition, and its
+ * "Not this" line when realize settled the same solo/online mode (that line
+ * describes the player count, which realize may change). Returns the soul
+ * unchanged (same object) when there is nothing to carry.
+ */
+export function carryDirectorLines(soul: GameSoul, ideate: IdeateResult): GameSoul {
+  const out = { ...soul };
+  const ok = (v: string | undefined) => typeof v === "string" && v.length >= 5 && v.length <= 200;
+  if (ok(ideate.winCondition)) out.winCondition = ideate.winCondition!;
+  const online = (soul.playerCount?.max ?? 1) > 1;
+  if (ok(ideate.notThis) && ideate.online !== undefined && ideate.online === online) out.notThis = ideate.notThis!;
+  return out.winCondition === soul.winCondition && out.notThis === soul.notThis ? soul : out;
 }

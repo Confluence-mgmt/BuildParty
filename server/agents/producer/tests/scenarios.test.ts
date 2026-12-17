@@ -9,7 +9,7 @@ import { DIRECTOR } from "@buildparty/protocol";
 import { FakeArtDirectorModel, FakeProducerModel } from "../src/fake.ts";
 import type { StyleOption } from "../src/art-director.ts";
 import { REALIZE_STEPS } from "../src/realize.ts";
-import { allVote, assertEnd, FRIENDS, newSession, TestLink } from "./helpers.ts";
+import { allVote, assertEnd, FRIENDS, IDEA, newSession, TestLink } from "./helpers.ts";
 
 const STYLES: Omit<StyleOption, "id">[] = [
   {
@@ -252,5 +252,28 @@ describe("realize together scenarios", () => {
     assert.doesNotMatch(plan.tasks.find((t) => t.laneId === "player")!.task, /Group note/);
     await s.approve("m2");
     assertEnd(link, s, gameDir);
+  });
+
+  it("T-15b: the Director's win condition and not-this line survive realize (not regenerated)", async () => {
+    const win = "Light every lantern in the cave before the last firefly falls asleep.";
+    const not = "Not a combat game: no enemies, nobody loses, one cozy cave.";
+    const souls: string[] = [];
+    for (const online of [true, false]) {
+      const link = new TestLink(FRIENDS);
+      const { s, gameDir } = newSession(link, { ideate: { ...IDEA, winCondition: win, notThis: not, online } });
+      await s.start();
+      await allVote(s, link, "ok");
+      await s.approve("m2");
+      await s.approve("m3");
+      assertEnd(link, s, gameDir);
+      const soul = readFileSync(join(gameDir, ".buildparty/GameSoul.md"), "utf8");
+      assert.match(soul, new RegExp(`\\*\\*Win condition:\\*\\* ${win}`), "the Director's win condition is kept");
+      const plan = readFileSync(join(gameDir, ".buildparty/plan.json"), "utf8");
+      assert.ok(plan.includes(win), "the build plan's win-screen task uses it too");
+      souls.push(soul);
+    }
+    // "Not this" depends on solo or online play, which realize may change: kept only when realize agrees.
+    const kept = souls.filter((m) => m.includes(`**Not this:** ${not}`));
+    assert.equal(kept.length, 1, "the not-this line is kept exactly when the player mode still matches");
   });
 });

@@ -197,6 +197,7 @@ export function validatePitches(list: unknown): PitchOut[] | null {
 
 /** The leader's base plus accepted suggestions, as one merged card. */
 export function foldInHeuristic(base: PitchIn, accepted: PitchIn[]): PitchOut {
+  if (!accepted.length) return { title: clip(`${base.title}, the group cut`, TITLE_MAX), oneLine: clip(base.oneLine, LINE_MAX) };
   const extra = accepted.map((a) => lowerFirst(clip(a.oneLine.replace(/[.!]$/, ""), 80)));
   return {
     title: clip(`${base.title}, the group cut`, TITLE_MAX),
