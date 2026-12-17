@@ -138,6 +138,7 @@ class FlyConfigTest(unittest.TestCase):
         self.assertTrue(http["auto_start_machines"])
         self.assertEqual(http["min_machines_running"], 0)
         self.assertEqual(http["checks"][0]["path"], "/health")
+        self.assertEqual(cfg["env"]["PUBLIC_URL"], f"https://{cfg['app']}.fly.dev", "invite links follow the app name")
         self.assertIn("--ha=false", (DEPLOY / "fly-deploy.sh").read_text(), "one machine, not two")
 
 

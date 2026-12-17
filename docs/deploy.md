@@ -84,9 +84,10 @@ the app and the volume itself on its first run.
 The workflow runs only on `main` (a manual run on another branch is
 skipped). The flyctl installer is Fly's own
 `superfly/flyctl-actions/setup-flyctl@master`, as Fly's docs show; it is
-unpinned, runs before the token is in any step's env, and only the Deploy
-step receives the token. Pin it to a commit SHA for stricter supply-chain
-control.
+unpinned. Only the Deploy step has the token in its env, but a compromised
+action could swap the flyctl binary that receives it, so use an app-scoped
+deploy token (step 3) in a main-only environment (step 4). Pin the action to
+a commit SHA, or install a fixed flyctl version, for stricter control.
 
 ## Render
 

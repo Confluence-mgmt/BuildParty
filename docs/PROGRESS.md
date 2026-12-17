@@ -248,8 +248,9 @@ from one sentence.
   with a notice until **Mike adds `FLY_API_TOKEN` (optional, M2 works
   without it)**, as an environment secret of `production` limited to `main`;
   steps in `docs/deploy.md`. Fly region `gru` is a guess. The flyctl
-  installer action is unpinned (`@master`, as Fly documents); it never sees
-  the token.
+  installer action is unpinned (`@master`, as Fly documents); a compromised
+  action could swap the flyctl that receives the token, which is why the
+  token is an app-scoped deploy token in a main-only environment.
 
 ## Repo settings
 

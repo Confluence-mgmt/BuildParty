@@ -75,6 +75,7 @@ const server = createServer((req, res) => {
     res.writeHead(200, headers);
     stream.pipe(res);
   });
+  res.on("close", () => stream.destroy());
   stream.on("error", () => {
     if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain" });
     res.end();

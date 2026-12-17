@@ -37,8 +37,8 @@ jobs:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
         run: |
           if [ -n "$FLY_API_TOKEN" ]; then echo "has_token=true" >> "$GITHUB_OUTPUT"; else deploy/fly-deploy.sh; fi
-      # Fly's documented installer action. It runs before the token is in any
-      # step's env, but it is unpinned (@master): see docs/deploy.md.
+      # Fly's documented installer action, unpinned (@master). It has no token
+      # in its env, but it installs the flyctl that gets one: see docs/deploy.md.
       - name: Install flyctl
         if: steps.token.outputs.has_token == 'true'
         uses: superfly/flyctl-actions/setup-flyctl@master
