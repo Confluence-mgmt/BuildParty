@@ -227,7 +227,8 @@ test("gap 3: a job whose estimate does not fit in what is left waits and asks th
   assert.equal(b.view().waiting[0].usd, 1);
   const ask = said.find((s) => s.to === "m-host" && /waiting/.test(s.text));
   assert.ok(ask);
-  assert.match(ask!.text, /needs about \$1\.00 and only \$0\.10 of your \$10\.00 budget is left/);
+  assert.match(ask!.text, /it's bigger than what's left of this month's building\. Building pauses until [A-Z][a-z]+ 1, or upgrade your plan\./);
+  assert.doesNotMatch(ask!.text, /\$\s?\d|\bbudget|\bcosts?\b/i, "T-48: no money words");
   b.raise(10.5); // still not enough room for $1
   await tick();
   assert.equal(started, false);

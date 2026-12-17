@@ -4,15 +4,18 @@ Repo: Confluence-mgmt/BuildParty ONLY. Set BP_TASK=T-48. Allowed protected paths
 Can start now. Runs alongside T-34, T-26c and T-47. It only changes user-facing copy and components, not accounting.
 
 Files you own:
+
 - the app/web budget meter, plan approval and cost-preview components;
 - the buddy, director and producer prompt text that mentions cost;
 - a user-facing strings check.
 Leave server/budget/ accounting logic as it is (T-32c). Internal field names may stay.
 
 ## Mike's direction (Dec 17)
+
 Users don't want to think about a budget. The message is "your subscription covers it", and we show usage, not limits.
 
 ## Do
+
 1. **Remove money language from every player and host screen.**
    - No "budget", "$", "cost", "spend" or dollar estimates.
    - Plan approval says what will be built, how long it should take, and a light usage note ("uses about 3% of this month's building"), or nothing at all when the share is small.
@@ -24,10 +27,12 @@ Users don't want to think about a budget. The message is "your subscription cove
 5. **Strings check in `ci`.** Scan the app/web user-facing strings and the agent prompt templates. Fail on budget, $, cost or spend outside admin routes. Keep an allowlist file for legitimate uses.
 
 ## Tests
+
 - The strings check, with seeded violations caught.
 - Playwright on the plan approval and the meter at phone size, with screenshots in the PR.
 - Mocked buddy replies before a big job contain no money words.
 - An admin still sees dollars; a host doesn't.
 
 ## Done when
+
 - `ci` is green. The PR shows before and after screenshots. PROGRESS.md marks T-48 done.
