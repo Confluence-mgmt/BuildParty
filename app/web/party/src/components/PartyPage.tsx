@@ -4,7 +4,6 @@ import type { ClientMessage } from "@buildparty/protocol";
 import type { Connect, PartyLink } from "../net/connection";
 import { initialView, reducePartyView } from "../lib/partyState";
 import { loadSeat, saveSeat, type Seat } from "../lib/seat";
-import { NameForm } from "./JoinPage";
 import { PartyScreen, type Layout } from "./PartyScreen";
 
 const DESKTOP = "(min-width: 900px)";
@@ -25,22 +24,13 @@ function useLayout(): Layout {
 /** /party/:id: connects with this tab's seat and renders the lobby. */
 export function PartyPage({ connect }: { connect: Connect }) {
   const { id = "" } = useParams();
-  const [seat, setSeat] = useState<Seat | undefined>(() => loadSeat(id));
+  const [seat] = useState<Seat | undefined>(() => loadSeat(id));
   const layout = useLayout();
-  if (!seat) {
+  if (!seat?.memberToken && !seat?.hostToken && !seat?.inviteToken) {
     return (
       <div className="page narrow">
         <h1>Join the party</h1>
-        <p className="lead">Open the invite link your host sent you, or pick a name to rejoin.</p>
-        <NameForm
-          busy={false}
-          submitLabel="Join"
-          onSubmit={(name) => {
-            const s = { name };
-            saveSeat(id, s);
-            setSeat(s);
-          }}
-        />
+        <p className="lead">Open the invite link your host sent you to join this party.</p>
       </div>
     );
   }
@@ -69,10 +59,12 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
       connect(
         { partyId, ...seat, ...loadSeat(partyId) },
         {
-          onWelcome: live((w) => {
+          onWelcome: (w) => {
+            // Saved even if this connection was cancelled: the server seated us,
+            // and the next join must reclaim that seat, not take a new one.
             saveSeat(partyId, { ...loadSeat(partyId), name: seat.name, memberToken: w.memberToken, memberId: w.memberId });
-            dispatch({ type: "connected", me: w.memberId });
-          }),
+            if (!cancelled) dispatch({ type: "connected", me: w.memberId });
+          },
           onMessage: live((msg) => dispatch({ type: "server", msg })),
           onLeave: live((reason) => dispatch({ type: "disconnected", reason })),
         },
@@ -91,6 +83,11 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
     return () => {
       cancelled = true;
       clearTimeout(start);
+      if (link.current) {
+        // A consented leave ends the session: the next connect joins with the member token.
+        const { reconnectionToken: _gone, ...rest } = loadSeat(partyId) ?? { name: seat.name };
+        saveSeat(partyId, rest);
+      }
       link.current?.leave();
       link.current = undefined;
       clearTimeout(typingTimer.current);
