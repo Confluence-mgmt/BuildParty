@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import Database from "better-sqlite3";
-import { canView, type Role, type Viewer } from "../src/access.ts";
+import { canView, splitPlayTicket, withPlayTicket, type Role, type Viewer } from "../src/access.ts";
 import { GalleryStore, TakenDownError, type Published, type PublishInput } from "../src/store.ts";
 import { manifestOf } from "../src/routes.ts";
 
@@ -121,4 +121,37 @@ test("build hashes: recorded per version at publish; any changed byte changes th
   const store = new GalleryStore(new Database(":memory:"));
   store.publish(input("h", { build: a }));
   assert.deepEqual(store.get("h")!.versions[0]!.build, a);
+});
+
+test("T-32a play links: adds the ticket to same-site play links only, once", () => {
+    assert.equal(withPlayTicket("/play/g--v2/", "bpt1.a.b"), "/play/g--v2/_t/bpt1.a.b/");
+    assert.equal(withPlayTicket("/play/g", "T"), "/play/g/_t/T/");
+    assert.equal(withPlayTicket("/play/g/index.html?x=1#h", "T"), "/play/g/_t/T/index.html?x=1#h");
+    assert.equal(withPlayTicket("https://bp.example/play/g/", "T", "https://bp.example"), "https://bp.example/play/g/_t/T/");
+    assert.equal(withPlayTicket("https://evil.example/play/g/", "T", "https://bp.example"), "https://evil.example/play/g/", "never to another site");
+    assert.equal(withPlayTicket("//evil.example/play/g/", "T"), "//evil.example/play/g/");
+    assert.equal(withPlayTicket("https://x.pages.dev/smoke/", "T"), "https://x.pages.dev/smoke/");
+    assert.equal(withPlayTicket("/play/g/_t/OLD/", "T"), "/play/g/_t/OLD/");
+    assert.equal(withPlayTicket("/gallery/g", "T"), "/gallery/g");
+});
+
+test("T-32a play links: splits the ticket off the path", () => {
+    assert.deepEqual(splitPlayTicket(["g--v2", "_t", "T", "index.html"]), { segments: ["g--v2", "index.html"], ticket: "T" });
+    assert.deepEqual(splitPlayTicket(["g", "_t", "T"]), { segments: ["g"], ticket: "T" });
+    assert.deepEqual(splitPlayTicket(["g", "index.html"]), { segments: ["g", "index.html"], ticket: "" });
+    assert.deepEqual(splitPlayTicket(["g", "_t"]), { segments: ["g", "_t"], ticket: "" });
+});
+
+test("T-32a: a republish that narrows visibility or raises the level retires the old file URLs (build key)", () => {
+  const store = new GalleryStore(new Database(":memory:"));
+  const k0 = store.publish(input("vis", { visibility: "public" })).buildKey;
+  assert.equal(store.publish(input("vis", { visibility: "public", version: "bp-v3" })).buildKey, k0, "same audience: same key");
+  const k1 = store.publish(input("vis", { visibility: "link" })).buildKey;
+  assert.notEqual(k1, k0, "public to link-only");
+  const k2 = store.publish(input("vis", { visibility: "private" })).buildKey;
+  assert.notEqual(k2, k1, "link-only to private");
+  assert.equal(store.publish(input("vis", { visibility: "public" })).buildKey, k2, "widening keeps the key");
+  const k3 = store.publish(input("vis", { visibility: "public", contentLevel: "mature" })).buildKey;
+  assert.notEqual(k3, k2, "a higher content level");
+  assert.equal(store.get("vis")!.buildKey, k3, "stored");
 });

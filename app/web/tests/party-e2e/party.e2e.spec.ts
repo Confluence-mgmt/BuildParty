@@ -162,7 +162,8 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   await shot(ben, "08-built");
   await shot(cy, "08-built");
   const href = await cy.page.getByRole("link", { name: "Play the game" }).getAttribute("href");
-  expect(href).toMatch(/\/play\/[a-z0-9-]+\/$/);
+  // T-32a: Cy's own /play ticket rides in the link (a guest can open a private game's build).
+  expect(href).toMatch(/\/play\/[a-z0-9-]+\/_t\/bpt1\.[^/]+\/$/);
   const play = await cy.ctx.newPage();
   await play.goto(href!);
   await expect(play.getByText(/Dry build/)).toBeVisible();
@@ -177,7 +178,7 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
     await tab(p, "Board");
     await expect(ptPanel(p).getByRole("link", { name: "Play version 1" })).toBeVisible({ timeout: 20_000 });
   }
-  expect(await cy.page.getByRole("link", { name: "Play version 1" }).getAttribute("href")).toMatch(/--v1\/$/);
+  expect(await cy.page.getByRole("link", { name: "Play version 1" }).getAttribute("href")).toMatch(/--v1\/_t\/bpt1\.[^/]+\/$/);
   await shot(ana, "10-playtest");
   await shot(ben, "10-playtest");
   await ana.page.getByRole("button", { name: "End playtest" }).click();

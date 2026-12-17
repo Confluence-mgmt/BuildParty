@@ -209,3 +209,6 @@ export function signShotUrl(store: Store, url: string, ttlSeconds = SHOT_LINK_TT
   const signed = `${u.pathname}?${store.tickets.signPath(path, ttlSeconds, SHOT_LINK_ROUND_S)}`;
   return /^[a-z]+:\/\//i.test(url) ? `${u.origin}${signed}` : signed;
 }
+
+/** T-32a: the path a style-frame link is signed for (the Board keeps it, so it does not expire). */
+export const styleFramePath = (slug: string, file: string) => `/game-files/${slug}/.buildparty/style-frames/${file}`;

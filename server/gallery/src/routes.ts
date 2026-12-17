@@ -35,7 +35,7 @@ import { checkRepoPath, GAME_ID, isExported, NotFoundError, VERSION, type GameMe
 import { stubPublishChecks, type PublishChecks } from "./checks.ts";
 import { buildRecipe, findKey, funScore, genreOf, isText, nameOf, pitchOf, type PlaytestVersion, type Recipe } from "./recipe.ts";
 import { CONTENT_LEVELS, GalleryStore, newKey, SORTS, TakenDownError, VISIBILITIES, type BuildManifest, type ContentLevel, type Published, type Visibility } from "./store.ts";
-import { canView, levelFits, sameKey, type Access, type Role } from "./access.ts";
+import { canView, levelFits, PLAY_TICKET_SEGMENT, sameKey, splitPlayTicket, type Access, type Role } from "./access.ts";
 import { injectMeta } from "./meta.ts";
 
 export interface GalleryAccount {
@@ -61,6 +61,8 @@ export interface GalleryDeps {
     seatToken(partyId: string, token: string): boolean;
     /** Display name of a member of one of these parties. */
     memberName(partyIds: string[], memberId: string): string | undefined;
+    /** T-32a: the party a live /play ticket belongs to (signed, not expired, its token not revoked). */
+    ticketParty?(ticket: string): string | undefined;
   };
   /** Party builds (T-15/T-16 `<slug>--v<n>/`): copied into the object store at publish when the store has none. */
   playDir: string;
@@ -248,9 +250,14 @@ export function createGallery(d: GalleryDeps): Gallery {
   const viewerLevel = (req: Request): ContentLevel => d.viewerLevel?.(req) ?? "everyone";
 
   /** `canView` for this request (T-31b: the same rule as /play). */
-  const access = (req: Request, p: Published | undefined, version?: string): { access: Access; role?: Role } => {
+  const access = (req: Request, p: Published | undefined, version?: string, ticket = ""): { access: Access; role?: Role } => {
     if (!p) return { access: { ok: false, why: "not-found" } };
-    const role = roleOf(req, p.slug);
+    let role = roleOf(req, p.slug);
+    // T-32a: a party member's play link (no account needed).
+    if (!role && ticket) {
+      const partyId = d.parties.ticketParty?.(ticket);
+      if (partyId && partiesOf(p.slug).includes(partyId)) role = "maker";
+    }
     const key = typeof req.query.k === "string" ? req.query.k : undefined;
     return { access: canView({ role, key, level: viewerLevel(req) }, p, version), role };
   };
@@ -481,12 +488,19 @@ export function createGallery(d: GalleryDeps): Gallery {
     if (rel.includes("\0") || rel.includes("\\")) return noGame(res);
     rel = posix.normalize(`/${rel}`).replace(/^\/+/, "");
     if (rel === "" || rel.startsWith("..")) return noGame(res);
-    const segments = rel.split("/");
+    // T-32a: `<folder>/_t/<ticket>/...` is a member's play link; the ticket is checked below.
+    const split = splitPlayTicket(rel.split("/"));
+    const segments = split.segments;
+    const ticket = split.ticket;
     const folder = segments[0]!;
     const q = req.url.indexOf("?");
     const canonical = "/" + segments.map(encodeURIComponent).join("/") + (q >= 0 ? req.url.slice(q) : "");
+    if (ticket) res.set("referrer-policy", "no-referrer");
     const serveParty = () => {
-      if (segments.length === 1) return void res.redirect(302, `${req.baseUrl}/${encodeURIComponent(folder)}/${q >= 0 ? req.url.slice(q) : ""}`);
+      if (segments.length === 1) {
+        const t = ticket ? `${PLAY_TICKET_SEGMENT}/${encodeURIComponent(ticket)}/` : "";
+        return void res.redirect(302, `${req.baseUrl}/${encodeURIComponent(folder)}/${t}${q >= 0 ? req.url.slice(q) : ""}`);
+      }
       req.url = canonical;
       partyFiles(req, res, (err?: unknown) => (err ? next(err) : noGame(res)));
     };
@@ -496,7 +510,7 @@ export function createGallery(d: GalleryDeps): Gallery {
     if (!p) return serveParty();
     // "" = the party's current, unversioned build.
     const version = m[2] ? `bp-v${Number(m[2])}` : "";
-    const a = access(req, p, version);
+    const a = access(req, p, version, ticket);
     res.set(BUILD_HEADERS);
     if (!a.access.ok) {
       res.set("cache-control", "no-store");
