@@ -1,7 +1,13 @@
 // Shapes of the three output files. The JSON schemas in ../schema/ are the
 // contract; these types mirror them.
 
+/** The game engine (T-34). Files from before T-34 have no engine: they are Godot games. */
+export type Engine = "godot" | "roblox";
+export const DEFAULT_ENGINE: Engine = "godot";
+
 export interface GameSoul {
+  /** T-34: the engine the game is built with (the flow writes it; parseGameSoul reads "godot" when the line is missing). */
+  engine?: Engine;
   name: string;
   pitch: string;
   genre: string;
@@ -47,6 +53,8 @@ export interface PlanTask {
 
 export interface BuildPlan {
   version: 1;
+  /** T-34: the engine adapter the harness uses (missing in plans from before T-34: Godot). */
+  engine?: Engine;
   game: string;
   gameSoul: ".buildparty/GameSoul.md";
   styleBible: ".buildparty/style-bible.md";

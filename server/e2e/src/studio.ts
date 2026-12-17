@@ -22,6 +22,7 @@ import { writeOutputs } from "../../flow/src/outputs.ts";
 import { runScript } from "../../flow/src/script.ts";
 import type { BuildPlan } from "../../flow/src/types.ts";
 import type { HarnessResult } from "../../harness/src/types.ts";
+import { engineOf, getEngine } from "../../engines/registry.ts";
 
 export const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 
@@ -264,7 +265,7 @@ export async function studioNew(opts: StudioOptions, deps: StudioDeps): Promise<
   }
   const kit = sh("bash", ["-c", plan.kit.setup], repo);
   writeFileSync(join(outDir, "kit.log"), kit.output);
-  if (!kit.ok || !existsSync(join(gameDir, "project.godot"))) {
+  if (!kit.ok || !getEngine(engineOf(plan)).isGameDir(gameDir)) {
     return done(`copying the ${plan.kit.slug} kit failed:\n${tail(kit.output, 15)}`);
   }
   const norm = sh("python3", ["scripts/game/normalize.py", game], repo);

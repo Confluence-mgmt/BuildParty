@@ -21,11 +21,13 @@
  * BP_PLAY_BUILD=dry forces the dry page; =web needs Godot. Default: web when
  * GODOT (or BP_GODOT) is set, else dry.
  */
-import { spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { godotEngine } from "../../engines/godot/adapter.ts";
 import { DryPlayBuilder, type PlayBuilder } from "./agents.ts";
+
+// T-34: the export itself is Godot's, behind the engine adapter (server/engines/godot/webexport.ts).
+export { exportIsolated, exportWeb } from "../../engines/godot/webexport.ts";
 
 export interface WebPlayBuilderOptions {
   godot: string;
@@ -35,9 +37,6 @@ export interface WebPlayBuilderOptions {
   logDir?: string;
   log?: (line: string) => void;
 }
-
-/** Files a Web export must leave, else it failed. */
-const EXPORTED = ["index.html", "index.js", "index.wasm", "index.pck"];
 
 /** One export at a time per server (each is a full Godot editor process). */
 let queue: Promise<unknown> = Promise.resolve();
@@ -64,7 +63,10 @@ export class WebPlayBuilder implements PlayBuilder {
     if (!project) return dry;
     const t0 = Date.now();
     const logDir = this.o.logDir ?? join(dirname(input.playDir), "build-logs");
-    const r = await oneAtATime(() => exportWeb(this.o.godot, input.gameDir, out, this.o.timeoutMs ?? 300_000, join(logDir, `${input.slug}.export.log`), this.o.log));
+    const engine = godotEngine({ godot: this.o.godot });
+    const r = await oneAtATime(() =>
+      engine.export(input.gameDir, "web", out, { timeoutMs: this.o.timeoutMs ?? 300_000, logFile: join(logDir, `${input.slug}.export.log`), log: this.o.log }),
+    );
     const secs = ((Date.now() - t0) / 1000).toFixed(1);
     if (!r.ok) {
       this.o.log?.(`web build of ${input.slug} failed (${r.detail}); ${exported() ? "the last web build stays" : "the dry page stays"}`);
@@ -83,127 +85,6 @@ export class WebPlayBuilder implements PlayBuilder {
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
-  }
-}
-
-/** Only the folder's own `.git` and `build/`, not any file or folder of that name deeper down. */
-const skipTop = (root: string) => (p: string) => {
-  const rel = relative(root, p);
-  return rel !== ".git" && rel !== "build" && !rel.startsWith(`.git${sep}`) && !rel.startsWith(`build${sep}`);
-};
-
-/** The environment an export gets: no server secrets; its own home; the real data home (export templates). */
-function exportEnv(scratch: string): NodeJS.ProcessEnv {
-  const real = process.env.XDG_DATA_HOME || join(homedir(), ".local", "share");
-  return {
-    PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
-    LANG: "C.UTF-8",
-    HOME: join(scratch, "home"),
-    XDG_CONFIG_HOME: join(scratch, "home", ".config"),
-    XDG_CACHE_HOME: join(scratch, "home", ".cache"),
-    XDG_DATA_HOME: real,
-  };
-}
-
-const HAS_PRLIMIT = spawnSync("prlimit", ["--version"], { stdio: "ignore" }).status === 0;
-
-/**
- * Its own user and PID namespace (`unshare`), so the game's code cannot see
- * the server's process (`/proc/<server pid>/environ` holds every secret) and
- * everything it starts dies with it. Probed once; where the host forbids user
- * namespaces the export still runs with the scrubbed environment, and the
- * server says so at the first export (PROGRESS: a blocker before going public).
- */
-// setpriv drops every capability after the private /proc is mounted: without it the namespace's root could
-// unmount that /proc and see the host's again (and the server's environ, same uid on the host).
-const UNSHARE = ["unshare", "--user", "--map-root-user", "--pid", "--fork", "--mount-proc", "--", "setpriv", "--bounding-set=-all", "--inh-caps=-all", "--"];
-let isolated: boolean | undefined;
-/** Whether exports run in their own namespace on this host (probed on first use). */
-export function exportIsolated(): boolean {
-  return canIsolate();
-}
-const warned = new WeakSet<(l: string) => void>();
-function canIsolate(log?: (l: string) => void): boolean {
-  if (isolated === undefined) isolated = spawnSync(UNSHARE[0]!, [...UNSHARE.slice(1), "true"], { stdio: "ignore", timeout: 10_000 }).status === 0;
-  if (!isolated && log && !warned.has(log)) {
-    warned.add(log);
-    log("WARNING: web exports run without a private PID namespace (unshare refused): game code can read the server's process");
-  }
-  return isolated;
-}
-
-/**
- * Exports `gameDir` (on a copy: the folder is a live git worktree) to the web
- * and swaps the result into `out` only when every file is there. Scratch
- * folders sit next to `out` (same file system, so the swap is two renames,
- * never a copy) with a leading dot, which /play does not serve.
- */
-export async function exportWeb(godot: string, gameDir: string, out: string, timeoutMs: number, logFile: string, log?: (l: string) => void): Promise<{ ok: boolean; detail: string }> {
-  const parent = dirname(out);
-  mkdirSync(parent, { recursive: true });
-  const name = basename(out);
-  // Leftovers of an export that died mid-way.
-  for (const f of readdirSync(parent)) if (f.startsWith(`.${name}.`)) rmSync(join(parent, f), { recursive: true, force: true });
-  const scratch = mkdtempSync(join(parent, `.${name}.build-`));
-  const src = join(scratch, "game");
-  const dest = join(scratch, "web");
-  try {
-    cpSync(gameDir, src, { recursive: true, filter: skipTop(gameDir) });
-    mkdirSync(dest, { recursive: true });
-    mkdirSync(join(scratch, "home"), { recursive: true });
-    const args = ["--headless", "--path", src, "--export-release", "Web", join(dest, "index.html")];
-    // CPU seconds and file size caps (memory caps break Godot's large address-space reservations).
-    const capped = HAS_PRLIMIT ? ["prlimit", "--cpu=900", `--fsize=${2 * 1024 ** 3}`, "--", godot, ...args] : [godot, ...args];
-    const [cmd, ...argv] = canIsolate(log) ? [...UNSHARE, ...capped] : capped;
-    let text = "";
-    const code = await new Promise<number | null>((done) => {
-      // Its own process group: a timeout kills Godot and anything it started (which could hold our pipes open).
-      const child = spawn(cmd!, argv, { stdio: ["ignore", "pipe", "pipe"], env: exportEnv(scratch), detached: true });
-      const killAll = () => {
-        try {
-          process.kill(-child.pid!, "SIGKILL");
-        } catch {
-          /* gone */
-        }
-      };
-      child.stdout.on("data", (d) => (text = (text + d).slice(-200_000)));
-      child.stderr.on("data", (d) => (text = (text + d).slice(-200_000)));
-      let settled = false;
-      const finish = (c: number | null) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        killAll();
-        child.stdout.destroy();
-        child.stderr.destroy();
-        done(c);
-      };
-      const timer = setTimeout(() => {
-        text += "\n(killed: the export took too long)";
-        killAll();
-        setTimeout(() => finish(null), 2_000);
-      }, timeoutMs);
-      // On exit, not close: a leftover child can keep the pipes open forever. Give the pipes a moment to drain.
-      child.on("exit", (c) => setTimeout(() => finish(c), 500));
-      child.on("close", (c) => finish(c));
-      child.on("error", (e) => {
-        text += `\n${e.message}`;
-        finish(-1);
-      });
-    });
-    const missing = EXPORTED.filter((f) => !existsSync(join(dest, f)));
-    if (code !== 0 || missing.length) {
-      mkdirSync(dirname(logFile), { recursive: true });
-      writeFileSync(logFile, text);
-      return { ok: false, detail: `exit ${code}${missing.length ? `, no ${missing.join(", ")}` : ""}` };
-    }
-    rmSync(logFile, { force: true });
-    const old = join(scratch, "old");
-    if (existsSync(out)) renameSync(out, old);
-    renameSync(dest, out);
-    return { ok: true, detail: "ok" };
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
   }
 }
 
