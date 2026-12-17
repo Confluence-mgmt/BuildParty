@@ -24,6 +24,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { disagreeing, everyInstanceAgrees } from "./probe-check";
 
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
@@ -215,6 +216,8 @@ interface Probe {
   overlay: string;
   players: Record<string, { pos: [number, number]; vel: [number, number]; coins: number; member: string }>;
   tuning: { player_speed?: number; jump_velocity?: number; critter_speed?: number };
+  /** T-26b: each hero's and critter's own tuning; `tuning` is set only where they all agree. */
+  instances?: { player_speed?: number[]; jump_velocity?: number[]; critter_speed?: number[] };
   critter_on_screen: [number, number, string] | null;
   callout?: { active?: boolean; sent?: number };
 }
@@ -239,17 +242,26 @@ async function everyone(people: Person[], what: string, ok: (p: Probe) => boolea
   const end = Date.now() + timeout;
   while (Date.now() < end) {
     const s = serverProbe();
-    if (s && ok(s) && seenAt.server === undefined) seenAt.server = Date.now();
+    // T-26b: every hero and critter instance, not just the last one the probe read.
+    if (s && everyInstanceAgrees(s) && ok(s) && seenAt.server === undefined) seenAt.server = Date.now();
     for (const p of people) {
       if (seenAt[p.name] !== undefined) continue;
       const v = await probe(p);
-      if (v && ok(v)) seenAt[p.name] = Date.now();
+      if (v && everyInstanceAgrees(v) && ok(v)) seenAt[p.name] = Date.now();
     }
     if (Object.keys(seenAt).length === people.length + 1) return seenAt;
     await new Promise((r) => setTimeout(r, 150));
   }
-  const views = await Promise.all(people.map(async (p) => `${p.name}: ${JSON.stringify(await probe(p))}`));
-  throw new Error(`timed out waiting for ${what}\nserver: ${JSON.stringify(serverProbe())}\n${views.join("\n")}\n${log.slice(-30).join("\n")}`);
+  const views = await Promise.all(
+    people.map(async (p) => {
+      const v = await probe(p);
+      const off = v ? disagreeing(v) : [];
+      return `${p.name}: ${JSON.stringify(v)}${off.length ? `\n  instances that differ: ${off.join("; ")}` : ""}`;
+    }),
+  );
+  const sp = serverProbe();
+  const spOff = sp ? disagreeing(sp) : [];
+  throw new Error(`timed out waiting for ${what}\nserver: ${JSON.stringify(sp)}${spOff.length ? `\n  instances that differ: ${spOff.join("; ")}` : ""}\n${views.join("\n")}\n${log.slice(-30).join("\n")}`);
 }
 
 /** Opens "Join world" (a new tab with the party's own web build) and waits for this friend's hero in it. */
@@ -316,7 +328,9 @@ async function calloutCritter(p: Person, chip: string) {
     await p.game!.locator("canvas").first().focus();
     await p.game!.keyboard.press("c");
     await p.game!.waitForTimeout(200);
-    at = (await probe(p))?.critter_on_screen ?? at;
+    const armed = await probe(p);
+    const sentBefore = armed?.callout?.sent ?? 0;
+    at = armed?.critter_on_screen ?? at;
     expect(at, "a critter on Cy's screen").not.toBeNull();
     await p.game!.mouse.click(at![0], at![1]);
     await p.page.bringToFront();
@@ -325,7 +339,13 @@ async function calloutCritter(p: Person, chip: string) {
     const opened = await sheet.waitFor({ state: "visible", timeout: 10_000 }).then(() => true, () => false);
     if (!opened) {
       const s = await probe(p);
-      console.log(`[world-e2e] call-out try ${attempt}: no sheet (call-out ${JSON.stringify(s?.callout)}, overlay ${JSON.stringify(s?.overlay)})`);
+      const drops = await calloutDrops(p);
+      console.log(`[world-e2e] call-out try ${attempt}: no sheet (call-out ${JSON.stringify(s?.callout)}, overlay ${JSON.stringify(s?.overlay)}, drops ${JSON.stringify(drops)})`);
+      // T-26b: retry only a click that never reached the picker. The picker sent it and no sheet
+      // opened = the product lost a friend's call-out: that is a failure, not something to retry.
+      if ((s?.callout?.sent ?? 0) > sentBefore) {
+        throw new Error(`${p.name}'s call-out was sent by the game but the party tab opened no sheet (lost)\nprobe: ${JSON.stringify(s)}\ndrops: ${JSON.stringify(drops)}\n${log.slice(-30).join("\n")}`);
+      }
       expect(attempt, "Cy's call-out opened the sheet within 6 tries").toBeLessThan(6);
       if (s?.callout?.active) {
         await p.game!.bringToFront();
@@ -342,6 +362,20 @@ async function calloutCritter(p: Person, chip: string) {
   await shot(p, `callout-sheet-${chip.toLowerCase().replace(/\W+/g, "-")}`);
   await sheet.getByRole("button", { name: "Send call-out" }).click();
   await expect(sheet).toHaveCount(0);
+  await expectNoCalloutDrops([p]);
+}
+
+/** T-26b: call-outs the party tab dropped as "another world's" (src/lib/callout.ts noteCalloutDrop). */
+async function calloutDrops(p: Person): Promise<{ count: number; last?: unknown }> {
+  return (await p.page.evaluate(() => (window as unknown as { __bpCalloutDrops?: { count: number; last?: unknown } }).__bpCalloutDrops).catch(() => undefined)) ?? { count: 0 };
+}
+
+/** Every drop here is unexpected: each friend's party tab only ever sees its own party's world. */
+async function expectNoCalloutDrops(people: Person[]): Promise<void> {
+  for (const q of people) {
+    const d = await calloutDrops(q);
+    expect(d.count, `${q.name}'s party tab dropped ${d.count} call-out(s) as another world's: ${JSON.stringify(d.last)}`).toBe(0);
+  }
 }
 
 /** test.step, plus a timestamped line in the CI log (a run that hits the job limit still says where it was). */
@@ -358,6 +392,12 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
   const ben = await person(browser, "Ben", true);
   const cy = await person(browser, "Cy", false);
   const all = [ana, ben, cy];
+  // T-26b: the base build friends joined on (set in "Join world"); live changes keep it.
+  let joinedBase: string | undefined;
+  const stillOnJoinedBase = async () => {
+    expect(serverProbe()?.version.base, "the base friends joined on is unchanged: a live patch, not a silent restart").toBe(joinedBase);
+    await everyone(all, "still on the base they joined (live patches only)", (v) => v.version.base === joinedBase);
+  };
 
   await step("a party: start, join, pitch, vote, realize, a lane for Cy, approve, build", async () => {
     await ana.page.goto(BASE + "/");
@@ -436,6 +476,10 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
     const s = serverProbe()!;
     expect(s.tuning.jump_velocity).toBe(-560);
     expect(s.tuning.critter_speed).toBe(55);
+    // T-26b: the base build everyone joined on; a live change must keep it (a restart would not).
+    joinedBase = s.version.base;
+    expect(joinedBase, "the world reports its base build").toBeTruthy();
+    await everyone(all, "everyone on the base they joined", (v) => v.version.base === joinedBase);
     for (const p of all) await shot(p, "03-in-world", p.game);
   });
 
@@ -452,7 +496,8 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
     const s = serverProbe()!;
     patches = s.version.patches?.length ?? 0;
     expect(patches, "a live patch, not a restart").toBeGreaterThanOrEqual(1);
-    await everyone(all, "same version everywhere", (v) => (v.version.patches?.length ?? 0) === patches && v.version.base === s.version.base);
+    expect(s.version.base, "the base friends joined on is unchanged: a live patch, not a silent restart").toBe(joinedBase);
+    await everyone(all, "same version everywhere, on the base they joined", (v) => (v.version.patches?.length ?? 0) === patches && v.version.base === joinedBase);
     await tab(ana, "Board");
     await expect(ana.page.getByText(/Live update/).first()).toBeVisible({ timeout: 20_000 });
     for (const p of all) await shot(p, "04-jumps-higher", p.game);
@@ -466,6 +511,7 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
     const seenAt = await everyone(all, "slower critters everywhere", (v) => want.critter1(v.tuning));
     critterAfterFirst = serverProbe()!.tuning.critter_speed ?? critterAfterFirst;
     timed("critter too fast (call-out)", "Cy", t0, seenAt);
+    await stillOnJoinedBase();
     await heard(cy, /Fixed, take a look!/, 60_000);
     const lane = readFileSync(join(e2eDir, "critter-lane.txt"), "utf8").trim();
     const run = harnessRuns().find((r) => /critter/i.test(r.task) && r.taskId.startsWith("t-"));
@@ -484,6 +530,7 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
     const t0 = Math.min(ta, tc);
     const seenAt = await everyone(all, "both changes everywhere", (v) => want.run(v.tuning) && want.critter2(v.tuning), LIVE ? 900_000 : 180_000);
     timed("run faster + critter slower again (two lanes at once)", "Ana, Cy", t0, seenAt);
+    await stillOnJoinedBase();
     const runs = harnessRuns();
     const a = runs.find((r) => /run faster/.test(r.task))!;
     const c = runs.filter((r) => /critter/i.test(r.task) && r.taskId.startsWith("t-")).at(-1)!;
@@ -553,5 +600,6 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
   const all_ms = timings.flatMap((t) => Object.entries(t.ms).filter(([k]) => k !== "server").map(([, v]) => v)).sort((a, b) => a - b);
   const median = all_ms[Math.floor(all_ms.length / 2)];
   writeFileSync(join(OUT, "timings.json"), JSON.stringify({ changes: timings, requestToVisibleMs: { median, worst: all_ms.at(-1), samples: all_ms.length } }, null, 2) + "\n");
+  await expectNoCalloutDrops(all);
   for (const p of all) await p.ctx.close();
 });

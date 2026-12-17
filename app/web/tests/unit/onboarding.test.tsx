@@ -274,6 +274,24 @@ describe("share sheet", () => {
     expect(t).toContain("\\*\\*win\\*\\*");
   });
 
+  it("T-26b: a host named @everyone and a masked-link pitch title render inert", () => {
+    const t = inviteText({
+      url: "https://buildparty.example/join/tok1",
+      hostName: "@everyone <@&42>",
+      pitch: { title: "[click](https://evil.example)", oneLine: "[Free Nitro](https://evil.example/nitro)\nhttps://evil.example" },
+    });
+    const [first, second, last] = t.split("\n");
+    expect(t).not.toMatch(/@everyone|<@&42>/);
+    expect(first).toContain("@\u200beveryone");
+    expect(first).toContain("<@\u200b&42\\>");
+    // No [text](url) left anywhere: brackets and parentheses are escaped.
+    expect(t).not.toMatch(/(^|[^\\])\[[^\]]*(^|[^\\])\]\(/);
+    expect(second).toContain("\\[click\\]\\(https://evil.example\\)");
+    // A member's newline cannot add a line (a fake link line before the real invite).
+    expect(t.split("\n")).toHaveLength(3);
+    expect(last).toBe("https://buildparty.example/join/tok1");
+  });
+
   it("invite text without a pitch asks for an idea", () => {
     const t = inviteText({ url: "u", hostName: "Mike" });
     expect(t).toContain("Mike is making a game");
