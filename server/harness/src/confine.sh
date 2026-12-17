@@ -87,7 +87,12 @@ while read -r _ _ _ _ mp opts _; do
   for o in ${opts//,/ }; do
     case "$o" in nosuid|nodev|noexec|relatime|noatime|nodiratime|strictatime) keep+=",$o" ;; esac
   done
-  mount -o "remount,bind,ro$keep" "$mp" 2>/dev/null || fail "read-only $mp"
+  # Retry with every per-mount flag the mount had (minus rw): a flag the
+  # kernel locked in our user namespace must be kept on remount.
+  rest=$(printf '%s' "$opts" | sed -e 's/\(^\|,\)rw\(,\|$\)/\1/' -e 's/,$//')
+  err=$(mount -o "remount,bind,ro$keep" "$mp" 2>&1) ||
+    err2=$(mount -o "remount,bind,ro${rest:+,$rest}" "$mp" 2>&1) ||
+    fail "read-only $mp (${err//$'\n'/ }; retry: ${err2//$'\n'/ }; mount flags: $opts)"
 done < /proc/self/mountinfo
 for p in /proc/sys /proc/sysrq-trigger; do
   [ -e "$p" ] || continue

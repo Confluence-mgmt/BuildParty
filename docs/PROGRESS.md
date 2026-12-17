@@ -61,7 +61,20 @@ Every PR updates this file. Workers: read this first, then your task file in
   It works in a scratch folder that is removed; only logs, JSON and
   screenshots land in `build/studio/run/baseline/`. Failed tasks now log
   their whole report, each gate's verdict and the head of the last gate
-  feedback (reason and build log, not the fixed debugger instructions). The game PRs were not opened: the
+  feedback (reason and build log, not the fixed debugger instructions).
+- $0 dry runs on main after PR #18 (runs 50014075718, 50014079127,
+  50014083734): all three kits fail the baseline the same way. The log has
+  `confine.sh: read-only /` twice: the filesystem sandbox
+  (`server/harness/src/confine.sh`) could not remount `/` read-only on the
+  GitHub runner, exited 70, and Godot never ran (check.sh printed no steps,
+  so only `genex-check` showed as failed). The same sandbox wraps every task
+  gate, so this is likely why all 24 live tasks failed too. It works in a
+  worker sandbox; CI's namespace tests skip, so it was never exercised on a
+  runner. Fix in progress: confine.sh retries the remount keeping every
+  per-mount flag (a flag the kernel locks in a user namespace must be kept)
+  and prints the real mount error; the build log names a sandbox setup
+  failure (`ERROR: sandbox setup failed ...`) and drops only the socket-scan
+  noise. Next: a dry run reads the result. The game PRs were not opened: the
   repo setting "Allow GitHub Actions to create and approve pull requests" is
   off (needs Mike; the play links work without it).
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { genexCheckOk, parseSteps } from "../src/checks.ts";
+import { genexCheckOk, genexFailure, parseSteps, quiet } from "../src/checks.ts";
 
 test("check.sh summary lines are parsed", () => {
   const out = "noise\nPASS import.sh\nFAIL test.sh\nPASS export-web.sh\nPASS screenshot.sh\nOutputs in /x";
@@ -17,4 +17,27 @@ test("Genex check output: errors fail it", () => {
   assert.equal(genexCheckOk(0, "SCRIPT ERROR: Parse Error: x\nGENEX_CHECKED 4\n"), false);
   assert.equal(genexCheckOk(0, "nothing"), false);
   assert.equal(genexCheckOk(1, "GENEX_CHECKED 4"), false);
+});
+
+test("genexFailure says why the whole-project load failed, in a line errorText picks up", () => {
+  assert.equal(genexFailure(null, "SIGKILL", true, 120_400, "loading..."),
+    "ERROR: genex-check failed: timed out after 120 s, did not finish loading, 0 error line(s)");
+  assert.equal(genexFailure(1, null, false, 3000, "ERROR: x\n\x1b[31mSCRIPT ERROR: y\x1b[0m\n  at Parse Error: z\nGENEX_CHECKED 12"),
+    "ERROR: genex-check failed: exit code 1 after 3 s, 12 files loaded, 3 error line(s)");
+});
+
+test("genexFailure names a sandbox that never started (confine.sh exit 70)", () => {
+  assert.equal(genexFailure(70, null, false, 900, "find: ‘/x’: Permission denied\nconfine.sh: read-only / (mount: permission denied)"),
+    "ERROR: sandbox setup failed (confine.sh exit 70), Godot never ran: confine.sh: read-only / (mount: permission denied)");
+});
+
+test("genexCheckOk and genexFailure agree on what counts as an error", () => {
+  const out = "\x1b[31mSCRIPT ERROR: boom\x1b[0m\nGENEX_CHECKED 3";
+  assert.equal(genexCheckOk(0, out), false);
+  assert.match(genexFailure(0, null, false, 1000, out), /1 error line/);
+});
+
+test("quiet drops the sandbox socket-scan noise and keeps Godot's lines and fatal sandbox errors", () => {
+  const log = "find: ‘/var/lib/mysql’: Permission denied\nconfine.sh: socket scan could not list 47 path(s); sockets there stay reachable:\nconfine.sh: read-only /\nERROR: res://a.gd parse\nPASS import.sh";
+  assert.equal(quiet(log), "confine.sh: read-only /\nERROR: res://a.gd parse\nPASS import.sh");
 });

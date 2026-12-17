@@ -113,6 +113,10 @@ export class GodotChecks implements CheckRunner {
     const steps = parseSteps(out);
     // import.sh prints no summary line of its own: its exit code is the step.
     if (script === "import.sh") steps.push({ name: "import", ok: r.code === 0 && !r.timedOut });
+    if (r.code === SANDBOX_SETUP_FAILED && steps.length === 0) {
+      steps.push({ name: "sandbox", ok: false });
+      out += "\n" + genexFailure(r.code, r.signal, r.timedOut, r.durationMs, out);
+    }
     // Genex's whole-project load (vendor/genex): catches parse errors and broken
     // references in scripts and scenes the main scene does not load.
     if (this.godot && !r.timedOut) {
@@ -123,8 +127,11 @@ export class GodotChecks implements CheckRunner {
         cpuSeconds: 300,
       });
       const gout = g.stdout + "\n" + g.stderr;
+      const ok = genexCheckOk(g.code, gout);
       out += "\n" + gout;
-      steps.push({ name: "genex-check", ok: genexCheckOk(g.code, gout) });
+      // Say why it failed on the last line, where the log tail always shows it.
+      if (!ok) out += "\n" + genexFailure(g.code, g.signal, g.timedOut, g.durationMs, gout);
+      steps.push({ name: "genex-check", ok });
     }
     const shot = join(outDir, basename(copyDir), "screenshot.png");
     const ok = r.code === 0 && !r.timedOut && steps.length > 0 && steps.every((s) => s.ok);
@@ -133,7 +140,7 @@ export class GodotChecks implements CheckRunner {
       steps: r.timedOut ? [...steps, { name: "timeout", ok: false }] : steps,
       screenshot: existsSync(shot) ? shot : undefined,
       logPath,
-      logTail: tail(out, 12000),
+      logTail: tail(quiet(out), 12000),
       durationMs: Date.now() - started,
     };
   }
@@ -153,8 +160,37 @@ export function parseSteps(output: string): CheckStep[] {
   return steps;
 }
 
+/** A Godot error line, the same test genexCheckOk and genexFailure use. */
+const GODOT_ERROR = /(SCRIPT ERROR|Parse Error|^ERROR:)/m;
+const ANSI = /\x1b\[[0-9;]*m/g;
+
 export function genexCheckOk(code: number | null, output: string): boolean {
-  return code === 0 && /GENEX_CHECKED \d+/.test(output) && !/(SCRIPT ERROR|Parse Error|^ERROR:)/m.test(output);
+  return code === 0 && /GENEX_CHECKED \d+/.test(output) && !GODOT_ERROR.test(output.replace(ANSI, ""));
+}
+
+/** confine.sh exits with this when the sandbox could not be set up; the command never ran. */
+export const SANDBOX_SETUP_FAILED = 70;
+
+/** One line on why a sandboxed run failed: sandbox setup, timeout, crash, exit code, or Godot's errors. */
+export function genexFailure(code: number | null, signal: string | null, timedOut: boolean, ms: number, output: string): string {
+  const clean = output.replace(ANSI, "");
+  if (code === SANDBOX_SETUP_FAILED) {
+    const why = clean.split("\n").filter((l) => l.startsWith("confine.sh: ")).at(-1) ?? "no reason printed";
+    return `ERROR: sandbox setup failed (confine.sh exit 70), Godot never ran: ${why}`;
+  }
+  const errors = clean.split("\n").filter((l) => GODOT_ERROR.test(l)).length;
+  const done = /GENEX_CHECKED (\d+)/.exec(clean)?.[1];
+  const s = Math.round(ms / 1000);
+  const how = timedOut ? `timed out after ${s} s` : signal ? `killed by ${signal} after ${s} s` : `exit code ${code} after ${s} s`;
+  return `ERROR: genex-check failed: ${how}, ${done ? `${done} files loaded` : "did not finish loading"}, ${errors} error line(s)`;
+}
+
+/** The sandbox's socket-scan notes ("find: ...: Permission denied") are noise in a build log; the full log keeps them. */
+export function quiet(log: string): string {
+  return log
+    .split("\n")
+    .filter((l) => !/^find: .*: Permission denied$/.test(l) && !/^confine\.sh: socket scan could not list/.test(l))
+    .join("\n");
 }
 
 export function tail(s: string, n: number): string {
