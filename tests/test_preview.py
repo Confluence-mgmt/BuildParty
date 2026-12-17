@@ -167,6 +167,16 @@ class LargeFileTest(unittest.TestCase):
             self.assertIn("index.pck.gz.2", manifest)
             self.assertNotIn("index.pck", manifest)
 
+    def test_bad_part_size_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            web = fake_export(Path(tmp), "kit")
+            (web / "index.pck").write_bytes(b"x" * 5000)
+            for bad in ("0", "-5", str(26 * 1024 * 1024)):
+                res = build_site(Path(tmp) / f"site{bad}", f"kit={web}",
+                                 env={"BP_PREVIEW_GZIP_OVER_BYTES": "1000", "BP_PREVIEW_PART_BYTES": bad})
+                self.assertNotEqual(res.returncode, 0, bad)
+                self.assertIn("BP_PREVIEW_PART_BYTES", res.stderr)
+
     def test_small_files_untouched(self) -> None:
         import json
         with tempfile.TemporaryDirectory() as tmp:

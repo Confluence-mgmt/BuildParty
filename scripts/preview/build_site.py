@@ -143,6 +143,8 @@ def gzip_big_files(name: str, game: Path, over: int) -> list[str]:
     """Gzip big fetch()-loaded files, inject the shim, return the files to serve."""
     zipped: dict[str, int] = {}
     part_bytes = int(os.environ.get("BP_PREVIEW_PART_BYTES", DEFAULT_PART_BYTES))
+    if not 0 < part_bytes <= PAGES_FILE_LIMIT:
+        fail(f"BP_PREVIEW_PART_BYTES must be between 1 and {PAGES_FILE_LIMIT}, got {part_bytes}")
     for f in sorted(game.iterdir()):
         if f.is_file() and f.suffix in GZIP_SUFFIXES and f.stat().st_size > over:
             data = gzip.compress(f.read_bytes(), compresslevel=9, mtime=0)
