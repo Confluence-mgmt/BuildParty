@@ -112,7 +112,7 @@ test("the Director's game becomes a store game; passing runs are commits; the pa
   assert.equal((await get(`/games/${slug}/export?party=${a.partyId}`)).status, 403);
   assert.equal((await get(`/games/${slug}/export`, a.hostToken)).status, 403);
   // Bad names and missing things.
-  assert.equal((await get(`/games/no-such-game/export?party=${a.partyId}`, a.hostToken)).status, 404);
+  assert.equal((await get(`/games/no-such-game/export?party=${a.partyId}`, a.hostToken)).status, 403, "an unknown game looks like someone else's");
   assert.equal((await get(`/games/no-such-game/export`)).status, 403, "no token: not told whether a game exists");
   assert.equal((await get(`/games/${slug}/export?version=v404&party=${a.partyId}`, a.hostToken)).status, 404);
   assert.equal((await get(`/games/${slug}/export?version=--output%3D%2Ftmp%2Fx&party=${a.partyId}`, a.hostToken)).status, 400);

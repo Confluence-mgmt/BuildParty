@@ -258,7 +258,10 @@ export class GameStore {
       pending = false;
     }
     this.attach(id);
-    if (pending) this.commitIn(dir, "Work in progress before moving into the game store", author);
+    if (pending) {
+      ensureIgnore(dir);
+      this.commitIn(dir, "Work in progress before moving into the game store", author);
+    }
     const m: GameMeta = { id, createdAt: new Date().toISOString(), credits: [], origin: o.origin ?? "adopted", kit: o.kit };
     this.writeMeta(m);
     return o.credits?.length ? this.credit(id, ...o.credits) : m;

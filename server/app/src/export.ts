@@ -9,7 +9,7 @@
  * Allowed for the party that made the game (or works on it now). Public and
  * friends-only games (T-29) add their own rule through `allow`.
  * No version = the latest commit. 400 bad id or version, 403 not allowed,
- * 404 no such game or version (only told to a party member), 429 more than 6
+ * 404 no such version (only told to the party that made the game; an unknown game is 403), 429 more than 6
  * exports a minute per party, 503 when 2 exports already run (git archive
  * runs off the event loop, but zips sit in memory).
  */
@@ -45,9 +45,9 @@ export function mountExport(app: express.Application, d: ExportDeps): void {
     const exists = d.games.exists(id);
     const publicOk = exists && (d.allow?.(id, req) ?? false);
     const member = !!partyId && !!token && d.store.hasParty(partyId) && (d.store.isHostToken(partyId, token) || d.store.memberForToken(partyId, token) !== undefined);
-    // Who is not in a party learns nothing, not even whether the game exists.
-    if (!publicOk && !member) return void res.status(403).json({ error: "only the party that made this game can download it" });
-    if (!exists) return void res.status(404).json({ error: "no such game" });
+    // Only a party linked to the game learns more than 403 (not even whether it exists).
+    const refuse = () => void res.status(403).json({ error: "only the party that made this game can download it" });
+    if (!publicOk && (!member || !exists)) return refuse();
     let ok = publicOk;
     if (!ok) {
       const worked = (d.games.meta(id).parties ?? []).includes(partyId);

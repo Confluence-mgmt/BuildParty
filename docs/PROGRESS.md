@@ -264,6 +264,13 @@ Optional; accounts work without any of these.
    public games through `mountExport`'s `allow` hook. Older games of a party
    are allowed only once the party is recorded on them (`addParty`, done for
    every game made from now on).
+6. Race (already on main before T-28, found in T-28's review): the
+   Director's `slugFor` picks a slug, then waits on the model before the
+   folder exists, so two parties naming the same game at the same moment can
+   share one folder. T-28 stops the second party from being linked to the
+   first one's game (no export), but its realize still edits that folder.
+   Fix: reserve the slug atomically (`mkdirSync` without `recursive`, retry
+   on EEXIST) and fail the realize on a store conflict (T-32 candidate).
 
 ## M2: what needs Mike
 
