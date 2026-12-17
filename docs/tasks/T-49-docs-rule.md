@@ -48,8 +48,9 @@ Files you own:
 - docs/architecture.md states the netcode decision and links decision 0018.
 - docs/spend-log.md has the table header and a total.
 - CLAUDE.md states the four standing rules and stays under 100 lines.
-- `.claude/agents/reviewer.md` and the in-product reviewer prompt carry the
-  docs check.
+- `.claude/agents/reviewer.md` carries the docs check. The in-product
+  reviewer gate is code-blind and gets no docs line; decision 0049 records
+  why (the test checks the decision says so).
 
 ## Done when
 
