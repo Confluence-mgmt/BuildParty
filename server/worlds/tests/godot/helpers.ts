@@ -9,6 +9,7 @@ import { cpSync, createWriteStream, mkdtempSync, readFileSync, rmSync } from "no
 import { createServer, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { createHmac, randomBytes } from "node:crypto";
 
 export const REPO = resolve(import.meta.dirname, "../../../..");
 const canInstall = process.env.CI === "true" || process.env.BP_GODOT_TESTS === "1";
@@ -54,12 +55,12 @@ export interface Running {
   log: () => string;
 }
 
-/** Start Godot headless on the game with user args (after `--`). */
-export function run(game: string, name: string, userArgs: string[]): Running {
+/** Start Godot headless on the game with user args (after `--`), plus env (BP_TICKET_KEY for a ticketed server). */
+export function run(game: string, name: string, userArgs: string[], env: Record<string, string> = {}): Running {
   const logPath = join(game, `${name}.log`);
   const out = createWriteStream(logPath);
   const proc = spawn(godot(), ["--headless", "--path", game, "--", ...userArgs], {
-    env: { ...process.env, XDG_DATA_HOME: join(game, `.userdata-${name}`) },
+    env: { ...process.env, XDG_DATA_HOME: join(game, `.userdata-${name}`), ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   proc.stdout!.pipe(out);
@@ -107,6 +108,31 @@ export async function killAll(...ps: (Running | undefined)[]): Promise<void> {
 export function lastBump(log: string): number {
   const all = [...log.matchAll(/bumper: counter=(\d+)/g)];
   return all.length ? Number(all[all.length - 1][1]) : 0;
+}
+
+/**
+ * T-24d: a party server's ticket key and its world tickets, signed exactly as
+ * server/auth/src/ticket.ts signs them (T-32a, kinds from PR 63): `bpt1.` +
+ * base64url JSON {p, m, e, s, u} + "." + base64url HMAC-SHA256(key, "ticket"
+ * NUL payload). The party server's own tickets reach real worlds in
+ * make live-world-test and the T-26 world e2e. `env` is what the game host
+ * gives a world.
+ */
+export function ticketing(nowS: () => number = () => Math.floor(Date.now() / 1000)) {
+  const key = randomBytes(32);
+  const sign = (k: Buffer, body: object) => {
+    const payload = Buffer.from(JSON.stringify(body)).toString("base64url");
+    const mac = createHmac("sha256", k).update("ticket").update("\0").update(payload).digest().toString("base64url");
+    return `bpt1.${payload}.${mac}`;
+  };
+  return {
+    key,
+    env: { BP_TICKET_KEY: key.toString("base64url") },
+    /** A world ticket for `member` of `party`, valid `ttl` seconds (negative = already expired). */
+    ticket: (party: string, member: string, ttl = 3600, use = "world") => sign(key, { p: party, m: member, e: nowS() + ttl, s: "test", u: use }),
+    /** The same ticket signed with another key (a forgery). */
+    forged: (party: string, member: string) => sign(randomBytes(32), { p: party, m: member, e: nowS() + 3600, s: "test", u: "world" }),
+  };
 }
 
 export function removeGame(dir: string): void {

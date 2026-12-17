@@ -66,6 +66,19 @@ let port = 0;
 let token = "";
 /** T-32a: the /play path with a member's signed ticket (from the party's `game` message). */
 let playPath = "";
+/**
+ * T-24d: each friend's own /play path (their own member, their own ticket):
+ * worlds take the member from the ticket and keep one connection per member,
+ * so friends can no longer share Ana's link.
+ */
+const friends: Record<string, Friend> = {};
+const paths: Record<string, string> = {};
+async function refreshPaths(): Promise<void> {
+  for (const [n, f] of Object.entries(friends)) {
+    await until(`${n}'s world link`, () => f.game?.status === "running" && !!f.game.url, 30_000);
+    paths[n] = f.game!.url;
+  }
+}
 let cmdSeq = 0;
 /** Labels LiveWorlds gives builds: v1 on the first start, then one per merge. */
 let nextLabel = 1;
@@ -170,7 +183,7 @@ function startClient(name: string, base = "v1"): ChildProcess {
   const child = spawn(
     GODOT!,
     [...(render ? ["--rendering-method", "gl_compatibility", "--rendering-driver", "opengl3", "--audio-driver", "Dummy", "--resolution", "960x540"] : ["--headless"]),
-      "--path", join(root, "bases", base), "--", `--url=ws://127.0.0.1:${port}${playPath}`, `--token=${token}`, `--name=${name}`,
+      "--path", join(root, "bases", base), "--", `--url=ws://127.0.0.1:${port}${paths[name] ?? playPath}`, `--token=${token}`, `--name=${name}`,
       `--reload-base=${base}`, `--reload-http=http://127.0.0.1:${port}`, `--reload-bases=${join(root, "bases")}`,
       `--test-cmd=${join(root, `cmd-${n}.json`)}`, `--test-out=${join(root, `out-${n}.json`)}`,
       ...(render ? [`--test-shots=${join(out, "shots")}`] : [])],
@@ -255,6 +268,9 @@ before(async () => {
   token = ana.game!.token;
   playPath = ana.game!.url;
   assert.equal(ana.game!.version, "v1", "the party's own build, not the image's");
+  friends.Ana = ana;
+  for (const n of ["Ben", "Cy"]) friends[n] = await (await Friend.join(`ws://127.0.0.1:${port}`, partyId, { name: n, inviteToken: created.json.inviteToken })).ready();
+  await refreshPaths();
   for (const n of ["Ana", "Ben"]) startClient(n);
   await until("both friends in the world", () => allOn("v1", 0), 60_000);
 });
@@ -442,6 +458,7 @@ test("with the world off a change is queued without an error, and the next start
   for (const n of ["ana", "ben"]) rmSync(join(root, `out-${n}.json`), { force: true });
   token = ana.game!.token;
   playPath = ana.game!.url;
+  await refreshPaths();
   VIEWS = ["server", "ana", "ben"];
   for (const n of ["Ana", "Ben"]) startClient(n, label);
   await until("the friends back on the queued change", () => allOn(label, 1), 90_000);

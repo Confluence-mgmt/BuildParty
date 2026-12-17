@@ -42,17 +42,36 @@ godot --path games/<name> -- --url=ws://127.0.0.1:9080 --token=PARTY_TOKEN
 ```
 
 Flags (after `--`): `--server`, `--port=N` (default 9080), `--url=ws://...`,
-`--token=T`, `--max-players=N` (default 6). Anything else lands in
-`Net.cli.extra`. A `dedicated_server` export also counts as `--server`.
+`--token=T`, `--max-players=N` (default 6), `--party=ID`. Anything else lands
+in `Net.cli.extra`. A `dedicated_server` export also counts as `--server`.
+
+### Who a player is (T-24d)
+
+A party's world is started by the game host with `--party=<id>` and the env
+var `BP_TICKET_KEY` (the party server's ticket key, base64url; never an
+argument, never in an export; Net reads it once and removes it from the
+environment). Such a server takes **signed world tickets only** (T-32a's
+`bpt1.` format, kind `world`): the client's `/play` URL carries
+`?ticket=...`, `Net.join` sends it in the auth message, and the server checks
+signature, kind, expiry and party before anyone spawns (`no ticket`,
+`bad-signature`, `not-a-world-ticket`, `expired`, `wrong-party` in the log).
+The player's member id comes from the ticket: `Net.member_of(peer_id)`. A
+client never says who it is; key saves and per-player state by
+`member_of`, never by an RPC argument or a display name. One connection per
+member: a second join drops the older peer first (a reconnect), so the
+member's state carries over. Without a key (local play, tests) the token
+check applies and players are `peer-<id>`; offline you are `local`.
 
 ## API
 
 | Call | Does |
 |---|---|
-| `Net.cli` | Parsed flags: `server`, `port`, `url`, `token`, `max_players`, `extra` |
+| `Net.cli` | Parsed flags: `server`, `port`, `url`, `token`, `max_players`, `bind`, `party`, `extra` |
 | `Net.wants_server()` | True with `--server` or a dedicated-server export |
 | `Net.start_server(port, token, max_players)` | Listen; clients must send `token` ("" = open, local only) |
-| `Net.join(url, token)` | Connect; `token` may also be `?token=` in the URL (stripped before connecting) |
+| `Net.join(url, token)` | Connect; `token` may also be `?token=` in the URL (stripped before connecting); a `?ticket=` is sent in the auth message too |
+| `Net.member_of(peer_id)` | Who a player is (server and offline): the verified ticket's member id, `peer-<id>` without a key, `local` offline, `""` unknown |
+| `Net.peer_of(member)` | The peer playing as `member` now, or 0 |
 | `Net.start_offline()` | Play alone: you are peer 1 and the authority |
 | `Net.leave()` | Disconnect or stop the server |
 | `Net.mode()` | `"none"`, `"server"`, `"client"`, `"offline"` |
@@ -71,8 +90,8 @@ authority; `connected(my_id)`, `connection_failed(reason)` and
 `disconnected` on clients.
 
 `net_util.gd` holds the pure parts (flag parsing, token handling, auth
-payload, replication configs, player colors), tested by
-`games/mp-smoke/tests/test_net_util.gd`.
+payload, world ticket check, replication configs, player colors), tested by
+`games/mp-smoke/tests/test_net_util.gd` and `test_tickets.gd`.
 
 ## Patterns
 

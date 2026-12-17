@@ -12,6 +12,7 @@ func test_parse_args_defaults() -> void:
 	assert_eq(c.token, "")
 	assert_eq(c.max_players, U.DEFAULT_MAX_PLAYERS)
 	assert_eq(c.extra, {})
+	assert_eq(c.party, "")
 
 
 func test_parse_args_server_flags() -> void:

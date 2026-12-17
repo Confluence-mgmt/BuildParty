@@ -9,6 +9,9 @@ const WORLD := Rect2(32, 72, 576, 256)
 
 ## Synced from the server (spawn and every tick).
 @export var color := Color.WHITE
+## Who this square is (T-24d): set by the server at spawn from the verified
+## world ticket (Net.member_of); its place is saved under it.
+@export var member_id := ""
 
 var peer_id := 0
 ## Set by tests and the CI bot instead of the keyboard (null = read input).
@@ -22,7 +25,7 @@ var _sent := Vector2.ZERO
 
 func _ready() -> void:
 	peer_id = String(name).to_int()
-	Net.sync(self, ["position", "color"])
+	Net.sync(self, ["position", "color", "member_id"])
 	$Tag.text = "you" if is_mine() else "friend"
 
 

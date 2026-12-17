@@ -92,7 +92,19 @@ export interface LocalOptions {
   onNotice?: (partyId: string, text: string) => void;
   /** Address the game server listens on, for the readiness probe and the proxy. */
   host?: string;
+  /**
+   * T-24d: the party server's ticket key (server/auth ticketKey). With it,
+   * every launch gets env BP_TICKET_KEY (base64url, never an argument: other
+   * processes can read /proc/<pid>/cmdline) and --party=<id>, and the game
+   * server takes signed world tickets only. Also settable with setTicketKey.
+   */
+  ticketKey?: Buffer;
 }
+
+/** T-24d: the env var the game server reads its verifying key from (games/_shared/net). */
+export const TICKET_KEY_ENV = "BP_TICKET_KEY";
+/** What a log line shows instead of the key. */
+export const REDACTED = "[redacted]";
 
 interface Entry {
   info: GameInfo;
@@ -121,7 +133,7 @@ export class LocalGameHost implements GameHost {
   private launches = 0;
   private changes = new Emitter<GameInfo>();
   private readonly logBook: LogBook;
-  private readonly o: Required<Omit<LocalOptions, "logs" | "worlds" | "onNotice" | "reload">>;
+  private readonly o: Required<Omit<LocalOptions, "logs" | "worlds" | "onNotice" | "reload" | "ticketKey">>;
   private readonly worlds?: WorldsHook;
   private readonly reload?: ReloadHook;
   private readonly onNotice?: (partyId: string, text: string) => void;
@@ -131,6 +143,7 @@ export class LocalGameHost implements GameHost {
     this.worlds = opts.worlds;
     this.reload = opts.reload;
     this.onNotice = opts.onNotice;
+    if (opts.ticketKey) this.setTicketKey(opts.ticketKey);
     this.o = {
       maxPlayers: 6,
       maxRestarts: 3,
@@ -144,7 +157,7 @@ export class LocalGameHost implements GameHost {
       saveGraceMs: 3_000,
       host: "127.0.0.1",
       ...opts,
-    } as Required<Omit<LocalOptions, "logs" | "worlds" | "onNotice" | "reload">>;
+    } as Required<Omit<LocalOptions, "logs" | "worlds" | "onNotice" | "reload" | "ticketKey">>;
   }
 
   /** Runs start/stop for one party one at a time (friends pressing Join together). */
@@ -269,7 +282,27 @@ export class LocalGameHost implements GameHost {
   // --- internals -------------------------------------------------------------
 
   private log(partyId: string, stream: LogLine["stream"], line: string): void {
-    this.logBook.add(partyId, stream, line);
+    this.logBook.add(partyId, stream, this.redact(line));
+  }
+
+  private ticketKey?: Buffer;
+  /** Spellings of the key a game could print (base64url, base64, hex, the raw text of TICKET_SECRET). */
+  private keyForms: string[] = [];
+
+  setTicketKey(key: Buffer): void {
+    if (key.length < 16) throw new Error("ticket key too short");
+    this.ticketKey = Buffer.from(key);
+    const forms = [key.toString("base64url"), key.toString("base64"), key.toString("base64").replace(/=+$/, ""), key.toString("hex"), key.toString("hex").toUpperCase()];
+    const text = key.toString("utf8");
+    if (Buffer.from(text, "utf8").equals(key)) forms.push(text);
+    this.keyForms = [...new Set(forms.filter((f) => f.length >= 16))].sort((a, b) => b.length - a.length);
+  }
+
+  /** T-24d: never let the ticket key reach the logs (a game may print its env or args). */
+  private redact(line: string): string {
+    let out = line;
+    for (const f of this.keyForms) if (out.includes(f)) out = out.split(f).join(REDACTED);
+    return out;
   }
 
   private set(e: Entry, patch: Partial<GameInfo>): void {
@@ -304,11 +337,19 @@ export class LocalGameHost implements GameHost {
     }
     const args = e.session ? [...spec.args, ...e.session.args()] : [...spec.args];
     if (this.reload) args.push(...this.reload.args({ partyId, gameSlug, version, dataDir }));
+    // T-24d: with the party server's key, the world takes signed tickets for this party only.
+    const keyEnv: Record<string, string> = {};
+    if (this.ticketKey) {
+      // Fail closed: a world started with the key always gets its party (Godot's user args follow `--`).
+      if (!args.includes("--")) args.push("--");
+      args.push(`--party=${partyId}`);
+      keyEnv[TICKET_KEY_ENV] = this.ticketKey.toString("base64url");
+    }
     let child: ChildProcess;
     try {
       child = spawn(spec.cmd, args, {
         cwd: spec.cwd,
-        env: { ...process.env, XDG_DATA_HOME: dataDir, ...spec.env },
+        env: { ...process.env, XDG_DATA_HOME: dataDir, ...spec.env, [TICKET_KEY_ENV]: undefined, TICKET_SECRET: undefined, ...keyEnv },
         stdio: ["ignore", "pipe", "pipe"],
       });
     } catch (err) {

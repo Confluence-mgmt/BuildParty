@@ -11,6 +11,8 @@ extends Node
 ## views agree then (converged within 1 s).
 ## --ci-expect-reject: a client that should be refused writes rejected=true.
 ## --ci-hold: a client that joins, writes joined=true and stays (party-full check).
+##   With --ci-hold-s=S it first walks its --ci-dir for S seconds; it rewrites
+##   state.json ({"joined", "state"}) every 0.25 s while it stays (T-24d).
 
 const MOVE_SECONDS := 1.5
 const STOP_AT := 2.0
@@ -29,6 +31,9 @@ var _stopped_at_ms := -1
 var _done := false
 var _quitting := false
 var _bumps_left := BUMPS
+var _hold_s := 0.0
+var _held_at := -1.0
+var _next_write := 0.0
 var _next_bump := 0.2
 
 
@@ -38,6 +43,7 @@ func _ready() -> void:
 	_players_needed = int(extra.get("ci-players", "2"))
 	_expect_reject = extra.has("ci-expect-reject")
 	_hold = extra.has("ci-hold")
+	_hold_s = float(extra.get("ci-hold-s", "0"))
 	_dir = {"right": Vector2.RIGHT, "left": Vector2.LEFT, "down": Vector2.DOWN, "up": Vector2.UP}.get(
 		extra.get("ci-dir", "right"), Vector2.RIGHT)
 	DirAccess.make_dir_recursive_absolute(_out)
@@ -50,11 +56,13 @@ func _physics_process(delta: float) -> void:
 	if _done:
 		return
 	_clock += delta
-	if _clock > TIMEOUT:
+	if _clock > TIMEOUT and _held_at < 0.0:
 		_write({"error": "timeout", "state": _main().state()})
 		_quit(3)
 		return
-	if Net.mode() == "server":
+	if _held_at >= 0.0:
+		_hold_tick()
+	elif Net.mode() == "server":
 		_server_tick()
 	elif _go_at >= 0.0:
 		_client_tick()
@@ -90,6 +98,15 @@ func _server_tick() -> void:
 		Net.leave()
 		await get_tree().create_timer(0.5).timeout
 		_quit(0)
+
+
+func _hold_tick() -> void:
+	var me := _main().get_node_or_null("Players/%d" % Net.my_id())
+	if me != null:
+		me.input_override = _dir if _clock - _held_at < _hold_s else Vector2.ZERO
+	if _clock >= _next_write:
+		_next_write = _clock + 0.25
+		_write({"joined": true, "state": _main().state()})
 
 
 func _client_tick() -> void:
@@ -131,7 +148,7 @@ func ci_snapshot() -> void:
 func _on_connected(_id: int) -> void:
 	if _hold:
 		_write({"joined": true})
-		_done = true  # stay connected until the check kills this process
+		_held_at = _clock  # stay connected until the check kills this process
 	elif _expect_reject:
 		_write({"rejected": false})
 		_quit(4)
