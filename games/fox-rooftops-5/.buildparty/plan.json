@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "game": "games/fox-rooftops-5",
+  "gameSoul": ".buildparty/GameSoul.md",
+  "styleBible": ".buildparty/style-bible.md",
+  "kit": {
+    "slug": "2d-brario-platformer",
+    "policy": "on-demand",
+    "setup": "scripts/vendor/sync.sh fetch summer-template-2d-brario-platformer && cp -r vendor/summer/templates/2d-brario-platformer/. games/fox-rooftops-5/"
+  },
+  "tasks": [
+    {
+      "id": "P-01",
+      "title": "Make the kit yours",
+      "task": "Turn the starter kit (Side-scrolling platformer (stomp enemies, hazards, a boss, text-file levels)) into \"Lantern Fox\": show the title \"Lantern Fox\" on the first screen, set window/stretch/mode=\"canvas_items\" so it fills a phone screen, and start the player in one level. Camera: Side view that follows the player. Controls: Arrow keys or A/D to move, Space to jump; on-screen buttons on phones. Read .buildparty/GameSoul.md first.",
+      "acceptance": [
+        "The first screen shows the title \"Lantern Fox\"",
+        "The player character is visible in the level"
+      ],
+      "dependsOn": []
+    },
+    {
+      "id": "P-02",
+      "title": "Core loop",
+      "task": "Make the core loop playable from start to finish: Spot the next rooftop gap, leap it, snatch the lantern hanging over it, and if you fall, pop right back and try again before dashing on toward the end of the night. Pitch: You're a little fox bounding across city rooftops at night, grabbing glowing lanterns and racing to the finish before the sun comes up.",
+      "acceptance": [
+        "A player can do the core loop: Spot the next rooftop gap, leap it, snatch the lantern hanging over it, and if you fall, pop right back and try again before dashing on toward the end of the night.",
+        "The level shows a visible goal or objective"
+      ],
+      "dependsOn": [
+        "P-01"
+      ]
+    },
+    {
+      "id": "P-03",
+      "title": "Mechanic 1",
+      "task": "Add this mechanic and make it matter in the core loop: Leap across rooftop gaps, timing each jump to land on the next ledge",
+      "acceptance": [
+        "A screenshot shows this mechanic in play: Leap across rooftop gaps, timing each jump to land on the next ledge"
+      ],
+      "dependsOn": [
+        "P-02"
+      ]
+    },
+    {
+      "id": "P-04",
+      "title": "Mechanic 2",
+      "task": "Add this mechanic and make it matter in the core loop: Grab lanterns to light the path ahead",
+      "acceptance": [
+        "A screenshot shows this mechanic in play: Grab lanterns to light the path ahead"
+      ],
+      "dependsOn": [
+        "P-02"
+      ]
+    },
+    {
+      "id": "P-05",
+      "title": "Mechanic 3",
+      "task": "Add this mechanic and make it matter in the core loop: Dash forward in short bursts to stay ahead of the dawn",
+      "acceptance": [
+        "A screenshot shows this mechanic in play: Dash forward in short bursts to stay ahead of the dawn"
+      ],
+      "dependsOn": [
+        "P-02"
+      ]
+    },
+    {
+      "id": "P-06",
+      "title": "Art pass",
+      "task": "Apply the style bible (.buildparty/style-bible.md): Chunky pixel art, 16x16 tiles, small bright palette. Palette: #1B1B2F Night sky background and outlines, #F2F2F2 Text and highlights, #4CB944 Rooftops, ground and safe things, #FFC93C The fox and the lanterns, #E84855 Danger and enemies only. Replace the kit's placeholder look on the main screen.",
+      "acceptance": [
+        "The main screen uses the style bible palette",
+        "The look reads as: Chunky pixel art, 16x16 tiles, small bright palette"
+      ],
+      "dependsOn": [
+        "P-02"
+      ]
+    },
+    {
+      "id": "P-07",
+      "title": "Audio",
+      "task": "Add a looping music track in this mood: Upbeat chiptune loop. Add one short sound for each mechanic. Print \"music started\" to the log when the music starts.",
+      "acceptance": [
+        "The run log shows \"music started\" with no audio errors"
+      ],
+      "dependsOn": [
+        "P-02"
+      ]
+    },
+    {
+      "id": "P-08",
+      "title": "Win screen and length",
+      "task": "Add the win condition and an end screen: Reach the flag at the end of the rooftops; the win screen confirms you made it. Show a win screen with a restart prompt. Tune the level so it takes about 10 minutes.",
+      "acceptance": [
+        "Reaching the goal shows a win screen with a restart prompt"
+      ],
+      "dependsOn": [
+        "P-03",
+        "P-04",
+        "P-05",
+        "P-06",
+        "P-07"
+      ]
+    }
+  ]
+}
