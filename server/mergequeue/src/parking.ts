@@ -11,9 +11,13 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import type { FileMap, Parked } from "./types.ts";
 
-interface Stored extends Omit<Parked, "files"> {
+interface Stored extends Omit<Parked, "files" | "base"> {
   files: [string, string | null][];
+  base?: [string, string | null][];
 }
+
+const enc = (m: FileMap): [string, string | null][] => [...m].map(([f, b]) => [f, b === null ? null : b.toString("base64")]);
+const dec = (a: [string, string | null][]): FileMap => new Map(a.map(([p, b]) => [p, b === null ? null : Buffer.from(b, "base64")]));
 
 export class ParkingLot {
   private byId = new Map<string, Parked>();
@@ -27,15 +31,15 @@ export class ParkingLot {
       .map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")) as Stored)
       .sort((a, b) => a.parkedAt - b.parkedAt);
     for (const s of loaded) {
-      const files: FileMap = new Map(s.files.map(([p, b]) => [p, b === null ? null : Buffer.from(b, "base64")]));
-      this.byId.set(s.id, { ...s, files });
+      const { base, ...rest } = s;
+      this.byId.set(s.id, { ...rest, files: dec(s.files), ...(base ? { base: dec(base) } : {}) });
       this.n = Math.max(this.n, Number(s.id.replace(/^park-/, "")) || 0);
     }
   }
 
   /** Parks a version. Returns the parked entry (its id goes into the decision record). */
   park(p: Omit<Parked, "id" | "parkedAt">): Parked {
-    const entry: Parked = { ...p, files: new Map(p.files), id: `park-${++this.n}`, parkedAt: this.now() };
+    const entry: Parked = { ...p, files: new Map(p.files), ...(p.base ? { base: new Map(p.base) } : {}), id: `park-${++this.n}`, parkedAt: this.now() };
     this.byId.set(entry.id, entry);
     this.save(entry);
     return entry;
@@ -61,7 +65,8 @@ export class ParkingLot {
 
   private save(p: Parked): void {
     if (!this.dir) return;
-    const s: Stored = { ...p, files: [...p.files].map(([f, b]) => [f, b === null ? null : b.toString("base64")]) };
+    const { base, ...rest } = p;
+    const s: Stored = { ...rest, files: enc(p.files), ...(base ? { base: enc(base) } : {}) };
     if (!existsSync(this.dir)) mkdirSync(this.dir, { recursive: true });
     writeFileSync(join(this.dir, `${p.id}.json`), JSON.stringify(s));
   }

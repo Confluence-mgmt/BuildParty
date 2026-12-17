@@ -170,11 +170,12 @@ test("Everyone mode, tied vote: the Director's pick breaks it", async () => {
   }
 });
 
+const timedOutSignals: AbortSignal[] = [];
 test("Timeout: nobody decides, the Director's pick applies, is announced, and one tap undoes it", async () => {
   const r = rig({
     party: everyone(["ana", "ben", "cy"], 150),
     // Ben never answers; the vote never ends.
-    ask: async (owner) => (owner === "ana" ? "mine" : new Promise<never>(() => {})),
+    ask: async (owner, _q, signal) => (owner === "ana" ? "mine" : (timedOutSignals.push(signal!), new Promise<never>(() => {}))),
     vote: () => new Promise<never>(() => {}),
   });
   try {
@@ -187,11 +188,12 @@ test("Timeout: nobody decides, the Director's pick applies, is announced, and on
     assert.equal(d.by, "timeout");
     assert.equal(d.undoable, true);
     assert.match(r.notices.at(-1)!, /nobody decided[\s\S]*One tap undoes it/);
+    assert.ok(timedOutSignals.length > 0 && timedOutSignals.every((s) => s.aborted), "pending questions are told the case closed");
     assert.equal(r.cards.at(-1)!.stage, "timed-out");
     assert.equal(r.cards.at(-1)!.decided!.undoable, true);
     assert.match(read(r.live, "scripts/player.gd"), /SPEED := 260/);
     // One tap: Ben's parked version comes back through the queue.
-    const back = await r.q.restore(r.director.undo(d.id));
+    const back = await r.director.undo(d.id, (p) => r.q.restore(p));
     assert.equal(back.status, "merged");
     assert.match(read(r.live, "scripts/player.gd"), /SPEED := 150/);
     assert.match(read(r.live, "scripts/coin.gd"), /VALUE := 9/, "the whole parked change comes back");
@@ -200,7 +202,7 @@ test("Timeout: nobody decides, the Director's pick applies, is announced, and on
     const winner = r.director.parking.list().find((p) => p.taskId === "ana-faster")!;
     assert.equal(winner.files.get("scripts/player.gd")!.toString(), speed(260));
     assert.ok(d.undoneAt);
-    assert.throws(() => r.director.undo(d.id), /already undone/);
+    await assert.rejects(r.director.undo(d.id, (p) => r.q.restore(p)), /already undone/);
   } finally {
     r.done();
   }
@@ -321,6 +323,59 @@ test("Both sides pause while a case is open: a later change on the same file wai
     // Then it goes on: its HEARTS edit merges cleanly with Ben's winning SPEED.
     assert.equal((await ana2).status, "merged");
     assert.match(read(r.live, "scripts/player.gd"), /SPEED := 150[\s\S]*HEARTS := 4/);
+  } finally {
+    r.done();
+  }
+});
+
+test("Undo after a third lane edited the same file: rebased, never a blind overwrite; a failed undo can be retried", async () => {
+  const r = rig({ party: everyone(["ana", "ben"], 120), answers: { ana: "mine", ben: "mine" }, vote: () => new Promise<never>(() => {}) });
+  try {
+    await r.first();
+    assert.equal((await r.ben()).status, "conflict-lost");
+    const d = r.director.decisions.at(-1)!;
+    // Cy (a third lane) changes HEARTS in the same file after the decision.
+    assert.equal((await r.q.enqueue(change(r.live, r.q.liveVersion, "cy-hearts", "ui", { "scripts/player.gd": speed(260).replace("HEARTS := 3", "HEARTS := 7") }, { ownerId: "cy" }))).status, "merged");
+    // Undo: Ben's SPEED comes back and Cy's HEARTS stays (clean merge on the rebase).
+    const back = await r.director.undo(d.id, (p) => r.q.restore(p));
+    assert.equal(back.status, "merged");
+    const player = read(r.live, "scripts/player.gd");
+    assert.match(player, /SPEED := 150/);
+    assert.match(player, /HEARTS := 7/, "Cy's later change is kept");
+  } finally {
+    r.done();
+  }
+
+  // A restore the queue refuses leaves the decision undoable.
+  const r2 = rig({ party: everyone(["ana", "ben"], 120), answers: { ana: "mine", ben: "mine" }, vote: () => new Promise<never>(() => {}) });
+  try {
+    await r2.first();
+    await r2.ben();
+    const d = r2.director.decisions.at(-1)!;
+    const refused = await r2.director.undo(d.id, async () => ({ status: "rejected", reason: "failed the build gate" }));
+    assert.equal(refused.status, "rejected");
+    assert.equal(d.undoneAt, undefined);
+    assert.notEqual(r2.cards.at(-1)!.stage, "undone");
+    assert.match(r2.notices.at(-1)!, /Couldn't undo yet/);
+    assert.equal((await r2.director.undo(d.id, (p) => r2.q.restore(p))).status, "merged", "the tap can be retried");
+  } finally {
+    r2.done();
+  }
+});
+
+test("A slow Director pick does not eat the friends' time: owners are still asked and decide", async () => {
+  const r = rig({
+    party: leader("cy"),
+    timeoutMs: 400,
+    prepMs: 50,
+    answers: { ana: "theirs", ben: "mine" },
+    recommender: { recommend: () => new Promise<never>(() => {}) },
+  });
+  try {
+    await r.first();
+    assert.equal((await r.ben()).status, "merged");
+    assert.equal(r.director.decisions.at(-1)!.by, "owners");
+    assert.equal(r.director.maxDecisionMs(), 400, "no party timeout: the resolver default");
   } finally {
     r.done();
   }

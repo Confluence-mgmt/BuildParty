@@ -62,6 +62,8 @@ export interface ConflictCase {
   files: ConflictFile[];
   /** Every file the queued change touches (parked whole if it loses). */
   changeFiles?: FileMap;
+  /** Those files as they were in the queued change's base. */
+  changeBase?: FileMap;
   /** The live version when the case opened. */
   liveVersion?: string;
 }
@@ -117,6 +119,13 @@ export interface Parked {
   title: string;
   /** What this version wants each file to be. */
   files: FileMap;
+  /**
+   * What it expects each file to hold before it applies (the winner's bytes
+   * at decision time). When a file has moved since, restoring it is a normal
+   * rebase: a clean merge, a new Director case, or back to a worker. Never a
+   * blind overwrite.
+   */
+  base?: FileMap;
   parkedAt: number;
   decisionId: string;
   reason: string;
@@ -127,6 +136,8 @@ export interface Parked {
 /** The Director's side of a conflict (server/mergequeue/src/director.ts implements one). */
 export interface ConflictResolver {
   resolve(c: ConflictCase): Promise<Resolution>;
+  /** The longest a case may take (the queue waits at least this long plus a minute). */
+  maxDecisionMs?(): number;
 }
 
 /**

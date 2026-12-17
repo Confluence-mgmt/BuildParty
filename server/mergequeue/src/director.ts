@@ -20,10 +20,11 @@
  * There is no "the live version wins" fallback any more: every outcome has a
  * decision record, and whatever lost is in the parking lot.
  */
+import { randomUUID } from "node:crypto";
 import { merge3 } from "./merge3.ts";
 import { ParkingLot } from "./parking.ts";
 import type {
-  ConflictCase, ConflictPick, ConflictResolver, DecidedBy, DecisionRecord, FileMap, OwnerAnswer, Parked, Resolution,
+  ConflictCase, ConflictPick, ConflictResolver, DecidedBy, DecisionRecord, FileMap, Outcome, OwnerAnswer, Parked, Resolution,
 } from "./types.ts";
 
 export type { OwnerAnswer } from "./types.ts";
@@ -91,13 +92,13 @@ export interface ConflictCardView {
 
 export interface DirectorResolverOptions {
   /** Ask a lane owner (through their buddy). Owners "director" or unknown are not asked. */
-  ask: (ownerId: string, q: OwnerQuestion) => Promise<OwnerAnswer>;
+  ask: (ownerId: string, q: OwnerQuestion, signal?: AbortSignal) => Promise<OwnerAnswer>;
   /** The party's mode, leader and members. Without it: owners, then the Director's pick (undoable). */
   party?: () => PartyRules;
   /** Leader mode: the leader picks a version (undefined: no answer). */
-  leaderPick?: (leaderId: string, q: ConflictQuestion) => Promise<ConflictPick | undefined>;
+  leaderPick?: (leaderId: string, q: ConflictQuestion, signal?: AbortSignal) => Promise<ConflictPick | undefined>;
   /** Everyone mode: a quick group vote (the Board's vote session). Returns each voter's pick. */
-  vote?: (q: ConflictQuestion, voters: string[]) => Promise<Record<string, ConflictPick>>;
+  vote?: (q: ConflictQuestion, voters: string[], signal?: AbortSignal) => Promise<Record<string, ConflictPick>>;
   /** The Director's pick. Default: keep the live version (the other is parked). */
   recommender?: Recommender;
   /** Before and after frames (image URLs) for the card, when there are any. */
@@ -116,12 +117,19 @@ export interface DirectorResolverOptions {
   parking?: ParkingLot;
   /** Default timeout when PartyRules has none. Default 3 min. */
   timeoutMs?: number;
+  /**
+   * How long the Director's pick and the demo frames may take before the
+   * owners are asked (they get the rest of the timeout). Default a quarter
+   * of the timeout, at most 30 s. Late: the pick is "keep live", no merged option.
+   */
+  prepMs?: number;
   /** Deprecated (T-23): per-owner wait. The case timeout covers it now. */
   answerTimeoutMs?: number;
   now?: () => number;
 }
 
 export const DEFAULT_CONFLICT_TIMEOUT_MS = 3 * 60_000;
+const newId = (kind: string) => `${kind}-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
 
 const DEFAULT_RECOMMENDER: Recommender = {
   recommend: async () => ({ pick: "live", why: "players already have it and it passed the checks" }),
@@ -131,7 +139,7 @@ export class DirectorResolver implements ConflictResolver {
   readonly decisions: DecisionRecord[] = [];
   readonly cards = new Map<string, ConflictCardView>();
   readonly parking: ParkingLot;
-  private n = 0;
+  private undoing = new Set<string>();
   /** Each decision's case (undo parks the version it replaces). */
   private cases = new Map<string, ConflictCase>();
   private readonly now: () => number;
@@ -150,22 +158,30 @@ export class DirectorResolver implements ConflictResolver {
       return this.finish(c, { pick: "merged", by: "clean-merge", why: reason, merged: clean, answers: {}, undoable: false });
     }
 
-    const id = `conflict-${++this.n}`;
+    const id = newId("conflict");
     const rules = this.o.party?.();
     const timeoutMs = rules?.timeoutMs ?? this.o.timeoutMs ?? DEFAULT_CONFLICT_TIMEOUT_MS;
+    const prepMs = Math.min(this.o.prepMs ?? Math.min(30_000, timeoutMs / 4), timeoutMs);
+    // Tells the buddies, the leader's prompt and the vote that the case is closed.
+    const closed = new AbortController();
     const deadlineAt = this.now() + timeoutMs;
     let timer: NodeJS.Timeout | undefined;
     // Not unref'd: an open case is real work the process waits for.
     const deadline = new Promise<"timeout">((r) => (timer = setTimeout(() => r("timeout"), timeoutMs)));
     try {
-      const rec = await race(this.recommend(c), deadline);
-      const recommendation: Recommendation = rec === "timeout" ? { pick: "live", why: "the Director ran out of time" } : rec;
+      // The Director's pick and the frames get a short window, together, so the friends keep most of the time.
+      type Frames = { change?: string; live?: string };
+      const none: Frames = {};
+      let prepTimer: NodeJS.Timeout | undefined;
+      const prepDone = new Promise<"timeout">((r) => (prepTimer = setTimeout(() => r("timeout"), prepMs)));
+      const [rec, got] = await Promise.all([
+        race(this.recommend(c), prepDone),
+        race<Frames>(this.o.frames?.(c).catch(() => none) ?? Promise.resolve(none), prepDone),
+      ]).finally(() => clearTimeout(prepTimer));
+      const recommendation: Recommendation = rec === "timeout" ? { pick: "live", why: "players already have it and it passed the checks" } : rec;
       const merged = recommendation.merged && recommendation.merged.size ? recommendation.merged : undefined;
       if (recommendation.pick === "merged" && !merged) recommendation.pick = "live";
       const name = (m?: string) => (m && m !== "director" ? (this.o.name?.(m) ?? m) : "the Director");
-      type Frames = { change?: string; live?: string };
-      const none: Frames = {};
-      const got = rec === "timeout" ? none : await race<Frames>(this.o.frames?.(c).catch(() => none) ?? Promise.resolve(none), deadline);
       const frames: Frames = got === "timeout" ? none : got;
       const options: ConflictCardView["options"] = [
         { pick: "change", label: `"${c.change.title}" (${name(c.change.ownerId)})` },
@@ -190,7 +206,7 @@ export class DirectorResolver implements ConflictResolver {
       const question: ConflictQuestion = { cardId: id, text: card.text, options, recommended: recommendation.pick };
 
       const answers: Record<string, OwnerAnswer> = {};
-      const decided = await race(this.decide(c, card, question, rules, answers, !!merged, recommendation), deadline);
+      const decided = await race(this.decide(c, card, question, rules, answers, !!merged, recommendation, closed.signal), deadline);
       const d = decided === "timeout"
         ? { pick: recommendation.pick, by: "timeout" as const, why: `nobody decided in ${minutes(timeoutMs)}, so the Director's pick applies (${recommendation.why}); one tap undoes it` }
         : decided;
@@ -205,38 +221,59 @@ export class DirectorResolver implements ConflictResolver {
       });
     } finally {
       clearTimeout(timer);
+      closed.abort();
     }
   }
 
+  /** The longest a case can take (the queue waits at least this long). */
+  maxDecisionMs(): number {
+    return this.o.party?.().timeoutMs ?? this.o.timeoutMs ?? DEFAULT_CONFLICT_TIMEOUT_MS;
+  }
+
   /**
-   * One tap: undoes a decision by bringing back the version it parked. Returns
-   * the parked version for MergeQueue.restore (which gates it like any change).
+   * One tap: undoes a decision by sending the version it parked back through
+   * the queue (`submit`, usually `(p) => queue.restore(p)`), which rebases and
+   * gates it like any change. The decision only counts as undone once that
+   * change is live; otherwise it stays undoable and the tap can be retried.
    */
-  undo(decisionId: string): Parked {
+  async undo(decisionId: string, submit: (p: Parked) => Promise<Outcome>): Promise<Outcome> {
     const r = this.decisions.find((d) => d.id === decisionId);
     if (!r) throw new Error(`no decision ${decisionId}`);
     if (!r.undo) throw new Error(`decision ${decisionId} has nothing to undo`);
     if (r.undoneAt) throw new Error(`decision ${decisionId} was already undone`);
-    r.undoneAt = this.now();
-    const p = this.parking.recover(r.undo, "undo");
-    // The version the undo replaces is parked too: an undo loses nothing either.
-    const c = this.cases.get(decisionId);
-    if (c) {
-      const side = r.pick === "change" ? "change" : "live";
-      const files: FileMap = side === "change" ? (c.changeFiles ?? new Map(c.files.map((f) => [f.path, f.change]))) : new Map(c.files.map((f) => [f.path, f.live]));
-      if (r.pick === "merged" && r.resolution && "merged" in r.resolution) for (const [f, b] of r.resolution.merged) files.set(f, b);
-      const who = side === "change" ? c.change : c.live;
-      const kept = this.parking.park({
-        taskId: who.id, laneId: who.laneId, ...(who.ownerId ? { ownerId: who.ownerId } : {}),
-        title: r.pick === "merged" ? "the merged version" : who.title, files, decisionId, reason: `undone: ${r.why}`,
-      });
-      r.parked.push(kept.id);
+    if (this.undoing.has(decisionId)) throw new Error(`decision ${decisionId} is being undone`);
+    const p = this.parking.get(r.undo);
+    if (!p) throw new Error(`parked version ${r.undo} is missing`);
+    this.undoing.add(decisionId);
+    try {
+      const out = await submit(p);
+      if (out.status !== "merged") {
+        this.o.notice?.(`Couldn't undo yet: ${(out as { reason?: string }).reason ?? out.status}. The other version is still parked; try again.`);
+        return out;
+      }
+      r.undoneAt = this.now();
+      this.parking.recover(r.undo, "undo");
+      // The version the undo replaced is parked too: an undo loses nothing either.
+      const c = this.cases.get(decisionId);
+      if (c) {
+        const side = r.pick === "change" ? "change" : "live";
+        const files: FileMap = side === "change" ? (c.changeFiles ?? new Map(c.files.map((f) => [f.path, f.change]))) : new Map(c.files.map((f) => [f.path, f.live]));
+        if (r.pick === "merged" && "merged" in r.resolution) for (const [f, b] of r.resolution.merged) files.set(f, b);
+        const who = side === "change" ? c.change : c.live;
+        const kept = this.parking.park({
+          taskId: who.id, laneId: who.laneId, ...(who.ownerId ? { ownerId: who.ownerId } : {}),
+          title: r.pick === "merged" ? "the merged version" : who.title, files, base: new Map(p.files), decisionId, reason: `undone: ${r.why}`,
+        });
+        r.parked.push(kept.id);
+      }
+      const card = [...this.cards.values()].find((x) => x.decided?.decisionId === decisionId);
+      if (card) this.post({ ...card, stage: "undone" });
+      this.o.notice?.(`Undone: "${p.title}" is back in the game.`);
+      this.o.history?.(r);
+      return out;
+    } finally {
+      this.undoing.delete(decisionId);
     }
-    const card = [...this.cards.values()].find((x) => x.decided?.decisionId === decisionId);
-    if (card) this.post({ ...card, stage: "undone" });
-    this.o.notice?.(`Undone: "${p.title}" is coming back (it goes through the checks again).`);
-    this.o.history?.(r);
-    return p;
   }
 
   private async recommend(c: ConflictCase): Promise<Recommendation> {
@@ -249,7 +286,7 @@ export class DirectorResolver implements ConflictResolver {
 
   private async decide(
     c: ConflictCase, card: ConflictCardView, q: ConflictQuestion, rules: PartyRules | undefined,
-    answers: Record<string, OwnerAnswer>, mergedOffered: boolean, rec: Recommendation,
+    answers: Record<string, OwnerAnswer>, mergedOffered: boolean, rec: Recommendation, signal: AbortSignal,
   ): Promise<{ pick: ConflictPick; by: DecidedBy; why: string; votes?: Record<string, ConflictPick> }> {
     const files = card.files;
     const shown = files.join(", ");
@@ -263,7 +300,7 @@ export class DirectorResolver implements ConflictResolver {
         mergedOffered,
         cardId: card.id,
       };
-      const a = await this.o.ask(owner, oq).catch(() => "either" as const);
+      const a = await this.o.ask(owner, oq, signal).catch(() => "either" as const);
       const ok: OwnerAnswer = a === "merged" && !mergedOffered ? "either" : a;
       answers[owner] = ok;
       return ok;
@@ -288,13 +325,13 @@ export class DirectorResolver implements ConflictResolver {
       const own = leader === c.change.ownerId ? a : leader === c.live.ownerId ? b : undefined;
       if (own) return { pick: own, by: "leader", why: `the owners disagreed and ${this.nameOf(leader)} leads, so their pick stands` };
       this.post({ ...card, stage: "leader" });
-      const p = await this.o.leaderPick?.(leader, q).catch(() => undefined);
+      const p = await this.o.leaderPick?.(leader, q, signal).catch(() => undefined);
       if (p && q.options.some((o) => o.pick === p)) return { pick: p, by: "leader", why: `the owners disagreed and ${this.nameOf(leader)} (the leader) picked it` };
       return { pick: rec.pick, by: "director", why: `the owners disagreed and the leader didn't pick, so the Director picked (${rec.why}); one tap undoes it` };
     }
     // Everyone and inspire: a quick group vote.
     this.post({ ...card, stage: "vote" });
-    const votes: Record<string, ConflictPick> = (await this.o.vote?.(q, rules.members).catch(() => ({}))) ?? {};
+    const votes: Record<string, ConflictPick> = (await this.o.vote?.(q, rules.members, signal).catch(() => ({}))) ?? {};
     const valid: Record<string, ConflictPick> = Object.fromEntries(
       Object.entries(votes).filter(([m, p]) => rules.members.includes(m) && q.options.some((o) => o.pick === p)),
     );
@@ -315,7 +352,7 @@ export class DirectorResolver implements ConflictResolver {
     },
   ): Resolution {
     const shown = c.files.map((f) => f.path).join(", ");
-    const id = `decision-${this.decisions.length + 1}`;
+    const id = newId("decision");
     const pick = d.pick === "merged" && !d.merged ? "live" : d.pick;
     const keptTitle = pick === "live" ? c.live.title : pick === "change" ? c.change.title : "the merged version";
     const reason = d.by === "clean-merge" ? d.why : `"${c.change.title}" and "${c.live.title}" both change ${shown}: the Director kept ${pick === "merged" ? keptTitle : `"${keptTitle}"`} (${d.why})`;
@@ -323,6 +360,14 @@ export class DirectorResolver implements ConflictResolver {
 
     // Park what loses. A merge parks both sides (undo goes back to the live one).
     const parked: Parked[] = [];
+    // What each file will hold after this decision (what a parked version expects to replace).
+    const after = new Map<string, Buffer | null>(c.files.map((f) => [f.path, pick === "live" ? f.live : pick === "change" ? f.change : (d.merged?.get(f.path) ?? f.live)]));
+    const baseFor = (side: "change" | "live"): FileMap => {
+      const b: FileMap = new Map(after);
+      // The queued change's other files: still on its own base.
+      if (side === "change") for (const [f, x] of c.changeFiles ?? []) if (!b.has(f)) b.set(f, c.changeBase?.get(f) ?? null);
+      return b;
+    };
     const park = (side: "change" | "live", why: string) => {
       const p = this.parking.park({
         taskId: side === "change" ? c.change.id : c.live.id,
@@ -330,6 +375,7 @@ export class DirectorResolver implements ConflictResolver {
         ...((side === "change" ? c.change.ownerId : c.live.ownerId) ? { ownerId: (side === "change" ? c.change.ownerId : c.live.ownerId)! } : {}),
         title: side === "change" ? c.change.title : c.live.title,
         files: side === "change" ? (c.changeFiles ?? new Map(c.files.map((f) => [f.path, f.change]))) : new Map(c.files.map((f) => [f.path, f.live])),
+        base: baseFor(side),
         decisionId: id,
         reason: why,
       });

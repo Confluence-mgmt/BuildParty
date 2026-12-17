@@ -32,8 +32,12 @@ then the leader or a vote decides.
    undone with one tap.
 7. **Nothing is lost.** The losing version is parked, never deleted. Its
    owner's buddy offers to rework it as a new task. Undoing a decision
-   brings the parked version back through the gates, and parks the version
-   it replaces.
+   brings the parked version back through the rebase and the gates, and
+   parks the version it replaces. A parked version remembers what it
+   expects to replace, so if a friend changed the same file after the
+   decision, the undo merges with that change or opens a new case; it never
+   overwrites it. A decision counts as undone only once the restored
+   version is live, so a failed undo can be tapped again.
 8. **Recorded.** Every decision (clean merges too) is a `DecisionRecord`:
    who decided, why, every answer and vote, what was parked. It goes to the
    task history for the recipe page.
@@ -70,7 +74,7 @@ const director = new DirectorResolver({
   offerRework: (ownerId, parked) => buddyOf(ownerId).offerRework(parked),
   parking: new ParkingLot(join(dataDir, "parked", partyId)),
 });
-// Undo button: queue.restore(director.undo(decisionId))
+// Undo button: await director.undo(decisionId, (p) => queue.restore(p))
 // Rework offer accepted: queue.restore(director.parking.recover(parkedId, "rework"))
 ```
 
@@ -98,8 +102,13 @@ All mocked. No live model run.
 
 ## Limits
 
-- The queue's own Director limit (`directorTimeoutMs`, 15 min) must stay
-  above the host's timeout, or the change goes back to its worker first.
+- The Director's pick and the demo frames get a short window first (a
+  quarter of the timeout, at most 30 s, `prepMs`). If they are late the pick
+  is "keep live" with no merged option, and the owners get the rest.
+- When a case closes, `ask`, `leaderPick` and `vote` get an aborted
+  `AbortSignal`, so buddies can stop asking and the vote can close.
+- The queue waits for a case at least the resolver's timeout plus a minute
+  (`maxDecisionMs`), and at least `directorTimeoutMs` (15 min).
 - A clash with two or more other lanes at once is not put to a vote: the
   change goes back to its worker on top of all of them (T-23 rule).
 - A merged version from the Director is only offered for text files under

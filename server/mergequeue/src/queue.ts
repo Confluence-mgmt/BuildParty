@@ -197,11 +197,14 @@ export class MergeQueue {
 
   /**
    * T-51: brings a parked version back (one-tap undo, or a recovered loser)
-   * as a new change on top of what is live now. It goes through the gates
-   * like any change; the files it rewrites are exactly the parked ones.
+   * as a new change. It goes through the rebase and the gates like any
+   * change; a file someone changed after the decision is merged or decided
+   * again, never overwritten.
    */
   restore(p: Parked, opts: { id?: string; title?: string; kind?: Change["kind"] } = {}): Promise<Outcome> {
-    const base: FileMap = new Map([...p.files.keys()].map((f) => [f, readOrNull(join(this.o.liveDir, f))]));
+    // Its own base (the winner's bytes at decision time): a file that moved
+    // since rebases like any change, so a later friend's edit is never overwritten.
+    const base: FileMap = new Map([...p.files.keys()].map((f) => [f, p.base?.has(f) ? p.base.get(f)! : readOrNull(join(this.o.liveDir, f))]));
     return this.enqueue({
       id: opts.id ?? `${p.taskId}-restore-${p.id}`,
       laneId: p.laneId,
@@ -542,11 +545,14 @@ export class MergeQueue {
       live: { id: other!.id, laneId: other!.laneId, ownerId: other!.ownerId, title: other!.title },
       files: moved.map((f) => ({ path: f, base: c.base.get(f) ?? null, live: seen.get(f) ?? null, change: c.files.get(f) ?? null })),
       changeFiles: new Map(c.files),
+      changeBase: new Map(c.base),
       liveVersion: this.version,
     };
     it.state = "director";
     it.caseFiles = moved;
-    const timeoutMs = this.o.directorTimeoutMs ?? 15 * 60_000;
+    // Never give up before the resolver's own (host) timeout has run out.
+    const most = this.o.director.maxDecisionMs?.();
+    const timeoutMs = Math.max(this.o.directorTimeoutMs ?? 15 * 60_000, most === undefined ? 0 : most + 60_000);
     let timer: NodeJS.Timeout | undefined;
     const timedOut = new Promise<"timeout">((r) => {
       // Not unref'd: a pending Director case is real work the process waits for.

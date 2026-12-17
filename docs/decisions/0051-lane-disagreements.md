@@ -20,8 +20,13 @@ stays. That silently dropped a friend's change.
 - **Leader is an owner:** their own answer counts as the leader's decision.
 - **Ties and empty votes** take the Director's pick.
 - **Timeout and Director picks are undoable** with one tap. Undo sends the
-  parked version back through the queue (`MergeQueue.restore`, full gates)
-  and parks the version it replaces.
+  parked version back through the queue (`MergeQueue.restore`, full rebase
+  and gates, against the bytes it expects to replace, so a later friend's
+  edit is merged or decided again, never overwritten). It counts as undone
+  only once live, and parks the version it replaces.
+- **Friends keep the time:** the Director's pick and frames get a short
+  window (a quarter of the timeout, at most 30 s) before the owners are
+  asked. Decision and card ids are unique across restarts.
 - **Losers are parked, never deleted** (`ParkingLot`, optional folder so a
   restart keeps them). The losing owner's buddy is offered a rework.
 - **Both sides pause:** while a case is open, any queued change touching its
