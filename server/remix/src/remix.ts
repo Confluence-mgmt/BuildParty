@@ -216,9 +216,10 @@ export function createRemix(store: GameStore, published: PublishedLookup, input:
     chain: chainOf(meta).slice(0, 50),
     base: { pitch: (pub.pitch ?? soul.pitch ?? pub.title).slice(0, 300), ...(soul.genre ? { genre: soul.genre } : {}), mechanics: soul.mechanics },
   };
-  const id = input.newId ?? remixId(store, pub.title);
-  const made = store.create(id, { fromSnapshot: { gameId: input.gameId, version: pub.version, ...publicSnapshot(scrubRecipe), message: `Remix of "${remixOf.title}" ${pub.version}` } }, { remixOf });
-  return { gameId: id, meta: made };
+  const src = { fromSnapshot: { gameId: input.gameId, version: pub.version, ...publicSnapshot(scrubRecipe), message: `Remix of "${remixOf.title}" ${pub.version}` } };
+  // T-32a: an id picked here can be taken by a remix made at the same moment; createUnique claims a free one atomically.
+  const made = input.newId ? store.create(input.newId, src, { remixOf }) : store.createUnique(remixId(store, pub.title), src, { remixOf });
+  return { gameId: made.id, meta: made };
 }
 
 /** What the Director opens a remix with (from the frozen record, so a later edit of the original changes nothing). */

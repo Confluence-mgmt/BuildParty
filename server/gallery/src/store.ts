@@ -20,10 +20,20 @@ export function levelsUpTo(level: ContentLevel): ContentLevel[] {
   return CONTENT_LEVELS.slice(0, CONTENT_LEVELS.indexOf(level) + 1);
 }
 
+/** T-31b: what the frozen web build of a version held at publish time. */
+export interface BuildManifest {
+  /** SHA-256 over the sorted file list and each file's SHA-256. */
+  hash: string;
+  /** Each file's SHA-256 (hex). */
+  files: Record<string, string>;
+}
+
 export interface PublishedVersion {
   version: string;
   commit: string;
   at: number;
+  /** T-31b: the frozen build's content hashes, recorded when this version passed the publish checks. */
+  build?: BuildManifest;
 }
 
 export interface Published {
@@ -51,6 +61,8 @@ export interface Published {
   publishedAt: number;
   updatedAt: number;
   unpublishedAt?: number;
+  /** T-31b: an admin took the game down; the host can't publish it again until an admin restores it. */
+  takenDownAt?: number;
   hidden: boolean;
   plays: number;
 }
@@ -76,7 +88,8 @@ CREATE TABLE IF NOT EXISTS gallery_games (
   updated_at INTEGER NOT NULL,
   unpublished_at INTEGER,
   hidden INTEGER NOT NULL DEFAULT 0,
-  plays INTEGER NOT NULL DEFAULT 0
+  plays INTEGER NOT NULL DEFAULT 0,
+  taken_down_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS gallery_plays (
   slug TEXT NOT NULL,
@@ -107,6 +120,7 @@ interface Row {
   unpublished_at: number | null;
   hidden: number;
   plays: number;
+  taken_down_at: number | null;
 }
 
 function fromRow(r: Row): Published {
@@ -129,9 +143,17 @@ function fromRow(r: Row): Published {
     publishedAt: r.published_at,
     updatedAt: r.updated_at,
     unpublishedAt: r.unpublished_at ?? undefined,
+    takenDownAt: r.taken_down_at ?? undefined,
     hidden: !!r.hidden,
     plays: r.plays,
   };
+}
+
+/** A publish while an admin's takedown stands. */
+export class TakenDownError extends Error {
+  constructor(readonly slug: string) {
+    super(`${slug} was taken down by an admin`);
+  }
 }
 
 export const newKey = () => randomBytes(18).toString("base64url");
@@ -146,6 +168,8 @@ export interface PublishInput {
   contentLevel: ContentLevel;
   version: string;
   commit: string;
+  /** T-31b: the frozen build's hashes for this version. */
+  build?: BuildManifest;
   cover?: string;
   recipe: unknown;
   publishedBy: string;
@@ -166,6 +190,9 @@ export class GalleryStore {
     private now: () => number = () => Date.now(),
   ) {
     sqlite.exec(GALLERY_DDL);
+    // T-31b: databases made before the takedown flag.
+    const cols = sqlite.prepare("PRAGMA table_info(gallery_games)").all() as { name: string }[];
+    if (!cols.some((c) => c.name === "taken_down_at")) sqlite.exec("ALTER TABLE gallery_games ADD COLUMN taken_down_at INTEGER");
   }
 
   get(slug: string): Published | undefined {
@@ -179,11 +206,16 @@ export class GalleryStore {
     return !!p && p.unpublishedAt === undefined;
   }
 
-  /** Publishes (or republishes) a version. Keys and the play count survive a republish. */
+  /**
+   * Publishes (or republishes) a version. Keys and the play count survive a republish.
+   * Throws TakenDownError while an admin's takedown stands.
+   */
   publish(i: PublishInput): Published {
     const old = this.get(i.slug);
+    if (old?.takenDownAt !== undefined) throw new TakenDownError(i.slug);
     const t = this.now();
-    const versions = [...(old?.versions ?? []).filter((v) => v.version !== i.version), { version: i.version, commit: i.commit, at: t }];
+    const entry: PublishedVersion = { version: i.version, commit: i.commit, at: t, ...(i.build ? { build: i.build } : {}) };
+    const versions = [...(old?.versions ?? []).filter((v) => v.version !== i.version), entry];
     const row = {
       slug: i.slug,
       title: i.title,
@@ -209,7 +241,8 @@ export class GalleryStore {
          VALUES (@slug, @title, @pitch, @tags, @genre, @visibility, @content_level, @version, @commit_sha, @versions, @link_key, @build_key, @cover, @recipe, @published_by, @published_at, @updated_at, NULL, 0, 0)
          ON CONFLICT(slug) DO UPDATE SET title = @title, pitch = @pitch, tags = @tags, genre = @genre, visibility = @visibility, content_level = @content_level,
            version = @version, commit_sha = @commit_sha, versions = @versions, cover = @cover, recipe = @recipe, published_by = @published_by,
-           published_at = @published_at, updated_at = @updated_at, unpublished_at = NULL`,
+           published_at = @published_at, updated_at = @updated_at, unpublished_at = NULL
+         WHERE gallery_games.taken_down_at IS NULL`,
       )
       .run(row);
     return this.get(i.slug)!;
@@ -234,6 +267,20 @@ export class GalleryStore {
   unpublish(slug: string): void {
     const r = this.sqlite.prepare("UPDATE gallery_games SET unpublished_at = ?, updated_at = ? WHERE slug = ? AND unpublished_at IS NULL").run(this.now(), this.now(), slug);
     if (r.changes) this.rotate(slug);
+  }
+
+  /**
+   * T-31b: an admin's takedown. Unpublishes the game and keeps it down: a
+   * host's publish is refused until an admin clears it (`clearTakedown`).
+   */
+  takeDown(slug: string): void {
+    this.unpublish(slug);
+    this.sqlite.prepare("UPDATE gallery_games SET taken_down_at = ?, updated_at = ? WHERE slug = ? AND taken_down_at IS NULL").run(this.now(), this.now(), slug);
+  }
+
+  /** T-31b: an admin lifts a takedown. The game stays unpublished until its host publishes it again. */
+  clearTakedown(slug: string): void {
+    this.sqlite.prepare("UPDATE gallery_games SET taken_down_at = NULL, updated_at = ? WHERE slug = ?").run(this.now(), slug);
   }
 
   /** T-31 moderation: a hidden game is seen only by its owners and admins; hiding retires the old file URLs. */

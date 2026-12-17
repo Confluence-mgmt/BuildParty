@@ -49,7 +49,7 @@ export function mountExport(app: express.Application, d: ExportDeps): void {
     const token = h.startsWith("Bearer ") ? h.slice(7).trim() : "";
     const exists = d.games.exists(id);
     const publicOk = exists && (d.allow?.(id, req) ?? false);
-    const member = !!partyId && !!token && d.store.hasParty(partyId) && (d.store.isHostToken(partyId, token) || d.store.memberForToken(partyId, token) !== undefined);
+    const member = !!partyId && !!token && d.store.hasParty(partyId) && d.store.isSeat(partyId, token);
     // Only a party linked to the game learns more than 403 (not even whether it exists).
     const refuse = () => void res.status(403).json({ error: "only the party that made this game can download it" });
     if (!publicOk && (!member || !exists)) return refuse();

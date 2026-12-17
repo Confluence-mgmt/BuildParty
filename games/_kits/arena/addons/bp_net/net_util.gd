@@ -24,6 +24,11 @@ const AUTH_OK := "ok"
 ##   --token=T           party token (server: expected; client: sent)
 ##   --max-players=N     server cap (default DEFAULT_MAX_PLAYERS, at most MAX_PLAYERS_LIMIT)
 ## Any other --key=value or --flag lands in "extra" (value "" for a bare flag).
+## T-32a: game servers listen on loopback only; the party server's /play proxy
+## is the way in. Hosts that are reached directly (Edgegap) pass --bind=*.
+const DEFAULT_BIND := "127.0.0.1"
+
+
 static func parse_args(args: PackedStringArray) -> Dictionary:
 	var out := {
 		"server": false,
@@ -31,6 +36,7 @@ static func parse_args(args: PackedStringArray) -> Dictionary:
 		"url": "",
 		"token": "",
 		"max_players": DEFAULT_MAX_PLAYERS,
+		"bind": DEFAULT_BIND,
 		"extra": {},
 	}
 	for arg in args:
@@ -54,6 +60,10 @@ static func parse_args(args: PackedStringArray) -> Dictionary:
 				out.url = value
 			"token":
 				out.token = value
+			"bind":
+				# T-32a: "127.0.0.1" (default), "*" for every interface (the Edgegap image), or one address.
+				if not value.is_empty():
+					out.bind = value
 			"max-players":
 				if value.is_valid_int() and int(value) > 0:
 					out.max_players = mini(int(value), MAX_PLAYERS_LIMIT)
