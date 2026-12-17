@@ -166,3 +166,51 @@ test("control: one request at a time, numbered, answered through result files", 
   }
   await assert.rejects(new Control(join(root, "silent")).request({ action: "patch" }, 200), /did not answer "patch" within 0 s/);
 });
+
+test("T-20b: an autoload that uses a class by its class_name takes the restart path when that class changes", () => {
+  const base = {
+    "scripts/stats.gd": "class_name Stats\nextends RefCounted\nconst MAX := 3\n",
+    "scripts/bonus.gd": "class_name Bonus\nextends RefCounted\nstatic func value() -> int:\n\treturn Stats.MAX\n",
+    "scripts/game_manager.gd": "extends Node\nvar s: Stats\nfunc best() -> int:\n\treturn Bonus.value()\n",
+    "scripts/player.gd": "extends CharacterBody2D\n# Stats is mentioned only here\nvar label := \"Stats\"\n",
+    "kit/world.gd": "extends Node2D\nvar hud: Hud\n",
+    "kit/hud.gd": "class_name Hud\nextends Control\n",
+  };
+  const closure = autoloadClosure(game(base));
+  assert.equal(closure.get("res://scripts/stats.gd"), "GameManager", "named by type");
+  assert.equal(closure.get("res://scripts/bonus.gd"), "GameManager", "named in code");
+  assert.equal(closure.has("res://kit/hud.gd"), false, "only a non-autoload uses Hud");
+  const direct = pair({ "scripts/stats.gd": "class_name Stats\nextends RefCounted\nconst MAX := 5\n" }, base).c;
+  assert.equal(direct.path, "restart");
+  assert.deepEqual(direct.reasons, ["autoload GameManager (scripts/stats.gd)"]);
+  // Through another class (GameManager -> Bonus -> Stats) too.
+  assert.equal(pair({ "scripts/bonus.gd": base["scripts/bonus.gd"].replace("Stats.MAX", "Stats.MAX + 1") }, base).c.path, "restart");
+  // A class only scenes or plain scripts use stays live; so does a word in a comment or string.
+  assert.equal(pair({ "kit/hud.gd": "class_name Hud\nextends Control\nconst X := 1\n" }, base).c.path, "live");
+  const own = { ...base, "scripts/game_manager.gd": "extends Node\n# Stats\nvar n := \"Stats\"\n" };
+  assert.equal(pair({ "scripts/stats.gd": "class_name Stats\nextends RefCounted\nconst MAX := 5\n" }, own).c.path, "live");
+});
+
+test("T-20b: a class named only inside a triple-quoted string is not a use", () => {
+  const base = {
+    "scripts/stats.gd": "class_name Stats\nextends RefCounted\nconst MAX := 3\n",
+    "scripts/game_manager.gd": 'extends Node\nconst HELP := """\nStats are shown\nin the menu\n"""\n',
+  };
+  assert.equal(autoloadClosure(game(base)).has("res://scripts/stats.gd"), false);
+});
+
+test("T-20b: a triple quote inside a comment does not hide a later class use", () => {
+  const base = {
+    "scripts/stats.gd": "class_name Stats\nextends RefCounted\nconst MAX := 3\n",
+    "scripts/game_manager.gd": 'extends Node\n# docs use """ blocks\nvar s := Stats.new()\nconst H := """x"""\n',
+  };
+  assert.equal(autoloadClosure(game(base)).has("res://scripts/stats.gd"), true);
+});
+
+test("T-20b: an escaped quote inside a triple-quoted string does not close it", () => {
+  const base = {
+    "scripts/stats.gd": "class_name Stats\nextends RefCounted\nconst MAX := 3\n",
+    "scripts/game_manager.gd": 'extends Node\nconst A := """a\\"""b"""\nvar s := Stats.new()\nconst B := """c"""\n',
+  };
+  assert.equal(autoloadClosure(game(base)).has("res://scripts/stats.gd"), true);
+});
