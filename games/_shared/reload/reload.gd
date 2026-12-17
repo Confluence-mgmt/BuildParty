@@ -78,7 +78,17 @@ var _catching_up := {}
 ## put back that are not in the world yet. WorldState.set_state replaces its
 ## waiting list, so every later set_state passes all of them again.
 var _carry := {}
+## Server: the patch in flight and the peers asked to take it (acks for
+## anything else are ignored).
+var _inflight := ""
+var _asked: Array[int] = []
+var _state_restored := true
+var _restore_wait := 0.0
 # client
+var _catching := false  # a catch-up is running: patch RPCs wait for it
+var _reload_seen := false  # the server answered _hello: it runs Reload
+var _lost_tries := 0
+const MAX_LOST_TRIES := 120  # 60 s of reconnect tries after a lost server
 var _prepared := {}  # patch id -> local .pck path
 var _awaiting_restart := false
 var _reconnect_in := -1.0
@@ -108,6 +118,11 @@ func _ready() -> void:
 		DirAccess.make_dir_recursive_absolute(control_dir)
 		if status_file.is_empty():
 			status_file = control_dir.path_join("status.json")
+		# A crash restart reuses the folder: requests already there are done.
+		var old: Variant = JSON.parse_string(FileAccess.get_file_as_string(control_dir.path_join("request.json"))) \
+			if FileAccess.file_exists(control_dir.path_join("request.json")) else null
+		if old is Dictionary:
+			_seq_done = int(old.get("seq", -1))
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	Net.connected.connect(_on_connected)
 	Net.disconnected.connect(_on_lost)
@@ -130,6 +145,15 @@ func _load_applied(path: String) -> void:
 	print("Reload: loaded %d live patch(es) on base %s" % [patches.size(), base])
 
 
+## True when no Persist autoload loads a save here, or its load step ran.
+func _persist_loaded() -> bool:
+	var persist := get_node_or_null("/root/Persist")
+	if persist == null or not persist.has_method("enabled") or not persist.enabled():
+		return true
+	var report: Variant = persist.get("load_report")
+	return report is Dictionary and not report.is_empty()
+
+
 ## {base, patches: [ids]}: what this process runs.
 func version() -> Dictionary:
 	return {"base": base, "patches": patches.map(func(p: Dictionary) -> String: return str(p.id))}
@@ -137,8 +161,10 @@ func version() -> Dictionary:
 
 func _process(delta: float) -> void:
 	if not _pending_restore.is_empty() and Net.is_server() and world_state() != null:
-		_restore_from(_pending_restore)
-		_pending_restore = ""
+		_restore_wait += delta
+		if _persist_loaded() or _restore_wait > 5.0:
+			_restore_from(_pending_restore)  # after Persist's save: the snapshot is newer
+			_pending_restore = ""
 	if not control_dir.is_empty() and not _busy:
 		_since_poll += delta
 		if _since_poll >= REQUEST_POLL:
@@ -187,8 +213,14 @@ func _serve_patch(p: Variant) -> Dictionary:
 		return {"ok": false, "error": "bad patch request"}
 	if not Net.is_server():
 		return {"ok": false, "error": "not a server"}
+	if _get_state() == null:
+		return {"ok": false, "error": "the world has no WorldState to carry over"}
 	var info := _public(p)
-	var peers := _client_peers()
+	# Only clients on this version take part; the others are catching up and
+	# get the new patch list when they join again.
+	var peers := _client_peers().filter(func(id: int) -> bool: return _current.has(id))
+	_inflight = str(p.id)
+	_asked.assign(peers)
 	_ready_peers.clear()
 	_swapped_peers.clear()
 	for peer_id in peers:
@@ -200,41 +232,57 @@ func _serve_patch(p: Variant) -> Dictionary:
 		await get_tree().process_frame
 	var prepare_ms := Time.get_ticks_msec() - t0
 	var state: Variant = _get_state()
-	var err := _load_and_check(str(p.pck), p.files)
+	var err := "the world has no WorldState to carry over" if state == null else _load_and_check(str(p.pck), p.files)
 	if not err.is_empty():
 		var undo := str(p.get("undo", ""))
 		var undo_err := ""
 		if not undo.is_empty() and FileAccess.file_exists(undo):
 			undo_err = _load_and_check(undo, p.files)
-		for peer_id in _client_peers():
+		for peer_id in _present(peers):
 			_cancel.rpc_id(peer_id, str(p.id))
+		_inflight = ""
 		print("Reload: patch %s failed on the server, rolled back: %s" % [p.id, err])
 		return {"ok": false, "error": err, "rolled_back": undo_err.is_empty(), "undo_error": undo_err}
 	patches.append(info)
 	var swap_t := Time.get_ticks_msec()
-	var resync: Array[int] = []
-	for peer_id in _client_peers():
-		if _ready_peers.get(peer_id, false) != true:
-			resync.append(peer_id)
-			_catching_up[peer_id] = true
+	# Clients that are not ready leave first (catch up and join again), so the
+	# new world's spawns never go to a closing connection.
+	var resync := _present(peers).filter(func(id: int) -> bool: return _ready_peers.get(id, false) != true)
+	for peer_id in resync:
+		_catching_up[peer_id] = true
+		_current.erase(peer_id)
+		_resync.rpc_id(peer_id)
+	var t_leave := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t_leave < 2000 and resync.any(func(id: int) -> bool: return Net.players().has(id)):
+		await get_tree().process_frame
+	var swapping := _present(peers).filter(func(id: int) -> bool: return not resync.has(id))
 	_swap_world(state, func() -> void:
-		for peer_id in _client_peers():
-			if resync.has(peer_id):
-				_resync.rpc_id(peer_id)
-			else:
-				_swap.rpc_id(peer_id, str(p.id)))
-	_current.clear()
-	var waiting := _client_peers().filter(func(id: int) -> bool: return not resync.has(id))
+		for peer_id in _present(swapping):
+			_current.erase(peer_id)
+			_swap.rpc_id(peer_id, str(p.id)))
+	var restored := _state_restored
 	var t1 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t1 < SWAP_ACK_TIMEOUT * 1000.0:
-		if waiting.all(func(id: int) -> bool: return _swapped_peers.has(id) or not Net.players().has(id)):
+		if swapping.all(func(id: int) -> bool: return _swapped_peers.has(id) or not Net.players().has(id)):
 			break
 		await get_tree().process_frame
-	print("Reload: patch %s live (%d files, %d clients)" % [p.id, p.files.size(), waiting.size()])
-	return {
+	_inflight = ""
+	print("Reload: patch %s live (%d files, %d clients, state restored: %s)" % [p.id, p.files.size(), swapping.size(), restored])
+	var out := {
 		"ok": true, "prepare_ms": prepare_ms, "swap_ms": Time.get_ticks_msec() - swap_t,
-		"clients": _swapped_peers.duplicate(), "resync": resync,
+		"clients": _swapped_peers.duplicate(), "resync": resync, "state_restored": restored,
 	}
+	if not restored:
+		out["warning"] = "the world state did not fit the new version: the world started fresh"
+	return out
+
+
+func _present(ids: Array) -> Array[int]:
+	var out: Array[int] = []
+	for id in ids:
+		if Net.players().has(id):
+			out.append(id)
+	return out
 
 
 func _serve_restart(new_base: String, state_out: String) -> Dictionary:
@@ -399,9 +447,11 @@ func _swap_world(state: Variant, between: Callable = Callable()) -> void:
 	if index >= 0:
 		parent.move_child(world, mini(index, parent.get_child_count() - 1))
 	tree.current_scene = world
+	_state_restored = true
 	if state != null and Net.is_server():
 		var ws := world_state()
-		if ws != null and ws.set_state(state):
+		_state_restored = ws != null and bool(ws.set_state(state))
+		if _state_restored:
 			_carry = _players_of(state)
 	reloaded.emit(version())
 
@@ -430,6 +480,8 @@ func _get_state() -> Variant:
 
 @rpc("authority", "call_remote", "reliable")
 func _prepare(info: Dictionary) -> void:
+	if _catching:
+		return
 	if not _valid_patch(info):
 		_prepared_ack.rpc_id(1, str(info.get("id", "")), false)
 		return
@@ -442,6 +494,8 @@ func _prepare(info: Dictionary) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _swap(id: String) -> void:
+	if _catching:
+		return
 	var info := _info_by_id(id)
 	var path := str(_prepared.get(id, ""))
 	var err := "not downloaded" if path.is_empty() else _load_and_check(path, info.get("files", []))
@@ -464,6 +518,8 @@ func _cancel(id: String) -> void:
 ## Leave, catch up on the server's version, join again.
 @rpc("authority", "call_remote", "reliable")
 func _resync() -> void:
+	if _catching:
+		return
 	_catch_ups += 1
 	if _catch_ups > MAX_CATCH_UPS:
 		_show_overlay("could not update the world: reload the game")
@@ -482,6 +538,9 @@ func _restarting(new_base: String) -> void:
 
 @rpc("authority", "call_remote", "reliable")
 func _version(info: Dictionary) -> void:
+	_reload_seen = true
+	if _catching:
+		return
 	var server_base := str(info.get("base", ""))
 	var server_patches: Array = info.get("patches", [])
 	if server_base != base:
@@ -519,13 +578,13 @@ func _hello(client_base: String, client_patches: Array) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _prepared_ack(id: String, ok: bool) -> void:
-	if Net.is_server():
+	if Net.is_server() and id == _inflight and _asked.has(Net.sender()):
 		_ready_peers[Net.sender()] = ok
 
 
 @rpc("any_peer", "call_remote", "reliable")
 func _swapped_ack(id: String, ok: bool) -> void:
-	if Net.is_server():
+	if Net.is_server() and id == _inflight and _asked.has(Net.sender()) and not _swapped_peers.has(Net.sender()):
 		_swapped_peers[Net.sender()] = ok
 		if ok:
 			_current[Net.sender()] = true
@@ -540,13 +599,22 @@ func _info_by_id(id: String) -> Dictionary:
 
 func _on_connected(_id: int) -> void:
 	_reconnect_in = -1.0
+	_lost_tries = 0
 	_hello.rpc_id(1, base, version().patches)
 
 
 func _on_lost() -> void:
 	if Net.is_server():
 		return
-	if _awaiting_restart or not _overlay_text.is_empty():
+	# Expected (a restart, a catch-up) or not (a lost _restarting, a crash):
+	# a client of a Reload server keeps trying for a while.
+	if _awaiting_restart or not _overlay_text.is_empty() or _reload_seen:
+		_lost_tries += 1
+		if _lost_tries > MAX_LOST_TRIES:
+			_show_overlay("the world is gone: join again from the party")
+			return
+		if _overlay_text.is_empty():
+			_show_overlay(OVERLAY_TEXT if _awaiting_restart else "reconnecting...")
 		_reconnect_in = RECONNECT_EVERY
 
 
@@ -564,13 +632,16 @@ func _catch_up(missing: Array) -> void:
 		_show_overlay("could not update the world: reload the game")
 		Net.leave()
 		return
+	_catching = true
 	var paths: Array[String] = []
 	for p in missing:
 		if not p is Dictionary or not _valid_patch(p):
+			_catching = false
 			_restart_client(base)
 			return
 		var path := await _download(p)
 		if path.is_empty():
+			_catching = false
 			Net.leave()
 			_reconnect_in = RECONNECT_EVERY * 4.0
 			return
@@ -580,10 +651,12 @@ func _catch_up(missing: Array) -> void:
 		var err := _load_and_check(paths[i], missing[i].files)
 		if not err.is_empty():
 			print("Reload: catching up on %s failed: %s" % [missing[i].id, err])
+			_catching = false
 			_reconnect_in = RECONNECT_EVERY * 4.0
 			return
 		patches.append(_public(missing[i]))
 	print("Reload: caught up to %s" % [version()])
+	_catching = false
 	_swap_world(null)  # joins again
 
 

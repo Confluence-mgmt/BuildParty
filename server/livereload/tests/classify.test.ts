@@ -73,6 +73,12 @@ test("diff: changed, added and removed runtime files; caches, tests and docs nev
   assert.equal(isRuntimePath("addons/gut/gut.gd"), false);
   assert.equal(isRuntimePath("build/web/index.pck"), false);
   assert.equal(isRuntimePath("kit/world.gd"), true);
+  // Only the root's build/tests/tools are skipped: a nested folder of that name is game content.
+  assert.equal(isRuntimePath("levels/build/l1.txt"), true);
+  assert.equal(isRuntimePath("kit/tests/data.tres"), true);
+  const c = game({ "levels/build/l1.txt": "..\n" });
+  const d = game({ "levels/build/l1.txt": "##\n" });
+  assert.deepEqual(diffGames(c, d).changed, ["levels/build/l1.txt"]);
 });
 
 test("live: a plain script, a scene, a texture's import file (as the texture)", () => {

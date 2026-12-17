@@ -20,7 +20,9 @@ export interface GameDiff {
 
 export function isRuntimePath(rel: string): boolean {
   const parts = rel.split("/");
-  if (parts.slice(0, -1).some((p) => SKIP_DIRS.has(p) || p.startsWith("."))) return false;
+  // Build caches, tests and tools only at the game's root: res://levels/build/ is game content.
+  if (parts.length > 1 && SKIP_DIRS.has(parts[0]!)) return false;
+  if (parts.slice(0, -1).some((p) => p.startsWith("."))) return false;
   if (SKIP_PREFIX.some((p) => rel.startsWith(p))) return false;
   const name = parts[parts.length - 1]!;
   if (name.startsWith(".")) return false;
@@ -34,7 +36,7 @@ export function listFiles(dir: string): string[] {
     for (const e of readdirSync(join(dir, rel), { withFileTypes: true })) {
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) {
-        if (!SKIP_DIRS.has(e.name) && !e.name.startsWith(".")) walk(r);
+        if (!(rel === "" && SKIP_DIRS.has(e.name)) && !e.name.startsWith(".")) walk(r);
       } else if (e.isFile() && isRuntimePath(r)) out.push(r);
     }
   };

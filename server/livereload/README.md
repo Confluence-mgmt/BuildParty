@@ -19,6 +19,7 @@ const lr = new LiveReload({
 });
 const host = new LocalGameHost({ ..., reload: lr.hook() });
 await lr.track(partyId, { gameSlug, dir: gameDir, version: "v1" });
+// always start a tracked world on lr.version(partyId).base
 await host.start({ partyId, gameSlug, version: "v1" });
 
 // after a harness merge
@@ -42,9 +43,11 @@ files, reasons, lagging?, error?, rolledBack?}`.
 `tests/godot/reload.test.ts` with real Godot on a copy of the platformer kit:
 the real `LocalGameHost`, T-22's `/play` proxy, 2 headless friends and a late
 one. Live patch (speed 200 to 400, places and coins kept), a late joiner and
-a failed download (both catch up), restart path (an autoload change: new
-process, state restored, clients back on the new build) and a broken patch
-(rolled back, world untouched, failure logged). Outputs in
+a failed download (both catch up), a crash restart (live patches loaded
+again, once), restart path (an autoload change: new process, state
+restored, clients back on the new build), a broken patch (rolled back, world
+untouched, failure logged) and a restart to a build that crashes (the old
+build comes back from the snapshot with the same token). Outputs in
 `build/livereload/`: `timings.json`, `shots/` (the late friend renders under
 Xvfb), logs, notices.
 

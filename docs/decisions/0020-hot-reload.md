@@ -37,15 +37,31 @@ Status: accepted (T-20). Builds on 0018 (netcode), 0019 (kit contract), 0022
   server is undone there before anything moved; clients get `_cancel`.
 - **Restart path**: snapshot (`JSON.from_native`), the host starts the new
   build with `--reload-restore` and the same game token
-  (`StartRequest.keepToken`), clients see "world updating..." and re-instance
+  (`StartRequest.keepToken`, kept even when the last world crashed), clients see "world updating..." and re-instance
   their main scene until they get in again. A client on another base build
   reloads the page (web) or restarts itself on the new build (desktop,
   `--reload-bases`). If the new build does not come up, the old one starts
   again from the same snapshot.
+- **Who takes part**: only clients on the server's version get `_prepare`
+  and `_swap`, and acks count only for the patch in flight from a peer that
+  was asked. A client not ready in time leaves (`_resync`) before the swap,
+  so the new world's spawns never go to a closing connection. A client that
+  is catching up ignores patch messages until it is done.
+- **State that does not fit**: a live patch is refused when the world has no
+  WorldState; if `set_state()` refuses the snapshot after the swap (a new
+  level, a new state version) the change stays live, the world starts fresh
+  and the notice says so (`stateLost`). The restart path reads the game's
+  `restored.json` for the same.
+- **Order with Persist (T-24)**: the restart snapshot is applied after
+  Persist's load step (or 5 s), so the newer snapshot wins over the last save.
 - **Versions**: a world is `{base, patches[]}`. Each client says `_hello`
   with its own; behind on patches = download them, leave, apply, join again
   (late joiners, a client whose download failed); another base = page reload.
-  A crash restart loads the live patches again (`--reload-patches`).
+  A crash restart loads the live patches again (`--reload-patches`) and
+  ignores the request already in its control folder. A client of a Reload
+  server that loses it unexpectedly tries to join again every 0.5 s for 60 s.
+  A patch request that times out is checked against the server's status;
+  when still unknown, the next change takes the restart path.
 - **Wiring**: `LocalGameHost({ reload: liveReload.hook() })` gives each launch
   its project folder and flags; `runHarness({ onMerged })` calls
   `liveReload.apply()` after a merge; a failed reload marks the run failed
@@ -75,6 +91,8 @@ state plain data.
   restart.
 - Removed files stay in the running world's packs until the next restart
   (nothing loads them).
+- Callers start a tracked party's world with `liveReload.version(id).base`:
+  another version label has no folder (`projectDir` is undefined).
 - Web clients on the restart path reload the page, which serves the image's
   build: until per-party builds are served (follow-up), a restart-path change
   reaches web players only after the image is rebuilt.

@@ -24,12 +24,12 @@
  */
 import { randomBytes } from "node:crypto";
 import { appendFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import type { GameInfo, ReloadHook, StartRequest, StartResult } from "../../gamehost/src/index.ts";
 import { classify, type Classification, type ReloadPath } from "./classify.ts";
-import { Control, type ControlResult } from "./control.ts";
+import { Control, readJson, type ControlResult } from "./control.ts";
 import { diffGames, type GameDiff } from "./diff.ts";
-import { buildPack, importGame } from "./pack.ts";
+import { buildPack, importGame, ROOT_SKIP } from "./pack.ts";
 
 export interface PatchInfo {
   id: string;
@@ -71,6 +71,8 @@ export interface ReloadResult {
   error?: string;
   rolledBack?: boolean;
   patch?: string;
+  /** The change is live but the world's state did not fit it: the world started fresh. */
+  stateLost?: boolean;
 }
 
 interface Party {
@@ -84,6 +86,8 @@ interface Party {
   patches: PatchInfo[];
   control?: Control;
   restore?: { version: string; file: string };
+  /** A patch request timed out and the server's version is unknown: the next change restarts. */
+  unsure?: string;
   queue: Promise<unknown>;
 }
 
@@ -115,7 +119,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function copyBuild(from: string, to: string): void {
   rmSync(to, { recursive: true, force: true });
   mkdirSync(dirname(to), { recursive: true });
-  cpSync(from, to, { recursive: true, filter: (src) => !/\/(build|\.git|node_modules)$/.test(src) });
+  cpSync(from, to, { recursive: true, filter: (src) => !ROOT_SKIP.has(relative(from, src)) });
 }
 
 function describe(files: string[], reasons: string[]): string {
@@ -198,6 +202,10 @@ export class LiveReload {
     const t0 = Date.now();
     const d = diffGames(p.tree, req.gameDir);
     const c = classify(d, p.tree, req.gameDir);
+    if (p.unsure && c.path === "live") {
+      c.path = "restart";
+      c.reasons.push(`the world's version is unknown (${p.unsure})`);
+    }
     const base: ReloadResult = { ok: true, path: c.path, ms: 0, buildMs: 0, files: c.files, reasons: c.reasons };
     if (c.path === "none") return { ...base, ms: Date.now() - t0 };
     this.o.statusLine?.(req.partyId, `Updating the world: ${describe(c.files, c.reasons)}...`);
@@ -227,7 +235,19 @@ export class LiveReload {
       this.accept(p, req, d, info);
       return { ...out, ms: Date.now() - t0, queued: true };
     }
-    const res: ControlResult = await p.control!.request({ action: "patch", patch: info }, this.applyTimeoutMs);
+    let res: ControlResult;
+    try {
+      res = await p.control!.request({ action: "patch", patch: info }, this.applyTimeoutMs);
+    } catch (e) {
+      // Too slow: the server may still have taken it. Its status says.
+      const v = p.control!.status()?.version;
+      if (v?.base === p.base && v.patches.includes(id)) {
+        this.accept(p, req, d, info);
+        return { ...out, ms: Date.now() - t0, lagging: undefined };
+      }
+      p.unsure = (e as Error).message;
+      throw e;
+    }
     if (!res.ok) {
       return { ...out, ok: false, ms: Date.now() - t0, error: res.error ?? "the patch did not load", rolledBack: res.rolled_back === true };
     }
@@ -235,7 +255,7 @@ export class LiveReload {
     const clients = (res.clients ?? {}) as Record<string, boolean>;
     const resync = Array.isArray(res.resync) ? res.resync.length : 0;
     const lagging = Object.values(clients).filter((v) => v !== true).length + resync;
-    return { ...out, ms: Date.now() - t0, lagging };
+    return { ...out, ms: Date.now() - t0, lagging, ...(res.state_restored === false ? { stateLost: true } : {}) };
   }
 
   private async restart(p: Party, req: ReloadRequest, c: Classification, t0: number): Promise<ReloadResult> {
@@ -247,6 +267,7 @@ export class LiveReload {
     const commit = () => {
       p.base = req.version;
       p.patches = [];
+      p.unsure = undefined;
       this.writePatches(req.partyId, p);
       copyBuild(vdir, p.tree);
     };
@@ -271,6 +292,8 @@ export class LiveReload {
     }
     if (up || this.o.host.status(req.partyId)?.status === "running") {
       if (!up) out.lagging = players;
+      const restored = p.control ? readJson<{ ok: boolean }>(join(p.control.dir, "restored.json")) : undefined;
+      if (restored?.ok === false) out.stateLost = true;
       commit();
       return { ...out, ms: Date.now() - t0 };
     }
@@ -332,7 +355,13 @@ export class LiveReload {
     const by = req.who ? ` (asked by ${req.who}${req.task ? `: "${req.task}"` : ""})` : req.task ? ` ("${req.task}")` : "";
     if (r.ok) {
       const how = r.path === "restart" ? "World restarted on the new version" : "Live update";
-      const tail = r.queued ? "; the world is off, so it starts with it next time" : r.lagging ? `; ${r.lagging} player(s) are catching up` : "";
+      const tail = r.queued
+        ? "; the world is off, so it starts with it next time"
+        : r.stateLost
+          ? "; the world's state did not fit the new version, so the world started fresh"
+          : r.lagging
+            ? `; ${r.lagging} player(s) are catching up`
+            : "";
       this.o.notice?.(req.partyId, `${how} in ${secs(r.ms)}: ${what}${by}${tail}.`);
       this.o.statusLine?.(req.partyId, `${how}: ${what} in ${secs(r.ms)}`);
       return;

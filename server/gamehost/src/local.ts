@@ -171,10 +171,11 @@ export class LocalGameHost implements GameHost {
 
   private async startNow(req: StartRequest): Promise<StartResult> {
     const cur = this.entries.get(req.partyId);
-    let kept: string | undefined;
+    // A hot-reload restart keeps the party's token whatever state the last
+    // world ended in (its fallback runs right after a crashed new build).
+    const kept = req.keepToken && cur && cur.info.gameSlug === req.gameSlug ? cur.info.token : undefined;
     if (cur && !cur.stopping && (cur.info.status === "starting" || cur.info.status === "running")) {
       if (cur.info.gameSlug === req.gameSlug && cur.info.version === req.version) return { url: cur.info.url, token: cur.info.token };
-      if (req.keepToken && cur.info.gameSlug === req.gameSlug) kept = cur.info.token;
       await this.stopNow(req.partyId, `switching to ${req.gameSlug} ${req.version}`);
     }
     const token = kept ?? newGameToken();

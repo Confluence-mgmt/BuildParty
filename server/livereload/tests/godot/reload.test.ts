@@ -49,6 +49,15 @@ let lr: LiveReload;
 let http: Server;
 let httpPort = 0;
 let cmdSeq = 0;
+let logCopy: NodeJS.Timeout | undefined;
+
+function copyServerLog(): void {
+  try {
+    writeFileSync(join(root, "server.log"), host.logs(PARTY, 5000).map((l) => `[${l.stream}] ${l.line}`).join("\n"));
+  } catch {
+    /* the folder is gone (after) */
+  }
+}
 let startedToken = "";
 /** Patch files whose first download gets a 503 (one client's failure). */
 const failFirst = new Set<string>();
@@ -210,6 +219,8 @@ before(async () => {
     dataRoot: join(root, "data"),
     reload: lr.hook(),
     readyTimeoutMs: 60_000,
+    maxRestarts: 1,
+    restartDelayMs: 200,
     memoryMb: 0,
     cpuPercent: 0,
     launch: (i) => {
@@ -222,10 +233,8 @@ before(async () => {
     },
   });
   // The host keeps the server's output in its log book; copy it to a file for failures.
-  setInterval(() => {
-    const ls = host.logs(PARTY, 2000);
-    writeFileSync(join(root, "server.log"), ls.map((l) => `[${l.stream}] ${l.line}`).join("\n"));
-  }, 500).unref();
+  logCopy = setInterval(copyServerLog, 500);
+  logCopy.unref();
 
   await lr.track(PARTY, { gameSlug: "platformer", dir: v1, version: "v1" });
   const started = await host.start({ partyId: PARTY, gameSlug: "platformer", version: "v1" });
@@ -236,6 +245,8 @@ before(async () => {
 });
 
 after(async () => {
+  if (logCopy) clearInterval(logCopy);
+  if (host) copyServerLog();
   for (const p of procs) if (p.exitCode === null) p.kill("SIGKILL");
   // Restarted clients are new processes (Godot's restart-on-exit): stop them by their own pid.
   for (const n of ["ana", "ben", "cy"]) {
@@ -327,6 +338,22 @@ test("late joiner and a failed download: both catch up on the patches and conver
   console.log(`TIMING live patch with one client reconnecting: ${r.ms} ms`);
 });
 
+test("crash restart: the server comes back with its live patches, once; clients rejoin on their own", { skip: !GODOT, timeout: 180_000 }, async () => {
+  const pid = host.pid(PARTY)!;
+  const want = seen("server")!.version;
+  assert.equal(want.patches.length, 2);
+  process.kill(pid, "SIGKILL");
+  await until("a new server process running", () => host.status(PARTY)?.status === "running" && host.pid(PARTY) !== pid, 60_000);
+  await until("server and every client back on the same base and patches", () =>
+    allOn({ base: "v1", patches: 2 }) && JSON.stringify(seen("server")!.version) === JSON.stringify(want) && seen("server")!.players.Cy,
+  60_000);
+  // The last patch request is still in the control folder: it must not run again.
+  await sleep(1500);
+  assert.deepEqual(seen("server")!.version, want, "the old request.json was not replayed");
+  assert.match(readFileSync(join(root, "server.log"), "utf8"), /Reload: loaded 2 live patch\(es\) on base v1/);
+  assert.deepEqual(lr.version(PARTY), want);
+});
+
 test("restart path: an autoload change restarts the world with its state; clients come back", { skip: !GODOT, timeout: 240_000 }, async () => {
   const before = seen("server")!.players;
   const oldPid = host.pid(PARTY);
@@ -387,6 +414,33 @@ test("broken patch: the server rolls back, the world keeps running, the failure 
   assert.match(notices.at(-1) ?? "", /could not go live: .*kit\/player\.gd.*The world went back to the version before it; the task goes back to the queue\.$/);
 });
 
+test("restart to a build that does not start: the old build comes back from the snapshot, same token", { skip: !GODOT, timeout: 180_000 }, async () => {
+  const before = seen("server")!.players;
+  const token = host.status(PARTY)!.token;
+  const v5 = join(root, "games/v5");
+  nextBuild(join(root, "games/v3"), v5, "scripts/sfx.gd", (x) =>
+    x.replace("func _ready() -> void:\n", 'func _ready() -> void:\n\tif OS.get_cmdline_user_args().has("--server"):\n\t\tget_tree().quit(3)  # T-20 test: this build never starts\n'),
+  );
+  const r = await lr.apply({ partyId: PARTY, gameDir: v5, version: "v5", who: "Ben", task: "a build that crashes" });
+  assert.equal(r.ok, false);
+  assert.equal(r.path, "restart");
+  assert.equal(r.rolledBack, true, r.error);
+  timings.restart_fallback_ms = r.ms;
+  console.log(`TIMING restart to a crashing build, then back on the old one: ${r.ms} ms`);
+  assert.deepEqual(lr.version(PARTY), { base: "v3", patches: [] });
+  await until("v3 running again", () => host.status(PARTY)?.status === "running" && host.status(PARTY)?.version === "v3", 60_000);
+  assert.equal(host.status(PARTY)!.token, token, "the fallback keeps the party's token");
+  await until("everyone back on v3 with places and coins", () =>
+    allOn({ base: "v3", patches: 0 }) &&
+    ["server", "ana", "ben"].every((n) => {
+      const p = seen(n)!.players;
+      return ["Ana", "Ben"].every((who) => near(p[who]!.pos, before[who]!.pos, 2) && p[who]!.coins === before[who]!.coins);
+    }),
+  60_000);
+  assert.equal(failed.length, 2);
+  assert.match(notices.at(-1) ?? "", /could not go live: .*The world went back to the version before it/);
+});
+
 test("no unexpected errors in any log (only the broken patch's own parse error on the server)", { skip: !GODOT }, () => {
   const bad = (f: string, allowed: RegExp[]) =>
     readFileSync(join(root, f), "utf8")
@@ -394,5 +448,8 @@ test("no unexpected errors in any log (only the broken patch's own parse error o
       .filter((l) => /\b(ERROR|SCRIPT ERROR)\b/.test(l) && !/resources still in use at exit/.test(l))
       .filter((l) => !allowed.some((a) => a.test(l)));
   assert.deepEqual(bad("server.log", [/Parse Error: .*/, /Failed to load script "res:\/\/kit\/player\.gd" with error "Parse error"/]), []);
-  for (const n of ["ana", "ben", "cy"]) assert.deepEqual(bad(`${n}.log`, []), [], `${n}.log`);
+  // While a world restarts, a client's reconnect can reach the /play proxy
+  // before the new server listens: the proxy answers 503 to the handshake.
+  const handshake = [/^ERROR: Invalid status code\. Got: '503', expected '101'\.$/, /^ERROR: Invalid response headers\.$/];
+  for (const n of ["ana", "ben", "cy"]) assert.deepEqual(bad(`${n}.log`, handshake), [], `${n}.log`);
 });

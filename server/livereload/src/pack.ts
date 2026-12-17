@@ -9,10 +9,12 @@
 import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { hash } from "./diff.ts";
 
 export const PATCH_PRESET = "bp-patch";
+/** Never copied from a game's root (export output, git, npm). Nested folders of the same name are game content. */
+export const ROOT_SKIP = new Set(["build", ".git", "node_modules"]);
 
 export interface PackResult {
   file: string;
@@ -83,7 +85,7 @@ function run(cmd: string, args: string[], logFile: string, timeoutMs: number): P
 export function scratchCopy(gameDir: string, root = tmpdir()): string {
   mkdirSync(root, { recursive: true });
   const dir = mkdtempSync(join(root, "bp-patch-"));
-  cpSync(gameDir, dir, { recursive: true, filter: (src) => !/\/(build|\.git|node_modules)$/.test(src) });
+  cpSync(gameDir, dir, { recursive: true, filter: (src) => !ROOT_SKIP.has(relative(gameDir, src)) });
   return dir;
 }
 
