@@ -39,6 +39,15 @@ export function heuristicFor(p: Persona): PersonaModel {
   });
 }
 
+/** In a finally: a broken spend log must not hide the run's own error, but it must be loud. */
+function safeLogSpend(row: Parameters<typeof logSpend>[0]): void {
+  try {
+    logSpend(row);
+  } catch (e) {
+    console.error(`[persona] COULD NOT LOG SPEND ($${row.cost.toFixed(2)}, ${row.suite}): ${(e as Error).message}. Add the row to docs/spend-log.md by hand.`);
+  }
+}
+
 function liveGate(cap: number): void {
   if (!process.env.ANTHROPIC_API_KEY) throw new ConfigError("live run needs ANTHROPIC_API_KEY");
   if (process.env.PERSONA_LIVE !== "1") throw new ConfigError("live run needs PERSONA_LIVE=1 (it costs about $5 to $10)");
@@ -73,7 +82,7 @@ async function runOne(s: Scenario, personas: Map<string, Persona>, o: { target: 
     console.log(`[persona] findings ${done.findingsPath} (${done.findings.findings.length} findings, $${t.usage.cost_usd.toFixed(2)})`);
     return done;
   } finally {
-    if (o.live) logSpend({ date: new Date().toISOString().slice(0, 10), suite, task: "T-55", cost: meter.cost_usd, result });
+    if (o.live) safeLogSpend({ date: new Date().toISOString().slice(0, 10), suite, task: "T-55", cost: meter.cost_usd, result });
   }
 }
 
@@ -174,7 +183,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       const done = await finish(t, values.run, join(values.run, ".."), values.live ? new ClaudeJudge() : undefined);
       result = `${done.findings.findings.length} findings`;
     } finally {
-      if (values.live) logSpend({ date: new Date().toISOString().slice(0, 10), suite: `persona-playtest rejudge ${t.scenario}`, task: "T-55", cost: t.usage.cost_usd - meter.cost_usd, result });
+      if (values.live) safeLogSpend({ date: new Date().toISOString().slice(0, 10), suite: `persona-playtest rejudge ${t.scenario}`, task: "T-55", cost: t.usage.cost_usd - meter.cost_usd, result });
     }
     console.log(`[persona] re-judged ${values.run}`);
     return 0;
