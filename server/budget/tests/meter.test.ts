@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { admitted, budgets, meteredRunner, MemoryCostStore, PartyBudget, recordSpend, SqliteCostStore, withCost, type BoardLike, type SqliteLike } from "../src/index.ts";
+import { admitted, budgets, GLOBAL_PARTY, setUnscopedWarning, meteredRunner, MemoryCostStore, PartyBudget, recordSpend, SqliteCostStore, withCost, type BoardLike, type SqliteLike } from "../src/index.ts";
 
 function board(budgetUsd = 10): BoardLike {
   return {
@@ -141,13 +141,16 @@ test("cost asks: a yes starts the job; not now keeps it waiting; only the host a
 
 test("the cost scope charges model calls to their party, agent, member and lane", async () => {
   budgets.reset();
-  recordSpend(1); // no scope: nobody is charged
+  const quiet = setUnscopedWarning(() => undefined);
+  recordSpend(1); // no scope: the global bucket (T-32c), not this party
   await withCost({ partyId: "p9", agent: "buddy", memberId: "m-ben" }, async () => {
     await new Promise((r) => setTimeout(r, 1));
     recordSpend(0.25, "chat");
     await withCost({ agent: "director" }, async () => recordSpend(0.5));
   });
-  withCost({ agent: "producer" }, () => recordSpend(9)); // no party: ignored
+  withCost({ agent: "producer" }, () => recordSpend(9)); // no party: the global bucket (T-32c), not this party
+  setUnscopedWarning(quiet);
+  assert.equal(budgets.party(GLOBAL_PARTY).spentUsd(), 10);
   const v = budgets.party("p9").view();
   assert.equal(v.spentUsd, 0.75);
   assert.deepEqual(v.recent.map((r) => [r.agent, r.usd, r.memberId ?? null]).reverse(), [["buddy", 0.25, "m-ben"], ["director", 0.5, "m-ben"]]);

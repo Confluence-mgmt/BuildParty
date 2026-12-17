@@ -15,7 +15,7 @@ export interface SqliteLike {
 }
 
 /** Who spent: the party's agents, by role. */
-export type CostAgent = "buddy" | "director" | "producer" | "art-director" | "studio" | "assets" | "callout" | "other";
+export type CostAgent = "buddy" | "director" | "producer" | "art-director" | "studio" | "assets" | "callout" | "other" | "unscoped";
 
 export interface CostEntry {
   partyId: string;

@@ -195,6 +195,7 @@ safety-live:
 budget-test: app-test-deps
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
+	test -d server/safety/node_modules || (cd server/safety && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/budget && npm ci --no-audit --no-fund --loglevel=error
 	cd server/budget && npm run typecheck && npm test
 
