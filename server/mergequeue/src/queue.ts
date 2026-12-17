@@ -162,17 +162,26 @@ export class MergeQueue {
     const bad = badPath(this.o.liveDir, change.files.keys());
     if (bad) {
       this.log(`${change.id}: rejected at the door (${bad})`);
-      return Promise.resolve({ status: "rejected", reason: bad });
+      const outcome: Outcome = { status: "rejected", reason: bad };
+      this.stats.rejected++;
+      try {
+        this.o.onOutcome?.(change, outcome);
+      } catch (e) {
+        this.log(`onOutcome threw: ${(e as Error).message}`);
+      }
+      return Promise.resolve(outcome);
     }
     for (const old of this.items.filter((i) => i.change.id === change.id)) {
       if (old.state === "waiting" || old.state === "director") {
         // A pending Director case ignores items that left the queue.
         this.items = this.items.filter((i) => i !== old);
         old.resolve({ status: "superseded", reason: "a newer change for the same task replaced it" });
-      } else if (old.state === "gating") {
-        old.replaced = true; // dropped before the merge (round() checks it)
+      } else {
+        // Gating: dropped before the merge. Merging or going live: it lands if the
+        // world takes it (the new change then rebases on it); if the world refuses
+        // it, it is settled as superseded instead of being retried.
+        old.replaced = true;
       }
-      // merging or going live: it lands first; the new change rebases on it.
     }
     const p = new Promise<Outcome>((resolve) => {
       this.items.push({ change, seq: ++this.seq, overtaken: 0, state: "waiting", resolve });
@@ -226,6 +235,8 @@ export class MergeQueue {
           // A bug or an I/O error must not wedge the queue: reject the head and go on.
           const cur = this.current;
           this.log(`round error: ${(e as Error).stack ?? e}`);
+          const stale = (cur?.batch ?? []).filter((it) => it.replaced && it !== cur?.head);
+          if (stale.length) this.settle(stale, { status: "superseded", reason: "a newer change for the same task replaced it" });
           for (const it of cur?.batch ?? []) {
             it.state = "waiting";
             delete it.gate;
@@ -406,8 +417,11 @@ export class MergeQueue {
     });
     if (!live.ok) {
       this.log(`live update ${version} failed: ${live.error}; folder back on ${this.version}`);
+      const stale = accepted.filter((b) => b.it.replaced).map((b) => b.it);
+      if (stale.length) this.settle(stale, { status: "superseded", reason: "a newer change for the same task replaced it" });
       if (accepted.length > 1) {
         for (const b of accepted) {
+          if (b.it.replaced) continue;
           b.it.state = "waiting";
           b.it.alone = true;
           delete b.it.batch;
@@ -415,7 +429,7 @@ export class MergeQueue {
         this.emit();
         return true;
       }
-      this.settle([head], { status: "rejected", reason: `could not go live: ${live.error ?? "unknown error"}` });
+      if (!head.replaced) this.settle([head], { status: "rejected", reason: `could not go live: ${live.error ?? "unknown error"}` });
       return true;
     }
     if (accepted.length > 1) this.stats.batches++;

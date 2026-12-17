@@ -398,3 +398,32 @@ test("applyFiles refuses a dangling symlink (it would create a file outside the 
   assert.equal(existsSync(outside), false);
   s.done();
 });
+
+test("a task re-queued while its batch goes live, then the world refuses the batch: the old change is superseded, never merged", async () => {
+  const s = setup();
+  let calls = 0;
+  let refuse!: () => void;
+  const held = new Promise<void>((r) => (refuse = r));
+  const q = new MergeQueue({
+    game: "g", liveDir: s.live, liveVersion: "v0", workDir: join(s.root, "w"), gates: s.gates, patchSafe: () => true,
+    live: { apply: async () => (++calls === 2 ? (await held, { ok: false, error: "batch refused" }) : { ok: true }) },
+  });
+  let release!: () => void;
+  s.gates.hold = new Promise((r) => (release = r));
+  const p0 = q.enqueue(change(s.v0, "v0", "t0", "l0", { "scripts/hud.gd": "extends Node\nfunc flash():\n\tprint(0)\n" }));
+  await sleep(10);
+  const p1 = q.enqueue(change(s.v0, "v0", "t1", "l1", { "scripts/spike.gd": "extends Node\nconst DAMAGE := 5\n" }));
+  const oldT2 = q.enqueue(change(s.v0, "v0", "t2", "l2", { "scripts/coin.gd": "extends Node\nconst VALUE := 11\n" }));
+  release();
+  s.gates.hold = undefined;
+  while (calls < 2) await sleep(2);
+  const newT2 = q.enqueue(change(s.v0, "v0", "t2", "l2", { "scripts/coin.gd": "extends Node\nconst VALUE := 22\n" }));
+  refuse();
+  const [o0, o1, oOld, oNew] = await Promise.all([p0, p1, oldT2, newT2]);
+  assert.equal(o0.status, "merged");
+  assert.equal(o1.status, "merged", "retried alone");
+  assert.equal(oOld.status, "superseded");
+  assert.equal(oNew.status, "merged");
+  assert.match(read(s.live, "scripts/coin.gd"), /VALUE := 22/);
+  s.done();
+});
