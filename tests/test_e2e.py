@@ -54,6 +54,8 @@ class StudioWorkflowTest(unittest.TestCase):
         self.assertIn("actions/workflows/ci.yml/dispatches", self.text)
         self.assertIn("--auto --squash", self.text)
         self.assertIn("inputs.dry_run == false", self.text)
+        self.assertIn('branch="studio/$SLUG-$GITHUB_RUN_ID"', self.text)
+        self.assertIn("Game too big for git", self.text)
 
     def test_ci_can_be_dispatched_and_gate_unchanged(self) -> None:
         ci = (WF / "ci.yml").read_text()
@@ -73,6 +75,7 @@ class NightlyTest(unittest.TestCase):
         self.assertIn("uses: ./.github/workflows/preview.yml", self.text)
         self.assertIn("issues.create", self.text)
         self.assertIn('state: "closed"', self.text)
+        self.assertIn('RESULT === "cancelled"', self.text, "a run cancelled by a push is not a breakage")
         self.assertNotIn("ANTHROPIC", self.text, "the nightly spends nothing on models")
 
     def test_preview_is_callable(self) -> None:
@@ -102,6 +105,9 @@ class StudioPageTest(unittest.TestCase):
         self.assertIn("Build it", page)
         self.assertIn('name="viewport"', page)
         self.assertIn("../manifest.json", page)
+        # window.open must run in the tap, before the async clipboard copy (phone pop-up blockers).
+        click = page.split('getElementById("build").addEventListener', 1)[1]
+        self.assertLess(click.index("window.open("), click.index("clipboard.writeText"))
 
     def test_site_serves_the_page_at_studio(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -35,6 +35,12 @@ jobs:
             const { owner, repo } = context.repo;
             const run = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
             const ok = process.env.RESULT === "success";
+            if (process.env.RESULT === "cancelled") {
+              // A push to main shares preview's concurrency group and cancels this run: not a breakage.
+              await core.summary.addRaw(`Nightly preview cancelled (likely by a newer push to main). [Run](${run})\n`)
+                .write();
+              return;
+            }
             const open = (await github.paginate(github.rest.issues.listForRepo,
               { owner, repo, state: "open", per_page: 100 })).find(i => !i.pull_request && i.title === title);
             await core.summary.addRaw(`Nightly preview: ${process.env.RESULT}. [Run](${run})\n`).write();

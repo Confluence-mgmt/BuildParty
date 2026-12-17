@@ -178,11 +178,18 @@ jobs:
           URL: ${{ steps.link.outputs.url }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          branch="studio/$SLUG"
+          # One branch per run: a leftover branch from an unmerged run never blocks the push.
+          branch="studio/$SLUG-$GITHUB_RUN_ID"
           git config user.name "buildparty-studio"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
           git add "games/$SLUG"
+          # GitHub refuses files over 100 MB; say so plainly instead of a failed push.
+          big=$(git diff --cached --name-only -z | xargs -0 -r du -m | awk '$1 >= 95 {print $2}')
+          if [ -n "$big" ]; then
+            echo "::error title=Game too big for git::Files over 95 MB: $big"
+            exit 1
+          fi
           git commit -q -m "Studio: $TITLE ($SLUG)" -m "Made by the studio workflow from: $IDEA" -m "Run: $RUN_URL"
           git push -u origin "$branch"
           {

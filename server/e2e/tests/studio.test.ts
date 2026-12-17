@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fakeDeps } from "../src/deps.ts";
 import { main } from "../src/cli.ts";
-import { checkKitSetup, REPO_ROOT, slugify, studioNew, type StudioDeps } from "../src/studio.ts";
+import { checkKitSetup, freeSlug, REPO_ROOT, slugify, studioNew, type StudioDeps } from "../src/studio.ts";
 
 /** A scratch repo root; the kit copy is games/smoke, normalize is the real script, export writes a stub. */
 function scratch(opts: { exportFails?: boolean; kitFails?: boolean } = {}) {
@@ -49,8 +49,20 @@ test("slugify: a few meaningful words, short, safe", () => {
   assert.equal(slugify("a cozy game where you grow glowing mushrooms"), "cozy-grow-glowing-mushrooms");
   assert.equal(slugify("A top-down shooter!"), "top-down-shooter");
   assert.equal(slugify("I want to make a game"), "my-game");
+  assert.equal(slugify("supercalifragilisticexpialidocious hero"), "hero");
+  assert.equal(slugify("a game about x"), "my-x");
+  assert.equal(slugify("a studio game"), "my-studio");
+  assert.equal(slugify("smoke"), "my-smoke");
   assert.ok(slugify("x".repeat(100)).length <= 40);
   assert.match(slugify("Ünïcode ünd $$$ rocket's race"), /^[a-z0-9-]+$/);
+});
+
+test("freeSlug: a second run with the same idea gets the next free name", () => {
+  const root = mkdtempSync(join(tmpdir(), "bp-slug-"));
+  mkdirSync(join(root, "games/my-game"), { recursive: true });
+  mkdirSync(join(root, "games/my-game-2"));
+  assert.equal(freeSlug(root, "my-game"), "my-game-3");
+  assert.equal(freeSlug(root, "other"), "other");
 });
 
 test("kit setup: only the exact command the flow writes runs", () => {
@@ -142,8 +154,12 @@ test("clear failures: existing folder, bad kit copy, failed export", async () =>
 
   s = await studioNew({ idea: "   ", repoRoot: c.root }, { ...fakeDeps(), sh: c.sh, log: () => {} });
   assert.match(s.error!, /idea is empty/);
-  s = await studioNew({ idea: IDEA, slug: "../etc", repoRoot: c.root }, { ...fakeDeps(), sh: c.sh, log: () => {} });
+  s = await studioNew({ idea: IDEA, slug: "../../../escaped", repoRoot: c.root }, { ...fakeDeps(), sh: c.sh, log: () => {} });
   assert.match(s.error!, /lower-case letters/);
+  assert.equal(s.outDir, join(c.root, "build/studio/invalid-name"), "a bad name never picks the output folder");
+  assert.ok(!existsSync(join(c.root, "../escaped")));
+  s = await studioNew({ idea: IDEA, slug: "studio", repoRoot: c.root }, { ...fakeDeps(), sh: c.sh, log: () => {} });
+  assert.match(s.error!, /reserved by the preview site/);
 });
 
 test("cli: usage errors and no key without --fake", async () => {

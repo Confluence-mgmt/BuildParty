@@ -62,6 +62,10 @@ class ProjectSettingsTest(unittest.TestCase):
             with self.subTest(game=game.name):
                 self.assertEqual(normalize.problems(game), [])
 
+    def test_no_game_uses_a_reserved_site_name(self) -> None:
+        # build_site.py --app serves the studio page at /studio/.
+        self.assertFalse((ROOT / "games/studio").exists())
+
     def _kit(self, text: str, presets: bool = False) -> Path:
         d = Path(tempfile.mkdtemp(prefix="bp-normalize-"))
         self.addCleanup(shutil.rmtree, d, True)

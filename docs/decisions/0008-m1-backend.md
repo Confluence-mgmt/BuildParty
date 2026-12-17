@@ -35,6 +35,14 @@ The backend for M1 is `.github/workflows/studio.yml` (`workflow_dispatch`).
   the gates. This needs "Allow GitHub Actions to create and approve pull
   requests" (Settings, Actions, General); without it the run prints a compare
   link instead.
+- **Exception to CLAUDE.md rule 5 for studio game PRs.** Rule 5 asks for an
+  independent reviewer session before a merge. A studio PR holds only one new
+  game folder, and every change in it already passed the in-pipeline
+  code-blind Reviewer gate (T-07) plus the build check and playtest; the PR
+  then needs `ci`. Mike's standing merge rule is "auto-merge when checks
+  pass" and the T-08 brief asks for auto-merge on green gates, so the
+  Reviewer gate stands in for the reviewer session here. Changes to the
+  platform itself (anything outside a new `games/<slug>/`) still need rule 5.
 - Merges made with the Actions token do not start `preview.yml` on main, so
   `nightly.yml` redeploys production every night (and checks every game in a
   headless browser, filing an issue when one breaks).
@@ -45,6 +53,7 @@ The backend for M1 is `.github/workflows/studio.yml` (`workflow_dispatch`).
 
 ## Limits
 
-- One run at a time per game name; runs are capped at 80 minutes.
+- Runs are capped at 80 minutes. A second run with the same idea gets the
+  next free name (`<slug>-2`); each run pushes its own branch.
 - Spend per run is capped by `budget`; the summary reports what was spent.
 - A real app server (live chat flow, progress streaming, the party) is M2.

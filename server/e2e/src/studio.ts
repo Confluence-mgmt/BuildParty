@@ -122,14 +122,25 @@ export function slugify(idea: string): string {
   let slug = "";
   for (const w of words) {
     const next = slug ? `${slug}-${w}` : w;
-    if (next.length > 28) break;
+    if (next.length > 28) continue;
     slug = next;
     if (slug.split("-").length >= 4) break;
   }
-  return slug || "my-game";
+  return slug.length >= 3 && !RESERVED.has(slug) ? slug : `my-${slug || "game"}`.slice(0, 28).replace(/-+$/, "");
 }
 
 export const SLUG = /^[a-z0-9][a-z0-9-]{1,39}$/;
+/** Names the preview site uses for itself (build_site.py --app serves /studio/). */
+export const RESERVED = new Set(["studio", "smoke", "index", "manifest"]);
+
+/** The first free games/<slug>, <slug>-2, <slug>-3, ... for a slug made from the idea. */
+export function freeSlug(repo: string, slug: string): string {
+  for (let n = 1; n < 100; n++) {
+    const s = n === 1 ? slug : `${slug}-${n}`;
+    if (!existsSync(join(repo, "games", s))) return s;
+  }
+  return `${slug}-${Date.now()}`;
+}
 
 // plan.kit.setup is written by our own flow code (src/outputs.ts buildPlan),
 // never by a model; still, only run the exact shape it writes.
@@ -162,10 +173,11 @@ export async function studioNew(opts: StudioOptions, deps: StudioDeps): Promise<
   const workerUsd = Math.min(opts.workerUsd ?? DEFAULTS.workerUsd, taskUsd);
   const deadline = opts.deadlineMinutes ?? DEFAULTS.deadlineMinutes;
   const idea = opts.idea.trim().replace(/\s+/g, " ");
-  const slug = opts.slug ?? slugify(idea);
+  const slug = opts.slug ?? freeSlug(repo, slugify(idea));
+  const slugOk = SLUG.test(slug) && !RESERVED.has(slug);
   const game = `games/${slug}`;
   const gameDir = join(repo, game);
-  const outDir = resolve(opts.outDir ?? join(repo, "build/studio", slug));
+  const outDir = resolve(opts.outDir ?? join(repo, "build/studio", slugOk ? slug : "invalid-name"));
   const summary: StudioSummary = {
     idea, slug, game, status: "failed", tasks: [], costUsd: 0, budgetUsd, minutes: 0,
     export: { ok: false }, screenshots: [], outDir,
@@ -189,6 +201,7 @@ export async function studioNew(opts: StudioOptions, deps: StudioDeps): Promise<
   if (!idea) return done("the idea is empty: describe the game in one sentence");
   if (idea.length > 500) return done("the idea is too long: keep it to one sentence (500 characters)");
   if (!SLUG.test(slug)) return done(`game name "${slug}" must be lower-case letters, digits and dashes (2 to 40)`);
+  if (RESERVED.has(slug)) return done(`game name "${slug}" is reserved by the preview site: pick another name (slug)`);
   if (existsSync(gameDir)) return done(`${game} already exists: pick another name (slug)`);
   mkdirSync(outDir, { recursive: true });
 

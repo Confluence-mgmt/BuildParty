@@ -58,13 +58,14 @@ About 30 to 60 minutes.</p>
   document.getElementById("build").addEventListener("click", function () {
     var text = idea.value.trim().replace(/\s+/g, " ");
     if (!text) { note.textContent = "Type one sentence first."; idea.focus(); return; }
-    var open = function (msg) { note.textContent = msg; window.open(FORM, "_blank", "noopener"); };
+    // Open the form inside the tap itself: phone browsers block pop-ups opened later.
+    window.open(FORM, "_blank", "noopener");
+    var manual = "Copy your sentence, then paste it into the form that just opened.";
+    note.textContent = manual;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(
-        function () { open("Copied. Paste it into the form that just opened."); },
-        function () { open("Copy your sentence, then paste it into the form that just opened."); });
-    } else {
-      open("Copy your sentence, then paste it into the form that just opened.");
+        function () { note.textContent = "Copied. Paste it into the form that just opened."; },
+        function () { note.textContent = manual; });
     }
   });
   // The site's manifest.json lists every game on this deployment (scripts/preview/build_site.py).
