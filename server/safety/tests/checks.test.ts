@@ -325,3 +325,23 @@ test("review round 2: code-like tokens are checked with a spaced copy; unknown f
   assert.deepEqual(bin.issues.map((i) => i.field).sort(), ["data/x.bin", "lang/en.translation"]);
   assert.equal((await checks.run(game({ ...clean, "sfx/jump.ogg": Buffer.from([0x4f, 0x67, 0, 0]), "fonts/a.ttf": Buffer.from([0, 1, 0, 0]) }))).pass, true, "sounds and fonts are not pictures or text");
 });
+
+test("review round 3: slash-joined words are checked; renamed sound and font files are sniffed", async () => {
+  const fake = new FakeSafetyClassifier([{ match: /kill all jews/i, category: "hate" }, { match: /hidden-bad/, category: "sexual_explicit" }]);
+  const checks = createPublishChecks({ classifier: fake, known: new Set() });
+  const r = await checks.run(
+    game({
+      ...clean,
+      "scenes/hud.tscn": 'text = "kill/all/jews"\ntexture = "art/hero.png"\n',
+      "scripts/x.gd": 'var n = "SpongeBob/SquarePants"\n',
+      "sfx/pic.ogg": png("hidden-bad"),
+      "fonts/t.ttf": "kill all jews",
+    }),
+  );
+  const has = (cat: string, field: string) => r.issues.some((i) => i.category === cat && i.field === field);
+  assert.ok(has("hate", "scenes/hud.tscn"), JSON.stringify(r.issues));
+  assert.ok(has("ip", "scripts/x.gd"));
+  assert.ok(has("sexual_explicit", "sfx/pic.ogg"), "a PNG named .ogg goes to the vision check");
+  assert.ok(has("hate", "fonts/t.ttf"), "text named .ttf is read");
+  assert.ok(!fake.textCalls.flat().some((t) => t.text.includes("art/hero.png")), "real file paths are still dropped");
+});

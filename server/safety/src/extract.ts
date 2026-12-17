@@ -53,13 +53,14 @@ export function readable(s: string): boolean {
   if (t.length < 2) return false;
   if (!/\p{L}/u.test(t)) return false;
   if (/^(res|user|uid|http|https|file):\/\//.test(t)) return false;
-  if (!/\s/.test(t) && /\//.test(t) && /^[\w./-]+$/.test(t)) return false;
+  // A file path: leading / ./ ../, or a last segment with a file extension ("art/hero.png").
+  if (!/\s/.test(t) && /\//.test(t) && /^[\w./-]+$/.test(t) && (/^\.{0,2}\//.test(t) || /\.[a-z0-9]{1,5}$/i.test(t))) return false;
   return true;
 }
 
 /** The string, plus a copy with _ . - between words as spaces ("Sponge_Bob" also as "Sponge Bob"), so word checks match. */
 export function variants(s: string): string[] {
-  const spaced = s.replace(/[_.-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2");
+  const spaced = s.replace(/[_./-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2");
   return spaced !== s ? [s, spaced] : [s];
 }
 
@@ -154,7 +155,6 @@ export function extract(src: Source, known: Set<string>): Extracted {
   const out: Extracted = { texts: [], images: [], unreadable: [], kitFiles: 0 };
   const files = [...src.files].filter((f) => !SKIP_DIR.test(f)).sort((a, b) => order(a) - order(b) || a.localeCompare(b));
   for (const f of files) {
-    if (SOUND_FONT.test(f)) continue;
     const b = src.read(f);
     if (!b) continue;
     if (known.has(sha256(b))) {
@@ -171,6 +171,8 @@ export function extract(src: Source, known: Set<string>): Extracted {
       continue;
     }
     const s = utf8(b);
+    // Sounds and fonts are skipped only when their bytes are neither a picture nor text (renaming doesn't hide anything).
+    if (s === undefined && SOUND_FONT.test(f)) continue;
     if (s === undefined) {
       // Unknown binary: fail closed.
       out.unreadable.push(f);
