@@ -1,5 +1,8 @@
 /**
- * T-32b: the host's budget meter. Shapes mirror server/budget (MeterView);
+ * T-32b: the host's meter. Shapes mirror server/budget (MeterView). T-48:
+ * hosts see it as usage ("Building this month", lib/usage.ts); the dollar
+ * fields are read only by the admin view (components/UsageAdmin.tsx).
+ * The fields keep their internal names;
  * the routes are host-token only:
  *   GET  /parties/:id/budget              the meter
  *   POST /parties/:id/budget              {budgetUsd}: raise (or set) the budget
@@ -37,23 +40,6 @@ export interface BudgetApi {
   get(): Promise<BudgetMeterView>;
   raise(budgetUsd: number): Promise<BudgetMeterView>;
   answer(askId: string, yes: boolean): Promise<BudgetMeterView>;
-}
-
-export const usd = (n: number) => `$${(Math.round(n * 100) / 100).toFixed(2)}`;
-
-/** What the meter says in one line. */
-export function budgetHeadline(m: BudgetMeterView): string {
-  if (m.budgetUsd <= 0 && m.spentUsd <= 0) return "No budget set yet. Free (dry) builds run; anything that costs money waits until you set one.";
-  const pct = Math.round(m.used * 100);
-  if (m.level === "full") return `Budget used up: ${usd(m.spentUsd)} of ${usd(m.budgetUsd)}. New jobs wait until you raise it.`;
-  if (m.level === "warn") return `${pct}% used: ${usd(m.spentUsd)} of ${usd(m.budgetUsd)}, ${usd(m.remainingUsd)} left.`;
-  return `${usd(m.spentUsd)} of ${usd(m.budgetUsd)} spent, ${usd(m.remainingUsd)} left.`;
-}
-
-/** A suggested next budget: enough for what is waiting plus some room, rounded up to $5. */
-export function suggestedRaise(m: BudgetMeterView): number {
-  const need = m.spentUsd + Math.max(m.taskUsd * Math.max(m.waiting.length, 1) * 2, m.budgetUsd * 0.5, 5);
-  return Math.min(10_000, Math.ceil(need / 5) * 5);
 }
 
 export function httpBudgetApi(partyId: string, hostToken: string, base = partyServerUrl()): BudgetApi {
