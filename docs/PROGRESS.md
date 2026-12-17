@@ -16,6 +16,7 @@ Every PR updates this file. Workers: read this first, then your task file in
 | T-05 | Studio harness: `harness run` CLI, lead and workers on the Claude Agent SDK, worker copies, ProcessSandbox, Godot health check, code-blind judge, 3-attempt stuck rule, budgets (`server/harness/`, `docs/decisions/0004-harness.md`). Live acceptance: run `harness-live` by hand (T-05b added the workflow) | T-05 harness PR |
 | T-06 | Solo question flow: one question at a time with a recommended default and why, IP and scope guardrails, writes `.buildparty/GameSoul.md`, `style-bible.md` and `plan.json` (`server/flow/`, `app/flow/`, `docs/decisions/0006-question-flow.md`). Live model test not yet run: needs the API key | T-06 flow PR |
 | T-09 | M2 wave 1: shared protocol (`packages/protocol`: zod schemas, types, client and server messages, version 1, generated `docs/protocol.md`) and Board logic (`packages/board`: pure actions for cards, votes, tie-breaks per mode, lanes, plan, tasks, path claims, status; 100% line coverage); root npm workspace; decision 0009 (M2 app server) | T-09 PR |
+| T-12 | Buddy agent, one per friend: greets, interviews with the T-06 ideate steps, drafts a pitch card and posts only after a yes to "May I post this?", relays other friends' cards (reaction = vote, worry or add-on = card after consent), leader-mode add-ons and worries addressed to the leader, phase changes and failures in plain words; Haiku for small talk and routing, Sonnet for questions and pitch cards; per-member spend cap; memory behind `MemoryStore`; T-10's `BuddyGateway` (`server/agents/buddy/`, `agents/buddy/AGENT.md`, decision 0012) | T-12 PR |
 
 ## In progress
 
@@ -230,6 +231,27 @@ from one sentence.
   results. A claimed path without a trailing `/` also covers anything under it. `applyClientMessage` routes
   vote, claim-lane, approve-plan, set-mode and start-phase; join,
   chat-to-buddy and playtest belong to the server (T-10, T-12).
+
+- **Buddy agent (T-12).** `server/agents/buddy/`, see its README and
+  `docs/decisions/0012-buddy-agent.md`; personality and rules in
+  `agents/buddy/AGENT.md` (also the model's system prompt). `make test` runs
+  `buddy-test` (mocked models, real Board logic). For T-15: make one
+  `BuddyHub` per room (`attach(link)` takes T-10's `PartyLink`), and call
+  `hub.onBoardEvents(events)` after every accepted action and
+  `hub.onNotice(memberId | null, notice)` for gate failures (codes
+  `gate-build-fail`, `gate-playtest-fail`, `gate-reviewer-fail` get plain
+  words). Dispatch events after `act` returns, not inside it. Give the hub a
+  SQLite `MemoryStore` so buddies survive restarts. `BuddyGateway` and
+  `PartyLink` are copied from T-10's branch into `src/types.ts`: switch the
+  import once T-10 merges.
+- **Buddy follow-ups (not done in T-12).** Add `suite: buddy` to
+  `.github/workflows/harness-live.yml` running `make buddy-live` (under $1;
+  T-12 had no `.github` access), and run it once. The T-06 flow still parks
+  "co-op", "with friends" and "multiplayer" pitches as Later, which is wrong
+  inside a party: T-13 or T-15 should relax that guard for party sessions.
+  Card refs use plain strings (`card:<id>`, `to:<memberId>`); a typed field in
+  the protocol would be cleaner (a protocol change, so its own small PR).
+  The per-member cap ($0.50) is a guess; tie it to the host's party budget.
 
 ## Repo settings
 

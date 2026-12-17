@@ -1,0 +1,563 @@
+// One buddy per friend. A small state machine (see memory.ts `Stage`) with
+// models only for wording: what gets posted, and when, is decided here.
+//
+// Rules this file enforces (agents/buddy/AGENT.md):
+//   - never post a card without a clear yes to "May I post this?" (words.ts)
+//   - never put a named commercial game, character or brand on a card (T-06 guard)
+//   - one question at a time, short and plain
+import type { Card, Member } from "@buildparty/protocol";
+import { STEP_ORDER, VIBES, FlowSession, type Question, type StepId } from "../../../flow/src/engine.ts";
+import { findCreep, findIp } from "../../../flow/src/guard.ts";
+import { genreById } from "../../../flow/src/kits.ts";
+import { explainEvent, explainNotice } from "./explain.ts";
+import { addTurn, note, type BuddyRecord, type Draft, type Relay, type Stage } from "./memory.ts";
+import type { BuddyModel, ModelContext, RouteIntent, SpendMeter } from "./model.ts";
+import type { BoardEvent, BoardPort, BuddyAction, NoticeInput } from "./types.ts";
+import { fit, guessIntent, isDone, isDrop, quickReaction, readConsent } from "./words.ts";
+
+/** The T-06 ideate steps the buddy interviews with (tone, scope and realize come later, as a group). */
+export const IDEATE_STEPS: StepId[] = ["pitch", "vibe", "genre", "coreLoop", "mechanics"];
+
+export const WARMUP = "To warm up: what's a game you played lately that made you grin?";
+
+export interface BuddyDeps {
+  port: BoardPort;
+  model?: BuddyModel;
+  meter: SpendMeter;
+  maxTurns?: number;
+}
+
+export class Buddy {
+  constructor(
+    readonly memberId: string,
+    readonly rec: BuddyRecord,
+    private deps: BuddyDeps,
+  ) {}
+
+  get stage(): Stage {
+    return this.rec.data.stage;
+  }
+
+  // ------------------------------------------------------------ helpers
+
+  private member(id = this.memberId): Member | undefined {
+    return this.deps.port.state().members.find((m) => m.id === id);
+  }
+  private get friendName(): string {
+    return this.member()?.name ?? "friend";
+  }
+  private get buddyName(): string {
+    return this.member()?.buddy.name ?? "Buddy";
+  }
+  /** In leader mode, the leader when it is someone else. */
+  private otherLeader(): Member | undefined {
+    const p = this.deps.port.state().party;
+    if (p.mode !== "leader" || !p.leaderId || p.leaderId === this.memberId) return undefined;
+    return this.member(p.leaderId);
+  }
+  private ctx(): ModelContext {
+    return { buddyName: this.buddyName, friendName: this.friendName, summary: this.rec.summary, turns: this.rec.turns };
+  }
+  private set(stage: Stage): void {
+    this.rec.data.stage = stage;
+  }
+
+  private async say(text: string): Promise<void> {
+    addTurn(this.rec, { who: "buddy", text }, this.deps.maxTurns);
+    await this.deps.port.say(this.memberId, this.buddyName, text);
+  }
+
+  /** Call the model; any failure, refusal or spent cap means "use the built-in wording". */
+  private async ask<T>(fn: (m: BuddyModel) => Promise<T | null>): Promise<T | null> {
+    const m = this.deps.model;
+    if (!m || !this.deps.meter.canSpend()) return null;
+    try {
+      return await fn(m);
+    } catch (e) {
+      process.stderr.write(`[buddy] model call failed, using built-in wording: ${(e as Error).message}\n`);
+      return null;
+    }
+  }
+
+  /** Model text for the friend: one short line, no IP; else the draft. */
+  private clean(text: string | null, fallback: string, max = 400): string {
+    if (!text) return fallback;
+    const t = text.trim();
+    if (!t || t.length > max || findIp(t)) return fallback;
+    return t;
+  }
+
+  private async apply(action: BuddyAction) {
+    return this.deps.port.apply(action);
+  }
+
+  // ------------------------------------------------------------ entry points
+
+  /** a. Greet with a name and one warm-up question (or welcome back on a rejoin). */
+  async greet(): Promise<void> {
+    if (this.stage !== "new") {
+      await this.say(`Welcome back, ${this.friendName}!`);
+      await this.resume();
+      return;
+    }
+    const draft = `Hi ${this.friendName}, I'm ${this.buddyName}, your buddy for this party. ${WARMUP}`;
+    const line = this.clean(await this.ask((m) => m.chat({ ...this.ctx(), purpose: "greet", draft })), draft);
+    this.set("warmup");
+    await this.say(line.includes("?") ? line : draft);
+  }
+
+  /** The friend typed to their buddy. */
+  async hear(text: string): Promise<void> {
+    addTurn(this.rec, { who: "friend", text }, this.deps.maxTurns);
+    switch (this.stage) {
+      case "new":
+      case "warmup":
+        return this.afterWarmup(text);
+      case "interview":
+        return this.interview(text);
+      case "consent":
+        return this.consent(text);
+      case "editing":
+        return this.edit(text);
+      case "reaction":
+        return this.reaction(text);
+      case "collect":
+        return this.collect(text);
+      case "idle":
+        return this.idle(text);
+    }
+  }
+
+  /** d. Someone else's card landed on the Board: relay it when the friend is free. */
+  async relay(card: Card): Promise<void> {
+    if (card.authorId === this.memberId || card.kind === "objection") return;
+    if (this.rec.data.queue.some((r) => r.cardId === card.id)) return;
+    const authorName = card.authorId === "director" ? "The Director" : this.member(card.authorId)?.name ?? "A friend";
+    this.rec.data.queue.push({ cardId: card.id, authorName, title: card.title, oneLine: card.oneLine, kind: card.kind });
+    await this.flush();
+  }
+
+  /** f. A Board event or notice, explained in plain words. */
+  async onEvent(e: BoardEvent): Promise<void> {
+    if (e.type === "mode-set") return this.modeChanged();
+    const tasks = this.deps.port.state().tasks;
+    const text = explainEvent(e, (id) => tasks.find((t) => t.id === id)?.title);
+    if (text) await this.say(text);
+  }
+
+  async notice(n: NoticeInput): Promise<void> {
+    await this.say(explainNotice(n));
+  }
+
+  /** Server-originated line (BuddyGateway.say). */
+  async speak(text: string): Promise<void> {
+    await this.say(text);
+  }
+
+  // ------------------------------------------------------------ warm-up and interview
+
+  private async afterWarmup(text: string): Promise<void> {
+    if (this.stage === "new") {
+      // Spoke before the greeting: greet first, then treat this as the warm-up answer.
+      this.set("warmup");
+    }
+    note(this.rec, `Warm-up answer: ${fit(text, 120)}`);
+    const ack = this.clean(await this.ask((m) => m.chat({ ...this.ctx(), purpose: "ack-warmup", draft: "Love that.", text })), "Love that.", 200);
+    await this.say(ack);
+    if (this.otherLeader()) return this.startCollect();
+    return this.startInterview();
+  }
+
+  private session(): FlowSession {
+    const party = this.deps.port.state().party.id;
+    const flowModel = this.deps.meter.canSpend() ? this.deps.model?.flowModel() : undefined;
+    return new FlowSession(`games/party-${party}`, flowModel, this.rec.data.flow);
+  }
+
+  private async startInterview(): Promise<void> {
+    this.rec.data.flow = undefined;
+    this.set("interview");
+    const s = this.session();
+    this.rec.data.flow = s.state;
+    await this.askQuestion(s);
+  }
+
+  private async askQuestion(s: FlowSession, lead = ""): Promise<void> {
+    const q = await s.question();
+    this.rec.data.flow = s.state;
+    if (!q) return;
+    await this.say([lead, renderQuestion(q)].filter(Boolean).join("\n"));
+  }
+
+  private async interview(text: string): Promise<void> {
+    const s = this.session();
+    const reply = await s.answer(text);
+    this.rec.data.flow = s.state;
+    if (reply.retry) return this.askQuestion(s, reply.note ?? "");
+    if (reply.redirect) {
+      // IP or scope: the flow offers an original take as the new default.
+      await this.say(reply.redirect);
+      return;
+    }
+    const lead = reply.note ?? "";
+    if (s.state.current && IDEATE_STEPS.includes(s.state.current)) return this.askQuestion(s, lead);
+    if (lead) await this.say(lead);
+    return this.draftPitch();
+  }
+
+  // ------------------------------------------------------------ c. pitch card
+
+  private answers() {
+    const a = this.rec.data.flow?.answers ?? {};
+    const vibe = VIBES.find((v) => v.id === a.vibe);
+    const pitch = String(a.pitch ?? vibe?.pitch ?? "A small game you can finish in one sitting.");
+    const genre = genreById(String(a.genre ?? ""))?.label ?? String(a.genre ?? "");
+    const coreLoop = String(a.coreLoop ?? "");
+    const mechanics = Array.isArray(a.mechanics) ? a.mechanics : a.mechanics ? [String(a.mechanics)] : [];
+    return { pitch, genre, coreLoop, mechanics };
+  }
+
+  private async draftPitch(): Promise<void> {
+    const a = this.answers();
+    note(this.rec, `Pitch: ${fit(a.pitch, 160)}`);
+    const fromModel = await this.ask((m) => m.writePitch(a));
+    const card = checkCard(fromModel) ?? fallbackPitch(a);
+    const leader = this.otherLeader();
+    const draft: Draft = leader
+      ? { kind: "idea", title: card.title, oneLine: card.oneLine, refs: [`to:${leader.id}`], then: "collect", purpose: "idea" }
+      : { kind: "pitch", title: card.title, oneLine: card.oneLine, refs: [], then: "idle", purpose: "pitch" };
+    await this.showDraft(draft);
+  }
+
+  private async showDraft(draft: Draft): Promise<void> {
+    this.rec.data.draft = draft;
+    this.rec.data.asks = 1;
+    this.set("consent");
+    const what: Record<Draft["purpose"], string> = {
+      pitch: "Here's your pitch card:",
+      idea: this.otherLeader() ? `Here's your idea, as a card for ${this.otherLeader()!.name}:` : "Here's your idea as a card:",
+      addon: `Here's your add-on${draft.aboutTitle ? ` for "${draft.aboutTitle}"` : ""}:`,
+      objection: `Here's your worry${draft.aboutTitle ? ` about "${draft.aboutTitle}"` : ""}:`,
+    };
+    await this.say(`${what[draft.purpose]}\n"${draft.title}": ${draft.oneLine}\nMay I post this to the Board?`);
+  }
+
+  private async consent(text: string): Promise<void> {
+    const draft = this.rec.data.draft;
+    if (!draft) {
+      this.set("idle");
+      return this.idle(text);
+    }
+    if (isDrop(text)) return this.drop(draft);
+    const c = readConsent(text);
+    if (c === "yes") return this.post(draft);
+    if (c === "no") {
+      this.set("editing");
+      await this.say(`No problem, nothing's posted. What should I change? (Or say "drop it".)`);
+      return;
+    }
+    // Unclear: a real sentence is a change request; anything else, ask again. Never post.
+    if (text.trim().split(/\s+/).length >= 3) return this.edit(text);
+    this.rec.data.asks++;
+    await this.say(`Just checking: may I post "${draft.title}" to the Board? Yes or no.`);
+  }
+
+  private async edit(text: string): Promise<void> {
+    const draft = this.rec.data.draft;
+    if (!draft) {
+      this.set("idle");
+      return this.idle(text);
+    }
+    if (isDrop(text)) return this.drop(draft);
+    const ip = findIp(text);
+    if (ip) {
+      await this.say(`I can't put "${ip.name}" on a card: we keep everything original. How about: ${ip.take} Tell me what to change, in your own words.`);
+      this.set("editing");
+      return;
+    }
+    let next: Draft;
+    if (draft.purpose === "pitch" || draft.purpose === "idea") {
+      const a = this.answers();
+      const fromModel = await this.ask((m) => m.writePitch({ ...a, change: text, current: { title: draft.title, oneLine: draft.oneLine } }));
+      const card = checkCard(fromModel) ?? { title: draft.title, oneLine: applyChange(draft.oneLine, text) };
+      next = { ...draft, ...card };
+    } else {
+      next = { ...draft, oneLine: fit(text, 200) };
+    }
+    await this.showDraft(next);
+  }
+
+  private async drop(draft: Draft): Promise<void> {
+    this.rec.data.draft = undefined;
+    this.set(draft.then);
+    await this.say("Okay, dropped it. Nothing was posted.");
+    await this.afterCard();
+  }
+
+  private async post(draft: Draft): Promise<void> {
+    // Belt and braces: the draft was checked when made, check again before it leaves.
+    const ip = findIp(`${draft.title} ${draft.oneLine}`);
+    if (ip) {
+      this.set("editing");
+      await this.say(`I can't post a card that names "${ip.name}". Tell me the idea in your own words and I'll redo it.`);
+      return;
+    }
+    const res = await this.apply({
+      type: "addCard",
+      input: { authorId: this.memberId, kind: draft.kind, title: draft.title, oneLine: draft.oneLine, refs: draft.refs },
+    });
+    this.rec.data.draft = undefined;
+    this.set(draft.then);
+    if (!res.ok) {
+      await this.say(`I couldn't post it. ${explainNotice({ code: res.error.code, text: res.error.message })}`);
+      return this.afterCard();
+    }
+    const added = res.events.find((e) => e.type === "card-added");
+    const id = added && added.type === "card-added" ? added.cardId : undefined;
+    if (id) this.rec.data.posted.push(id);
+    note(this.rec, `Posted ${draft.kind} "${draft.title}"${id ? ` (${id})` : ""}`);
+    const tail = draft.purpose === "pitch" ? " I'll tell you when the others' ideas land." : "";
+    await this.say(`Posted!${tail}`);
+    await this.afterCard();
+  }
+
+  /** After a card is posted or dropped: re-prompt in collect mode, then relay anything waiting. */
+  private async afterCard(): Promise<void> {
+    if (this.rec.data.queue.length) return this.flush();
+    if (this.stage === "collect") {
+      const leader = this.otherLeader();
+      await this.say(`Anything else for ${leader?.name ?? "the leader"}? (Or "that's all".)`);
+    }
+  }
+
+  // ------------------------------------------------------------ d. relay and reactions
+
+  private async flush(): Promise<void> {
+    if (this.stage !== "idle" && this.stage !== "collect") return;
+    const item = this.rec.data.queue.shift();
+    if (!item) return;
+    const plain = item.oneLine;
+    const summary = this.clean(
+      await this.ask((m) => m.summarizeCard({ ...this.ctx(), authorName: item.authorName, title: item.title, oneLine: item.oneLine })),
+      fit(plain, 200),
+      240,
+    );
+    this.rec.data.reactingTo = { ...item, then: this.stage };
+    this.set("reaction");
+    const what = item.kind === "merged" ? "merged some ideas into" : "posted";
+    await this.say(`${item.authorName} ${what} "${item.title}". ${summary}\nQuick reaction? Say "love it", "not for me", or tell me a worry or something to add.`);
+  }
+
+  private async reaction(text: string): Promise<void> {
+    const about = this.rec.data.reactingTo;
+    if (!about) {
+      this.set("idle");
+      return this.idle(text);
+    }
+    const back = async (line: string) => {
+      this.rec.data.reactingTo = undefined;
+      this.set(about.then);
+      await this.say(line);
+      await this.afterCard();
+    };
+    const quick = quickReaction(text);
+    let intent: RouteIntent | "skip";
+    let point: string | null | undefined;
+    if (quick) intent = quick;
+    else {
+      const r = await this.ask((m) => m.route({ ...this.ctx(), text, situation: "reaction", aboutCard: { title: about.title, oneLine: about.oneLine } }));
+      intent = r?.intent ?? guessIntent(text, "reaction");
+      point = r?.point;
+    }
+    if (intent === "up" || intent === "down") {
+      // The reaction itself is the friend's own vote, in their words.
+      const value = intent === "up" ? 1 : -1;
+      const res = await this.apply({ type: "vote", input: { memberId: this.memberId, cardId: about.cardId, value } });
+      if (!res.ok) return back(`I couldn't vote on it. ${explainNotice({ code: res.error.code, text: res.error.message })}`);
+      note(this.rec, `Voted ${value > 0 ? "+1" : "-1"} on "${about.title}"`);
+      return back(value > 0 ? `Done: I gave "${about.title}" a +1.` : `Got it: I marked "${about.title}" as not for you.`);
+    }
+    if (intent === "status") {
+      await this.say(`${this.phaseLine()} And "${about.title}": love it, not for you, or a worry?`);
+      return;
+    }
+    if (intent === "objection" || intent === "addon" || intent === "idea") {
+      const ip = findIp(text) ?? (point ? findIp(point) : null);
+      if (ip) {
+        await this.say(`I can't put "${ip.name}" on a card: we keep everything original. Could you say it in your own words?`);
+        return;
+      }
+      const line = fit(clean(point, text), 200);
+      const leader = this.otherLeader();
+      const refs = [`card:${about.cardId}`, ...(leader ? [`to:${leader.id}`] : [])];
+      this.rec.data.reactingTo = undefined;
+      const isWorry = intent === "objection";
+      const draft: Draft = {
+        kind: isWorry ? "objection" : "idea",
+        title: fit(`${isWorry ? "Worry about" : "Add to"} ${about.title}`, 60),
+        oneLine: line,
+        refs,
+        then: about.then,
+        purpose: isWorry ? "objection" : "addon",
+        aboutTitle: about.title,
+      };
+      this.set(about.then);
+      return this.showDraft(draft);
+    }
+    return back("Okay, I'll leave that one.");
+  }
+
+  // ------------------------------------------------------------ e. leader mode
+
+  private async startCollect(): Promise<void> {
+    const leader = this.otherLeader();
+    this.set("collect");
+    await this.say(
+      `${leader?.name ?? "The leader"} is leading this game, so I'll collect your add-ons and worries and pass them on as cards. Anything you'd add, or anything that worries you?`,
+    );
+    await this.flush();
+  }
+
+  private async collect(text: string): Promise<void> {
+    if (isDone(text)) {
+      this.set("idle");
+      await this.say("Got it. I'll keep you posted.");
+      return;
+    }
+    const r = await this.ask((m) => m.route({ ...this.ctx(), text, situation: "collect" }));
+    const intent = r?.intent ?? guessIntent(text, "collect");
+    if (intent === "done") {
+      this.set("idle");
+      await this.say("Got it. I'll keep you posted.");
+      return;
+    }
+    if (intent === "status") {
+      await this.say(this.phaseLine());
+      return;
+    }
+    if (intent === "smalltalk" || intent === "up" || intent === "down") {
+      const line = this.clean(await this.ask((m) => m.chat({ ...this.ctx(), purpose: "smalltalk", draft: "Ha, noted.", text })), "Ha, noted.", 300);
+      await this.say(`${line} Anything to add for ${this.otherLeader()?.name ?? "the leader"}, or a worry? (Or "that's all".)`);
+      return;
+    }
+    return this.draftFree(text, intent === "objection", r?.point, "collect");
+  }
+
+  private async modeChanged(): Promise<void> {
+    const leader = this.otherLeader();
+    if (leader && this.stage === "idle") return this.startCollect();
+    if (!leader && this.stage === "collect") {
+      this.set("idle");
+      await this.say("We're back to everyone pitching. Tell me any idea and I'll make it a card.");
+    }
+  }
+
+  // ------------------------------------------------------------ idle chat
+
+  private async idle(text: string): Promise<void> {
+    const r = await this.ask((m) => m.route({ ...this.ctx(), text, situation: "idle" }));
+    const intent = r?.intent ?? guessIntent(text, "idle");
+    if (intent === "status") {
+      await this.say(this.phaseLine());
+      return;
+    }
+    if (intent === "idea" || intent === "addon" || intent === "objection") {
+      return this.draftFree(text, intent === "objection", r?.point, "idle");
+    }
+    const line = this.clean(await this.ask((m) => m.chat({ ...this.ctx(), purpose: "smalltalk", draft: "Ha, noted. Got an idea for the game? I'll turn it into a card.", text })), "Ha, noted. Got an idea for the game? I'll turn it into a card.", 300);
+    await this.say(line);
+  }
+
+  /** An idea or worry in the friend's own words, as a card that waits for consent. */
+  private async draftFree(text: string, worry: boolean, point: string | null | undefined, then: "idle" | "collect"): Promise<void> {
+    const ip = findIp(text) ?? (point ? findIp(point) : null);
+    if (ip) {
+      await this.say(`I can't put "${ip.name}" on a card: we keep everything original. How about: ${ip.take} Say it in your own words and I'll card it.`);
+      return;
+    }
+    const line = fit(clean(point, text), 200);
+    const leader = this.otherLeader();
+    const draft: Draft = {
+      kind: worry ? "objection" : "idea",
+      title: fit(`${worry ? "Worry" : "Idea"}${leader ? ` for ${leader.name}` : ""}: ${line}`, 60),
+      oneLine: line,
+      refs: leader ? [`to:${leader.id}`] : [],
+      then,
+      purpose: worry ? "objection" : "idea",
+    };
+    await this.showDraft(draft);
+  }
+
+  private phaseLine(): string {
+    const phase = this.deps.port.state().party.phase;
+    return explainEvent({ type: "phase-started", phase, previous: phase }) ?? "We're getting started.";
+  }
+
+  /** On a rejoin, pick up where we left off. */
+  private async resume(): Promise<void> {
+    const d = this.rec.data;
+    if (this.stage === "warmup") return void (await this.say(WARMUP));
+    if (this.stage === "interview") return this.askQuestion(this.session());
+    if ((this.stage === "consent" || this.stage === "editing") && d.draft) return this.showDraft(d.draft);
+    if (this.stage === "reaction" && d.reactingTo) {
+      await this.say(`You were about to react to "${d.reactingTo.title}": love it, not for you, or a worry?`);
+      return;
+    }
+    if (this.stage === "collect") return this.startCollect();
+    await this.flush();
+  }
+}
+
+// ------------------------------------------------------------ pure helpers
+
+function clean(point: string | null | undefined, text: string): string {
+  const p = point?.trim();
+  return p && p.length >= 3 && !findIp(p) ? p : text;
+}
+
+/** Text a question for chat: the question, lettered options, and the recommended default with its why. */
+export function renderQuestion(q: Question): string {
+  const lines = [q.text];
+  if (q.options?.length) lines.push(...q.options.map((o, i) => `${String.fromCharCode(97 + i)}) ${o.label}`));
+  const rec = q.recommendedLabel ?? (q.recommendedList ? q.recommendedList.join("; ") : q.recommended);
+  if (q.step === "pitch") lines.push(`(Not sure? Say "I don't know" and I'll show you 4 vibes.)`);
+  else lines.push(`(Not sure? Say "ok" for: ${rec.replace(/[.!\s]+$/, "")}. ${q.why})`);
+  return lines.join("\n");
+}
+
+/**
+ * The built-in edit when there is no model: a full new description replaces
+ * the line; an instruction ("make it about...", "add...") becomes a twist.
+ */
+export function applyChange(current: string, change: string): string {
+  const c = change.replace(/\s+/g, " ").trim().replace(/[.!]+$/, "");
+  const m = /^(?:can you |please |could you )?(?:make it|make|change it so|change it to|change it|turn it into|add|use|swap in|replace it with|have)\s+(?:about\s+|so\s+(?:that\s+)?)?(.+)$/i.exec(c);
+  if (!m) return fit(c.charAt(0).toUpperCase() + c.slice(1) + ".", 200);
+  const twist = m[1].charAt(0).toUpperCase() + m[1].slice(1);
+  return fit(`${current.replace(/[.!\s]+$/, "")}. Twist: ${twist}.`, 200);
+}
+
+/** A model-written card, kept only if it fits the Board and the guardrails. */
+export function checkCard(c: { title: string; oneLine: string } | null): { title: string; oneLine: string } | null {
+  if (!c) return null;
+  const title = c.title?.replace(/\s+/g, " ").trim().replace(/^"|"$/g, "");
+  const oneLine = c.oneLine?.replace(/\s+/g, " ").trim();
+  if (!title || !oneLine || title.length > 60 || oneLine.length < 10 || oneLine.length > 200) return null;
+  if (findIp(`${title} ${oneLine}`) || findCreep(oneLine).length) return null;
+  return { title, oneLine };
+}
+
+/** The built-in card when there is no model (or its card failed the checks). */
+export function fallbackPitch(a: { pitch: string; coreLoop: string }): { title: string; oneLine: string } {
+  // "A cozy game where you grow mushrooms" -> "Cozy game": the head before the first clause.
+  const head = a.pitch
+    .replace(/^(i want to make|i'd like to make|let's make|make)\s+/i, "")
+    .replace(/^(a|an|the)\s+/i, "")
+    .replace(/[.!?]+$/, "")
+    .split(/\s+(?:where|that|who|which|in which|with|about|but|and|in|on|for|set)\s+|[,;:]/i)[0];
+  const t = head.split(/\s+/).slice(0, 5).join(" ");
+  const title = fit(t.charAt(0).toUpperCase() + t.slice(1), 60);
+  return { title, oneLine: fit(a.pitch, 200) };
+}
+
+export { STEP_ORDER };
