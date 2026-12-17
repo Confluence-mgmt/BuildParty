@@ -10,7 +10,7 @@ set -uo pipefail
 WAIT=${BP_XVFB_WAIT:-20}   # seconds per try
 TRIES=${BP_XVFB_TRIES:-3}
 XVFB=${BP_XVFB:-Xvfb}
-log=$(mktemp)
+log=$(mktemp) || { echo "with-display.sh: mktemp failed" >&2; exit 70; }
 xvfb=
 trap 'if [ -n "$xvfb" ]; then kill "$xvfb" 2>/dev/null; wait "$xvfb" 2>/dev/null; fi; rm -f "$log"' EXIT
 n=90
@@ -36,5 +36,5 @@ for try in $(seq 1 "$TRIES"); do
   echo "with-display.sh: try $try of $TRIES on :$n: $why: $(tail -n 3 "$log" | tr '\n' ' ')" >&2
   n=$((n + 1))
 done
-echo "with-display.sh: no virtual display after $TRIES tries" >&2
+echo "with-display.sh: no virtual display after $TRIES tries, last: $why: $(tail -n 3 "$log" | tr '\n' ' ')" >&2
 exit 70
