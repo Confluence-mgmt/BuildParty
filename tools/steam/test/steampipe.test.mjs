@@ -63,9 +63,11 @@ describe("SteamPipe layout (dry)", () => {
     assert.doesNotMatch(app, /SetLive/);
   });
 
-  it("puts the game's title and version in Desc, escaped", () => {
+  it("puts the game's title and version in Desc, with no quote, backslash or brace", () => {
     const app = readFileSync(join(out, "scripts/app_build.vdf"), "utf8");
-    assert.ok(app.includes('"Desc"\t"Crate \\"Doors\\"\\\\4 bp-v4 (BuildParty dry run)"'), app);
+    assert.ok(app.includes(`"Desc"\t"Crate 'Doors' 4 bp-v4 (BuildParty dry run)"`), app);
+    const desc = /"Desc"\t"(.*)"$/m.exec(app)[1];
+    assert.doesNotMatch(desc, /["\\{}]/);
   });
 
   it("writes one depot script and content folder per platform", () => {

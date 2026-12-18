@@ -84,6 +84,17 @@ describe("desktop export on real Godot (T-45)", { skip: !ON && "set BP_DESKTOP_E
     }
   });
 
+  it("with a file list, copies only those files (a saved version's tracked files)", async () => {
+    const game = join(tmp, "listed");
+    cpSync(join(REPO_ROOT, "games/smoke"), game, { recursive: true });
+    writeFileSync(join(game, "untracked.gd"), `extends Node\nconst S := "${MARKER}-untracked"\n`);
+    const files = ["project.godot", "main.tscn", "player.gd"];
+    const out2 = join(tmp, "out-listed");
+    const r = await godotEngine().desktop(game, out2, { platforms: ["linux"], files, logFile: join(tmp, "listed.log") });
+    assert.equal(r.ok, true, r.detail);
+    assert.equal(readFileSync(join(out2, "linux", "listed.x86_64")).includes(`${MARKER}-untracked`), false);
+  });
+
   it("the Linux build runs headless for 5 s with no errors", () => {
     const home = join(tmp, "home");
     const r = spawnSync(join(out, "linux", "smoke.x86_64"), ["--headless", "--max-fps", "30", "--quit-after", "150"], { encoding: "utf8", timeout: 60_000, env: { PATH: process.env.PATH ?? "", HOME: home, XDG_DATA_HOME: join(home, "d") } });

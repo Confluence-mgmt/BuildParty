@@ -132,6 +132,8 @@ test("the party builds a version for desktop once, then downloads each platform;
   assert.equal(exporter.calls[0]!.opts?.version, "bp-v1");
   assert.match(exporter.calls[0]!.dir, /\.versions/);
   assert.equal(exporter.calls[0]!.opts?.keepFolders, false, "the route keeps only the zips");
+  assert.ok(exporter.calls[0]!.opts?.files?.includes("project.godot"), "the commit's tracked files only");
+  assert.ok(!exporter.calls[0]!.opts?.files?.some((f) => f.startsWith(".godot/")));
 
   // Another game waits while one builds (one desktop build per server).
   await storeGame("other-desk", a.partyId, { "project.godot": 'config_version=5\n\n[application]\n\nconfig/name="O"\n' });

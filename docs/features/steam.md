@@ -41,7 +41,8 @@ then every Steam step is a dry run and the upload step says SKIP.
 - **Downloads** (`server/app/src/desktop.ts`): `GET
   /games/:id/desktop/:platform?version=<tag>` with the same access as the
   project download (party tokens, or the gallery's public/link rule).
-  A version is built once per commit into `<data>/desktop-builds/<id>/<commit>/`
+  A version is built from its commit's tracked files only (a world runs
+  from the same checkout and could add files) once per commit into `<data>/desktop-builds/<id>/<commit>/`
   (zips only), one build per server, the 12 most recently downloaded builds
   kept (older ones removed); 202 while building, `?prepare=1` for the state only,
   409 after a failed build (retried after 10 minutes). The gallery page

@@ -20,8 +20,9 @@
  */
 import type express from "express";
 import type { Request, Response } from "express";
-import { createReadStream, existsSync, mkdirSync, readdirSync, rmSync, statSync, utimesSync } from "node:fs";
+import { createReadStream, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, statSync, utimesSync } from "node:fs";
 import { join } from "node:path";
+import { pipeline } from "node:stream";
 import { GAME_ID, NotFoundError, VERSION, type GameStore } from "../../gamestore/src/index.ts";
 import { engineFor } from "../../engines/registry.ts";
 import { DESKTOP_PLATFORMS, isDesktopPlatform, missingDesktopTemplates, PLATFORM_INFO, readDesktopManifest, type DesktopExportOptions, type DesktopExportResult } from "../../engines/godot/export-desktop/index.ts";
@@ -92,12 +93,13 @@ function touch(dir: string): void {
 /** Keeps the `max` most recently used builds under buildsDir (<id>/<commit>/), never `keep`. */
 export function prune(buildsDir: string, max: number, keep: string, log?: (l: string) => void): string[] {
   const all: { dir: string; at: number }[] = [];
+  const isDir = (p: string) => lstatSync(p, { throwIfNoEntry: false })?.isDirectory() ?? false;
   for (const id of readdirSync(buildsDir)) {
     const g = join(buildsDir, id);
-    if (!statSync(g).isDirectory()) continue;
+    if (!isDir(g)) continue;
     for (const b of readdirSync(g)) {
       const dir = join(g, b);
-      if (!b.startsWith(".") && statSync(dir).isDirectory() && readDesktopManifest(dir)) all.push({ dir, at: statSync(dir).mtimeMs });
+      if (!b.startsWith(".") && isDir(dir) && readDesktopManifest(dir)) all.push({ dir, at: lstatSync(dir).mtimeMs });
     }
   }
   const others = all.filter((x) => x.dir !== keep).sort((a, b) => b.at - a.at);
@@ -128,9 +130,12 @@ export function mountDesktop(app: express.Application, d: DesktopDeps): void {
     if (!access.ok) return void res.status(403).json({ error: access.error });
     let commit: string;
     let dir: string;
+    let files: string[];
     try {
       commit = d.games.resolve(id, version);
       dir = d.games.checkout(id, version);
+      // Only the commit's own files: a world runs from the same checkout and can add untracked ones.
+      files = d.games.files(id, version);
     } catch (e) {
       if (e instanceof NotFoundError) return void res.status(404).json({ error: (e as Error).message });
       return void res.status(500).json({ error: "could not read that version" });
@@ -165,7 +170,9 @@ export function mountDesktop(app: express.Application, d: DesktopDeps): void {
         "x-game-commit": commit,
         "x-desktop-signed": String(b.signed),
       });
-      createReadStream(file).pipe(res);
+      pipeline(createReadStream(file), res, (e) => {
+        if (e) res.destroy(e);
+      });
       return;
     }
     if (building.has(key)) return void res.status(202).set("retry-after", "10").json({ state: "building", platforms });
@@ -179,7 +186,7 @@ export function mountDesktop(app: express.Application, d: DesktopDeps): void {
     mkdirSync(join(d.buildsDir, id), { recursive: true });
     const t0 = now();
     const job = d.exporter
-      .desktop(dir, out, { slug: id, version, keepFolders: false, logFile: join(d.buildsDir, id, `${commit.slice(0, 16)}.export.log`), log: d.log })
+      .desktop(dir, out, { slug: id, version, files, keepFolders: false, logFile: join(d.buildsDir, id, `${commit.slice(0, 16)}.export.log`), log: d.log })
       .then(
         (r) => {
           if (!r.ok) {
@@ -187,7 +194,11 @@ export function mountDesktop(app: express.Application, d: DesktopDeps): void {
             d.log?.(`desktop build of ${key} failed: ${r.detail}`);
           } else {
             d.log?.(`desktop build of ${key} in ${((now() - t0) / 1000).toFixed(1)} s`);
-            prune(d.buildsDir, d.maxBuilds ?? 12, out, d.log);
+            try {
+              prune(d.buildsDir, d.maxBuilds ?? 12, out, d.log);
+            } catch (e) {
+              d.log?.(`desktop builds: prune failed: ${(e as Error).message}`);
+            }
           }
         },
         (e) => {

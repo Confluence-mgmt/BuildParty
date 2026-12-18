@@ -78,6 +78,8 @@ export interface DesktopExportOptions {
   timeoutMs?: number;
   logFile?: string;
   log?: (l: string) => void;
+  /** Copy only these game files (relative, `/`; a saved version's tracked files). Default: the whole folder. */
+  files?: readonly string[];
   /** Keep the per-platform folders next to the zips (default true: SteamPipe needs them; the download route keeps only the zips). */
   keepFolders?: boolean;
   /** Environment to read BP_GODOTSTEAM* and the template folder from (default process.env). */
@@ -130,9 +132,11 @@ https://github.com/godotengine/godot/blob/master/COPYRIGHT.txt
  * are collected and refuse the export.
  */
 const DROP_TOP = [".git", "build", ".godot"];
-const copyFilter = (root: string, links: string[]) => (p: string) => {
+const copyFilter = (root: string, links: string[], only?: Set<string>) => (p: string) => {
   const rel = relative(root, p);
+  if (rel === "") return true;
   if (DROP_TOP.some((d) => rel === d || rel.startsWith(`${d}${sep}`))) return false;
+  if (only && !only.has(rel.split(sep).join("/"))) return false;
   if (lstatSync(p).isSymbolicLink()) {
     links.push(rel);
     return false;
@@ -229,7 +233,9 @@ export async function exportDesktop(godot: string, gameDir: string, out: string,
   let log = "";
   try {
     const links: string[] = [];
-    await cp(gameDir, src, { recursive: true, filter: copyFilter(gameDir, links) });
+    // A file list keeps those files and the folders on their way.
+    const only = o.files ? new Set(o.files.flatMap((f) => f.split("/").map((_, i, a) => a.slice(0, i + 1).join("/")))) : undefined;
+    await cp(gameDir, src, { recursive: true, filter: copyFilter(gameDir, links, only) });
     if (links.length) return fail(`the game has links (${links.slice(0, 3).join(", ")}): a build holds only the game's own files`);
     // T-26b: an editor run executes @tool scripts and editor plugins; refuse those before Godot opens the project.
     const check = checkPartyProject(src);

@@ -142,7 +142,9 @@ export function layout(o) {
     depots.push({ platform: p.id, label: p.label, depotId: ids.depots[p.id], script: `scripts/${file}`, signed: !!p.signed, files: filesOf(content) });
   }
   const preview = !real;
-  const desc = `${m.title}${m.version ? ` ${m.version}` : ""} (BuildParty${preview ? " dry run" : ""})`.slice(0, 200);
+  // Free text from the game: no quotes, backslashes or braces at all, so no KeyValues parser (escapes on or off) can read new keys out of it.
+  const plain = (s) => oneLine(s).replace(/"/g, "'").replace(/[\\{}]/g, " ");
+  const desc = `${plain(m.title)}${m.version ? ` ${plain(m.version)}` : ""} (BuildParty${preview ? " dry run" : ""})`.slice(0, 200);
   const app = [
     ["AppID", ids.app],
     ["Desc", desc],
