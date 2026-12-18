@@ -61,6 +61,16 @@ mp-test:
 	GODOT=$$(scripts/ci/install-godot.sh) node tests/mp/web_check.mjs build/ci/mp-smoke/web games/mp-smoke build/ci/mp-smoke/web-check
 	@if [ "$$CI" = "true" ]; then scripts/ci/mp-shots.sh build/ci/mp-smoke; fi
 
+# T-26c launcher for party code (server/sandbox): typecheck, unit tests, then
+# real Godot: from inside an import, an export and a game server, a probe
+# script reaches none of the app's secrets; a fork bomb and a memory hog die.
+TEST_SUITES += sandbox-test
+.PHONY: sandbox-test
+sandbox-test:
+	cd server/sandbox && npm ci --no-audit --no-fund --loglevel=error
+	cd server/sandbox && npm run typecheck && npm test
+	cd server/sandbox && GODOT=$$(../../scripts/ci/install-godot.sh --templates) npm run test:godot
+
 # T-22 game server manager (server/gamehost): typecheck, tests with a fake game
 # server (start, connect, idle stop, crash and restart, caps, two parties
 # isolated, the /play proxy, Edgegap against a mocked API), then the real thing:

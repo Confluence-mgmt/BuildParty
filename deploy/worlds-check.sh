@@ -113,7 +113,7 @@ c=$(curl -sS -o /dev/null -w '%{http_code}' "$BASE/worlds/mp-smoke/index.html")
 [ "$c" = 200 ] || fail "GET /worlds/mp-smoke/index.html returned $c"
 echo "ok   web build at /worlds/mp-smoke/"
 
-root=$(dc top app | awk 'NR==1 { for (i = 1; i <= NF; i++) if ($i == "UID") c = i; next } c && ($c == "root" || $c == "0")' | grep -v docker-init || true)
+root=$(dc top app | awk 'NR==1 { for (i = 1; i <= NF; i++) if ($i == "UID") c = i; next } c && ($c == "root" || $c == "0")' | grep -v -e docker-init -e 'sandbox/src/supervisor.ts' -e 'unshare --mount --pid' || true)
 [ -z "$root" ] || fail "processes running as root: $root"
 # Read the whole list first: `dc top | grep -q` under pipefail fails when grep
 # exits on the first match and docker compose gets SIGPIPE writing the rest.

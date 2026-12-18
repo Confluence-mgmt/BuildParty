@@ -39,4 +39,24 @@ describe("PartyPage connection", () => {
     expect(loadSeat("p1")).toMatchObject({ memberToken: "mt", memberId: "m2", reconnectionToken: "rt1", inviteToken: "tok1" });
     expect(await screen.findByLabelText("Message your buddy")).toBeInTheDocument();
   });
+
+  it("UI-6: the landing pitch is sent once as the host's first buddy message, then dropped from the seat", async () => {
+    saveSeat("p2", { name: "Mike", hostToken: "h2", pitch: "Snail racing with jetpacks" });
+    const send = vi.fn();
+    const connect = vi.fn<Connect>(async () => ({ reconnectionToken: "rt2", send, leave: vi.fn() }));
+    render(
+      <StrictMode>
+        <MemoryRouter initialEntries={["/party/p2"]}>
+          <Routes>
+            <Route path="/party/:id" element={<PartyPage connect={connect} />} />
+          </Routes>
+        </MemoryRouter>
+      </StrictMode>,
+    );
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith({ v: PROTOCOL_VERSION, type: "chat-to-buddy", text: "Snail racing with jetpacks" });
+    expect(loadSeat("p2")?.pitch).toBeUndefined();
+    expect(loadSeat("p2")).toMatchObject({ hostToken: "h2", reconnectionToken: "rt2" });
+  });
 });

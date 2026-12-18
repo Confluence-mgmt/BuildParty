@@ -29,6 +29,13 @@ kill_timeout = 30
   # Skip a local backup when the volume has less free space than this.
   BACKUP_MIN_FREE_MB = "200"
 
+# T-26c (decision 0026c): party game code runs through the sandbox
+# supervisor the entrypoint starts as root: one bpgame uid and fresh mount,
+# PID and network namespaces per run. Fly Machines are Firecracker VMs whose
+# entrypoint runs as root with every capability, so nothing needs turning on
+# here (docker-compose.yml needs CAP_SYS_ADMIN and no AppArmor profile).
+# BP_SANDBOX=off would run party code unisolated: never set it here.
+
 [[mounts]]
   source = "buildparty_data"
   destination = "/data"

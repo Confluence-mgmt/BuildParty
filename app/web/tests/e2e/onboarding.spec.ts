@@ -25,7 +25,7 @@ for (const [label, viewport] of [
     await page.goto("/");
     await expect(page.getByRole("heading", { level: 1, name: "Make games with your friends and your AI buddies" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Browse games" }).first()).toHaveAttribute("href", "/gallery");
-    await expect(page.getByRole("region", { name: "Made with BuildParty" }).getByRole("listitem")).toHaveCount(3);
+    await expect(page.getByTestId("played-strip").getByRole("listitem")).toHaveCount(3);
     await noHorizontalScroll(page);
     await page.screenshot({ path: `${OUT}/${label}-01-landing.png`, fullPage: true });
 

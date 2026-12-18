@@ -21,8 +21,8 @@ SHARD = ROOT / "scripts" / "ci" / "test_shard.py"
 # The suites `make test` ran before T-15h. New suites need not be added here:
 # this only proves the restructure dropped none.
 SUITES_BEFORE_T15H = """
-licenses-test packages-test web-test auth-test app-test harness-test gates-test
-flow-test e2e-test buddy-test producer-test director-test feedback-test
+licenses-test packages-test web-test auth-test sandbox-test app-test harness-test
+gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test
 assets-test mp-test worlds-test gamehost-test livereload-test callout-test
 mergequeue-test live-world-test gamestore-test gallery-test safety-test
 remix-test budget-test obs-test backup-test engines-test

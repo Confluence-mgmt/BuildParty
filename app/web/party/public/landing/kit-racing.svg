@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img" aria-label="Lap racer: two cars on a track">
+  <rect width="320" height="180" fill="#3f8f4f"/>
+  <rect y="0" width="320" height="60" fill="#8ec9ff"/>
+  <path d="M-10 180 L130 60 L190 60 L330 180Z" fill="#3b3b48"/>
+  <path d="M160 64v18M160 96v22M160 132v30" stroke="#fff" stroke-width="5"/>
+  <path d="M-10 180 L130 60" stroke="#FF4D5E" stroke-width="8" stroke-dasharray="14 14"/>
+  <path d="M330 180 L190 60" stroke="#FF4D5E" stroke-width="8" stroke-dasharray="14 14"/>
+  <rect x="104" y="120" width="40" height="26" rx="8" fill="#FF72D2"/><rect x="110" y="112" width="28" height="12" rx="5" fill="#ffd0f0"/>
+  <rect x="178" y="98" width="32" height="20" rx="7" fill="#3DD6D0"/><rect x="183" y="92" width="22" height="9" rx="4" fill="#c8fffd"/>
+  <circle cx="240" cy="30" r="14" fill="#FFC23D"/>
+</svg>

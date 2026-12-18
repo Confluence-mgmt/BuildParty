@@ -13,6 +13,9 @@ extends Node
 ## --ci-hold: a client that joins, writes joined=true and stays (party-full check).
 ##   With --ci-hold-s=S it first walks its --ci-dir for S seconds; it rewrites
 ##   state.json ({"joined", "state"}) every 0.25 s while it stays (T-24d).
+##   T-20d: the file also says {"online", "left", "net": Net.status()}, and
+##   the client stays through a lost world, its reconnects and a give-up.
+##   --ci-leave-after=S: S s after joining, Net.leave() (a deliberate leave).
 
 const MOVE_SECONDS := 1.5
 const STOP_AT := 2.0
@@ -36,6 +39,8 @@ var _held_at := -1.0
 var _walk_from := -1.0
 var _next_write := 0.0
 var _next_bump := 0.2
+var _leave_after := -1.0
+var _left := false
 
 
 func _ready() -> void:
@@ -45,6 +50,7 @@ func _ready() -> void:
 	_expect_reject = extra.has("ci-expect-reject")
 	_hold = extra.has("ci-hold")
 	_hold_s = float(extra.get("ci-hold-s", "0"))
+	_leave_after = float(extra.get("ci-leave-after", "-1"))
 	_dir = {"right": Vector2.RIGHT, "left": Vector2.LEFT, "down": Vector2.DOWN, "up": Vector2.UP}.get(
 		extra.get("ci-dir", "right"), Vector2.RIGHT)
 	DirAccess.make_dir_recursive_absolute(_out)
@@ -110,9 +116,13 @@ func _hold_tick() -> void:
 		if _walk_from < 0.0:
 			_walk_from = _clock
 		me.input_override = _dir if _clock - _walk_from < _hold_s else Vector2.ZERO
+	if _leave_after >= 0.0 and not _left and _clock - _held_at >= _leave_after:
+		_left = true
+		print("ci_driver: leaving on purpose")
+		Net.leave()
 	if _clock >= _next_write:
 		_next_write = _clock + 0.25
-		_write({"joined": true, "state": _main().state()})
+		_write({"joined": true, "online": Net.is_online_client(), "left": _left, "net": Net.status(), "state": _main().state()})
 
 
 func _client_tick() -> void:
@@ -153,6 +163,8 @@ func ci_snapshot() -> void:
 
 func _on_connected(_id: int) -> void:
 	if _hold:
+		if _held_at >= 0.0:
+			return  # T-20d: back after a reconnect; still held
 		_write({"joined": true})
 		_held_at = _clock  # stay connected until the check kills this process
 	elif _expect_reject:
@@ -161,6 +173,8 @@ func _on_connected(_id: int) -> void:
 
 
 func _on_failed(reason: String) -> void:
+	if _hold and _held_at >= 0.0:
+		return  # T-20d: joined once, then the world went down: stay on the message
 	_write({"rejected": true, "reason": reason, "text": Net.failure_text(reason)})
 	_quit(0 if _expect_reject else 5)
 
