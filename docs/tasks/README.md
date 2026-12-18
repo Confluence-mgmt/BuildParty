@@ -51,6 +51,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-19-kits.md](T-19-kits.md): T-19: multiplayer genre kits
 - [T-20-hot-reload.md](T-20-hot-reload.md): T-20: hot reload into the live world
 - [T-20b-live-wiring.md](T-20b-live-wiring.md): T-20b: wire hot reload into the party server and players' worlds
+- [T-20d-auto-reconnect.md](T-20d-auto-reconnect.md): T-20d: players auto-reconnect after a rollback or world crash
 - [T-21-callouts.md](T-21-callouts.md): T-21: call-outs ("that's not how I imagined it")
 - [T-22-gamehost.md](T-22-gamehost.md): T-22: game server manager + hosting adapters
 - [T-23-merge-queue.md](T-23-merge-queue.md): T-23: live merge queue for many lanes at once
