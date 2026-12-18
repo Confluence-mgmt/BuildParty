@@ -20,14 +20,21 @@ by the next merge, so main was often never checked at a given commit.
    own `run_id`, so GitHub neither cancels it nor replaces it while pending
    (a shared group with `cancel-in-progress: false` would still drop a
    pending older main run). `harness-live` uses one group, never cancelled,
-   so a paid run never stops mid-way and two never overlap.
+   so a paid run never stops mid-way and two never overlap. GitHub keeps one
+   pending run per group, so a third dispatch replaces a waiting second one
+   before it starts; accepted (nothing spent, and the newest ask wins).
 2. **Fail fast.** `docs`, `lint` and `games` (which now also holds the change
    filter) need nothing and take about a minute. Every Godot, compose and
    `make test` job needs all three. The job ids feeding `ci` are unchanged,
    so the branch ruleset (required check `ci`) is unchanged.
 3. **Change filter.** `scripts/ci/changes.py` reads `git diff --name-only
-   HEAD^1 HEAD` on the PR's merge commit. Docs-only (everything under
-   `docs/`, top-level `*.md`): skip the per-game matrix, image and the three
+   --no-renames HEAD^1 HEAD` on the PR's merge commit (a move lists both
+   paths). Docs-only is an allowlist of prose no suite reads
+   (`docs/tasks/`, `docs/progress/`, `docs/decisions/`, `docs/features/`, the
+   docs index, PROGRESS, launch and spend-log pages, top-level `*.md`); code
+   reads `docs/ops/`, `docs/policy/`, `docs/legal/`, `docs/debug-log.md` and
+   `docs/protocol.md`, so those run everything, and a test fails if code
+   starts reading an allowlisted path. Docs-only: skip the per-game matrix, image and the three
    e2e suites; `test` runs shard `py` (packages build plus the python tests,
    which read the docs). Only server, web, test, tool or `.claude/` files:
    skip the per-game Godot matrix (those jobs read only `games/`,
