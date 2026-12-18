@@ -37,9 +37,13 @@ T-15e ([decision 0015e](../decisions/0015e-ci-speed.md)):
   if it was skipped and it is in `SKIPPABLE` with its flag `false`. A
   failure, a cancel, or a skip of `docs`, `lint`, `test` or `games` fails.
 - **Shards:** `scripts/ci/test_shard.py <1|2|3|py>`. Shard 2: mp, worlds,
-  gamehost, livereload. Shard 3: callout, mergequeue, live-world, engines.
-  Shard 1: every other `make test` target, read from the Makefile, then the
-  python suite. Locally `make test` is unchanged.
+  gamehost, livereload, app. Shard 3: callout, mergequeue, live-world,
+  engines, gates. Shard 1: every other `make test` target, read from the
+  Makefile, then the python suite. Locally `make test` is unchanged. Shards
+  1-3 first install the Web export templates, and shards 2-3 run
+  `make app-test-deps`: in one serial `make test` earlier targets had done
+  both, and live-world's secrets test and gamehost's typecheck rely on it
+  (found on the first sharded run).
 - **Caches:** Godot editor and web export templates (keyed on
   `scripts/ci/godot-version` + `checksums.sha256`), Docker layers
   (buildx `type=gha`, `mode=min`), apt `.deb`s (T-15c), `~/.npm` (keyed on

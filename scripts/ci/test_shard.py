@@ -5,8 +5,8 @@
   scripts/ci/test_shard.py --list 2   # print them
   scripts/ci/test_shard.py py         # docs-only PRs: packages build + python tests
 
-Shards 2 and 3 are the real-Godot suites, split so each shard takes about the
-same time (timings in docs/features/ci.md). Shard 1 is every other target of
+Shards 2 and 3 are the real-Godot suites (plus two slow node suites), split
+so each shard takes about the same time (timings in docs/features/ci.md). Shard 1 is every other target of
 `make test`, read from the Makefile, so a new target can never be dropped,
 plus the python suite (`make test`'s own recipe). Shards 1+2+3 = make test.
 """
@@ -21,8 +21,10 @@ ROOT = Path(__file__).resolve().parents[2]
 PYTHON_SUITE = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-v"]
 
 FIXED = {
-    "2": ["mp-test", "worlds-test", "gamehost-test", "livereload-test"],
-    "3": ["callout-test", "mergequeue-test", "live-world-test", "engines-test"],
+    # app-test and gates-test (about 2.5 and 1.3 min, no Godot of their own)
+    # moved out of shard 1, which was the long pole at 9.5 min (run 50201301602).
+    "2": ["mp-test", "worlds-test", "gamehost-test", "livereload-test", "app-test"],
+    "3": ["callout-test", "mergequeue-test", "live-world-test", "engines-test", "gates-test"],
 }
 
 
@@ -55,6 +57,22 @@ def main(argv: list[str]) -> int:
     shard = argv[0]
     targets = shard_targets(shard)
     print(f"Shard {shard}: make {' '.join(targets)}", flush=True)
+    if shard in ("1", "2", "3"):
+        # In one `make test` an earlier target installed the Web export
+        # templates before the suites that need them (live-world's secrets
+        # test copies them into its sandbox HOME). A shard can't rely on
+        # target order, so every Godot shard installs them first (cached).
+        rc = subprocess.call(["scripts/ci/install-godot.sh", "--templates"], cwd=ROOT,
+                             stdout=subprocess.DEVNULL)
+        if rc != 0:
+            return rc
+    if shard in ("2", "3"):
+        # Same reason: in one `make test` the earlier targets had already run
+        # npm ci in every package (gamehost's typecheck reads server/auth's
+        # node_modules). app-test-deps installs them all (npm cache in CI).
+        rc = subprocess.call(["make", "app-test-deps"], cwd=ROOT)
+        if rc != 0:
+            return rc
     rc = subprocess.call(["make", *targets], cwd=ROOT)
     if rc != 0:
         return rc

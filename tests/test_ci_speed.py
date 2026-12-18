@@ -249,6 +249,16 @@ class ShardTest(unittest.TestCase):
         self.assertIn("unittest", text)
         self.assertEqual(self.listed("py"), ["packages-test"])
 
+    def test_godot_shards_install_templates_first(self) -> None:
+        # live-world's secrets test needs the Web templates that an earlier
+        # target installed in one serial `make test`; a shard can't rely on order.
+        text = (SCRIPTS / "test_shard.py").read_text()
+        self.assertIn('"scripts/ci/install-godot.sh", "--templates"', text)
+        # ...and gamehost's typecheck needs server/auth's node_modules.
+        self.assertIn('"make", "app-test-deps"', text)
+        self.assertIn("app-test-deps:", (ROOT / "Makefile").read_text())
+        self.assertIn("~/.local/share/godot/export_templates", job_block(CI.read_text(), "test"))
+
     def test_unknown_shard_fails(self) -> None:
         r = subprocess.run([sys.executable, str(SCRIPTS / "test_shard.py"), "--list", "9"],
                            capture_output=True, text=True)
