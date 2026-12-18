@@ -4,6 +4,7 @@ import {
   PublishBlocked,
   setViewerLevel,
   viewerLevel,
+  type AssetCredits,
   type ContentLevel,
   type GalleryApi,
   type GameCard,
@@ -290,7 +291,40 @@ function Credits({ page }: { page: Page }) {
           ))}
         </ul>
       )}
+      <AssetCreditsList credits={page.assetCredits} />
     </section>
+  );
+}
+
+/** T-52b: the asset credits from the game's manifest. CC-BY lines are required, so they come first and in full. */
+export function AssetCreditsList({ credits }: { credits?: AssetCredits }) {
+  if (!credits || (!credits.required.length && !credits.thanks.length && !credits.sources.length)) return null;
+  return (
+    <div className="asset-credits">
+      <h3>Assets</h3>
+      {credits.required.length > 0 && (
+        <ul aria-label="Asset credits">
+          {credits.required.map((c) => (
+            <li key={c.id}>{c.line}</li>
+          ))}
+        </ul>
+      )}
+      {credits.thanks.length > 0 && (
+        <details>
+          <summary>Thanks to the free assets in this game ({credits.thanks.length})</summary>
+          <ul aria-label="Asset thanks">
+            {credits.thanks.map((c) => (
+              <li key={c.id}>{c.line}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {credits.sources.map((s) => (
+        <p key={s} className="muted">
+          {s}
+        </p>
+      ))}
+    </div>
   );
 }
 

@@ -12,8 +12,12 @@ loop, which records the error signature and fix.
   `godot/playtest.gd` (10 game seconds, movement probe, seeded random input,
   menu presses, screenshots and a frame sheet), `demo.ts` (input demos: a
   mechanic task must ship `.buildparty/demos/<taskId>.json` with timed inputs
-  and state checks, replayed at a fixed 30 fps), `reviewer.ts` (Opus,
-  code-blind: task, acceptance, GameSoul, style bible, images, findings),
+  and state checks, replayed at a fixed 30 fps; when the game reloads its
+  level the demo finds the new player through playtest.gd's `_find_player`), `reviewer.ts` (Opus,
+  code-blind: task, acceptance, GameSoul, style bible, images, findings;
+  the look is judged only on what the task adds or changes, so a genre
+  kit's untouched art is not a reason to fail a task that is not about the
+  look),
   `debuglog.ts` ([debug-log](../debug-log.md)).
 - Agent folders `server/gates/agents/{reviewer,playtester,debugger}/`
   (AGENT.md, skills, checklists, examples).
@@ -30,7 +34,8 @@ loop, which records the error signature and fix.
 - The reviewer sees pictures and measured findings, never code, so it cannot
   judge code quality or docs.
 - Live runs showed tasks failing the reviewer even after build and playtest
-  passed (T-08b batch 6).
+  passed (T-08b batch 6; batch 7: 0 of 15, mostly criteria about logs and
+  tests and untouched kit art, fixed in the T-08b criteria PR).
 
 ## Borrowed from
 
