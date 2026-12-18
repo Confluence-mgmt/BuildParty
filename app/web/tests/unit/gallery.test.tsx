@@ -163,6 +163,28 @@ describe("game page", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Thanks");
   });
 
+  it("T-52b: the credits show the required CC-BY asset lines in full, CC0 thanks folded, and source rules", async () => {
+    const assetCredits = {
+      required: [{ id: "community/rocks/rock", line: '"rock" by Sam Painter, https://example.org/rock, CC-BY-4.0' }],
+      thanks: [{ id: "kenney/tiny/barrel", line: '"barrel" by Kenney, https://kenney.nl/assets/tiny, CC0-1.0' }],
+      sources: ["Assets from Poly Haven (polyhaven.com), CC0"],
+    };
+    at("/gallery/glow-caves", api({ game: vi.fn(async () => ({ ...page, assetCredits })) }));
+    await screen.findByRole("heading", { name: "Glow Caves" });
+    const credits = screen.getByRole("region", { name: "Credits" });
+    expect(within(credits).getByRole("list", { name: "Asset credits" })).toHaveTextContent('"rock" by Sam Painter, https://example.org/rock, CC-BY-4.0');
+    expect(within(credits).getByText(/Thanks to the free assets in this game \(1\)/)).toBeInTheDocument();
+    expect(within(credits).getByRole("list", { name: "Asset thanks", hidden: true })).toHaveTextContent("barrel");
+    expect(credits).toHaveTextContent("Assets from Poly Haven");
+  });
+
+  it("no asset credits section when the game has no library assets", async () => {
+    at("/gallery/glow-caves", api({ game: vi.fn(async () => ({ ...page, assetCredits: { required: [], thanks: [], sources: [] } })) }));
+    await screen.findByRole("heading", { name: "Glow Caves" });
+    expect(screen.queryByRole("list", { name: "Asset credits" })).toBeNull();
+    expect(screen.queryByText("Assets")).toBeNull();
+  });
+
   it("no Remix or Report buttons when the server has none", async () => {
     at("/gallery/glow-caves", api({ game: vi.fn(async () => ({ ...page, remixUrl: undefined, canReport: false })) }));
     await screen.findByRole("heading", { name: "Glow Caves" });

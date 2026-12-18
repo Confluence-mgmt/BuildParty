@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { git, gitRawAsync } from "./git.ts";
 import { MAIN, type CreditLink, type GameStore, type SnapshotSource } from "./store.ts";
+import { creditsFromManifest, creditsMarkdown } from "../../assets/tools/credit-lines.ts";
 
 /** Files under .buildparty/ that are the recipe (everything else there stays private). */
 export const RECIPE = [
@@ -208,6 +209,9 @@ function readme(store: GameStore, id: string, version: string, commit: string, f
   }
   out.push("", "## Credits", "");
   out.push(credits.length ? credits.map((c) => `- ${cell(c)}`).join("\n") : "- The party that made it with BuildParty.");
+  // T-52b: library asset credits (CC-BY lines required), plus the ones a remix inherited from its original.
+  const assetCredits = creditsMarkdown(creditsFromManifest(manifest, meta.remixOf?.assetCredits ?? []));
+  if (assetCredits) out.push("", "## Asset credits", "", assetCredits);
   out.push("", "## Licenses", "");
   out.push(licenses.length ? `License files in this project: ${licenses.map((l) => `\`${l}\``).join(", ")}.` : "No license file in this project.");
   if (assets.length) {

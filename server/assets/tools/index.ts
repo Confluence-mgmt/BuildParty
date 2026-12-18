@@ -10,6 +10,7 @@ import { importAsset, type GameUse, type ImportResult } from "./import.ts";
 import { search, type SearchModel, type SearchResult } from "./search.ts";
 
 export { credits, writeCredits, creditsPath, type CreditsData } from "./credits.ts";
+export { creditsFromManifest, creditsFromLines, creditsMarkdown, libraryLines, type CreditLine } from "./credit-lines.ts";
 export { importAsset, licenceAllows, ImportRefused, STRICTEST, type GameUse, type ImportResult } from "./import.ts";
 export { search, HaikuSearchModel, defaultSearchModel, SEARCH_MODEL, type SearchModel, type SearchResult, type SearchHit } from "./search.ts";
 export { ASSET_TOOL_SPECS } from "./spec.ts";
