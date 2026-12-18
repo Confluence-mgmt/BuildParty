@@ -89,7 +89,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-51b-live-conflicts.md](T-51b-live-conflicts.md): T-51b: lane conflicts in the live party (Director + Board conflict card)
 - [T-52-asset-catalog.md](T-52-asset-catalog.md): T-52: free asset catalog + search and import tools (library first, no keys)
 - [T-52b-licence-enforcement.md](T-52b-licence-enforcement.md): T-52b: licence enforcement at publish and remix + bring your own assets
-- [T-54b-worker-eyes.md](T-54b-worker-eyes.md): T-54b: give the worker eyes, repair instead of restart, kit cards
 - [T-54-worker-eval.md](T-54-worker-eval.md): T-54: worker eval suite (measure before spending)
+- [T-54b-worker-eyes.md](T-54b-worker-eyes.md): T-54b: give the worker eyes, repair instead of restart, kit cards
 - [T-54c.md](T-54c.md): T-54c: "code decides" reviewer, calibrated on eval data
 - [UI-1-design-system.md](UI-1-design-system.md): UI-1: design system + Party Room shell
