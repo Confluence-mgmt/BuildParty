@@ -718,13 +718,14 @@ func _catch_up(missing: Array) -> void:
 
 
 ## T-26: the page of a party's own web build has its base in the path
-## (/party-worlds/<party>/<key>/<base>/index.html) and the query (?base=):
+## (/party-worlds/<party>/<key>/<base>/index.html) and the fragment (#base=, T-26d; ?base= before):
 ## move both to the new base. Any other page (the image's /worlds/<slug>/
 ## build, which serves the current base) just reloads.
 static func _web_restart_js(old_base: String, new_base: String) -> String:
 	return ("(function(o,n){var u=new URL(window.location.href);var s='/'+encodeURIComponent(o)+'/index.html';"
-		+ "if(o&&u.searchParams.get('base')===o&&u.pathname.slice(-s.length)===s){"
-		+ "u.pathname=u.pathname.slice(0,-s.length)+'/'+encodeURIComponent(n)+'/index.html';u.searchParams.set('base',n);"
+		+ "var h=new URLSearchParams(u.hash.slice(1));var q=h.has('base')?h:u.searchParams;"
+		+ "if(o&&q.get('base')===o&&u.pathname.slice(-s.length)===s){"
+		+ "u.pathname=u.pathname.slice(0,-s.length)+'/'+encodeURIComponent(n)+'/index.html';q.set('base',n);if(q===h){u.hash=h.toString();}"
 		+ "window.location.replace(u.toString());}else{window.location.reload();}})(%s,%s)") % [JSON.stringify(old_base), JSON.stringify(new_base)]
 
 
@@ -918,5 +919,5 @@ static func _parse(args: PackedStringArray) -> Dictionary:
 
 
 static func _page_param(key: String) -> String:
-	var v: Variant = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('%s') || ''" % key.uri_encode())
+	var v: Variant = JavaScriptBridge.eval("(function(k){var h=new URLSearchParams(location.hash.slice(1));return h.has(k)?h.get(k):(new URLSearchParams(location.search).get(k)||'')})('%s')" % key.uri_encode())
 	return str(v) if v != null else ""

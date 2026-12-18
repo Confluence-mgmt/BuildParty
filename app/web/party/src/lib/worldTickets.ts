@@ -13,9 +13,13 @@ import type { PartyGame } from "@buildparty/protocol";
  * through window.parent.postMessage (a "Play here" frame) and the
  * BroadcastChannel "bp-ticket" (a game tab of this site); the answer is
  * {type: "bp-ticket", nonce, ticket}, sent back the way the request came.
- * Same origin only. Only a request for this party that names this tab's own
+ * Same origin, or (T-26d: builds are sandboxed, origin "null") a world tab this
+ * page opened or a frame of this page, answered with targetOrigin "*" (an opaque
+ * origin cannot be named; the window is one we checked). Only a request for this party that names this tab's own
  * member is answered; the game asks only when it joins this page's own /play.
  */
+import { isOurWorldSource } from "./world";
+
 export const TICKET_CHANNEL = "bp-ticket";
 
 export interface TicketRequest {
@@ -63,11 +67,12 @@ export function serveWorldTickets(o: ServeOptions): () => void {
     reply({ type: "bp-ticket", nonce: r.nonce, ticket });
   };
   const onMessage = (e: MessageEvent) => {
-    if (e.origin !== win.location.origin) return;
+    const sandboxed = e.origin === "null" && isOurWorldSource(e.source, win);
+    if (e.origin !== win.location.origin && !sandboxed) return;
     const r = readTicketRequest(e.data);
     if (!r || !ours(r)) return;
     const source = e.source as Window | null;
-    void answer(r, (m) => source?.postMessage(m, win.location.origin));
+    void answer(r, (m) => source?.postMessage(m, sandboxed ? "*" : win.location.origin));
   };
   win.addEventListener("message", onMessage);
   const Channel = o.Channel ?? (typeof BroadcastChannel !== "undefined" ? BroadcastChannel : undefined);

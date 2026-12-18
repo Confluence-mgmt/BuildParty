@@ -33,6 +33,7 @@ snapshot for engine-level changes. A broken patch is rolled back.
   never fail a healthy build.
 - Decisions: [0020](../decisions/0020-hot-reload.md),
   [0020b](../decisions/0020b-live-wiring.md),
+<<<<<<< HEAD
   [0020c](../decisions/0020c-restart-readiness.md),
   [0020d](../decisions/0020d-auto-reconnect.md).
 
@@ -98,12 +99,16 @@ listened and then died. The game client's `Net` autoload
   follows the world back after a rollback. A client that did move to the new
   build (desktop restart, `--reconnect`; web page, the `bp-reconnect`
   sessionStorage flag) joins in the same keep-trying mode.
+=======
+  [0020c](../decisions/0020c-restart-readiness.md).
+>>>>>>> origin/main
 
 ## How to test it
 
 - `make livereload-test` (real Godot: live patch, late joiner, crash
   restart, broken patch, restart to a build that never listens, restart to
   a build that listens then dies), `make live-world-test`.
+<<<<<<< HEAD
 - T-20d: in the "listens, then dies" test the friends come back on their own
   within 15 s of the rollback (same processes, same member ids, places and
   coins); the log line `T-20d: reached v5b while it ran: ...` names who
@@ -113,6 +118,8 @@ listened and then died. The game client's `Net` autoload
   retry, a kick, a deliberate leave, and a world that stays down (limit 8 s).
   Unit: `games/mp-smoke/tests/test_net_util.gd` (backoff schedule) and
   `app/web/tests/unit/worldTickets.test.tsx` (the world-back hint).
+=======
+>>>>>>> origin/main
 - `server/livereload/tests/restart.test.ts` (no Godot, about 10 s): a mocked
   host that says running while the readiness probe never answers, a build
   that dies or hangs inside the settle window, a healthy build, a player who
@@ -146,10 +153,16 @@ listened and then died. The game client's `Net` autoload
   player who was in is back or `restartTimeoutMs` ended) is the game host's
   crash restart (`maxRestarts`, then "crashed"), not a failed reload: the
   change stays live.
+<<<<<<< HEAD
 - T-20d: desktop clients have no party page, so no "reconnect now" hint:
   they wait out the backoff (8 s at most between tries).
 - T-20d: close codes are not used: Godot's WebSocket multiplayer peer drops
   the server peer before a client could read its close code.
+=======
+- Clients that reached the dying build while it ran follow it to its base and
+  are stranded after the rollback (the "new version, restart it" overlay, or
+  no reconnect): a `games/_shared/reload` follow-up (docs/progress/T-20c.md).
+>>>>>>> origin/main
 
 ## Borrowed from
 
@@ -163,6 +176,7 @@ listened and then died. The game client's `Net` autoload
   (abort and roll back on a failed analysis).
 - The gap itself: spot-check of PR 89 and PR 91 (Gap D, Gap E, "sends to
   closing peers").
+<<<<<<< HEAD
 - T-20d backoff: exponential backoff with "equal jitter", AWS Architecture
   Blog, [Exponential Backoff and Jitter](https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/).
 - T-20d reconnect loop: the Colyseus client's `reconnect()` (rejoin the same
@@ -175,3 +189,5 @@ listened and then died. The game client's `Net` autoload
 - T-20d heartbeat: Discord's gateway heartbeat (a missed ACK means a zombied
   connection: close and reconnect).
 - T-20d: the open item in docs/progress/T-20c.md and the T-32b gap.
+=======
+>>>>>>> origin/main
