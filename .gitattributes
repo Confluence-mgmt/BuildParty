@@ -1,0 +1,6 @@
+# T-49b: concurrent inserts into the indexes keep both lines instead of
+# conflicting; `make docs-fix` re-sorts them and regenerates PROGRESS.md.
+# See docs/features/docs-process.md.
+docs/tasks/README.md merge=union
+docs/decisions/README.md merge=union
+docs/PROGRESS.md merge=union
