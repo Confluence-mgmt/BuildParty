@@ -2218,6 +2218,15 @@ UI-1 (PR #80): Design system and Party Room shell (M6 wave 1, hybrid UI spec v1)
 - The Party rail shows the new seats above the old `PartyPanel`, which still
   lists members: UI-2 drops that list when it restyles the lobby.
 
+<!-- docs/progress/UI-2.md -->
+
+## UI-2: invite, lobby, buddy chat
+
+### In progress
+
+Task file committed first (tests before code). Room code route, seats, name
+dice, quick-reply chips and the "Posted to Board" preview follow in this PR.
+
 <!-- docs/progress/open-items.md -->
 
 ## M4: what needs Mike
