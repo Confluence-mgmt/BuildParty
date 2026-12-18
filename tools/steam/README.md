@@ -14,7 +14,7 @@ tools/steam/upload.sh <desktop export> [--preview] [--set-live beta]            
 
 ## The layout
 
-```
+```text
 build/steam/
   content/windows/ content/linux/ content/macos/   one depot each
   scripts/app_build.vdf                            AppID, Desc, Preview, ContentRoot, BuildOutput, Depots
