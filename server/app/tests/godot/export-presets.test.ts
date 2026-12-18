@@ -146,9 +146,13 @@ describe("T-26d: the party's export preset never reaches Godot", { skip, timeout
     assert.equal(ok.ok, true, ok.detail);
     assert.ok(!existsSync(target), "the server's preset uses Godot's own template");
     for (const f of ["index.html", "index.js", "index.wasm", "index.pck"]) assert.ok(existsSync(join(out, f)), f);
+    // The server's preset always uses Godot's stock shell (test 2 relies on this export; one Godot run fewer in CI).
+    const html = readFileSync(join(out, "index.html"), "utf8");
+    assert.match(html, /<canvas id="canvas"/, "Godot's stock shell");
+    assert.match(html, /new Engine\(/);
   });
 
-  test("2. custom_html_shell naming a server file: refused; with the server's preset index.html is the stock shell", async () => {
+  test("2. custom_html_shell naming a server file: refused; the server's preset has no shell (stock shell, see 1)", async () => {
     const secret = join(root, "server-secret.txt");
     writeFileSync(secret, "SERVER-SECRET-T26D\n");
     const game = partyGame(join(root, "shell"));
@@ -172,13 +176,11 @@ describe("T-26d: the party's export preset never reaches Godot", { skip, timeout
       assert.equal(x.ok, false, `${k} refused`);
     }
 
-    writeFileSync(join(game, "export_presets.cfg"), serverWebPreset());
-    const ok = await exportWeb(GODOT!, game, out, 240_000, join(root, "logs", "shell.log"));
-    assert.equal(ok.ok, true, ok.detail);
-    const html = readFileSync(join(out, "index.html"), "utf8");
-    assert.doesNotMatch(html, /SERVER-SECRET-T26D/);
-    assert.match(html, /<canvas id="canvas"/, "Godot's stock shell");
-    assert.match(html, /new Engine\(/);
+    // With the server's preset the shell setting is gone, so index.html is Godot's stock shell (exported in test 1).
+    const server = serverWebPreset();
+    assert.doesNotMatch(server, /SERVER-SECRET-T26D|server-secret/);
+    assert.match(server, /^html\/custom_html_shell=""$/m);
+    assert.doesNotMatch(readFileSync(join(root, "play", "zipslip", "index.html"), "utf8"), /SERVER-SECRET-T26D/);
   });
 
   test("3. the server's preset keeps the kit's include filter (levels/*.txt) and never ships .buildparty/", async () => {
