@@ -4,16 +4,20 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { godotEngine, type GodotAdapterOptions } from "./godot/adapter.ts";
+import { robloxEngine } from "./roblox/adapter.ts";
 import { DEFAULT_ENGINE, ENGINE_IDS, type EngineAdapter, type EngineId } from "./types.ts";
 
 export interface EngineOptions {
   /** Godot: the binary (default GODOT, then BP_GODOT). */
   godot?: GodotAdapterOptions["godot"];
+  /** Roblox: the tools folder (default BP_ROBLOX_BIN, then tools/roblox/install.sh's cache). */
+  robloxBin?: string;
   repoRoot?: string;
 }
 
 const ADAPTERS: Partial<Record<EngineId, (o: EngineOptions) => EngineAdapter>> = {
   godot: (o) => godotEngine(o),
+  roblox: (o) => robloxEngine({ bin: o.robloxBin, repoRoot: o.repoRoot }),
 };
 
 export function isEngineId(v: unknown): v is EngineId {
