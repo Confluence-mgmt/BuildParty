@@ -38,7 +38,9 @@ export function WorldPanel({ game, send, who }: { game?: PartyGame; send: Send; 
         <div className="row">
           <a
             className="button"
-            href={link.current}
+            // T-26d: the current link (fresh ticket): a tab opened without the script (middle-click, a
+            // blocked popup) has no opener to ask for fresh tickets, so it must start with a live one.
+            href={next}
             target="_blank"
             rel="noopener"
             onClick={(e) => {

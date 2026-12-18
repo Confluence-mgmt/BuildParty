@@ -30,6 +30,8 @@ let mockBase = "";
 const seen: { tokenBodies: URLSearchParams[]; auth: string[] } = { tokenBodies: [], auth: [] };
 let users: Record<string, { id: string; username: string; global_name: string | null; avatar: string | null }> = {};
 let t: TestApp;
+/** T-26d: an app that holds at most one signed-in OAuth flow at a time. */
+let small: TestApp;
 
 before(async () => {
   const m = express();
@@ -52,9 +54,11 @@ before(async () => {
   mockBase = `http://127.0.0.1:${(mock.address() as AddressInfo).port}`;
   const discord = new DiscordProvider({ clientId: "111", clientSecret: "shh", apiBase: `${mockBase}/api`, authorizeBase: `${mockBase}/authorize` });
   t = await startApp({ providers: [discord] });
+  small = await startApp({ providers: [discord], oauthLinksMax: 1 });
 });
 after(async () => {
   await t.close();
+  await small.close();
   await new Promise<void>((r) => mock.close(() => r()));
 });
 
@@ -118,6 +122,22 @@ test("T-26d: linking still adds to the signed-in account when the callback arriv
   const stale = new Browser(t.base);
   stale.cookies.set("bp_session", oldSession);
   assert.equal((await stale.req("GET", "/auth/me")).json.account, null);
+});
+
+test("T-26d: one flow per session, and a full table refuses to start instead of signing into a new account", async () => {
+  const a = new Browser(small.base);
+  await a.register("First");
+  // The same session starting again replaces its own entry (it cannot fill the table).
+  assert.equal((await a.req("GET", "/auth/oauth/discord/start")).status, 302);
+  assert.equal((await a.req("GET", "/auth/oauth/discord/start")).status, 302);
+  // Another signed-in person finds it full: refused, nothing linked or created.
+  const b = new Browser(small.base);
+  const reg = await b.register("Second");
+  const r = await b.req("GET", "/auth/oauth/discord/start");
+  assert.equal(r.status, 503);
+  assert.equal((await b.req("GET", "/auth/me")).json.account.id, reg.json.account.id);
+  // Signed-out sign-in needs no entry and still starts.
+  assert.equal((await new Browser(small.base).req("GET", "/auth/oauth/discord/start")).status, 302);
 });
 
 test("a wrong or missing state is refused (no login CSRF)", async () => {

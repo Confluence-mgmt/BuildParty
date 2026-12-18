@@ -91,8 +91,10 @@ phone or desktop, while the game keeps changing under them.
   persistent `user://` storage on an opaque origin.
 - Games cannot bring a custom HTML shell or export template.
 - Call-outs from a world tab need it opened by "Join world" in the party tab:
-  when a popup blocker makes the link open the tab itself, the world has no
-  opener and its call-outs are not received (play still works).
+  when a popup blocker or a middle-click opens the tab without the script, the
+  world has no opener: its call-outs are not received and it cannot ask for
+  fresh tickets, so it plays on the link's own ticket (a rejoin after two
+  minutes needs "Join world" again).
 
 ## Borrowed from
 

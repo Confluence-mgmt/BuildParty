@@ -92,7 +92,8 @@ function parse(text: string): Section[] {
       out.push(cur);
       continue;
     }
-    const kv = /^("(?:[^"\\]|\\.)*"|[^=]+?)\s*=(.*)$/.exec(t);
+    // No backtracking regex on party input: a quoted key, else everything before the first "=".
+    const kv = splitKeyValue(t);
     if (!kv) continue;
     if (!cur) {
       cur = { name: "", keys: new Map(), entries: [] };
@@ -104,6 +105,23 @@ function parse(text: string): Section[] {
   }
   flush();
   return out;
+}
+
+/** [whole, key, rest] of a `key = value` line, or undefined (linear: no regex backtracking). */
+function splitKeyValue(t: string): [string, string, string] | undefined {
+  if (t.startsWith('"')) {
+    let i = 1;
+    for (; i < t.length; i++) {
+      if (t[i] === "\\") i++;
+      else if (t[i] === '"') break;
+    }
+    const eq = t.indexOf("=", i + 1);
+    if (i >= t.length || eq < 0 || t.slice(i + 1, eq).trim() !== "") return undefined;
+    return [t, t.slice(0, i + 1), t.slice(eq + 1)];
+  }
+  const eq = t.indexOf("=");
+  if (eq <= 0) return undefined;
+  return [t, t.slice(0, eq), t.slice(eq + 1)];
 }
 
 /** Quote and bracket state of a value read line by line (each character scanned once). */

@@ -92,6 +92,10 @@ describe("the server's Web preset", () => {
     // Just under the cap, unclosed: parsed in linear time.
     const near = `${KIT_PRESET}\nhtml/head_include="${"x\n".repeat(30_000)}`;
     assert.match(partyPresetProblem(near) ?? "", /head_include/);
+    // A long line with no "=" (a backtracking key regex took seconds on this).
+    const spaces = `[preset.0]\na${" ".repeat(63_000)}b`;
+    partyPresetProblem(spaces);
+    partyFilters(spaces);
     assert.ok(Date.now() - t0 < 500, `took ${Date.now() - t0} ms`);
   });
 

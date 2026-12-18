@@ -72,5 +72,8 @@
   kept by its state for 10 minutes (server/auth/src/router.ts).
 - Keeping the opener puts the world tab in the party tab's browsing-context
   group (possibly one process); the separate build domain removes that.
+- Games post to the party page with targetOrigin `location.origin`, which is
+  the URL's (the app's) origin, not the opaque `self.origin`. When builds move
+  to their own domain, callout.gd and net.gd must name the app's origin instead.
 - Long term: serve builds from a separate domain (parked in `docs/launch.md`
   "Needs Mike"); the CSP sandbox stays as the second wall.

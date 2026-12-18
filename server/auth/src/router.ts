@@ -99,6 +99,8 @@ export interface PartyDirectory {
 }
 
 export interface AuthOptions {
+  /** T-26d: OAuth flows started by a signed-in session held at once (default 10,000; tests set it low). */
+  oauthLinksMax?: number;
   /** The party server's SQLite connection (better-sqlite3). */
   sqlite: Database.Database;
   parties: PartyDirectory;
@@ -604,15 +606,21 @@ export function createAuth(o: AuthOptions): Auth {
    */
   const linking = new Map<string, { token: string; until: number }>();
   const LINK_MS = 600_000;
+  const LINK_MAX = o.oauthLinksMax ?? 10_000;
 
   router.get("/oauth/:provider/start", (req, res) => {
     const p = provider(req, res);
     if (!p) return;
     const state = newSecret();
     const now = Date.now();
-    for (const [k, v] of linking) if (v.until <= now) linking.delete(k);
     const current = sessionOf(req);
-    if (current && linking.size < 10_000) linking.set(state, { token: current.token, until: now + LINK_MS });
+    // Expired entries go, and so does this session's older flow (one per session: no account can fill the map).
+    for (const [k, v] of linking) if (v.until <= now || v.token === current?.token) linking.delete(k);
+    if (current) {
+      // Full: refuse rather than carry on unlinked (that would sign the person into a new account).
+      if (linking.size >= LINK_MAX) return void res.status(503).json({ error: "too many sign-ins in progress, try again in a few minutes" });
+      linking.set(state, { token: current.token, until: now + LINK_MS });
+    }
     res.append("set-cookie", cookie(OAUTH_COOKIE, state, 600, `/auth/oauth/${p.id}`));
     res.redirect(302, p.authorizeUrl(state, callbackUrl(req, p)));
   });

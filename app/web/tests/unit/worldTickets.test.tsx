@@ -160,4 +160,13 @@ describe("T-24e fresh world tickets", () => {
     expect(src()).not.toBe(first);
     expect(src()).toContain("ticket%3Dbpt1.three");
   });
+
+  it("T-26d: the Join world link always carries the current ticket (a tab opened without the script cannot ask for one)", () => {
+    const running: PartyGame = { status: "running", url: "/play/p1?ticket=bpt1.one", version: "main", gameSlug: "mp-smoke", token: "tok", players: 1, restarts: 0 };
+    const r = renderParty({ view: { game: running } });
+    const href = () => within(screen.getByRole("region", { name: "Game world" })).getByRole("link", { name: "Join world" }).getAttribute("href")!;
+    expect(href()).toContain("ticket%3Dbpt1.one");
+    act(() => r.update({ view: { game: { ...running, url: "/play/p1?ticket=bpt1.two", players: 2 } } }));
+    expect(href()).toContain("ticket%3Dbpt1.two");
+  });
 });
