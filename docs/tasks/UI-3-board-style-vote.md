@@ -5,12 +5,14 @@ Rules: follow /mnt/project-files/build-process/m6-ui/README.md "Rules for every 
 Wave 2, after UI-1. Runs in parallel with UI-2, UI-5 and UI-6.
 
 Files you own:
+
 - BoardPanel and the style-vote screen
 - the vote-session logic in packages/board (additive)
 - the PartyRoom vote messages (additive protocol, version bump)
 - the director's tally hook, if the session end changes how a winner is picked (keep the tie rules)
 
 ## Do (spec section 4, rows 4 and 5)
+
 1. **Server vote sessions.**
    - startVote(kind, options, perPersonVotes, seconds): options are cards or style frames.
    - Votes stay hidden from everyone, including the sender's own buddy narration, until the timer ends, everyone taps "I'm done", or the host taps Reveal.
@@ -25,6 +27,7 @@ Files you own:
 4. **Style vote.** 3 large style cards showing the T-25 frames of our game in each style, using the same VoteSession. "Describe your own" sits underneath as a link.
 
 ## Done when
+
 - `ci` is green.
 - Server tests:
   - votes are hidden until reveal (a client can't read another member's choice from state patches);
