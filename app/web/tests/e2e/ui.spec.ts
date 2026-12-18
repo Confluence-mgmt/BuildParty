@@ -8,9 +8,8 @@ import { MOCK, friendJoins, hostStarts, noHorizontalScroll } from "./helpers";
 // AA, so text contrast at least 4.5:1), taps are at least 48 px, nothing
 // scrolls sideways at 360 px, and reduced motion turns the motion tokens off.
 // BP_SCREENSHOT_DIR=<dir> also writes the PR screenshots.
-// The chat log is left out of the party page check: its <li> messages sit in
-// an <ol role="log"> (ChatPanel, a UI-2 file); UI-2 fixes it with the restyle.
-const CHAT_LOG = "[role=log]";
+// UI-2 restyled the chat (no more <li> in a role=log list), so the party page
+// check now covers the chat log too.
 const OUT = process.env.BP_SCREENSHOT_DIR;
 const SIZES = {
   phone: { width: 390, height: 844 },
@@ -166,7 +165,7 @@ test("the real party runs inside the shell at phone and desktop size, axe clean"
   const rail = host.page.getByRole("complementary", { name: "Party" });
   await expect(rail.getByTestId("seat")).toHaveCount(3);
   await expect(host.page.getByRole("main", { name: "Stage" })).toBeVisible();
-  await axeClean(host.page, undefined, CHAT_LOG);
+  await axeClean(host.page);
   if (OUT) await host.page.screenshot({ path: `${OUT}/party-desktop.png` });
 
   const ana = await friendJoins(browser, host.invite, "Ana", SIZES.phone);
@@ -174,7 +173,7 @@ test("the real party runs inside the shell at phone and desktop size, axe clean"
   await expect(ana.getByRole("navigation", { name: "Party phase" })).toContainText("Step 2 of 4: Realize");
   for (const tab of ["stage", "buddy", "party"]) {
     await ana.getByTestId(`tab-${tab}`).click();
-    await axeClean(ana, undefined, CHAT_LOG);
+    await axeClean(ana);
     await noHorizontalScroll(ana);
     if (OUT) await ana.screenshot({ path: `${OUT}/party-phone-${tab}.png` });
   }

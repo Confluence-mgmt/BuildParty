@@ -33,8 +33,8 @@ export interface BoardPort {
   state(): BoardState;
   /** Run one action through packages/board and broadcast it. */
   apply(action: BuddyAction): ActionResult | Promise<ActionResult>;
-  /** Send a `buddy-say` message to this member only. */
-  say(memberId: string, buddyName: string, text: string): void | Promise<void>;
+  /** Send a `buddy-say` message to this member only; `choices` (UI-2) become quick-reply chips. */
+  say(memberId: string, buddyName: string, text: string, choices?: string[]): void | Promise<void>;
 }
 
 /**
@@ -47,8 +47,8 @@ export interface PartyLink {
   partyId: string;
   /** A copy of the Board. */
   board(): BoardState;
-  /** `buddy-say` to that member's own connections only. */
-  say(memberId: string, text: string): void;
+  /** `buddy-say` to that member's own connections only; `choices` (UI-2) become quick-reply chips. */
+  say(memberId: string, text: string, choices?: string[]): void;
   act(action: string, input: unknown): ActionResult;
 }
 
@@ -74,7 +74,7 @@ export function portFromLink(link: PartyLink): BoardPort {
     // UI-3: while a vote is open, buddies see no one's picks (not even their own friend's), so no narration leaks them.
     state: () => boardView(link.board()),
     apply: (a) => link.act(a.type, a.input),
-    say: (memberId, _buddyName, text) => link.say(memberId, text),
+    say: (memberId, _buddyName, text, choices) => (choices ? link.say(memberId, text, choices) : link.say(memberId, text)),
   };
 }
 

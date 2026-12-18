@@ -455,6 +455,12 @@ export const BuddySayMsg = z.object({
   memberId: Id.describe("Whose buddy is speaking"),
   buddyName: ShortText,
   text: LongText,
+  choices: z
+    .array(z.string().trim().min(1).max(60))
+    .min(2)
+    .max(4)
+    .optional()
+    .describe("UI-2: quick replies for a buddy question (2 to 4); a tap sends the chip's words as chat-to-buddy. Additive: older clients ignore it"),
 });
 
 export const NoticeMsg = z.object({

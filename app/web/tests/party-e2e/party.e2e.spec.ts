@@ -57,7 +57,7 @@ async function pitch(p: Person, idea: string) {
   const script = ["I like cozy games", idea, "ok", "ok", "ok", "ok", "ok", "ok"];
   const input = p.page.getByPlaceholder(/^Message /);
   for (let i = 0; i < 20; i++) {
-    const texts = await chatLog(p).locator("li").allInnerTexts();
+    const texts = await chatLog(p).getByTestId("chat-msg").allInnerTexts();
     const last = texts.filter((t) => t.trim()).at(-1) ?? "";
     if (/posted|on the Board/i.test(last) && i > 2) break;
     const say = /May I post/i.test(last) ? "yes" : (script.shift() ?? "ok");
@@ -66,7 +66,7 @@ async function pitch(p: Person, idea: string) {
     if (i >= 2) await p.page.waitForTimeout(2_100);
     await input.fill(say);
     await p.page.getByRole("button", { name: "Send" }).click();
-    await expect.poll(async () => (await chatLog(p).locator("li").count()) > before + 1, { timeout: 20_000 }).toBe(true);
+    await expect.poll(async () => (await chatLog(p).getByTestId("chat-msg").count()) > before + 1, { timeout: 20_000 }).toBe(true);
     if (say === "yes") break;
   }
 }
@@ -96,12 +96,12 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
     await f.page.getByRole("button", { name: "Join" }).click();
     await expect(f.page.getByRole("tablist")).toBeVisible();
   }
-  await expect(ana.page.locator(".members .member")).toHaveCount(3);
+  await expect(ana.page.getByTestId("seat-filled")).toHaveCount(3);
   await shot(ana, "02-lobby");
   await shot(ben, "02-lobby");
 
   // --- ideate: the host starts it; everyone pitches through their buddy
-  await ana.page.getByRole("button", { name: "Start ideate" }).click();
+  await ana.page.getByTestId("start-phase").click();
   for (const p of all) await expect(p.page.getByTestId("phase-banner")).toContainText("Ideate together");
   await pitch(ana, "A cozy co-op game where we grow glowing mushrooms in a cave");
   await pitch(ben, "A top-down arena where we hold off a swarm of tiny robots");
@@ -193,12 +193,12 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   await ana.page.getByRole("button", { name: "End playtest" }).click();
 
   // Ana answers her buddy in chat; Ben and Cy use the form on their phones.
-  await expect(chatLog(ana).locator("li:not(.end)").last()).toContainText("Fun 1 to 5", { timeout: 15_000 });
+  await expect(chatLog(ana).getByTestId("chat-msg").last()).toContainText("Fun 1 to 5", { timeout: 15_000 });
   for (const [say, expectNext] of [["4", "One thing to change"], ["the jump feels too short, make it floatier", "OK to share"], ["yes", "Shared"]] as const) {
     await ana.page.waitForTimeout(2_100);
     await ana.page.getByPlaceholder(/^Message /).fill(say);
     await ana.page.getByRole("button", { name: "Send", exact: true }).click();
-    await expect(chatLog(ana).locator("li:not(.end)").last()).toContainText(expectNext, { timeout: 15_000 });
+    await expect(chatLog(ana).getByTestId("chat-msg").last()).toContainText(expectNext, { timeout: 15_000 });
   }
   for (const [p, fun, note] of [[ben, 2, "jump is too short on the ledges"], [cy, 5, "more glowing mushrooms in the caves"]] as const) {
     const form = p.page.getByRole("form", { name: "Your feedback" });
@@ -242,7 +242,7 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   await expect(versions.locator("li.current")).toContainText("Version 1", { timeout: 15_000 });
   // The sprint planned on version 2 is dropped with the rollback.
   await expect(ana.page.getByRole("region", { name: /Approve the plan/ })).toHaveCount(0);
-  await expect(chatLog(ana).locator("li").filter({ hasText: "was dropped" })).toHaveCount(1);
+  await expect(chatLog(ana).getByTestId("chat-msg").filter({ hasText: "was dropped" })).toHaveCount(1);
   await shot(ana, "14-versions");
 
   for (const p of all) await p.ctx.close();

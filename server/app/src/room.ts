@@ -138,7 +138,7 @@ export class PartyRoom extends Room {
     this.gateway.attach({
       partyId: party.id,
       board: () => structuredClone(this.party.state),
-      say: (memberId, text) => this.buddySay(memberId, text),
+      say: (memberId, text, choices) => this.buddySay(memberId, text, choices),
       act: (action, input) => this.act(action, input),
       notice: (memberId, level, text, code) => this.noticeTo(memberId, level, text, code),
       sessionChanged: () => this.broadcastSession(),
@@ -590,10 +590,19 @@ export class PartyRoom extends Room {
     client.send("state", { v: PROTOCOL_VERSION, type: "state", seq: this.seq, full });
   }
 
-  private buddySay(memberId: string, text: string): void {
+  private buddySay(memberId: string, text: string, choices?: string[]): void {
     const m = this.party.state.members.find((x) => x.id === memberId);
     if (!m) return;
-    const msg = { v: PROTOCOL_VERSION, type: "buddy-say", memberId, buddyName: m.buddy.name, text: text.slice(0, 4000) };
+    // UI-2: chips only when they fit the protocol (2 to 4 short lines); otherwise the plain line still goes out.
+    const chips = choices?.map((c) => c.trim().slice(0, 60)).filter(Boolean);
+    const msg = {
+      v: PROTOCOL_VERSION,
+      type: "buddy-say",
+      memberId,
+      buddyName: m.buddy.name,
+      text: text.slice(0, 4000),
+      ...(chips && chips.length >= 2 && chips.length <= 4 ? { choices: chips } : {}),
+    };
     for (const c of this.clients) if (this.memberOf.get(c.sessionId) === memberId) c.send("buddy-say", msg);
   }
 }

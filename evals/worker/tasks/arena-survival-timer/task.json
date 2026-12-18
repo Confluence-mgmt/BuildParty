@@ -1,0 +1,12 @@
+{
+  "id": "arena-survival-timer",
+  "base": "arena",
+  "kind": "ui",
+  "mechanic": false,
+  "request": "put a survival timer on screen, like 0:42, so we know how long we lasted",
+  "acceptance": [
+    { "text": "A minutes:seconds timer is visible during play", "evidence": "shot" },
+    { "text": "The timer counts up in real seconds", "evidence": "demo" }
+  ],
+  "origin": "new (UI, batch 6 robot swarm style)"
+}

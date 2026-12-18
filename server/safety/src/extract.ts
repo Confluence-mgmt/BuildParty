@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ImageMime } from "./classifier.ts";
+import { modelImages, readModel } from "./gltf-meta.ts";
 import { REPO_ROOT } from "./policy.ts";
 
 export const sha256 = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
@@ -149,9 +150,20 @@ export interface Source {
   read(path: string): Buffer | undefined;
 }
 
+/**
+ * 3D models the licence check let through (T-52c), and the files they load
+ * (a .gltf's .bin). Their embedded pictures and licence text are checked like
+ * any other; the mesh itself can't be.
+ */
+export interface ModelFiles {
+  models: Set<string>;
+  parts: Set<string>;
+}
+
 /** Recipe files first, then scenes and scripts, then style frames and other images. */
-export function extract(src: Source, known: Set<string>): Extracted {
+export function extract(src: Source, known: Set<string>, allowed: ModelFiles = { models: new Set(), parts: new Set() }): Extracted {
   const out: Extracted = { texts: [], images: [], unreadable: [], kitFiles: 0 };
+  const embedded = new Set<string>();
   const files = [...src.files].filter((f) => !SKIP_DIR.test(f)).sort((a, b) => order(a) - order(b) || a.localeCompare(b));
   for (const f of files) {
     const b = src.read(f);
@@ -160,8 +172,35 @@ export function extract(src: Source, known: Set<string>): Extracted {
       out.kitFiles++;
       continue;
     }
+    if (allowed.models.has(f)) {
+      const m = readModel(b);
+      if (!m.ok) {
+        out.unreadable.push(f);
+        continue;
+      }
+      // Every picture the model carries (GLB chunk, data: uris, its .bin), checked like any picture;
+      // the same texture in many models (a Kenney colormap) is checked once.
+      const dir = f.includes("/") ? f.slice(0, f.lastIndexOf("/") + 1) : "";
+      const readUri = (u: string) => {
+        const p = inGame(dir + u);
+        return p ? src.read(p) : undefined;
+      };
+      for (const im of modelImages(m, readUri)) {
+        const h = sha256(im.bytes);
+        if (im.bytes.length && (embedded.has(h) || known.has(h))) continue;
+        embedded.add(h);
+        out.images.push({ where: `${f} (${im.name})`, bytes: im.bytes });
+      }
+      const words = [m.meta.title, m.meta.author, m.meta.copyright, m.meta.license].filter(Boolean).join("\n");
+      if (words.trim()) out.texts.push({ where: f, text: words });
+      continue;
+    }
+    // A model's buffer file is skipped only when it is a .bin, never loaded as a picture, and its bytes are
+    // neither a picture nor text: a buffer uri pointing at a script, a .tga, a .res or a KTX2 is read as usual.
+    if (allowed.parts.has(f) && /\.bin$/i.test(f) && !imageMime(b) && utf8(b) === undefined) continue;
     // Pictures by their bytes, whatever the extension (a PNG renamed .dat is still a picture).
     if (imageMime(b)) {
+      embedded.add(sha256(b));
       out.images.push({ where: f, bytes: b });
       continue;
     }
@@ -183,6 +222,19 @@ export function extract(src: Source, known: Set<string>): Extracted {
     if (joined.trim()) out.texts.push({ where: f, text: joined });
   }
   return out;
+}
+
+/** A path inside the game, with ./ and ../ resolved; undefined when it leaves the game. */
+function inGame(p: string): string | undefined {
+  const out: string[] = [];
+  for (const part of p.replace(/\\/g, "/").split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (!out.length) return undefined;
+      out.pop();
+    } else out.push(part);
+  }
+  return out.join("/");
 }
 
 /** True when the bytes start like a real sound or font file (Ogg, WAV, MP3, FLAC, TrueType, OpenType, WOFF). */
