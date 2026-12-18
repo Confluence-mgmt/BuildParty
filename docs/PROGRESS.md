@@ -1834,6 +1834,37 @@ T-35 (T-35 PR): M5 wave 2: the Roblox toolchain and the second engine adapter ([
 - Selene uses a `roblox-lite` std (globals as `any`), not
   `generate-roblox-std`, which downloads an unpinned API dump.
 
+<!-- docs/progress/T-36.md -->
+
+## T-36: Roblox starter kits (obby, arena, tycoon)
+
+### Done
+
+T-36 (T-36 PR): M5 wave 3: three original multiplayer Roblox starter kits ([task](tasks/T-36-roblox-kits.md), [decision 0036](decisions/0036-roblox-kits.md), [feature page](features/roblox-kits.md)). `games/_roblox/obby/` (in-order checkpoints, timer, best times, respawn at the last checkpoint), `games/_roblox/arena/` (round state machine, melee starter weapon, kills, assists, winner, career stats) and `games/_roblox/tycoon/` (a plot per player, income ticks, items bought in order, rebirths, v1 to v2 save migration). Logic in ModuleScripts (pure rules, server `Game.luau` with services passed in), saving through one `Save.luau` (identical in each kit) with a fake `MemoryStore`, `BPId` attributes on every key instance, a `KIT.md` per kit. 104 Lune specs across the kits; every kit passes Selene, StyLua, luau-lsp and builds to `.rbxl` in the `roblox` CI job. `RobloxAdapter.kits()` lists arena, obby, smoke, tycoon with labels and `multiplayer: true` for the three kits
+
+### Notes for the next worker
+
+- Kits live in `games/_roblox/<slug>/` (the brief said `games/_roblox/kits/`;
+  the T-35 adapter and CI already read `<slug>/`, decision 0036).
+- `src/shared/Save.luau`, `src/shared/MemoryStore.luau` and
+  `tests/Save.spec.luau` must stay identical in every kit
+  (`server/engines/roblox/adapter.test.ts` checks). Change all three copies.
+- T-37/T-38: point agents at each kit's `KIT.md` "Where to add features";
+  a new rule goes in a pure module or `Game.luau` with a spec, never only in
+  `Main.server.luau` (which specs cannot run).
+- Call-outs (T-38): map the `BPId` attributes listed in each `KIT.md`.
+- Review round 1 (PR 100): obby jumps fitted to default movement (spec
+  checks `MAX_GAP`/`MAX_RISE`), respawn at the start pad after a finish, no
+  ghost player when leaving during the save load (all kits), respawn
+  placement waits for the character, Bonk tool built in `Weapon.luau` and
+  its BPIds specced. Round 2: each character wired once (existing
+  character handled before the yielding join), a quick rejoin keeps its
+  save permission, placement gives up after 10 s, one Bonk target per
+  swing (nearest). Round 3: the rejoin guard also covers `leave`'s
+  release (old session's final save finishing after the rejoin loaded).
+- Float time in specs: step past a cooldown with a small margin
+  (`COOLDOWN + 0.01`), since `10.6 - 10 < 0.6` in floating point.
+
 <!-- docs/progress/T-39.md -->
 
 ## T-39: observability
