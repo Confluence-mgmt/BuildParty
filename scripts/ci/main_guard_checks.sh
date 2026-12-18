@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# T-15i main-guard fast checks (docs/features/ci.md "Main guard and priority"):
+# T-15i main-guard fast checks (CI feature page, "Main guard and priority"):
 # the cheap part of ci that catches most red mains in a few minutes, run on
 # every push to main. Every check runs even after one fails; the output goes
 # to $1 (default build/main-guard.log) for the "main is red" issue.

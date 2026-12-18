@@ -16,7 +16,7 @@ its fresh merge commit (ci.yml inputs `pr` and `sha`): a plain re-run would
 test the old merge commit, the one with the red main in it.
 
 Talks to the REST API with $GITHUB_TOKEN (or $GH_TOKEN, or `gh auth token`).
-Docs: docs/features/ci.md "Main guard and priority".
+Docs: the CI feature page, section "Main guard and priority".
 """
 from __future__ import annotations
 
@@ -300,7 +300,7 @@ def red(api: Api, source: str, sha: str, run_url: str, log_text: str, now: str) 
         f"Every open PR's `ci` run was cancelled so the fix PR gets all runners; "
         f"{len(state['prs'])} PR(s) restart by themselves when main is green: "
         f"{', '.join('#%d' % n for n in state['prs']) or 'none'}.\n\n"
-        f"Fix PRs: add the `{PRIORITY_LABEL}` label. Runbook: docs/features/ci.md.\n\n"
+        f"Fix PRs: add the `{PRIORITY_LABEL}` label. Runbook: \"Main guard and priority\" in the CI feature page.\n\n"
         f"```\n{log_text.strip()[-6000:]}\n```"
     )
     return save_issue(api, issue, RED_LABEL, "main is red: CI on open PRs is held", state, human)
