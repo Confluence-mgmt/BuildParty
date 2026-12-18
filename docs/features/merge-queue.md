@@ -171,10 +171,18 @@ Director).
      down, the Director's pick applies at once with nobody asked;
    - a decision made but not yet live is finished as decided (nobody asked
      again) and its kept change goes through the game's queue
-     (`queue.restore`, based on what was live when the case opened); live
-     makes it final, otherwise it is recorded as failed and the change is
-     parked for its owner. With no game queue it is recorded as failed.
-   - a case whose saved files are gone is closed in the journal and logged.
+     (`queue.restore`, based on what was live when the case opened). The
+     game's queue is made on the party's first build after a restart, so it
+     waits for it (`queueWaitMs`, default 10 min, polled each second). Live
+     makes it final. Losing a new case leaves it to that case. Anything else
+     (refused, sent back to a worker that no longer exists, replaced, no
+     queue in time) records it as failed and parks the change for its owner
+     with one rework offer;
+   - a case whose saved files are gone is closed in the journal and logged;
+   - the same window as in memory: only the newest 20 decisions may be
+     undone. When a decision leaves the window its record is rewritten with
+     `undoable: false`, so a restart does not bring its Undo back, and saved
+     case files of decisions outside the window are dropped.
 4. **The queue gives up: nothing is offered.** The queue passes an
    `AbortSignal` to `resolve()` and aborts it when it stops waiting (its own
    timeout) or the change leaves the queue. The case closes at once; its
@@ -185,9 +193,14 @@ Director).
 5. **A corrupt parking file** (a torn write) is moved aside as
    `<name>.corrupt-<time>` and logged; the lot loads the rest and the
    resolver keeps working. A corrupt saved case is skipped the same way.
-6. **Shutdown leaves no timer.** Closing the party's agents drops every
-   question; once the open cases end (their timeout, or a vote that runs out
-   empty) every timer is cleared (tested by counting active timers).
+6. **Closing never holds the process.** Closing the party's agents drops
+   every question and unrefs every open case's deadline, prep and vote
+   timers (`DirectorResolver.detach`). An open case still ends on its
+   timeout if the process lives on, because the game's queue outlives a
+   party's agents and waits for it (T-51b). A server that stops exits at
+   once instead of waiting up to 3 minutes, and the restart reopens the
+   case from its `case-open` line. Tested in a child process with an open
+   60 s case.
 
 ## How to test it
 

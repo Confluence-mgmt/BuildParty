@@ -170,6 +170,9 @@ export class DirectorResolver implements ConflictResolver {
   private undoing = new Set<string>();
   /** T-51c: decisions whose loser was already offered a rework (exactly one offer per decision). */
   private offered = new Set<string>();
+  /** T-51c: the open cases' timers (unref'd by `detach`, so a stopping process never waits on them). */
+  private timers = new Set<NodeJS.Timeout>();
+  private detached = false;
   /** T-51b: decisions waiting for their kept change to go live, by decision id. */
   private pending = new Map<string, { record: DecisionRecord; reason: string; undo?: Parked; card?: ConflictCardView; undoable: boolean }>();
   /** Each decision's case (undo parks the version it replaces). */
@@ -241,7 +244,7 @@ export class DirectorResolver implements ConflictResolver {
     const deadlineAt = from?.card.deadlineAt ?? this.now() + timeoutMs;
     let timer: NodeJS.Timeout | undefined;
     // Not unref'd: an open case is real work the process waits for.
-    const deadline = new Promise<"timeout">((r) => (timer = setTimeout(() => r("timeout"), timeoutMs)));
+    const deadline = new Promise<"timeout">((r) => (timer = this.track(setTimeout(() => r("timeout"), timeoutMs))));
     let onAbort: (() => void) | undefined;
     const gaveUp = new Promise<"gave-up">((r) => {
       if (!signal) return;
@@ -253,13 +256,13 @@ export class DirectorResolver implements ConflictResolver {
       type Frames = { change?: string; live?: string };
       const none: Frames = {};
       let prepTimer: NodeJS.Timeout | undefined;
-      const prepDone = new Promise<"timeout">((r) => (prepTimer = setTimeout(() => r("timeout"), prepMs)));
+      const prepDone = new Promise<"timeout">((r) => (prepTimer = this.track(setTimeout(() => r("timeout"), prepMs))));
       // A resumed case keeps the Director's pick it had (and its merged version).
       const kept: Promise<Recommendation> | undefined = from ? Promise.resolve({ pick: from.card.recommended, why: from.card.recommendedWhy, ...(from.merged ? { merged: from.merged } : {}) }) : undefined;
       const [rec, got] = await Promise.all([
         kept ?? race(this.recommend(c), prepDone),
         race<Frames>(this.o.frames?.(c).catch(() => none) ?? Promise.resolve(none), prepDone),
-      ]).finally(() => clearTimeout(prepTimer));
+      ]).finally(() => this.untrack(prepTimer));
       const recommendation: Recommendation = rec === "timeout" ? { pick: "live", why: "players already have it and it passed the checks" } : rec;
       const merged = recommendation.merged && recommendation.merged.size ? recommendation.merged : undefined;
       if (recommendation.pick === "merged" && !merged) recommendation.pick = "live";
@@ -315,10 +318,38 @@ export class DirectorResolver implements ConflictResolver {
         ...(rules?.leaderId ? { leaderId: rules.leaderId } : {}),
       });
     } finally {
-      clearTimeout(timer);
+      this.untrack(timer);
       if (onAbort) signal?.removeEventListener("abort", onAbort);
       closed.abort();
     }
+  }
+
+  /**
+   * T-51c: the party's agents closed. Open cases go on (the game's queue
+   * outlives the agents and still waits for them), but their timers no
+   * longer keep the process alive: a server that stops exits at once, and
+   * the restarted party reopens the case from its journal.
+   */
+  detach(): void {
+    this.detached = true;
+    for (const t of this.timers) t.unref();
+  }
+
+  /** Timers of open cases that still keep the process alive (0 once detached). */
+  refTimers(): number {
+    return [...this.timers].filter((t) => t.hasRef()).length;
+  }
+
+  private track(t: NodeJS.Timeout): NodeJS.Timeout {
+    if (this.detached) t.unref();
+    this.timers.add(t);
+    return t;
+  }
+
+  private untrack(t: NodeJS.Timeout | undefined): void {
+    if (!t) return;
+    clearTimeout(t);
+    this.timers.delete(t);
   }
 
   /**

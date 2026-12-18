@@ -32,11 +32,25 @@ parked file, and could offer two reworks for a late "keep live" decision.
   `resolve`), instead of the resolver guessing from a late `settled`. The
   case closes at once and its record is withdrawn: one rework (the queue's)
   and no buddy offer. `offer()` is idempotent per decision id as a guard.
+- **Closing unrefs, it does not cancel.** The game's queue outlives a
+  party's agents and still waits for an open case, so a case keeps its
+  timeout while the process lives; its timers are unref'd so a stopping
+  server exits at once, and the journal reopens the case on restart.
+- **A restarted decision waits for the game's queue** (made lazily on the
+  party's first build) up to 10 minutes; any outcome but live or a new
+  case's loss is "failed", which parks the change for its owner, because
+  after a restart no worker holds it any more.
+- **The undo window is the same before and after a restart** (20
+  decisions); leaving it rewrites the record as not undoable.
 - **Corrupt files are moved aside, not deleted.** Justification: a torn
   file may still hold a friend's work worth recovering by hand; deleting
   loses it and throwing takes the party's resolver down.
 
 ## Not done
+
+A side with no owner against an owner's "either", or two sides with no
+owner, takes the Director's undoable pick rather than a leader or vote:
+nobody with a stake objects, and one tap reverses it.
 
 Owner answers given before a restart are not replayed (asked again with the
 time left: simpler and the friends see the card again anyway). Recipe page

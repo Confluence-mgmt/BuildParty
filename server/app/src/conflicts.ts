@@ -65,6 +65,14 @@ export interface PartyConflictsOptions {
   timeoutMs?: number;
   /** Longest quick vote (it also ends 1 s before the timeout). Default 60 s. */
   voteMs?: number;
+  /**
+   * T-51c: after a restart the game's queue is made on the party's first
+   * build, so a kept change that was not live yet waits for it this long
+   * (checked every `queuePollMs`, default 1 s) before it is recorded as
+   * failed and parked for its owner. Default 10 min.
+   */
+  queueWaitMs?: number;
+  queuePollMs?: number;
   log?: (line: string) => void;
   now?: () => number;
 }
@@ -102,6 +110,8 @@ export class PartyConflicts {
   /** T-51c: cases that were open (or decided, not yet live) when the party last stopped. */
   private readonly toResume: { saved: SavedCase; card: ConflictCardView; decided?: Predecided }[] = [];
   private resumed = false;
+  /** Quick-vote timers (unref'd on close, like the cases'). */
+  private readonly voteTimers = new Set<NodeJS.Timeout>();
   /** T-51c: what the last start reloaded (for logs and tests). */
   readonly reloaded = { decisions: 0, open: 0, skipped: 0 };
 
@@ -166,12 +176,23 @@ export class PartyConflicts {
   private reload(): void {
     const { records, cases } = this.readJournal();
     const byCard = new Set([...records.values()].flatMap((r) => (r.cardId ? [r.cardId] : [])));
-    const undoable = [...records.values()].filter((r) => r.undoable && !r.undoneAt && !r.failed).slice(-MAX_DECISIONS);
-    for (const r of undoable) {
+    // The same window as in memory: only the newest 20 decisions (of any kind) may still be undone.
+    const all = [...records.values()];
+    const recent = new Set(all.slice(-MAX_DECISIONS).map((r) => r.id));
+    for (const r of all) {
+      if (!r.undoable || r.undoneAt || r.failed) continue;
+      if (!recent.has(r.id)) {
+        if (r.cardId) this.parking.dropCase(r.cardId);
+        continue;
+      }
       const saved = r.cardId ? this.parking.loadCase(r.cardId) : undefined;
       const card = r.cardId ? cases.get(r.cardId)?.card : undefined;
       if (this.resolver.adopt(r, saved, card)) this.reloaded.decisions++;
-      else (this.reloaded.skipped++, this.log(`restart: decision ${r.id} can't be undone any more (its parked copy is gone)`));
+      else {
+        this.reloaded.skipped++;
+        if (r.cardId) this.parking.dropCase(r.cardId);
+        this.log(`restart: decision ${r.id} can't be undone any more (its parked copy is gone)`);
+      }
     }
     for (const [cardId, k] of cases) {
       if (k.closed || byCard.has(cardId)) continue;
@@ -216,8 +237,9 @@ export class PartyConflicts {
     const d = res.decision;
     // Kept the live version: already final (its loser was offered a rework).
     if (!d || !this.resolver.isPending(d.id)) return;
-    // The kept change (or the merge) lost its queue entry in the restart: it goes through the game's queue again.
-    const queue = this.o.queue();
+    // The kept change (or the merge) lost its queue entry in the restart: it goes through the game's queue again,
+    // which is made on the party's first build after the restart (wait for it, for a while).
+    const queue = await this.queueSoon();
     if (!queue) return this.resolver.settled(d.id, "failed", "the game was not taking changes after the restart");
     const files: FileMap = new Map(c.changeFiles ?? c.files.map((f) => [f.path, f.change]));
     if ("merged" in res) for (const [f, b] of res.merged) files.set(f, b);
@@ -236,8 +258,20 @@ export class PartyConflicts {
     }
     // "Nothing to bring back": it went live just before the restart.
     if (out.status === "merged" || (out.status === "rejected" && /nothing to bring back/.test(out.reason))) this.resolver.settled(d.id, "live", "after the restart");
-    else this.resolver.settled(d.id, out.status === "rejected" ? "failed" : "withdrawn", (out as { reason?: string }).reason ?? "it did not go live");
+    // Lost a new case: that case parked it and offered the rework. Anything else (refused, back to a worker that
+    // no longer exists, replaced): failed, so the change is parked for its owner and nothing is lost.
+    else this.resolver.settled(d.id, out.status === "conflict-lost" ? "withdrawn" : "failed", (out as { reason?: string }).reason ?? "it did not go live");
     this.o.changed();
+  }
+
+  /** The game's queue, waiting up to `queueWaitMs` for it (unref'd: a stopping server never waits on this). */
+  private async queueSoon(): Promise<MergeQueue | undefined> {
+    const until = this.now() + (this.o.queueWaitMs ?? 10 * 60_000);
+    for (;;) {
+      const q = this.o.queue();
+      if (q || this.closed || this.now() >= until) return q;
+      await new Promise<void>((r) => setTimeout(r, this.o.queuePollMs ?? 1000).unref());
+    }
   }
 
   /** decisions.jsonl: the newest record per decision id, and each case's journal. */
@@ -317,6 +351,14 @@ export class PartyConflicts {
   close(): void {
     this.closed = true;
     this.waits.clear();
+    // T-51c: open cases go on for the game's queue, but never keep a stopping process alive.
+    this.resolver.detach();
+    for (const t of this.voteTimers) t.unref();
+  }
+
+  /** Timers of this party's open cases and votes that keep the process alive (0 after close). */
+  refTimers(): number {
+    return this.resolver.refTimers() + [...this.voteTimers].filter((t) => t.hasRef()).length;
   }
 
   /** A promise that only ends when the case closes (the timeout path decides). */
@@ -568,12 +610,14 @@ export class PartyConflicts {
       let timer: NodeJS.Timeout | undefined;
       const done = () => {
         clearTimeout(timer);
+        if (timer) this.voteTimers.delete(timer);
         signal?.removeEventListener("abort", done);
         if (w.vote?.picks === picks) w.vote = undefined;
         resolve(Object.fromEntries(picks));
       };
       w.vote = { voters: voters.filter((m) => this.isMember(m)), picks, done };
       timer = setTimeout(done, ms);
+      this.voteTimers.add(timer);
       signal?.addEventListener("abort", done, { once: true });
       if (w.vote.voters.length === 0) return done();
       this.o.changed();
@@ -597,6 +641,15 @@ export class PartyConflicts {
     for (const d of ds.slice(0, Math.max(0, ds.length - MAX_DECISIONS))) {
       if (this.undoing.has(d.id) || !this.resolver.forget(d.id)) continue;
       this.owners.delete(d.id);
+      // The history says so too, so a restart does not bring its Undo back (T-51c).
+      if (d.undoable && !d.undoneAt && !d.failed) {
+        const { resolution: _x, ...rest } = d;
+        try {
+          appendFileSync(this.historyFile, `${JSON.stringify({ ...rest, undoable: false })}\n`);
+        } catch (e) {
+          this.log(`decision history: ${(e as Error).message}`);
+        }
+      }
       // A card still on screen loses its Undo with the decision.
       for (const c of this.cards.values()) {
         if (c.decided?.decisionId === d.id && c.decided.undoable) {

@@ -13,7 +13,9 @@ import { cpSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { PartyConflicts } from "../src/conflicts.ts";
+import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { partyConflicts, PartyConflicts } from "../src/conflicts.ts";
 import type { Outcome, Parked } from "../../mergequeue/src/types.ts";
 import { sleep, until } from "./helpers.ts";
 
@@ -89,7 +91,8 @@ test("P4: restart after a decision and mid-case: Undo still works, the card is b
   assert.ok(took < 700, `only the time that was left (${took} ms of 800)`);
   assert.ok(Date.now() - t0 >= 780, "the friends still got the whole timeout overall");
   after.close();
-  await open;
+  // The old party's case was detached by close (it would end on its own timeout if the process lived on).
+  void open;
 });
 
 test("restart with a decision whose kept change was not live yet: it goes through the game's queue, then it is final", async () => {
@@ -123,7 +126,7 @@ test("restart with a decision whose kept change was not live yet: it goes throug
   const dir2 = mkdtempSync(join(tmpdir(), "bp-t51c-pending2-"));
   const b2 = new PartyConflicts({ board: () => gone() as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir: dir2, timeoutMs: 5000, recommender });
   await b2.director.resolve(kase(4));
-  const a2 = new PartyConflicts({ board: () => gone() as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir: dir2, timeoutMs: 5000, recommender });
+  const a2 = new PartyConflicts({ board: () => gone() as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir: dir2, timeoutMs: 5000, recommender, queueWaitMs: 0 });
   a2.resume();
   await until(() => a2.decisions().length === 1, "recorded");
   assert.match(a2.decisions()[0]!.why, /did not go live/);
@@ -138,7 +141,7 @@ test("restart: a case whose files were lost is closed in the journal, and a torn
   const copy = mkdtempSync(join(tmpdir(), "bp-t51c-lost-copy-"));
   cpSync(dir, copy, { recursive: true });
   before.close();
-  await open;
+  void open;
   // Its saved files are gone and the journal ends in a torn line.
   const { rmSync, appendFileSync } = await import("node:fs");
   rmSync(join(copy, "parked", "cases"), { recursive: true, force: true });
@@ -150,25 +153,103 @@ test("restart: a case whose files were lost is closed in the journal, and a torn
   assert.match(readFileSync(join(copy, "decisions.jsonl"), "utf8"), /"case-closed"/);
 });
 
-test("closing the party leaves no timer behind once its open cases end (vote stage included)", async () => {
+test("closing the party mid-vote: the case, prep and vote timers stop holding the process at once", async () => {
   const dir = mkdtempSync(join(tmpdir(), "bp-t51c-timers-"));
-  const timers = () => process.getActiveResourcesInfo().filter((x) => x === "Timeout").length;
-  await sleep(20);
-  const baseline = timers();
   const three = () => ({ ...board(), members: [...board().members, { id: "c", name: "Cy" }] });
-  const pc = new PartyConflicts({ board: () => three() as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir, timeoutMs: 2500, voteMs: 60_000 });
-  const open = pc.director.resolve(kase(6));
+  const pc = new PartyConflicts({ board: () => three() as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir, timeoutMs: 60_000, voteMs: 60_000 });
+  void pc.director.resolve(kase(6));
   await until(() => pc.session().some((c) => c.stage === "asking-owners" && c.waitingFor.length === 2), "owners asked");
   const id = pc.session()[0]!.id;
   assert.ok(pc.pick("a", id, "live").ok);
   assert.ok(pc.pick("b", id, "change").ok);
   await until(() => pc.session().some((c) => c.stage === "vote"), "vote open");
-  assert.ok(timers() > baseline, "the case and the vote hold timers");
+  assert.equal(pc.refTimers(), 2, "the case's deadline and the vote");
   pc.close();
-  const r = await open;
-  // Nobody is asked any more: the Director's pick, undoable (the vote ran out empty, or the case timed out).
-  assert.ok(["director", "timeout"].includes(r.decision!.by), r.decision!.by);
-  assert.equal(r.decision!.undoable, true);
-  await sleep(20);
-  assert.equal(timers(), baseline, "every timer is cleared");
+  assert.equal(pc.refTimers(), 0);
+  assert.equal(pc.decisions().length, 0, "nothing decided by closing");
+});
+
+test("restart before the game's queue exists (it is made on the party's first build): the kept change waits for it, then goes live", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-t51c-lazy-"));
+  const recommender = { recommend: async () => ({ pick: "change" as const, why: "it fixes a report" }) };
+  const gone = () => ({ ...board(), party: { ...board().party, gameSlug: "g1" }, members: [{ id: "h", name: "Hal" }] });
+  const before = new PartyConflicts({ board: () => gone() as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir, timeoutMs: 5000, recommender });
+  await before.director.resolve(kase(7));
+  // The real wiring: the party reads the game's queue from the registry, which has none yet.
+  const q = fakeQueue();
+  const made = new Map<string, unknown>();
+  const queues = { has: (g: string) => made.has(g), get: (g: string) => made.get(g) as never };
+  const after = partyConflicts({ partyId: "p", models: "none", board: () => gone() as never, say: () => undefined, changed: () => undefined, queues, dir, timeoutMs: 5000 });
+  after.resume();
+  await sleep(150);
+  assert.equal(after.decisions().length, 0, "still waiting for the queue, not failed");
+  made.set("g1", q);
+  await until(() => after.decisions().length === 1, "final once the queue exists", 5000);
+  assert.equal(q.restored.length, 1);
+  assert.ok(!after.decisions()[0]!.failed);
+  after.close();
+});
+
+test("restart: a kept change the queue sends back to a worker (gone after the restart) is parked for its owner, not lost", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-t51c-rework-"));
+  const recommender = { recommend: async () => ({ pick: "change" as const, why: "it fixes a report" }) };
+  const gone = () => ({ ...board(), members: [{ id: "h", name: "Hal" }, { id: "b", name: "Ben" }] });
+  const before = new PartyConflicts({ board: () => gone() as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir, timeoutMs: 40, recommender });
+  await before.director.resolve(kase(8));
+  const rework: Outcome = { status: "rework", reason: "p.gd changed since", newBase: "m3", files: ["p.gd"] };
+  const offers: string[] = [];
+  const after = new PartyConflicts({ board: () => gone() as never, say: () => undefined, changed: () => undefined, queue: () => ({ restore: async () => rework }) as never, dir, timeoutMs: 40, recommender, rework: (o, p) => void offers.push(`${o}:${p.taskId}`) });
+  after.resume();
+  await until(() => after.decisions().length === 1, "recorded");
+  const d = after.decisions()[0]!;
+  assert.ok(d.failed);
+  assert.match(d.why, /did not go live/);
+  assert.ok(after.parking.list().some((p) => p.taskId === "c8" && p.reason.startsWith("kept but failed")), "Ben's change is parked");
+  assert.deepEqual(offers, ["b:c8"], "one rework offer, to its owner");
+});
+
+test("restart keeps the in-memory window: a decision whose Undo was dropped (older than the last 20) does not get it back", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-t51c-window-"));
+  const before = new PartyConflicts({ board: () => board() as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir, timeoutMs: 30 });
+  const ids: string[] = [];
+  for (let i = 0; i < 23; i++) ids.push((await before.director.resolve(kase(20 + i))).decision!.id);
+  const firstCard = before.decisions().find((d) => d.id === ids[0])!.cardId!;
+  before.close();
+  const after = new PartyConflicts({ board: () => board() as never, say: () => undefined, changed: () => undefined, queue: () => fakeQueue() as never, dir, timeoutMs: 30 });
+  assert.equal(after.reloaded.decisions, 20);
+  assert.match((await after.undo("a", ids[0]!)).note ?? "", /too old/);
+  assert.deepEqual(await after.undo("a", ids[22]!), { ok: true });
+  assert.equal(after.parking.loadCase(firstCard), undefined, "its saved case was dropped");
+});
+
+test("closing the party: open cases no longer keep the process alive (a stopping server exits at once)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-t51c-exit-"));
+  const pc = new PartyConflicts({ board: () => board() as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir, timeoutMs: 60_000 });
+  void pc.director.resolve(kase(40));
+  await until(() => pc.session().some((c) => c.stage === "asking-owners"), "open");
+  assert.ok(pc.refTimers() > 0);
+  pc.close();
+  assert.equal(pc.refTimers(), 0, "right after close, no timer holds the process");
+  // The real check: a process with an open 60 s case exits as soon as the party closes.
+  const script = join(dir, "exit.ts");
+  writeFileSync(script, `
+import { PartyConflicts } from ${JSON.stringify(join(import.meta.dirname, "../src/conflicts.ts"))};
+const b = (x: string) => Buffer.from("extends Node\\nconst S := " + x + "\\n");
+const board = { party: { id: "p", mode: "everyone", hostId: "a" }, members: [{ id: "a", name: "Ana" }, { id: "b", name: "Ben" }], lanes: [], tasks: [], cards: [], claims: [], status: [] };
+const pc = new PartyConflicts({ board: () => board as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir: ${JSON.stringify(join(dir, "child"))}, timeoutMs: 60000, voteMs: 60000 });
+void pc.director.resolve({ change: { id: "c", laneId: "x", ownerId: "b", title: "S" }, live: { id: "l", laneId: "y", ownerId: "a", title: "F" }, files: [{ path: "p.gd", base: b("1"), live: b("2"), change: b("3") }] });
+setTimeout(() => {
+  const id = pc.session()[0]!.id;
+  pc.pick("a", id, "live");
+  pc.pick("b", id, "change");
+  setTimeout(() => pc.close(), 100);
+}, 200);
+`);
+  const t0 = Date.now();
+  const r = spawnSync(process.execPath, ["--import", "tsx", script], { cwd: join(import.meta.dirname, ".."), encoding: "utf8", timeout: 30_000 });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(Date.now() - t0 < 15_000, `exited in ${Date.now() - t0} ms, not after the 60 s case`);
+  // The journal still has the open case, so a restart reopens it.
+  assert.match(readFileSync(join(dir, "child", "decisions.jsonl"), "utf8"), /"case-open"/);
+  assert.doesNotMatch(readFileSync(join(dir, "child", "decisions.jsonl"), "utf8"), /"case-decided"/);
 });

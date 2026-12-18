@@ -50,7 +50,8 @@ Stay out of: the party-to-harness wiring (T-47), the Board card UI.
   case finishes with the right time left (or at once when it has passed).
 - A corrupt parking file does not stop the resolver.
 - A late "keep live" decision produces exactly one rework offer.
-- Closing the party clears every timer (node exits with an open case).
+- Closing the party leaves no timer holding the process (node exits with
+  an open case; the case reopens on restart).
 
 ## Out of scope
 
