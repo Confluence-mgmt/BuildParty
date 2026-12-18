@@ -54,16 +54,36 @@ for _, part in folder:GetDescendants() do
 	end
 end
 
+-- Moves a fresh character once Roblox has placed it: CharacterAdded fires
+-- before the character is in the workspace, and an early PivotTo can be
+-- overwritten by the default spawn.
+local function placeCharacter(character: Model, position: () -> Vector3)
+	task.spawn(function()
+		character:WaitForChild("HumanoidRootPart")
+		while not character:IsDescendantOf(workspace) do
+			character.AncestryChanged:Wait()
+		end
+		task.wait()
+		character:PivotTo(CFrame.new(position()))
+	end)
+end
+
 local function onPlayer(player: Player)
-	tycoon.join(player)
-	player.CharacterAdded:Connect(function(character: Model)
+	-- Spawn on the player's own plot. Connected before join, which waits on
+	-- the save load, so no character is missed.
+	local function onCharacter(character: Model)
 		local index = tycoon.plotOf(player)
 		if index then
-			task.defer(function()
-				character:PivotTo(CFrame.new(Plot.origin(index) + Vector3.new(0, 5, 0)))
+			placeCharacter(character, function(): Vector3
+				return Plot.origin(index) + Vector3.new(0, 5, 0)
 			end)
 		end
-	end)
+	end
+	player.CharacterAdded:Connect(onCharacter)
+	tycoon.join(player)
+	if player.Character then
+		onCharacter(player.Character)
+	end
 end
 
 Players.PlayerAdded:Connect(onPlayer)

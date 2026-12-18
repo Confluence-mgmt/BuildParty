@@ -51,6 +51,15 @@ function Course.build(parent: Instance): Folder
 	return folder
 end
 
+-- The jump from stage a to stage b: the edge-to-edge gap in the XZ plane
+-- and the rise from top to top, in studs.
+function Course.jump(a: Config.Stage, b: Config.Stage): (number, number)
+	local dx = math.max(0, math.abs(b.position.X - a.position.X) - (a.size.X + b.size.X) / 2)
+	local dz = math.max(0, math.abs(b.position.Z - a.position.Z) - (a.size.Z + b.size.Z) / 2)
+	local rise = (b.position.Y + b.size.Y / 2) - (a.position.Y + a.size.Y / 2)
+	return math.sqrt(dx * dx + dz * dz), rise
+end
+
 -- The position a respawning character should stand at for a stage.
 function Course.spawnPosition(stage: number): Vector3
 	local s = Config.STAGES[math.clamp(stage, 1, #Config.STAGES)]

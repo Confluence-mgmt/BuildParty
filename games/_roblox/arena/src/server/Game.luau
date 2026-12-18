@@ -63,6 +63,9 @@ function Game.new(deps: Deps): ArenaGame
 	})
 	local board = Score.new(Config.KILL_POINTS, Config.ASSIST_POINTS)
 	local players: { [Player]: PlayerState } = {}
+	-- Players whose save is still loading. leave() during the load removes
+	-- them, and join() then drops the player instead of adding a ghost.
+	local joining: { [Player]: boolean } = {}
 	local count = 0
 	local g = {} :: ArenaGame
 
@@ -100,7 +103,16 @@ function Game.new(deps: Deps): ArenaGame
 	end
 
 	function g.join(player: Player)
+		if players[player] or joining[player] then
+			return
+		end
+		joining[player] = true
 		local _, data = deps.save.load(player.UserId)
+		if not joining[player] then
+			deps.save.release(player.UserId)
+			return
+		end
+		joining[player] = nil
 		local p: PlayerState = { player = player, data = data, lastSwing = nil, hitsOn = {} }
 		players[player] = p
 		count += 1
@@ -121,6 +133,7 @@ function Game.new(deps: Deps): ArenaGame
 	function g.leave(player: Player): boolean
 		local p = players[player]
 		if not p then
+			joining[player] = nil
 			return false
 		end
 		players[player] = nil

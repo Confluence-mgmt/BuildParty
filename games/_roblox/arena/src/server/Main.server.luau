@@ -12,6 +12,7 @@ local Arena = require(Shared:WaitForChild("Arena"))
 local Config = require(Shared:WaitForChild("Config"))
 local MemoryStore = require(Shared:WaitForChild("MemoryStore"))
 local Save = require(Shared:WaitForChild("Save"))
+local Weapon = require(Shared:WaitForChild("Weapon"))
 local Game = require(script.Parent:WaitForChild("Game"))
 
 local ok, store = pcall(function()
@@ -40,27 +41,32 @@ local arena = Game.new({
 })
 
 -- The starter weapon: a tool whose swing hits every other player in range.
-local tool = Instance.new("Tool")
-tool.Name = "Bonk"
-tool:SetAttribute("BPId", "arena.weapon.bonk")
-tool.CanBeDropped = false
-local handle = Instance.new("Part")
-handle.Name = "Handle"
-handle.Size = Vector3.new(1, 4, 1)
-handle.Color = Color3.fromRGB(255, 120, 60)
-handle.Parent = tool
-tool.Parent = StarterPack
+Weapon.build(StarterPack)
+
+-- Moves a fresh character once Roblox has placed it: CharacterAdded fires
+-- before the character is in the workspace, and an early PivotTo can be
+-- overwritten by the default spawn.
+local function placeCharacter(character: Model, position: () -> Vector3)
+	task.spawn(function()
+		character:WaitForChild("HumanoidRootPart")
+		while not character:IsDescendantOf(workspace) do
+			character.AncestryChanged:Wait()
+		end
+		task.wait()
+		character:PivotTo(CFrame.new(position()))
+	end)
+end
 
 local function onCharacter(player: Player, character: Model)
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
 	humanoid.Died:Connect(function()
 		arena.knockout(player)
 	end)
-	task.defer(function()
-		character:PivotTo(CFrame.new(arena.respawnPosition(player)))
+	placeCharacter(character, function(): Vector3
+		return arena.respawnPosition(player)
 	end)
 	character.ChildAdded:Connect(function(child: Instance)
-		if child:IsA("Tool") and child.Name == "Bonk" then
+		if child:IsA("Tool") and child.Name == Weapon.NAME then
 			child.Activated:Connect(function()
 				local mine = rootOf(player)
 				if not mine then
@@ -82,10 +88,10 @@ local function onCharacter(player: Player, character: Model)
 end
 
 local function onPlayer(player: Player)
-	arena.join(player)
 	player.CharacterAdded:Connect(function(character: Model)
 		onCharacter(player, character)
 	end)
+	arena.join(player)
 	if player.Character then
 		onCharacter(player, player.Character)
 	end

@@ -82,6 +82,9 @@ end
 function Game.new(deps: Deps): Tycoon
 	local plots = Plots.new(Config.PLOTS)
 	local players: { [Player]: PlayerState } = {}
+	-- Players whose save is still loading. leave() during the load removes
+	-- them, and join() then drops the player instead of adding a ghost.
+	local joining: { [Player]: boolean } = {}
 	local lastTick = deps.clock()
 	local t = {} :: Tycoon
 
@@ -114,7 +117,16 @@ function Game.new(deps: Deps): Tycoon
 	end
 
 	function t.join(player: Player)
+		if players[player] or joining[player] then
+			return
+		end
+		joining[player] = true
 		local _, data = deps.save.load(player.UserId)
+		if not joining[player] then
+			deps.save.release(player.UserId)
+			return
+		end
+		joining[player] = nil
 		local p = { player = player, economy = Game.fromData(data), plot = Plots.claim(plots, tostring(player.UserId)) }
 		players[player] = p
 		local stats = Instance.new("Folder")
@@ -133,6 +145,7 @@ function Game.new(deps: Deps): Tycoon
 	function t.leave(player: Player): boolean
 		local p = players[player]
 		if not p then
+			joining[player] = nil
 			return false
 		end
 		players[player] = nil

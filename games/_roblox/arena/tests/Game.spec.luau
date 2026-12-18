@@ -187,4 +187,20 @@ describe("arena game", function()
 		expect(t.g.leave(ana)).toBe(false)
 		expect(t.store.data["player_1"].data).toEqual({ wins = 7, kills = 70, rounds = 30 })
 	end)
+
+	it("drops a player who leaves while their save is loading", function()
+		local t = setup()
+		local ana = player("ana", 1)
+		local get = t.store.GetAsync
+		t.store.GetAsync = function(self, key)
+			t.g.leave(ana)
+			return get(self, key)
+		end
+		t.g.join(ana)
+		t.store.GetAsync = get
+		expect(ana:FindFirstChild("leaderstats")).toBeNil()
+		expect(t.g.board().entries["1"]).toBeNil()
+		t.g.join(player("ben", 2))
+		expect(t.g.step()).toBeNil() -- one real player: no countdown
+	end)
 end)

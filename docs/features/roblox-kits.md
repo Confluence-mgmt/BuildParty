@@ -40,6 +40,13 @@ features, limits.
   use `UpdateAsync` and cancel when a newer version is already stored.
   `MemoryStore.luau` is the fake store for specs (with `failNext(n)`) and
   the fallback in Studio when API access is off.
+- **Joining waits on the save load.** A player who leaves during the load
+  is dropped when it returns (no ghost player, plot or round count); each
+  `Game.spec` drives this with a store whose `GetAsync` calls `leave`.
+- **Respawns.** `Main.server.luau` connects `CharacterAdded` before the
+  (yielding) join, and moves a character only once it has a
+  `HumanoidRootPart` and is in the workspace, so Roblox's own spawn does
+  not overwrite it.
 - **Stable ids for call-outs.** Every key instance has a stable name and a
   `BPId` attribute (`obby.checkpoint.3`, `arena.spawn.2`,
   `tycoon.plot.1.button.dropper1`, the HUD labels). Specs check the ids
@@ -57,10 +64,10 @@ tools/roblox/check.sh games/_roblox/obby      # one kit: project, lint, format, 
 make roblox-test                              # every place + adapter tests (CI job `roblox`)
 ```
 
-Specs per kit: obby 30 (checkpoint order, timer, best times, leaderboard,
-course ids, game and save flow, HUD), arena 36 (round state machine, score
-and ranking, combat rules, layout, game flow with kills, assists, winner,
-saves, HUD), tycoon 26 (economy, plots, plot instances, game flow with
+Specs per kit: obby 33 (checkpoint order, timer, best times, leaderboard,
+course ids, jump reach, game and save flow, HUD), arena 38 (round state machine, score
+and ranking, combat rules, layout and tool ids, game flow with kills, assists, winner,
+saves, HUD), tycoon 27 (economy, plots, plot instances, game flow with
 saves, migration, rebirth, full server, HUD); each count includes the 9
 shared `Save` specs.
 
@@ -68,7 +75,12 @@ shared `Save` specs.
 
 - No headless Roblox: the `Main.server.luau` wiring (Touched, tools,
   characters, loops) is type-checked and built, not run in specs.
-- Hits in the arena are distance checks on the server; no teams yet.
+- Hits in the arena are distance checks on the server; no teams yet. The
+  "one side left" end is free-for-all: the round ends when fewer than
+  `MIN_PLAYERS` are in the server, not when one player is alive.
+- The obby's jumps must stay within `Config.MAX_GAP` (6 studs edge to
+  edge) and `Config.MAX_RISE` (2 studs) for default Roblox movement; a
+  spec checks every pair of stages.
 - Obby and arena leaderboards cover one server (no OrderedDataStore).
 - Tycoon income is per tick, not physical ore drops; a 7th player gets no
   plot.

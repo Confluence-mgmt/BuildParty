@@ -45,6 +45,9 @@ end
 
 function Game.new(deps: Deps): Obby
 	local players: { [Player]: PlayerState } = {}
+	-- Players whose save is still loading. leave() during the load removes
+	-- them, and join() then drops the player instead of adding a ghost.
+	local joining: { [Player]: boolean } = {}
 	local count = #Config.STAGES
 	local obby = {} :: Obby
 
@@ -68,7 +71,16 @@ function Game.new(deps: Deps): Obby
 	end
 
 	function obby.join(player: Player)
+		if players[player] or joining[player] then
+			return
+		end
+		joining[player] = true
 		local ok, data = deps.save.load(player.UserId)
+		if not joining[player] then
+			deps.save.release(player.UserId)
+			return
+		end
+		joining[player] = nil
 		local p = { player = player, run = Progress.new(count), data = data }
 		players[player] = p
 		local stats = Instance.new("Folder")
@@ -109,6 +121,7 @@ function Game.new(deps: Deps): Obby
 	function obby.leave(player: Player): boolean
 		local p = players[player]
 		if not p then
+			joining[player] = nil
 			return false
 		end
 		players[player] = nil

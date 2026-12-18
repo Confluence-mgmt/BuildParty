@@ -148,4 +148,21 @@ describe("tycoon game", function()
 		expect(s.rebirths).toBe(2)
 		expect(s.owned).toEqual({})
 	end)
+
+	it("drops a player who leaves while their save is loading", function()
+		local t = setup()
+		local ana = player("ana", 1)
+		local get = t.store.GetAsync
+		t.store.GetAsync = function(self, key)
+			t.g.leave(ana)
+			return get(self, key)
+		end
+		t.g.join(ana)
+		t.store.GetAsync = get
+		expect(ana:FindFirstChild("leaderstats")).toBeNil()
+		expect(t.g.plotOf(ana)).toBeNil()
+		local ben = player("ben", 2)
+		t.g.join(ben)
+		expect(t.g.plotOf(ben)).toBe(1)
+	end)
 end)

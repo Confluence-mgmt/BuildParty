@@ -29,11 +29,13 @@ saving behind a DataStore module that tests replace with a fake.
    luau-lsp, Lune specs, `rojo build` to `.rbxl`) in the `roblox` CI job.
 2. Obby: checkpoints only advance in order (no skipping, no going back),
    the finish stops the timer, best times only improve, respawn goes to the
-   last checkpoint.
+   last checkpoint (the start pad after a finish), and every jump fits
+   default Roblox movement.
 3. Arena: the round state machine goes waiting, countdown, fighting,
    results, waiting; it needs the minimum players to start, falls back to
-   waiting when players leave during the countdown, ends on the time limit
-   or when one side is left; score and leaderboard math (kills, assists,
+   waiting when players leave during the countdown, ends on the time limit,
+   the kill target or too few players left (free-for-all, so "one side
+   left" means fewer than the minimum players); score and leaderboard math (kills, assists,
    ties broken by fewer deaths, then name).
 4. Tycoon: income ticks, buying only with enough cash, upgrades in their
    order, the rebirth multiplier.

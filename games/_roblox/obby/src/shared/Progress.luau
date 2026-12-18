@@ -53,8 +53,12 @@ function Progress.elapsed(s: State, now: number): number
 	return (s.finishedAt or now) - s.startedAt
 end
 
--- Where a respawning player appears: their last checkpoint (1 before the start).
+-- Where a respawning player appears: their last checkpoint, or the start
+-- pad before the start and after a finish (so they can run again).
 function Progress.respawnStage(s: State): number
+	if Progress.finished(s) then
+		return 1
+	end
 	return math.max(s.stage, 1)
 end
 

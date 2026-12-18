@@ -3,7 +3,7 @@
 An original obstacle course for any number of players in one Roblox
 server: checkpoints in order, a timer from the start pad to the finish,
 best times saved per player, a leaderboard and respawn at the last
-checkpoint. Feature page: [docs/features/roblox-kits.md](../../../docs/features/roblox-kits.md).
+checkpoint (the start pad after a finish, for a new run). Feature page: [docs/features/roblox-kits.md](../../../docs/features/roblox-kits.md).
 
 ## What is in it
 
@@ -30,7 +30,10 @@ Saved data (version 1): `{ bestTime, finishes }`.
 ## Where to add features
 
 - New stages or hazards: add entries to `Config.STAGES` / `Config.HAZARDS`.
-  Specs check ids stay unique.
+  Specs check ids stay unique and that every jump stays within
+  `Config.MAX_GAP` (6 studs edge to edge) and `Config.MAX_RISE` (2 studs),
+  the reach of default Roblox movement. Raise them only together with
+  the players' WalkSpeed or JumpHeight.
 - Moving or spinning obstacles: a new ModuleScript in `src/shared/` that
   builds and animates them; keep the motion maths pure and spec it.
 - Rewards for finishing (badges, coins): in `Game.touch` where the result is

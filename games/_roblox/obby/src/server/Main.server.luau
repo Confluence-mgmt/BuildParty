@@ -54,14 +54,33 @@ for _, part in course:GetChildren() do
 	end
 end
 
-local function onPlayer(player: Player)
-	obby.join(player)
-	player.CharacterAdded:Connect(function(character: Model)
-		-- Respawn at the last checkpoint reached.
-		task.defer(function()
-			character:PivotTo(CFrame.new(Course.spawnPosition(obby.respawnStage(player))))
-		end)
+-- Moves a fresh character once Roblox has placed it: CharacterAdded fires
+-- before the character is in the workspace, and an early PivotTo can be
+-- overwritten by the default spawn.
+local function placeCharacter(character: Model, position: () -> Vector3)
+	task.spawn(function()
+		character:WaitForChild("HumanoidRootPart")
+		while not character:IsDescendantOf(workspace) do
+			character.AncestryChanged:Wait()
+		end
+		task.wait()
+		character:PivotTo(CFrame.new(position()))
 	end)
+end
+
+local function onPlayer(player: Player)
+	-- Respawn at the last checkpoint reached. Connected before join, which
+	-- waits on the save load, so no character is missed.
+	local function spawnAt(): Vector3
+		return Course.spawnPosition(obby.respawnStage(player))
+	end
+	player.CharacterAdded:Connect(function(character: Model)
+		placeCharacter(character, spawnAt)
+	end)
+	obby.join(player)
+	if player.Character then
+		placeCharacter(player.Character, spawnAt)
+	end
 end
 
 Players.PlayerAdded:Connect(onPlayer)

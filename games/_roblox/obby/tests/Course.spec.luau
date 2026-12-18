@@ -44,4 +44,20 @@ describe("obby course", function()
 		expect(Course.spawnPosition(0)).toEqual(Course.spawnPosition(1))
 		expect(Course.spawnPosition(99)).toEqual(Course.spawnPosition(#Config.STAGES))
 	end)
+
+	it("keeps every jump inside the reach of default Roblox movement", function()
+		local place = rbx.place()
+		local Course = place.require("src/shared/Course.luau")
+		expect(Config.MAX_GAP <= 6).toBe(true)
+		expect(Config.MAX_RISE <= 2).toBe(true)
+		for i = 2, #Config.STAGES do
+			local gap, rise = Course.jump(Config.STAGES[i - 1], Config.STAGES[i])
+			expect(gap > 0).toBe(true) -- a real jump, not touching pads
+			expect(gap <= Config.MAX_GAP).toBe(true)
+			expect(rise <= Config.MAX_RISE).toBe(true)
+		end
+		local gap, rise = Course.jump(Config.STAGES[1], Config.STAGES[2])
+		expect(gap).toBe(5)
+		expect(rise).toBe(1)
+	end)
 end)

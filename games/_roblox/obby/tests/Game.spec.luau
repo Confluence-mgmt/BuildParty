@@ -121,4 +121,22 @@ describe("obby game", function()
 		expect(t.obby.touch(player("x", 9), 1)).toBe("ignored")
 		expect(t.obby.leave(player("x", 9))).toBe(false)
 	end)
+
+	it("drops a player who leaves while their save is loading", function()
+		local t = setup()
+		local ana = player("ana", 1)
+		local get = t.store.GetAsync
+		t.store.GetAsync = function(self, key)
+			t.obby.leave(ana)
+			return get(self, key)
+		end
+		t.obby.join(ana)
+		t.store.GetAsync = get
+		expect(ana:FindFirstChild("leaderstats")).toBeNil()
+		expect(#t.obby.leaderboard()).toBe(0)
+		expect(t.obby.touch(ana, 1)).toBe("ignored")
+		-- A later visit joins normally.
+		t.obby.join(ana)
+		expect(ana:GetAttribute("SaveOk")).toBe(true)
+	end)
 end)
