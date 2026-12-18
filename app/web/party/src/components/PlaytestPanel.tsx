@@ -1,7 +1,11 @@
 import { useEffect, useId, useState } from "react";
-import { PROTOCOL_VERSION, type BoardState, type ClientMessage, type Session } from "@buildparty/protocol";
+import { PROTOCOL_VERSION, type BoardState, type ClientMessage, type PlaytestTag, type Session } from "@buildparty/protocol";
 import { canSteer, memberName } from "../lib/board";
 import { partyServerUrl } from "../net/config";
+import { PrimaryAction, SavePointTimeline } from "./ui";
+import { usePlay } from "./play/PlayContext";
+import { canRewind, REWIND_NOTE, savePoints } from "./play/savePoints";
+import "./play/play.css";
 
 const v = PROTOCOL_VERSION;
 type Send = (msg: ClientMessage) => void;
@@ -23,22 +27,45 @@ const clock = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-/** The feedback form: fun 1 to 5 and one thing to change (the same answers the buddy asks for in chat). */
-function FeedbackForm({ send }: { send: Send }) {
+/** UI-5: the fun card's tag chips (spec row 8). */
+export const FUN_TAGS: { id: PlaytestTag; label: string }[] = [
+  { id: "too-hard", label: "too hard" },
+  { id: "too-easy", label: "too easy" },
+  { id: "confusing", label: "confusing" },
+  { id: "more", label: "more!" },
+];
+
+/**
+ * UI-5: the fun card after a session: "How fun? 1 to 5", tag chips, one thing
+ * to change, and "Say more", which keeps the score and tags and lets the buddy
+ * ask the rest in chat. Same T-16 data as the buddy's questions, plus tags.
+ */
+function FunCard({ send, version }: { send: Send; version: number }) {
   const id = useId();
+  const { onChat } = usePlay();
   const [fun, setFun] = useState<number>();
+  const [tags, setTags] = useState<PlaytestTag[]>([]);
   const [note, setNote] = useState("");
+  const toggle = (t: PlaytestTag) => setTags((cur) => (cur.includes(t) ? cur.filter((x) => x !== t) : [...cur, t]));
+  const picked = { ...(fun ? { fun } : {}), ...(tags.length ? { tags } : {}) };
   return (
     <form
-      className="feedback-form"
+      className="fun-card"
       aria-label="Your feedback"
+      data-testid="fun-card"
       onSubmit={(e) => {
         e.preventDefault();
         const t = note.trim();
-        send({ v, type: "playtest", ...(fun ? { fun } : {}), ...(t ? { note: t.slice(0, 4000) } : {}) });
+        send({
+          v,
+          type: "playtest",
+          ...picked,
+          ...(t ? { note: t.slice(0, 4000) } : {}),
+        });
       }}
     >
-      <fieldset className="fun">
+      <h3 id={`${id}-q`}>How fun was v{version}? 1 to 5</h3>
+      <fieldset className="fun-scores" aria-labelledby={`${id}-q`}>
         <legend>Fun 1 to 5?</legend>
         {[1, 2, 3, 4, 5].map((n) => (
           <button key={n} type="button" className={`fun-score${fun === n ? " mine" : ""}`} aria-pressed={fun === n} aria-label={`Fun ${n} of 5`} onClick={() => setFun(n)}>
@@ -46,19 +73,44 @@ function FeedbackForm({ send }: { send: Send }) {
           </button>
         ))}
       </fieldset>
+      <div className="fun-tags" role="group" aria-label="How it felt">
+        {FUN_TAGS.map((t) => (
+          <button key={t.id} type="button" data-testid={`fun-tag-${t.id}`} aria-pressed={tags.includes(t.id)} onClick={() => toggle(t.id)}>
+            {t.label}
+          </button>
+        ))}
+      </div>
       <label htmlFor={`${id}-note`}>One thing to change?</label>
       <input id={`${id}-note`} value={note} maxLength={500} placeholder="e.g. the jump feels too short" onChange={(e) => setNote(e.target.value)} />
-      <button type="submit" disabled={!fun && !note.trim()}>
-        Send feedback
-      </button>
-      <p className="hint">Or answer your buddy in chat. What you send here is shared with the group.</p>
+      <div className="row">
+        <button type="submit" data-testid="fun-send" disabled={!fun && !note.trim() && !tags.length}>
+          Send feedback
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          data-testid="fun-say-more"
+          onClick={() => {
+            send({ v, type: "playtest", ...picked, more: true });
+            onChat();
+          }}
+        >
+          Say more
+        </button>
+      </div>
+      <p className="hint">Say more to tell your buddy in your own words. What you send is shared with the group.</p>
     </form>
   );
 }
 
-/** Playtest: the host starts it on a built game; everyone plays the frozen version, then gives feedback; the Director's next sprint. */
+/**
+ * Playtest, play-first (UI-5, spec row 8): the game is the Stage with a big
+ * Play in the centre; the host starts a playtest on a built game; everyone
+ * plays the frozen version, then the fun card; the Director's next sprint.
+ */
 export function PlaytestPanel({ board, me, session, send }: { board: BoardState; me?: string; session: Session; send: Send }) {
   const id = useId();
+  const play = usePlay();
   const [minutes, setMinutes] = useState(5);
   const now = useNow();
   const steer = canSteer(board, me);
@@ -69,27 +121,57 @@ export function PlaytestPanel({ board, me, session, send }: { board: BoardState;
   const mine = me ? pt?.responses.find((r) => r.memberId === me) : undefined;
   const answered = pt?.responses.filter((r) => r.done).length ?? 0;
   return (
-    <section className="section playtest" aria-labelledby={id}>
-      <h2 id={id}>Playtest{pt ? ` · version ${pt.version}` : ""}</h2>
-      {pt?.stage === "playing" && (
-        <>
-          <p>
-            Everyone plays the same frozen version.{" "}
-            <a className="button play-version" href={playHref(pt.playUrl)} target="_blank" rel="noopener">
-              Play version {pt.version}
-            </a>
-          </p>
+    <section className="section playtest play-stage" aria-labelledby={id} data-testid="play-stage">
+      {pt?.stage === "playing" ? (
+        <div className="play-hero">
+          <h2 id={id}>Playtest · version {pt.version}</h2>
+          <p>Everyone plays the same frozen version.</p>
+          <PrimaryAction className="play-cta" data-testid="play-big" onClick={() => play.playVersion(pt.version, pt.playUrl)}>
+            Play version {pt.version}
+          </PrimaryAction>
           <p className="hint" aria-live="polite">
-            {clock(pt.endsAt - now)} left, then your buddy asks two quick questions.
+            {clock(pt.endsAt - now)} left, then a quick fun check.
           </p>
-          {steer && (
-            <button type="button" className="secondary" onClick={() => send({ v, type: "playtest-end" })}>
-              End playtest
-            </button>
+          <div className="row">
+            <a className="play-tab" data-testid="play-version-link" href={playHref(pt.playUrl)} target="_blank" rel="noopener">
+              Open in a new tab
+            </a>
+            {steer && (
+              <button type="button" className="secondary" onClick={() => send({ v, type: "playtest-end" })}>
+                End playtest
+              </button>
+            )}
+          </div>
+        </div>
+      ) : canStart ? (
+        <div className="play-hero">
+          <h2 id={id}>Playtest</h2>
+          <p>Your game is built. Jump in, then playtest it together.</p>
+          <PrimaryAction className="play-cta" data-testid="play-big" onClick={play.playWorld}>
+            Play
+          </PrimaryAction>
+          {steer ? (
+            <div className="row playtest-start">
+              <label htmlFor={`${id}-min`}>Play for</label>
+              <select id={`${id}-min`} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
+                {[1, 3, 5, 10, 15].map((m) => (
+                  <option key={m} value={m}>
+                    {m} min
+                  </option>
+                ))}
+              </select>
+              <button type="button" data-testid="playtest-start" onClick={() => send({ v, type: "playtest-start", minutes })}>
+                Playtest
+              </button>
+            </div>
+          ) : (
+            !pt && <p className="hint">The host starts a playtest when everyone is ready.</p>
           )}
-        </>
+        </div>
+      ) : (
+        <h2 id={id}>Playtest{pt ? ` · version ${pt.version}` : ""}</h2>
       )}
-      {pt?.stage === "feedback" && !mine?.done && <FeedbackForm send={send} />}
+      {pt?.stage === "feedback" && !mine?.done && <FunCard send={send} version={pt.version} />}
       {(pt?.stage === "playing" || pt?.stage === "feedback") && mine?.done && <p className="thanks">Thanks, your feedback is in.</p>}
       {pt?.stage === "feedback" && (
         <p className="hint">
@@ -99,22 +181,6 @@ export function PlaytestPanel({ board, me, session, send }: { board: BoardState;
       {pt?.stage === "proposing" && <p className="hint">The Director is reading your notes…</p>}
       {pt?.stage === "failed" && pt.detail && <p className="hint">{pt.detail}</p>}
       {session.sprint && pt?.stage === "proposed" && (session.stage === "approval" || session.stage === "revising") && <SprintTasks board={board} session={session} />}
-      {canStart && steer && (
-        <div className="row playtest-start">
-          <label htmlFor={`${id}-min`}>Play for</label>
-          <select id={`${id}-min`} value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
-            {[1, 3, 5, 10, 15].map((m) => (
-              <option key={m} value={m}>
-                {m} min
-              </option>
-            ))}
-          </select>
-          <button type="button" onClick={() => send({ v, type: "playtest-start", minutes })}>
-            Playtest
-          </button>
-        </div>
-      )}
-      {canStart && !steer && !pt && <p className="hint">The host starts a playtest when everyone is ready.</p>}
     </section>
   );
 }
@@ -150,51 +216,25 @@ function SprintTasks({ board, session }: { board: BoardState; session: Session }
   );
 }
 
-/** Version history: play links and average fun; the host can roll back after a confirm. */
-export function VersionHistory({ board, me, session, send }: { board: BoardState; me?: string; session: Session; send: Send }) {
+/**
+ * UI-5: save points, not versions (spec 1.8): "v3 · Jumps higher · Ana · 8
+ * min ago · Rewind here". Rewind asks to confirm (naming what changes) and
+ * then uses T-16's rollback; only the host rewinds.
+ */
+export function VersionHistory({ board, me, session }: { board: BoardState; me?: string; session: Session; send: Send }) {
   const id = useId();
-  const [confirm, setConfirm] = useState<number>();
+  const play = usePlay();
   const versions = session.versions;
+  const now = useNow(30_000);
   if (!versions?.length) return null;
+  const current = versions.find((x) => x.current)?.n ?? versions.at(-1)!.n;
   const host = !!me && me === board.party.hostId;
-  const busy = session.stage === "building" || ["playing", "feedback", "proposing"].includes(session.playtest?.stage ?? "");
+  const can = canRewind(board, me, session);
   return (
-    <section className="section versions" aria-labelledby={id}>
-      <h2 id={id}>Versions</h2>
-      <ul>
-        {[...versions].reverse().map((ver) => (
-          <li key={ver.n} className={ver.current ? "current" : undefined}>
-            <a href={playHref(ver.playUrl)} target="_blank" rel="noopener">
-              Version {ver.n}
-            </a>
-            <span className="fun-avg">{ver.avgFun !== undefined ? ` · fun ${ver.avgFun.toFixed(1)} of 5` : " · no scores"}</span>
-            <span className="hint"> · {ver.notes} note{ver.notes === 1 ? "" : "s"}</span>
-            {ver.current && <span className="tag">current</span>}
-            {host && !ver.current && !busy && confirm !== ver.n && (
-              <button type="button" className="link" aria-label={`Roll back to version ${ver.n}`} onClick={() => setConfirm(ver.n)}>
-                Roll back
-              </button>
-            )}
-            {confirm === ver.n && (
-              <div className="confirm" role="alertdialog" aria-label={`Confirm roll back to version ${ver.n}`}>
-                <p>Roll the game back to version {ver.n}? Its files come back as a new change; you can roll forward again later.</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    send({ v, type: "rollback", version: ver.n, confirm: true });
-                    setConfirm(undefined);
-                  }}
-                >
-                  Yes, roll back
-                </button>
-                <button type="button" className="secondary" onClick={() => setConfirm(undefined)}>
-                  Cancel
-                </button>
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
+    <section className="section save-points-section" aria-labelledby={id} data-testid="save-points">
+      <h2 id={id}>Save points</h2>
+      <SavePointTimeline points={savePoints(board, versions, now)} current={current} onRewind={can ? (n) => play.askRewind(n) : undefined} />
+      <p className="hint">{host ? (can ? REWIND_NOTE : "You can rewind once the build or playtest is done.") : "The host can rewind to any save point."}</p>
     </section>
   );
 }

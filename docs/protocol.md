@@ -2250,6 +2250,18 @@ Agent state outside the Board (not saved; rebuilt by the server)
           "current": {
             "type": "boolean",
             "description": "The game's files are this version now"
+          },
+          "by": {
+            "description": "UI-5: the member who froze it (started the playtest)",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "what": {
+            "description": "UI-5: what changed since the version before, in plain words",
+            "type": "string",
+            "maxLength": 200
           }
         },
         "required": [
@@ -3396,6 +3408,24 @@ Client to server
           "type": "string",
           "minLength": 1,
           "maxLength": 4000
+        },
+        "tags": {
+          "description": "UI-5: the fun card's tag chips (additive)",
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "too-hard",
+              "too-easy",
+              "confusing",
+              "more"
+            ]
+          }
+        },
+        "more": {
+          "description": "UI-5 \"Say more\": keep the score and tags; the buddy asks what to change in chat (additive)",
+          "type": "boolean"
         }
       },
       "required": [
@@ -5003,6 +5033,18 @@ Server to client
                   "current": {
                     "type": "boolean",
                     "description": "The game's files are this version now"
+                  },
+                  "by": {
+                    "description": "UI-5: the member who froze it (started the playtest)",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_-]+$"
+                  },
+                  "what": {
+                    "description": "UI-5: what changed since the version before, in plain words",
+                    "type": "string",
+                    "maxLength": 200
                   }
                 },
                 "required": [
