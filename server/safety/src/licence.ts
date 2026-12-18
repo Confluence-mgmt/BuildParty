@@ -267,6 +267,8 @@ export function licenceReport(files: string[], read: (path: string) => Buffer | 
 
   // Files any model in the game loads as a picture (lower case: case-insensitive file systems).
   const pictures = new Set<string>();
+  /** True when some picture uri can't be matched reliably: then no .bin is skipped. */
+  let anyPicture = false;
   for (const f of files) {
     if (!MODEL_EXT.test(f)) continue;
     const b = read(f);
@@ -274,7 +276,11 @@ export function licenceReport(files: string[], read: (path: string) => Buffer | 
     if (!m?.ok) continue;
     const dir = f.includes("/") ? f.slice(0, f.lastIndexOf("/") + 1) : "";
     // By file name, folded (case, "\\" or "/", "+" or space): any spelling a loader might resolve the same way.
-    for (const u of m.imageUris) pictures.add(fold(u));
+    for (const u of m.imageUris) {
+      // A "%" left after decoding is a malformed escape another decoder may read differently: fail closed.
+      if (u.includes("%")) anyPicture = true;
+      pictures.add(fold(u));
+    }
   }
 
   // 3. Every 3D model: sidecar, then a manifest line by hash, then its own metadata, else unknown.
@@ -294,7 +300,7 @@ export function licenceReport(files: string[], read: (path: string) => Buffer | 
     // spelling of the name (an image uri is checked as a file).
     const own = m.bufferUris
       .map((u) => normal(dir + u))
-      .filter((p): p is string => !!p && fileSet.has(p) && /\.bin$/i.test(p) && !pictures.has(fold(p)));
+      .filter((p): p is string => !!p && fileSet.has(p) && /\.bin$/i.test(p) && !anyPicture && !pictures.has(fold(p)));
     const sc = sidecars.get(f);
     const line = lineBySha.get(hashOf(f)!);
     if (sc) {
