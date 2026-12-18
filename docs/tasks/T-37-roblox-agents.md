@@ -20,6 +20,10 @@ against mocks, and stays off until Mike adds the keys.
 - The gates' non-visual branch: `server/gates/src/nonvisual.ts` and its
   tests, plus the one line in `server/gates/src/cli.ts` that picks it when
   the engine has no playtester (the T-35 leftover: it threw before)
+- `server/engines/roblox/luau-scan.ts` (shared Luau scanner, added in review)
+- Review fix to T-35's Lune runner: `tools/roblox/test.luau` and the
+  `step_test` line of `tools/roblox/check.sh` (a yielding spec ended the run
+  early and passed), with its test in `server/engines/roblox/adapter.test.ts`
 - Docs: `docs/features/roblox-agents.md`, decision 0037,
   `docs/progress/T-37.md`, the Roblox line in `docs/launch.md`
 

@@ -106,7 +106,18 @@ step_analyze() {
   printf '%s\n' "$log" | grep -v '^\[\(INFO\|WARN\)\]' || true
   return $rc
 }
-step_test() { "$BIN/lune" run "$HERE/test.luau" "$GAME"; }
+# test.luau writes the done file only after every spec ran: a spec that yields the main thread makes
+# Lune exit 0 early, so exit 0 without "done <passed> 0" is a failure.
+step_test() {
+  local done="$OUT/.test-done"
+  rm -f "$done"
+  "$BIN/lune" run "$HERE/test.luau" "$GAME" "$done" || return 1
+  if ! grep -Eq '^done [0-9]+ 0$' "$done" 2>/dev/null; then
+    echo "lune: the test run stopped before its end (a spec yielded or exited)"
+    return 1
+  fi
+  rm -f "$done"
+}
 step_build() {
   local tmp="$OUT/.tmp-$NAME.rbxl"
   rm -f "$tmp"

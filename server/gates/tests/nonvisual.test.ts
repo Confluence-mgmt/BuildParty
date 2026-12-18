@@ -244,6 +244,16 @@ end
       const [h] = findRemoteHandlers(decoy + shadow, "s.server.luau");
       assert.deepEqual(h.unchecked, [UNREAD], shadow);
     }
+    // Sixth review: a global can be rebound through getfenv (here or from another module), and a local in a block is out of sight.
+    const checkedBody = `(player, item)\n\tif typeof(item) ~= "number" then\n\t\treturn\n\tend\nend\n`;
+    for (const rebind of [
+      `function onBuy${checkedBody}require(script.Parent.Setup)()\nRemote.OnServerEvent:Connect(onBuy)\n`,
+      `function onBuy${checkedBody}getfenv()["on" .. "Buy"] = function(player, item)\n\tplayer.leaderstats.Coins.Value += item\nend\nRemote.OnServerEvent:Connect(onBuy)\n`,
+      `do\n\tlocal function onBuy${checkedBody.replace(/\n(?=.)/g, "\n\t")}end\ngetfenv().onBuy = function(player, item)\n\tplayer.leaderstats.Coins.Value += item\nend\nRemote.OnServerEvent:Connect(onBuy)\n`,
+    ]) {
+      const [h] = findRemoteHandlers(rebind, "s.server.luau");
+      assert.deepEqual(h.unchecked, [UNREAD], rebind);
+    }
     // One handler hooked to two remotes is still read.
     const shared = `${decoy}A.OnServerEvent:Connect(onBuy)\nB.OnServerEvent:Connect(onBuy)\n`;
     assert.deepEqual(findRemoteHandlers(shared, "s.server.luau").map((h) => h.unchecked), [[], []]);
@@ -457,7 +467,9 @@ describe("collectEvidence", () => {
     const log = join(g.out, "checks.log");
     writeFileSync(log, SAMPLE_LOG);
     const e = collectEvidence(g.game, { ok: false, steps: [{ name: "roblox-build", ok: true }], logPath: log, logTail: "", durationMs: 1 }, g.out);
-    assert.equal(e.tests.length, 2, "the load failure names a spec file that does not exist: dropped");
+    const unreported = (t: { detail?: string }) => /never reported/.test(t.detail ?? "");
+    assert.equal(e.tests.filter((t) => !unreported(t)).length, 2, "the load failure names a spec file that does not exist: dropped");
+    assert.ok(e.tests.filter(unreported).every((t) => !t.ok), "declared tests the log never reports count as failed");
     assert.ok(e.findings.analyze[0].includes("TypeError"));
     assert.ok(!e.remotes.some((r) => r.file.endsWith(".client.luau")));
     assert.deepEqual(e.tree, [], "no sourcemap: no tree");
@@ -479,9 +491,14 @@ describe("collectEvidence", () => {
       "roblox-test: ok",
     ].join("\n"));
     const e = collectEvidence(g.game, { ok: true, steps: [{ name: "roblox-build", ok: true }], logPath: log, logTail: "", durationMs: 1 }, g.out);
-    assert.deepEqual(e.tests.map((t) => [t.name.split(" > ").pop(), t.ok]), [
+    const reported = e.tests.filter((t) => !/never reported/.test(t.detail ?? ""));
+    assert.deepEqual(reported.map((t) => [t.name.split(" > ").pop(), t.ok]), [
       ["allows exactly one extra jump after the pad", true], ["moves to the next checkpoint only", false], ["tests/Course.spec.luau (could not load)", false],
     ]);
+    // Sixth review: a declared test the runner never reported (the run stopped early) is a failure, not silence.
+    const missing = e.tests.filter((t) => /never reported/.test(t.detail ?? ""));
+    assert.ok(missing.length > 0 && missing.every((t) => !t.ok));
+    assert.ok(missing.some((t) => t.name.endsWith("spaces the platforms by the gap")));
     assert.equal(e.unverifiedTests, 2, "the invented test and the printed PASS load line");
     assert.ok(e.specs!.some((x) => x.file === "tests/DoubleJump.spec.luau" && /canJump\(2, true\)/.test(x.source)), "the reviewer sees the spec source");
   });

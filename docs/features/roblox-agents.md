@@ -40,17 +40,21 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
   - Files come from the build's sourcemap (what ships: every Script and
     ModuleScript file), symlinks never followed. A handler the scan can't
     follow (a handler from another module, `local ev = r.OnServerEvent`,
-    `r["OnServerEvent"]`), and a named handler that is defined more than
-    once, defined after the `Connect`, or whose name appears anywhere else
-    in the file (a parameter, a `local a, b =` list, a `for` variable, a
-    call) except its hookups, is listed as "could not be read", never as
-    checked. Fields like `M.onBuy` never count as the handler `onBuy`. Unchecked and unreadable handlers are listed first; past 40 the
+    `r["OnServerEvent"]`), is listed as "could not be read", never as
+    checked. A named handler is read only when it is a top-level
+    `local function name(` or `local name = function(`, defined once,
+    before its hookup, and the name appears nowhere else in the file (no
+    parameter, `local a, b =` list, `for` variable or call); a global can
+    be rebound through `getfenv` without naming it. Fields like `M.onBuy`
+    never count as the handler `onBuy`. Unchecked and unreadable handlers are listed first; past 40 the
     list says how many were cut. `if` expressions don't open a block.
   - A client argument counts as checked when the body compares `typeof(x)`
     or `type(x)` (or asserts it), calls `tonumber(x)`, a `t.*(x)` checker,
     `x:IsA(`, `table.find(..., x)`, a `validate...`/`assertX...`/`checkX...`/
     `isX...` helper with it, or looks it up in an UPPER_CASE table
     (`PRICES[x]`).
+  - A test a spec declares that the runner never reported counts as
+    failed (the run stopped early).
   - Test lines are kept only when a spec declares that name (literal
     `describe`/`it` strings), once each; a name reported twice is shown as
     failing. The spec sources go to the reviewer too.
@@ -126,6 +130,10 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
   if-expression) is shown as unreadable. A
   validation done in a helper the heuristic doesn't recognize shows as
   "unchecked" (the stand-in reviewer then rejects it).
+- The Lune runner (`tools/roblox/test.luau`, fixed here) parses every
+  spec alone before running any, and `check.sh` passes the test step only
+  when the runner wrote its done file at the very end: a spec that yields
+  the main thread used to end the run early with exit 0.
 - The bundle's `blocksBalance` pre-check is a scanner and rare forms (`;`
   in a table, a number ending in `.`) can fool it; the guarantee is the
   passing Lune test step `runSpecsInPlace` requires.

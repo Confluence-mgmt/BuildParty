@@ -27,8 +27,9 @@ local serde = require("@lune/serde")
 local mock = require("./mock/roblox")
 
 local gameDir = process.args[1]
+local doneFile = process.args[2]
 if not gameDir or gameDir == "" then
-	print("usage: lune run tools/roblox/test.luau <game folder>")
+	print("usage: lune run tools/roblox/test.luau <game folder> [done file]")
 	process.exit(2)
 end
 gameDir = string.gsub(gameDir, "/+$", "")
@@ -342,7 +343,26 @@ end
 local specs = findSpecs("", {})
 if #specs == 0 then
 	print("lune: no *.spec.luau files in " .. gameDir .. " (nothing to test)")
+	if doneFile then
+		fs.writeFile(doneFile, "done 0 0\n")
+	end
 	process.exit(0)
+end
+
+-- Every spec must parse on its own before any spec code runs (T-37): a spec that yields or exits early
+-- must not keep later specs from being checked, and a spec that does not parse alone could close its
+-- wrapper in the in-place bundle (server/engines/roblox/opencloud/bundle.ts).
+local unparsed = 0
+for _, spec in specs do
+	local ok, err = pcall(compile, spec, baseEnv())
+	if not ok then
+		unparsed += 1
+		print(string.format("FAIL %s (could not load): %s", spec, tostring(err)))
+	end
+end
+if unparsed > 0 then
+	print(string.format("lune: 0 passed, %d failed (specs that do not parse)", unparsed))
+	process.exit(1)
 end
 
 local passed, failed = 0, 0
@@ -388,4 +408,9 @@ for _, spec in specs do
 end
 
 print(string.format("lune: %d passed, %d failed", passed, failed))
+-- The done file (argument 2) proves the run reached its end: a spec that yields the main thread makes
+-- Lune exit 0 without getting here. Specs have no fs or process, so they cannot write it.
+if doneFile then
+	fs.writeFile(doneFile, string.format("done %d %d\n", passed, failed))
+end
 process.exit(if failed > 0 then 1 else 0)

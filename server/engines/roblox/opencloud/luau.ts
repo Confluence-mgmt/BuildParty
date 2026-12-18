@@ -55,7 +55,7 @@ const TASK_PATH = /^universes\/\d+\/places\/\d+(\/versions\/\d+)?\/luau-executio
 
 /**
  * Run gameDir's specs inside the test place, using placeFile (the game built by RobloxAdapter.export). Off without keys.
- * `checked` is the engine check of this same game copy: it must include a passing `roblox-test` step, where Lune
+ * `checked` is the engine check of this same game copy, unchanged since: it must include a passing `roblox-test` step, where Lune
  * loaded every spec alone through the real Luau parser. Only then is each spec known to be a well-formed chunk that
  * cannot close its wrapper function in the bundle (the bundle's own balance check is a scanner, not a parser).
  */

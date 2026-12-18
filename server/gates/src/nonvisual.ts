@@ -203,6 +203,17 @@ function indentedInside(code: string, fnStart: number, end: number): boolean {
   return true;
 }
 
+/** How many blocks are open at index i of blanked code. */
+function depthAt(code: string, i: number): number {
+  const re = /\b(function|if|do|repeat|end|until)\b/g;
+  let depth = 0;
+  for (let m = re.exec(code); m && m.index < i; m = re.exec(code)) {
+    if (m[1] === "if" && exprIf(code, m.index)) continue;
+    depth += m[1] === "end" || m[1] === "until" ? -1 : 1;
+  }
+  return depth;
+}
+
 function paramNames(list: string): string[] {
   return list
     .split(",")
@@ -264,7 +275,7 @@ export function findRemoteHandlers(src: string, file: string): RemoteHandler[] {
   const unread = (remote: string, kind: RemoteHandler["kind"], at: number, why: string) =>
     out.push({ remote, kind, file, line: lineOf(at), params: [], unchecked: [UNREAD], source: `${why}\n${lineText(at)}` });
   /**
-   * A named handler: `local function name(` / `function name(` / `name = function(`. It must be the
+   * A named handler: `local function name(` / `local name = function(` at the file's top level. It must be the
    * only binding of that name in the file (no second definition, no other assignment, no field
    * `M.name`), the name may appear nowhere else but in handler hookups, and it must come before
    * the use; otherwise which function runs is unclear.
@@ -289,6 +300,11 @@ export function findRemoteHandlers(src: string, file: string): RemoteHandler[] {
     }
     if (b.start < 0 || b.params === undefined) return `(the handler ${name} is not a function defined in this file)`;
     if (b.at > before) return `(the handler ${name} is defined after it is connected)`;
+    // Only a top-level local is safe: a global can be rebound through getfenv/setfenv (also from another
+    // module) without naming it, and a local inside a block is out of the hookup's sight.
+    const local = /\blocal\s+(?:function\s+)?$/.test(code.slice(Math.max(0, defAt - 40), defAt));
+    if (!local) return `(the handler ${name} is not a local: a global can be rebound through getfenv without naming it)`;
+    if (depthAt(code, b.at) !== 0) return `(the handler ${name} is defined inside a block, not at the file's top level)`;
     return { start: b.start, params: paramNames(b.params) };
   };
   const remoteExpr = "([A-Za-z_][\\w.:]*(?:\\[[^\\]]*\\])*(?:\\s*\\([^)]*\\))?)";
@@ -449,6 +465,11 @@ export function collectEvidence(copyDir: string, build: CheckResult, buildOutDir
     return declared.names.has(t.name) || loadFailure(t);
   }).map((t) => (seen.get(t.name)! > 1 ? { name: t.name, ok: false, detail: "reported more than once (output was printed into the test log)" } : t));
   const unverified = parsed.tests.filter((t) => !declared.names.has(t.name) && !loadFailure(t)).length;
+  // A declared test the runner never reported did not run (the run stopped early, or the spec never loaded).
+  const reported = new Set(parsed.tests.map((t) => t.name));
+  for (const name of [...declared.names].sort()) {
+    if (!reported.has(name)) tests.push({ name, ok: false, detail: "declared in a spec but never reported by the runner (it did not run)" });
+  }
   const sm = join(buildOutDir, "sourcemap.json");
   const map = existsSync(sm) ? readJson(sm) : undefined;
   const skipped: string[] = [];
