@@ -49,7 +49,8 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
     never count as the handler `onBuy`. The name must be the whole hookup
     (`Connect(onBuy)`, `OnServerInvoke = onBuy` alone on its line), and an
     inline `OnServerInvoke = function ... end` must end its line: forms
-    like `onBuy and function ... end` or `onBuy()` are unreadable. Unchecked and unreadable handlers are listed first; past 40 the
+    like `onBuy and function ... end` or `onBuy()` are unreadable, and so
+    is a `local onBuy = function ... end` with anything after its `end`. Unchecked and unreadable handlers are listed first; past 40 the
     list says how many were cut. `if` expressions don't open a block.
   - A client argument counts as checked when the body compares `typeof(x)`
     or `type(x)` (or asserts it), calls `tonumber(x)`, a `t.*(x)` checker,

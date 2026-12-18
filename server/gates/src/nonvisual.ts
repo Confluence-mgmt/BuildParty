@@ -304,6 +304,9 @@ export function findRemoteHandlers(src: string, file: string): RemoteHandler[] {
     // module) without naming it, and a local inside a block is out of the hookup's sight.
     const local = /\blocal\s+(?:function\s+)?$/.test(code.slice(Math.max(0, defAt - 40), defAt));
     if (!local) return `(the handler ${name} is not a local: a global can be rebound through getfenv without naming it)`;
+    if (b.start !== b.at && !/^[ \t]*(?:;|\n|$)/.test(code.slice(blockEnd(code, b.start)))) {
+      return `(the handler ${name} is not a plain function expression: something follows its end)`;
+    }
     if (depthAt(code, b.at) !== 0) return `(the handler ${name} is defined inside a block, not at the file's top level)`;
     return { start: b.start, params: paramNames(b.params) };
   };

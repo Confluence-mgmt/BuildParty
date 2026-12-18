@@ -267,6 +267,13 @@ end
       assert.ok(hs.length > 0 && hs.every((h) => h.unchecked.includes(UNREAD) || h.unchecked.includes("item")), hook);
       assert.ok(hs.some((h) => h.unchecked.includes(UNREAD)), hook);
     }
+    // Eighth review: `local h = function ... end and function ... end` binds the second function.
+    const both = `local onBuy = function(player, item)\n\tif typeof(item) ~= "number" then\n\t\treturn\n\tend\nend and function(player, item)\n\treturn item\nend\n`;
+    for (const hook of ["Remote.OnServerEvent:Connect(onBuy)\n", "Remote.OnServerInvoke = onBuy\n"]) {
+      assert.deepEqual(findRemoteHandlers(both + hook, "s.server.luau")[0].unchecked, [UNREAD], hook);
+    }
+    const plain = `local onBuy = function(player, item)\n\tif typeof(item) ~= "number" then\n\t\treturn\n\tend\nend\nRemote.OnServerEvent:Connect(onBuy)\n`;
+    assert.deepEqual(findRemoteHandlers(plain, "s.server.luau")[0].unchecked, []);
     // One handler hooked to two remotes is still read.
     const shared = `${decoy}A.OnServerEvent:Connect(onBuy)\nB.OnServerEvent:Connect(onBuy)\n`;
     assert.deepEqual(findRemoteHandlers(shared, "s.server.luau").map((h) => h.unchecked), [[], []]);
