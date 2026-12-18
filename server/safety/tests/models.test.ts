@@ -343,7 +343,7 @@ test("review round 2: only a .bin never used as a picture skips the check; .tga,
   const plus = await checks(new FakeSafetyClassifier([])).run(game({ "m/a.gltf": gl({ buffers: [{ uri: "t%20x.bin" }] }), "m/t x.bin": ktx2, "m/b.gltf": gl({ images: [{ uri: "t+x.bin" }] }) }));
   assert.ok(plus.issues.some((i) => i.field === "m/t x.bin"), JSON.stringify(plus.issues));
   // A malformed "%" escape in any picture uri: no .bin is skipped.
-  for (const [buf, pic] of [["M1.bin", "%M1.bin"], ["t.bin", "t.bin%ZZ"]]) {
+  for (const [buf, pic] of [["M1.bin", "%M1.bin"], ["t.bin", "t.bin%ZZ"], ["t.bin", "t.bin?x=1"], ["t.bin", "t.bin#a"], ["t.bin", "t.bin."], ["t.bin", "t.bin "]]) {
     const r = await checks(new FakeSafetyClassifier([])).run(game({ "m/a.gltf": gl({ buffers: [{ uri: buf }], images: [{ uri: pic, mimeType: "image/ktx2" }] }), [`m/${buf}`]: ktx2 }));
     assert.ok(r.issues.some((i) => i.field === `m/${buf}`), `${pic}: ${JSON.stringify(r.issues)}`);
   }

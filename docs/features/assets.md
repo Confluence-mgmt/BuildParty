@@ -106,7 +106,8 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   skipped only when it is a `.bin` loaded as a buffer (never as a
   picture by any model in the game, matched by file name in any case
   or spelling: `./`, `../`, `\`, percent-encoding, `+`; a malformed `%`
-  escape in any picture uri means no `.bin` in the game is skipped) and its bytes are neither a
+  escape, a `?` or `#`, or a trailing dot or space in any picture uri
+  means no `.bin` in the game is skipped) and its bytes are neither a
   picture nor text; anything else a
   uri names (a script, a `.tga`, a `.res`, a KTX2 picture) is read as an
   ordinary file, so unreadable ones are still refused. Decision

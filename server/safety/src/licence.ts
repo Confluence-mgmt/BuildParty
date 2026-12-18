@@ -277,8 +277,9 @@ export function licenceReport(files: string[], read: (path: string) => Buffer | 
     const dir = f.includes("/") ? f.slice(0, f.lastIndexOf("/") + 1) : "";
     // By file name, folded (case, "\\" or "/", "+" or space): any spelling a loader might resolve the same way.
     for (const u of m.imageUris) {
-      // A "%" left after decoding is a malformed escape another decoder may read differently: fail closed.
-      if (u.includes("%")) anyPicture = true;
+      // A "%" left after decoding (malformed escape), a query or fragment, or a trailing dot or space:
+      // another loader or file system may resolve it to a .bin we would skip, so fail closed.
+      if (/[%?#]|[. ]$/.test(u)) anyPicture = true;
       pictures.add(fold(u));
     }
   }
