@@ -161,6 +161,9 @@ var _banner_label: Label
 var _banner_button: Button
 var _banner_text := ""
 var _banner_hide_at := -1
+## A server peer that said goodbye to everyone: polled, then closed at _parked_until.
+var _parked_peer: MultiplayerPeer
+var _parked_until := -1
 
 
 func _ready() -> void:
@@ -445,16 +448,23 @@ func start_offline() -> void:
 
 ## Close the connection or stop the server.
 func leave() -> void:
+	_close_parked_peer()
 	var old := multiplayer.multiplayer_peer
-	if _mode == "server" and old != null and not (old is OfflineMultiplayerPeer):
-		# T-20d: the world closes on purpose: say goodbye, so clients do not reconnect.
+	var park := false
+	if _mode == "server" and old != null and not (old is OfflineMultiplayerPeer) and not _players.is_empty():
+		# T-20d: the world closes on purpose: say goodbye, so clients do not
+		# reconnect, and close BYE_CLOSE_S later (polled meanwhile), so the
+		# goodbye arrives on its own and not in the same read as the close.
 		for peer_id in _players:
 			_say_bye(peer_id, "world closed")
-		old.poll()  # flush the goodbyes before the sockets close
+		park = true
 	if is_server():
 		for peer_id in _players.duplicate():
 			_remove_player(peer_id)
-	if old != null and not (old is OfflineMultiplayerPeer):
+	if park:
+		_parked_peer = old
+		_parked_until = Time.get_ticks_msec() + int(BYE_CLOSE_S * 1000.0)
+	elif old != null and not (old is OfflineMultiplayerPeer):
 		old.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	multiplayer.auth_callback = Callable()
@@ -974,8 +984,20 @@ func _wants_reconnect_join() -> bool:
 	return v != null and String(v) == "1"
 
 
+func _close_parked_peer() -> void:
+	if _parked_peer != null:
+		_parked_peer.close()
+		_parked_peer = null
+		_parked_until = -1
+
+
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
+	if _parked_peer != null:
+		if now >= _parked_until:
+			_close_parked_peer()
+		else:
+			_parked_peer.poll()
 	if _banner_hide_at >= 0 and now >= _banner_hide_at:
 		_set_banner("")
 	if _mode != "client":

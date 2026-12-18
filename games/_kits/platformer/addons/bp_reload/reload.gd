@@ -53,6 +53,7 @@ const REQUEST_POLL := 0.1
 const STATUS_EVERY := 0.25
 const MAX_CATCH_UPS := 3
 const OVERLAY_TEXT := "world updating..."
+const NEW_VERSION_TEXT := "a new version of this game is out: restart it to keep playing"
 const WORLD_GROUP := &"bp_world_state"
 
 var base := "base"
@@ -92,6 +93,8 @@ var _lost_tries := 0
 const MAX_LOST_TRIES := 120  # 60 s of reconnect tries after a lost server
 var _prepared := {}  # patch id -> local .pck path
 var _awaiting_restart := false
+## T-20d: the world runs a build this client has no copy of (it keeps reconnecting a while).
+var _other_base := false
 var _reconnect_in := -1.0
 var _catch_ups := 0
 var _since_status := 0.0
@@ -137,7 +140,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	Net.connected.connect(_on_connected)
 	Net.disconnected.connect(_on_lost)
-	Net.connection_failed.connect(func(_reason: String) -> void: _on_lost())
+	Net.connection_failed.connect(func(reason: String) -> void: _on_lost(reason))
 	Net.player_left.connect(_on_player_left)
 
 
@@ -573,6 +576,9 @@ func _restarting(new_base: String) -> void:
 	print("Reload: the world restarts on %s" % new_base)
 	_awaiting_restart = true
 	_show_overlay(OVERLAY_TEXT)
+	# T-20d: Net reconnects when the connection goes; an announced restart is back soon.
+	if Net.has_method("expect_restart"):
+		Net.expect_restart()
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -589,6 +595,7 @@ func _version(info: Dictionary) -> void:
 	var theirs: Array = server_patches.map(func(p: Variant) -> String: return str(p.get("id", "")) if p is Dictionary else "")
 	if mine == theirs:
 		_awaiting_restart = false
+		_other_base = false
 		_catch_ups = 0
 		_hide_overlay()
 		return
@@ -642,8 +649,19 @@ func _on_connected(_id: int) -> void:
 	_hello.rpc_id(1, base, version().patches)
 
 
-func _on_lost() -> void:
+func _on_lost(reason: String = "") -> void:
 	if Net.is_server():
+		return
+	# T-20d: Net reconnects a lost world itself (backoff, fresh tickets). It
+	# gets here only when it gave up ("world down": its banner says so) or the
+	# server said goodbye: stop, and leave the words to Net (or to the "new
+	# version" overlay when the world went on to a build this client lacks).
+	var net_phase := str(Net.status().get("phase", "")) if Net.has_method("status") else ""
+	if reason == "world down" or net_phase == "left":
+		_awaiting_restart = false
+		_reconnect_in = -1.0
+		if not _other_base:
+			_hide_overlay()
 		return
 	# Expected (a restart, a catch-up) or not (a lost _restarting, a crash):
 	# a client of a Reload server keeps trying for a while.
@@ -714,13 +732,21 @@ static func _web_restart_js(old_base: String, new_base: String) -> String:
 ## base); a desktop client restarts itself on <reload-bases>/<base>/.
 func _restart_client(new_base: String) -> void:
 	_show_overlay(OVERLAY_TEXT)
+	var dir := bases_dir.path_join(new_base)
+	if not OS.has_feature("web") and (bases_dir.is_empty() or not FileAccess.file_exists(dir.path_join("project.godot"))):
+		_show_overlay(NEW_VERSION_TEXT)
+		_other_base = true
+		# T-20d: a restart that fails rolls the world back to this client's
+		# build (T-20c): keep reconnecting a while instead of leaving for good.
+		if Net.has_method("reconnect") and Net.reconnect("the world runs build %s" % new_base, NEW_VERSION_TEXT):
+			return
+		Net.leave()
+		return
 	Net.leave()
 	if OS.has_feature("web"):
+		# T-20d: the new page's first join keeps trying until the world is back.
+		JavaScriptBridge.eval("try{sessionStorage.setItem('bp-reconnect','1')}catch(e){}")
 		JavaScriptBridge.eval(_web_restart_js(base, new_base))
-		return
-	var dir := bases_dir.path_join(new_base)
-	if bases_dir.is_empty() or not FileAccess.file_exists(dir.path_join("project.godot")):
-		_show_overlay("a new version of this game is out: restart it to keep playing")
 		return
 	var args: Array[String] = []
 	var engine_args := OS.get_cmdline_args()
@@ -752,9 +778,11 @@ func _restart_client(new_base: String) -> void:
 	args.append_array(["--path", ProjectSettings.globalize_path(dir)])
 	args.append("--")
 	for a in OS.get_cmdline_user_args():
-		if not a.begins_with("--reload-base="):
+		if not a.begins_with("--reload-base=") and a != "--reconnect":
 			args.append(a)
 	args.append("--reload-base=" + new_base)
+	# T-20d: the restarted client's first join keeps trying until the world is back.
+	args.append("--reconnect")
 	print("Reload: restarting on base %s: %s" % [new_base, " ".join(args)])
 	OS.set_restart_on_exit(true, PackedStringArray(args))
 	get_tree().quit()
