@@ -76,9 +76,10 @@ class GodotCacheTest(unittest.TestCase):
             for name, block in jobs(wf.read_text()).items():
                 # scripts/ci/apt-install.sh (T-15c) installs apt packages, not Godot;
                 # changes.py and gate.py (T-15e) read file lists and job results.
-                # test_shard.py runs make test, so it still counts.
+                # test_shard.py runs make test, so it still counts. ci_hold.py
+                # (T-15i) only calls the GitHub API.
                 uses_godot = re.search(
-                    r"scripts/ci/(?!apt-install\.sh|changes\.py|gate\.py)|make (test|harness)", block)
+                    r"scripts/ci/(?!apt-install\.sh|changes\.py|gate\.py|ci_hold\.py)|make (test|harness)", block)
                 if not uses_godot:
                     continue
                 with self.subTest(workflow=wf.name, job=name):

@@ -850,9 +850,20 @@ installs it (the same line T-37's PR 101 carries, so the two merge cleanly).
 
 ## T-15i: guard main and give urgent CI runs every runner
 
-### In progress
+### Done
 
-Task file committed; main-guard, priority switch and restart in this PR.
+T-15i (T-15i PR): a red main no longer leaves the fix PR queued behind
+doomed runs. `main-guard.yml` runs the fast checks (docs, lint, test shard
+`py`) on every push to `main`; on failure, or when the full `ci` on `main`
+fails twice (one re-run of its failed jobs rules out a flake), it cancels
+every open PR's `ci` run and opens one `main-red` issue with the failing
+check and a log excerpt. When main is green again it closes the issue and
+dispatches a fresh `ci` (on the PR's new merge commit, via new `ci.yml`
+dispatch inputs) for every held PR and every PR that failed while red.
+The `priority` label (`ci-priority.yml`) cancels every other PR's run and
+restarts them when the priority PR is done. Runbook in
+`docs/features/ci.md` "Main guard and priority"; decision 0015i.
+`tests/test_main_guard.py` covers it against a fake GitHub API.
 
 <!-- docs/progress/T-16.md -->
 
