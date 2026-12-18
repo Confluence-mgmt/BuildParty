@@ -63,8 +63,9 @@ Roblox account and Open Cloud keys that Mike has not added.
   Spec code shares the script, so the runner is built first, in a closure
   that captures its builtins before any spec exists and keeps its state
   and a per-run report nonce (which the adapter checks) out of the specs'
-  sight. Specs that don't balance their blocks are refused, and in-place
-  runs follow the Lune test step, whose real parser loads each spec alone.
+  sight. In-place runs require a passing Lune test step on the same copy
+  (its real parser loads each spec alone, so none can close its wrapper);
+  a scanner pre-check refuses obviously unbalanced specs.
 - **Retries:** 429 and 5xx retry up to 4 times with backoff from 1 s,
   honouring `Retry-After` (the Luau Execution docs' advice). Errors never
   include the key.

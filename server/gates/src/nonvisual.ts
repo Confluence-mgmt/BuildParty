@@ -266,7 +266,8 @@ export function findRemoteHandlers(src: string, file: string): RemoteHandler[] {
   /**
    * A named handler: `local function name(` / `function name(` / `name = function(`. It must be the
    * only binding of that name in the file (no second definition, no other assignment, no field
-   * `M.name`) and come before the use; otherwise which function runs is unclear.
+   * `M.name`), the name may appear nowhere else but in handler hookups, and it must come before
+   * the use; otherwise which function runs is unclear.
    */
   const named = (name: string, before: number): { start: number; params: string[] } | string => {
     const v = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -278,6 +279,14 @@ export function findRemoteHandlers(src: string, file: string): RemoteHandler[] {
     if (all.length === 0) return `(the handler ${name} is not a function defined in this file)`;
     if (all.length > 1) return `(the handler ${name} is bound ${all.length} times in this file: which one runs is unclear)`;
     const [b] = all;
+    // Every other bare use of the name (a parameter, a name in a local list, a for variable, a call)
+    // could rebind or shadow it: only the definition and handler hookups may mention it.
+    const defAt = b.start === b.at ? code.indexOf(name, b.at + "function".length) : b.at;
+    const hookup = /(?:\.\s*OnServerEvent\s*:\s*(?:Connect|Once|ConnectParallel)\s*\(\s*|\.\s*OnServerInvoke\s*=\s*)$/;
+    for (const m of code.matchAll(new RegExp(`(?<![\\w.:])${v}(?![\\w])`, "g"))) {
+      if (m.index === defAt || hookup.test(code.slice(Math.max(0, m.index! - 80), m.index))) continue;
+      return `(the name ${name} is also used on line ${lineOf(m.index!)}, which may rebind or shadow the handler)`;
+    }
     if (b.start < 0 || b.params === undefined) return `(the handler ${name} is not a function defined in this file)`;
     if (b.at > before) return `(the handler ${name} is defined after it is connected)`;
     return { start: b.start, params: paramNames(b.params) };

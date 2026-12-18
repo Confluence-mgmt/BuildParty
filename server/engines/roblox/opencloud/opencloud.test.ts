@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { REPO_ROOT } from "../../../harness/src/checks.ts";
+import type { CheckResult } from "../../types.ts";
 import { robloxEngine } from "../adapter.ts";
 import { bundleSpecs, scriptPaths } from "./bundle.ts";
 import { OpenCloudClient, type HttpFetch } from "./client.ts";
@@ -18,6 +19,8 @@ import { openCloudStatus, publishPlace, runSpecsInPlace } from "./index.ts";
 import { parseReport } from "./luau.ts";
 
 const OBBY = join(REPO_ROOT, "server/gates/tests/fixtures/roblox-obby");
+/** A passing engine check of the game (what the gates' build step returns). */
+const CHECKED: CheckResult = { ok: true, steps: ["project", "lint", "format", "analyze", "test", "build"].map((n) => ({ name: `roblox-${n}`, ok: true })), logPath: "", logTail: "", durationMs: 0 };
 const tmp = mkdtempSync(join(tmpdir(), "bp-opencloud-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 const place = join(tmp, "obby.rbxl");
@@ -65,7 +68,7 @@ describe("Open Cloud keys", () => {
     const pub = await publishPlace(place, { env: {}, fetch: m.fetch });
     assert.equal(pub.status, "skipped");
     assert.deepEqual(pub.status === "skipped" && pub.missing, ["ROBLOX_API_KEY", "ROBLOX_UNIVERSE_ID", "ROBLOX_PLACE_ID"]);
-    const run = await runSpecsInPlace(OBBY, place, { env: { ROBLOX_API_KEY: "k", ROBLOX_UNIVERSE_ID: "1" }, fetch: m.fetch });
+    const run = await runSpecsInPlace(OBBY, place, CHECKED, { env: { ROBLOX_API_KEY: "k", ROBLOX_UNIVERSE_ID: "1" }, fetch: m.fetch });
     assert.equal(run.status, "skipped");
     assert.match(run.status === "skipped" ? run.reason : "", /missing ROBLOX_TEST_PLACE_ID.*Needs Mike/);
     assert.equal(m.calls.length, 0);
@@ -169,7 +172,14 @@ describe("in-place Luau test runs (mocked HTTP)", () => {
       [`GET /cloud/v2/${task}`, () => ({ body: { path: task, state: "PROCESSING" } })],
       [`GET /cloud/v2/${task}`, () => ({ body: { path: task, state: "COMPLETE", output: { results: [signed(posted!, report)] } } })],
     ]);
-    const r = await runSpecsInPlace(OBBY, place, { env: KEYS, fetch: m.fetch, sleep: noSleep });
+    // Without a passing Lune test step (the real parser's check of every spec) nothing is sent.
+    for (const checked of [{ ...CHECKED, ok: false }, { ...CHECKED, steps: CHECKED.steps.filter((x) => x.name !== "roblox-test") }]) {
+      const refused = await runSpecsInPlace(OBBY, place, checked, { env: KEYS, fetch: m.fetch, sleep: noSleep });
+      assert.equal(refused.status, "error");
+      assert.match(refused.status === "error" ? refused.reason : "", /Lune test step/);
+    }
+    assert.equal(m.calls.length, 0);
+    const r = await runSpecsInPlace(OBBY, place, CHECKED, { env: KEYS, fetch: m.fetch, sleep: noSleep });
     assert.equal(r.status, "passed", JSON.stringify(r));
     assert.equal(r.status === "passed" && r.version, 9);
     assert.equal(r.status === "passed" && r.skipped, 1);
@@ -189,20 +199,20 @@ describe("in-place Luau test runs (mocked HTTP)", () => {
       [`GET /cloud/v2/${task}/logs`, () => ({ body: { luauExecutionSessionTaskLogs: [{ messages: ["boom at line 3"] }] } })],
       [`GET /cloud/v2/${task}`, () => ({ body: { path: task, state: "FAILED", error: { code: "SCRIPT_ERROR", message: "attempt to index nil" } } })],
     ]);
-    const r = await runSpecsInPlace(OBBY, place, { env: KEYS, fetch: m.fetch, sleep: noSleep });
+    const r = await runSpecsInPlace(OBBY, place, CHECKED, { env: KEYS, fetch: m.fetch, sleep: noSleep });
     assert.deepEqual(r, { status: "error", reason: "the in-place test run failed: SCRIPT_ERROR attempt to index nil", logs: ["boom at line 3"] });
     const f = mockCloud([
       ...upload(),
       ["POST /cloud/v2/", (c) => ({ body: { path: task, state: "COMPLETE", output: { results: [signed(c, { passed: 1, failed: 1, tests: [] })] } } })],
     ]);
-    const r2 = await runSpecsInPlace(OBBY, place, { env: KEYS, fetch: f.fetch, sleep: noSleep });
+    const r2 = await runSpecsInPlace(OBBY, place, CHECKED, { env: KEYS, fetch: f.fetch, sleep: noSleep });
     assert.equal(r2.status, "failed");
     const forged = mockCloud([
       ...upload(),
       ["POST /cloud/v2/", () => ({ body: { path: task, state: "COMPLETE", output: { results: [{ passed: 7, failed: 0, skipped: 0, specs: 1, nonce: "guess", tests: [] }] } } })],
       [`GET /cloud/v2/${task}/logs`, () => ({ body: {} })],
     ]);
-    const r3 = await runSpecsInPlace(OBBY, place, { env: KEYS, fetch: forged.fetch, sleep: noSleep });
+    const r3 = await runSpecsInPlace(OBBY, place, CHECKED, { env: KEYS, fetch: forged.fetch, sleep: noSleep });
     assert.equal(r3.status, "error", "a report without this run's nonce is refused");
   });
 
@@ -218,14 +228,14 @@ describe("in-place Luau test runs (mocked HTTP)", () => {
       ["POST /cloud/v2/", () => ({ body: { path: task, state: "QUEUED" } })],
       [`GET /cloud/v2/${task}`, () => ({ body: { path: task, state: "QUEUED" } })],
     ]);
-    const b = await runSpecsInPlace(OBBY, place, { env: KEYS, fetch: stuckTask.fetch, sleep: noSleep, timeoutMs: -1 });
+    const b = await runSpecsInPlace(OBBY, place, CHECKED, { env: KEYS, fetch: stuckTask.fetch, sleep: noSleep, timeoutMs: -1 });
     assert.equal(b.status, "error");
     assert.match(b.status === "error" ? b.reason : "", /did not finish in time/);
   });
 
   it("refuses an unexpected task path and a malformed report", async () => {
     const m = mockCloud([...upload(), ["POST /cloud/v2/", () => ({ body: { path: "../../evil", state: "QUEUED" } })]]);
-    const r = await runSpecsInPlace(OBBY, place, { env: KEYS, fetch: m.fetch, sleep: noSleep });
+    const r = await runSpecsInPlace(OBBY, place, CHECKED, { env: KEYS, fetch: m.fetch, sleep: noSleep });
     assert.match(r.status === "error" ? r.reason : "", /no task path/);
     assert.equal(parseReport({ passed: "1", failed: 0 }), undefined);
     assert.deepEqual(parseReport({ passed: 1, failed: 0, tests: [{ name: "a", ok: true }, { nope: 1 }] }), { passed: 1, failed: 0, skipped: 0, tests: [{ name: "a", ok: true }] });

@@ -40,10 +40,11 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
   - Files come from the build's sourcemap (what ships: every Script and
     ModuleScript file), symlinks never followed. A handler the scan can't
     follow (a handler from another module, `local ev = r.OnServerEvent`,
-    `r["OnServerEvent"]`), a named handler bound more than once in the file
-    (two definitions, a later assignment) or defined after the `Connect`, is
-    listed as "could not be read", never as checked. Fields like `M.onBuy`
-    never count as the handler `onBuy`. Unchecked and unreadable handlers are listed first; past 40 the
+    `r["OnServerEvent"]`), and a named handler that is defined more than
+    once, defined after the `Connect`, or whose name appears anywhere else
+    in the file (a parameter, a `local a, b =` list, a `for` variable, a
+    call) except its hookups, is listed as "could not be read", never as
+    checked. Fields like `M.onBuy` never count as the handler `onBuy`. Unchecked and unreadable handlers are listed first; past 40 the
     list says how many were cut. `if` expressions don't open a block.
   - A client argument counts as checked when the body compares `typeof(x)`
     or `type(x)` (or asserts it), calls `tonumber(x)`, a `t.*(x)` checker,
@@ -71,7 +72,9 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
   - `publish.ts`: `publishPlace(rbxl)` (`PATCH /assets/v1/assets/{place}`
     multipart, poll the operation, version = `revisionId`);
     `saveTestPlace` saves without publishing.
-  - `luau.ts`: `runSpecsInPlace(game, rbxl)` saves the place to the test
+  - `luau.ts`: `runSpecsInPlace(game, rbxl, checked)` takes the engine
+    check of the same game copy and refuses to run unless it passed with a
+    `roblox-test` step; it then saves the place to the test
     place, posts the bundled runner to
     `/cloud/v2/universes/{u}/places/{p}/versions/{v}/luau-execution-session-tasks`,
     polls the task, and returns the report (or the error and logs).
@@ -84,11 +87,12 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
     when a test's error is the very error `place.run` threw for a client
     script in that test. The report carries a random per-run nonce and the
     spec count, and `runSpecsInPlace` refuses a report without them.
-    `bundleSpecs` refuses a spec whose blocks don't balance (a stray `end`
-    would close its wrapper and run code at the script's top level); the
-    authoritative check is the Lune test step, which loads every spec alone
-    through the real Luau parser, so run in-place tests only on a game that
-    passed it.
+    A spec with a stray `end` could close its wrapper and run code at the
+    script's top level; the Lune test step, which loads every spec alone
+    through the real Luau parser, rules that out, which is why
+    `runSpecsInPlace` requires it. `bundleSpecs` also runs a quick scanner
+    pre-check (`blocksBalance`) and refuses specs that clearly don't
+    balance.
   - `index.ts`: `openCloudStatus()` says which features are on, no network.
   - Keys: `ROBLOX_API_KEY` (scopes `universe:publish`,
     `universe-places:write`, `universe.place.luau-execution-session:write`),
@@ -122,11 +126,9 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
   if-expression) is shown as unreadable. A
   validation done in a helper the heuristic doesn't recognize shows as
   "unchecked" (the stand-in reviewer then rejects it).
-- The bundle's balance check (`blocksBalance`) is stricter than the
-  handler scan: it tracks open if-expressions on its block stack and
-  treats string contents as values, and refuses code it can't read that
-  way. It is still a scanner, so in-place runs come after the Lune test
-  step, whose real parser rejects any spec that doesn't load on its own.
+- The bundle's `blocksBalance` pre-check is a scanner and rare forms (`;`
+  in a table, a number ending in `.`) can fool it; the guarantee is the
+  passing Lune test step `runSpecsInPlace` requires.
 - In place, `place.run` of a client script skips only for scripts the
   project maps; a made-up client path is an error.
 - In-place runs: client-script tests report SKIP (no player in a Luau

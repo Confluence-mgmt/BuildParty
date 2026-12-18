@@ -16,6 +16,7 @@
 // unfinished tasks per place, 5 task creations a minute per key owner
 // (the client retries 429 with backoff).
 import { OpenCloudClient, OpenCloudError, type HttpFetch } from "./client.ts";
+import type { CheckResult } from "../../types.ts";
 import { bundleSpecs } from "./bundle.ts";
 import { keysFor, offReason, TEST_PLACE_ID, type Env } from "./config.ts";
 import { uploadPlace } from "./publish.ts";
@@ -52,10 +53,18 @@ interface Task {
 
 const TASK_PATH = /^universes\/\d+\/places\/\d+(\/versions\/\d+)?\/luau-execution-sessions\/[\w-]+\/tasks\/[\w-]+$/;
 
-/** Run gameDir's specs inside the test place, using placeFile (the game built by RobloxAdapter.export). Off without keys. */
-export async function runSpecsInPlace(gameDir: string, placeFile: string, o: LuauRunOptions = {}): Promise<LuauRunResult> {
+/**
+ * Run gameDir's specs inside the test place, using placeFile (the game built by RobloxAdapter.export). Off without keys.
+ * `checked` is the engine check of this same game copy: it must include a passing `roblox-test` step, where Lune
+ * loaded every spec alone through the real Luau parser. Only then is each spec known to be a well-formed chunk that
+ * cannot close its wrapper function in the bundle (the bundle's own balance check is a scanner, not a parser).
+ */
+export async function runSpecsInPlace(gameDir: string, placeFile: string, checked: CheckResult, o: LuauRunOptions = {}): Promise<LuauRunResult> {
   const k = keysFor(TEST_PLACE_ID, o.env);
   if (!k.on) return { status: "skipped", reason: offReason("Roblox in-place tests", k), missing: [...k.missing, ...k.invalid] };
+  if (!checked.ok || !checked.steps.some((s) => s.name === "roblox-test" && s.ok)) {
+    return { status: "error", reason: "in-place tests run only after the game's checks passed, including the Lune test step", logs: [] };
+  }
   const { script, nonce, specs } = bundleSpecs(gameDir);
   const client = new OpenCloudClient({ apiKey: k.keys.apiKey, fetch: o.fetch, sleep: o.sleep });
   const deadline = Date.now() + (o.timeoutMs ?? 10 * 60_000);

@@ -229,6 +229,24 @@ local function onBuy(player, item)
 end
 `;
     assert.deepEqual(findRemoteHandlers(later, "s.server.luau")[0].unchecked, [UNREAD]);
+    // Fifth review: a parameter, a local list or a for variable can shadow the checked decoy.
+    const decoy = `local function onBuy(player, item)
+	if typeof(item) ~= "number" then
+		return
+	end
+end
+`;
+    for (const shadow of [
+      "local function wire(onBuy)\n\tRemote.OnServerEvent:Connect(onBuy)\nend\nwire(function(player, item)\n\tplayer.leaderstats.Coins.Value += item\nend)\n",
+      "do\n\tlocal onBuy, other = function(player, item)\n\t\tplayer.leaderstats.Coins.Value += item\n\tend, nil\n\tRemote.OnServerEvent:Connect(onBuy)\nend\n",
+      "for _, onBuy in { function(player, item)\n\tplayer.leaderstats.Coins.Value += item\nend } do\n\tRemote.OnServerEvent:Connect(onBuy)\nend\n",
+    ]) {
+      const [h] = findRemoteHandlers(decoy + shadow, "s.server.luau");
+      assert.deepEqual(h.unchecked, [UNREAD], shadow);
+    }
+    // One handler hooked to two remotes is still read.
+    const shared = `${decoy}A.OnServerEvent:Connect(onBuy)\nB.OnServerEvent:Connect(onBuy)\n`;
+    assert.deepEqual(findRemoteHandlers(shared, "s.server.luau").map((h) => h.unchecked), [[], []]);
   });
 
   it("a RemoteFunction handler whose end the scan misplaces is unreadable (third review 4)", () => {

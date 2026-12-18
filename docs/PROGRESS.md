@@ -1853,8 +1853,8 @@ T-37 (T-37 PR): M5 wave 3: AI workers can change Roblox games and the gates judg
   "rbxl", out)`; show `openCloudStatus().publish.reason` while it is off.
 - `server/engines/roblox/luau-scan.ts` is the shared Luau scanner (blank
   strings/comments, `blockEnd`, `blocksBalance`); use it rather than a new
-  regex for any Luau keyword scan. Run in-place tests (`runSpecsInPlace`)
-  only after the Lune test step passed.
+  regex for any Luau keyword scan. `runSpecsInPlace` needs the passing engine
+  check (with `roblox-test`) of the same game copy.
 - `make roblox-test` now also runs `server/gates` `npm run test:roblox`.
 
 <!-- docs/progress/T-39.md -->

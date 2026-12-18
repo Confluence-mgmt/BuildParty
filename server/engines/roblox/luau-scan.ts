@@ -190,15 +190,16 @@ export function blockEnd(code: string, start: number): number {
 const EXPECTS_EXPR = /(?:[=(,{[+\-*/%^<>~.#]|\b(?:return|and|or|not|in|until|while|if|elseif))$/;
 
 /**
- * Whether a whole chunk's blocks balance: every `end`/`until` closes something
- * opened inside the chunk, nothing stays open, and every string and comment
- * closes. Wrapping a balanced chunk in `function() ... end` cannot end the
- * wrapper early. Stricter than `blockEnd`: an `if` is an expression only right
- * after a token that needs an expression (string contents count as a value,
- * however far back), or right after `then`/`else` of an if-expression that is
- * still open (tracked on the block stack), so a multi-line if-expression is
- * not miscounted. Code it can't read this way fails the check; the Lune test
- * step's real parser stays the authoritative check before a bundle runs.
+ * A quick pre-check, not a guarantee: whether a chunk's blocks seem to
+ * balance (every `end`/`until` closes something opened inside it, nothing
+ * stays open, every string and comment closes). An `if` is an expression
+ * only right after a token that needs an expression (string contents count
+ * as a value) or right after `then`/`else` of an if-expression still open on
+ * the block stack. It is a scanner, so rare forms (`;` in tables, a number
+ * ending in `.`) can fool it, in either direction. What guarantees a spec
+ * cannot close its bundle wrapper is the real Luau parser: the Lune test
+ * step loads every spec alone, and runSpecsInPlace refuses to run without a
+ * passing one.
  */
 export function blocksBalance(src: string): { ok: true } | { ok: false; reason: string } {
   const { code, unterminated } = lexLuau(src, { stringFill: "x" });
