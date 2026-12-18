@@ -76,6 +76,33 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   and the notice. Private only is derived from the files, not a flag, so
   it can't be switched off without removing the upload.
 
+### 3D models and hash-bound licences (T-52c)
+
+- **Library models publish.** A GLB or glTF imported through the catalog
+  passes the publish checks: the import writes a licence sidecar
+  (`<file>.licence.json`: class, SPDX id, catalog id, source, source URL,
+  author, credit, sha256, and each dependency's sha256), and the check
+  finds the licence there. Class B models pass with their credit line,
+  which the publish answer and the buddy's reply show
+  ("Credit shown with the game: ...").
+- **Lookup order** for every `.glb` / `.gltf` in the game: its sidecar when
+  the hash matches, then a manifest line with the same sha256, then the
+  file's own metadata (only CC0, shown as "unverified, from file
+  metadata"; CC-BY found there must be added to the asset list with the
+  credit the refusal gives), else unknown, refused with "swap it for a
+  free library model, or keep the game private".
+- **Uploads are refused by hash anywhere.** Each upload's sha256 goes into
+  the licence ledger outside the game. A file with that hash is refused at
+  publish and remix whatever it is called, wherever it sits, even with its
+  manifest line deleted or a forged CC0 sidecar next to it.
+- **Tampered sidecars are ignored**, reported in the result's `notes`, and
+  the asset falls back to the next source. **Malformed models** (bad
+  header, truncated chunk, not glTF 2.0) are refused, never a crash.
+- Allowed models still get the content check: their embedded pictures go
+  to the vision check (a shared texture once), their title, author and
+  licence words to the text check. Decision
+  [0052c](../decisions/0052c-models-and-hash-bound-licences.md).
+
 ## How it works
 
 1. `npm run catalog -- build` (in `server/assets`) reads
@@ -98,6 +125,17 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
    loads it; `openAssetTools()` gives the tool object.
 4. `npm run catalog -- search "wooden crate" --kind 3d` and `-- stats` for a
    quick look.
+5. T-52c publish licence check (`server/safety/src/licence.ts`,
+   `licenceReport`): hashes every file; refuses ledger hits
+   (`server/safety/src/ledger.ts`, `BP_LICENCE_LEDGER`, default
+   `data/licence-ledger.jsonl`, a temp file per process under `node --test`)
+   and upload-line hashes; validates sidecars (`server/assets/catalog/sidecar.ts`)
+   against their file's hash; reads each model with
+   `server/safety/src/gltf-meta.ts` (GLB header and chunks, `.gltf` JSON,
+   `asset.copyright`, `asset.generator`, `asset.extras`, KHR_xmp_json_ld)
+   and resolves its licence in the order above. PublishChecks passes the
+   allowed models (and a `.gltf`'s `.bin`) to the content check, which
+   reads their embedded pictures instead of refusing them.
 
 ## How to test it
 
@@ -129,6 +167,17 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   gallery refuses that version even with pass-all checks; a CC-BY version
   publishes with its credit on the page; auth, game ownership, per-member
   limit, 413 from the T-41 guard); web unit test for the Credits section.
+- T-52c (all dry): `server/assets/tools/tests/library-publish.test.ts`
+  (CC0 Kenney GLB and Quaternius glTF imported through the fixture catalog
+  pass publish from their sidecars; a CC-BY GLB passes with its credit
+  line on the credits list; an upload moved, renamed, line deleted and
+  given a forged sidecar is refused by hash; a tampered sidecar falls back
+  to the manifest line, then to unknown) and `server/safety/tests/models.test.ts`
+  (reader fields incl. XMP; unknown GLB refused with the fix; embedded CC0
+  passes as unverified; NC, Mixamo, CC-BY-without-credit in metadata; ten
+  malformed GLBs refused without a throw; embedded pictures checked once;
+  ledger by hash for any file type, X over C, torn lines; sidecar rules;
+  `.gltf` with its `.bin`).
 - Fixture packs: `server/assets/catalog/fixtures/` (made by
   `fixtures/make.ts`, tiny, CC0, ours).
 
@@ -150,16 +199,22 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   The licence check still refuses the file itself (`assets/uploads/` is
   class C listed or not, even under a relabelled line), and the per-game
   caps and `privateOnly` count the files on disk.
-- T-31's content check still blocks binary models (`.glb`) it can't read,
-  even from the CC0 catalog; library files would need known-safe hashes
-  from the catalog index (follow-up).
-- The licence check knows uploads and library assets by folder
-  (`assets/uploads/`, `assets/library/`, any case) and by manifest line.
-  A file moved to another folder with its line dropped is not caught, and a
-  library line is trusted for the files it lists (it is not yet checked
-  against the catalog's sha256 pins). Follow-ups: keep each upload's
-  sha256 outside the game repo and refuse matching blobs anywhere; check
-  library lines against the catalog card.
+- T-52c fixed the blanket `.glb` block and the moved-upload gap: models
+  get a licence by sidecar, manifest hash or file metadata, and uploads are
+  refused by sha256 anywhere (ledger). Left: sidecars and manifest lines
+  are game files a worker can write, so they are trusted as written; they
+  are not yet checked against the catalog index's sha256 pins (needs the
+  catalog wired into the server). A one-byte-edited upload has a new hash:
+  it is refused as unknown unless its own metadata claims CC0, when it
+  passes marked "unverified". The ledger is per server (a wiped or new
+  ledger forgets old uploads; the `assets/uploads/` folder rule still
+  holds). The mesh itself can't be content-checked, only its pictures and
+  words. FBX, OBJ, DAE and BLEND stay refused as unreadable.
+- Party worlds refuse `.glb` files outright (T-26b's allowlist in
+  `server/gamehost/src/godot-env.ts`), so a library model can publish but
+  not yet run in a live party world: separate task.
+- "Unverified" and credit lines show in the publish answer and the buddy's
+  reply, not yet on the publish page (UI-8).
 - A game made "from a version" (`fromTag`) of a remix gets no `remixOf`,
   so the remix's frozen CC-BY lines do not carry into that copy; its own
   manifest lines still do.
@@ -188,3 +243,14 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   (attribution must be kept in adaptations) for freezing CC-BY credits into
   remixes; T-31's fail-closed check pattern (unreadable manifest blocks).
 - fflate (MIT) for zips; T-28's ObjectStore; T-25's texture `.import` writer.
+- T-52c: the glTF 2.0 specification (Khronos; `asset.copyright`,
+  `asset.generator`, `extras`, the GLB 12-byte header and JSON/BIN chunks);
+  the Khronos KHR_xmp_json_ld extension (XMP packets, `dc:rights`,
+  `dc:creator`, `xmpRights:UsageTerms`); the Sketchfab glTF export
+  convention (`asset.extras` author, license, source, title) and Poly
+  Haven's licence metadata (CC0 for every asset, authors per asset, from
+  its public API) for what embedded and catalog licences look like;
+  hash-pinned licence records as in SPDX file-level `FileChecksum` +
+  `LicenseConcluded` and REUSE (reuse.software, fsfe.org) `<file>.license`
+  sidecar files, which `<file>.licence.json` follows with a sha256 added.
+

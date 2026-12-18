@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ImageMime } from "./classifier.ts";
+import { readModel } from "./gltf-meta.ts";
 import { REPO_ROOT } from "./policy.ts";
 
 export const sha256 = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
@@ -149,9 +150,20 @@ export interface Source {
   read(path: string): Buffer | undefined;
 }
 
+/**
+ * 3D models the licence check let through (T-52c), and the files they load
+ * (a .gltf's .bin). Their embedded pictures and licence text are checked like
+ * any other; the mesh itself can't be.
+ */
+export interface ModelFiles {
+  models: Set<string>;
+  parts: Set<string>;
+}
+
 /** Recipe files first, then scenes and scripts, then style frames and other images. */
-export function extract(src: Source, known: Set<string>): Extracted {
+export function extract(src: Source, known: Set<string>, allowed: ModelFiles = { models: new Set(), parts: new Set() }): Extracted {
   const out: Extracted = { texts: [], images: [], unreadable: [], kitFiles: 0 };
+  const embedded = new Set<string>();
   const files = [...src.files].filter((f) => !SKIP_DIR.test(f)).sort((a, b) => order(a) - order(b) || a.localeCompare(b));
   for (const f of files) {
     const b = src.read(f);
@@ -160,6 +172,24 @@ export function extract(src: Source, known: Set<string>): Extracted {
       out.kitFiles++;
       continue;
     }
+    if (allowed.models.has(f)) {
+      const m = readModel(b);
+      if (!m.ok) {
+        out.unreadable.push(f);
+        continue;
+      }
+      // The same texture in many models (a Kenney colormap) is checked once.
+      for (const im of m.images) {
+        const h = sha256(im.bytes);
+        if (embedded.has(h) || known.has(h)) continue;
+        embedded.add(h);
+        out.images.push({ where: `${f} (${im.name})`, bytes: im.bytes });
+      }
+      const words = [m.meta.title, m.meta.author, m.meta.copyright, m.meta.license].filter(Boolean).join("\n");
+      if (words.trim()) out.texts.push({ where: f, text: words });
+      continue;
+    }
+    if (allowed.parts.has(f)) continue;
     // Pictures by their bytes, whatever the extension (a PNG renamed .dat is still a picture).
     if (imageMime(b)) {
       out.images.push({ where: f, bytes: b });
