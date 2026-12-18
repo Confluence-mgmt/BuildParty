@@ -12,6 +12,7 @@ import { calloutIsOurs, listenForCallouts, type GameCallout } from "../lib/callo
 import { withoutTicket } from "../lib/world";
 import { CalloutSheet } from "./CalloutSheet";
 import { CalloutsPanel } from "./CalloutsPanel";
+import { ConflictsPanel } from "./ConflictsPanel";
 import { RemixBanner } from "./RemixPage";
 import type { RemixApi } from "../net/remix";
 import { WorldToast } from "./WorldToast";
@@ -164,6 +165,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
         <>
           <CatchUpCard board={board} me={me} send={send} onChat={() => setTab("buddy")} />
           <NowPanel board={board} me={me} session={view.session} send={send} usage={budget} />
+          <ConflictsPanel board={board} me={me} conflicts={view.session?.conflicts} send={send} />
           <CalloutsPanel board={board} callouts={view.session?.callouts} />
           <BoardPanel board={board} me={me} send={send} onChat={onChat} />
         </>

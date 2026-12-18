@@ -1,0 +1,17 @@
+{
+  "criteria": [
+    {
+      "id": "C1",
+      "met": false,
+      "evidence": [
+        "F1"
+      ],
+      "reason": "no owl in any frame"
+    }
+  ],
+  "look": {
+    "score": 0.8,
+    "gross": false,
+    "reason": "fine"
+  }
+}

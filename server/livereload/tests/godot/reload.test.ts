@@ -463,10 +463,21 @@ test("restart to a build that does not start: the old build comes back from the 
   const before = seen("server")!.players;
   const token = host.status(PARTY)!.token;
   const v5 = join(root, "games/v5");
+  // T-15d: the build dies in the autoload's _ready, before the main scene's
+  // _ready (where the kit's world calls Net.start_server), so it never listens.
+  // (get_tree().quit() only ends the process after the first frame, in which
+  // the world's _ready ran: Net listened for a moment,
+  // the host's probe could call it running, and a reconnecting client then got
+  // a 502 from a world already exiting. That was main's CI flake.)
   nextBuild(join(root, "games/v3"), v5, "scripts/sfx.gd", (x) =>
-    x.replace("func _ready() -> void:\n", 'func _ready() -> void:\n\tif OS.get_cmdline_user_args().has("--server"):\n\t\tget_tree().quit(3)  # T-20 test: this build never starts\n'),
+    x.replace("func _ready() -> void:\n", 'func _ready() -> void:\n\tif OS.get_cmdline_user_args().has("--server"):\n\t\tOS.kill(OS.get_process_id())  # T-20 test: this build never starts\n'),
   );
-  const r = await lr.apply({ partyId: PARTY, gameDir: v5, version: "v5", who: "Ben", task: "a build that crashes" });
+  const v5Running: string[] = [];
+  const stopWatching = host.onChange((info) => {
+    if (info.version === "v5" && info.status === "running") v5Running.push(info.status);
+  });
+  const r = await lr.apply({ partyId: PARTY, gameDir: v5, version: "v5", who: "Ben", task: "a build that crashes" }).finally(stopWatching);
+  assert.deepEqual(v5Running, [], "the crashing build never reports running (T-15d)");
   assert.equal(r.ok, false);
   assert.equal(r.path, "restart");
   assert.equal(r.rolledBack, true, r.error);

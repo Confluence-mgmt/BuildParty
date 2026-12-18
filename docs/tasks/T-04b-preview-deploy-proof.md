@@ -1,6 +1,8 @@
 # T-04b: Prove the Cloudflare preview deploy
 
 - Wave: 3 · Depends on: T-04 · Milestone: M1
+- Status: done, folded into T-04: its progress notes are in
+  [docs/progress/T-04.md](../progress/T-04.md) (T-49c pairing rule)
 - Allowed protected paths: (none)
 
 ## Goal
