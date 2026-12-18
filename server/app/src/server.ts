@@ -6,9 +6,10 @@
  * - POST /parties                      {hostName?, budgetUsd?, mode?, inviteTtlSeconds?}
  *                                      201 {partyId, inviteUrl, inviteToken, hostToken, hostMemberId, inviteExpiresAt}
  * - GET  /invite/:token                200 join info, 404 unknown, 410 revoked or expired
- * - POST /parties/:id/code             UI-2: the party's 4-letter room code, 200 {code}. The host's token makes
- *                                      (or renews) it; a member's token only reads it (404 while there is none)
- * - DELETE /parties/:id/code           UI-2: host only; turns the code off and revokes its invite
+ * - POST /parties/:id/code             UI-2: the party's 4-letter room code, 200 {code, off}. The host's token makes
+ *                                      (or renews) it; a member's token only reads it (404 while there is none);
+ *                                      404 {off: true} while turned off, until the host sends {enable: true}
+ * - DELETE /parties/:id/code           UI-2: host only; turns the code off (it stays off) and revokes its invite
  * - GET  /code/:code                   UI-2: 200 {partyId, inviteToken, hostName, members, full}, 404 unknown or dead
  * - POST /parties/:id/invites          host only (Authorization: Bearer <hostToken>), {ttlSeconds?}
  *                                      201 {inviteToken, inviteUrl, expiresAt}
@@ -56,7 +57,7 @@ import { linkLive, type PublishedLookup, type WorldsLike } from "../../remix/src
 import type { LiveWorlds } from "./live.ts";
 import { createSafetyFor } from "./safety.ts";
 import { ShotKeeper, styleFramePath, type ShotKeeperOptions } from "./shots.ts";
-import { normaliseCode, RoomCodes } from "./roomcode.ts";
+import { normaliseCode, ROOM_CODE_INVITE_TTL_S, RoomCodes } from "./roomcode.ts";
 import { mountBudget } from "../../budget/src/index.ts";
 import { mountObs } from "../../obs/src/index.ts";
 import type { GalleryControl, GameInfo, Safety } from "../../safety/src/index.ts";
@@ -330,7 +331,11 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
   const createLimiter = new PartyCreateLimiter({ perClient: opts.createPerMinute, ...opts.partyCreate });
   // UI-2: room codes map to a live invite; a typed code is guessable (about 200 words), so lookups get their own
   // tight per-client limit (people type a code once or twice), loopback included.
-  const roomCodes = new RoomCodes({ inviteLive: (t) => store.checkInvite(t).ok });
+  const roomCodes = new RoomCodes({
+    inviteLive: (t) => store.checkInvite(t).ok,
+    // A dead code (TTL, takeover, turned off) takes its invite with it.
+    onDrop: (e) => void store.revokeInvite(e.partyId, e.inviteToken),
+  });
   const codeLookup = { perClient: 10, perPrefix48: 30, global: 120, misses: 60, lockMs: 30_000, ...opts.codeLookup };
   const codeLimiter = new PartyCreateLimiter(codeLookup);
   const codeMisses = new RateLimiter(codeLookup.misses / 60, codeLookup.misses, Date.now, 1);
@@ -531,7 +536,6 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         });
       });
 
-      // UI-2: the party's room code. Any member may show it (they can share the link too).
       // UI-2: the party's room code. Only the host makes one (it is a new invite); members may read it.
       app.post("/parties/:id/code", (req, res) => {
         const partyId = String(req.params.id);
@@ -540,25 +544,30 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         const seat = token && !isTicket(token) ? store.seatOf(partyId, token) : undefined;
         if (!seat) return void res.status(401).json({ error: "member or host token required" });
         res.set("cache-control", "no-store");
+        // Only an explicit {enable: true} from the host brings a turned-off code back; refreshes do not.
+        if (seat.host && req.body?.enable === true) roomCodes.enable(partyId);
+        if (roomCodes.isOff(partyId)) return void res.status(404).json({ error: "room code is off", code: null, off: true });
         let entry = roomCodes.current(partyId);
+        // A renewed code renews its invite, so the code never outlives what it opens (current() checked it is live).
+        if (entry) store.renewInvite(partyId, entry.inviteToken, ROOM_CODE_INVITE_TTL_S);
         if (!entry && seat.host) {
-          // Its own invite, made only once a word is free: the host turns it off with DELETE.
+          // Its own invite, made only once a word is free, living a little longer than the code.
           entry = roomCodes.issue(partyId, () => {
             const inviteToken = newToken();
-            store.createInvite(partyId, inviteToken, config.inviteTtlSeconds || undefined);
+            store.createInvite(partyId, inviteToken, ROOM_CODE_INVITE_TTL_S);
             return inviteToken;
           });
           if (!entry) return void res.status(503).json({ error: "no room code free right now; share the link" });
         }
-        if (!entry) return void res.status(404).json({ error: "no room code yet" });
-        res.json({ code: entry.code });
+        if (!entry) return void res.status(404).json({ error: "no room code yet", code: null, off: false });
+        res.json({ code: entry.code, off: false });
       });
 
       app.delete("/parties/:id/code", (req, res) => {
         const partyId = hostOnly(req, res);
         if (!partyId) return;
-        const gone = roomCodes.remove(partyId);
-        if (gone) store.revokeInvite(partyId, gone.inviteToken);
+        // remove() revokes the invite (onDrop) and keeps the code off until the host sends {enable: true}.
+        roomCodes.remove(partyId);
         res.status(204).end();
       });
 

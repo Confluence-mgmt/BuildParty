@@ -148,3 +148,28 @@ test("join by code at 360 px: a wrong code says so, nothing scrolls sideways", a
   await expect(desk.getByTestId("code-input")).toBeVisible();
   await shot(desk, "join-code-desktop");
 });
+
+test("the host turns the room code off, it stays off after a reload, and turning it on gives a fresh code", async ({ browser }) => {
+  const host = await hostStarts(browser);
+  await host.page.setViewportSize(DESKTOP);
+  const code = (await host.page.getByTestId("room-code").textContent())!.trim();
+  await host.page.getByRole("button", { name: "Turn room code off" }).click();
+  await expect(host.page.getByTestId("room-code-off")).toBeVisible();
+  await expect(host.page.getByTestId("room-code")).toHaveCount(0);
+  await expect(host.page.getByRole("img", { name: "QR code to join this party" })).toBeVisible();
+  // A reload refreshes the code: it must not come back by itself.
+  await host.page.reload();
+  await expect(host.page.getByTestId("room-code-off")).toBeVisible();
+  await expect(host.page.getByTestId("room-code")).toHaveCount(0);
+  await axeClean(host.page);
+
+  const friend = await (await browser.newContext({ viewport: DESKTOP })).newPage();
+  await friend.goto("/join");
+  await friend.getByTestId("code-input").fill(code);
+  await friend.getByTestId("code-join").click();
+  await expect(friend.getByRole("alert")).toContainText(`No party is using ${code}`);
+
+  await host.page.getByRole("button", { name: "Turn room code on" }).click();
+  await expect(host.page.getByTestId("room-code")).toHaveText(/^[A-Z]{4}$/);
+  await expect(host.page.getByRole("button", { name: "Turn room code off" })).toBeVisible();
+});

@@ -40,6 +40,7 @@ const parties = new Map<string, Party>();
 const shots = new Map<string, Buffer>(); // call-out id -> JPEG or PNG bytes
 const invites = new Map<string, string>(); // inviteToken -> partyId
 const codes = new Map<string, string>(); // UI-2 room code -> partyId
+const codesOff = new Set<string>(); // UI-2 parties whose host turned the code off
 /** UI-2: a few of the real server's words (server/app/src/roomcode.ts). */
 const CODE_WORDS = ["MOSS", "FERN", "KITE", "LAKE", "PLUM", "OWLS", "REEF", "DUNE", "GLOW", "HIVE", "MINT", "YETI"];
 /** UI-2: the mock buddy's chips. A tap sends the chip's words back as chat. */
@@ -423,20 +424,23 @@ export async function startMockServer(port = 2567): Promise<MockServer> {
         const auth = (req.get("authorization") ?? "").replace(/^Bearer /, "");
         const host = auth === party.hostToken;
         if (!host && !party.room.memberTokens.has(auth)) return void res.status(401).json({ error: "member or host token required" });
+        if (host && req.body?.enable === true) codesOff.delete(req.params.id!);
+        if (codesOff.has(req.params.id!)) return void res.status(404).json({ error: "room code is off", code: null, off: true });
         let code = [...codes].find(([, id]) => id === req.params.id)?.[0];
-        if (!code && !host) return void res.status(404).json({ error: "no room code yet" });
+        if (!code && !host) return void res.status(404).json({ error: "no room code yet", code: null, off: false });
         if (!code) {
           // The oldest code makes room when every word is taken (a test run opens many parties).
           code = CODE_WORDS.find((w) => !codes.has(w)) ?? codes.keys().next().value!;
           codes.delete(code);
           codes.set(code, req.params.id!);
         }
-        res.json({ code });
+        res.json({ code, off: false });
       });
       app.delete("/parties/:id/code", (req, res) => {
         const party = parties.get(req.params.id!);
         if (!party || (req.get("authorization") ?? "") !== `Bearer ${party.hostToken}`) return void res.status(403).json({ error: "host token required" });
         for (const [c, id] of codes) if (id === req.params.id) codes.delete(c);
+        codesOff.add(req.params.id!);
         res.status(204).end();
       });
       app.get("/code/:code", (req, res) => {

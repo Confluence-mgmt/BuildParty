@@ -13,7 +13,7 @@ import { rollName } from "../../party/src/components/lobby/nameDice";
 import { ShareSheet } from "../../party/src/components/ShareSheet";
 import { initialView, reducePartyView, type ChatEntry } from "../../party/src/lib/partyState";
 import { HttpError } from "../../party/src/lib/errors";
-import { fetchRoomCode, type PartyApi } from "../../party/src/net/api";
+import { fetchRoomCode, turnRoomCodeOff, type PartyApi } from "../../party/src/net/api";
 import { join, must } from "./util";
 import { renderParty } from "./fixtures";
 
@@ -71,16 +71,48 @@ describe("room code", () => {
 });
 
 describe("fetchRoomCode", () => {
-  it("sends the token, reads the code, and treats 404 (none yet) and 503 (none free) as no code", async () => {
+  it("sends the token, reads the code, and treats 404 (none yet, or off) and 503 (none free) as no code", async () => {
     const calls: [string, RequestInit | undefined][] = [];
-    const replies = [new Response(JSON.stringify({ code: "MOSS" })), new Response("{}", { status: 404 }), new Response("{}", { status: 503 })];
+    const replies = [
+      new Response(JSON.stringify({ code: "MOSS", off: false })),
+      new Response("{}", { status: 404 }),
+      new Response("{}", { status: 503 }),
+      new Response(JSON.stringify({ code: null, off: true }), { status: 404 }),
+      new Response(JSON.stringify({ code: "FERN", off: false })),
+      new Response(null, { status: 204 }),
+    ];
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (calls.push([url, init]), replies.shift()!));
-    expect(await fetchRoomCode("p1", "tok", "http://x")).toBe("MOSS");
-    expect(await fetchRoomCode("p1", "tok", "http://x")).toBeUndefined();
-    expect(await fetchRoomCode("p1", "tok", "http://x")).toBeUndefined();
+    expect(await fetchRoomCode("p1", "tok", "http://x")).toEqual({ code: "MOSS", off: false });
+    expect(await fetchRoomCode("p1", "tok", "http://x")).toEqual({ off: false });
+    expect(await fetchRoomCode("p1", "tok", "http://x")).toEqual({ off: false });
+    expect(await fetchRoomCode("p1", "tok", "http://x")).toEqual({ off: true });
+    expect(await fetchRoomCode("p1", "tok", "http://x", true)).toEqual({ code: "FERN", off: false });
+    await turnRoomCodeOff("p1", "host", "http://x");
     expect(calls[0]![0]).toBe("http://x/parties/p1/code");
     expect((calls[0]![1]!.headers as Record<string, string>).authorization).toBe("Bearer tok");
+    expect(calls[0]![1]!.body).toBe("{}");
+    expect(calls[4]![1]!.body).toBe(JSON.stringify({ enable: true }));
+    expect(calls[5]![1]!.method).toBe("DELETE");
     vi.unstubAllGlobals();
+  });
+});
+
+describe("the host's room-code switch", () => {
+  it("shows Turn room code off with a code, Turn room code on once off, and nothing on a friend's page", async () => {
+    const setOn = vi.fn();
+    const { rerender } = render(<ShareSheet url="http://localhost/join/tok1" code="MOSS" control={{ off: false, setOn }} />);
+    const toggle = screen.getByTestId("room-code-toggle");
+    expect(toggle).toHaveTextContent("Turn room code off");
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(toggle);
+    expect(setOn).toHaveBeenLastCalledWith(false);
+    rerender(<ShareSheet url="http://localhost/join/tok1" control={{ off: true, setOn }} />);
+    expect(screen.getByTestId("room-code-off")).toHaveTextContent(/Room code is off/);
+    expect(screen.getByRole("img", { name: "QR code to join this party" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Turn room code on" }));
+    expect(setOn).toHaveBeenLastCalledWith(true);
+    rerender(<ShareSheet url="http://localhost/join/tok1" code="MOSS" />);
+    expect(screen.queryByTestId("room-code-toggle")).toBeNull();
   });
 });
 

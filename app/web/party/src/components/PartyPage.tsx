@@ -14,7 +14,7 @@ import { serveWorldTickets } from "../lib/worldTickets";
 import { httpRemixApi } from "../net/remix";
 import { httpBudgetApi } from "../lib/budget";
 import { httpAccountApi } from "../net/account";
-import { fetchRoomCode } from "../net/api";
+import { fetchRoomCode, turnRoomCodeOff } from "../net/api";
 
 const remixApi = httpRemixApi();
 
@@ -137,7 +137,9 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
 
   // UI-2: the room code for the invite card. The host's page makes it and renews it every minute
   // (a code lives only while someone uses the party); a friend's page reads it. A dead code disappears.
-  const [roomCode, setRoomCode] = useState<string>();
+  // The host can turn it off; refreshes keep it off until the host turns it on again.
+  const [roomCode, setRoomCode] = useState<{ code?: string; off: boolean }>({ off: false });
+  const [codeTick, setCodeTick] = useState(0);
   const joined = view.status === "connected";
   useEffect(() => {
     if (!worldsToken || !joined) return;
@@ -145,7 +147,7 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
     const refresh = () =>
       fetchRoomCode(partyId, worldsToken)
         .then((c) => live && setRoomCode(c))
-        .catch(() => live && setRoomCode(undefined));
+        .catch(() => live && setRoomCode((r) => ({ off: r.off })));
     void refresh();
     const timer = setInterval(() => void refresh(), 60_000);
     const onVisible = () => document.visibilityState === "visible" && void refresh();
@@ -155,12 +157,29 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [partyId, worldsToken, joined]);
+  }, [partyId, worldsToken, joined, codeTick]);
+  const hostToken = seat.hostToken;
+  const roomCodeControl = useMemo(
+    () =>
+      hostToken
+        ? {
+            off: roomCode.off,
+            setOn: (on: boolean) => {
+              const done = on
+                ? fetchRoomCode(partyId, hostToken, undefined, true).then(setRoomCode)
+                : turnRoomCodeOff(partyId, hostToken).then(() => setRoomCode({ off: true }));
+              void done.catch(() => setCodeTick((t) => t + 1));
+            },
+          }
+        : undefined,
+    [hostToken, partyId, roomCode.off],
+  );
 
   return (
     <PartyScreen
       view={view}
-      roomCode={roomCode}
+      roomCode={roomCode.code}
+      roomCodeControl={roomCodeControl}
       send={send}
       layout={layout}
       inviteUrl={seat.inviteUrl}

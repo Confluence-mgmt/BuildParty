@@ -1,3 +1,4 @@
+import type { RoomCodeControl } from "./ShareSheet";
 import { useEffect, useRef, useState } from "react";
 import type { ClientMessage } from "@buildparty/protocol";
 import type { PartyView } from "../lib/partyState";
@@ -49,10 +50,12 @@ export interface PartyScreenProps {
   admin?: boolean;
   /** UI-2: the party's room code (shown on the invite card). */
   roomCode?: string;
+  /** UI-2: the host's off/on switch for the room code. */
+  roomCodeControl?: RoomCodeControl;
 }
 
 /** The lobby: Board, buddy chat and party panel; pure over the view. */
-export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds, callouts, remix, level, budget, admin, roomCode }: PartyScreenProps) {
+export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds, callouts, remix, level, budget, admin, roomCode, roomCodeControl }: PartyScreenProps) {
   // UI-1: a phone opens on the buddy while the group is still at the start, on the Stage after.
   // Picked once, when the Board first arrives, so a phase change never moves a friend mid-sentence.
   const [picked, setTab] = useState<ShellTab>();
@@ -156,6 +159,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
           admin={admin}
           onChat={onChat}
           roomCode={roomCode}
+          roomCodeControl={roomCodeControl}
         />
       }
       pinned={

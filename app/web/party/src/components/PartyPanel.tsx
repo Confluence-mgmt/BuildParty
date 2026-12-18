@@ -8,7 +8,7 @@ import { ContentLevelPicker } from "./Safety";
 import type { PartyLevelApi } from "../net/safety";
 import type { BudgetApi } from "../lib/budget";
 import { UsageMeter } from "./UsageMeter";
-import { ShareSheet } from "./ShareSheet";
+import { ShareSheet, type RoomCodeControl } from "./ShareSheet";
 import { SeatCircles } from "./lobby/SeatCircles";
 
 const v = PROTOCOL_VERSION;
@@ -26,6 +26,7 @@ export function PartyPanel({
   admin,
   onChat,
   roomCode,
+  roomCodeControl,
 }: {
   board: BoardState;
   me?: string;
@@ -42,6 +43,8 @@ export function PartyPanel({
   onChat?: () => void;
   /** UI-2: the party's 4-letter room code, once the server gave one. */
   roomCode?: string;
+  /** UI-2: the host's off/on switch for the room code. */
+  roomCodeControl?: RoomCodeControl;
 }) {
   const alone = board.members.length === 1 && me === board.party.hostId && (board.party.phase === "lobby" || board.party.phase === "ideate");
   return (
@@ -49,7 +52,7 @@ export function PartyPanel({
       <p className="phase">
         Phase: <strong>{board.party.phase}</strong> · Mode: <strong>{MODE_LABEL[board.party.mode]}</strong>
       </p>
-      {inviteUrl && <ShareSheet url={inviteUrl} board={board} code={roomCode} />}
+      {inviteUrl && <ShareSheet url={inviteUrl} board={board} code={roomCode} control={roomCodeControl} />}
       <SeatCircles board={board} me={me} onInvite={inviteUrl ? () => inviteFocus() : undefined} />
       {alone && <LoneHost board={board} send={send} onChat={onChat} />}
       <p className="save-stuff">

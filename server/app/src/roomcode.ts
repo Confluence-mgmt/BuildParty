@@ -51,6 +51,8 @@ export const ROOM_WORDS: readonly string[] = [
  * is actually in use (closed tabs free their code within 15 minutes).
  */
 export const ROOM_CODE_TTL_MS = 15 * 60 * 1000;
+/** A code's own invite outlives the code by 5 minutes, then expires by itself (bounds what a restart leaves behind). */
+export const ROOM_CODE_INVITE_TTL_S = ROOM_CODE_TTL_MS / 1000 + 5 * 60;
 
 export interface RoomCodeEntry {
   code: string;
@@ -70,6 +72,8 @@ export function normaliseCode(typed: string): string | undefined {
 export class RoomCodes {
   private byCode = new Map<string, RoomCodeEntry>();
   private byParty = new Map<string, string>();
+  /** Parties whose host turned the code off; the host's refresh does not bring it back. */
+  private off = new Set<string>();
 
   constructor(
     private readonly opts: {
@@ -80,6 +84,8 @@ export class RoomCodes {
       words?: readonly string[];
       /** Random index below n (tests pass a fixed one). */
       random?: (n: number) => number;
+      /** Called whenever a code dies (TTL, takeover, replace, remove): the server revokes its invite. */
+      onDrop?: (e: RoomCodeEntry) => void;
     },
   ) {}
 
@@ -94,6 +100,8 @@ export class RoomCodes {
   private drop(e: RoomCodeEntry): void {
     this.byCode.delete(e.code);
     if (this.byParty.get(e.partyId) === e.code) this.byParty.delete(e.partyId);
+    // Every way a code dies revokes its invite, so a token handed out by the code never outlives it.
+    this.opts.onDrop?.(e);
   }
 
   /** The party's live code, renewed; undefined when it has none (or its invite died). */
@@ -112,9 +120,11 @@ export class RoomCodes {
   /**
    * Gives the party a code (call after `current` came back empty). `invite` is
    * called only once a free word is found, so a full list makes no invite.
-   * Undefined when every word is taken: the client then shows the link and QR only.
+   * Undefined when the host turned the code off, or every word is taken: the client
+   * then shows the link and QR only.
    */
   issue(partyId: string, invite: string | (() => string)): RoomCodeEntry | undefined {
+    if (this.off.has(partyId)) return undefined;
     const old = this.byParty.get(partyId);
     if (old) {
       const e = this.byCode.get(old);
@@ -138,13 +148,24 @@ export class RoomCodes {
     return undefined;
   }
 
-  /** The host turned the code off (or the party closed invites): forget it. Returns what it was. */
+  /** The host turned the code off: forget it and stay off until `enable`. Returns what it was. */
   remove(partyId: string): RoomCodeEntry | undefined {
+    this.off.add(partyId);
     const code = this.byParty.get(partyId);
     const e = code ? this.byCode.get(code) : undefined;
     if (e) this.drop(e);
     else this.byParty.delete(partyId);
     return e;
+  }
+
+  /** True while the host has the code turned off. */
+  isOff(partyId: string): boolean {
+    return this.off.has(partyId);
+  }
+
+  /** The host turned the code back on (the next `issue` makes a new one). */
+  enable(partyId: string): void {
+    this.off.delete(partyId);
   }
 
   /** What a typed code opens, or undefined (unknown, expired, or its invite is gone). */

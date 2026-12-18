@@ -64,15 +64,37 @@ export function httpApi(base = partyServerUrl()): PartyApi {
 }
 
 /** UI-2: the party's room code: the host's token makes (or renews) it, a member's token reads it. Undefined when there is none. */
-export async function fetchRoomCode(partyId: string, token: string, base = partyServerUrl()): Promise<string | undefined> {
+export interface RoomCodeAnswer {
+  /** The 4-letter code, when there is one. */
+  code?: string;
+  /** The host turned the code off (it stays off until the host turns it on). */
+  off: boolean;
+}
+
+/** UI-2: reads (host: makes or renews) the party's room code. `enable` is the host turning it back on. */
+export async function fetchRoomCode(partyId: string, token: string, base = partyServerUrl(), enable = false): Promise<RoomCodeAnswer> {
   const res = await fetch(`${base}/parties/${encodeURIComponent(partyId)}/code`, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: "{}",
+    body: enable ? JSON.stringify({ enable: true }) : "{}",
   });
-  // 503: every word is taken; 404: a friend's page before the host made one (or after the host turned it off).
-  if (res.status === 503 || res.status === 404) return undefined;
-  return (await json<{ code: string }>(res)).code;
+  // 503: every word is taken; 404: no code yet, or the host turned it off ({off: true}).
+  if (res.status === 503) return { off: false };
+  if (res.status === 404) {
+    const body = (await res.json().catch(() => ({}))) as { off?: boolean };
+    return { off: body.off === true };
+  }
+  const body = await json<{ code: string }>(res);
+  return { code: body.code, off: false };
+}
+
+/** UI-2: the host turns the room code off (its invite is revoked; refreshes do not bring it back). */
+export async function turnRoomCodeOff(partyId: string, hostToken: string, base = partyServerUrl()): Promise<void> {
+  const res = await fetch(`${base}/parties/${encodeURIComponent(partyId)}/code`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${hostToken}` },
+  });
+  if (!res.ok) throw new Error(`turning the code off failed (${res.status})`);
 }
 
 /** The friend-facing invite link on this client's own origin. */

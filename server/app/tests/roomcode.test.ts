@@ -3,7 +3,7 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { PROTOCOL_VERSION } from "@buildparty/protocol";
 import { createPartyServer, type PartyServer } from "../src/server.ts";
-import { normaliseCode, ROOM_WORDS, RoomCodes } from "../src/roomcode.ts";
+import { normaliseCode, ROOM_CODE_INVITE_TTL_S, ROOM_WORDS, RoomCodes } from "../src/roomcode.ts";
 import type { BuddyGateway, PartyLink } from "../src/buddy.ts";
 import { Friend, postJson, testConfig, until } from "./helpers.ts";
 
@@ -78,6 +78,39 @@ test("a full word list makes no invite; remove() frees the code", () => {
   assert.equal(codes.lookup("MOSS"), undefined);
   assert.equal(codes.issue("pb", () => `t${++made}`)?.code, "MOSS");
   assert.equal(made, 1);
+  // remove() is the host turning the code off: it stays off until enable().
+  assert.equal(codes.isOff("pa"), true);
+  assert.equal(codes.issue("pa", "t9"), undefined, "off: no new code for pa");
+  codes.remove("pb");
+  codes.enable("pa");
+  assert.equal(codes.isOff("pa"), false);
+  assert.equal(codes.issue("pa", "t9")?.code, "MOSS");
+});
+
+test("every way a code dies calls onDrop (TTL, takeover, replace, remove), so its invite is revoked", () => {
+  let now = 0;
+  const dropped: string[] = [];
+  const codes = new RoomCodes({
+    inviteLive: () => true,
+    now: () => now,
+    ttlMs: 1000,
+    words: ["MOSS"],
+    random: () => 0,
+    onDrop: (e) => dropped.push(`${e.partyId}:${e.inviteToken}`),
+  });
+  codes.issue("pa", "t1");
+  now += 1001;
+  assert.equal(codes.current("pa"), undefined, "unrenewed past the ttl");
+  assert.deepEqual(dropped, ["pa:t1"], "TTL");
+  codes.issue("pa", "t2");
+  now += 1001;
+  assert.equal(codes.issue("pb", "t3")?.code, "MOSS", "pb takes the stale word");
+  assert.deepEqual(dropped, ["pa:t1", "pa:t2"], "takeover revokes the old owner's invite");
+  codes.issue("pb", "t4");
+  assert.deepEqual(dropped.at(-1), "pb:t3", "replace");
+  codes.remove("pb");
+  assert.deepEqual(dropped.at(-1), "pb:t4", "remove");
+  assert.equal(dropped.length, 4);
 });
 
 test("a new code for a party replaces its old one", () => {
@@ -147,22 +180,45 @@ test("GET /code/:code opens the join page's invite", async () => {
   assert.equal((await fetch(`${base}/code/abc`)).status, 400, "not a code shape");
 });
 
-test("DELETE /parties/:id/code: the host turns the code off and its invite stops working; a new one can follow", async () => {
+test("DELETE /parties/:id/code: the host turns the code off, its invite stops working, and refreshes keep it off until {enable: true}", async () => {
   const p = await postJson(base, "/parties", { hostName: "Ben" });
   const path = `/parties/${p.json.partyId}/code`;
   const first = await postJson(base, path, {}, bearer(p.json.hostToken));
+  assert.equal(first.json.off, false);
   const tok = (await (await fetch(`${base}/code/${first.json.code}`)).json()).inviteToken;
   const ana = await (await Friend.join(ws, p.json.partyId, { name: "Ana", inviteToken: p.json.inviteToken })).ready();
   assert.equal((await fetch(base + path, { method: "DELETE", headers: bearer(ana.welcome!.memberToken) })).status, 403, "host only");
   assert.equal((await fetch(base + path, { method: "DELETE", headers: bearer(p.json.hostToken) })).status, 204);
   assert.equal((await fetch(`${base}/invite/${tok}`)).status, 410, "the code's invite is revoked");
-  assert.equal((await postJson(base, path, {}, bearer(ana.welcome!.memberToken))).status, 404, "members see no code now");
-  const next = await postJson(base, path, {}, bearer(p.json.hostToken));
+  const memberRead = await postJson(base, path, {}, bearer(ana.welcome!.memberToken));
+  assert.equal(memberRead.status, 404, "members see no code now");
+  assert.equal(memberRead.json.off, true);
+  // The host page's 60 s refresh does not bring it back.
+  for (let i = 0; i < 2; i++) {
+    const refresh = await postJson(base, path, {}, bearer(p.json.hostToken));
+    assert.equal(refresh.status, 404, "still off after a refresh");
+    assert.equal(refresh.json.off, true);
+  }
+  assert.equal((await postJson(base, path, { enable: true }, bearer(ana.welcome!.memberToken))).status, 404, "a member cannot turn it on");
+  const next = await postJson(base, path, { enable: true }, bearer(p.json.hostToken));
   assert.equal(next.status, 200);
+  assert.equal(next.json.off, false);
   const r = await fetch(`${base}/code/${next.json.code}`);
   assert.equal(r.status, 200);
   assert.notEqual((await r.json()).inviteToken, tok, "a fresh invite behind the new code");
   await ana.room.leave();
+});
+
+test("a code's invite expires by itself (code life plus 5 minutes), so a restart leaves nothing that works for good", async () => {
+  const p = await postJson(base, "/parties", { hostName: "Eve" });
+  const t0 = Date.now();
+  const { json } = await postJson(base, `/parties/${p.json.partyId}/code`, {}, bearer(p.json.hostToken));
+  const tok = (await (await fetch(`${base}/code/${json.code}`)).json()).inviteToken;
+  const info = await (await fetch(`${base}/invite/${tok}`)).json();
+  assert.equal(typeof info.expiresAt, "number", "finite");
+  const ttl = ROOM_CODE_INVITE_TTL_S * 1000;
+  assert.ok(info.expiresAt >= t0 + ttl - 1000 && info.expiresAt <= Date.now() + ttl + 1000, "about 20 minutes from now");
+  assert.equal(ROOM_CODE_INVITE_TTL_S, 20 * 60);
 });
 
 test("revoking the code's invite another way kills the code too", async () => {

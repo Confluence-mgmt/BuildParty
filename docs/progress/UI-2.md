@@ -3,8 +3,10 @@
 ### Done
 
 UI-2 (wave 2 of the UI overhaul, hybrid UI spec rows 2 and 3): 4-letter room
-codes (the host makes one with `POST /parties/:id/code` and can turn it off
-with `DELETE`; `GET /code/:code` is limited per client, per /48, server-wide
+codes (the host makes one with `POST /parties/:id/code`; "Turn room code off"
+sends `DELETE` and the code stays off until "Turn room code on" sends
+`{enable: true}`; a dead code revokes its invite, which also expires 20
+minutes after its last renewal; `GET /code/:code` is limited per client, per /48, server-wide
 and by a miss budget) shown at 64 px with a QR code and Copy link; join by code on the
 landing page and `/join`; six seat circles with dashed Invite slots; a name
 dice; the host's "Everyone's in, start" / "Play solo?" button; buddy chat with
@@ -23,7 +25,7 @@ puts list items in a `role=log` (axe now covers the chat). Feature page
   `seat-filled` (one per member; the old `.members .member` list is gone),
   `start-phase` (the host's start button, any phase), `room-code`,
   `copy-link`, `seat-filled`, `seat-open`, `code-input`, `code-join`,
-  `name-dice`, `quick-reply`, `say-my-way`, `posted-card`, `posted-to-board`,
+  `room-code-toggle`, `room-code-off`, `name-dice`, `quick-reply`, `say-my-way`, `posted-card`, `posted-to-board`,
   `buddy-mood`, `pinned-question`.
 - The QR code's accessible name is now "QR code to join this party" (the old
   name contained "invite link" and clashed with `getByLabel("Invite link")`).

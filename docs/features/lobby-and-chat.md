@@ -23,7 +23,8 @@
 
 - Server: `server/app/src/roomcode.ts` (word list, `RoomCodes`), routes
   `POST /parties/:id/code` (host makes, member reads), `DELETE
-  /parties/:id/code` (host turns it off) and `GET /code/:code` (its own
+  /parties/:id/code` (host turns it off; it stays off until the host's
+  "Turn room code on" sends `POST` with `{enable: true}`) and `GET /code/:code` (its own
   per-client, per-/48, server-wide and miss limits) in `server/app/src/server.ts`,
   inventory and limits in `server/app/src/limits.ts`
   ([routes.md](../ops/routes.md)). Mock server: the same routes in
@@ -58,8 +59,17 @@
 - A live code works like the invite link: anyone who guesses one can take a
   seat. Lookups are throttled (see the decision), not impossible to guess.
 - Codes live in memory: a server restart gives the party a new code. A code
-  unused for 15 minutes is freed.
-- No button yet for the host to turn the code off (the route exists).
+  unused for 15 minutes is freed. Every way a code dies (15 minutes unused,
+  another party taking its word, the host turning it off) revokes its invite,
+  and each code's invite expires by itself 20 minutes after its last renewal,
+  so a restart leaves no invite that works for good.
+- The host's invite card has "Turn room code off" / "Turn room code on"
+  (`room-code-toggle`); while off, the card says so and the link and QR keep
+  working. The off switch is in memory too: a restart turns the code back on.
+- The miss budget is server-wide, so about 6 clients guessing at their
+  per-client limit (or two IPv6 /48s) can keep joining by code paused for
+  everyone, again every 30 seconds. The invite link and QR keep working
+  through a pause.
 - About 220 words: past that many live parties, new parties get no code and
   show the link and QR only (503 from the route).
 - Interview questions (genre, core loop, mechanics) have no chips yet: their

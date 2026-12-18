@@ -19,7 +19,13 @@ async function copy(text: string): Promise<boolean> {
  * voice chat (Jackbox), a QR code for a friend on the sofa (Kahoot), Copy link,
  * Discord-ready text with the game pitch, and the phone's own share menu.
  */
-export function ShareSheet({ url, board, code }: { url: string; board?: BoardState; code?: string }) {
+/** UI-2: the host's switch for the room code (absent on a friend's page). */
+export interface RoomCodeControl {
+  off: boolean;
+  setOn: (on: boolean) => void;
+}
+
+export function ShareSheet({ url, board, code, control }: { url: string; board?: BoardState; code?: string; control?: RoomCodeControl }) {
   const id = useId();
   const [copied, setCopied] = useState<"link" | "text" | "failed">();
   const host = board?.members.find((m) => m.id === board.party.hostId)?.name;
@@ -36,6 +42,10 @@ export function ShareSheet({ url, board, code }: { url: string; board?: BoardSta
       <div className="invite-code-row">
         {code ? (
           <RoomCode code={code} hint="Room code" />
+        ) : control?.off ? (
+          <p className="room-code-wait hint" data-testid="room-code-off">
+            Room code is off. Friends can still scan this or use the link.
+          </p>
         ) : (
           <p className="room-code-wait hint">Friends can scan this, or use the link below.</p>
         )}
@@ -51,6 +61,17 @@ export function ShareSheet({ url, board, code }: { url: string; board?: BoardSta
         <p className="hint code-how">
           Friends type <strong>{code}</strong> at {typeof window === "undefined" ? "" : window.location.host}/join
         </p>
+      )}
+      {control && (code || control.off) && (
+        <button
+          type="button"
+          className="secondary code-toggle"
+          data-testid="room-code-toggle"
+          aria-pressed={!control.off}
+          onClick={() => control.setOn(control.off)}
+        >
+          {control.off ? "Turn room code on" : "Turn room code off"}
+        </button>
       )}
       <button type="button" className="copy-link" data-testid="copy-link" onClick={() => void doCopy("link")}>
         {copied === "link" ? "Link copied" : "Copy link"}
