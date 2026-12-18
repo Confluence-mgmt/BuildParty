@@ -273,4 +273,3 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   hash-pinned licence records as in SPDX file-level `FileChecksum` +
   `LicenseConcluded` and REUSE (reuse.software, fsfe.org) `<file>.license`
   sidecar files, which `<file>.licence.json` follows with a sha256 added.
-
