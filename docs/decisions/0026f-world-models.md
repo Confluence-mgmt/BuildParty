@@ -22,9 +22,10 @@ an editor run, and a renamed class C upload could reach a world.
    missing credit and unknown never. A `.bin` goes in only as a part of an
    allowed model, and in a public world each `.bin` and picture a model
    loads must be bound by hash too (listed with its sha256 in the model's
-   sidecar `dependencies`, its own sidecar, a manifest line, or a kit
-   file); otherwise the model counts as unverified. Pictures it loads are
-   looked up in the licence ledger like the model. Party worlds are members-only (T-32a tickets), so the
+   sidecar `dependencies`, its own sidecar, a class A or B manifest line, or
+   a kit file); otherwise the model counts as unverified. Pictures it loads
+   go through the licence report like its `.bin` (ledger, upload lines,
+   `assets/uploads/`). Party worlds are members-only (T-32a tickets), so the
    default is `world: "private"`; a caller serving non-members passes
    `"public"`.
 2. **Pre-check before Godot** (`precheckModel`, glTF-Validator style),
@@ -32,7 +33,9 @@ an editor run, and a renamed class C upload could reach a world.
    model with its files, 150 MB per world, 5,000 nodes, 5,000 meshes,
    2,000,000 vertices (morph targets included), 64 pictures of at most
    4096x4096 and 64 megapixels in all (PNG, JPEG or WebP only), 256 MB of
-   decoded accessor data (count x element size, data or not), every buffer,
+   decoded accessor data (count x element size, counted once per use by a
+   primitive, morph target, animation sampler or skin, as Godot decodes
+   it), 10,000 primitives, 20,000 animation samplers plus channels, every buffer,
    buffer view, accessor and sparse index/value view inside its data,
    animation and skin references valid, a node tree with no loops. Uris: `data:` (inside the file, so inside its size)
    or a relative file in the model's own folder (or below) that the game holds;
@@ -44,7 +47,8 @@ an editor run, and a renamed class C upload could reach a world.
    timeout), with the game's own `.import` for it, so the options match the
    world's import. A crash, a hang or a missing imported scene refuses the
    model ("this file looks damaged") before the world's own import, and the
-   folder is checked again right before that import. Results are
+   folder is checked again right before that import. The check copy gets
+   the game's `[importer_defaults]` too. Results are
    cached by the bytes, so each model is imported once per server.
 4. **One path for base builds and live patches.** `pack.ts`'s `run()`
    (behind `importGame` and `buildPack`) runs both checks before Godot, so
@@ -53,7 +57,11 @@ an editor run, and a renamed class C upload could reach a world.
    `import_script/path=""` and `nodes/root_script=null`, which the old rule
    (any mention of "script") refused. Only those two empty forms are
    allowed now; non-empty `_subresources` (per-mesh "save to file" paths)
-   and a material extract path are refused.
+   and a material extract path are refused. Before any import of a party
+   game, every model's `.import` is set to `gltf/embedded_image_handling=3`
+   (pictures stay inside the imported scene): Godot's default (1) writes
+   each embedded picture next to the model as a loose PNG, a copy of a
+   licensed, maybe private-only texture that no licence record knows.
 
 ## Why, where nothing is borrowed
 

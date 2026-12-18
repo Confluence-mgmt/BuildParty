@@ -126,7 +126,11 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   hash in the ledger. In a public world the `.bin` and picture files a
   model loads must be bound by hash too (its sidecar's dependencies, their
   own sidecar, a manifest line), so a swapped `.bin` behind a library
-  `.gltf` makes it private only.
+  `.gltf` makes it private only. Pictures a model loads get the same
+  licence check as the model (an upload's texture is private only).
+- **Embedded pictures stay embedded.** Before any import, each model's
+  `.import` is set to `gltf/embedded_image_handling=3`, so Godot never
+  writes loose PNG copies of a model's textures into the game.
 - **Checked before Godot opens it** (`server/sandbox/src/world-models.ts`,
   called by `checkPartyProject` before every import, export and patch):
   GLB header and chunks, JSON, buffers, views and accessors inside their
@@ -150,7 +154,8 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   `BP_MODEL_MAX_MESHES` 5000, `BP_MODEL_MAX_VERTICES` 2,000,000 (morph
   targets count), `BP_MODEL_MAX_TEXTURE` 4096 (longest side),
   `BP_MODEL_MAX_IMAGES` 64, `BP_MODEL_MAX_MEGAPIXELS` 64 (all pictures),
-  `BP_MODEL_MAX_DECODED_MB` 256 (all accessors),
+  `BP_MODEL_MAX_DECODED_MB` 256 (accessors, once per use),
+  `BP_MODEL_MAX_PRIMITIVES` 10,000, `BP_MODEL_MAX_ANIMATION_PARTS` 20,000,
   `BP_MODEL_IMPORT_TIMEOUT_S` 120, `BP_MODEL_IMPORT_MEMORY_MB` 1024.
 - Screenshot (library fixtures imported and rendered in a world):
   `docs/screenshots/T-26f/models-in-world.png`. Decision
