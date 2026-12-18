@@ -788,12 +788,40 @@ asks for both names. Proven with repeated local runs under CPU load (see the PR)
 
 ## T-15e: make CI fast and stop wasted runs
 
-### In progress
+### Done
 
-- Stopgap (separate small PR): the `test` job's timeout goes from 20 to 35
-  minutes. Green `make test` runs took 17.5 to 19.5 minutes after T-34 and
-  PR 94's run was cancelled in its last step. The main T-15e PR (95) splits
-  `make test` into shards, so the job gets short again.
+T-15e ([task](tasks/T-15e-ci-speed.md), decision
+[0015e](decisions/0015e-ci-speed.md), page
+[features/ci.md](features/ci.md)): per-PR concurrency cancels superseded
+runs and main pushes are never cancelled (12 of the last 23 were);
+`harness-live` never cancels a paid run; docs, lint and the change filter
+run first and gate every Godot, compose and `make test` job; docs-only PRs
+skip the Godot and compose suites, server/web-only PRs skip the per-game
+Godot matrix; `make test` runs in 3 shards; npm and Playwright caches added.
+The `ci` gate keeps its name and needs; `scripts/ci/gate.py` passes a
+skipped job only when the filter said it was not needed. Runner cost options
+parked under "Needs Mike" in [launch.md](launch.md). Tests
+`tests/test_ci_speed.py`.
+
+Proof runs: two pushes cancel the older run (run 50200038066 cancelled by
+the push behind 50200354808); a lint error failed run 50200354808 with no
+Godot job started; docs-only scratch PR 96 ran 5 jobs and skipped the other
+29, `ci` green (run 50201307123); full sharded run 50204611353 (shards 6.2,
+8.0 and 7.1 min). PR 99 (stopgap) raised the `test` timeout to 35 minutes
+while this PR waited for CI.
+
+### Notes for the next worker
+
+- Adding a job to `ci.yml`: add it to the `ci` gate's `needs`, give it
+  `needs: [docs, lint, games]`, and if it may be skipped, add it to
+  `SKIPPABLE` in `scripts/ci/gate.py` with its filter flag.
+- Adding a `make test` target: nothing to do, it lands in shard 1. Move it to
+  shard 2 or 3 in `scripts/ci/test_shard.py` if it runs real Godot.
+- A new path that cannot affect Godot or e2e: add it to `NOT_GAME` or the
+  docs-only rule in `scripts/ci/changes.py`, with a test.
+- Proving the cancel on a PR: push twice within a minute; the first run
+  shows `cancelled` with "Canceling since a higher priority waiting request
+  for ci-pr-<n> exists".
 
 <!-- docs/progress/T-16.md -->
 

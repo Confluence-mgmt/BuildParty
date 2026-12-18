@@ -25,6 +25,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [Board](features/board.md)
 - [Buddies](features/buddies.md)
 - [Call-outs](features/call-outs.md)
+- [CI](features/ci.md)
 - [Director](features/director.md)
 - [Docs process](features/docs-process.md)
 - [Engines](features/engines.md)

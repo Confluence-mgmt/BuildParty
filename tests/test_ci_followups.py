@@ -74,8 +74,11 @@ class GodotCacheTest(unittest.TestCase):
     def test_every_godot_job_has_version_keyed_cache(self) -> None:
         for wf in sorted(WF.glob("*.yml")):
             for name, block in jobs(wf.read_text()).items():
-                # scripts/ci/apt-install.sh (T-15c) installs apt packages, not Godot.
-                uses_godot = re.search(r"scripts/ci/(?!apt-install\.sh)|make (test|harness)", block)
+                # scripts/ci/apt-install.sh (T-15c) installs apt packages, not Godot;
+                # changes.py and gate.py (T-15e) read file lists and job results.
+                # test_shard.py runs make test, so it still counts.
+                uses_godot = re.search(
+                    r"scripts/ci/(?!apt-install\.sh|changes\.py|gate\.py)|make (test|harness)", block)
                 if not uses_godot:
                     continue
                 with self.subTest(workflow=wf.name, job=name):
