@@ -19,8 +19,8 @@ fetch() {
   curl -fsSL --retry 4 --retry-delay 3 -o "$2" "$1"
 }
 
-if [ ! -f "$BIN/.complete" ]; then
-  mkdir -p "$DIR"
+install_tools() {
+  [ -f "$BIN/.complete" ] && return 0 # another install finished while we waited for the lock
   tmp=$(mktemp -d "$DIR/.install.XXXXXX")
   trap 'rm -rf "$tmp"' EXIT
   mkdir -p "$tmp/bin"
@@ -45,7 +45,16 @@ if [ ! -f "$BIN/.complete" ]; then
   done
   touch "$tmp/bin/.complete"
   rm -rf "$BIN"
-  mv "$tmp/bin" "$BIN"
+  mv -T "$tmp/bin" "$BIN"
+}
+
+if [ ! -f "$BIN/.complete" ]; then
+  mkdir -p "$DIR"
+  # One install at a time (two workers' prepare() can race on the same cache).
+  exec 9> "$DIR/.lock"
+  flock 9
+  install_tools
+  flock -u 9
 fi
 
 echo "$BIN"

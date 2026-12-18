@@ -23,7 +23,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 GAME=${1:?usage: tools/roblox/check.sh <game folder> [lint|format|analyze|test|build ...]}
 shift
 [ -d "$GAME" ] || { echo "check.sh: $GAME is not a folder" >&2; exit 2; }
-GAME=$(cd "$GAME" && pwd)
+GAME=$(cd "$GAME" && pwd -P)
 NAME=$(basename "$GAME")
 [ -f "$GAME/default.project.json" ] || { echo "check.sh: $GAME has no default.project.json (not a Rojo project)" >&2; exit 2; }
 STEPS=("$@")
@@ -82,12 +82,17 @@ step_project() {
     done <<< "$1"
     return $ok
   }
+  # Script source may only come from .lua/.luau files (checked below); a
+  # "Source" set in any JSON file (meta, model or project) would skip the checks.
+  local src
+  src=$(grep -rlE '"Source"[[:space:]]*:' --include='*.json' . || true)
+  if [ -n "$src" ]; then echo "script Source set in a JSON file (put the code in a .luau file):"; echo "$src"; return 1; fi
   local paths
   # First the project's own $paths (before Rojo reads anything), then every file Rojo would build in.
   paths=$("$BIN/lune" run "$HERE/project-paths.luau" "$GAME") || return 1
   inside "$paths" || return 1
   "$BIN/rojo" sourcemap default.project.json --include-non-scripts --output "$OUT/sourcemap.json" || return 1
-  paths=$("$BIN/lune" run "$HERE/project-paths.luau" "$GAME" "$OUT/sourcemap.json") || return 1
+  paths=$("$BIN/lune" run "$HERE/project-paths.luau" "$GAME" "$OUT/sourcemap.json") || { printf '%s\n' "$paths" | grep '^script source' ; return 1; }
   inside "$paths"
 }
 

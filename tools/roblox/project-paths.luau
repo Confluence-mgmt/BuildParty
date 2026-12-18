@@ -56,13 +56,40 @@ visit(game .. "/default.project.json", 0)
 -- Rojo would put in the place, relative paths resolved against the game.
 local sourcemap = process.args[2]
 if sourcemap then
-	local function files(node)
+	-- A script must come from a .lua/.luau file, the only files the other
+	-- steps lint, type-check and test: not from a .model.json, an .rbxm(x),
+	-- a sync rule or $properties in a project file.
+	local SCRIPTS = { Script = true, LocalScript = true, ModuleScript = true }
+	local bad = {}
+	local function files(node, at: string)
+		local here = at .. "/" .. tostring(node.name)
+		local fromLuau = false
 		for _, f in node.filePaths or {} do
 			print(if string.sub(f, 1, 1) == "/" then f else game .. "/" .. f)
+			if string.match(f, "%.luau?$") then
+				fromLuau = true
+			end
+		end
+		if SCRIPTS[node.className] and not fromLuau then
+			table.insert(
+				bad,
+				string.format(
+					"%s %s is not from a .lua/.luau file (%s)",
+					node.className,
+					here,
+					table.concat(node.filePaths or { "no file" }, ", ")
+				)
+			)
 		end
 		for _, c in node.children or {} do
-			files(c)
+			files(c, here)
 		end
 	end
-	files(serde.decode("json", fs.readFile(sourcemap)))
+	files(serde.decode("json", fs.readFile(sourcemap)), "")
+	if #bad > 0 then
+		for _, b in bad do
+			print("script source outside the checked files: " .. b)
+		end
+		process.exit(1)
+	end
 end

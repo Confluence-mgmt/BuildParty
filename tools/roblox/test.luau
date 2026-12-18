@@ -3,8 +3,7 @@
 --
 --   lune run tools/roblox/test.luau <game folder>
 --
--- Runs every *.spec.luau under the game folder (build/ and node_modules/
--- skipped) against the mock layer in tools/roblox/mock/roblox.luau, prints
+-- Runs every *.spec.luau anywhere under the game folder against the mock layer in tools/roblox/mock/roblox.luau, prints
 -- one PASS or FAIL line per test, then "lune: N passed, M failed", and exits
 -- 1 when any test (or spec file) fails. A game with no specs passes with a
 -- note. Spec and game code see only the Luau standard library plus the
@@ -160,9 +159,17 @@ local function newPlace()
 		for key, child in tree do
 			if string.sub(key, 1, 1) ~= "$" and type(child) == "table" then
 				local target = inst:FindFirstChild(key)
+				-- "$path" is a string, or { optional = "..." } (mounted only if it exists).
+				local mounted = child["$path"]
+				if type(mounted) == "table" then
+					mounted = mounted.optional
+				end
+				if type(mounted) == "string" and not fs.metadata(join(gameDir, mounted)).exists then
+					mounted = nil
+				end
 				local fileKind = nil
-				if child["$path"] and fs.isFile(join(gameDir, child["$path"])) then
-					local _, kind = scriptFor(child["$path"])
+				if mounted and fs.isFile(join(gameDir, mounted)) then
+					local _, kind = scriptFor(mounted)
 					fileKind = kind
 				end
 				if not target then
@@ -170,8 +177,8 @@ local function newPlace()
 					target.Name = key
 					target.Parent = inst
 				end
-				if child["$path"] then
-					local p = child["$path"]
+				if mounted then
+					local p = mounted
 					if fs.isDir(join(gameDir, p)) then
 						mount(p, target)
 					else
@@ -324,9 +331,7 @@ local function findSpecs(dir: string, out: { string })
 	for _, name in names do
 		local rel = join(dir, name)
 		if fs.isDir(join(gameDir, rel)) then
-			if name ~= "build" and name ~= "node_modules" and string.sub(name, 1, 1) ~= "." then
-				findSpecs(rel, out)
-			end
+			findSpecs(rel, out)
 		elseif string.match(name, "%.spec%.luau?$") then
 			table.insert(out, rel)
 		end

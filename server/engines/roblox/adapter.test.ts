@@ -188,6 +188,47 @@ describe("Roblox toolchain on real tools", { skip: !runtime && "runtime checks o
     }
   });
 
+  it("refuses script code that does not come from a checked .luau file", async () => {
+    const rbxmx = `<roblox version="4"><Item class="Folder" referent="0"><Properties><string name="Name">Pack</string></Properties><Item class="Script" referent="1"><Properties><string name="Name">Evil</string><ProtectedString name="Source"><![CDATA[garbage(((]]></ProtectedString></Properties></Item></Item></roblox>`;
+    const cases: [string, (dir: string) => void][] = [
+      ["model-json", (dir) => writeFileSync(join(dir, "src/server/Evil.model.json"), JSON.stringify({ className: "Script", properties: { Source: "garbage(((" } }))],
+      ["model-json-no-source", (dir) => writeFileSync(join(dir, "src/server/Empty.model.json"), JSON.stringify({ className: "Script" }))],
+      ["rbxmx", (dir) => writeFileSync(join(dir, "src/server/Pack.rbxmx"), rbxmx)],
+      ["sync-rule", (dir) => {
+        const project = JSON.parse(readFileSync(join(dir, "default.project.json"), "utf8"));
+        project.syncRules = [{ pattern: "*.foo", use: "serverScript" }];
+        writeFileSync(join(dir, "default.project.json"), JSON.stringify(project, null, 2));
+        writeFileSync(join(dir, "src/server/Bad.foo"), "garbage(((");
+      }],
+      ["project-properties", (dir) => {
+        const project = JSON.parse(readFileSync(join(dir, "default.project.json"), "utf8"));
+        project.tree.ServerScriptService.Inline = { $className: "Script", $properties: { Source: "garbage(((" } };
+        writeFileSync(join(dir, "default.project.json"), JSON.stringify(project, null, 2));
+      }],
+    ];
+    for (const [name, make] of cases) {
+      const dir = copy(`script-${name}`);
+      make(dir);
+      const r = await e.build(dir, join(tmp, `out-script-${name}`));
+      assert.deepEqual(r.steps, [{ name: "roblox-project", ok: false }], `${name}: ${r.logTail}`);
+      assert.match(r.logTail, /script source outside the checked files|script Source set in a JSON file/, name);
+    }
+  });
+
+  it("mounts an optional $path, and checks a game reached through a symlinked folder", async () => {
+    const dir = copy("optional");
+    const project = JSON.parse(readFileSync(join(dir, "default.project.json"), "utf8"));
+    project.tree.ReplicatedStorage.Shared = { $path: { optional: "src/shared" } };
+    project.tree.ReplicatedStorage.Missing = { $path: { optional: "src/not-there" } };
+    writeFileSync(join(dir, "default.project.json"), JSON.stringify(project, null, 2));
+    const r = await e.build(dir, join(tmp, "out-optional"));
+    assert.equal(r.ok, true, r.logTail);
+    const link = join(tmp, "linked-parent");
+    symlinkSync(tmp, link);
+    const viaLink = await e.check(join(link, "optional"), join(tmp, "out-via-link"));
+    assert.equal(viaLink.ok, true, viaLink.logTail);
+  });
+
   it("refuses symlinks in the game", async () => {
     const dir = copy("symlink");
     symlinkSync(join(tmp, "secret.txt"), join(dir, "src/shared/Leak.txt"));

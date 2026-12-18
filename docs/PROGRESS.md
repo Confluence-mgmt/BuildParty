@@ -1788,7 +1788,10 @@ T-35 (T-35 PR): M5 wave 2: the Roblox toolchain and the second engine adapter ([
 - Review fixes (PR 92): `check.sh` checks every Luau file (hidden and
   `build/` too), runs a `project` step first (symlinks, `$path`s and built
   files must stay inside the game) and writes `steps.txt`, which `run.ts`
-  parses instead of the output.
+  parses instead of the output. Round 2: scripts must come from
+  `.lua`/`.luau` files (no model, rbxmx, sync-rule or JSON `Source` code),
+  real paths (`pwd -P`, `realpathSync`), optional `$path` in the runner,
+  specs found in every folder, `flock` around `install.sh`.
 - Selene uses a `roblox-lite` std (globals as `any`), not
   `generate-roblox-std`, which downloads an unpinned API dump.
 

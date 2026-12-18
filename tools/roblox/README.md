@@ -14,7 +14,9 @@ make roblox-test                             # every place + the adapter's tests
   `tools/licenses/tools.json`.
 - `check.sh`: the one script CI, workers and the engine adapter run. It
   always runs a `project` step first (no symlinks; every `$path` and every
-  file Rojo builds in stays inside the game) and stops if that fails. Step
+  file Rojo builds in stays inside the game; every script comes from a
+  `.lua`/`.luau` file, never from `.model.json`, `.rbxm(x)`, sync rules or a
+  JSON `"Source"`) and stops if that fails. Step
   results also go to `$BP_CI_OUT/steps.txt`, which the adapter reads. A
   game's own `selene.toml` and `stylua.toml` (or `.stylua.toml`) win over
   `config/`. Output (`<name>.rbxl`, `sourcemap.json`) goes to `$BP_CI_OUT`,
@@ -27,7 +29,8 @@ make roblox-test                             # every place + the adapter's tests
 
 ## Writing specs
 
-Specs are `*.spec.luau` files anywhere in the game (usually `tests/`).
+Specs are `*.spec.luau` files anywhere in the game (usually `tests/`),
+hidden and `build/` folders included.
 
 ```luau
 local Score = rbx.require("src/shared/Score.luau") -- a ModuleScript's value

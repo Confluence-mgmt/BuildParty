@@ -6,7 +6,7 @@
 // one-time tool install (tools/roblox/install.sh) is a trusted step with
 // network on, outside the sandbox, like Godot's install-godot.sh.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { runSandboxed } from "../../harness/src/sandbox.ts";
 import type { CheckStep } from "../../harness/src/types.ts";
@@ -46,6 +46,9 @@ export function installRobloxTools(repoRoot: string): string {
  */
 export async function runRobloxCheck(gameDir: string, outDir: string, steps: readonly RobloxStep[], o: RobloxRunOptions): Promise<CheckResult> {
   mkdirSync(outDir, { recursive: true });
+  // Real paths: the sandbox binds folders by their real path, and check.sh compares real paths.
+  if (existsSync(gameDir)) gameDir = realpathSync(gameDir);
+  outDir = realpathSync(outDir);
   const logPath = join(outDir, "checks.log");
   const stepsFile = join(outDir, "steps.txt");
   rmSync(stepsFile, { force: true });
