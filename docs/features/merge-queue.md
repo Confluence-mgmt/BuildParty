@@ -110,8 +110,9 @@ Director).
    before the timeout, whichever is first.
 5. **Timeout** (`BP_CONFLICT_TIMEOUT_MS`, default 3 min; `AgentDeps.conflicts`
    in tests): the Director's pick applies, a Board notice says "One tap
-   undoes it", and the card shows Undo. Either owner, the host or the
-   leader may tap it (`conflict-undo`): the parked version goes back through
+   undoes it", and the card shows Undo. Either owner, the host or (in
+   leader mode) the leader may tap it; a second tap while an undo runs is
+   told it is already on its way (`conflict-undo`): the parked version goes back through
    the game's queue (`queue.restore`, rebased and gated, then T-20's live
    patch).
 6. **Apply.** The queue applies the decision (writes the kept version, puts
