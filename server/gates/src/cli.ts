@@ -13,6 +13,7 @@ import { FakeChecks, FakeJudge, FakeLead, FakeWorker } from "../../harness/src/f
 import { runHarness, type HarnessDeps } from "../../harness/src/harness.ts";
 import type { GateRunner } from "../../harness/src/types.ts";
 import { createWorkerCopy } from "../../harness/src/workspace.ts";
+import { codeFirstJudge } from "./evidence.ts";
 import { FakePlaytester, FakeReviewer, PaletteReviewer } from "./fake.ts";
 import { nonVisualGates } from "./nonvisual.ts";
 import { GatePipeline } from "./pipeline.ts";
@@ -37,6 +38,9 @@ playtest, reviewer, merge. check: run the gates once on the game as it is.
   --fake              fake models (run: fake everything; check: rule-based palette reviewer,
                       or for Roblox the rule-based remote-trust reviewer)
   --allow-unisolated  run Godot even where Linux namespaces are unavailable
+
+Environment: BP_REVIEWER=code-first uses the code-first verdict (T-54c) instead
+of the classic reviewer; unset or "classic" keeps the classic one.
 `;
 
 export async function main(argv: string[]): Promise<number> {
@@ -106,6 +110,8 @@ export async function main(argv: string[]): Promise<number> {
         build: checks,
         playtest: engine.playtester(checks, { seconds: num(values.seconds) }),
         reviewer: values.fake ? new PaletteReviewer() : new ClaudeReviewer(),
+        // T-54c: BP_REVIEWER=code-first swaps in the code-first verdict (real runs only).
+        ...(values.fake ? {} : { judge: codeFirstJudge() }),
       },
       { recordFixes: values["record-fixes"] },
     );

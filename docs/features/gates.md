@@ -83,6 +83,23 @@ instead: build, playtest skipped, reviewer on code evidence
 
 ### Using the code-first verdict
 
+In the gates (part 2): `GatePipeline` takes an optional `judge`. With one,
+the reviewer gate calls `decide()` instead of the classic reviewer; the
+studio CLI and the live e2e studio pass `codeFirstJudge()`
+(`src/evidence.ts`), which is set only when `BP_REVIEWER=code-first`.
+Unset or `classic` keeps the classic reviewer until calibration passes, so
+T-54's baseline sweep measures the reviewer we have today. A code-decided
+reject reads "Rejected by measurement before the reviewer looked: ..." and
+costs nothing; the next attempt's feedback lists every failed must and the
+notes (missed shoulds, soft look findings) separately.
+
+`verdictInputFor` (`src/evidence.ts`) builds the input from what the gates
+measured: the same images the classic reviewer gets, each with its source
+(demo shot, demo or play frame sheet, play shot, first screen before a
+menu press), demo expectation results, movement probes, the playtest's
+checks and menu presses as findings, and the extracted error lines. The
+mutant result stays empty until T-47 adds it.
+
 ```ts
 import { ClaudeJudge, decide } from "./src/verdict.ts";
 const v = await decide({ task, acceptance, styleBible, gameSoul, frames, demo, mutant, errors }, new ClaudeJudge());
@@ -103,6 +120,12 @@ A bundle is a folder. `make reviewer-rejudge` (T-54) calls
 - `judge.json` (optional): a recorded reviewer reply, replayed by
   `RecordedJudge` for dry runs.
 
+Every gate run that reaches the reviewer writes `bundle.json` into its out
+folder (next to `gates.json`, frames relative to it, `id` = the plan task
+id or `gates`), whichever reviewer runs. It has no `label`: a sweep adds the
+hidden verifier's result before re-judging, so stored sweeps can be
+re-judged with the code-first verdict without paying for workers again.
+
 `rejudge` reports precision (of the changes the gate passed, the share the
 verifier passed) and recall (of the changes the verifier passed, the share
 the gate passed), and the cost.
@@ -122,6 +145,11 @@ Code-first verdict:
   every hard fact short-circuits with no reviewer call, per-criterion
   verdicts tied to evidence ids, unsupported claims, should misses, look
   floor, font notes, and the prompt only asks what code can't decide.
+- `tests/pipeline-codefirst.test.ts`: the pipeline with a recorded judge.
+  A gross palette, blank frames or error lines reject before any model
+  call ($0); a missed should passes with a note; a missed must rejects with
+  the reviewer's reason; the classic reviewer never runs; the stored
+  bundle re-loads with sources and findings; `BP_REVIEWER` values.
 - `tests/rejudge.test.ts`: 12 stored bundles in `tests/fixtures/bundles/`
   (made by `tests/fixtures/make-bundles.ts`), modelled on the batch 6
   causes, each with a known label, give the expected verdict, and the 6
@@ -158,8 +186,10 @@ records each calibration round in `docs/worker-eval-results.md`.
 
 Code-first verdict:
 
-- Not wired yet (part 2). Thresholds (12, 30, 0.25, 0.5) are first guesses
-  from the fixtures until calibration on real bundles.
+- Wired but off by default (`BP_REVIEWER=code-first` turns it on).
+  Thresholds (12, 30, 0.25, 0.5) are first guesses from the fixtures until
+  calibration on real bundles; it becomes the default only after
+  precision and recall reach 0.85 there.
 - Dominant colours ignore the smallest 10% of the frame, so a small neon
   accent never counts. That is on purpose.
 - Contact sheets (`source: "sheet"`) are not pixel-checked.
