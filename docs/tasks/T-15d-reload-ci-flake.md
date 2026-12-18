@@ -14,8 +14,8 @@ not get B's save", PR 83) in code they do not touch. Causes:
 1. **502 on a client's reconnect (hot reload, 2 of 3 reds).** In "restart to
    a build that does not start", the crashing build called
    `get_tree().quit(3)` in an autoload's `_ready`. `quit()` ends the process
-   only after the first frame, and that frame loads the main scene, whose
-   `Net.start_server` listens. On a slow runner the game host's readiness
+   only after the first frame, and in that frame the main scene's `_ready`
+   runs `Net.start_server`, which listens. On a slow runner the game host's readiness
    probe connects in that moment and marks the world running; a client that
    reconnects then reaches a world already exiting and the /play proxy
    answers 502 ("world unreachable"). Reproduced locally under CPU load.
@@ -31,14 +31,15 @@ not get B's save", PR 83) in code they do not touch. Causes:
    the save: each client sends its own after its hero spawns, so the other
    hero can show "Player N" for a moment. The wait now asks for both names.
 4. **More than 3 sends to closing peers (hot reload, 1 of 3 reds).** Not
-   reproduced in 8 local runs (0 such lines, idle or loaded). Left as is;
+   reproduced in 10 local runs (0 such lines, idle or loaded). Left as is;
    see Out of scope.
 
 ## Files
 
 - `server/livereload/tests/godot/reload.test.ts`: the crashing build ends
   itself with `OS.kill(OS.get_process_id())` in the autoload's `_ready`,
-  before the main scene loads, so it never listens. The test now asserts
+  before the main scene's `_ready` (where the kit listens), so it never
+  listens. The test now asserts
   the host never reports that build running. The log check is unchanged.
 - `games/mp-smoke/ci/ci_driver.gd`: the hold walk is timed from the first
   frame the client's own square exists.

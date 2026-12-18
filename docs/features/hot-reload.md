@@ -25,8 +25,10 @@ snapshot for engine-level changes. A broken patch is rolled back.
 
 - `make livereload-test` (real Godot: live patch, late joiner, crash
   restart, broken patch, restart to a crashing build), `make live-world-test`.
-- The crashing build in that suite must die before Godot loads the main
-  scene (`OS.kill` on its own pid in an autoload's `_ready`). A
+- The crashing build in that suite must die before the main scene's
+  `_ready` runs, where the kit's world starts listening (`OS.kill` on its
+  own pid in an autoload's `_ready`; in Godot 4.6 autoloads are ready after
+  the main scene entered the tree but before its `_ready`). A
   `get_tree().quit()` there still runs the first frame, the world listens for
   a moment, the host can call it running, and a reconnecting client logs a
   502 handshake: the CI flake T-15d fixed. To shake out timing flakes, run

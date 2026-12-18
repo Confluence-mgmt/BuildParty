@@ -463,9 +463,10 @@ test("restart to a build that does not start: the old build comes back from the 
   const before = seen("server")!.players;
   const token = host.status(PARTY)!.token;
   const v5 = join(root, "games/v5");
-  // T-15d: the build dies in the autoload's _ready, before Godot loads the
-  // main scene, so it never listens. (get_tree().quit() only ends the process
-  // after the first frame, which loads the world: Net listened for a moment,
+  // T-15d: the build dies in the autoload's _ready, before the main scene's
+  // _ready (where the kit's world calls Net.start_server), so it never listens.
+  // (get_tree().quit() only ends the process after the first frame, in which
+  // the world's _ready ran: Net listened for a moment,
   // the host's probe could call it running, and a reconnecting client then got
   // a 502 from a world already exiting. That was main's CI flake.)
   nextBuild(join(root, "games/v3"), v5, "scripts/sfx.gd", (x) =>
