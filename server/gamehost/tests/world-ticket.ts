@@ -12,7 +12,9 @@
 import { createHmac, createPrivateKey, createPublicKey, sign } from "node:crypto";
 import { newWorldSigningKey } from "../../auth/src/ticket.ts";
 
-const PRIVATE = createPrivateKey(newWorldSigningKey());
+/** The private key (PEM), for a test's own `new Tickets(key, undefined, TEST_WORLD_SIGNING_KEY)` stand-in of the party server. */
+export const TEST_WORLD_SIGNING_KEY = newWorldSigningKey();
+const PRIVATE = createPrivateKey(TEST_WORLD_SIGNING_KEY);
 /** The public key (PEM) worlds check TEST tickets with. */
 export const TEST_WORLD_VERIFY_KEY = createPublicKey(PRIVATE).export({ type: "spki", format: "pem" }).toString();
 /** What a game host puts in BP_WORLD_KEY for it. */
