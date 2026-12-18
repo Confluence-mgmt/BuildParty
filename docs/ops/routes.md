@@ -66,6 +66,7 @@ Every limiter's key map is bounded (10,000 keys; idle keys are dropped first, th
 | GET | `/auth/passkeys` | read | account | none read | T-27 | `server/auth/src/router.ts` |
 | GET | `/auth/providers` | read | public | none read | T-27 | `server/auth/src/router.ts` |
 | GET | `/callout-shots/:id/:file` | static | signed link or member token | none read | T-21 | `server/app/src/callouts.ts` |
+| GET | `/code/:code` | auth | public; room code in path (own limit: 10/min, burst 5 per client) | none read | UI-2 | `server/app/src/server.ts` |
 | GET | `/gallery-covers/:slug/:file` | static | gallery view rule | none read | T-29 | `server/gallery/src/routes.ts` |
 | GET | `/gallery-files/*` | static | build key in path (sandboxed) | none read | T-29 | `server/gallery/src/routes.ts` |
 | GET | `/gallery/:slug` | static | public (meta tags only when viewable) | none read | T-29 | `server/gallery/src/routes.ts` |
@@ -85,6 +86,7 @@ Every limiter's key map is bounded (10,000 keys; idle keys are dropped first, th
 | POST | `/parties/:id/budget` | write | host token | 64 KB | T-32b | `server/budget/src/routes.ts` |
 | POST | `/parties/:id/budget/asks/:askId` | write | host token | 64 KB | T-32b | `server/budget/src/routes.ts` |
 | POST | `/parties/:id/callouts` | upload | member or host token | 1.5625 MB | T-21 | `server/app/src/callouts.ts` |
+| POST | `/parties/:id/code` | write | member or host token | 64 KB | UI-2 | `server/app/src/server.ts` |
 | DELETE | `/parties/:id/game` | write | host token | 64 KB | T-22 | `server/app/src/server.ts` |
 | GET | `/parties/:id/game` | read | public (status only) | none read | T-22 | `server/app/src/server.ts` |
 | POST | `/parties/:id/game` | write | host token | 64 KB | T-22 | `server/app/src/server.ts` |

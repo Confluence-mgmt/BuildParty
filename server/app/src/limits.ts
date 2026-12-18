@@ -118,6 +118,8 @@ export const ROUTES: RouteEntry[] = [
   { method: "POST", path: "/parties", class: "write", auth: "public (party-create limit: client, /48, global)", owner: "T-10", file: APP },
   { method: "POST", path: "/parties/:id/ticket", class: "auth", auth: "member or host token", owner: "T-32a", file: APP },
   { method: "GET", path: "/invite/:token", class: "read", auth: "invite token in path", owner: "T-10", file: APP },
+  { method: "POST", path: "/parties/:id/code", class: "write", auth: "member or host token", owner: "UI-2", file: APP },
+  { method: "GET", path: "/code/:code", class: "auth", auth: "public; room code in path (own limit: 10/min, burst 5 per client)", owner: "UI-2", file: APP },
   { method: "POST", path: "/parties/:id/invites", class: "write", auth: "host token", owner: "T-10", file: APP },
   { method: "DELETE", path: "/parties/:id/invites/:token", class: "write", auth: "host token", owner: "T-10", file: APP },
   { method: "GET", path: "/parties/:id/game/logs", class: "read", auth: "host token", owner: "T-22", file: APP },

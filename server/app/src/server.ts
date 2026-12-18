@@ -6,6 +6,8 @@
  * - POST /parties                      {hostName?, budgetUsd?, mode?, inviteTtlSeconds?}
  *                                      201 {partyId, inviteUrl, inviteToken, hostToken, hostMemberId, inviteExpiresAt}
  * - GET  /invite/:token                200 join info, 404 unknown, 410 revoked or expired
+ * - POST /parties/:id/code             UI-2: member or host token; 200 {code}: the party's 4-letter room code
+ * - GET  /code/:code                   UI-2: 200 {partyId, inviteToken, hostName, members, full}, 404 unknown or dead
  * - POST /parties/:id/invites          host only (Authorization: Bearer <hostToken>), {ttlSeconds?}
  *                                      201 {inviteToken, inviteUrl, expiresAt}
  * - DELETE /parties/:id/invites/:token host only; 204, or 404 when not a live invite of this party
@@ -41,7 +43,7 @@ import { newToken, Store } from "./db.ts";
 import { Party } from "./party.ts";
 import { internalCreateOptions, PartyRoom, setRoomDeps, type RoomDeps } from "./room.ts";
 import { stubBuddyFactory, type BuddyGatewayFactory } from "./buddy.ts";
-import { addressKey } from "./ratelimit.ts";
+import { addressKey, RateLimiter } from "./ratelimit.ts";
 import { PartyCreateLimiter, RequestGuard, WS_LIMITS, type ClassLimit, type RouteClass, type SERVER_TIMEOUTS } from "./limits.ts";
 import { attachPlayProxy, createGameManagerFromEnv, defaultWorldsDir, publicGame, type GameManager } from "./game.ts";
 import { createAccounts } from "./accounts.ts";
@@ -52,6 +54,7 @@ import { linkLive, type PublishedLookup, type WorldsLike } from "../../remix/src
 import type { LiveWorlds } from "./live.ts";
 import { createSafetyFor } from "./safety.ts";
 import { ShotKeeper, styleFramePath, type ShotKeeperOptions } from "./shots.ts";
+import { normaliseCode, RoomCodes } from "./roomcode.ts";
 import { mountBudget } from "../../budget/src/index.ts";
 import { mountObs } from "../../obs/src/index.ts";
 import type { GalleryControl, GameInfo, Safety } from "../../safety/src/index.ts";
@@ -123,6 +126,8 @@ export interface PartyServerOptions {
   shots?: Partial<Pick<ShotKeeperOptions, "quotaBytes" | "ttlMs" | "upload" | "now">>;
   /** POST /parties per client IP per minute. */
   createPerMinute?: number;
+  /** UI-2: room-code lookups (GET /code/:code) per client per minute, on top of the route class (default 10, burst 5). */
+  codeLookup?: { perMinute: number; burst: number };
   /** T-41: party creation per IPv6 /48 and for the whole server, per minute (defaults 30 and 120). */
   partyCreate?: { perPrefix48?: number; global?: number };
   /** T-41: per route class limits (tests). See src/limits.ts and docs/ops/routes.md. */
@@ -318,6 +323,11 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
 
   // T-41: per client, per IPv6 /48 and for the whole server (T-32a follow-up).
   const createLimiter = new PartyCreateLimiter({ perClient: opts.createPerMinute, ...opts.partyCreate });
+  // UI-2: room codes map to a live invite; a typed code is guessable (about 200 words), so lookups get their own
+  // tight per-client limit (people type a code once or twice), loopback included.
+  const roomCodes = new RoomCodes({ inviteLive: (t) => store.checkInvite(t).ok });
+  const codeLookup = opts.codeLookup ?? { perMinute: 10, burst: 5 };
+  const codeLimiter = new RateLimiter(codeLookup.perMinute / 60, codeLookup.burst);
 
   const origin = (req: Request) => config.publicUrl ?? `${req.protocol}://${req.get("host")}`;
   const inviteUrl = (req: Request, token: string) => `${origin(req)}/join/${encodeURIComponent(token)}`;
@@ -510,6 +520,47 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
           maxMembers: MAX_MEMBERS,
           full: s.members.length >= MAX_MEMBERS,
           expiresAt: check.expiresAt,
+        });
+      });
+
+      // UI-2: the party's room code. Any member may show it (they can share the link too).
+      app.post("/parties/:id/code", (req, res) => {
+        const partyId = String(req.params.id);
+        if (!store.hasParty(partyId)) return void res.status(404).json({ error: "no such party" });
+        const token = bearer(req);
+        if (!token || isTicket(token) || !store.seatOf(partyId, token)) return void res.status(401).json({ error: "member or host token required" });
+        let entry = roomCodes.current(partyId);
+        if (!entry) {
+          // A fresh invite of its own, so revoking the shared link does not kill the code (and back).
+          const inviteToken = newToken();
+          store.createInvite(partyId, inviteToken, config.inviteTtlSeconds || undefined);
+          entry = roomCodes.issue(partyId, inviteToken);
+        }
+        res.set("cache-control", "no-store");
+        if (!entry) return void res.status(503).json({ error: "no room code free right now; share the link" });
+        res.json({ code: entry.code });
+      });
+
+      app.get("/code/:code", async (req, res) => {
+        res.set("cache-control", "no-store");
+        if (!codeLimiter.take(addressKey(clientAddress(req, trustedProxy)))) {
+          res.set("retry-after", "30");
+          return void res.status(429).json({ error: "too many room codes tried, wait a moment" });
+        }
+        const code = normaliseCode(String(req.params.code));
+        if (!code) return void res.status(400).json({ error: "a room code is 4 letters" });
+        const entry = roomCodes.lookup(code);
+        const room = entry ? await ensureRoom(entry.partyId) : undefined;
+        if (!entry || !room) return void res.status(404).json({ error: "no party with that code" });
+        const s = room.party.state;
+        const host = s.members.find((m) => m.id === s.party.hostId);
+        res.json({
+          partyId: entry.partyId,
+          inviteToken: entry.inviteToken,
+          hostName: host?.name ?? "Host",
+          members: s.members.length,
+          maxMembers: MAX_MEMBERS,
+          full: s.members.length >= MAX_MEMBERS,
         });
       });
 

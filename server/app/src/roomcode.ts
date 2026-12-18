@@ -1,0 +1,150 @@
+/**
+ * UI-2: room codes. A party's 4-letter code (MOSS, FERN) that friends can read
+ * out over voice chat and type on a phone, like a Jackbox room code or a
+ * Kahoot PIN. A code maps to one live invite of the party: it is a shortcut to
+ * the invite link, not a credential. Typing it shows the usual join page,
+ * which still seats a new member through the invite flow (name, then the
+ * Colyseus join with that invite token), and revoking or expiring the invite
+ * kills the code.
+ *
+ * Codes live in memory: a restart forgets them, and the next request from the
+ * party page gets a fresh one. Unique among live codes; a code is freed when
+ * its invite stops being live or after `ttlMs` without a request.
+ */
+import { randomInt } from "node:crypto";
+
+/**
+ * Short, friendly, everyday words: nature, food, animals, things. Checked by
+ * hand for anything rude, violent or easily misread as rude in English, and
+ * by tests/roomcode.test.ts against a blocklist. Four letters, A to Z only.
+ */
+export const ROOM_WORDS: readonly string[] = [
+  "ANTS", "APEX", "ARCH", "AURA", "AXLE", "BAKE", "BALL", "BAND", "BARN", "BEAM",
+  "BEAN", "BEAR", "BELL", "BIKE", "BIRD", "BLUE", "BOAT", "BOLT", "BOOK", "BOOT",
+  "BUGS", "BUNK", "BUOY", "CAKE", "CALM", "CAMP", "CAPE", "CARD", "CART", "CAVE",
+  "CHIP", "CITY", "CLAM", "CLAY", "COAL", "COAT", "CODE", "COIN", "COMB", "CONE",
+  "CORN", "COVE", "CRAB", "CUBE", "CURL", "DART", "DAWN", "DECK", "DEER", "DESK",
+  "DIAL", "DICE", "DISH", "DOCK", "DOME", "DOOR", "DOVE", "DRUM", "DUCK", "DUNE",
+  "DUSK", "ECHO", "EDGE", "EPIC", "FARM", "FAWN", "FERN", "FIGS", "FISH", "FLAG",
+  "FOAM", "FOLK", "FORK", "FORT", "FROG", "GATE", "GEAR", "GEMS", "GIFT", "GLOW",
+  "GOAT", "GOLD", "GOLF", "GULL", "HALO", "HARE", "HARP", "HAWK", "HERB", "HERO",
+  "HIKE", "HILL", "HIVE", "HOOP", "HORN", "IDEA", "INKY", "IRIS", "ISLE", "JADE",
+  "JAZZ", "JEEP", "JOGS", "JUMP", "KALE", "KELP", "KITE", "KIWI", "KNOT", "LACE",
+  "LAKE", "LAMP", "LARK", "LAVA", "LEAF", "LIME", "LION", "LOAF", "LOFT", "LOOM",
+  "LUTE", "LYNX", "MAPS", "MASK", "MAZE", "MEOW", "MILK", "MINT", "MIST", "MOLE",
+  "MOON", "MOSS", "MOTH", "MULE", "NEST", "NEWT", "NOTE", "OAKS", "OARS", "OATS",
+  "OBOE", "OPAL", "OVAL", "OWLS", "PALM", "PARK", "PEAR", "PIER", "PINE", "PINK",
+  "PLUM", "POEM", "POND", "PONY", "PUMA", "QUIZ", "RAFT", "RAIN", "RAMP",
+  "REEF", "RICE", "RING", "ROAD", "ROBE", "ROOF", "ROSE", "RUBY", "SAGE", "SAIL",
+  "SALT", "SAND", "SEAL", "SEED", "SHIP", "SILK", "SNOW", "SOAP", "SOCK", "SODA",
+  "SOFA", "SONG", "SOUP", "STAR", "SWAN", "TACO", "TAIL", "TEAL", "TENT", "TIDE",
+  "TILE", "TOAD", "TOFU", "TOYS", "TRAM", "TREE", "TUBA", "TUNA", "TUNE", "UNIT",
+  "VASE", "VEST", "VINE", "WAND", "WAVE", "WIND", "WING", "WISP", "WOLF", "WOOD",
+  "WOOL", "YAKS", "YARN", "YETI", "YOGA", "YOLK", "YURT", "ZANY", "ZEST", "ZINC",
+  "ZONE", "ZOOM",
+];
+
+/** How long a code lives without anyone asking for it again (the party page asks on every visit). */
+export const ROOM_CODE_TTL_MS = 24 * 60 * 60 * 1000;
+
+export interface RoomCodeEntry {
+  code: string;
+  partyId: string;
+  /** The invite the code opens (the raw token: the code route hands it to the join page). */
+  inviteToken: string;
+  /** Last time it was issued or renewed (ms). */
+  at: number;
+}
+
+/** Normalises what someone typed ("moss", " M O S S ") to the stored form, or undefined if it cannot be a code. */
+export function normaliseCode(typed: string): string | undefined {
+  const c = typed.replace(/[\s-]/g, "").toUpperCase();
+  return /^[A-Z]{4}$/.test(c) ? c : undefined;
+}
+
+export class RoomCodes {
+  private byCode = new Map<string, RoomCodeEntry>();
+  private byParty = new Map<string, string>();
+
+  constructor(
+    private readonly opts: {
+      /** True while the invite token still opens the party (not revoked, not expired). */
+      inviteLive: (token: string) => boolean;
+      now?: () => number;
+      ttlMs?: number;
+      words?: readonly string[];
+      /** Random index below n (tests pass a fixed one). */
+      random?: (n: number) => number;
+    },
+  ) {}
+
+  private now(): number {
+    return this.opts.now?.() ?? Date.now();
+  }
+
+  private live(e: RoomCodeEntry): boolean {
+    return this.now() - e.at < (this.opts.ttlMs ?? ROOM_CODE_TTL_MS) && this.opts.inviteLive(e.inviteToken);
+  }
+
+  private drop(e: RoomCodeEntry): void {
+    this.byCode.delete(e.code);
+    if (this.byParty.get(e.partyId) === e.code) this.byParty.delete(e.partyId);
+  }
+
+  /** The party's live code, renewed; undefined when it has none (or its invite died). */
+  current(partyId: string): RoomCodeEntry | undefined {
+    const code = this.byParty.get(partyId);
+    const e = code ? this.byCode.get(code) : undefined;
+    if (!e) return undefined;
+    if (!this.live(e)) {
+      this.drop(e);
+      return undefined;
+    }
+    e.at = this.now();
+    return e;
+  }
+
+  /**
+   * Gives the party a code for this invite token (call after `current` came back empty).
+   * Undefined when every word is taken: the client then shows the link and QR only.
+   */
+  issue(partyId: string, inviteToken: string): RoomCodeEntry | undefined {
+    const old = this.byParty.get(partyId);
+    if (old) {
+      const e = this.byCode.get(old);
+      if (e) this.drop(e);
+    }
+    const words = this.opts.words ?? ROOM_WORDS;
+    const random = this.opts.random ?? randomInt;
+    // Random start, then walk the list: never loops forever, and finds the last free word.
+    const start = random(words.length);
+    for (let i = 0; i < words.length; i++) {
+      const code = words[(start + i) % words.length]!;
+      const taken = this.byCode.get(code);
+      if (taken && this.live(taken)) continue;
+      if (taken) this.drop(taken);
+      const e: RoomCodeEntry = { code, partyId, inviteToken, at: this.now() };
+      this.byCode.set(code, e);
+      this.byParty.set(partyId, code);
+      return e;
+    }
+    return undefined;
+  }
+
+  /** What a typed code opens, or undefined (unknown, expired, or its invite is gone). */
+  lookup(typed: string): RoomCodeEntry | undefined {
+    const code = normaliseCode(typed);
+    const e = code ? this.byCode.get(code) : undefined;
+    if (!e) return undefined;
+    if (!this.live(e)) {
+      this.drop(e);
+      return undefined;
+    }
+    return e;
+  }
+
+  /** Live codes now (tests, metrics). */
+  get size(): number {
+    return this.byCode.size;
+  }
+}
