@@ -102,4 +102,5 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-54c.md](T-54c.md): T-54c: "code decides" reviewer, calibrated on eval data
 - [UI-1-design-system.md](UI-1-design-system.md): UI-1: design system + Party Room shell
 - [UI-2-lobby-chat.md](UI-2-lobby-chat.md): UI-2: invite, lobby, buddy chat
+- [UI-4-plan-build-lanes.md](UI-4-plan-build-lanes.md): UI-4: plan approval + build lanes
 - [UI-6-landing-gallery.md](UI-6-landing-gallery.md): UI-6: landing, gallery, remix pages, admin restyle
