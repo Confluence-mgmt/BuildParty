@@ -24,7 +24,10 @@ browser (or a phone-sized window). Tell your buddy
 ## Point it at a server
 
 `VITE_PARTY_SERVER` (build time) is the only switch. Empty means same origin:
-the party server serves `dist/` itself (T-17). `npm run build` writes
+the party server serves `dist/` itself (T-17). Signed-in features (accounts,
+gallery, My games) need the same origin: since T-26d the server sends no
+credentialed CORS to any other origin (decision 0026d), so a client on another
+origin works only for party play with tokens. `npm run build` writes
 `dist/`; client routes `/join/:token` and `/party/:id` need the server's SPA
 fallback to `dist/index.html`.
 
