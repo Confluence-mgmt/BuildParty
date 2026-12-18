@@ -121,7 +121,8 @@ function splitKeyValue(t: string): [string, string, string] | undefined {
   }
   const eq = t.indexOf("=");
   if (eq <= 0) return undefined;
-  return [t, t.slice(0, eq), t.slice(eq + 1)];
+  // Godot's ConfigFile ignores whitespace inside an unquoted key ("custom_template /release").
+  return [t, t.slice(0, eq).replace(/\s+/g, ""), t.slice(eq + 1)];
 }
 
 /** Quote and bracket state of a value read line by line (each character scanned once). */

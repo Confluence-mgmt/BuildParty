@@ -66,6 +66,7 @@ describe("the server's Web preset", () => {
       ["progressive_web_app/icon_144x144", '"/etc/passwd"'],
       ["progressive_web_app/offline_page", '"/etc/hosts"'],
       ['"custom_template/release"', '"res://a.png"'], // a quoted key
+      ["custom_template /release", '"res://a.png"'], // spaces inside an unquoted key
       ["custom_template/release", '"\\u002ftmp/x.zip"'], // an escape
       ["html/head_include", '"line one\nline two"'], // over two lines
     ]) {

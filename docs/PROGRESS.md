@@ -1365,6 +1365,8 @@ Fixes the 3 HIGH findings of the PR 67/68 spot-check
   by its state (one flow per session, 503 when 10,000 are in progress).
 - When builds move to their own domain, callout.gd and net.gd must post to the
   app's origin by name (they use `location.origin` today).
+- OAuth linking entries are keyed by session only (Discord is the only
+  provider). A second provider must key them by session and provider.
 
 <!-- docs/progress/T-27.md -->
 
