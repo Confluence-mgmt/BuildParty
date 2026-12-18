@@ -2491,6 +2491,13 @@ T-50 (T-50 PR): M7: voice buddies ([task](tasks/T-50-voice.md), decision [0050](
 - Merge race: with 10+ open PRs, main moved before auto-merge fired three times (each CI run takes about 50 min). A merge queue is not available on this user-owned repo; merge main only when the PR shows as conflicting.
 - Needs Mike (optional, in `docs/launch.md`): `DEEPGRAM_API_KEY` and/or `ELEVENLABS_API_KEY` (paid plan for commercial use); lawyer review of the voice lines in `docs/legal/privacy.md`.
 
+## Handoff (Dec 18)
+
+- State: PR 76 (branch `claude/project-thread-ppxeny`) holds all of T-50 plus main merged in at 4e8bb4b; auto-merge (squash) is on. The full `ci` run passed on d9d88ef; later pushes only merged main and edited docs. Locally: protocol 16/16, web unit 318, web e2e 41, `make voice-test` 8, docs and CI-speed tests pass.
+- Left: CI on the head commit, then auto-merge. If PR 115 (T-15h, Makefile suites register themselves) lands first, merge main once and register voice as `TEST_SUITES += voice-test` plus `.PHONY: voice-test` just above `voice-test:`, touching no shared line. Merge main only when GitHub shows the PR as conflicting.
+- Gotchas: after any protocol change on main run `npm run docs -w @buildparty/protocol` (stale `docs/protocol.md` fails `test (1)`); the e2e tab selector is `getByTestId("tab-buddy")`; keep both T-50 and UI-2 tests in `packages/protocol/tests/protocol.test.ts`. If UI-3 (PR 107, protocol 5) lands first, add 5 after 4 in the version list and keep T-50's test valid.
+- First step on resume: `gh api repos/Confluence-mgmt/BuildParty/pulls/76` (merged? dirty?), then fix conflicts as above, `make docs-fix`, push, and confirm auto-merge is still on.
+
 <!-- docs/progress/T-51.md -->
 
 ## T-51: lane disagreements follow the spec (owners, then leader or vote)
