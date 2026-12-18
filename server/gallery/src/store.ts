@@ -97,6 +97,8 @@ CREATE TABLE IF NOT EXISTS gallery_plays (
   viewer TEXT NOT NULL,
   PRIMARY KEY (slug, day, viewer)
 );
+-- UI-6: "friends played" looks plays up by viewer.
+CREATE INDEX IF NOT EXISTS gallery_plays_viewer ON gallery_plays (viewer);
 `;
 
 interface Row {

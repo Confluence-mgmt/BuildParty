@@ -672,11 +672,6 @@ export function GamePage({ api, levels }: { api: GalleryApi; levels?: LevelSette
           <Makers names={page.makers} testId="hero-makers" />
           <p className="game-proof">
             {page.loved !== undefined && <span className="proof-loved">{page.loved}% loved</span>}
-            {!!page.friendsPlayed && (
-              <span>
-                {page.friendsPlayed} {page.friendsPlayed === 1 ? "friend" : "friends"} played
-              </span>
-            )}
             {page.kit && <span className="tag">{kitLabel(page.kit) ?? page.kit}</span>}
             {page.genre && <span className="tag">{page.genre}</span>}
             {page.tags.map((t) => (

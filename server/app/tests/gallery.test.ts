@@ -549,3 +549,26 @@ test("UI-6: cards carry the kit family, multiplayer, '% loved' from enough fun r
   assert.equal((await ana.req("POST", "/api/gallery/friends-game/unpublish", {})).status, 204);
   assert.equal(find((await ana.req("GET", "/api/gallery")).json), undefined);
 });
+
+test("UI-6: friends' plays never surface a link-only, private, hidden or above-level game", async () => {
+  const shut = { link: "fp-link", private: "fp-private", hidden: "fp-hidden", teen: "fp-teen" };
+  for (const id of Object.values(shut)) madeGame(games, id, { playDir: config.playDir, parties: [partyId], title: id });
+  assert.equal((await publish(ana, shut.link, { title: "FP link", visibility: "link" })).status, 201);
+  assert.equal((await publish(ana, shut.private, { title: "FP private", visibility: "private" })).status, 201);
+  assert.equal((await publish(ana, shut.hidden, { title: "FP hidden" })).status, 201);
+  assert.equal((await publish(ana, shut.teen, { title: "FP teen", contentLevel: "teen" })).status, 201);
+  // Ben (Ana's party friend, a maker, so he can open all of them) plays each one.
+  const linkKey = new URL((await ana.req("GET", `/api/gallery/${shut.link}`)).json.game.shareUrl, base).searchParams.get("k");
+  assert.equal((await ben.req("POST", `/api/gallery/${shut.link}/play?k=${linkKey}`, {})).json.counted, true);
+  assert.equal((await ben.req("POST", `/api/gallery/${shut.private}/play`, {})).json.counted, true);
+  assert.equal((await ben.req("POST", `/api/gallery/${shut.hidden}/play`, {})).json.counted, true);
+  assert.equal((await ben.req("POST", `/api/gallery/${shut.teen}/play`, {})).json.counted, true);
+  assert.equal((await dee.req("POST", `/safety/admin/games/${shut.hidden}/hide`, {})).status, 200);
+  // Ana's own level is everyone: asking for mature is capped by the server (T-31b).
+  for (const path of ["/api/gallery", "/api/gallery?level=mature", "/api/gallery?sort=plays", "/api/gallery?kit=platformer"]) {
+    const slugs = (await ana.req("GET", path)).json.games.map((g: { slug: string }) => g.slug);
+    for (const id of Object.values(shut)) assert.ok(!slugs.includes(id), `${path} lists ${id}`);
+  }
+  // The game page itself never carries friends' plays.
+  assert.equal("friendsPlayed" in (await ana.req("GET", `/api/gallery/${shut.link}?k=${linkKey}`)).json.game, false);
+});
