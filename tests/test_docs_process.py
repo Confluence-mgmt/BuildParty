@@ -159,6 +159,22 @@ class CheckTest(Fixture):
         write(self.tmp / "docs/progress/notes.md", "## Notes\n")
         self.assertFailsWithFix(r"docs/progress/notes\.md")
 
+    def test_ui_task_files_are_accepted_and_sort_after_t_tasks(self) -> None:
+        # UI tasks (UI-1, UI-2, ...) have their own task and progress files.
+        p = self.tmp / "docs/tasks/README.md"
+        write(self.tmp / "docs/tasks/UI-1-shell.md", "# UI-1: shell\n")
+        p.write_text(p.read_text().replace(
+            "- [T-01-alpha.md]", "- [UI-1-shell.md](UI-1-shell.md): UI-1: shell\n- [T-01-alpha.md]"))
+        write(self.tmp / "docs/progress/UI-1.md", "## UI-1: shell\n\nShell notes.\n")
+        self.assertEqual(self.check().returncode, 1)
+        r = tool("fix", root=self.tmp)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        order = re.findall(r"^- \[([^\]]+)\]", p.read_text(), re.M)
+        self.assertEqual(order[-1], "UI-1-shell.md")
+        self.assertIn("Shell notes.", (self.tmp / "docs/PROGRESS.md").read_text())
+
     def test_docs_fix_repairs_everything(self) -> None:
         p = self.tmp / "docs/tasks/README.md"
         lines = p.read_text().splitlines(keepends=True)
@@ -642,7 +658,7 @@ class RepoTest(unittest.TestCase):
         # other gate inputs are unchanged.
         block = self.job_block("ci")
         self.assertIn("needs: [docs, lint, test, games, godot-import, godot-test, web-export, "
-                      "screenshot, roblox, check-local, image, party-e2e, world-e2e, remix-e2e]", block)
+                      "screenshot, roblox, check-local, image, party-e2e, world-e2e, remix-e2e, worker-eval]", block)
         docs_test = (ROOT / "tests/test_docs.py").read_text()
         self.assertIn("scripts/docs/docs.mjs", docs_test, "test_docs.py runs the docs check in ci")
 

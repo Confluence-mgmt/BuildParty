@@ -44,6 +44,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-15b-director-handoff.md](T-15b-director-handoff.md): T-15b: Director hand-off fixes
 - [T-15c-apt-flake.md](T-15c-apt-flake.md): T-15c: fix the CI apt 403 flake
 - [T-15d-reload-ci-flake.md](T-15d-reload-ci-flake.md): T-15d: fix the flaky real-Godot checks blocking main
+- [T-15e-ci-speed.md](T-15e-ci-speed.md): T-15e: make CI fast and stop wasted runs
 - [T-16-feedback.md](T-16-feedback.md): T-16: playtest feedback loop and version rollback
 - [T-17-deploy-readiness.md](T-17-deploy-readiness.md): T-17: Deploy readiness (Docker image, compose, deploy workflow)
 - [T-18-netcode.md](T-18-netcode.md): T-18: game netcode foundation (Net autoload + multiplayer smoke)
@@ -89,4 +90,6 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-52-asset-catalog.md](T-52-asset-catalog.md): T-52: free asset catalog + search and import tools (library first, no keys)
 - [T-52b-licence-enforcement.md](T-52b-licence-enforcement.md): T-52b: licence enforcement at publish and remix + bring your own assets
 - [T-54b-worker-eyes.md](T-54b-worker-eyes.md): T-54b: give the worker eyes, repair instead of restart, kit cards
+- [T-54-worker-eval.md](T-54-worker-eval.md): T-54: worker eval suite (measure before spending)
 - [T-54c.md](T-54c.md): T-54c: "code decides" reviewer, calibrated on eval data
+- [UI-1-design-system.md](UI-1-design-system.md): UI-1: design system + Party Room shell

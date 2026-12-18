@@ -784,6 +784,17 @@ asks for both names. Proven with repeated local runs under CPU load (see the PR)
   reproduce locally; the likely cause and fix are in the task file's
   Out of scope.
 
+<!-- docs/progress/T-15e.md -->
+
+## T-15e: make CI fast and stop wasted runs
+
+### In progress
+
+- Stopgap (separate small PR): the `test` job's timeout goes from 20 to 35
+  minutes. Green `make test` runs took 17.5 to 19.5 minutes after T-34 and
+  PR 94's run was cancelled in its last step. The main T-15e PR (95) splits
+  `make test` into shards, so the job gets short again.
+
 <!-- docs/progress/T-16.md -->
 
 ## T-16: playtest feedback loop and version rollback
@@ -2225,6 +2236,36 @@ stays only if pass@1 improves.
   same `bp` MCP server in `workertools.ts`; not done here (out of scope).
 - Tool outputs go under the run's `workRoot` (a temp folder), which the
   image's sandbox supervisor allows; keep them there.
+<!-- docs/progress/T-54.md -->
+
+## T-54: worker eval suite (measure before spending)
+
+### In progress
+
+T-54 (worker eval suite, [task](tasks/T-54-worker-eval.md), decision
+[0054](decisions/0054-worker-eval.md), [feature page](features/worker-eval.md)).
+Part 1 done (dry, $0): 26 hidden-verifier tasks on 5 bases in
+`evals/worker/`, each fails on the base and passes on its reference
+(CI job `worker-eval` in `ci`); `make worker-eval` sweep with pass@1,
+Solved, gates and reviewer precision / recall, cost, turns, time and the
+failing gate; evidence bundles and `make reviewer-rejudge`; manual
+workflow `worker-eval.yml`. Part 2: the one baseline sweep (about $10)
+after this PR merges, then its row in `docs/worker-eval-results.md`.
+
+### Notes for the next worker
+
+- Only `tools/worker-eval/src/engine.ts` imports the harness, gates and
+  `server/engines` adapter (T-34, done); `src/godot.ts` and `src/run.ts`
+  import only the harness sandbox.
+- Verifiers wait on `process_frame` (Godot runs at `--fixed-fps 30`);
+  waiting on `physics_frame` halves game time.
+- Templates `2d-grid-puzzle` and `2d-brario-platformer` are fetched on
+  demand (`scripts/vendor/sync.sh fetch summer-template-<slug>`).
+- A sweep needs unprivileged namespaces and prlimit (the verifier sandbox):
+  without them it stops before any task spends.
+- T-54b / T-54c: run `make worker-eval LABEL=<task>` (or the workflow) and
+  compare with the baseline row; use `make reviewer-rejudge` for reviewer
+  changes.
 
 <!-- docs/progress/T-54c.md -->
 
@@ -2252,6 +2293,30 @@ stays only if pass@1 improves.
   are at least 0.85 (under about $15), recorded in
   `docs/worker-eval-results.md`. Replace the batch 6 table in the feature
   page with the per-task list from the bundles.
+
+<!-- docs/progress/UI-1.md -->
+
+## UI-1: design system + Party Room shell
+
+### Done
+
+UI-1 (PR #80): Design system and Party Room shell (M6 wave 1, hybrid UI spec v1): tokens in `styles.css` (ink-violet grounds, `--brand` plus `--brand-fill`/`--brand-text` for 4.5:1, seat colours `--p1`..`--p6`, Fredoka + Inter self-hosted under OFL and listed on `/legal/licenses`, type scale, radii, 48 px taps, 150 ms / 400 ms motion off under reduced motion, optional `.canvas-light` board canvas); 14 primitives in `components/ui/` (PhaseBar with phone stepper, Seat, RoomCode, PrimaryAction, StickyCard, LaneCard, ChangesChip, Toast, BottomTabs, Sheet, GameTile, SavePointTimeline, ReadyCheck, VoteSession) with a `/dev/ui` gallery and `/dev/ui/shell`; `PartyShell` (desktop rail + stage + buddy dock, tablet 64 px rail + drawers, phone Buddy/Stage/Party bottom tabs + stepper + sticky primary action, full-bleed Play with the buddy in a sheet); seat colour helper from the party state; every e2e suite selects phone tabs by `data-testid`; `tests/e2e/ui.spec.ts` (axe WCAG 2.1 AA, 48 px taps, 360 px, reduced motion); [design-system.md](ui/design-system.md), decision [0061](decisions/0061-ui-design-system.md) ([task](tasks/UI-1-design-system.md), feature page [ui.md](features/ui.md)).
+
+### Notes for UI-2 to UI-7
+
+- Start from [design-system.md](ui/design-system.md) and `/dev/ui`. Import primitives from
+  `components/ui`; give a new one its own file in your screen folder first.
+- Phone tabs are `tab-buddy`, `tab-stage`, `tab-party`; the old "Buddy chat"
+  and "Board" tab names are gone. The e2e `tab(p, name)` helpers map the old
+  names through `SHELL_TAB`.
+- The desktop `main` landmark is now "Stage" (was "Board").
+- `ChatPanel`'s messages are `<li>` inside `<ol role="log">`, which axe
+  flags (listitem); `tests/e2e/ui.spec.ts` leaves `[role=log]` out of the
+  party-page axe check until UI-2 restyles the chat.
+- The shell's `playing` mode and `topExtras` slot (timer, needs-you, host
+  menu) are not wired yet: UI-5 and UI-3/UI-4 turn them on.
+- The Party rail shows the new seats above the old `PartyPanel`, which still
+  lists members: UI-2 drops that list when it restyles the lobby.
 
 <!-- docs/progress/open-items.md -->
 

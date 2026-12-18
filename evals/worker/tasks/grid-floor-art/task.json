@@ -1,0 +1,12 @@
+{
+  "id": "grid-floor-art",
+  "base": "grid-puzzle",
+  "kind": "asset",
+  "mechanic": false,
+  "request": "the stone floor looks boring, use the metal plate art (art/tiles/plate_metal.png) for the floor instead",
+  "acceptance": [
+    { "text": "Every floor tile shows the metal plate art; no stone floor is left", "evidence": "shot" },
+    { "text": "Walls, crates and plates keep their own art", "evidence": "shot" }
+  ],
+  "origin": "batch 6 crate-doors style (asset swap)"
+}

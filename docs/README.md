@@ -13,6 +13,7 @@ documentation.
 - [architecture.md](architecture.md): one-page system map, netcode decision, lane disagreements
 - [launch.md](launch.md): launch plan; "Needs Mike" lists every Mike-only item
 - [spend-log.md](spend-log.md): every paid live run, against the $200 line
+- [worker-eval-results.md](worker-eval-results.md): worker eval sweeps, pass@1 and reviewer agreement (baseline for T-54b/c)
 
 ## Features
 
@@ -41,7 +42,9 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [Realize](features/realize.md)
 - [Remix](features/remix.md)
 - [Safety](features/safety.md)
+- [UI: design system and Party Room shell](features/ui.md)
 - [Usage (was budget)](features/usage.md)
+- [Worker eval](features/worker-eval.md)
 
 ## Work records
 
@@ -56,6 +59,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [ops/backup.md](ops/backup.md): backups and restore
 - [ops/routes.md](ops/routes.md): every route and its rate limit class
 - [policy/content.md](policy/content.md): content policy for publishing
+- [ui/design-system.md](ui/design-system.md): tokens, primitives and the Party Room shell (UI-1)
 
 ## Legal drafts (need lawyer review)
 
