@@ -58,7 +58,29 @@ const doubleJump = (limit: number) => (d: string) => {
   );
 };
 
+/** The level reloads once (the whole scene, player freed) when the player passes x0 + dx. */
+const restartPast = (dx: number) => (d: string) => {
+  edit(
+    d, "kit/player.gd",
+    "func _physics_process(delta: float) -> void:\n",
+    "var _bp_x0 = null\n\nfunc _physics_process(delta: float) -> void:\n" +
+      "\tif _bp_x0 == null:\n\t\t_bp_x0 = global_position.x\n" +
+      `\tif global_position.x > _bp_x0 + ${dx} and not Engine.has_meta("bp_reloaded"):\n` +
+      "\t\tEngine.set_meta(\"bp_reloaded\", true)\n\t\tget_tree().reload_current_scene.call_deferred()\n",
+  );
+};
+
 const DEMOS: Record<string, Demo> = {
+  // T-08b batch 7: grid kits reload their level on reset, which frees the
+  // player the demo started with. The demo must find the new one.
+  "P-04": DemoSchema.parse({
+    version: 1, task: "P-04", title: "Running past the far mark restarts the level", duration_ms: 3200,
+    inputs: [{ t_ms: 200, action: "move_right", pressed: true }, { t_ms: 900, action: "move_right", pressed: false }],
+    shots: [{ t_ms: 3000, label: "back at the start" }],
+    expect: [
+      { label: "after the restart the player is back near the start", subject: "player", property: "global_position:x", t_ms: 3000, relative: true, op: "lt", value: 100 },
+    ],
+  }),
   "P-01": DemoSchema.parse({
     version: 1, task: "P-01", title: "Double jump", duration_ms: 2500,
     inputs: [
@@ -107,6 +129,10 @@ interface Case {
 }
 
 const CASES: Case[] = [
+  {
+    id: "P-04", task: "running past the far mark restarts the level (the level reloads)",
+    good: restartPast(80), broken: restartPast(100000), fails: /back near the start/,
+  },
   {
     id: "P-01", task: "add a double jump: press jump again in the air to jump once more",
     good: doubleJump(1), broken: doubleJump(0), fails: /the second jump lifts the player higher/,

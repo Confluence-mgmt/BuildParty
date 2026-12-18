@@ -54,5 +54,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0049-docs-rule.md](0049-docs-rule.md): 0049: Documentation is a repo rule
 - [0049b-docs-indexes.md](0049b-docs-indexes.md): 0049b: progress files per task, sorted indexes, a generated PROGRESS.md
 - [0050-voice.md](0050-voice.md): 0050: voice buddies on the browser's Web Speech API, hosted voice behind keys (T-50)
+- [0049c-progress-note-gate.md](0049c-progress-note-gate.md): 0049c: CI requires each PR's own progress note
 - [0051-lane-disagreements.md](0051-lane-disagreements.md): 0051: lane disagreements: owners, then leader or vote
 - [0052-asset-licences.md](0052-asset-licences.md): 0052: asset licence classes and the library-first catalog
+- [0052b-licence-enforcement.md](0052b-licence-enforcement.md): 0052b: licence classes enforced at publish and remix; bring your own is private only

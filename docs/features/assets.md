@@ -49,6 +49,33 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
 [0025](../decisions/0025-asset-router.md) (router),
 [0052](../decisions/0052-asset-licences.md) (licence classes, sources).
 
+### Licence enforcement and bring your own (T-52b)
+
+- **Publish:** the gallery refuses a version that holds a class C asset
+  (Fab, Mixamo, paid, a friend's upload) at any visibility, a class X or
+  unclassified line, a line whose licence no longer matches its class, a
+  class B line with no credit, any file under `assets/uploads/`, and any
+  file under `assets/library/` no manifest line covers. Each issue names the
+  asset and the fix ("swap it for a free library asset, or keep the game
+  private"). Decision [0052b](../decisions/0052b-licence-enforcement.md).
+- **Credits page:** the game page's Credits section lists the version's
+  asset credits: CC-BY lines in full (required), CC0 thanks folded, source
+  rules (Poly Haven) once. The export README has the same list under
+  "Asset credits". Screenshot: `docs/screenshots/T-52b/credits.png`.
+- **Remix:** the remix copies the assets and their manifest lines (T-30b
+  snapshot), and freezes the original's required CC-BY lines (its own plus
+  what it inherited) into `remixOf.assetCredits`, so they stay on the
+  remix's page and export even if the remix drops the line, and pass on to
+  a remix of the remix. Class C and uploads block a remix.
+- **Bring your own:** `POST /parties/:id/assets/uploads?game=<slug>&name=<file>&owned=yes`
+  (member or host token, raw bytes) stores a GLB, PNG or OGG the friend
+  owns under `assets/uploads/` with its `.import` file and a class C
+  library line (`LicenseRef-User-Upload`, credited to the uploader). The
+  answer carries the notice "this game now stays private";
+  `GET .../assets/uploads?game=<slug>` returns the uploads, `privateOnly`
+  and the notice. Private only is derived from the files, not a flag, so
+  it can't be switched off without removing the upload.
+
 ## How it works
 
 1. `npm run catalog -- build` (in `server/assets`) reads
@@ -89,6 +116,19 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   - `server/assets/tools/tests/godot/`: real `godot --import` of an imported
     GLB, glTF, PNG sheet (4-frame SpriteFrames), OGG and WAV in a copy of
     `games/smoke`, then each loads as the right type.
+- T-52b (all dry): `server/safety/tests/licence.test.ts` (class C refused
+  with a friendly reason and no model call, Fab/Mixamo/paid by licence even
+  when the class was edited, class X, mismatched class, unlisted library
+  file, missing credit, unreadable manifest);
+  `server/assets/uploads/tests/` (GLB, PNG, OGG stored as class C with
+  `.import`, then the licence check refuses; type from bytes; size, owned,
+  name, per-game caps; no overwrite); `server/remix/tests/asset-credits.test.ts`
+  (CC-BY credits carry into a remix, survive a dropped line, reach a remix
+  of the remix and the export README; uploads block a remix);
+  `server/app/tests/assets-uploads.test.ts` (real server: upload, then the
+  gallery refuses that version even with pass-all checks; a CC-BY version
+  publishes with its credit on the page; auth, game ownership, per-member
+  limit, 413 from the T-41 guard); web unit test for the Credits section.
 - Fixture packs: `server/assets/catalog/fixtures/` (made by
   `fixtures/make.ts`, tiny, CC0, ours).
 
@@ -101,9 +141,31 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   link on its page needs a checked `download` URL in `sources.json`.
 - Poly Haven HDRIs and ambientCG non-material types are skipped for now.
 - Search is keyword plus Haiku, no embeddings: fine for thousands of cards.
-- Licence enforcement at publish and remix, and bring-your-own (class C),
-  are T-52b. The asset browser in the Party Room is UI-8. Worker
-  registration of the tools is T-54b / T-53.
+- The asset browser in the Party Room (with an upload button) is UI-8;
+  until then uploads are API only, and the notice shows in the API answer
+  and as the publish refusal. Worker registration of the tools is T-54b / T-53.
+- Uploads are written straight into the party's game folder (not through
+  the merge queue) and the manifest write is read-modify-write, like the
+  router's `recordAsset`: two writes at the same moment can drop a line.
+  The licence check still refuses the file itself (`assets/uploads/` is
+  class C listed or not, even under a relabelled line), and the per-game
+  caps and `privateOnly` count the files on disk.
+- T-31's content check still blocks binary models (`.glb`) it can't read,
+  even from the CC0 catalog; library files would need known-safe hashes
+  from the catalog index (follow-up).
+- The licence check knows uploads and library assets by folder
+  (`assets/uploads/`, `assets/library/`, any case) and by manifest line.
+  A file moved to another folder with its line dropped is not caught, and a
+  library line is trusted for the files it lists (it is not yet checked
+  against the catalog's sha256 pins). Follow-ups: keep each upload's
+  sha256 outside the game repo and refuse matching blobs anywhere; check
+  library lines against the catalog card.
+- A game made "from a version" (`fromTag`) of a remix gets no `remixOf`,
+  so the remix's frozen CC-BY lines do not carry into that copy; its own
+  manifest lines still do.
+- Uploads accept Ogg Vorbis only (Godot's Ogg importer), not Opus.
+- Upload size caps are guesses: GLB 20 MB, PNG 8 MB, OGG 10 MB, 40 files
+  and 100 MB per game, one upload per 5 s per member (burst 4).
 
 ## Borrowed from
 
@@ -120,4 +182,9 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   licence) for credit lines.
 - Poly Haven public API docs (polyhaven.com/our-api) and ambientCG API v3
   docs (docs.ambientcg.com/api/v3) for request shapes and terms.
+- T-52b: Fab's Standard licence (no redistribution of raw files, see
+  0052) for why class C never leaves the party; the SPDX `LicenseRef-*`
+  convention for non-SPDX licences; Creative Commons 4.0 section 3(a)
+  (attribution must be kept in adaptations) for freezing CC-BY credits into
+  remixes; T-31's fail-closed check pattern (unreadable manifest blocks).
 - fflate (MIT) for zips; T-28's ObjectStore; T-25's texture `.import` writer.

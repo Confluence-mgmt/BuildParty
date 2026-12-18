@@ -444,6 +444,38 @@ T-07 (T-07 gates PR): Quality gates in the harness: build check, headless playte
     and the party server's harness calls (server/app/src/agents.ts,
     server/agents/producer/src/adapter.ts) pass no `mechanic`, so party
     builds still use the word check.
+- **T-08b batch 7 (after the planner fix, budget $4 each, 2026-12-17).**
+  Mike raised the live test budget to $200 of API credits at 22:06 UTC
+  (stop at $180, see CLAUDE.md and [spend-log](spend-log.md)). After
+  batch 7, paid batches are paused until T-54b (worker eyes) and T-54c
+  (code-first reviewer) merge; then they run through the T-54 eval suite.
+
+  | Idea | Result | Minutes | Cost | Link |
+  |---|---|---|---|---|
+  | crate-doors-6 (run 50167739827) | 0 of 5 accepted | 20 | $3.63 | <https://studio-50167739827.buildparty.pages.dev/crate-doors-6/> |
+  | fox-rooftops-6 (run 50167743382) | 0 of 5 accepted | 21 | $3.54 | <https://studio-50167743382.buildparty.pages.dev/fox-rooftops-6/> |
+  | robot-swarm-6 (run 50167746876) | 0 of 5 accepted (baseline passed: PR #69's Xvfb retry) | 19 | $3.65 | <https://studio-50167746876.buildparty.pages.dev/robot-swarm-6/> |
+
+  Batch 7 metered spend: $10.82. T-08b total: $63.01 metered over 14 paid
+  runs, plus the unmetered question flow (about $14).
+
+  Why tasks failed, and the $0 fix in the next PR:
+  1. The task lead (server/harness/agents/lead) still added criteria like
+     "the run log shows GUT tests ... passing" or "the log contains ...":
+     its prompt told it to. Fix: the lead prompt asks for criteria the
+     input demo or screenshots show, and the harness drops lead-added
+     criteria about logs, prints or test results when the gates run
+     (`unseeableCriterion`; the caller's criteria always stay).
+  2. The reviewer failed mechanic tasks because the kit's untouched art
+     was off the style bible. Fix: the look is judged on what the task
+     adds or changes; kit art is the art task's job.
+  3. Grid kits reload the level on reset, which freed the player the demo
+     started with ("no player in the scene"). Fix: `demo.gd` finds the
+     player again through playtest.gd's `_find_player`. Real-Godot test
+     P-04 in `server/gates/tests/godot/demos.test.ts` (fails without it).
+  4. Not fixed (worker quality): demo checks on wrong node paths or off by
+     a tile, an undo that pops two moves, a demo that pressed `ui_accept`
+     where the panel wanted a number key.
 
 - **T-08c done (dry), see the Done table.** Its live check ran as T-08b
   batch 6 with demos on and missed the bar (at least 2 of 3 genres approved):
@@ -1930,6 +1962,39 @@ T-50 (T-50 PR): M7: voice buddies ([task](tasks/T-50-voice.md), decision [0050](
 - Current Chromium ships an unprefixed `SpeechRecognition`: a test that fakes recognition must replace both it and `webkitSpeechRecognition`, and a fake `speechSynthesis` needs a fake `SpeechSynthesisUtterance` too (the real one refuses fake voices).
 - Hosted voice (`server/voice`) is not mounted. Go-hosted session: add `GET /voice/config`, `POST /voice/stt`, `POST /voice/tts` to the party server with the member token, `ROUTES` entries in `limits.ts` (stt is `upload`, 2 MB), a usage line (T-48), and build the client with `VITE_VOICE_HOSTED=1`.
 - Needs Mike (optional, in `docs/launch.md`): `DEEPGRAM_API_KEY` and/or `ELEVENLABS_API_KEY` (paid plan for commercial use); lawyer review of the voice lines in `docs/legal/privacy.md`.
+<!-- docs/progress/T-49c.md -->
+
+## T-49c: CI requires each PR's own progress note; safe link rewrite
+
+### Done
+
+T-49c done ([task](tasks/T-49c-progress-note-gate.md), decision
+[0049c](decisions/0049c-progress-note-gate.md),
+[feature page](features/docs-process.md)).
+
+- `node scripts/docs/docs.mjs pr-check` and a `docs` job step on pull
+  requests only: a PR that changes anything outside `docs/` fails unless it
+  adds or changes `docs/progress/<id>.md`; the id comes from the branch name,
+  `BP_TASK=T-xx` in a commit message or the PR title. `no-progress` label or
+  `[no-progress]` title tag skips it and logs the skip in the job summary.
+- `make docs-check` now pairs task and progress files (exceptions:
+  `open-items.md`, task files that say "folded into T-yy"). Fixed T-04b
+  (marked folded into T-04) and T-27b (task file written afterwards).
+- The `PROGRESS.md` link rewrite handles reference definitions
+  (`[t]: ../x.md`) and angle-bracket links (`[a](<../x y.md>)`).
+- Task prefixes are one list, `TASK_PREFIXES` in `scripts/docs/docs.mjs`
+  (`T`, `UI`; UI tasks sort after T tasks, same order as PR 80).
+- Tests in `tests/test_docs_process.py`: `PairingTest`, `LinkRewriteTest`,
+  `PrefixTest`, `PrCheckTest` (temp git repo) and a ci.yml step check.
+
+### Notes for the next worker
+
+- Put your task id first in the PR title (`T-xx: ...`): cloud branches have
+  no id, so the title is usually what the PR check reads.
+- A new task prefix: add it to `TASK_PREFIXES`; nothing else in docs.mjs.
+  `.claude/hooks/guard.py` still only knows `T-` (not owned by T-49c).
+- PR 80 (UI-1) also edits the docs.mjs patterns; when it merges after this,
+  keep this file's `TASK_PREFIXES` version (same UI-after-T order).
 
 <!-- docs/progress/T-51.md -->
 
@@ -1974,9 +2039,7 @@ T-52 (T-52 PR): M7: free asset catalog, library first, no keys ([task](tasks/T-5
   build`), commit nothing from `data/`, and check `npm run catalog -- stats`.
   Quaternius packs without a zip link on their page need a checked
   `download` URL in `server/assets/catalog/sources.json`.
-- T-52b: enforce classes at publish and remix (class C blocks publish; class
-  B credit lines into the recipe and the remix chain from
-  `.buildparty/credits.json`), bring-your-own uploads as class C.
+- T-52b done: see [T-52b](progress/T-52b.md).
 - T-54b / T-53: register `ASSET_TOOL_SPECS` with the worker and the Asset
   Scout; the functions are in `server/assets/tools/index.ts`.
 - UI-8: asset browser in the Party Room on top of `search` and previews.
@@ -1986,6 +2049,34 @@ T-52 (T-52 PR): M7: free asset catalog, library first, no keys ([task](tasks/T-5
 - Fetcher checks only the final URL of a redirect chain for https (the
   sha256 pin limits the harm); follow redirects by hand if a source starts
   redirecting through http.
+
+<!-- docs/progress/T-52b.md -->
+
+## T-52b: licence enforcement at publish and remix + bring your own assets
+
+### Done
+
+T-52b ([PR 85](https://github.com/Confluence-mgmt/BuildParty/pull/85)): M7: licence enforcement at publish and remix + bring your own assets ([task](tasks/T-52b-licence-enforcement.md), decision 0052b, [feature page](features/assets.md)). `server/safety/src/licence.ts` inside PublishChecks (before any model call) and again in the gallery publish route (holds with stub checks): class C (Fab, Mixamo, paid, uploads) refused at every gallery visibility, class X or unclassified lines, a licence that no longer matches its class, class B without a credit, any `assets/uploads/` file, unlisted `assets/library/` files; each issue names the asset and the fix. Credits: one pure `creditsFromManifest` (`server/assets/tools/credit-lines.ts`) feeds the game page (`assetCredits`, web Credits section, screenshot `docs/screenshots/T-52b/credits.png`), the export README ("Asset credits") and the remix. Remix: original's required CC-BY lines frozen in `remixOf.assetCredits` (own + inherited); class C and uploads block remix with the check's reason. Bring your own: `server/assets/uploads/` (GLB 2.0, PNG, Ogg by bytes; 20/8/10 MB; 40 files, 100 MB per game; owned=yes required; class C `LicenseRef-User-Upload` line + `.import`), routes `POST/GET /parties/:id/assets/uploads` (`server/app/src/uploads.ts`, T-41 `upload` class, 21 MB cap, 1 per 5 s per member). Classifier now reads `LicenseRef-User-Upload` as class C. Tests: safety licence, uploads, remix asset credits, app assets-uploads, web Credits
+
+### Licence enforcement follow-ups
+
+- UI-8: an upload button in the asset browser (`POST /parties/:id/assets/uploads`,
+  raw bytes, `owned=yes` after a tick box) and the private-only notice from
+  `GET .../assets/uploads` on the party page; today the notice shows only in
+  the API answer and as the publish refusal.
+- T-31's content check blocks every `.glb` it can't read, even CC0 catalog
+  models: give it known-safe hashes from the catalog index (files whose
+  sha256 matches a catalog card) so library models can be published.
+- Uploads write into the party's game folder directly, not through the merge
+  queue; a worker's change to `.buildparty/assets.json` landing at the same
+  moment can drop a line (same race as `recordAsset`). The licence check
+  still sees the file under `assets/uploads/`.
+- Reviewer round 1 should-fixes left as follow-ups: refuse upload blobs by
+  sha256 anywhere in the game (kept outside the repo), check library lines
+  against the catalog pins, carry `remixOf.assetCredits` into `fromTag`
+  copies of a remix.
+- Upload caps are guesses (GLB 20 MB, PNG 8 MB, OGG 10 MB; 40 files, 100 MB
+  per game); tune with real Mixamo and Fab files.
 
 <!-- docs/progress/open-items.md -->
 
