@@ -33,7 +33,7 @@ export function SavePointTimeline({ points, current, onRewind }: SavePointTimeli
             <span className="save-point-now">Now</span>
           ) : (
             onRewind && (
-              <button type="button" className="secondary" onClick={() => onRewind(p.version)}>
+              <button type="button" className="secondary" data-testid={`rewind-${p.version}`} onClick={() => onRewind(p.version)}>
                 Rewind here
               </button>
             )

@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Callout, CalloutRequest, PartyGame } from "@buildparty/protocol";
@@ -130,6 +130,10 @@ describe("T-21 call-outs: the sheet", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     post(fromGame);
     const sheet = screen.getByRole("dialog", { name: "What's wrong with the coin?" });
+    // UI-5: a bottom Sheet (UI-1) with big chips; the words box has focus.
+    expect(sheet.closest(".sheet-layer")).toHaveClass("sheet-bottom");
+    expect(within(sheet).getByRole("group", { name: "Quick picks" }).querySelectorAll("button.chip").length).toBeGreaterThanOrEqual(4);
+    await waitFor(() => expect(within(sheet).getByLabelText("Say it your way")).toHaveFocus());
     expect(within(sheet).getByRole("img", { name: /pointed at the coin/ })).toHaveAttribute("src", SHOT);
     const marker = within(sheet).getByTestId("callout-marker");
     expect(marker.style.left).toBe("16.5%");
@@ -190,9 +194,12 @@ describe("T-21 call-outs: the Board list and Play here", () => {
     const running: PartyGame = { status: "running", url: "/play/p1", version: "main", gameSlug: "mp-platformer", token: "tok", players: 1, restarts: 0 };
     renderParty({ view: { game: running } });
     await userEvent.click(screen.getByRole("button", { name: "Play here" }));
-    const frame = screen.getByTitle("Game world");
+    // UI-5: on the Stage, full-bleed, in a sandboxed frame (T-26d), with the HUD; "Back to party" leaves.
+    const frame = within(screen.getByRole("main", { name: "Stage" })).getByTitle("Game world");
     expect(frame.getAttribute("src")).toMatch(/^\/worlds\/mp-platformer\/index\.html\?server=/);
-    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(frame.getAttribute("sandbox")).toBe("allow-scripts allow-pointer-lock");
+    expect(screen.getByTestId("world-hud")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Back to party" }));
     expect(screen.queryByTitle("Game world")).toBeNull();
   });
 });

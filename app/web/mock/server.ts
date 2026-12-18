@@ -13,13 +13,16 @@
  * T-21: POST /parties/:id/callouts (member or host token) lists the call-out
  * in the session and the buddy asks to confirm; a "yes" in chat makes a task
  * in a Director "Call-outs" lane. Screenshots at GET /mock-shots/:id.
+ * UI-5: POST /mock/parties/:id/play (a built game, two save points, a
+ * running world; then playtests, the fun card and rewinds work), POST
+ * /mock/parties/:id/reload (a world toast), GET /mock/parties/:id/feedback.
  */
 import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { matchMaker, Room, Server, type Client } from "colyseus";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { addCard, addTask, applyClientMessage, join, setConnected, type ActionResult } from "@buildparty/board";
-import { CalloutRequest, PROTOCOL_VERSION, parseClientMessage, type BoardState, type Callout, type ConflictCard, type JsonPatchOp } from "@buildparty/protocol";
+import { CalloutRequest, PROTOCOL_VERSION, parseClientMessage, type BoardState, type Callout, type ClientMessage, type ConflictCard, type JsonPatchOp, type Session } from "@buildparty/protocol";
 import { hostOnly, seedDemo } from "./demo";
 
 const v = PROTOCOL_VERSION;
@@ -157,8 +160,10 @@ export class MockPartyRoom extends Room {
     if (msg.type === "chat-to-buddy") {
       const waiting = this.callouts.find((c) => c.memberId === memberId && c.status === "confirming");
       if (waiting) return this.answerCallout(waiting, msg.text);
+      if (this.sayMore(memberId, msg.text)) return;
       return this.buddy(memberId, msg.text);
     }
+    if (this.play && (msg.type === "playtest" || msg.type === "playtest-start" || msg.type === "playtest-end" || msg.type === "rollback")) return this.playMessage(client, memberId, msg);
     if (msg.type === "playtest") {
       client.send("notice", { v, type: "notice", level: "info", code: "noted", text: "Thanks, noted for the next build." });
       return;
@@ -242,9 +247,79 @@ export class MockPartyRoom extends Room {
   approval = false;
 
   sendSession() {
-    const stage = this.approval ? "approval" : "idle";
+    const stage = this.approval ? "approval" : this.play ? "built" : "idle";
     const plan = this.approval ? { plan: { revision: 1, approvals: [], rejections: [], rule: "majority" as const } } : {};
-    this.broadcast("session", { v, type: "session", session: { stage, ...plan, callouts: this.callouts, ...(this.conflicts.length ? { conflicts: this.conflicts } : {}) } });
+    const play = this.play ? { build: { status: "done" as const, playUrl: "/play/glow/" }, versions: this.play.versions, ...(this.play.playtest ? { playtest: this.play.playtest } : {}) } : {};
+    this.broadcast("session", { v, type: "session", session: { stage, ...plan, ...play, callouts: this.callouts, ...(this.conflicts.length ? { conflicts: this.conflicts } : {}) } });
+  }
+
+  // ------------------------------------------------------------ UI-5 test hooks: a built game, playtests, rewinds, world toasts
+
+  /** Set by POST /mock/parties/:id/play: a built game with two save points and a running world. */
+  play?: { versions: NonNullable<Session["versions"]>; playtest?: Session["playtest"] };
+  /** What the fun card sent (GET /mock/parties/:id/feedback). */
+  feedback: { memberId: string; fun?: number; note?: string; tags?: string[]; more?: boolean }[] = [];
+
+  mockPlay(): void {
+    const host = this.hostMemberId;
+    const friend = this.board.members.find((m) => m.id !== host)?.id ?? host;
+    const now = Date.now();
+    this.play = {
+      versions: [
+        { n: 1, tag: "bp-v1", buildId: "glow-v1", playUrl: "/play/glow--v1/", at: now - 25 * 60_000, avgFun: 3.5, notes: 2, current: false, by: host, what: "Glowing caves, Coins" },
+        { n: 2, tag: "bp-v2", buildId: "glow-v2", playUrl: "/play/glow--v2/", at: now - 8 * 60_000, avgFun: 4, notes: 2, current: true, by: friend, what: "Jumps higher" },
+      ],
+    };
+    this.board = { ...this.board, party: { ...this.board.party, phase: "play", gameSlug: "glow" } };
+    this.seq += 1;
+    this.broadcast("state", { v, type: "state", seq: this.seq, patch: [{ op: "replace", path: "/party", value: this.board.party }] });
+    this.sendSession();
+    this.broadcast("game", { v, type: "game", game: { status: "running", url: `/play/${this.roomId}`, version: "v2", gameSlug: "glow", token: "mock-token", players: this.board.members.length, restarts: 0 } });
+  }
+
+  mockReload(who: string, task: string): void {
+    this.broadcast("world", { v, type: "world", reload: { event: "world.reloaded", path: "live", what: "scripts/player.gd", who, task, version: "v2+1", patch: "p1", ms: 2400 } });
+  }
+
+  /** UI-5 "Say more": the next chat line is the note; everyone answered ends the feedback (no sprint in the mock). */
+  sayMore(memberId: string, text: string): boolean {
+    const f = this.play?.playtest?.stage === "feedback" ? this.feedback.find((x) => x.memberId === memberId && x.more) : undefined;
+    if (!f || !this.play?.playtest) return false;
+    f.more = undefined;
+    delete f.more;
+    f.note = text.slice(0, 500);
+    this.say(memberId, "Shared. Thanks for playtesting!");
+    const done = this.board.members.every((m) => this.feedback.some((x) => x.memberId === m.id && !x.more));
+    this.play.playtest = { ...this.play.playtest, stage: done ? "proposed" : "feedback", responses: this.board.members.map((m) => ({ memberId: m.id, done: this.feedback.some((x) => x.memberId === m.id && !x.more) })) };
+    this.sendSession();
+    return true;
+  }
+
+  playMessage(client: Client, memberId: string, msg: Extract<ClientMessage, { type: "playtest" | "playtest-start" | "playtest-end" | "rollback" }>): void {
+    const p = this.play!;
+    const tell = (text: string) => client.send("notice", { v, type: "notice", level: "warn", code: "not-allowed", text });
+    const responses = () => this.board.members.map((m) => ({ memberId: m.id, done: this.feedback.some((f) => f.memberId === m.id && !f.more) }));
+    if (msg.type === "playtest-start") {
+      if (memberId !== this.hostMemberId) return tell("Only the host (or the leader) can start a playtest.");
+      const n = Math.max(...p.versions.map((x) => x.n)) + 1;
+      p.versions = [...p.versions.map((x) => ({ ...x, current: false })), { n, tag: `bp-v${n}`, buildId: `glow-v${n}`, playUrl: `/play/glow--v${n}/`, at: Date.now(), notes: 0, current: true, by: memberId }];
+      this.feedback = [];
+      p.playtest = { stage: "playing", version: n, playUrl: `/play/glow--v${n}/`, endsAt: Date.now() + (msg.minutes ?? 5) * 60_000, responses: responses() };
+    } else if (msg.type === "playtest-end") {
+      if (p.playtest?.stage !== "playing") return tell("No playtest is being played right now.");
+      p.playtest = { ...p.playtest, stage: "feedback", endsAt: Date.now() + 180_000 };
+    } else if (msg.type === "playtest") {
+      this.feedback.push({ memberId, ...(msg.fun ? { fun: msg.fun } : {}), ...(msg.note ? { note: msg.note } : {}), ...(msg.tags ? { tags: msg.tags } : {}), ...(msg.more ? { more: true } : {}) });
+      if (msg.more) this.say(memberId, "One thing to change?");
+      else this.say(memberId, "Thanks! Your feedback is in.");
+      if (p.playtest) p.playtest = { ...p.playtest, responses: responses() };
+    } else {
+      if (memberId !== this.hostMemberId) return tell("Only the host can roll the game back.");
+      if (!p.versions.some((x) => x.n === msg.version)) return tell(`There is no version ${msg.version}.`);
+      p.versions = p.versions.map((x) => ({ ...x, current: x.n === msg.version }));
+      for (const m of this.board.members) this.say(m.id, `The host rolled the game back to version ${msg.version}.`);
+    }
+    this.sendSession();
   }
 
   /** T-51b test hook: two lanes clash (the host's lane and the newest friend's), as the real server's card. */
@@ -437,6 +512,25 @@ export async function startMockServer(port = 2567): Promise<MockServer> {
         const party = parties.get(req.params.id!);
         if (!party) return void res.status(404).json({ error: "unknown party" });
         res.json({ ok: true, card: party.room.mockConflict() });
+      });
+      // UI-5: a built game with save points and a running world; a world toast; what the fun card sent.
+      app.post("/mock/parties/:id/play", (req, res) => {
+        const party = parties.get(req.params.id!);
+        if (!party) return void res.status(404).json({ error: "unknown party" });
+        party.room.mockPlay();
+        res.json({ ok: true });
+      });
+      app.post("/mock/parties/:id/reload", (req, res) => {
+        const party = parties.get(req.params.id!);
+        if (!party) return void res.status(404).json({ error: "unknown party" });
+        const body = (req as unknown as { body: { who?: string; task?: string } }).body;
+        party.room.mockReload(String(body.who ?? "Ana"), String(body.task ?? "jumps higher"));
+        res.json({ ok: true });
+      });
+      app.get("/mock/parties/:id/feedback", (req, res) => {
+        const party = parties.get(req.params.id!);
+        if (!party) return void res.status(404).json({ error: "unknown party" });
+        res.json({ feedback: party.room.feedback, versions: party.room.play?.versions ?? [] });
       });
       app.post("/mock/parties/:id/seed", (req, res) => {
         const party = parties.get(req.params.id!);

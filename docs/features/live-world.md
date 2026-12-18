@@ -6,6 +6,23 @@ Each party plays its game in a live shared world: one headless Godot game
 server per party, which friends join from the web client ("Join world") on
 phone or desktop, while the game keeps changing under them.
 
+## On the Stage: HUD, toasts, call-out sheet (UI-5)
+
+- **Play here** (and the play stage's big **Play**) puts the world on the
+  Stage: full-bleed on phones, the rail hidden and the phase bar collapsed to
+  **Back to party** on desktop. The frame is sandboxed
+  (`allow-scripts allow-pointer-lock`) like T-26d's build origin.
+- **HUD** (`components/play/PlayView.tsx`): friends' avatars in their seat
+  colours (away ones dimmed) and who is building now (buddies on a `doing`
+  task, by lane owner).
+- **World toast** (`WorldToast` on UI-1's `Toast`): "Ana's buddy: jumps higher
+  · v2+1 · live in 2.4 s." in the requester's colour, gone after 4 s; a failed
+  update stays until dismissed. The host gets **Undo**, which opens the rewind
+  confirmation for the latest save point ([playtest.md](playtest.md)).
+- **Call-out sheet** (`CalloutSheet` on UI-1's `Sheet`): a bottom sheet with
+  the screenshot and marker, big chips and "Say it your way"; T-21's capture
+  and routing are unchanged.
+
 ## How it works
 
 - Netcode: Godot's built-in WebSocket multiplayer behind the `Net` autoload

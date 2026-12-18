@@ -25,6 +25,9 @@ import { PartyShell, type ShellTab } from "../shell/PartyShell";
 import type { Layout } from "../shell/useLayout";
 import { Seat } from "./ui";
 import { seatIndexOf } from "../lib/partyState";
+import { PlayProvider } from "./play/PlayContext";
+import { PlayView } from "./play/PlayView";
+import { canRewind, currentVersion } from "./play/savePoints";
 
 export type { Layout };
 
@@ -124,9 +127,17 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
       />
     ) : null;
 
+  // UI-5: Undo on a world toast rewinds to the latest save point (T-16 rollback), after a confirm.
+  const undoTo = canRewind(board, me, view.session) ? currentVersion(view.session?.versions) : undefined;
+
+  // UI-5: PlayProvider holds what the Stage plays (the world or a playtest version) and the rewind confirm.
   return (
+    <PlayProvider board={board} me={me} session={view.session} game={view.game} send={send} onChat={onChat}>
+      {(play) => (
     <PartyShell
       layout={layout}
+      playing={!!play.playing}
+      onExitPlay={play.exit}
       title={host ? `${host.name}'s party` : "Your party"}
       phase={board.party.phase}
       tab={tab}
@@ -134,7 +145,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
       overlays={
         <>
           {sheet}
-          <WorldToast reload={view.reload} />
+          <WorldToast reload={view.reload} board={board} onUndo={undoTo ? () => play.askRewind(undoTo, "undo") : undefined} />
         </>
       }
       notices={<Notices view={view} onDismiss={onDismissNotice} onRetry={onRetry} />}
@@ -155,13 +166,19 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
         />
       }
       pinned={
+        // UI-5: while playing, the game is the Stage (the phase banner waits in the party view).
+        play.playing ? undefined : (
         <>
           <PhaseBanner board={board} me={me} session={view.session} send={send} />
           {remixLine}
           {tour}
         </>
+        )
       }
       stage={
+        play.playing ? (
+          <PlayView board={board} me={me} session={view.session} game={view.game} target={play.playing} />
+        ) : (
         <>
           <CatchUpCard board={board} me={me} send={send} onChat={() => setTab("buddy")} />
           <NowPanel board={board} me={me} session={view.session} send={send} usage={budget} />
@@ -169,11 +186,14 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
           <CalloutsPanel board={board} callouts={view.session?.callouts} />
           <BoardPanel board={board} me={me} send={send} onChat={onChat} />
         </>
+        )
       }
       buddyTitle={`Chat with ${buddyName}`}
       buddy={<ChatPanel buddyName={buddyName} chat={view.chat} typing={view.buddyTyping} send={send} greet={early} />}
       primaryAction={early ? { label: `Talk to ${buddyName}`, onClick: () => setTab("buddy") } : undefined}
     />
+      )}
+    </PlayProvider>
   );
 }
 

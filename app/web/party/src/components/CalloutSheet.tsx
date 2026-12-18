@@ -2,6 +2,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { CalloutChip } from "@buildparty/protocol";
 import { calloutRequest, CHIPS, thingName, type GameCallout } from "../lib/callout";
 import type { CalloutsApi } from "../net/callouts";
+import { Sheet } from "./ui";
+import "./play/play.css";
 
 /**
  * T-21: "that's not how I imagined it". The game's screenshot with a marker
@@ -17,12 +19,11 @@ export function CalloutSheet({ callout, api, onClose, onSent }: { callout: GameC
   const box = useRef<HTMLTextAreaElement>(null);
   const thing = thingName(callout);
 
+  // The Sheet moves focus to its panel (and handles Escape); the words box takes it right after.
   useEffect(() => {
-    box.current?.focus();
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
-  }, [onClose]);
+    const t = setTimeout(() => box.current?.focus(), 0);
+    return () => clearTimeout(t);
+  }, []);
 
   const toggle = (c: CalloutChip) => setChips((cur) => (cur.includes(c) ? cur.filter((x) => x !== c) : [...cur, c]));
   const canSend = (text.trim().length > 0 || chips.length > 0) && !sending;
@@ -42,9 +43,8 @@ export function CalloutSheet({ callout, api, onClose, onSent }: { callout: GameC
   }
 
   return (
-    <div className="callout-backdrop">
-      <div className="callout-sheet" role="dialog" aria-modal="true" aria-labelledby={`${id}-title`}>
-        <h2 id={`${id}-title`}>What's wrong with the {thing}?</h2>
+    <Sheet open title={`What's wrong with the ${thing}?`} onClose={onClose} testId="callout-sheet">
+      <div className="callout-body">
         {callout.screenshot ? (
           <figure className="callout-shot">
             <img src={callout.screenshot} alt={`The game where you pointed at the ${thing}`} />
@@ -53,7 +53,10 @@ export function CalloutSheet({ callout, api, onClose, onSent }: { callout: GameC
                 className="callout-marker"
                 data-testid="callout-marker"
                 aria-hidden="true"
-                style={{ left: `${callout.marker.x * 100}%`, top: `${callout.marker.y * 100}%` }}
+                style={{
+                  left: `${callout.marker.x * 100}%`,
+                  top: `${callout.marker.y * 100}%`,
+                }}
               />
             )}
           </figure>
@@ -62,7 +65,7 @@ export function CalloutSheet({ callout, api, onClose, onSent }: { callout: GameC
         )}
         <div className="callout-chips" role="group" aria-label="Quick picks">
           {CHIPS.map((c) => (
-            <button key={c.id} type="button" className="chip" aria-pressed={chips.includes(c.id)} onClick={() => toggle(c.id)}>
+            <button key={c.id} type="button" className="chip" data-testid={`callout-chip-${c.id}`} aria-pressed={chips.includes(c.id)} onClick={() => toggle(c.id)}>
               {c.label}
             </button>
           ))}
@@ -89,7 +92,7 @@ export function CalloutSheet({ callout, api, onClose, onSent }: { callout: GameC
           </p>
         )}
         <div className="row callout-actions">
-          <button type="button" disabled={!canSend} onClick={() => void send()}>
+          <button type="button" data-testid="callout-send" disabled={!canSend} onClick={() => void send()}>
             {sending ? "Sending…" : "Send call-out"}
           </button>
           <button type="button" className="secondary" onClick={onClose}>
@@ -97,6 +100,6 @@ export function CalloutSheet({ callout, api, onClose, onSent }: { callout: GameC
           </button>
         </div>
       </div>
-    </div>
+    </Sheet>
   );
 }

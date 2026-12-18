@@ -12,6 +12,8 @@ export interface Note {
   fun?: number;
   /** "One thing to change", in their words; empty when they skipped it or did not share it. */
   text: string;
+  /** UI-5: the fun card's tag chips (too-hard, too-easy, confusing, more). */
+  tags?: string[];
   at: number;
 }
 
@@ -25,6 +27,12 @@ export interface Version {
   notes: Note[];
   /** Set on a rollback version: the version it went back to. */
   rolledBackTo?: number;
+  /** UI-5: who froze it (the member who started the playtest). */
+  by?: string;
+  /** UI-5: what changed since the version before, in plain words (the Board tasks done since). */
+  what?: string;
+  /** UI-5: the Board tasks done when it was frozen (to tell the next version what is new). */
+  done?: string[];
 }
 
 export interface History {
