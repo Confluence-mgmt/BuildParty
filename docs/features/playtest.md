@@ -11,7 +11,7 @@ fun; the host can roll back.
 ## Play-first stage, fun card and save points (UI-5)
 
 - The Stage is the game: a big **Play** (the live world) or **Play version n**
-  (the frozen build during a playtest) plays on the Stage in a frame (T-26d's sandbox once PR 88 lands, decision 0065)
+  (the frozen build during a playtest) plays on the Stage in a frame (T-26d's sandbox, decision 0065)
   with the world HUD (see [live-world.md](live-world.md)); play time ending
   takes everyone back to the party, where the fun card waits.
 - **Fun card** (`PlaytestPanel` `FunCard`): "How fun was vN? 1 to 5", tag chips

@@ -5,6 +5,7 @@ import type { Callout, CalloutRequest, PartyGame } from "@buildparty/protocol";
 import { CalloutRequest as CalloutRequestSchema } from "@buildparty/protocol";
 import { PartyScreen } from "../../party/src/components/PartyScreen";
 import { calloutIsOurs, calloutRequest, listenForCallouts, readGameCallout, thingName } from "../../party/src/lib/callout";
+import { openWorld } from "../../party/src/lib/world";
 import { demoBoard, renderParty, viewFor } from "./fixtures";
 
 const SHOT = "data:image/jpeg;base64,/9j/4AAQSkZJRg==";
@@ -21,9 +22,9 @@ const fromGame = {
   screenshot: SHOT,
 };
 
-function post(data: unknown, origin = window.location.origin) {
+function post(data: unknown, origin = window.location.origin, source: MessageEventSource | null = null) {
   act(() => {
-    window.dispatchEvent(new MessageEvent("message", { data, origin }));
+    window.dispatchEvent(new MessageEvent("message", { data, origin, source }));
   });
 }
 
@@ -109,6 +110,40 @@ describe("T-21 call-outs: the game's message", () => {
     stop();
     post(fromGame);
     expect(got).toHaveBeenCalledTimes(1);
+  });
+
+  it("T-26d: from a sandboxed build (origin null) only when it is a world tab this page opened or a frame of this page", () => {
+    const got = vi.fn();
+    const stop = listenForCallouts(got);
+    const stranger = { closed: false } as unknown as Window;
+    post(fromGame, "null", stranger);
+    post(fromGame, "null", null);
+    expect(got, "a null-origin message from a window we never opened").not.toHaveBeenCalled();
+    // A world tab opened with openWorld.
+    const tab = { closed: false } as unknown as Window;
+    const open = vi.spyOn(window, "open").mockReturnValue(tab);
+    expect(openWorld("/party-worlds/p1/k/v1/index.html#server=x")).toBe(true);
+    expect(open).toHaveBeenCalledWith("/party-worlds/p1/k/v1/index.html#server=x", "_blank");
+    post(fromGame, "null", tab);
+    expect(got).toHaveBeenCalledTimes(1);
+    // Once closed it no longer counts (the WindowProxy may be reused).
+    (tab as unknown as { closed: boolean }).closed = true;
+    post(fromGame, "null", tab);
+    expect(got).toHaveBeenCalledTimes(1);
+    // A sandboxed frame of this page ("Play here").
+    const frame = document.createElement("iframe");
+    document.body.appendChild(frame);
+    post(fromGame, "null", frame.contentWindow);
+    expect(got).toHaveBeenCalledTimes(2);
+    frame.remove();
+    open.mockRestore();
+    stop();
+  });
+
+  it("T-26d: a popup blocker leaves the link to open normally", () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    expect(openWorld("/x")).toBe(false);
+    open.mockRestore();
   });
 });
 
@@ -196,7 +231,8 @@ describe("T-21 call-outs: the Board list and Play here", () => {
     await userEvent.click(screen.getByRole("button", { name: "Play here" }));
     // UI-5: on the Stage, full-bleed, in a sandboxed frame (T-26d), with the HUD; "Back to party" leaves.
     const frame = within(screen.getByRole("main", { name: "Stage" })).getByTitle("Game world");
-    expect(frame.getAttribute("src")).toMatch(/^\/worlds\/mp-platformer\/index\.html\?server=/);
+    expect(frame.getAttribute("src")).toMatch(/^\/worlds\/mp-platformer\/index\.html#server=/);
+    expect(frame.getAttribute("sandbox"), "T-26d: scripts only, never the app origin").toBe("allow-scripts allow-pointer-lock");
     expect(screen.getByTestId("world-hud")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Back to party" }));
     expect(screen.queryByTitle("Game world")).toBeNull();

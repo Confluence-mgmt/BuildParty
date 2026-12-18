@@ -1,0 +1,82 @@
+// worker-eval <command>
+//   list                                   the task set
+//   prepare --task <id> --out <dir> [--reference]   a task's start game (or its reference)
+//   make-diff --from <dir> --to <dir> [--write <file>]
+//   verify --task <id> --game <dir> [--out <dir>]   run one hidden verifier
+//   validate [--tasks a,b] [--jobs n]      every verifier: passes on reference, fails on base (dry)
+//   run [--tasks a,b] [--model m] [--effort e] [--label l]   the sweep (real models, costs money)
+//   rejudge --run <dir>                    re-judge stored evidence with the current reviewer prompt
+import { writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { prepareBase, prepareReference } from "./bases.ts";
+import { makeDiff } from "./diff.ts";
+import { BUILD_DIR } from "./paths.ts";
+import { loadBases, loadTasks } from "./tasks.ts";
+import { validateSuite } from "./validate.ts";
+import { verify } from "./verify.ts";
+
+const USAGE = `usage: worker-eval list | prepare | make-diff | verify | validate | run | rejudge  (see src/cli.ts)\n`;
+
+const list = (v: string | undefined) => (v ? v.split(/[,\s]+/).filter(Boolean) : undefined);
+
+export async function main(argv: string[]): Promise<number> {
+  const [cmd, ...rest] = argv;
+  const { values } = parseArgs({
+    args: rest,
+    options: {
+      task: { type: "string" }, tasks: { type: "string" }, out: { type: "string" }, game: { type: "string" },
+      reference: { type: "boolean" }, from: { type: "string" }, to: { type: "string" }, write: { type: "string" },
+      model: { type: "string" }, effort: { type: "string" }, label: { type: "string" }, run: { type: "string" },
+      "max-usd": { type: "string" }, jobs: { type: "string" },
+    },
+  });
+  switch (cmd) {
+    case "list": {
+      for (const t of loadTasks()) console.log(`${t.id.padEnd(28)} ${t.base.padEnd(12)} ${t.kind.padEnd(9)} ${t.request}`);
+      return 0;
+    }
+    case "prepare": {
+      const [t] = loadTasks([values.task ?? ""]);
+      const dest = resolve(values.out ?? join(BUILD_DIR, "prepare", t.id));
+      (values.reference ? prepareReference : prepareBase)(t, loadBases(), dest);
+      console.log(dest);
+      return 0;
+    }
+    case "make-diff": {
+      const d = makeDiff(values.from!, values.to!);
+      if (values.write) writeFileSync(values.write, d);
+      else process.stdout.write(d);
+      return 0;
+    }
+    case "verify": {
+      const [t] = loadTasks([values.task ?? ""]);
+      const r = await verify(t, resolve(values.game!), resolve(values.out ?? join(BUILD_DIR, "verify", t.id)));
+      console.log(JSON.stringify(r, null, 2));
+      return r.pass ? 0 : 1;
+    }
+    case "validate": {
+      const tasks = loadTasks(list(values.tasks));
+      const jobs = Number(values.jobs ?? process.env.BP_EVAL_JOBS ?? Math.max(1, Math.floor(availableParallelism() / 2)));
+      const t0 = Date.now();
+      const res = await validateSuite(tasks, loadBases(), resolve(values.out ?? join(BUILD_DIR, "validate")), undefined, jobs);
+      console.log(`Validated ${res.length} tasks in ${Math.round((Date.now() - t0) / 1000)} s with ${jobs} at a time.`);
+      const bad = res.filter((r) => !r.ok);
+      console.log(`${res.length - bad.length} of ${res.length} verifiers pass on their reference and fail on the base.`);
+      return bad.length ? 1 : 0;
+    }
+    case "run": {
+      const { runSweep } = await import("./run.ts");
+      // Number("$15") is NaN: runSweep refuses it instead of running with no cap.
+      return runSweep({ tasks: list(values.tasks), model: values.model, effort: values.effort, label: values.label, out: values.out ? resolve(values.out) : undefined, maxUsd: values["max-usd"] === undefined ? undefined : Number(values["max-usd"]) });
+    }
+    case "rejudge": {
+      const { rejudgeRun } = await import("./rejudge.ts");
+      return rejudgeRun(resolve(values.run!));
+    }
+    default:
+      process.stderr.write(USAGE);
+      return 2;
+  }
+}

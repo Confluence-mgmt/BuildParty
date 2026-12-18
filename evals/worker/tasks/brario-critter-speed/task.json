@@ -1,0 +1,12 @@
+{
+  "id": "brario-critter-speed",
+  "base": "brario",
+  "kind": "tuning",
+  "mechanic": true,
+  "request": "the critters are too sleepy, make them walk twice as fast",
+  "acceptance": [
+    { "text": "Critters walk about twice as fast as before", "evidence": "demo" },
+    { "text": "They still turn around at walls and ledges", "evidence": "shot" }
+  ],
+  "origin": "batch 6 fox rooftops style (tuning)"
+}

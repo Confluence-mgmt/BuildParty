@@ -788,12 +788,40 @@ asks for both names. Proven with repeated local runs under CPU load (see the PR)
 
 ## T-15e: make CI fast and stop wasted runs
 
-### In progress
+### Done
 
-- Stopgap (separate small PR): the `test` job's timeout goes from 20 to 35
-  minutes. Green `make test` runs took 17.5 to 19.5 minutes after T-34 and
-  PR 94's run was cancelled in its last step. The main T-15e PR (95) splits
-  `make test` into shards, so the job gets short again.
+T-15e ([task](tasks/T-15e-ci-speed.md), decision
+[0015e](decisions/0015e-ci-speed.md), page
+[features/ci.md](features/ci.md)): per-PR concurrency cancels superseded
+runs and main pushes are never cancelled (12 of the last 23 were);
+`harness-live` never cancels a paid run; docs, lint and the change filter
+run first and gate every Godot, compose and `make test` job; docs-only PRs
+skip the Godot and compose suites, server/web-only PRs skip the per-game
+Godot matrix; `make test` runs in 3 shards; npm and Playwright caches added.
+The `ci` gate keeps its name and needs; `scripts/ci/gate.py` passes a
+skipped job only when the filter said it was not needed. Runner cost options
+parked under "Needs Mike" in [launch.md](launch.md). Tests
+`tests/test_ci_speed.py`.
+
+Proof runs: two pushes cancel the older run (run 50200038066 cancelled by
+the push behind 50200354808); a lint error failed run 50200354808 with no
+Godot job started; docs-only scratch PR 96 ran 5 jobs and skipped the other
+29, `ci` green (run 50201307123); full sharded run 50204611353 (shards 6.2,
+8.0 and 7.1 min). PR 99 (stopgap) raised the `test` timeout to 35 minutes
+while this PR waited for CI.
+
+### Notes for the next worker
+
+- Adding a job to `ci.yml`: add it to the `ci` gate's `needs`, give it
+  `needs: [docs, lint, games]`, and if it may be skipped, add it to
+  `SKIPPABLE` in `scripts/ci/gate.py` with its filter flag.
+- Adding a `make test` target: nothing to do, it lands in shard 1. Move it to
+  shard 2 or 3 in `scripts/ci/test_shard.py` if it runs real Godot.
+- A new path that cannot affect Godot or e2e: add it to `NOT_GAME` or the
+  docs-only rule in `scripts/ci/changes.py`, with a test.
+- Proving the cancel on a PR: push twice within a minute; the first run
+  shows `cancelled` with "Canceling since a higher priority waiting request
+  for ci-pr-<n> exists".
 
 <!-- docs/progress/T-16.md -->
 
@@ -1388,6 +1416,54 @@ root `.git` (worktree pointer) is allowed by the check; nothing can load from it
    env and no editor-code check: route it through `godotEnv()` and
    `checkPartyProject()`.
 
+<!-- docs/progress/T-26d.md -->
+
+## T-26d: server-owned export presets and a sandboxed build origin
+
+### Done
+
+Fixes the 3 HIGH findings of the PR 67/68 spot-check
+(`/mnt/project-files/build-process/spot-checks/pr67-pr68.md`, findings 1, 2,
+3, 5a, 6; [task](tasks/T-26d-export-presets.md),
+[decision 0026d](decisions/0026d-build-origin.md),
+[feature page](features/live-world.md)).
+
+- Every web export uses the server's own Web preset
+  (`server/engines/godot/presets/web.ts`); party presets naming templates,
+  shells, head includes or PWA files are refused. The zip-slip and HTML-shell
+  attacks are reproduced in a control run and shown gone
+  (`server/app/tests/godot/export-presets.test.ts`, real Godot; `make live-world-test`
+  now installs the Web templates).
+- The live world exports through `exportWeb()` (one hardened path, one at a time);
+  `.godot/` never reaches an export, so a symlink a running world plants in its cache is never copied, and the
+  editor-code check refuses any other symlink (test for the gap T-45 found in desktop exports).
+- `/party-worlds/*`, `/play/*` (gallery or not) and `/worlds/*` carry the
+  sandbox CSP + CORS (`BUILD_HEADERS`, now `server/gallery/src/build-headers.ts`).
+  World settings ride in the URL fragment (kits read `#`, then `?`); call-outs go
+  to the opener. `bp_session` is SameSite=Strict.
+- Found while testing: Colyseus answered every app response with the caller's
+  Origin plus `Allow-Credentials: true`; now `*` without credentials (server.ts).
+
+### Follow-ups
+
+- T-26c: put `sandbox.runGodot` inside `exportWeb()` (server/engines/godot/webexport.ts); both export
+  paths then get it. Findings 4 and 5b are yours.
+- `livereload/src/pack.ts` still exports patches with the party's file plus the
+  `bp-patch` preset. A pack export reads no template or shell, but replacing the
+  file with only `bp-patch` would be tidier (livereload owner).
+- Old party games keep their old kit addons (query-string readers): the server
+  link is now a fragment, so a party game made before this PR needs its
+  `addons/bp_kit`, `bp_reload`, `bp_callout` refreshed from `games/_kits`. None
+  exist outside tests (not hosted yet).
+- Builds on an opaque origin have no persistent `user://`.
+- Parked in launch.md: a separate domain for builds.
+- `bp_session` is Strict: OAuth linking keeps the session that started the flow
+  by its state (one flow per session, 503 when 10,000 are in progress).
+- When builds move to their own domain, callout.gd and net.gd must post to the
+  app's origin by name (they use `location.origin` today).
+- OAuth linking entries are keyed by session only (Discord is the only
+  provider). A second provider must key them by session and provider.
+
 <!-- docs/progress/T-27.md -->
 
 ## T-27: accounts (passkeys) + claiming guest identities
@@ -1834,6 +1910,37 @@ T-35 (T-35 PR): M5 wave 2: the Roblox toolchain and the second engine adapter ([
 - Selene uses a `roblox-lite` std (globals as `any`), not
   `generate-roblox-std`, which downloads an unpinned API dump.
 
+<!-- docs/progress/T-36.md -->
+
+## T-36: Roblox starter kits (obby, arena, tycoon)
+
+### Done
+
+T-36 (T-36 PR): M5 wave 3: three original multiplayer Roblox starter kits ([task](tasks/T-36-roblox-kits.md), [decision 0036](decisions/0036-roblox-kits.md), [feature page](features/roblox-kits.md)). `games/_roblox/obby/` (in-order checkpoints, timer, best times, respawn at the last checkpoint), `games/_roblox/arena/` (round state machine, melee starter weapon, kills, assists, winner, career stats) and `games/_roblox/tycoon/` (a plot per player, income ticks, items bought in order, rebirths, v1 to v2 save migration). Logic in ModuleScripts (pure rules, server `Game.luau` with services passed in), saving through one `Save.luau` (identical in each kit) with a fake `MemoryStore`, `BPId` attributes on every key instance, a `KIT.md` per kit. 104 Lune specs across the kits; every kit passes Selene, StyLua, luau-lsp and builds to `.rbxl` in the `roblox` CI job. `RobloxAdapter.kits()` lists arena, obby, smoke, tycoon with labels and `multiplayer: true` for the three kits
+
+### Notes for the next worker
+
+- Kits live in `games/_roblox/<slug>/` (the brief said `games/_roblox/kits/`;
+  the T-35 adapter and CI already read `<slug>/`, decision 0036).
+- `src/shared/Save.luau`, `src/shared/MemoryStore.luau` and
+  `tests/Save.spec.luau` must stay identical in every kit
+  (`server/engines/roblox/adapter.test.ts` checks). Change all three copies.
+- T-37/T-38: point agents at each kit's `KIT.md` "Where to add features";
+  a new rule goes in a pure module or `Game.luau` with a spec, never only in
+  `Main.server.luau` (which specs cannot run).
+- Call-outs (T-38): map the `BPId` attributes listed in each `KIT.md`.
+- Review round 1 (PR 100): obby jumps fitted to default movement (spec
+  checks `MAX_GAP`/`MAX_RISE`), respawn at the start pad after a finish, no
+  ghost player when leaving during the save load (all kits), respawn
+  placement waits for the character, Bonk tool built in `Weapon.luau` and
+  its BPIds specced. Round 2: each character wired once (existing
+  character handled before the yielding join), a quick rejoin keeps its
+  save permission, placement gives up after 10 s, one Bonk target per
+  swing (nearest). Round 3: the rejoin guard also covers `leave`'s
+  release (old session's final save finishing after the rejoin loaded).
+- Float time in specs: step past a cooldown with a small margin
+  (`COOLDOWN + 0.01`), since `10.6 - 10 < 0.6` in floating point.
+
 <!-- docs/progress/T-39.md -->
 
 ## T-39: observability
@@ -2062,7 +2169,7 @@ T-49c done ([task](tasks/T-49c-progress-note-gate.md), decision
 
 ### Done
 
-T-51 (T-51 PR): M7: lane disagreements follow the spec ([task](tasks/T-51-lane-disagreements.md), decision 0051, [feature page](features/merge-queue.md)). Two lanes change the same lines: a clean merge applies with nobody asked; otherwise both sides pause, the Director posts a conflict card ("Ben wants X, Ana wants Y", demo frames when there are any, its own pick marked), both owners are asked through their buddies; agree (or one doesn't mind): done; disagree: leader mode the leader decides (a leader who owns a side: their answer stands), everyone/inspire mode a quick group vote (tie or no votes: the Director's pick); the Director (Opus, `server/agents/director/src/conflict.ts`, rules in `agents/director/AGENT.md`) may offer a merged version as a third option. Host timeout (default 3 min): the Director's pick applies, announced, one-tap Undo (`director.undo(id, (p) => queue.restore(p))`: rebased and gated, a later friend's edit to the same file is merged or decided again, never overwritten; undone only once live; parks what it replaces). The loser is parked, never deleted (`ParkingLot`, optional folder survives restarts), its owner's buddy is offered a rework; every decision is a `DecisionRecord` for the task history. The T-23 "live version wins" path is gone: `conflict-lost` needs a decision id and a parked id, else the change goes back to its worker. Board card `app/web/party/src/components/ConflictCard.tsx` (screenshot `docs/screenshots/T-51/`, rendered from the component; unstyled beyond the base theme until UI-1). Tests: `server/mergequeue/tests/disagreements.test.ts` (10), the 4-lane sim checks records and parked losers, `server/agents/director/tests/conflict.test.ts`, `app/web/tests/unit/conflict.test.tsx`, edge-row test now leader mode. Wired into the live party by T-51b
+T-51 (T-51 PR): M7: lane disagreements follow the spec ([task](tasks/T-51-lane-disagreements.md), decision 0051, [feature page](features/merge-queue.md)). Two lanes change the same lines: a clean merge applies with nobody asked; otherwise both sides pause, the Director posts a conflict card ("Ben wants X, Ana wants Y", demo frames when there are any, its own pick marked), both owners are asked through their buddies; agree (or one doesn't mind): done; disagree: leader mode the leader decides (a leader who owns a side: their answer stands), everyone/inspire mode a quick group vote (tie or no votes: the Director's pick); the Director (Opus, `server/agents/director/src/conflict.ts`, rules in `agents/director/AGENT.md`) may offer a merged version as a third option. Host timeout (default 3 min): the Director's pick applies, announced, one-tap Undo (`director.undo(id, (p) => queue.restore(p))`: rebased and gated, a later friend's edit to the same file is merged or decided again, never overwritten; undone only once live; parks what it replaces). The loser is parked, never deleted (`ParkingLot`, optional folder survives restarts), its owner's buddy is offered a rework; every decision is a `DecisionRecord` for the task history. The T-23 "live version wins" path is gone: `conflict-lost` needs a decision id and a parked id, else the change goes back to its worker. Board card `app/web/party/src/components/ConflictCard.tsx` (screenshot `docs/screenshots/T-51/`, rendered from the component; unstyled beyond the base theme until UI-1). Tests: `server/mergequeue/tests/disagreements.test.ts` (test count: see [T-51c](progress/T-51c.md)), the 4-lane sim checks records and parked losers, `server/agents/director/tests/conflict.test.ts`, `app/web/tests/unit/conflict.test.tsx`, edge-row test now leader mode. Wired into the live party by T-51b
 
 ### Follow-ups
 
@@ -2124,6 +2231,52 @@ Review: three independent reviewer rounds; fixes: chat answers are short whole r
    change back to its worker (two offers). Fix: treat a late "keep live"
    decision as withdrawn too (resolver needs to know it was orphaned).
 
+<!-- docs/progress/T-51c.md -->
+
+## T-51c: conflict-card edge cases (undoable default picks, ownerless sides, restart)
+
+### Done
+
+T-51c ([task](tasks/T-51c-conflict-edge-cases.md), decision [0051c](decisions/0051c-conflict-edge-cases.md), [feature page](features/merge-queue.md#edge-cases-t-51c)):
+no votes, a tie and "nobody minded" are the Director's pick (`by: director`,
+undoable); a side with no owner is never consent (leader or vote decides);
+undoable decisions and open cases survive a restart (`decisions.jsonl` case
+journal, saved case files, `DirectorResolver.adopt` / `resume`,
+`PartyConflicts.resume()` on attach; time left kept); a decided change not
+yet live is re-applied through the queue; the queue's `AbortSignal` makes a
+late "keep live" decision withdrawn with no second rework offer (T-51b
+follow-up 6), and offers are one per decision; a corrupt parking or case
+file is moved aside and logged; closing a party leaves no timer of its own holding the process. Spot-check gaps
+1-3, 6, 7 closed. Gap 4 (timers) verified with a test.
+
+Tests: `server/mergequeue/tests/edge-cases.test.ts` (14),
+`server/app/tests/conflicts-restart.test.ts` (15). Reviewer round 1 fixes:
+closing unrefs every case and vote timer (child-process test; the queue's
+own wait stays ref'd until `games.close`); a restarted kept change waits for the game's lazily
+made queue; any non-live outcome after a restart parks the change for its
+owner; a dropped Undo stays dropped across a restart. Round 2: a party recreated
+in the same process never reopens a case the closed one still runs (one
+decision, Undo handed over); parked ids are never reused across lots; the
+T-51b close test keeps its own event loop alive; docs say the queue's wait
+stays ref'd and a signal stop exits through process.exit. Round 3: closed
+parties leave the in-process registry (no leak), a failed resumed case is
+released, the T-51b close test clears its interval in a finally. Spot-check of PR 89
+(`build-process/spot-checks/pr89-pr91.md`): a room recreated mid-clash takes
+the clash over (card, answers, notice, rework offer, Undo; gap C); a member
+who leaves mid-vote takes their vote (gap A); a chat answer goes to the
+newest clash (gap B); "One tap undoes it" is said once. Gap D/E (T-20
+restart that says ok without the world back) is not this task's. Test count fix for T-51
+(gap 7): `disagreements.test.ts` had 13 tests at PR 77's merge, not 10; it
+has 19 after T-51b. $0 (no live run).
+
+### Notes for the next worker
+
+1. Owner answers given before a restart are not replayed; a reopened case
+   asks again with the time left.
+2. A pending decision re-applied after a restart goes through
+   `queue.restore` as a new change titled after the kept change (task id
+   `<change id>-kept`).
+
 <!-- docs/progress/T-52.md -->
 
 ## T-52: free asset catalog + search and import tools (library first, no keys)
@@ -2177,6 +2330,37 @@ T-52b ([PR 85](https://github.com/Confluence-mgmt/BuildParty/pull/85)): M7: lice
   copies of a remix.
 - Upload caps are guesses (GLB 20 MB, PNG 8 MB, OGG 10 MB; 40 files, 100 MB
   per game); tune with real Mixamo and Fab files.
+
+<!-- docs/progress/T-54.md -->
+
+## T-54: worker eval suite (measure before spending)
+
+### In progress
+
+T-54 (worker eval suite, [task](tasks/T-54-worker-eval.md), decision
+[0054](decisions/0054-worker-eval.md), [feature page](features/worker-eval.md)).
+Part 1 done (dry, $0): 26 hidden-verifier tasks on 5 bases in
+`evals/worker/`, each fails on the base and passes on its reference
+(CI job `worker-eval` in `ci`); `make worker-eval` sweep with pass@1,
+Solved, gates and reviewer precision / recall, cost, turns, time and the
+failing gate; evidence bundles and `make reviewer-rejudge`; manual
+workflow `worker-eval.yml`. Part 2: the one baseline sweep (about $10)
+after this PR merges, then its row in `docs/worker-eval-results.md`.
+
+### Notes for the next worker
+
+- Only `tools/worker-eval/src/engine.ts` imports the harness, gates and
+  `server/engines` adapter (T-34, done); `src/godot.ts` and `src/run.ts`
+  import only the harness sandbox.
+- Verifiers wait on `process_frame` (Godot runs at `--fixed-fps 30`);
+  waiting on `physics_frame` halves game time.
+- Templates `2d-grid-puzzle` and `2d-brario-platformer` are fetched on
+  demand (`scripts/vendor/sync.sh fetch summer-template-<slug>`).
+- A sweep needs unprivileged namespaces and prlimit (the verifier sandbox):
+  without them it stops before any task spends.
+- T-54b / T-54c: run `make worker-eval LABEL=<task>` (or the workflow) and
+  compare with the baseline row; use `make reviewer-rejudge` for reviewer
+  changes.
 
 <!-- docs/progress/T-54c.md -->
 
@@ -2235,11 +2419,10 @@ UI-1 (PR #80): Design system and Party Room shell (M6 wave 1, hybrid UI spec v1)
 
 ### Done
 
-UI-5: play-first stage and live world (M6 wave 2, hybrid UI spec rows 8 and 9): the game is the Stage (big **Play** for the live world, **Play version n** during a playtest) in a frame (T-26d sandbox once PR 88 lands) with a thin HUD (friends in seat colours, who is building now), full-bleed on phones, phase bar collapsed to **Back to party** on desktop; the fun card after a session ("How fun? 1 to 5", tag chips too hard / too easy / confusing / more!, **Say more** hands over to the buddy); save points "v3 · what changed · fun · who · when · Rewind here" with a confirmation that names what changes and "Rewinding is free and keeps everyone's notes" (verified true); world toasts in the requester's colour for 4 s with a host **Undo** through the same confirmation; the call-out sheet as a bottom Sheet with big chips. Additive protocol fields: `playtest.tags`, `playtest.more`, `versions[].by`, `versions[].what` (no bump). Tests: `app/web/tests/e2e/play.spec.ts`, `tests/unit/play.test.tsx`, `tests/unit/playtest.test.tsx`, `server/agents/feedback/tests/feedback.test.ts`, `packages/protocol/tests/protocol.test.ts`; world-e2e, remix-e2e and party-e2e moved to `data-testid`. Screenshots: `docs/screenshots/UI-5/`. Decision [0065](decisions/0065-play-stage-save-points.md), task [UI-5](tasks/UI-5-play-world.md), feature pages [playtest.md](features/playtest.md) and [live-world.md](features/live-world.md).
+UI-5: play-first stage and live world (M6 wave 2, hybrid UI spec rows 8 and 9): the game is the Stage (big **Play** for the live world, **Play version n** during a playtest) in T-26d's sandboxed frame with a thin HUD (friends in seat colours, who is building now), full-bleed on phones, phase bar collapsed to **Back to party** on desktop; the fun card after a session ("How fun? 1 to 5", tag chips too hard / too easy / confusing / more!, **Say more** hands over to the buddy); save points "v3 · what changed · fun · who · when · Rewind here" with a confirmation that names what changes and "Rewinding is free and keeps everyone's notes" (verified true); world toasts in the requester's colour for 4 s with a host **Undo** through the same confirmation; the call-out sheet as a bottom Sheet with big chips. Additive protocol fields: `playtest.tags`, `playtest.more`, `versions[].by`, `versions[].what` (no bump). Tests: `app/web/tests/e2e/play.spec.ts`, `tests/unit/play.test.tsx`, `tests/unit/playtest.test.tsx`, `server/agents/feedback/tests/feedback.test.ts`, `packages/protocol/tests/protocol.test.ts`; world-e2e, remix-e2e and party-e2e moved to `data-testid`. Screenshots: `docs/screenshots/UI-5/`. Decision [0065](decisions/0065-play-stage-save-points.md), task [UI-5](tasks/UI-5-play-world.md), feature pages [playtest.md](features/playtest.md) and [live-world.md](features/live-world.md).
 
 ### Follow-ups
 
-- When T-26d (PR 88) lands: add `sandbox="allow-scripts allow-pointer-lock"` to the Stage frame in `components/play/PlayView.tsx`.
 - Per-change Undo for a world toast through the merge queue's parked versions (T-51), instead of rewinding to the latest save point.
 - `styles.css` still holds the old `.world-toast*`, `.world-frame` and `.callout-backdrop`/`.callout-sheet` rules, now unused: drop them in UI-7's sweep.
 - The phase banner's "Play the game" link duplicates the big Play on the stage once built: UI-4 (NowPanel) can drop it.

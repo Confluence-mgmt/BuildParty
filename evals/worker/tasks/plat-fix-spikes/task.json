@@ -1,0 +1,12 @@
+{
+  "id": "plat-fix-spikes",
+  "base": "platformer",
+  "kind": "bugfix",
+  "mechanic": true,
+  "request": "bug: touching spikes or saws doesn't hurt me anymore, I never lose a heart. pls fix",
+  "acceptance": [
+    { "text": "Landing on a spike takes one heart away", "evidence": "demo" },
+    { "text": "The hero is pushed back and blinks after the hit", "evidence": "shot" }
+  ],
+  "origin": "new (bug fix; the setup breaks take_damage)"
+}

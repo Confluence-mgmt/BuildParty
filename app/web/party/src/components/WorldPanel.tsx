@@ -1,6 +1,6 @@
 import { useId, useRef } from "react";
 import { PROTOCOL_VERSION, type ClientMessage, type PartyGame } from "@buildparty/protocol";
-import { sameWorldLink, worldLink } from "../lib/world";
+import { openWorld, sameWorldLink, worldLink } from "../lib/world";
 import { usePlay } from "./play/PlayContext";
 
 type Send = (msg: ClientMessage) => void;
@@ -38,7 +38,19 @@ export function WorldPanel({ game, send, who }: { game?: PartyGame; send: Send; 
       </p>
       {running && game ? (
         <div className="row">
-          <a className="button" data-testid="world-join" href={link.current} target="_blank" rel="noopener">
+          <a
+            className="button"
+            data-testid="world-join"
+            // T-26d: the current link (fresh ticket): a tab opened without the script (middle-click, a
+            // blocked popup) has no opener to ask for fresh tickets, so it must start with a live one.
+            href={next}
+            target="_blank"
+            rel="noopener"
+            onClick={(e) => {
+              // T-26d: opened by script so its call-outs (from a sandboxed, opaque-origin page) can be told apart.
+              if (openWorld(e.currentTarget.href)) e.preventDefault();
+            }}
+          >
             Join world
           </a>
           <button type="button" className="secondary" data-testid="world-play-here" onClick={play.playWorld}>

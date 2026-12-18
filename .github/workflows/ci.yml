@@ -11,9 +11,13 @@ on:
 permissions:
   contents: read
 
+# T-15e: one group per PR, and a newer push cancels the older run of that PR.
+# Every other run (push to main, the studio's dispatch) is its own group,
+# keyed on its run id, so it is never cancelled or replaced while pending.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # yamllint disable-line rule:line-length
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # T-49b: the docs check on its own (index links, order, generated
@@ -65,22 +69,45 @@ jobs:
       - run: pip install yamllint==1.35.1
       - run: make lint
 
+  # T-15e: make test in shards (scripts/ci/test_shard.py): shard 1 is every
+  # target without real Godot plus the python suite, shards 2 and 3 split the
+  # Godot suites. A docs-only PR runs shard py (packages build + python tests).
   test:
-    name: test
+    name: test (${{ matrix.shard }})
+    needs: [docs, lint, games]
     runs-on: ubuntu-latest
-    # T-15e: green runs take 17.5-19.5 min since T-34; PR 95 shards this job.
-    timeout-minutes: 35
+    # Per shard; shards take 6-8 min (T-15e). The unsharded job needed 35 (PR 99).
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJson(needs.games.outputs.shards) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # T-15e: npm downloads and Playwright browsers, shared by every npm ci.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('app/web/package-lock.json', 'tests/mp/package-lock.json') }}
+          restore-keys: playwright-${{ runner.os }}-
       # The template import test (T-03) and the harness Godot check (T-05)
       # install the pinned Godot; share the Godot jobs' cache.
       - uses: actions/cache@v4
         with:
           path: ~/.cache/buildparty/godot
           key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-web-templates-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
       # T-15c: the Makefile's Godot targets need Xvfb; install it here through
       # the wrapper and the .deb cache, so make test skips its own install.
       - id: apt
@@ -92,20 +119,45 @@ jobs:
           key: ${{ steps.apt.outputs.key }}
       - name: Install xvfb and Mesa (software OpenGL)
         run: scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt
-      - run: make test
+      - env:
+          SHARD: ${{ matrix.shard }}
+        run: scripts/ci/test_shard.py "$SHARD"
 
   # T-02 Godot checks. `games` finds every folder under games/ with a project.godot,
   # plus the multiplayer kits in games/_kits/ (T-19), and each job below runs once
   # per game through scripts/ci/ (the same scripts a worker runs locally with
   # scripts/ci/check.sh games/<name>). Matrix entries are folder names;
   # scripts/ci/game-dir.sh maps a name back to its folder.
+  # T-15e: also the change filter. On a pull_request the checkout is the
+  # merge commit, so HEAD^1..HEAD is exactly what the PR changes against the
+  # current main. --no-renames lists both paths of a move, so moving a game
+  # file into docs/ still counts as a game change. Outputs godot/heavy/shards (scripts/ci/changes.py); every
+  # other event runs everything.
   games:
     name: find games
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       list: ${{ steps.find.outputs.list }}
+      godot: ${{ steps.changes.outputs.godot }}
+      heavy: ${{ steps.changes.outputs.heavy }}
+      shards: ${{ steps.changes.outputs.shards }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: changes
+        name: Which suites this run needs
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD) || files=""
+          else
+            files=""
+          fi
+          printf '%s\n' "$files" | sed 's/^/changed: /'
+          printf '%s\n' "$files" | scripts/ci/changes.py --event "$EVENT" | tee -a "$GITHUB_OUTPUT"
       - id: find
         run: |
           list=$({ find games -mindepth 2 -maxdepth 2 -name project.godot -printf '%h\n'
@@ -116,7 +168,8 @@ jobs:
 
   godot-import:
     name: godot-import (${{ matrix.game }})
-    needs: games
+    needs: [docs, lint, games]
+    if: needs.games.outputs.godot == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -135,7 +188,8 @@ jobs:
 
   godot-test:
     name: godot-test (${{ matrix.game }})
-    needs: games
+    needs: [docs, lint, games]
+    if: needs.games.outputs.godot == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -160,7 +214,8 @@ jobs:
 
   web-export:
     name: web-export (${{ matrix.game }})
-    needs: games
+    needs: [docs, lint, games]
+    if: needs.games.outputs.godot == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -188,7 +243,8 @@ jobs:
 
   screenshot:
     name: screenshot (${{ matrix.game }})
-    needs: games
+    needs: [docs, lint, games]
+    if: needs.games.outputs.godot == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -269,6 +325,7 @@ jobs:
   # SHA-256 checked) are cached by the lock's hash. Uploads the .rbxl files.
   roblox:
     name: roblox
+    needs: [docs, lint, games]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -291,7 +348,8 @@ jobs:
   # is proven to reproduce the four jobs above.
   check-local:
     name: check-local (${{ matrix.game }})
-    needs: games
+    needs: [docs, lint, games]
+    if: needs.games.outputs.godot == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -330,6 +388,8 @@ jobs:
   # non-root, Godot in the image, and data surviving a restart.
   image:
     name: image
+    needs: [docs, lint, games]
+    if: needs.games.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -352,6 +412,8 @@ jobs:
   # real party server with fake models. Uploads the videos and screenshots.
   party-e2e:
     name: party-e2e
+    needs: [docs, lint, games]
+    if: needs.games.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -362,6 +424,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('app/web/package-lock.json', 'tests/mp/package-lock.json') }}
+          restore-keys: playwright-${{ runner.os }}-
       - run: make party-e2e
       - name: Print the play-link screenshot as base64 (for agents without artifact access)
         if: always()
@@ -416,6 +485,8 @@ jobs:
   # Uploads the videos, screenshots and timings.
   world-e2e:
     name: world-e2e
+    needs: [docs, lint, games]
+    if: needs.games.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -426,6 +497,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('app/web/package-lock.json', 'tests/mp/package-lock.json') }}
+          restore-keys: playwright-${{ runner.os }}-
       - uses: actions/cache@v4
         with:
           path: ~/.cache/buildparty/godot
@@ -498,6 +576,8 @@ jobs:
   # Uploads the videos and screenshots.
   remix-e2e:
     name: remix-e2e
+    needs: [docs, lint, games]
+    if: needs.games.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -508,6 +588,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('app/web/package-lock.json', 'tests/mp/package-lock.json') }}
+          restore-keys: playwright-${{ runner.os }}-
       - uses: actions/cache@v4
         with:
           path: ~/.cache/buildparty/godot
@@ -562,18 +649,63 @@ jobs:
               await github.rest.issues.createComment({ owner, repo, issue_number, body });
             }
 
+  # T-54: the worker eval suite's hidden verifiers, dry (no models): each must
+  # pass on its task's reference solution and fail on the base game.
+  worker-eval:
+    name: worker-eval
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/godot
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      - run: make worker-eval-test
+      - name: Verifier verdicts in the job summary
+        if: always()
+        run: |
+          f=build/worker-eval/validate/validation.json
+          [ -f "$f" ] || exit 0
+          python3 - "$f" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          rows = json.load(open(sys.argv[1]))
+          print("### Worker eval: hidden verifiers (reference passes, base fails)\n")
+          print("| Task | OK | Base | Reference |")
+          print("|---|---|---|---|")
+          for r in rows:
+              ok = "yes" if r["ok"] else "NO"
+              print(f"| {r['id']} | {ok} | {r['base']['reason']} | {r['reference']['reason']} |")
+          PY
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worker-eval-validate
+          path: |
+            build/worker-eval/validate/validation.json
+            build/worker-eval/validate/*/*/out/
+          if-no-files-found: ignore
+
   ci:
     name: ci
     if: always()
     # yamllint disable-line rule:line-length
-    needs: [docs, lint, test, games, godot-import, godot-test, web-export, screenshot, roblox, check-local, image, party-e2e, world-e2e, remix-e2e]
+    needs: [docs, lint, test, games, godot-import, godot-test, web-export, screenshot, roblox, check-local, image, party-e2e, world-e2e, remix-e2e, worker-eval]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci
+      # T-15e: every job must succeed; a job may be skipped only when the
+      # change filter (the games job) said its suite is not needed.
       - name: All gates passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-        run: |
-          echo "Job results: $RESULTS"
-          for r in $RESULTS; do
-            if [ "$r" != "success" ]; then echo "A required job did not pass ($r)."; exit 1; fi
-          done
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 scripts/ci/gate.py

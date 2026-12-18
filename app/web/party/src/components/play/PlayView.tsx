@@ -91,10 +91,9 @@ export function PlayView({ board, me, session, game, target }: { board: BoardSta
   return (
     <div className="play-view" data-testid="play-view">
       {src ? (
-        // Not sandboxed yet: call-outs and fresh world tickets come from this frame by postMessage, and only
-        // T-26d (PR 88) teaches the page to take them from a sandboxed, opaque-origin frame. When it lands,
-        // this frame gets its sandbox="allow-scripts allow-pointer-lock" (decision 0065).
-        <iframe className="play-frame" src={src} title={title} allow="fullscreen; gamepad" />
+        // T-26d: sandboxed like the build's own CSP: scripts, no same origin (no app storage or cookies).
+        // Call-outs and fresh tickets still arrive: the page takes "null"-origin messages from its own frames.
+        <iframe className="play-frame" src={src} title={title} allow="fullscreen; gamepad" sandbox="allow-scripts allow-pointer-lock" />
       ) : (
         <p className="play-wait">The world is starting…</p>
       )}

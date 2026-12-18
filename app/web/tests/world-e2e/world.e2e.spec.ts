@@ -272,7 +272,7 @@ async function joinWorld(p: Person): Promise<void> {
   await tab(p, "Party");
   const link = p.page.getByRole("link", { name: "Join world" });
   await expect(link).toBeVisible({ timeout: 120_000 });
-  expect(await link.getAttribute("href"), "the party's own web build").toMatch(/^\/party-worlds\/p_\w+\/[0-9a-f]{32}\/[\w.+-]+\/index\.html\?.*base=/);
+  expect(await link.getAttribute("href"), "the party's own web build").toMatch(/^\/party-worlds\/p_\w+\/[0-9a-f]{32}\/[\w.+-]+\/index\.html#.*base=/);
   const [game] = await Promise.all([p.ctx.waitForEvent("page"), link.click()]);
   p.game = game;
   game.on("console", (m) => {

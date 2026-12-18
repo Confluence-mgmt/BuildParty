@@ -1,0 +1,12 @@
+diff --git a/scripts/critter.gd b/scripts/critter.gd
+index fd96418..ede97b5 100644
+--- a/scripts/critter.gd
++++ b/scripts/critter.gd
+@@ -1,6 +1,6 @@
+ extends CharacterBody2D
+ 
+-const SPEED := 55.0
++const SPEED := 110.0
+ const GRAVITY := 1100.0
+ const DISPLAY_H := 34.0       # on-screen height
+ const WALK_FPS := 6.0         # waddle cadence

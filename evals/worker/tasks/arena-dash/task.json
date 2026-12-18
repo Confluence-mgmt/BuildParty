@@ -1,0 +1,12 @@
+{
+  "id": "arena-dash",
+  "base": "arena",
+  "kind": "mechanic",
+  "mechanic": true,
+  "request": "give us a dash on Space so we can escape when we're surrounded",
+  "acceptance": [
+    { "text": "Tapping Space while walking moves the hero much further in a moment than walking does", "evidence": "demo" },
+    { "text": "The dash ends quickly and walking speed is back to normal", "evidence": "demo" }
+  ],
+  "origin": "new (mechanic, batch 6 robot swarm style)"
+}

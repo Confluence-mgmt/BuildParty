@@ -1,0 +1,12 @@
+{
+  "id": "grid-move-counter",
+  "base": "grid-puzzle",
+  "kind": "ui",
+  "mechanic": false,
+  "request": "can you show how many moves I've made in the level? like 'Moves: 12'",
+  "acceptance": [
+    { "text": "A move count is visible while playing a level, starting at 0", "evidence": "shot" },
+    { "text": "Each step the player takes adds 1; bumping into a wall does not", "evidence": "demo" }
+  ],
+  "origin": "batch 6 crate-doors style (UI)"
+}

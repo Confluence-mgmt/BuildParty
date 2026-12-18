@@ -1,4 +1,4 @@
-.PHONY: check docs-check docs-fix lint strings-check test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test world-e2e live-world-live licenses-test obs-test backup-test remix-e2e remix-live engines-test roblox-test
+.PHONY: check docs-check docs-fix lint strings-check test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test world-e2e live-world-live licenses-test obs-test backup-test remix-e2e remix-live engines-test roblox-test worker-eval-test worker-eval reviewer-rejudge
 
 check: docs-check lint test roblox-test
 
@@ -160,7 +160,7 @@ livereload-test:
 live-world-test: app-test-deps
 	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
 	  scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt; fi
-	cd server/app && GODOT=$$(../../scripts/ci/install-godot.sh) ../../scripts/ci/with-display.sh node --import tsx --test --test-concurrency=1 tests/godot/*.test.ts
+	cd server/app && GODOT=$$(../../scripts/ci/install-godot.sh --templates) ../../scripts/ci/with-display.sh node --import tsx --test --test-concurrency=1 tests/godot/*.test.ts
 	@if [ "$$CI" = "true" ]; then for f in build/live-world/shots/*.png; do \
 	  if [ -f "$$f" ]; then echo "::group::$$f base64"; base64 -w0 "$$f"; echo; echo "::endgroup::"; fi; done; fi
 
@@ -511,3 +511,38 @@ assets-live:
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/assets && npm ci --no-audit --no-fund --loglevel=error
 	cd server/assets && npm run test:live
+
+# T-54 worker eval suite (tools/worker-eval, evals/worker). Dry, in `ci` as
+# its own job: typecheck, unit tests, then every hidden verifier on real
+# Godot must pass on its task's reference solution and fail on the base game.
+worker-eval-test:
+	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
+	cd server/gates && npm ci --no-audit --no-fund --loglevel=error
+	cd server/engines && npm ci --no-audit --no-fund --loglevel=error
+	cd tools/worker-eval && npm ci --no-audit --no-fund --loglevel=error
+	cd tools/worker-eval && npm run typecheck && npm test
+	cd tools/worker-eval && node bin/worker-eval.mjs validate
+
+# The sweep: real lead, workers and gates on every task (or TASKS=a,b), then
+# the hidden verifiers. Costs money (about $10 a sweep): run it from the
+# manual worker-eval workflow, never from `ci`. MODEL and EFFORT override the
+# worker's; MAX_USD stops starting tasks past that spend (default 15).
+worker-eval:
+	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
+	cd server/gates && npm ci --no-audit --no-fund --loglevel=error
+	cd server/engines && npm ci --no-audit --no-fund --loglevel=error
+	cd tools/worker-eval && npm ci --no-audit --no-fund --loglevel=error
+	cd tools/worker-eval && node bin/worker-eval.mjs run \
+	  $(if $(TASKS),--tasks "$(TASKS)") $(if $(MODEL),--model "$(MODEL)") \
+	  $(if $(EFFORT),--effort "$(EFFORT)") $(if $(LABEL),--label "$(LABEL)") \
+	  $(if $(MAX_USD),--max-usd "$(MAX_USD)") $(if $(OUT),--out "$(abspath $(OUT))")
+
+# Re-judge a sweep's stored evidence bundles with the current reviewer
+# prompt, no worker re-run (about $0.10 a bundle): make reviewer-rejudge RUN=build/worker-eval/<run>
+reviewer-rejudge:
+	@test -n "$(RUN)" || { echo "usage: make reviewer-rejudge RUN=build/worker-eval/<run>"; exit 2; }
+	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
+	cd server/gates && npm ci --no-audit --no-fund --loglevel=error
+	cd server/engines && npm ci --no-audit --no-fund --loglevel=error
+	cd tools/worker-eval && npm ci --no-audit --no-fund --loglevel=error
+	cd tools/worker-eval && node bin/worker-eval.mjs rejudge --run "$(abspath $(RUN))"

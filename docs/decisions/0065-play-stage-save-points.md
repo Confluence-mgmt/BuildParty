@@ -32,12 +32,10 @@ Reversible: client-only screens plus three optional protocol fields.
 - **No protocol bump.** The three fields are optional and additive (like
   T-20b's `world` message); older servers drop unknown keys.
 
-- **The Stage frame is not sandboxed yet.** Call-outs and fresh world
-  tickets reach the page by `postMessage`, and today the page takes them only
-  from same-origin frames. T-26d (PR 88, open) moves builds to a sandboxed,
-  opaque origin and teaches the page to accept such frames; when it lands, the
-  Stage frame gets `sandbox="allow-scripts allow-pointer-lock"` like its "Play
-  here" frame.
+- **The Stage frame is sandboxed** with `allow-scripts allow-pointer-lock`,
+  as T-26d's "Play here" frame was. Call-outs and fresh world tickets still
+  reach the page by `postMessage`: T-26d accepts opaque-origin messages from
+  the page's own frames and world tabs.
 - **The toast shows the world's version** (`v2+1`: base plus live patches),
   not a save point number: live changes are not save points until a playtest
   freezes them.
