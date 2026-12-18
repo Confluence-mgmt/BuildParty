@@ -48,7 +48,7 @@ T-15e ([decision 0015e](../decisions/0015e-ci-speed.md)):
 
 ## Timings
 
-Measured from the GitHub API (jobs of each run: first job created to last
+Measured from the GitHub Actions API (jobs of each run: first job created to last
 job completed; runner-minutes = sum of job run times; queue = longest wait
 from job created to job started).
 
