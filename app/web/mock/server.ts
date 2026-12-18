@@ -18,8 +18,8 @@ import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { matchMaker, Room, Server, type Client } from "colyseus";
 import { WebSocketTransport } from "@colyseus/ws-transport";
-import { addCard, addTask, applyClientMessage, join, setConnected, type ActionResult } from "@buildparty/board";
-import { CalloutRequest, PROTOCOL_VERSION, parseClientMessage, type BoardState, type Callout, type ConflictCard, type JsonPatchOp } from "@buildparty/protocol";
+import { addCard, addTask, applyClientMessage, boardView, endVote, join, openVote, sessionView, setConnected, startPhase, startVote, tally, type ActionResult } from "@buildparty/board";
+import { CalloutRequest, PROTOCOL_VERSION, parseClientMessage, type BoardState, type Callout, type ConflictCard, type JsonPatchOp, type Session } from "@buildparty/protocol";
 import { hostOnly, seedDemo } from "./demo";
 
 const v = PROTOCOL_VERSION;
@@ -89,7 +89,8 @@ export class MockPartyRoom extends Room {
     (client.userData as Seat | undefined) = { memberId };
     this.welcome(client, memberId);
     this.connection(memberId, undefined, client);
-    client.send("state", { v, type: "state", seq: this.seq, full: this.board });
+    client.send("state", { v, type: "state", seq: this.seq, full: boardView(this.board, memberId) });
+    if (this.style) this.sendSession();
   }
 
   async onDrop(client: Client) {
@@ -104,7 +105,7 @@ export class MockPartyRoom extends Room {
   onReconnect(client: Client) {
     this.welcome(client, this.memberOf(client));
     this.connection(this.memberOf(client));
-    client.send("state", { v, type: "state", seq: this.seq, full: this.board });
+    client.send("state", { v, type: "state", seq: this.seq, full: boardView(this.board, this.memberOf(client)) });
   }
 
   onLeave(client: Client) {
@@ -131,14 +132,28 @@ export class MockPartyRoom extends Room {
     if (m && m.connected !== connected) this.commit(setConnected(this.board, { memberId, connected }), joining);
   }
 
-  /** Accepts a Board result: sends the patch to everyone (but `except`). */
+  /**
+   * Accepts a Board result: sends the patch to everyone (but `except`). UI-3:
+   * while a vote is open each member gets the patch of their own view (as the
+   * real party room does), and a reveal runs the Board's tally.
+   */
   commit(r: ActionResult, except?: Client): ActionResult {
     if (!r.ok) return r;
-    const patch = diff(this.board, r.state);
+    const before = this.board;
+    const patch = diff(before, r.state);
     this.board = r.state;
     if (patch.length === 0) return r;
     this.seq += 1;
-    this.broadcast("state", { v, type: "state", seq: this.seq, patch }, except ? { except } : undefined);
+    if (!openVote(before) && !openVote(r.state)) {
+      this.broadcast("state", { v, type: "state", seq: this.seq, patch }, except ? { except } : undefined);
+    } else {
+      for (const c of this.clients) {
+        if (c === except) continue;
+        const m = (c.userData as Seat | undefined)?.memberId ?? "";
+        c.send("state", { v, type: "state", seq: this.seq, patch: diff(boardView(before, m), boardView(r.state, m)) });
+      }
+    }
+    if (r.events.some((e) => e.type === "vote-revealed") && this.board.vote) this.commit(tally(this.board, { cardIds: this.board.vote.options }));
     return r;
   }
 
@@ -165,6 +180,7 @@ export class MockPartyRoom extends Room {
     }
     if (msg.type === "join") return;
     if (msg.type === "conflict-pick" || msg.type === "conflict-undo") return this.answerConflict(client, memberId, msg);
+    if (this.style && (msg.type === "realize-vote" || (msg.type === "vote-reveal" && !openVote(this.board)))) return this.styleVote(client, memberId, msg);
     const r = this.commit(applyClientMessage(this.board, memberId, msg));
     if (!r.ok) client.send("notice", { v, type: "notice", level: "warn", code: r.error.code, text: r.error.message });
   }
@@ -242,9 +258,88 @@ export class MockPartyRoom extends Room {
   approval = false;
 
   sendSession() {
-    const stage = this.approval ? "approval" : "idle";
+    const stage = this.approval ? "approval" : this.style ? "questions" : "idle";
     const plan = this.approval ? { plan: { revision: 1, approvals: [], rejections: [], rule: "majority" as const } } : {};
-    this.broadcast("session", { v, type: "session", session: { stage, ...plan, callouts: this.callouts, ...(this.conflicts.length ? { conflicts: this.conflicts } : {}) } });
+    const session: Session = { stage, ...plan, callouts: this.callouts, ...(this.conflicts.length ? { conflicts: this.conflicts } : {}), ...this.styleSession() };
+    // UI-3: the hidden style question shows each member only their own vote.
+    for (const c of this.clients) c.send("session", { v, type: "session", session: sessionView(session, (c.userData as Seat | undefined)?.memberId) });
+  }
+
+  /** UI-3 test hook: the Art Director's style vote (three frames, hidden votes), as the real Producer runs it. */
+  style?: { votes: Map<string, string>; deadline: number; answer?: { value: string; label: string; how: "votes" | "lock" | "timeout"; counts: Record<string, number> } };
+  static STYLES = [
+    { id: "s1", label: "Glowing pixel caves, deep blues with bright fungus" },
+    { id: "s2", label: "Soft ink sketches on cave paper, one green accent" },
+    { id: "s3", label: "Flat paper cut-out cave with bold outlines" },
+  ];
+
+  mockStyle(base: string, seconds = 120): void {
+    let s = this.board;
+    // The style vote is a realize question.
+    for (const phase of ["ideate", "realize"] as const) {
+      const r = startPhase(s, { actorId: this.hostMemberId, phase });
+      if (r.ok) s = r.state;
+    }
+    for (const [i, o] of MockPartyRoom.STYLES.entries()) {
+      const id = `style-${o.id}`;
+      if (s.cards.some((c) => c.id === id)) continue;
+      const r = addCard(s, { id, authorId: "director", kind: "idea", title: `Style ${String.fromCharCode(97 + i)}`, oneLine: o.label, imageUrl: `${base}/mock-frames/${o.id}.svg` });
+      if (r.ok) s = r.state;
+    }
+    this.commit({ ok: true, state: s, events: [] });
+    this.style = { votes: new Map(), deadline: Date.now() + seconds * 1000 };
+    this.clock.setTimeout(() => this.settleStyle("timeout"), seconds * 1000);
+    this.sendSession();
+  }
+
+  styleSession(): Partial<Session> {
+    const st = this.style;
+    if (!st) return {};
+    const styleOptions = MockPartyRoom.STYLES;
+    if (st.answer) return { styleOptions, style: st.answer.label, answers: [{ step: "artStyle", ...st.answer }] };
+    const votes = Object.fromEntries(st.votes);
+    return {
+      styleOptions,
+      question: { step: "artStyle", text: "Pick a look from the three style frames, or describe it in a few words.", options: styleOptions, recommended: "s1", deadline: st.deadline, votes, hidden: true, voted: Object.keys(votes) },
+    };
+  }
+
+  styleVote(client: Client, memberId: string, msg: { type: "realize-vote"; answer: string } | { type: "vote-reveal" }) {
+    const st = this.style!;
+    if (st.answer) return client.send("notice", { v, type: "notice", level: "warn", code: "not-allowed", text: "There is no question open right now." });
+    if (msg.type === "vote-reveal") {
+      if (memberId !== this.hostMemberId) return client.send("notice", { v, type: "notice", level: "warn", code: "not-allowed", text: "Only the host (or the leader) can reveal the votes." });
+      return this.settleStyle("timeout");
+    }
+    st.votes.set(memberId, msg.answer === "ok" ? "s1" : msg.answer.slice(0, 200));
+    const present = this.board.members.filter((m) => m.connected).map((m) => m.id);
+    if (present.every((id) => st.votes.has(id))) return this.settleStyle("votes");
+    this.sendSession();
+  }
+
+  /** Most votes wins; a tie goes to the host's pick, then the recommended one (the real rule is the Producer's settleVotes). */
+  settleStyle(how: "votes" | "timeout") {
+    const st = this.style;
+    if (!st || st.answer) return;
+    for (const m of this.board.members) if (!st.votes.has(m.id) && how === "timeout") st.votes.set(m.id, "s1");
+    const counts: Record<string, number> = {};
+    for (const val of st.votes.values()) counts[val] = (counts[val] ?? 0) + 1;
+    const best = Math.max(0, ...Object.values(counts));
+    const tied = Object.keys(counts).filter((k) => counts[k] === best);
+    const host = st.votes.get(this.hostMemberId);
+    const value = tied.length === 1 ? tied[0]! : host && tied.includes(host) ? host : "s1";
+    const label = MockPartyRoom.STYLES.find((o) => o.id === value)?.label ?? value;
+    st.answer = { value, label, how, counts };
+    this.sendSession();
+  }
+
+  /** UI-3 test hook: a hidden, timed vote over the Board's pitches (as the Director opens one). */
+  mockVote(input: { seconds?: number; perPerson?: number; cardIds?: string[] }): ActionResult {
+    const options = input.cardIds ?? this.board.cards.filter((c) => c.kind === "pitch" || c.kind === "merged").map((c) => c.id);
+    const seconds = input.seconds ?? 90;
+    const r = this.commit(startVote(this.board, { kind: "pitches", options, perPersonVotes: input.perPerson ?? 1, seconds, now: Date.now() }));
+    if (r.ok) this.clock.setTimeout(() => this.commit(endVote(this.board, { now: Date.now() })), seconds * 1000 + 50);
+    return r;
   }
 
   /** T-51b test hook: two lanes clash (the host's lane and the newest friend's), as the real server's card. */
@@ -319,6 +414,36 @@ export class MockPartyRoom extends Room {
     const next = seedDemo(this.board);
     this.commit({ ok: true, state: next, events: [] });
   }
+}
+
+/**
+ * UI-3: stand-in style frames for the mock (the real ones are the Art
+ * Director's renders of the game, T-25): one cave scene in three looks.
+ */
+export function styleFrame(id: string): string | undefined {
+  const head = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240" width="320" height="240">`;
+  if (id === "s1") {
+    const px = (x: number, y: number, c: string) => `<rect x="${x}" y="${y}" width="16" height="16" fill="${c}"/>`;
+    let tiles = "";
+    for (let x = 0; x < 320; x += 16) tiles += px(x, 208, "#1B2A5C") + px(x, 224, "#14204A");
+    for (const [x, h] of [[48, 3], [112, 5], [208, 4], [272, 2]] as const) {
+      for (let i = 0; i < h; i++) tiles += px(x + 8, 192 - i * 16, "#C9F7E6");
+      tiles += px(x - 8, 176 - h * 16, "#7CF5C8") + px(x + 8, 176 - h * 16, "#7CF5C8") + px(x + 24, 176 - h * 16, "#7CF5C8");
+    }
+    return `${head}<rect width="320" height="240" fill="#0B1026"/>${tiles}${px(152, 176, "#FFB703")}${px(152, 160, "#FFB703")}</svg>`;
+  }
+  if (id === "s2") {
+    return `${head}<rect width="320" height="240" fill="#EDE3CF"/><g fill="none" stroke="#1C1C1C" stroke-width="2.5" stroke-linecap="round">
+<path d="M0 200 C60 185 120 215 180 198 S280 190 320 205"/><path d="M20 60 C80 20 240 20 300 60"/><path d="M70 198 V140"/><path d="M40 140 C50 110 90 110 100 140 Z"/>
+<path d="M210 198 V120"/><path d="M175 122 C190 85 230 85 245 122 Z"/><path d="M150 198 l8 -22 l8 22"/></g>
+<circle cx="70" cy="128" r="9" fill="#39D98A"/><circle cx="210" cy="108" r="11" fill="#39D98A"/></svg>`;
+  }
+  if (id === "s3") {
+    return `${head}<rect width="320" height="240" fill="#8D99AE"/><path d="M0 190 H320 V240 H0Z" fill="#2B2D42"/>
+<g stroke="#2B2D42" stroke-width="4"><rect x="60" y="120" width="20" height="70" rx="6" fill="#EDF2F4"/><ellipse cx="70" cy="120" rx="40" ry="22" fill="#EF233C"/>
+<rect x="200" y="100" width="24" height="90" rx="6" fill="#EDF2F4"/><ellipse cx="212" cy="100" rx="48" ry="26" fill="#EF233C"/><rect x="140" y="150" width="28" height="40" rx="8" fill="#FFB703"/></g></svg>`;
+  }
+  return undefined;
 }
 
 function buddyNameFor(name: string): string {
@@ -437,6 +562,24 @@ export async function startMockServer(port = 2567): Promise<MockServer> {
         const party = parties.get(req.params.id!);
         if (!party) return void res.status(404).json({ error: "unknown party" });
         res.json({ ok: true, card: party.room.mockConflict() });
+      });
+      app.post("/mock/parties/:id/vote", (req, res) => {
+        const party = parties.get(req.params.id!);
+        if (!party) return void res.status(404).json({ error: "unknown party" });
+        const r = party.room.mockVote((req as unknown as { body: { seconds?: number; perPerson?: number; cardIds?: string[] } }).body);
+        if (!r.ok) return void res.status(400).json({ error: r.error.message });
+        res.json({ ok: true, vote: party.room.board.vote });
+      });
+      app.post("/mock/parties/:id/style", (req, res) => {
+        const party = parties.get(req.params.id!);
+        if (!party) return void res.status(404).json({ error: "unknown party" });
+        party.room.mockStyle(`http://localhost:${port}`, (req as unknown as { body: { seconds?: number } }).body.seconds);
+        res.json({ ok: true });
+      });
+      app.get("/mock-frames/:id.svg", (req, res) => {
+        const svg = styleFrame(String(req.params.id));
+        if (!svg) return void res.status(404).end();
+        res.type("image/svg+xml").send(svg);
       });
       app.post("/mock/parties/:id/seed", (req, res) => {
         const party = parties.get(req.params.id!);

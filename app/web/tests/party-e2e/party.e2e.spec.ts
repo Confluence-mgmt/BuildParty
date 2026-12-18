@@ -107,11 +107,11 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   // --- the Director merges; everyone votes for the first merged card
   await expect(ana.page.getByTestId("phase-banner")).toContainText("Vote for the game", { timeout: 30_000 });
   // The fake Director titles every merge alike, so pick the first merged card by its id.
-  const mergedId = await ana.page.locator("article.card-merged").first().getAttribute("data-card-id");
+  const mergedId = await ana.page.locator('[data-testid="card"][data-kind="merged"]').first().getAttribute("data-card-id");
   await shot(ana, "04-merged-vote");
   for (const p of all) {
     await tab(p, "Board");
-    await p.page.locator(`article[data-card-id="${mergedId}"]`).getByRole("button", { name: /^Vote up / }).click();
+    await p.page.locator(`[data-card-id="${mergedId}"]`).getByTestId("vote-up").click();
   }
   await shot(cy, "04-merged-vote");
 

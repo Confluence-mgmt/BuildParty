@@ -421,9 +421,9 @@ test("two groups: publish, discover, remix, change live, republish, credit, expo
     await pitch(ana, "A co-op platformer where we jump across glowing mushroom caves and stomp critters");
     await pitch(ben, "A platformer race where we jump over spikes and collect coins together");
     await expect(ana.page.getByTestId("phase-banner")).toContainText("Vote for the game", { timeout: 60_000 });
-    const merged = ana.page.locator("article.card-merged").first();
+    const merged = ana.page.locator('[data-testid="card"][data-kind="merged"]').first();
     const mergedId = await merged.getAttribute("data-card-id");
-    for (const p of [ana, ben]) await p.page.locator(`article[data-card-id="${mergedId}"]`).getByRole("button", { name: /^Vote up / }).click();
+    for (const p of [ana, ben]) await p.page.locator(`[data-card-id="${mergedId}"]`).getByTestId("vote-up").click();
     await realizeAndApprove([ana, ben]);
     expect(readFileSync(join(e2eDir, "kits.txt"), "utf8").trim(), "group A's game starts from the multiplayer platformer kit").toBe("mp-platformer");
     // The play link is the real Godot web export now, not the dry page.

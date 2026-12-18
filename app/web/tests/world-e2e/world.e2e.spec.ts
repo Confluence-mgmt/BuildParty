@@ -426,10 +426,10 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
     await pitch(cy, "A side-scrolling platformer where friends stomp little critters and grab coins");
 
     await expect(ana.page.getByTestId("phase-banner")).toContainText("Vote for the game", { timeout: 60_000 });
-    const mergedId = await ana.page.locator("article.card-merged").first().getAttribute("data-card-id");
+    const mergedId = await ana.page.locator('[data-testid="card"][data-kind="merged"]').first().getAttribute("data-card-id");
     for (const p of all) {
       await tab(p, "Board");
-      await p.page.locator(`article[data-card-id="${mergedId}"]`).getByRole("button", { name: /^Vote up / }).click();
+      await p.page.locator(`[data-card-id="${mergedId}"]`).getByTestId("vote-up").click();
     }
     for (const p of all) await expect(p.page.getByTestId("phase-banner")).toContainText("Realize together", { timeout: 60_000 });
 
