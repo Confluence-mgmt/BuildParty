@@ -22,7 +22,9 @@ Where this box cannot be built, real workers refuse to start.
 ## How it works
 
 - `runSandboxed(cmd, args, opts)` in `server/harness/src/sandbox.ts`: a run
-  with `opts.filesystem` goes to `runJailed`, which calls T-26c's launcher
+  with `opts.filesystem` goes to `runJailed` (`server/harness/src/jail.ts`,
+  kept apart so the Godot spawn lint never sees the fallback spawn next to
+  the launcher), which calls T-26c's launcher
   `runGodot("worker", ...)` (`server/sandbox/src/run.ts`) with the folders
   above (`filesystem.writable`, `filesystem.readOnly` plus `toolchain()`,
   `filesystem.tmpDir` as `/tmp`).
