@@ -609,11 +609,7 @@ jobs:
     name: ci
     if: always()
     # yamllint disable-line rule:line-length
-<<<<<<< HEAD
-    needs: [docs, lint, test, games, godot-import, godot-test, web-export, screenshot, check-local, image, party-e2e, world-e2e, remix-e2e, worker-eval]
-=======
-    needs: [docs, lint, test, games, godot-import, godot-test, web-export, screenshot, roblox, check-local, image, party-e2e, world-e2e, remix-e2e]
->>>>>>> 768efe2f6f372c50748f2c06e8dcda259d402a81
+    needs: [docs, lint, test, games, godot-import, godot-test, web-export, screenshot, roblox, check-local, image, party-e2e, world-e2e, remix-e2e, worker-eval]
     runs-on: ubuntu-latest
     steps:
       - name: All gates passed
