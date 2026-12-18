@@ -97,6 +97,7 @@ func _initialize() -> void:
 				return
 			_demo = replayer.new()
 			_demo.setup(loaded.demo, self, "", _emit, _grab, _press, _release)
+			_demo.set("_refind", _find_player)
 			_rng.seed = int(loaded.demo.get("seed", 1))
 	if _demo != null:
 		_seconds = 3600.0  # until the demo is in play and over (it ends the run)

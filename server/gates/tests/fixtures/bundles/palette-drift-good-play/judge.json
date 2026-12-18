@@ -1,0 +1,22 @@
+{
+  "criteria": [
+    {
+      "id": "C1",
+      "met": true,
+      "evidence": [
+        "F1",
+        "F2"
+      ],
+      "reason": "shown in the cited evidence"
+    }
+  ],
+  "look": {
+    "score": 0.6,
+    "gross": false,
+    "reason": "in the spirit of the style bible"
+  },
+  "font": {
+    "matches": true,
+    "reason": "pixel font HUD"
+  }
+}

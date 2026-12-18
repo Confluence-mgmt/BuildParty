@@ -79,6 +79,8 @@ Every limiter's key map is bounded (10,000 keys; idle keys are dropped first, th
 | GET | `/metrics` | admin | admin account or METRICS_TOKEN | none read | T-39 | `server/obs/src/mount.ts` |
 | POST | `/parties` | write | public (party-create limit: client, /48, global) | 64 KB | T-10 | `server/app/src/server.ts` |
 | GET | `/parties/:id` | read | public (party id) | none read | T-10 | `server/app/src/server.ts` |
+| GET | `/parties/:id/assets/uploads` | read | member or host token | none read | T-52b | `server/app/src/uploads.ts` |
+| POST | `/parties/:id/assets/uploads` | upload | member or host token (1 per 5 s per member) | 21 MB | T-52b | `server/app/src/uploads.ts` |
 | GET | `/parties/:id/budget` | read | host token | none read | T-32b | `server/budget/src/routes.ts` |
 | POST | `/parties/:id/budget` | write | host token | 64 KB | T-32b | `server/budget/src/routes.ts` |
 | POST | `/parties/:id/budget/asks/:askId` | write | host token | 64 KB | T-32b | `server/budget/src/routes.ts` |
@@ -143,3 +145,5 @@ Every message counts against the room limit (per connection and per member). Ext
 | `playtest-start` | room limit |
 | `playtest-end` | room limit |
 | `rollback` | room limit |
+| `conflict-pick` | room limit (T-51b) |
+| `conflict-undo` | room limit (T-51b) |
