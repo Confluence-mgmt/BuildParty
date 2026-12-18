@@ -1,0 +1,5 @@
+# Default Selene config for BuildParty Roblox places (T-35). A game's own
+# selene.toml wins. roblox-lite.yml declares the Roblox globals as "any":
+# luau-lsp (with the pinned Roblox definitions) does the type checks, so
+# Selene needs no network-generated Roblox standard library.
+std = "roblox-lite"

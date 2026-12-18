@@ -1,0 +1,171 @@
+// T-35: the Roblox toolchain and adapter beyond the shared conformance suite.
+// Anywhere: the install script refuses a bad checksum, check.sh's step lines
+// parse, kits and new games. With BP_ENGINE_RUNTIME=roblox (the tools from
+// tools/roblox/install.sh): each kind of broken game fails its own step, the
+// Lune runner names a failing spec, and the export is a real .rbxl.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, it } from "node:test";
+import { REPO_ROOT } from "../../harness/src/checks.ts";
+import { engineFor } from "../registry.ts";
+import { robloxEngine } from "./adapter.ts";
+import { parseRobloxSteps } from "./run.ts";
+
+const SMOKE = join(REPO_ROOT, "games/_roblox/smoke");
+const runtime = (process.env.BP_ENGINE_RUNTIME ?? "").split(",").includes("roblox");
+const tmp = mkdtempSync(join(tmpdir(), "bp-roblox-"));
+after(() => rmSync(tmp, { recursive: true, force: true }));
+
+const copy = (name: string) => {
+  const dir = join(tmp, name);
+  cpSync(SMOKE, dir, { recursive: true, filter: (p) => !/[/\\]build$|\.rbxl$/.test(p) });
+  return dir;
+};
+
+describe("Roblox toolchain pins", () => {
+  it("pins every tool with a SHA-256 and an https URL", () => {
+    const lines = readFileSync(join(REPO_ROOT, "tools/roblox/tools.lock"), "utf8").split("\n").filter((l) => l.trim() && !l.startsWith("#"));
+    const names = lines.map((l) => l.split(/\s+/)[0]);
+    assert.deepEqual(names, ["rojo", "lune", "selene", "stylua", "luau-lsp", "roblox.d.luau"]);
+    for (const l of lines) {
+      const [, version, sha, url] = l.split(/\s+/);
+      assert.match(version, /^\d+\.\d+\.\d+$/, l);
+      assert.match(sha, /^[0-9a-f]{64}$/, l);
+      assert.match(url, /^https:\/\/(github\.com|raw\.githubusercontent\.com)\//, l);
+      assert.ok(url.includes(version), `the URL names version ${version}: ${l}`);
+    }
+  });
+
+  it("install.sh refuses a download whose checksum does not match", () => {
+    const fake = join(tmp, "fake-fetch.sh");
+    writeFileSync(fake, "#!/bin/sh\necho not-the-real-tool > \"$2\"\n");
+    chmodSync(fake, 0o755);
+    const r = spawnSync(join(REPO_ROOT, "tools/roblox/install.sh"), [], {
+      encoding: "utf8",
+      env: { ...process.env, BP_ROBLOX_CACHE: join(tmp, "cache"), BP_ROBLOX_FETCH: fake },
+    });
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /checksum mismatch for rojo/);
+    assert.equal(robloxEngine({ bin: join(tmp, "cache", "nope") }).available(), false);
+  });
+
+  it("the tools licences are recorded as in use", () => {
+    const tools = JSON.parse(readFileSync(join(REPO_ROOT, "tools/licenses/tools.json"), "utf8")).tools as { name: string; license: string; status: string; version?: string }[];
+    const want: Record<string, string> = { Rojo: "MPL-2.0", Lune: "MPL-2.0", Selene: "MPL-2.0", StyLua: "MPL-2.0", "luau-lsp": "MIT" };
+    for (const [name, license] of Object.entries(want)) {
+      const t = tools.find((x) => x.name === name);
+      assert.ok(t, name);
+      assert.equal(t.license, license, name);
+      assert.equal(t.status, "in use", name);
+    }
+  });
+});
+
+describe("Roblox adapter", () => {
+  it("parses check.sh's step lines", () => {
+    assert.deepEqual(parseRobloxSteps("== roblox-lint\nroblox-lint: ok\nnoise\nroblox-test: FAILED\nroblox: 1/2 steps ok\n"), [
+      { name: "roblox-lint", ok: true },
+      { name: "roblox-test", ok: false },
+    ]);
+  });
+
+  it("declares no headless play, screenshots or live reload, and exports rbxl", () => {
+    const e = robloxEngine();
+    assert.equal(e.supports.runHeadless, false);
+    assert.equal(e.supports.screenshot, false);
+    assert.equal(e.supports.liveReload, false);
+    assert.deepEqual([...e.exportTargets], ["rbxl"]);
+  });
+
+  it("lists the smoke kit and copies it without build output", async () => {
+    const e = robloxEngine();
+    assert.ok(e.kits().some((k) => k.slug === "smoke" && k.local));
+    const src = copy("with-output");
+    writeFileSync(join(src, "smoke.rbxl"), "x");
+    writeFileSync(join(src, "sourcemap.json"), "{}");
+    const dir = join(tmp, "new-from-stand-in");
+    const r = await e.newGame("no-such-kit", dir, { standIn: src });
+    assert.equal(r.ok, true, r.detail);
+    assert.equal(existsSync(join(dir, "default.project.json")), true);
+    assert.equal(existsSync(join(dir, "smoke.rbxl")), false);
+    assert.equal(existsSync(join(dir, "sourcemap.json")), false);
+    assert.equal((await e.newGame("../../etc", join(tmp, "escape"))).ok, false);
+  });
+
+  it("is the adapter for a game whose plan says roblox", () => {
+    const dir = copy("planned");
+    mkdirSync(join(dir, ".buildparty"), { recursive: true });
+    writeFileSync(join(dir, ".buildparty", "plan.json"), JSON.stringify({ version: 1, engine: "roblox" }));
+    assert.equal(engineFor(dir).id, "roblox");
+  });
+});
+
+describe("Roblox toolchain on real tools", { skip: !runtime && "runtime checks off (npm run test:roblox runs them)" }, () => {
+  const e = robloxEngine({ allowUnisolated: true });
+  before(() => {
+    if (!e.available()) assert.fail("BP_ENGINE_RUNTIME=roblox, but the Roblox tools are not installed (tools/roblox/install.sh)");
+  });
+  const failedSteps = (r: { steps: { name: string; ok: boolean }[] }) => r.steps.filter((s) => !s.ok).map((s) => s.name);
+
+  it("a syntax error fails lint and analyze", async () => {
+    const dir = copy("syntax");
+    writeFileSync(join(dir, "src/shared/Broken.luau"), "local x = (\nreturn x\n");
+    const r = await e.check(dir, join(tmp, "out-syntax"));
+    assert.equal(r.ok, false);
+    assert.ok(failedSteps(r).includes("roblox-lint"), JSON.stringify(r.steps));
+    assert.ok(failedSteps(r).includes("roblox-analyze"), JSON.stringify(r.steps));
+  });
+
+  it("a type error fails analyze only", async () => {
+    const dir = copy("types");
+    const f = join(dir, "src/shared/Score.luau");
+    writeFileSync(f, readFileSync(f, "utf8").replace('return string.format("Score: %d", points)', 'return points .. Score.label("x")'));
+    const r = await e.check(dir, join(tmp, "out-types"));
+    assert.deepEqual(failedSteps(r), ["roblox-analyze"], r.logTail);
+  });
+
+  it("an unformatted file fails format only", async () => {
+    const dir = copy("format");
+    const f = join(dir, "src/shared/Score.luau");
+    writeFileSync(f, readFileSync(f, "utf8").replace("Score.MAX_STREAK = 5", "Score.MAX_STREAK    =    5"));
+    const r = await e.check(dir, join(tmp, "out-format"));
+    assert.deepEqual(failedSteps(r), ["roblox-format"], r.logTail);
+  });
+
+  it("a failing spec fails test, and the log names it", async () => {
+    const dir = copy("spec");
+    const f = join(dir, "src/shared/Score.luau");
+    writeFileSync(f, readFileSync(f, "utf8").replace("Score.BASE_POINTS = 10", "Score.BASE_POINTS = 11"));
+    const r = await e.test(dir, join(tmp, "out-spec"));
+    assert.equal(r.ok, false);
+    assert.deepEqual(failedSteps(r), ["roblox-test"]);
+    assert.match(r.logTail, /FAIL tests\/Score\.spec\.luau > Score > gives base points with no streak: .*expected: 11 to be 10/);
+    assert.match(r.logTail, /lune: \d+ passed, [1-9]\d* failed/);
+  });
+
+  it("a spec cannot reach Lune's process or fs libraries", async () => {
+    const dir = copy("escape");
+    writeFileSync(join(dir, "tests/Escape.spec.luau"), 'it("has no require", function()\n\texpect(require).toBeNil()\nend)\nit("has no getfenv", function()\n\texpect(getfenv).toBeNil()\nend)\n');
+    const r = await e.test(dir, join(tmp, "out-escape"));
+    assert.equal(r.ok, true, r.logTail);
+  });
+
+  it("the mock layer errors on a service it does not have, by name", async () => {
+    const dir = copy("service");
+    writeFileSync(join(dir, "tests/Service.spec.luau"), 'it("refuses", function()\n\tlocal place = rbx.place()\n\texpect(function()\n\t\tplace.game:GetService("DataStoreService")\n\tend).toThrow("not in the mock layer")\nend)\n');
+    const r = await e.test(dir, join(tmp, "out-service"));
+    assert.equal(r.ok, true, r.logTail);
+  });
+
+  it("exports a real .rbxl place file", async () => {
+    const out = join(tmp, "export");
+    const r = await e.export(SMOKE, "rbxl", out);
+    assert.equal(r.ok, true, r.detail);
+    const place = readFileSync(join(out, "smoke.rbxl"));
+    // Roblox binary place files start with "<roblox!".
+    assert.equal(place.subarray(0, 8).toString("latin1"), "<roblox!");
+  });
+});

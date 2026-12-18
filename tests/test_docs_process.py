@@ -342,7 +342,7 @@ class RepoTest(unittest.TestCase):
         # other gate inputs are unchanged.
         block = self.job_block("ci")
         self.assertIn("needs: [docs, lint, test, games, godot-import, godot-test, web-export, "
-                      "screenshot, check-local, image, party-e2e, world-e2e, remix-e2e]", block)
+                      "screenshot, roblox, check-local, image, party-e2e, world-e2e, remix-e2e]", block)
         docs_test = (ROOT / "tests/test_docs.py").read_text()
         self.assertIn("scripts/docs/docs.mjs", docs_test, "test_docs.py runs the docs check in ci")
 

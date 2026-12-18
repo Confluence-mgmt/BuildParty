@@ -7,7 +7,9 @@ play, screenshots, Web export, live-reload patches, the merge queue's check
 of changed scripts) goes through one `EngineAdapter` interface. The harness,
 gates, studio, live reload and party server never call Godot directly. A game
 says its engine in `plan.json` and GameSoul.md; older games are Godot games.
-Roblox (T-35) plugs in as a second adapter.
+Roblox (T-35) is the second adapter: a Roblox game is a Rojo project that is
+linted, type-checked, unit-tested in Lune and built into an `.rbxl` place
+file, with no Roblox account or Studio.
 
 ## How it works
 
@@ -21,24 +23,61 @@ Roblox (T-35) plugs in as a second adapter.
   (harness sandbox `GodotChecks`, gates `GodotPlaytester`, live reload's
   `.pck` exporter, `webexport.ts`, `filecheck.ts`) and never starts a process
   itself.
-- Decision: [0034](../decisions/0034-m5-engines-prelaunch.md). Task:
-  [T-34](../tasks/T-34-engine-adapter.md).
+- `server/engines/roblox/adapter.ts` (T-35): `RobloxAdapter`. check =
+  Selene, `stylua --check`, `luau-lsp analyze` (pinned Roblox definitions,
+  Rojo sourcemap); test = Lune specs against a mock DataModel; build = all
+  of those plus `rojo build`; export `rbxl` = the place file; kits = the
+  folders in `games/_roblox/`. Everything runs through
+  `tools/roblox/check.sh`, started only by `roblox/run.ts` inside the
+  harness sandbox (no network). Tools, pins and the mock layer:
+  [tools/roblox/README.md](../../tools/roblox/README.md).
+- Decisions: [0034](../decisions/0034-m5-engines-prelaunch.md),
+  [0035](../decisions/0035-roblox-toolchain.md). Tasks:
+  [T-34](../tasks/T-34-engine-adapter.md),
+  [T-35](../tasks/T-35-roblox-toolchain.md).
 
 ## How to test it
 
 - `make engines-test` (in `make test`): registry and lint tests, the
   conformance contract, then the conformance runtime checks on real Godot.
+- `make roblox-test` (CI job `roblox`, in `make check`): installs the
+  pinned Roblox tools, runs `tools/roblox/check.sh` on every place in
+  `games/_roblox/`, then the Roblox conformance runtime checks and
+  `roblox/adapter.test.ts` (a syntax error fails lint and analyze, a type
+  error analyze, an unformatted file format, a failing spec test and is
+  named; specs cannot reach Lune's libraries; the export is a real `.rbxl`).
+- `BP_ENGINE_RUNTIME` picks which engines' runtime checks run (`godot`,
+  `roblox`, or a comma list).
 - A new adapter adds one `conformance(...)` call with a fixture game in
   `server/engines/conformance.test.ts`.
 
 ## Limits
 
-- Only Godot has an adapter until T-35.
+- Roblox has no headless play, screenshots or live reload (no headless
+  Roblox on Linux; no Roblox live world in M5), and no changed-file check
+  for the merge queue yet (T-38). Its evidence is lint, types, unit tests
+  and a place build.
+- The Roblox mock layer covers only what the smoke place uses (listed in
+  `tools/roblox/README.md`); a spec that needs more errors by name until
+  someone adds it. Mocks never yield (`WaitForChild` needs the child to
+  exist, `task.wait` returns at once).
+- Selene's Roblox globals are declared as `any`; type checks against the
+  Roblox API come from luau-lsp.
 - The live world runtime (game servers, world web builds) and the studio's
   kit copy are still Godot code; M5 has no Roblox live world.
 - The gates and studio stop with an error, rather than skip the playtest,
-  for an engine without headless play (T-35 handles it).
+  for an engine without headless play (T-37 wires Roblox into them).
+- Publishing to Roblox (Open Cloud) is T-37 and stays off until its keys
+  exist.
 
 ## Borrowed from
 
-Nothing: our own interface over code already in the repo.
+- The interface: our own, over code already in the repo.
+- Roblox: the open-source Roblox toolchain the community uses for
+  file-based Roblox development, run unmodified: Rojo (MPL-2.0, project
+  files to place files), Lune (MPL-2.0, Luau runtime outside Roblox),
+  Selene (MPL-2.0, linter), StyLua (MPL-2.0, formatter) and luau-lsp (MIT,
+  type checks with its generated Roblox API definitions). The spec style
+  (`describe`/`it`/`expect`) follows TestEZ and Jest-Lua, the usual Roblox
+  test frameworks; the runner and mocks are our own small code, so specs
+  run in Lune with no Roblox Studio.

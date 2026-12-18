@@ -1,0 +1,70 @@
+# tools/roblox
+
+The Roblox toolchain (T-35, [decision 0035](../../docs/decisions/0035-roblox-toolchain.md)).
+
+```sh
+tools/roblox/install.sh                      # pinned tools into the cache; prints the folder
+tools/roblox/check.sh games/_roblox/smoke    # lint, format, analyze, test, build
+tools/roblox/check.sh games/_roblox/smoke test build   # some steps only
+make roblox-test                             # every place + the adapter's tests (CI job `roblox`)
+```
+
+- `tools.lock`: name, version, SHA-256 and URL of each tool and of the
+  Roblox type definitions. Bump a line, run `install.sh`, update
+  `tools/licenses/tools.json`.
+- `check.sh`: the one script CI, workers and the engine adapter run. A
+  game's own `selene.toml` and `stylua.toml` (or `.stylua.toml`) win over
+  `config/`. Output (`<name>.rbxl`, `sourcemap.json`) goes to `$BP_CI_OUT`,
+  default `build/ci/<name>/`.
+- `test.luau`: the Lune spec runner. `config/testing.d.luau` gives luau-lsp
+  its globals.
+- `mock/roblox.luau`: the mock layer.
+
+## Writing specs
+
+Specs are `*.spec.luau` files anywhere in the game (usually `tests/`).
+
+```luau
+local Score = rbx.require("src/shared/Score.luau") -- a ModuleScript's value
+
+describe("server script", function()
+  it("spawns the pickup", function()
+    local place = rbx.place() -- fresh mocked DataModel from default.project.json
+    place.run("src/server/Main.server.luau")
+    expect(place.game.Workspace:FindFirstChild("SmokePickup")).toBeTruthy()
+  end)
+end)
+```
+
+Matchers: `toBe`, `toEqual` (deep), `toBeTruthy`, `toBeFalsy`, `toBeNil`,
+`toBeCloseTo(x, eps?)`, `toThrow(pattern?)`, and `.never.<matcher>`.
+`place` has `game`, `localPlayer`, `services`, `run(path)`,
+`require(path)` and `instance(path)`.
+
+Specs and game code see only the Luau standard library, the mocks below and
+the runner's globals: no Lune `fs`, `net` or `process`.
+
+## Mock layer
+
+Only what the smoke place and kits use. Anything else errors by name, so a
+missing mock never passes silently. Add a name here when you add it to
+`mock/roblox.luau`.
+
+| Name | Mocked |
+|---|---|
+| `game` | `GetService` for Workspace, ReplicatedStorage, ServerScriptService, ServerStorage, StarterPlayer, StarterGui, Players, RunService, Lighting; `game.Workspace` |
+| `workspace` | the Workspace service |
+| `script` | the running script's instance |
+| `require` | a ModuleScript instance mounted by `default.project.json` (cached per place) |
+| `Instance.new` | any class; `Name`, `ClassName`, `Parent`, any property; `IsA` (Part, MeshPart, SpawnLocation, Model, Script, LocalScript, ModuleScript, ScreenGui, TextLabel, TextButton, Frame and their bases), `GetChildren`, `GetDescendants`, `FindFirstChild` (recursive), `FindFirstChildOfClass`, `FindFirstChildWhichIsA`, `WaitForChild` (never yields: the child must exist), `SetAttribute`, `GetAttribute`, `GetAttributes`, `GetAttributeChangedSignal`, `Destroy`, `ClearAllChildren`, `GetFullName`; `ChildAdded`, `AttributeChanged`, `Destroying` |
+| Defaults | BasePart: Anchored, CanCollide, Transparency, Size, Position, Color; GuiObject: Visible, Size, Position; TextLabel/TextButton: Text; ScreenGui: Enabled, ResetOnSpawn |
+| `Players` | `LocalPlayer` (Player1 with a PlayerGui), `PlayerAdded`, `PlayerRemoving`, `GetPlayers` |
+| `RunService` | `Heartbeat`, `Stepped`, `IsServer`, `IsClient`, `IsStudio` |
+| Signals | `Connect` (returns a connection with `Disconnect`), `Once`, and the test helper `Fire` (synchronous) |
+| `Vector3` | `new`, `zero`, `one`, `X/Y/Z`, `Magnitude`, `+`, `-`, `*`, `==` |
+| `Color3` | `new`, `fromRGB` |
+| `UDim2` | `new`, `fromOffset`, `fromScale` |
+| `Enum` | any `Enum.Group.Item` (a named value) |
+| `task` | `wait` (returns 0, no sleep), `spawn`, `defer`, `delay` (run now) |
+| `typeof` | `"Instance"`, `"Vector3"`, `"Color3"`, `"UDim2"`, `"EnumItem"` for mocks |
+| Others | `warn`, `tick`, `time`, `os.clock/time/date` |
