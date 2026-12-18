@@ -1728,7 +1728,7 @@ Tests:
 T-26g: fixes the spot-check of PR 87/88 ([task](tasks/T-26g-sandbox-env-network.md), decision [0026g](decisions/0026g-sandbox-env-network.md), [feature page](features/game-isolation.md)). This is the sandbox that T-47's real workers run on.
 
 - **H1, root steps never see a run's env:** `unshare` and `jail.sh` now start with `jailEnv()`: the fixed `PATH=/usr/sbin:/usr/bin:/sbin:/bin` plus the run's variables renamed `BP_RUNENV_<name>`. jail.sh applies them with `env -i` only after the uid drop, inside the new root. `BASH_ENV`, `ENV`, `LD_*`, `GCONV_PATH`, `SHELLOPTS`, `BASHOPTS`, `PS4`, `BASH_XTRACEFD` and non-shell names are refused for every run (`runGodot` throws; the supervisor answers exit 126). This holds in both supervisor (uid) and userns modes.
-- **H2, game servers open no connections:** the supervisor adds an iptables and ip6tables OUTPUT rule at start that rejects new connections from uids 61001-61257. Replies to the `/play` proxy's connections still flow (checked locally: app to world works; world to app port and to 1.1.1.1 is refused). Without the rule, game servers are refused, unless `BP_SANDBOX_EGRESS=open` outside production. The image installs iptables, and compose adds `CAP_NET_ADMIN`.
+- **H2, game servers open no connections:** the supervisor adds an iptables and ip6tables OUTPUT rule at start that rejects everything but replies (`! --ctstate ESTABLISHED,RELATED`) from uids 61001-61257, and checks it again before every run with a network. In production `runGodot` also refuses game servers outside uid mode (a dead supervisor or `BP_SANDBOX=off` can't start a world without the lock). Replies to the `/play` proxy's connections still flow (checked locally: app to world works; world to app port and to 1.1.1.1 is refused). Without the rule, game servers are refused, unless `BP_SANDBOX_EGRESS=open` outside production. The image installs iptables, and compose adds `CAP_NET_ADMIN`.
 - **M1, real workers are never unjailed:** `runSandboxed` throws for a filesystem run it cannot jail whenever `realWorkers()` is true, whatever `requireIsolation` or `--allow-unisolated` say.
 - **M2, template link:** the sweep keeps `.local/share/godot/export_templates` only for export and import runs, and only when it points exactly at the real templates folder.
 
@@ -1739,6 +1739,7 @@ Tests (the spot-check's probes made into regression tests):
 - **P3:** `tests/plan.test.ts`. A planted template link to `/data` is swept.
 - **H2:** `tests/godot/isolation.test.ts`. In uid mode the game-server probe must fail to dial the app's port and the internet. Checked locally with real Godot 4.6.3 through a root supervisor: it passes with the rule, and fails ("no connection to the app's port") with the rule removed.
 - **M1:** `server/harness/tests/isolation-cli.test.ts`.
+- **Production fallback:** `env.test.ts` checks that with `NODE_ENV=production`, a game server is refused in userns and off modes.
 - **P4** (16 escapes from inside a worker jail, all closed) stays covered by T-26e's jail tests.
 
 ### Open items
@@ -1749,7 +1750,8 @@ Tests (the spot-check's probes made into regression tests):
 4. **L3, the supervisor checks one command path and the jail runs another** (`vet()` checks `realpath(plan.cmd)` on the host; the jail execs `plan.cmd` as given). Fix: put the resolved path into the plan before `jailArgv`.
 5. **L4, style frames are served without `nosniff`** (`server/app/src/server.ts`). Fix: add the header.
 6. **L5, chownTree and sweep could follow a folder swapped for a link** if two live runs ever share a writable tree (T-47 parallel tools could). Fix: refuse overlapping writable binds across live runs, and walk by fd with `O_NOFOLLOW|O_DIRECTORY`.
-7. **New, egress lock gaps:** userns mode (CI, dev) has no lock, because it needs root. Abstract Unix sockets are per network namespace, so a game server could still reach a host process listening on one. A netns per world, with only its port forwarded, closes both.
+7. **New, egress lock gaps:** userns mode (CI, dev) has no lock, because it needs root (production refuses game servers there). Abstract Unix sockets are per network namespace, so a game server could still reach a host process listening on one. A netns per world, with only its port forwarded, closes both.
+8. **New, check the egress lock on the first Fly deploy.** iptables-nft and ip6tables are proven in compose (the CI `image` job) only. If the lock fails on Fly, every world is refused: safe, but an outage. Look for "egress locked" in the supervisor's log after the first deploy.
 
 <!-- docs/progress/T-27.md -->
 

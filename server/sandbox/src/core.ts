@@ -146,7 +146,7 @@ export function jailEnv(runEnv: Record<string, string | undefined>): Record<stri
 /** The supervisor's egress lock (T-26g, H2): an OUTPUT rule rejecting new connections from every sandbox uid. */
 export function egressRule(uidBase: number, slots: number): string[] {
   // Every uid the supervisor ever runs as: the slots and the start-up probe's (UID_BASE + SLOTS + 1).
-  return ["OUTPUT", "-m", "owner", "--uid-owner", `${uidBase + 1}-${uidBase + slots + 1}`, "-m", "conntrack", "--ctstate", "NEW", "-j", "REJECT"];
+  return ["OUTPUT", "-m", "owner", "--uid-owner", `${uidBase + 1}-${uidBase + slots + 1}`, "-m", "conntrack", "!", "--ctstate", "ESTABLISHED,RELATED", "-j", "REJECT"];
 }
 
 /**

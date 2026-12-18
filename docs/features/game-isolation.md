@@ -34,10 +34,12 @@ bomb or a memory hog is killed without touching the app.
   `LD_*`, `GCONV_PATH`, `SHELLOPTS`, `BASHOPTS`, `PS4`, `BASH_XTRACEFD` and
   non-shell names are refused for every run.
 - **Egress lock (T-26g):** the supervisor adds an iptables and ip6tables
-  OUTPUT rule rejecting new connections from uids 61001-61257. Game servers
-  still accept players (the `/play` proxy dials them; replies flow) but open
-  nothing themselves. Without the rule, game servers are refused
-  (`BP_SANDBOX_EGRESS=open` allows them outside production).
+  OUTPUT rule rejecting everything but replies from uids 61001-61257, and
+  checks it again before each run with a network. Game servers still accept
+  players (the `/play` proxy dials them; replies flow) but open nothing
+  themselves. Without the rule, game servers are refused
+  (`BP_SANDBOX_EGRESS=open` allows them outside production), and in
+  production `runGodot` refuses them in any mode but uid.
 - **Template link (T-26g):** the sweep keeps `.local/share/godot/export_templates`
   only for export and import runs, and only when it points exactly at the
   real templates folder.
@@ -67,7 +69,7 @@ Decision: [0026c](../decisions/0026c-game-isolation.md).
 
 - Game servers keep the host network (bound to 127.0.0.1). In the image the
   egress lock stops new outbound connections; in userns mode (CI, dev) there
-  is no lock, and abstract Unix sockets stay reachable in both (a netns per
+  is no lock (production refuses game servers there), and abstract Unix sockets stay reachable in both (a netns per
   world is the follow-up).
 - No disk quota per world, and the `/tmp` and `/dev/shm` tmpfs are not
   counted against the memory cap (T-26g open items).

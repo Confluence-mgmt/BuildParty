@@ -10,7 +10,7 @@
  * a live supervisor: the image's deploy/isolation-check.sh, with GODOT set.
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -58,7 +58,27 @@ test("runGodot refuses BASH_ENV and LD_PRELOAD before starting anything (probe P
 test("egress rule: every sandbox uid, the probe's included; only new connections", () => {
   const r = egressRule(61000, 256);
   assert.deepEqual(r.slice(0, 5), ["OUTPUT", "-m", "owner", "--uid-owner", "61001-61257"]);
-  assert.ok(r.join(" ").includes("--ctstate NEW -j REJECT"));
+  assert.ok(r.join(" ").includes("! --ctstate ESTABLISHED,RELATED -j REJECT"), "anything but replies: new, invalid and untracked packets alike");
+});
+
+test("production: a run with the host network (a game server) is refused outside uid mode", () => {
+  const script = `
+    import { runGodot } from ${JSON.stringify(fileURLToPath(new URL("../src/run.ts", import.meta.url)))};
+    try { runGodot("server", "/bin/true", [], { env: { PATH: "/usr/bin:/bin" } }); console.log("STARTED"); }
+    catch (e) { console.log("REFUSED", e.message); }
+    try { runGodot("import", "/bin/true", [], { env: { PATH: "/usr/bin:/bin" } }).on("error", () => {}); console.log("IMPORT-OK"); }
+    catch (e) { console.log("IMPORT-REFUSED", e.message); }`;
+  for (const env of [{ BP_SANDBOX: "userns" }, { BP_SANDBOX: "off" }, {}]) {
+    const r = spawnSync(process.execPath, ["--experimental-strip-types", "--no-warnings", "--input-type=module", "-e", script], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, NODE_ENV: "production", BP_SANDBOX_SOCKET: "", ...env },
+      timeout: 30_000,
+    });
+    const out = r.stdout + r.stderr;
+    // userns may be missing here (then BP_SANDBOX=userns throws its own error, also a refusal).
+    assert.ok(!/STARTED/.test(out), `${JSON.stringify(env)}: a game server started without the egress lock: ${out}`);
+    if (env.BP_SANDBOX !== "userns" || !/not available/.test(out)) assert.match(out, /REFUSED .*(egress lock|needs isolation|supervisor)/, out);
+  }
 });
 
 function wait(p: Pick<GodotProcess, "stdout" | "stderr" | "once">): Promise<{ code: number | null; text: string }> {

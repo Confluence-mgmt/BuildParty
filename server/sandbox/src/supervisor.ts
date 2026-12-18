@@ -80,9 +80,18 @@ interface Run {
  * refused, unless BP_SANDBOX_EGRESS=open outside production (dev hosts
  * without iptables or CAP_NET_ADMIN).
  */
+/** IPv6 only when the kernel has it: without it there is nothing to lock (and ip6tables would fail). */
+const families = () => (existsSync("/proc/net/if_inet6") ? ["iptables", "ip6tables"] : ["iptables"]);
+
+/** Whether the rule is still there (checked again before every run with a network). */
+function egressInPlace(): boolean {
+  const rule = egressRule(UID_BASE, SLOTS);
+  return families().every((bin) => spawnSync(bin, ["-w", "-C", ...rule], { stdio: "ignore", timeout: 15_000, env: jailEnv({}) }).status === 0);
+}
+
 function lockEgress(): string | undefined {
   const rule = egressRule(UID_BASE, SLOTS);
-  for (const bin of ["iptables", "ip6tables"]) {
+  for (const bin of families()) {
     const opt = { encoding: "utf8" as const, timeout: 15_000, env: jailEnv({}) };
     if (spawnSync(bin, ["-w", "-C", ...rule], opt).status === 0) continue;
     const r = spawnSync(bin, ["-w", "-I", rule[0]!, "1", ...rule.slice(1)], opt);
@@ -110,8 +119,16 @@ function send(conn: Socket, msg: object): void {
 /** Refuses anything the app should never ask for (the app is less trusted than root). */
 function vet(plan: JailPlan): void {
   checkPlan(plan);
-  if (!plan.noNetwork && !egressLocked && !egressOpenOk()) {
-    throw new Error("runs with a network (game servers) are refused: the egress lock (iptables owner rule) is not in place");
+  if (!plan.noNetwork && !egressOpenOk()) {
+    // Checked again for every such run (worlds start rarely): a flushed OUTPUT chain is put back, or the run refused.
+    if (egressLocked && !egressInPlace()) {
+      const again = lockEgress();
+      if (again) {
+        egressLocked = false;
+        log(`egress lock lost and not restored (${again})`);
+      } else log("egress lock was missing: restored");
+    }
+    if (!egressLocked) throw new Error("runs with a network (game servers) are refused: the egress lock (iptables owner rule) is not in place");
   }
   const cmd = realpathOr(plan.cmd);
   const worker = plan.kind === "worker";
@@ -264,7 +281,7 @@ function main(): void {
   const lockFailed = lockEgress();
   if (!lockFailed) {
     egressLocked = true;
-    log(`egress locked: new outbound connections from uids ${UID_BASE + 1}-${UID_BASE + SLOTS + 1} are rejected`);
+    log(`egress locked: everything but replies from uids ${UID_BASE + 1}-${UID_BASE + SLOTS + 1} is rejected`);
   } else if (egressOpenOk()) {
     log(`WARNING: no egress lock (${lockFailed}); BP_SANDBOX_EGRESS=open lets game servers open connections`);
   } else {

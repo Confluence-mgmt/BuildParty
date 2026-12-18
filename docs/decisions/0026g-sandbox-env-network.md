@@ -40,14 +40,22 @@ around it:
    could only hurt the run itself now, but nothing needs them.
 3. **Egress lock.** At start the supervisor adds one OUTPUT rule per IP
    family (`iptables`, `ip6tables`): `-m owner --uid-owner 61001-61257 -m
-   conntrack --ctstate NEW -j REJECT` (every slot uid and the start-up probe's).
-   New outbound connections from a run are refused at once; replies on the
-   connections the app's `/play` proxy opens to a world are not new, so they
-   flow. The rule is checked with `-C` first, so a restart never adds a second.
+   conntrack ! --ctstate ESTABLISHED,RELATED -j REJECT` (every slot uid and the
+   start-up probe's). Anything a run sends that is not a reply (new, invalid or
+   untracked) is refused; replies on the connections the app's `/play` proxy
+   opens to a world flow. The rule is checked with `-C` first, so a restart
+   never adds a second, and checked again before every run with a network (put
+   back if it was flushed, else the run is refused). ip6tables is skipped on a
+   kernel without IPv6 (`/proc/net/if_inet6` missing): nothing to lock there.
    When it cannot be added, runs with a network (game servers) are refused,
    unless `BP_SANDBOX_EGRESS=open` outside production (a dev host without
    iptables). The image installs iptables; compose adds `CAP_NET_ADMIN`; Fly
-   VMs run the entrypoint as real root and need nothing.
+   VMs run the entrypoint as real root and should need nothing (to check on
+   the first Fly deploy: the supervisor logs "egress locked").
+   In production `runGodot` itself also refuses a run with a network unless
+   it is in uid mode, so a supervisor that died or never started (the app
+   then falls back to userns) or `BP_SANDBOX=off` never starts a world
+   without the lock.
    *Why the supervisor, not `deploy/entrypoint.sh`:* the supervisor owns the
    uid range (`BP_SANDBOX_UID_BASE`, `BP_SANDBOX_SLOTS`), and the refusal when
    the rule is missing has to live where runs are vetted.
@@ -65,7 +73,8 @@ around it:
 
 ## Not covered (open, see docs/progress/T-26g.md)
 
-- Userns mode (CI, dev) has no egress lock: it needs root. Production is uid mode.
+- Userns mode (CI, dev) has no egress lock: it needs root. Production refuses
+  game servers outside uid mode (point 3).
 - Abstract Unix sockets are per network namespace: a game server could still
   reach a host process listening on one. A netns per world (only its port
   forwarded) closes this and H2 for good.
