@@ -45,7 +45,9 @@ around it:
    untracked) is refused; replies on the connections the app's `/play` proxy
    opens to a world flow. The rule is checked with `-C` first, so a restart
    never adds a second, and checked again before every run with a network (put
-   back if it was flushed, else the run is refused). ip6tables is skipped on a
+   back if it was flushed, else that run is refused; a later run tries again,
+   so a moment of xtables lock contention never takes worlds down for good;
+   3 s timeouts, since this runs in the supervisor's socket handler). ip6tables is skipped on a
    kernel without IPv6 (`/proc/net/if_inet6` missing): nothing to lock there.
    When it cannot be added, runs with a network (game servers) are refused,
    unless `BP_SANDBOX_EGRESS=open` outside production (a dev host without

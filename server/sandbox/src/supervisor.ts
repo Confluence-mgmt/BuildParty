@@ -86,13 +86,14 @@ const families = () => (existsSync("/proc/net/if_inet6") ? ["iptables", "ip6tabl
 /** Whether the rule is still there (checked again before every run with a network). */
 function egressInPlace(): boolean {
   const rule = egressRule(UID_BASE, SLOTS);
-  return families().every((bin) => spawnSync(bin, ["-w", "-C", ...rule], { stdio: "ignore", timeout: 15_000, env: jailEnv({}) }).status === 0);
+  return families().every((bin) => spawnSync(bin, ["-w", "-C", ...rule], { stdio: "ignore", timeout: 3_000, env: jailEnv({}) }).status === 0);
 }
 
 function lockEgress(): string | undefined {
   const rule = egressRule(UID_BASE, SLOTS);
   for (const bin of families()) {
-    const opt = { encoding: "utf8" as const, timeout: 15_000, env: jailEnv({}) };
+    // Short timeouts: this runs inside the socket handler, which stalls every live run while it waits.
+    const opt = { encoding: "utf8" as const, timeout: 3_000, env: jailEnv({}) };
     if (spawnSync(bin, ["-w", "-C", ...rule], opt).status === 0) continue;
     const r = spawnSync(bin, ["-w", "-I", rule[0]!, "1", ...rule.slice(1)], opt);
     if (r.status !== 0) return `${bin}: ${(r.stderr || r.error?.message || `exit ${r.status}`).trim()}`;
@@ -120,13 +121,12 @@ function send(conn: Socket, msg: object): void {
 function vet(plan: JailPlan): void {
   checkPlan(plan);
   if (!plan.noNetwork && !egressOpenOk()) {
-    // Checked again for every such run (worlds start rarely): a flushed OUTPUT chain is put back, or the run refused.
-    if (egressLocked && !egressInPlace()) {
+    // Checked again for every such run (worlds start rarely): a flushed OUTPUT chain, or a lock that
+    // failed before (a busy xtables lock), is put back; only when that fails is this run refused.
+    if (!egressLocked || !egressInPlace()) {
       const again = lockEgress();
-      if (again) {
-        egressLocked = false;
-        log(`egress lock lost and not restored (${again})`);
-      } else log("egress lock was missing: restored");
+      egressLocked = !again;
+      log(again ? `egress lock missing and not restored (${again})` : "egress lock in place (restored)");
     }
     if (!egressLocked) throw new Error("runs with a network (game servers) are refused: the egress lock (iptables owner rule) is not in place");
   }

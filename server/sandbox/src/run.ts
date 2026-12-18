@@ -211,7 +211,7 @@ export function runGodot(kind: RunKind, cmd: string, args: string[], opts: RunOp
   const plan = planRun(kind, cmd, args, opts);
   // T-26g: only the supervisor's egress lock keeps a run with the host network (a game server) from
   // dialling the app, the metrics port or the private network. In production, never without it
-  // (a supervisor that died or never started drops the app to userns, and BP_SANDBOX=off).
+  // (a supervisor that never started drops the app to userns; BP_SANDBOX=off).
   if (!plan.noNetwork && m !== "uid" && process.env.NODE_ENV === "production") {
     throw new Error(`sandbox: in production a ${kind} run needs the image's supervisor (uid mode, with its egress lock); this app is in ${m} mode`);
   }
