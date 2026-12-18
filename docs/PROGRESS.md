@@ -2533,6 +2533,29 @@ T-49c done ([task](tasks/T-49c-progress-note-gate.md), decision
 - PR 80 (UI-1) also edits the docs.mjs patterns; when it merges after this,
   keep this file's `TASK_PREFIXES` version (same UI-after-T order).
 
+<!-- docs/progress/T-50.md -->
+
+## T-50: voice buddies
+
+### Done
+
+T-50 (T-50 PR): M7: voice buddies ([task](tasks/T-50-voice.md), decision [0050](decisions/0050-voice.md), [feature page](features/voice.md)). Push-to-talk in the buddy chat (hold and release, or tap to toggle; red "Mic on" sign with the live transcript), the transcript goes to the buddy as `chat-to-buddy` with `via: "voice"` (**protocol 4**, additive, older clients still parse), new buddy replies read aloud in a stable voice per buddy (name hash over the page language's voices plus pitch and rate), mute toggle remembered per device, barge-in (mic press or heard words cancel speech; the buddy never talks over an open mic), "Say it instead" in the call-out sheet fills the text box, Safari `audioSession` ambient for the silent switch, "type instead" note where recognition is missing. Default is the browser's Web Speech API (no key, $0); `server/voice/` has Deepgram (Nova-3 STT, Aura-2 TTS) and ElevenLabs Flash TTS adapters, OFF until keys, not mounted yet (routes wait for the go-hosted session). Privacy draft: voice row and processors. Tests: `app/web/tests/unit/voice.test.tsx` (34), Playwright `tests/e2e/voice.spec.ts` (phone, Chromium fake mic, scripted recognizer, recorded speech; screenshots and recording in `docs/screenshots/T-50/`), `make voice-test` (8, in `make test`). Old "voice later" placeholder assertions replaced
+
+### Voice, notes for the next worker
+
+- The mic and mute live in one component, `app/web/party/src/voice/VoiceSlot.tsx` (styles in `voice/voice.css`), placed once in `ChatPanel.tsx`. UI tasks: restyle or move that slot; the logic is in `voice/controller.ts`.
+- Current Chromium ships an unprefixed `SpeechRecognition`: a test that fakes recognition must replace both it and `webkitSpeechRecognition`, and a fake `speechSynthesis` needs a fake `SpeechSynthesisUtterance` too (the real one refuses fake voices).
+- Hosted voice (`server/voice`) is not mounted. Go-hosted session: add `GET /voice/config`, `POST /voice/stt`, `POST /voice/tts` to the party server with the member token, `ROUTES` entries in `limits.ts` (stt is `upload`, 2 MB), a usage line (T-48), and build the client with `VITE_VOICE_HOSTED=1`.
+- Merge race: with 10+ open PRs, main moved before auto-merge fired three times (each CI run takes about 50 min). A merge queue is not available on this user-owned repo; merge main only when the PR shows as conflicting.
+- Needs Mike (optional, in `docs/launch.md`): `DEEPGRAM_API_KEY` and/or `ELEVENLABS_API_KEY` (paid plan for commercial use); lawyer review of the voice lines in `docs/legal/privacy.md`.
+
+### Handoff (Dec 18)
+
+- State: PR 76 (branch `claude/project-thread-ppxeny`) holds all of T-50 plus main merged in at 4e8bb4b; auto-merge (squash) is on. The full `ci` run passed on d9d88ef; later pushes only merged main and edited docs. Locally: protocol 16/16, web unit 318, web e2e 41, `make voice-test` 8, docs and CI-speed tests pass.
+- Left: CI on the head commit, then auto-merge. If PR 115 (T-15h, Makefile suites register themselves) lands first, merge main once and register voice as `TEST_SUITES += voice-test` plus `.PHONY: voice-test` just above `voice-test:`, touching no shared line. Merge main only when GitHub shows the PR as conflicting.
+- Gotchas: after any protocol change on main run `npm run docs -w @buildparty/protocol` (stale `docs/protocol.md` fails `test (1)`); the e2e tab selector is `getByTestId("tab-buddy")`; keep both T-50 and UI-2 tests in `packages/protocol/tests/protocol.test.ts`. If UI-3 (PR 107, protocol 5) lands first, add 5 after 4 in the version list and keep T-50's test valid.
+- First step on resume: `gh api repos/Confluence-mgmt/BuildParty/pulls/76` (merged? dirty?), then fix conflicts as above, `make docs-fix`, push, and confirm auto-merge is still on.
+
 <!-- docs/progress/T-51.md -->
 
 ## T-51: lane disagreements follow the spec (owners, then leader or vote)

@@ -63,6 +63,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0049-docs-rule.md](0049-docs-rule.md): 0049: Documentation is a repo rule
 - [0049b-docs-indexes.md](0049b-docs-indexes.md): 0049b: progress files per task, sorted indexes, a generated PROGRESS.md
 - [0049c-progress-note-gate.md](0049c-progress-note-gate.md): 0049c: CI requires each PR's own progress note
+- [0050-voice.md](0050-voice.md): 0050: voice buddies on the browser's Web Speech API, hosted voice behind keys (T-50)
 - [0051-lane-disagreements.md](0051-lane-disagreements.md): 0051: lane disagreements: owners, then leader or vote
 - [0051b-live-conflicts.md](0051b-live-conflicts.md): 0051b: lane conflicts in the live party (T-51b)
 - [0051c-conflict-edge-cases.md](0051c-conflict-edge-cases.md): 0051c: conflict edge cases: undoable default picks, ownerless sides, restart (T-51c)

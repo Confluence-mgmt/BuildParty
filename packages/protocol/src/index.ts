@@ -14,13 +14,14 @@ import { z } from "zod";
  * additive over version 1: typed card links, `welcome`, `session`, realize
  * votes, plan rejection and the host's skip. Version 3 (T-16) adds the
  * playtest (`playtest-start`, `playtest-end`), `rollback`, and the session's
- * `playtest`, `sprint` and `versions`. Every older client message is still a
+ * `playtest`, `sprint` and `versions`. Version 4 (T-50) adds `via` on
+ * `chat-to-buddy` (typed or spoken). Every older client message is still a
  * valid message (saved parties replay), see CLIENT_VERSIONS.
  */
-export const PROTOCOL_VERSION = 3 as const;
+export const PROTOCOL_VERSION = 4 as const;
 
 /** Client message versions the server accepts: every change since 1 is additive. */
-export const CLIENT_VERSIONS = [1, 2, 3] as const;
+export const CLIENT_VERSIONS = [1, 2, 3, 4] as const;
 
 // ---------------------------------------------------------------- primitives
 
@@ -262,7 +263,7 @@ export type BoardState = z.infer<typeof BoardState>;
 
 const v = z.literal(PROTOCOL_VERSION).describe("Protocol version");
 /** Client messages: any supported version (all changes since 1 are additive). */
-const cv = z.union([z.literal(1), z.literal(2), z.literal(3)]).describe("Protocol version (1, 2 or 3)");
+const cv = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).describe("Protocol version (1 to 4)");
 const Token = z.string().min(1).max(256);
 
 export const JoinMsg = z.object({
@@ -279,6 +280,7 @@ export const ChatToBuddyMsg = z.object({
   v: cv,
   type: z.literal("chat-to-buddy"),
   text: LongText,
+  via: z.enum(["text", "voice"]).optional().describe("T-50: typed (default) or a push-to-talk transcript; stored like any chat, audio never sent"),
 });
 
 export const VoteMsg = z.object({

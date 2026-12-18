@@ -51,6 +51,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [Safety](features/safety.md)
 - [UI: design system and Party Room shell](features/ui.md)
 - [Usage (was budget)](features/usage.md)
+- [Voice buddies](features/voice.md)
 - [Worker eval](features/worker-eval.md)
 
 ## Work records

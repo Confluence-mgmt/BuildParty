@@ -24,6 +24,7 @@ here (keys, accounts, domain, purchases, legal review) and carry on.
 | Branch cleanup: delete `claude/t15e-docs-only-proof` (scratch branch of closed PR 96; agent tokens cannot delete branches) | a tidy branch list | optional, one click on the branches page |
 | `SENTRY_DSN`, `METRICS_TOKEN` | error reports, a metrics scraper | optional |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | Discord sign-in | optional, parked |
+| `DEEPGRAM_API_KEY` and/or `ELEVENLABS_API_KEY` (paid plan for commercial use) | hosted buddy voices and speech-to-text ([voice](features/voice.md)); the free browser voice works without them | optional, waits for "go hosted" |
 | Lawyer review of [legal/](legal/README.md) | dropping the DRAFT banners | ignored for the beta (Mike) |
 | More than $200 of live test credits | live runs past the [spend log](spend-log.md) line | ask at $180 |
 
