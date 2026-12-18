@@ -19,6 +19,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0013-director.md](0013-director.md): 0013: Director agent and group modes (T-13)
 - [0014-realize-together.md](0014-realize-together.md): 0014: Realize together
 - [0015-m2-wiring.md](0015-m2-wiring.md): 0015: M2 wiring (one party, every agent)
+- [0015e-ci-speed.md](0015e-ci-speed.md): 0015e: CI speed (superseded runs, fail-fast order, change filter, shards)
 - [0016-playtest-feedback.md](0016-playtest-feedback.md): 0016: playtest feedback and consent replies
 - [0018-m3-live-world.md](0018-m3-live-world.md): 0018: M3 live world netcode and game-server hosting
 - [0019-kit-contract.md](0019-kit-contract.md): 0019: Multiplayer game kits and their contract

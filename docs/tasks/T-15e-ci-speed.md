@@ -17,7 +17,10 @@ required `ci` check or any test code.
   concurrency and job-graph parts only.
 - `scripts/ci/changes.py` (new): which suites a PR needs, from its changed files.
 - `scripts/ci/gate.py` (new): the `ci` gate's verdict from the job results.
-- `scripts/ci/test-shard.sh` (new): runs one shard of `make test`.
+- `scripts/ci/test_shard.py` (new): runs one shard of `make test`.
+- `tests/test_ci_followups.py`: its "job uses Godot" heuristic also skips
+  `changes.py` and `gate.py` (file lists and job results, not Godot), as
+  T-15c did for `apt-install.sh`. No job checked before stops being checked.
 - `tests/test_ci_speed.py` (new).
 - `docs/features/ci.md` (new), `docs/decisions/` (one new decision),
   `docs/launch.md` (one "Needs Mike" entry), `docs/progress/T-15e.md`.

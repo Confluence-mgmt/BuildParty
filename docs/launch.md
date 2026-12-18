@@ -15,6 +15,7 @@ here (keys, accounts, domain, purchases, legal review) and carry on.
 | `EDGEGAP_TOKEN` | game servers at scale | parked |
 | `OPENAI_API_KEY` or `FAL_KEY` | real image assets | not now (free asset libraries first, T-52) |
 | R2 keys | game builds and backups off the data volume | parked |
+| Faster or more CI runners (larger GitHub runners or a self-hosted VM): options, prices and monthly estimates in [features/ci.md](features/ci.md#runner-cost-options-needs-mike) | shorter PR queues when 10+ PRs are open | optional; standard runners stay free (public repo) |
 | `SENTRY_DSN`, `METRICS_TOKEN` | error reports, a metrics scraper | optional |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | Discord sign-in | optional, parked |
 | Lawyer review of [legal/](legal/README.md) | dropping the DRAFT banners | ignored for the beta (Mike) |

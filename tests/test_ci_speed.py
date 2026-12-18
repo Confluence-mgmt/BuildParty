@@ -125,7 +125,9 @@ class CacheTest(unittest.TestCase):
     text = CI.read_text()
 
     def test_npm_cache_on_node_jobs(self) -> None:
-        for job in ("test", "party-e2e", "world-e2e", "remix-e2e"):
+        # test keeps the runner's own Node (no setup-node), so it caches ~/.npm directly.
+        self.assertIn("path: ~/.npm", job_block(self.text, "test"))
+        for job in ("party-e2e", "world-e2e", "remix-e2e"):
             with self.subTest(job=job):
                 block = job_block(self.text, job)
                 self.assertIn("cache: npm", block)

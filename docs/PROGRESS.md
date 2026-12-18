@@ -760,6 +760,35 @@ T-15b (T-15b PR): Director hand-off fixes: the pitch (GameSoul.md, the Board's w
 
 T-15c (T-15c PR): CI apt 403 flake fixed (the Dec 2026 runner images already ship xvfb and Mesa, so the wrapper now skips apt entirely there; the cache and retries cover images that do not): the Ubuntu 26.04 runner's `packages.microsoft.com` repo answered `InRelease 403` and failed `apt-get update` (Install xvfb step, and `make test`'s Xvfb install). Every CI apt call now goes through `scripts/ci/apt-install.sh`: 3 tries with backoff and `Acquire::Retries=3`; on CI a third-party source that answers 403 is switched off for the job, an Ubuntu mirror that answers 403 twice is swapped for `archive.ubuntu.com`; failure names the packages and the mirror; `.deb` cache in `~/.cache/buildparty/apt` (`actions/cache`, keyed on runner image version plus package list; a hit installs offline with `dpkg -i`); `--update-only` runs before every `playwright install --with-deps`. Package list `scripts/ci/display-packages.txt`. `ci.yml` `test` job installs Xvfb with the cache before `make test`. Tests `tests/test_apt_install.py` (stub apt: retry, source switch-off, mirror fallback, failure message, cache hit, no direct apt)
 
+<!-- docs/progress/T-15e.md -->
+
+## T-15e: make CI fast and stop wasted runs
+
+### Done
+
+T-15e ([task](tasks/T-15e-ci-speed.md), decision
+[0015e](decisions/0015e-ci-speed.md), page
+[features/ci.md](features/ci.md)): per-PR concurrency cancels superseded
+runs and main pushes are never cancelled (12 of the last 23 were);
+`harness-live` never cancels a paid run; docs, lint and the change filter
+run first and gate every Godot, compose and `make test` job; docs-only PRs
+skip the Godot and compose suites, server/web-only PRs skip the per-game
+Godot matrix; `make test` runs in 3 shards; npm and Playwright caches added.
+The `ci` gate keeps its name and needs; `scripts/ci/gate.py` passes a
+skipped job only when the filter said it was not needed. Runner cost options
+parked under "Needs Mike" in [launch.md](launch.md). Tests
+`tests/test_ci_speed.py`.
+
+### Notes for the next worker
+
+- Adding a job to `ci.yml`: add it to the `ci` gate's `needs`, give it
+  `needs: [docs, lint, games]`, and if it may be skipped, add it to
+  `SKIPPABLE` in `scripts/ci/gate.py` with its filter flag.
+- Adding a `make test` target: nothing to do, it lands in shard 1. Move it to
+  shard 2 or 3 in `scripts/ci/test_shard.py` if it runs real Godot.
+- A new path that cannot affect Godot or e2e: add it to `NOT_GAME` or the
+  docs-only rule in `scripts/ci/changes.py`, with a test.
+
 <!-- docs/progress/T-16.md -->
 
 ## T-16: playtest feedback loop and version rollback
