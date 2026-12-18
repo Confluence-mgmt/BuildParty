@@ -49,8 +49,8 @@ export interface ProbeCritters {
 
 /**
  * What to do to call out a critter: click `at` (inside the window, with a
- * margin), or `walk` toward the nearest one (1 right, -1 left, 0 none in
- * sight: wait, critters walk). Never a point the click cannot reach: the
+ * margin), or `walk` toward the nearest one (1 right, -1 left; right when
+ * none is level with the window; 0 when there is no live critter). Never a point the click cannot reach: the
  * picker's own screen_pos_of counts points up to its pick radius past the
  * edge as on screen, which is right for picking but not for aiming.
  */
@@ -67,5 +67,6 @@ export function critterTarget(p: ProbeCritters): { at: [number, number, string] 
     const d = walk === 1 ? x - (w - CLICK_MARGIN_PX) : CLICK_MARGIN_PX - x;
     if (!best || d < best.d) best = { d, walk };
   }
-  return { walk: best?.walk ?? 0 };
+  // Live critters but none level with the window: walk right (the kits' levels run left to right).
+  return { walk: best?.walk ?? (all.length ? 1 : 0) };
 }

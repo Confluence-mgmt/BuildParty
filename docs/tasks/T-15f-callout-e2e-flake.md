@@ -35,7 +35,12 @@ cannot click outside the window, and the picker's tolerance is intended.
   nearest one.
 - `app/web/tests/unit/callout-target.test.ts`: the CI geometry and the rules.
 - `server/app/tests/world-e2e/fixtures/world_probe.gd`: reports every live
-  critter's click point (`critters_at`), on or off screen.
+  critter's click point (`critters_at`, the centre of its body, not its
+  feet), on or off screen, every frame in `window.__bpCritters`.
+- The click itself is read and dispatched in one step inside the page
+  (`clickCritter`): with Playwright round trips between the read and the
+  click, a walking critter under CPU load had moved off the point and the
+  click picked the block beside it.
 - `app/web/tests/world-e2e/world.e2e.spec.ts`: `calloutCritter` waits on the
   game's state, not retries: call-out mode on before the click; the click
   inside the canvas; the picker took it (mode off, one more sent) before the

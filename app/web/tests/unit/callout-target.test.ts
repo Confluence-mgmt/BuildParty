@@ -22,7 +22,7 @@ describe("call-out click target: only a critter the click can reach", () => {
   it("inside the window but within the margin is not a target either", () => {
     expect(critterTarget({ window, critters_at: [[1280 - CLICK_MARGIN_PX + 1, 644, "c"]] })).toEqual({ walk: 1 });
     expect(critterTarget({ window, critters_at: [[CLICK_MARGIN_PX - 1, 644, "c"]] })).toEqual({ walk: -1 });
-    expect(critterTarget({ window, critters_at: [[640, 800 - CLICK_MARGIN_PX + 1, "c"]] })).toEqual({ walk: 0 });
+    expect(critterTarget({ window, critters_at: [[640, 800 - CLICK_MARGIN_PX + 1, "c"]] })).toEqual({ walk: 1 });
   });
 
   it("walks toward the nearest critter off screen, left or right", () => {
@@ -32,6 +32,10 @@ describe("call-out click target: only a critter the click can reach", () => {
 
   it("prefers a reachable critter over walking", () => {
     expect(critterTarget({ window, critters_at: [[1500, 644, "b"], [300, 644, "a"]] })).toEqual({ at: [300, 644, "a"] });
+  });
+
+  it("live critters but none level with the window: walk right, never stand still", () => {
+    expect(critterTarget({ window, critters_at: [[640, -300, "c"], [900, 1200, "d"]] })).toEqual({ walk: 1 });
   });
 
   it("no live critter, or an old probe: nothing to aim at", () => {

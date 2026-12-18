@@ -81,7 +81,9 @@ phone or desktop, while the game keeps changing under them.
   via the opener).
 - T-15f: the world e2e's call-out step clicks only a critter well inside the
   game window (`critterTarget` in `app/web/tests/world-e2e/probe-check.ts`,
-  unit test `app/web/tests/unit/callout-target.test.ts`) and waits on the
+  unit test `app/web/tests/unit/callout-target.test.ts`), reads and clicks
+  it in one step inside the page (the probe publishes it every frame), and
+  waits on the
   picker's own state (mode on, click taken, call-out sent) before it expects
   the sheet. A click the picker did not take fails at once with the probe;
   only a click that picked the wrong thing is retried (Cancel).
