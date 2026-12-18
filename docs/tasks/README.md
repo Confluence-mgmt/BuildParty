@@ -47,6 +47,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-15e-ci-speed.md](T-15e-ci-speed.md): T-15e: make CI fast and stop wasted runs
 - [T-15f-callout-e2e-flake.md](T-15f-callout-e2e-flake.md): T-15f: fix the call-out sheet flake in the world e2e
 - [T-15g-ci-graph-red-main.md](T-15g-ci-graph-red-main.md): T-15g: fix main's red CI graph test
+- [T-15h-makefile-conflicts.md](T-15h-makefile-conflicts.md): T-15h: stop Makefile merge conflicts between PRs
 - [T-16-feedback.md](T-16-feedback.md): T-16: playtest feedback loop and version rollback
 - [T-17-deploy-readiness.md](T-17-deploy-readiness.md): T-17: Deploy readiness (Docker image, compose, deploy workflow)
 - [T-18-netcode.md](T-18-netcode.md): T-18: game netcode foundation (Net autoload + multiplayer smoke)
