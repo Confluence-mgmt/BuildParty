@@ -30,10 +30,11 @@ Config.MAX_GAP = 6
 Config.MAX_RISE = 2
 
 -- Parts that send a player back to their last checkpoint: a floor under
--- the course and a bar on stage 4.
+-- the course and a block on stage 4, inside the pad (clear of the edges
+-- players land on and jump from).
 Config.HAZARDS = {
 	{ position = Vector3.new(0, -10, -30), size = Vector3.new(80, 1, 110) },
-	{ position = Vector3.new(2.5, 6, -36), size = Vector3.new(1, 1, 6) },
+	{ position = Vector3.new(2, 6, -36), size = Vector3.new(2, 1, 2) },
 } :: { Hazard }
 
 -- Studs above a checkpoint where a respawning character appears.

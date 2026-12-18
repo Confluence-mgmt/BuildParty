@@ -42,9 +42,12 @@ features, limits.
   the fallback in Studio when API access is off.
 - **Joining waits on the save load.** A player who leaves during the load
   is dropped when it returns (no ghost player, plot or round count); each
-  `Game.spec` drives this with a store whose `GetAsync` calls `leave`.
-- **Respawns.** `Main.server.luau` connects `CharacterAdded` before the
-  (yielding) join, and moves a character only once it has a
+  `Game.spec` drives this with a store whose `GetAsync` calls `leave`. A
+  quick rejoin (a new Player with the same UserId) keeps its save
+  permission even if the old session's load or leave finishes later.
+- **Respawns.** `Main.server.luau` connects `CharacterAdded` and handles
+  an existing character before the (yielding) join, so each character is
+  wired exactly once, and moves a character only once it has a
   `HumanoidRootPart` and is in the workspace, so Roblox's own spawn does
   not overwrite it.
 - **Stable ids for call-outs.** Every key instance has a stable name and a
@@ -64,10 +67,10 @@ tools/roblox/check.sh games/_roblox/obby      # one kit: project, lint, format, 
 make roblox-test                              # every place + adapter tests (CI job `roblox`)
 ```
 
-Specs per kit: obby 33 (checkpoint order, timer, best times, leaderboard,
-course ids, jump reach, game and save flow, HUD), arena 38 (round state machine, score
+Specs per kit: obby 34 (checkpoint order, timer, best times, leaderboard,
+course ids, jump reach, game and save flow, HUD), arena 39 (round state machine, score
 and ranking, combat rules, layout and tool ids, game flow with kills, assists, winner,
-saves, HUD), tycoon 27 (economy, plots, plot instances, game flow with
+saves, HUD), tycoon 28 (economy, plots, plot instances, game flow with
 saves, migration, rebirth, full server, HUD); each count includes the 9
 shared `Save` specs.
 
@@ -75,7 +78,8 @@ shared `Save` specs.
 
 - No headless Roblox: the `Main.server.luau` wiring (Touched, tools,
   characters, loops) is type-checked and built, not run in specs.
-- Hits in the arena are distance checks on the server; no teams yet. The
+- Hits in the arena are distance checks on the server, one target per
+  swing (the nearest); no teams yet. The
   "one side left" end is free-for-all: the round ends when fewer than
   `MIN_PLAYERS` are in the server, not when one player is alive.
 - The obby's jumps must stay within `Config.MAX_GAP` (6 studs edge to

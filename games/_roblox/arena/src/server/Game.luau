@@ -66,6 +66,21 @@ function Game.new(deps: Deps): ArenaGame
 	-- Players whose save is still loading. leave() during the load removes
 	-- them, and join() then drops the player instead of adding a ghost.
 	local joining: { [Player]: boolean } = {}
+	-- True when another Player object with this UserId is in the game or
+	-- joining (a quick rejoin): its session still owns the save permission.
+	local function sharedUser(player: Player): boolean
+		for other in players do
+			if other ~= player and other.UserId == player.UserId then
+				return true
+			end
+		end
+		for other in joining do
+			if other ~= player and other.UserId == player.UserId then
+				return true
+			end
+		end
+		return false
+	end
 	local count = 0
 	local g = {} :: ArenaGame
 
@@ -109,7 +124,11 @@ function Game.new(deps: Deps): ArenaGame
 		joining[player] = true
 		local _, data = deps.save.load(player.UserId)
 		if not joining[player] then
-			deps.save.release(player.UserId)
+			if not sharedUser(player) then
+				if not sharedUser(player) then
+					deps.save.release(player.UserId)
+				end
+			end
 			return
 		end
 		joining[player] = nil

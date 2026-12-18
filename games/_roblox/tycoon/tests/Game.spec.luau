@@ -165,4 +165,25 @@ describe("tycoon game", function()
 		t.g.join(ben)
 		expect(t.g.plotOf(ben)).toBe(1)
 	end)
+
+	it("keeps a quick rejoin's save when the old session's load finishes late", function()
+		local t = setup()
+		local old, new = player("ana", 1), player("ana", 1)
+		local get = t.store.GetAsync
+		local once = true
+		t.store.GetAsync = function(self, key)
+			if once then
+				once = false
+				t.g.leave(old)
+				t.g.join(new)
+			end
+			return get(self, key)
+		end
+		t.g.join(old)
+		t.store.GetAsync = get
+		expect(old:FindFirstChild("leaderstats")).toBeNil()
+		expect(new:GetAttribute("SaveOk")).toBe(true)
+		expect(t.g.leave(new)).toBe(true)
+		expect(t.store.data["player_1"]).toBeTruthy()
+	end)
 end)

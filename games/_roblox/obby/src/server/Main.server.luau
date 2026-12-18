@@ -59,9 +59,16 @@ end
 -- overwritten by the default spawn.
 local function placeCharacter(character: Model, position: () -> Vector3)
 	task.spawn(function()
-		character:WaitForChild("HumanoidRootPart")
+		-- Give up after 10 s (a character destroyed before it spawned).
+		if not character:WaitForChild("HumanoidRootPart", 10) then
+			return
+		end
+		local waited = 0
 		while not character:IsDescendantOf(workspace) do
-			character.AncestryChanged:Wait()
+			if waited > 10 then
+				return
+			end
+			waited += task.wait(0.1)
 		end
 		task.wait()
 		character:PivotTo(CFrame.new(position()))
@@ -77,10 +84,10 @@ local function onPlayer(player: Player)
 	player.CharacterAdded:Connect(function(character: Model)
 		placeCharacter(character, spawnAt)
 	end)
-	obby.join(player)
 	if player.Character then
 		placeCharacter(player.Character, spawnAt)
 	end
+	obby.join(player)
 end
 
 Players.PlayerAdded:Connect(onPlayer)

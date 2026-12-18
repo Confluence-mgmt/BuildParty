@@ -27,7 +27,7 @@ waiting → countdown when `MIN_PLAYERS` are in; countdown → waiting if they
 drop below; countdown → fighting when it ends; fighting → results on the
 time limit, the kill target or too few players (free-for-all: fewer than
 `MIN_PLAYERS` in the server); results → waiting. Only
-mid-round knockouts score. The last hitter within 10 s gets the kill, the
+mid-round knockouts score. A Bonk swing hits the nearest living player within range. The last hitter within 10 s gets the kill, the
 other recent hitters an assist. Ranking: points (kill 100, assist 50), then
 fewer deaths, then name.
 

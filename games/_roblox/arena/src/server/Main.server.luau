@@ -40,7 +40,7 @@ local arena = Game.new({
 	end,
 })
 
--- The starter weapon: a tool whose swing hits every other player in range.
+-- The starter weapon: a tool whose swing hits the nearest other player in range.
 Weapon.build(StarterPack)
 
 -- Moves a fresh character once Roblox has placed it: CharacterAdded fires
@@ -48,9 +48,16 @@ Weapon.build(StarterPack)
 -- overwritten by the default spawn.
 local function placeCharacter(character: Model, position: () -> Vector3)
 	task.spawn(function()
-		character:WaitForChild("HumanoidRootPart")
+		-- Give up after 10 s (a character destroyed before it spawned).
+		if not character:WaitForChild("HumanoidRootPart", 10) then
+			return
+		end
+		local waited = 0
 		while not character:IsDescendantOf(workspace) do
-			character.AncestryChanged:Wait()
+			if waited > 10 then
+				return
+			end
+			waited += task.wait(0.1)
 		end
 		task.wait()
 		character:PivotTo(CFrame.new(position()))
@@ -72,14 +79,23 @@ local function onCharacter(player: Player, character: Model)
 				if not mine then
 					return
 				end
+				-- One target per swing: the nearest living player (Game.hit
+				-- applies range and cooldown).
+				local best: Player?, bestDistance, bestHumanoid: Humanoid? = nil, math.huge, nil
 				for _, other in Players:GetPlayers() do
 					local theirs = rootOf(other)
 					local hum = other.Character and other.Character:FindFirstChildOfClass("Humanoid")
 					if other ~= player and theirs and hum and hum.Health > 0 then
-						local damage = arena.hit(player, other, (theirs.Position - mine.Position).Magnitude)
-						if damage > 0 then
-							hum:TakeDamage(damage)
+						local d = (theirs.Position - mine.Position).Magnitude
+						if d < bestDistance then
+							best, bestDistance, bestHumanoid = other, d, hum
 						end
+					end
+				end
+				if best and bestHumanoid then
+					local damage = arena.hit(player, best, bestDistance)
+					if damage > 0 then
+						bestHumanoid:TakeDamage(damage)
 					end
 				end
 			end)
@@ -88,13 +104,14 @@ local function onCharacter(player: Player, character: Model)
 end
 
 local function onPlayer(player: Player)
+	-- Before the yielding join, so each character is wired exactly once.
 	player.CharacterAdded:Connect(function(character: Model)
 		onCharacter(player, character)
 	end)
-	arena.join(player)
 	if player.Character then
 		onCharacter(player, player.Character)
 	end
+	arena.join(player)
 end
 
 Players.PlayerAdded:Connect(onPlayer)
