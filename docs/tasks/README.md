@@ -45,6 +45,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-15c-apt-flake.md](T-15c-apt-flake.md): T-15c: fix the CI apt 403 flake
 - [T-15d-reload-ci-flake.md](T-15d-reload-ci-flake.md): T-15d: fix the flaky real-Godot checks blocking main
 - [T-15e-ci-speed.md](T-15e-ci-speed.md): T-15e: make CI fast and stop wasted runs
+- [T-15g-ci-graph-red-main.md](T-15g-ci-graph-red-main.md): T-15g: fix main's red CI graph test
 - [T-16-feedback.md](T-16-feedback.md): T-16: playtest feedback loop and version rollback
 - [T-17-deploy-readiness.md](T-17-deploy-readiness.md): T-17: Deploy readiness (Docker image, compose, deploy workflow)
 - [T-18-netcode.md](T-18-netcode.md): T-18: game netcode foundation (Net autoload + multiplayer smoke)
@@ -93,6 +94,8 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-51c-conflict-edge-cases.md](T-51c-conflict-edge-cases.md): T-51c: conflict-card edge cases (undoable default picks, ownerless sides, restart)
 - [T-52-asset-catalog.md](T-52-asset-catalog.md): T-52: free asset catalog + search and import tools (library first, no keys)
 - [T-52b-licence-enforcement.md](T-52b-licence-enforcement.md): T-52b: licence enforcement at publish and remix + bring your own assets
+- [T-52c-library-models-publish.md](T-52c-library-models-publish.md): T-52c: library models pass the publish licence check
 - [T-54-worker-eval.md](T-54-worker-eval.md): T-54: worker eval suite (measure before spending)
 - [T-54c.md](T-54c.md): T-54c: "code decides" reviewer, calibrated on eval data
 - [UI-1-design-system.md](UI-1-design-system.md): UI-1: design system + Party Room shell
+- [UI-2-lobby-chat.md](UI-2-lobby-chat.md): UI-2: invite, lobby, buddy chat

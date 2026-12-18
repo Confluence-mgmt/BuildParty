@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { readManifest, writeManifest } from "../src/manifest.ts";
 import type { Catalog } from "../catalog/catalog.ts";
+import { sidecarJson, sidecarOf, type LicenceSidecar } from "../catalog/sidecar.ts";
 import type { AssetCard, CardFile } from "../catalog/types.ts";
 import { writeCredits } from "./credits.ts";
 import { libraryImport, spriteFrames } from "./godot-import.ts";
@@ -79,7 +80,28 @@ export async function importAsset(o: ImportOptions): Promise<ImportResult> {
 
   const old = readManifest(o.gameDir).library?.find((l) => l.id === card.id);
   const mainRel = rel(main);
-  if (old && old.sha256 === main.sha256 && old.format === format && existsSync(join(gameRoot, mainRel))) return { ...old, written: [], reused: true };
+  // T-52c: the licence sidecar binds the card's licence to the main file's sha256 (and its dependencies').
+  const sidecar: LicenceSidecar = {
+    version: 1,
+    file: mainRel,
+    sha256: main.sha256,
+    class: card.licenceClass,
+    spdx: card.spdx,
+    id: card.id,
+    source: card.source,
+    sourceUrl: card.pageUrl,
+    author: card.author,
+    credit: card.credit,
+    ...(files.length > 1 ? { dependencies: files.filter((f) => f !== main).map((f) => ({ file: rel(f), sha256: f.sha256 })) } : {}),
+  };
+  const sidecarAbs = join(gameRoot, sidecarOf(mainRel));
+  if (old && old.sha256 === main.sha256 && old.format === format && existsSync(join(gameRoot, mainRel))) {
+    if (!existsSync(sidecarAbs)) {
+      atomicWrite(sidecarAbs, sidecarJson(sidecar));
+      return { ...old, written: [sidecarAbs], reused: true };
+    }
+    return { ...old, written: [], reused: true };
+  }
 
   const written: string[] = [];
   for (const f of files) {
@@ -95,6 +117,8 @@ export async function importAsset(o: ImportOptions): Promise<ImportResult> {
       written.push(`${abs}.import`);
     }
   }
+  atomicWrite(sidecarAbs, sidecarJson(sidecar));
+  written.push(sidecarAbs);
   let framesRes: string | undefined;
   if (card.sheet && card.size?.width) {
     const tres = mainRel.replace(/\.[^.]+$/, ".frames.tres");
