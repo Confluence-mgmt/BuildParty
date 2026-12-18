@@ -1,0 +1,122 @@
+/* UI-6: landing, gallery, game page, remix page and admin (spec 4.1, 4.10, 4.11, 4.12).
+   Screen-local styles on UI-1's tokens; the shared primitives (GameTile, seat avatars,
+   chips) keep their own styles in components/ui/ui.css. */
+
+/* ---------------------------------------------------------------- landing */
+.landing.landing-v2 { max-width: none; margin: 0; }
+.landing-hero { position: relative; isolation: isolate; overflow: hidden; padding: var(--s7) var(--s4) var(--s6); min-height: min(78vh, 680px); display: grid; align-items: end; }
+.hero-clip { position: absolute; inset: 0; z-index: -1; }
+.hero-clip video, .hero-clip img { width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; }
+/* The clip is decoration: a dark scrim keeps every word over it at 4.5:1 or better. */
+.hero-clip::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, #0F0D18cc 0%, #0F0D18e6 55%, var(--bg) 100%); }
+.landing-hero-inner { width: 100%; max-width: 760px; margin: 0 auto; display: grid; gap: var(--s3); }
+.landing-hero .brand { color: var(--brand-text); font-weight: 800; letter-spacing: .04em; margin: 0; }
+.landing-hero h1 { font-size: clamp(30px, 7vw, var(--fs-48)); line-height: 1.08; margin: 0; }
+.landing-hero .lead { margin: 0; color: var(--ink); opacity: .86; }
+.pitch-box { display: grid; gap: var(--s2); padding: var(--s4); border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-card); }
+.pitch-label { font: 600 var(--fs-20) / 1.2 var(--font-display); }
+.pitch-box textarea { font: inherit; color: inherit; width: 100%; min-height: 72px; resize: vertical; padding: var(--s3); border-radius: var(--r-md); border: 1px solid var(--line); background: var(--bg); }
+.pitch-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.pitch-actions .big { font-size: var(--fs-17); min-height: var(--tap-primary); padding: 12px 28px; border-radius: var(--r-pill); }
+.pitch-actions a.button { min-height: var(--tap-primary); display: inline-flex; align-items: center; }
+.start-pitch { margin: 0 0 var(--s2); color: var(--muted); overflow-wrap: anywhere; }
+.start-pitch q { color: var(--ink); }
+.join-slot:empty { display: none; }
+
+/* Kit chips: a thumbnail and a word, 48 px tall at least. */
+.kit-chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
+button.kit-chip { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--tap); padding: 4px 14px 4px 4px; border-radius: var(--r-pill); background: var(--raised); color: var(--ink); border: 1px solid var(--line); font-weight: 600; }
+button.kit-chip img { width: 64px; height: 36px; object-fit: cover; border-radius: var(--r-pill); background: var(--surface); }
+button.kit-chip:only-child, button.kit-chip > span:only-child { padding-left: 10px; }
+button.kit-chip[aria-pressed="true"] { background: var(--brand-fill); color: var(--brand-ink); border-color: var(--brand); }
+.kit-chips-small button.kit-chip img { width: 48px; height: 27px; }
+
+.landing-body { max-width: 1100px; margin: 0 auto; padding: var(--s5) var(--s4) var(--s6); display: grid; gap: var(--s6); }
+.starter-pitch { margin: 0 var(--s2); font-size: var(--fs-13); color: var(--muted); }
+
+/* The picture strip: Ideate, Realize, Implement. */
+.step-strip ol { display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); counter-reset: none; }
+.step-strip li { display: grid; gap: var(--s1); }
+.step-strip img { width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--surface); }
+.step-strip strong { font: 600 var(--fs-20) / 1.2 var(--font-display); margin-top: var(--s1); }
+.step-strip span { color: var(--muted); }
+
+/* ---------------------------------------------------------------- shelves and tiles */
+.shelf { display: grid; gap: var(--s2); min-width: 0; }
+.shelf-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s3); }
+.shelf-head h2 { margin: 0; }
+.shelf-head a { color: var(--brand-text); display: inline-flex; align-items: center; min-height: var(--tap); }
+/* A shelf scrolls sideways inside itself; the page never does (360 px rule). */
+.shelf-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(220px, 260px); gap: var(--s2); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; padding-bottom: var(--s2); }
+.shelf-row > li { scroll-snap-align: start; min-width: 0; }
+@media (max-width: 480px) { .shelf-row { grid-auto-columns: 72%; } }
+.tile-grid { display: grid; gap: var(--s2); grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); }
+.tile-grid > li { min-width: 0; }
+/* Touch screens have no hover: a tile always shows its Play. */
+@media (hover: none) { .shelf .game-tile-play, .tile-grid .game-tile-play { opacity: 1; } }
+.shelf .game-tile:active .game-tile-play, .tile-grid .game-tile:active .game-tile-play { opacity: 1; }
+
+/* ---------------------------------------------------------------- gallery */
+.gallery-v2 { max-width: 1240px; margin: 0 auto; }
+.gallery-v2 .gallery-head h1 { font-size: clamp(26px, 5vw, var(--fs-34)); }
+.gallery-v2 .gallery-head .lead { margin: 0; }
+.shelves { display: grid; gap: var(--s6); }
+.all-games { display: grid; gap: var(--s2); }
+
+/* ---------------------------------------------------------------- game page */
+.game-page-v2 .hero-text { display: grid; gap: var(--s2); align-content: start; }
+.game-page-v2 .hero-text h1 { font-size: clamp(28px, 5vw, var(--fs-48)); line-height: 1.08; margin: 0; }
+.game-page-v2 .hero-text .lead { margin: 0; font-size: var(--fs-17); }
+.game-page-v2 button.play-big { min-height: 64px; padding: 14px 40px; font-size: var(--fs-26); border-radius: var(--r-pill); font-family: var(--font-display); }
+.makers { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin: 0; color: var(--muted); }
+.makers .made-by { margin: 0; }
+.game-proof { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin: 0; color: var(--muted); }
+.proof-loved { color: var(--ready); font-weight: 700; }
+.game-page-v2 .game-stats { margin: 0; }
+a.button.remix-cta { background: var(--brand-fill); color: var(--brand-ink); min-height: var(--tap-primary); padding: 12px 24px; border-radius: var(--r-pill); font-size: var(--fs-17); display: inline-flex; align-items: center; }
+.game-page-v2 .game-tabs { grid-template-columns: repeat(3, 1fr); gap: var(--s2); background: none; }
+.game-page-v2 .game-tabs button { border-radius: var(--r-pill); border-bottom: 0; }
+
+/* Credit chain as chips, nearest original first: "Remix of A by Ana ← B by Cy". */
+.credit-chips { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin: var(--s2) 0; }
+.credit-chips > li { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; min-height: 40px; padding: 6px 14px; border-radius: var(--r-pill); background: var(--raised); border: 1px solid var(--line); color: var(--ink); font-size: var(--fs-15); }
+.credit-chips > li + li::before { content: "←"; margin: 0 var(--s2) 0 -4px; color: var(--muted); }
+.credit-chips > li.removed { font-style: italic; color: var(--muted); }
+.credit-chips a { color: var(--brand-text); font-weight: 600; }
+.credits h3 { margin-top: var(--s4); }
+
+/* ---------------------------------------------------------------- remix page */
+.remix-page-v2.page.narrow { max-width: 640px; }
+.remix-hero { display: grid; gap: var(--s2); padding: var(--s4); border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); margin-bottom: var(--s4); }
+.remix-hero h1 { margin: 0; font-size: clamp(28px, 6vw, var(--fs-34)); }
+.remix-hero .lead { margin: 0; }
+.remix-hero .kicker { margin: 0; color: var(--brand-text); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; font-size: var(--fs-13); }
+.remix-page-v2 .tabs { grid-template-columns: repeat(2, 1fr); position: static; }
+.remix-page-v2 .name-form button[type="submit"] { min-height: var(--tap-primary); border-radius: var(--r-pill); font-size: var(--fs-17); }
+
+/* ---------------------------------------------------------------- admin */
+.admin-v2 { max-width: 1240px; margin: 0 auto; }
+.admin-split { display: grid; gap: var(--s4); margin: var(--s4) 0; }
+@media (min-width: 900px) { .admin-split { grid-template-columns: minmax(260px, 1fr) 2fr; align-items: start; } }
+.admin-v2 .admin-queue { display: grid; gap: var(--s2); }
+button.admin-pick { width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 2px var(--s2); text-align: left; padding: var(--s3); background: var(--raised); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r-md); font-weight: 400; }
+button.admin-pick strong { font-weight: 700; }
+button.admin-pick .hint { grid-column: 1 / -1; }
+button.admin-pick[aria-pressed="true"] { border-color: var(--brand-text); box-shadow: 0 0 0 2px var(--brand) inset; }
+.admin-case { height: auto; display: grid; gap: var(--s2); }
+.admin-case .row { justify-content: space-between; }
+.admin-case h2 { margin: 0; text-transform: none; letter-spacing: 0; color: var(--ink); font: 700 var(--fs-26) / 1.1 var(--font-display); }
+.admin-case .admin-reports { display: grid; gap: var(--s1); padding: 0; }
+.admin-case .admin-reports li { padding: var(--s2) var(--s3); border-radius: var(--r-sm); background: var(--surface); }
+.admin-actions { display: flex; flex-wrap: wrap; gap: var(--s2); padding-top: var(--s3); border-top: 1px solid var(--line); }
+.admin-case a, .admin-v2 > .hint a { color: var(--brand-text); }
+.admin-audit .audit li { padding: 6px 0; border-bottom: 1px solid var(--line); }
+
+/* ---------------------------------------------------------------- health (admin) */
+.health { max-width: 1240px; margin: 0 auto; }
+.health .health-tile { background: var(--raised); border-radius: var(--r-md); }
+.health .health-value { font: 700 var(--fs-34) / 1.1 var(--font-display); }
+.health .health-warn .health-value { color: var(--warn); }
+.health .health-label { color: var(--muted); opacity: 1; }
+.health a { color: var(--brand-text); }
+.remix-page-v2 label.mode { min-height: var(--tap); align-items: center; }

@@ -16,6 +16,16 @@ export interface GameCard {
   plays: number;
   remixes: number;
   fun?: number;
+  /** UI-6: percent of fun ratings that are 4 or 5; only from the server's minimum number of ratings. */
+  loved?: number;
+  /** UI-6: how many fun ratings the game has (older servers send none). */
+  ratings?: number;
+  /** UI-6: kit family (platformer, arena, open-world, puzzle, racing, adventure). */
+  kit?: string;
+  /** UI-6: started from a shared-world kit. */
+  multiplayer?: boolean;
+  /** UI-6: signed in only: how many friends (accounts you shared a party with) played it. */
+  friendsPlayed?: number;
   makers: string[];
   publishedAt: number;
 }
@@ -101,6 +111,8 @@ export class PublishBlocked extends Error {
 export interface ListQuery {
   sort?: Sort;
   genre?: string;
+  /** UI-6: a kit family, see GameCard.kit. */
+  kit?: string;
   level?: ContentLevel;
   q?: string;
   offset?: number;

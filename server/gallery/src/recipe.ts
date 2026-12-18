@@ -241,6 +241,16 @@ export function nameOf(gameSoul: string | undefined): string | undefined {
 }
 
 /** Average fun over every playtest answer, one decimal. */
+/** UI-6: fewer fun ratings than this and a game shows no "% loved" (one friend's 5 is not 100% loved). */
+export const LOVED_MIN_RATINGS = 5;
+
+/** UI-6: percent of fun ratings that are 4 or 5, with the number of ratings; `loved` only from LOVED_MIN_RATINGS up. */
+export function lovedScore(playtests: PlaytestVersion[] | undefined): { loved?: number; ratings: number } {
+  const s = (playtests ?? []).flatMap((v) => v.notes.map((n) => n.fun)).filter((f): f is number => typeof f === "number");
+  if (s.length < LOVED_MIN_RATINGS) return { ratings: s.length };
+  return { loved: Math.round((s.filter((f) => f >= 4).length / s.length) * 100), ratings: s.length };
+}
+
 export function funScore(playtests: PlaytestVersion[] | undefined): number | undefined {
   const s = (playtests ?? []).flatMap((v) => v.notes.map((n) => n.fun)).filter((f): f is number => typeof f === "number");
   return s.length ? Math.round((s.reduce((a, b) => a + b, 0) / s.length) * 10) / 10 : undefined;

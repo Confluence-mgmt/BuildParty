@@ -4,7 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { hostOnly } from "../../mock/demo";
-import { HomePage, STARTER_EXAMPLES, TAGLINE } from "../../party/src/components/Landing";
+import { HomePage, PROMPT, STARTER_EXAMPLES, TAGLINE } from "../../party/src/components/Landing";
+import { KIT_CHIPS } from "../../party/src/components/home/kits";
 import { ErrorPage, ErrorRoute } from "../../party/src/components/ErrorPage";
 import { JoinPage } from "../../party/src/components/JoinPage";
 import { ShareSheet } from "../../party/src/components/ShareSheet";
@@ -78,14 +79,56 @@ describe("landing page", () => {
     expect(lastName()).toBe((api.createParty as ReturnType<typeof vi.fn>).mock.calls[0]![0]);
   });
 
-  it("shows 3 examples from the gallery, topped up with starters on a new server", async () => {
-    const list = vi.fn(async () => ({ games: [game("glow", "Glow Caves Live")], total: 1, genres: [] }));
+  it("UI-6: a 'Played by friends' strip of GameTiles, friends first, topped up with starter pitches on a new server", async () => {
+    const list = vi.fn(async () => ({ games: [game("glow", "Glow Caves Live"), { ...game("met", "Met Friends"), plays: 1, friendsPlayed: 2 }], total: 2, genres: [] }));
     home(partyApi(), { list });
-    const examples = within(screen.getByRole("region", { name: "Made with BuildParty" }));
-    expect(await examples.findByRole("link", { name: "Glow Caves Live" })).toHaveAttribute("href", "/gallery/glow");
-    expect(examples.getAllByRole("listitem")).toHaveLength(3);
+    const strip = within(screen.getByTestId("played-strip"));
+    expect(await strip.findByRole("link", { name: /^Glow Caves Live/ })).toHaveAttribute("href", "/gallery/glow");
+    const items = strip.getAllByRole("listitem");
+    expect(items).toHaveLength(3);
+    expect(items[0]).toHaveTextContent("Met Friends");
+    expect(items[0]).toHaveTextContent("2 friends played");
     expect(list).toHaveBeenCalledWith({ sort: "plays", level: "everyone" });
-    expect(examples.getByText(STARTER_EXAMPLES[0]!.title)).toBeInTheDocument();
+    const starter = strip.getByRole("link", { name: STARTER_EXAMPLES[0]!.title });
+    expect(starter).toHaveAttribute("href", `/?pitch=${encodeURIComponent(STARTER_EXAMPLES[0]!.pitch)}`);
+  });
+
+  it("UI-6: the prompt's pitch goes into the start sheet and the new seat (the lobby sends it to the buddy)", async () => {
+    const api = partyApi();
+    home(api);
+    expect(screen.getByLabelText(PROMPT)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(PROMPT), "  Snail racing with jetpacks ");
+    await userEvent.click(screen.getByRole("button", { name: "Start a party" }));
+    expect(screen.getByTestId("start-pitch")).toHaveTextContent("Snail racing with jetpacks");
+    await userEvent.click(screen.getByRole("button", { name: "Open my lobby" }));
+    expect(await screen.findByText("in the lobby")).toBeInTheDocument();
+    expect(loadSeat("p7")).toMatchObject({ hostToken: "h7", pitch: "Snail racing with jetpacks" });
+  });
+
+  it("UI-6: 6 kit chips with thumbnails fill the prompt; no pitch means no pitch in the seat", async () => {
+    const api = partyApi();
+    home(api);
+    const chips = within(screen.getByRole("group", { name: "Start from a kit" })).getAllByRole("button");
+    expect(chips).toHaveLength(6);
+    for (const c of chips) expect(c.querySelector("img")).not.toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Puzzle" }));
+    expect(screen.getByRole("button", { name: "Puzzle" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText(PROMPT)).toHaveValue(KIT_CHIPS.find((k) => k.id === "puzzle")!.pitch);
+    await userEvent.clear(screen.getByLabelText(PROMPT));
+    await userEvent.click(screen.getByRole("button", { name: "Start a party" }));
+    expect(screen.queryByTestId("start-pitch")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Open my lobby" }));
+    await screen.findByText("in the lobby");
+    expect(loadSeat("p7")?.pitch).toBeUndefined();
+  });
+
+  it("UI-6: the picture strip replaces the text steps, and the join-by-code slot is there for UI-2", () => {
+    home(partyApi());
+    const steps = within(screen.getByTestId("steps")).getAllByRole("listitem");
+    expect(steps.map((s) => s.textContent)).toEqual([expect.stringMatching(/Ideate/), expect.stringMatching(/Realize/), expect.stringMatching(/Implement/)]);
+    for (const s of steps) expect(s.querySelector("img")).not.toBeNull();
+    expect(screen.queryByRole("heading", { name: "How it works" })).toBeNull();
+    expect(screen.getByTestId("join-slot")).toBeInTheDocument();
   });
 
   it("a busy server gets the friendly page with Try again", async () => {

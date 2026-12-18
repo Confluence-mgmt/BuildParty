@@ -19,7 +19,7 @@ test("remix a published game: gallery, Remix, lobby with the original's pitch, t
   await page.getByRole("list", { name: "Games" }).getByRole("link", { name: "Crate Quest" }).click();
   await expect(page.getByRole("heading", { name: "Crate Quest" })).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/29-remix-gallery-gus-phone.png`, fullPage: true });
-  await page.getByRole("link", { name: "Remix" }).click();
+  await page.getByTestId("remix-with-friends").click();
   await expect(page).toHaveURL(/\/remix\/crate-quest\?version=bp-v1$/);
   await expect(page.getByRole("heading", { name: "Crate Quest" })).toBeVisible();
   await expect(page.getByText(PITCH)).toBeVisible();

@@ -512,3 +512,40 @@ test("T-31 wiring: the game page's Report goes to publish safety, and moderation
   assert.equal((await dee.req("POST", "/safety/admin/games/glow-caves/restore", {})).status, 200);
   assert.equal((await anon("/api/gallery/glow-caves")).status, 200);
 });
+
+test("UI-6: cards carry the kit family, multiplayer, '% loved' from enough fun ratings, and 'friends played' for accounts only", async () => {
+  madeGame(games, "friends-game", { playDir: config.playDir, parties: [partyId], title: "Friends game" });
+  // T-16 playtest notes: 5 fun ratings (one note without an answer does not count).
+  write(join(config.gamesDir, "..", "playtests"), "friends-game.json", JSON.stringify({ versions: [{ n: 1, notes: [{ fun: 5 }, { fun: 4 }, { fun: 4 }, {}] }, { n: 2, notes: [{ fun: 2 }, { fun: 5 }] }] }));
+  assert.equal((await publish(ana, "friends-game", { title: "Friends game" })).status, 201);
+  // Ben shares Ana's party (an account since T-27's claim), Cy is a stranger, a guest has only a cookie.
+  assert.equal((await ben.req("POST", "/api/gallery/friends-game/play", {})).json.counted, true);
+  assert.equal((await cy.req("POST", "/api/gallery/friends-game/play", {})).json.counted, true);
+  assert.equal((await new Browser(base).req("POST", "/api/gallery/friends-game/play", {})).json.counted, true);
+  type Card = { slug: string; kit?: string; multiplayer: boolean; loved?: number; ratings: number; friendsPlayed?: number };
+  const find = (list: { games: Card[] }) => list.games.find((g) => g.slug === "friends-game");
+
+  const seenByAna = find((await ana.req("GET", "/api/gallery")).json)!;
+  assert.equal(seenByAna.kit, "platformer", "GameSoul's mp-platformer kit");
+  assert.equal(seenByAna.multiplayer, true);
+  assert.equal(seenByAna.ratings, 5);
+  assert.equal(seenByAna.loved, 80);
+  assert.equal(seenByAna.friendsPlayed, 1, "Ben; not Cy, not the guest, not Ana herself");
+  assert.equal(find((await cy.req("GET", "/api/gallery")).json)!.friendsPlayed, undefined, "Cy shares no party with anyone");
+  const anonCard = find((await anon("/api/gallery")).json)!;
+  assert.equal("friendsPlayed" in anonCard, false, "guests never get friends counts");
+  assert.equal(anonCard.loved, 80);
+  // A game with fewer ratings shows no score.
+  const cap = (await anon("/api/gallery")).json.games.find((g: Card) => g.slug === "cap-game") as Card;
+  assert.equal(cap.loved, undefined);
+  assert.equal(cap.ratings, 0);
+
+  // The kit filter chips.
+  assert.ok((await anon("/api/gallery?kit=platformer")).json.games.some((g: Card) => g.slug === "friends-game"));
+  assert.deepEqual((await anon("/api/gallery?kit=racing")).json.games, []);
+  assert.ok((await anon("/api/gallery?kit=nonsense")).json.games.length >= 2, "an unknown kit is no filter");
+
+  // Friends counts never list a game the viewer can't see: unpublished games drop out of the list.
+  assert.equal((await ana.req("POST", "/api/gallery/friends-game/unpublish", {})).status, 204);
+  assert.equal(find((await ana.req("GET", "/api/gallery")).json), undefined);
+});

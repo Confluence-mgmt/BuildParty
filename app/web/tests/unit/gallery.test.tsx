@@ -57,7 +57,14 @@ const recipe: Recipe = {
 
 function api(over: Partial<GalleryApi> = {}): GalleryApi {
   return {
-    list: vi.fn(async () => ({ games: [card("glow-caves"), card("rocket-rally", { genre: "Racing", remixes: 0, fun: undefined })], total: 2, genres: ["Platformer", "Racing"] })),
+    list: vi.fn(async () => ({
+      games: [
+        card("glow-caves", { loved: 92, ratings: 12, friendsPlayed: 2, multiplayer: true, kit: "platformer" }),
+        card("rocket-rally", { genre: "Racing", remixes: 0, fun: undefined, ratings: 3, kit: "racing", publishedAt: 2 }),
+      ],
+      total: 2,
+      genres: ["Platformer", "Racing"],
+    })),
     game: vi.fn(async () => page),
     recipe: vi.fn(async () => recipe),
     play: vi.fn(async () => {}),
@@ -98,24 +105,41 @@ function at(path: string, a: GalleryApi) {
 describe("gallery", () => {
   beforeEach(() => localStorage.clear());
 
-  it("lists public games with covers, stats and genre chips; filters go to the server", async () => {
+  it("UI-6: shelves of GameTiles over an All games grid; kit chips, sort and search go to the server", async () => {
     const a = api();
     at("/gallery", a);
     const grid = await screen.findByRole("list", { name: "Games" });
-    const caves = within(grid).getByRole("link", { name: "Glow Caves" });
+    const caves = within(grid).getByRole("link", { name: /^Glow Caves/ });
     expect(caves).toHaveAttribute("href", "/gallery/glow-caves");
-    expect(caves).toHaveTextContent("3 plays");
-    expect(caves).toHaveTextContent("1 remix");
-    expect(caves).toHaveTextContent("fun 4.5/5");
+    expect(caves).toHaveTextContent("by Ana, Ben");
+    expect(caves).toHaveTextContent("92% loved");
+    expect(caves).toHaveTextContent("2 friends played");
+    expect(within(grid).getByRole("link", { name: /^rocket-rally/ })).not.toHaveTextContent("loved");
+    // Shelves: friends first; New lists everything; Multiplayer and Remix-friendly only what fits.
+    expect(within(screen.getByTestId("shelf-friends")).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(screen.getByTestId("shelf-new")).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(screen.getByTestId("shelf-multiplayer")).getAllByRole("link")).toHaveLength(1);
+    expect(within(screen.getByTestId("shelf-remix")).getByRole("link", { name: /^Glow Caves/ })).toBeInTheDocument();
     expect(a.list).toHaveBeenLastCalledWith({ sort: "new", genre: undefined, level: "everyone", q: undefined });
 
-    await userEvent.click(screen.getByRole("button", { name: "Racing" }));
-    await waitFor(() => expect(a.list).toHaveBeenLastCalledWith(expect.objectContaining({ genre: "Racing" })));
+    await userEvent.click(within(screen.getByTestId("kit-filter")).getByRole("button", { name: "Racing" }));
+    await waitFor(() => expect(a.list).toHaveBeenLastCalledWith(expect.objectContaining({ kit: "racing" })));
+    // A filter shows one grid, no shelves.
+    expect(screen.queryByTestId("shelves")).toBeNull();
     await userEvent.selectOptions(screen.getByLabelText(/Sort/), "remixes");
     await waitFor(() => expect(a.list).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "remixes" })));
     await userEvent.type(screen.getByLabelText("Search games"), "glow");
     await userEvent.click(screen.getByRole("button", { name: "Search" }));
     await waitFor(() => expect(a.list).toHaveBeenLastCalledWith(expect.objectContaining({ q: "glow" })));
+  });
+
+  it("UI-6: a genre from an old link still filters and can be cleared", async () => {
+    const a = api();
+    at("/gallery?genre=Racing", a);
+    await screen.findByRole("list", { name: "Games" });
+    expect(a.list).toHaveBeenLastCalledWith(expect.objectContaining({ genre: "Racing" }));
+    await userEvent.click(screen.getByRole("button", { name: /Racing ✕/ }));
+    await waitFor(() => expect(a.list).toHaveBeenLastCalledWith(expect.objectContaining({ genre: undefined })));
   });
 
   it("the content level defaults to everyone and is remembered", async () => {
@@ -143,17 +167,24 @@ describe("game page", () => {
     expect(a.play).toHaveBeenCalledWith("glow-caves", { k: "key1", seat: undefined });
   });
 
-  it("shows makers, the remix chain (removed originals too), versions, Remix, Download and Report", async () => {
+  it("shows makers, the remix chain as chips (removed originals too), versions, Remix with friends, Download and Report", async () => {
     const a = api();
     at("/gallery/glow-caves", a);
     await screen.findByRole("heading", { name: "Glow Caves" });
+    expect(screen.getByTestId("hero-makers")).toHaveTextContent("Ana, Ben");
+    expect(screen.getByRole("tablist").querySelectorAll('[role="tab"]')).toHaveLength(3);
+    await userEvent.click(screen.getByRole("tab", { name: "Credits" }));
     const credits = screen.getByRole("region", { name: "Credits" });
     expect(credits).toHaveTextContent("Ana, Ben");
-    expect(within(credits).getByRole("link", { name: "Dark Caves" })).toHaveAttribute("href", "/gallery/dark-caves");
-    expect(credits).toHaveTextContent("Remix of Dark Caves by Cy");
-    expect(credits).toHaveTextContent("Remix of original removed");
-    expect(screen.getByRole("link", { name: "Remix" })).toHaveAttribute("href", "/remix/glow-caves?version=bp-v2");
+    const chain = within(credits).getByRole("list", { name: "Remix chain" });
+    const links = within(chain).getAllByRole("listitem");
+    expect(within(chain).getByRole("link", { name: "Dark Caves" })).toHaveAttribute("href", "/gallery/dark-caves");
+    expect(links[0]).toHaveTextContent("Remix of Dark Caves by Cy");
+    expect(links[1]).toHaveTextContent("Remix of original removed");
+    expect(within(links[1]!).queryByRole("link")).toBeNull();
+    expect(screen.getByRole("link", { name: "Remix with friends" })).toHaveAttribute("href", "/remix/glow-caves?version=bp-v2");
     expect(screen.getByRole("link", { name: "Download project" })).toHaveAttribute("href", "/games/glow-caves/export?version=bp-v2");
+    await userEvent.click(screen.getByRole("tab", { name: "About" }));
     await userEvent.click(screen.getAllByRole("button", { name: "Play this version" })[1]!);
     expect(screen.getByTitle("Glow Caves (playing)")).toHaveAttribute("src", page.versions[1]!.playUrl);
     await userEvent.click(screen.getByRole("button", { name: "Report" }));
@@ -171,6 +202,7 @@ describe("game page", () => {
     };
     at("/gallery/glow-caves", api({ game: vi.fn(async () => ({ ...page, assetCredits })) }));
     await screen.findByRole("heading", { name: "Glow Caves" });
+    await userEvent.click(screen.getByRole("tab", { name: "Credits" }));
     const credits = screen.getByRole("region", { name: "Credits" });
     expect(within(credits).getByRole("list", { name: "Asset credits" })).toHaveTextContent('"rock" by Sam Painter, https://example.org/rock, CC-BY-4.0');
     expect(within(credits).getByText(/Thanks to the free assets in this game \(1\)/)).toBeInTheDocument();
@@ -188,7 +220,7 @@ describe("game page", () => {
   it("no Remix or Report buttons when the server has none", async () => {
     at("/gallery/glow-caves", api({ game: vi.fn(async () => ({ ...page, remixUrl: undefined, canReport: false })) }));
     await screen.findByRole("heading", { name: "Glow Caves" });
-    expect(screen.queryByRole("link", { name: "Remix" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Remix with friends" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Report" })).toBeNull();
   });
 

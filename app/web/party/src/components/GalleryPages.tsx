@@ -22,6 +22,11 @@ import { GameLicences } from "../../../legal/LegalPages";
 import type { SafetyApi } from "../net/safety";
 import { ErrorPage } from "./ErrorPage";
 import { isBusy } from "../lib/errors";
+import { GameTile, initial, seatStyle } from "./ui";
+import { Shelf } from "./home/Shelf";
+import { KIT_CHIPS, kitLabel } from "./home/kits";
+import { shelves, toTile } from "./home/tiles";
+import "./home/home.css";
 
 /** T-43: what turning a level on means, in one line. */
 const LEVEL_NOTE: Record<Exclude<ContentLevel, "everyone">, string> = {
@@ -91,7 +96,7 @@ function Cover({ url, title, big = false }: { url?: string; title: string; big?:
 
 function Stats({ g }: { g: GameCard }) {
   return (
-    <p className="game-stats">
+    <p className="game-stats" data-testid="game-stats">
       <span>{g.plays} play{g.plays === 1 ? "" : "s"}</span>
       <span>{g.remixes} remix{g.remixes === 1 ? "" : "es"}</span>
       {g.fun !== undefined && <span>fun {g.fun}/5</span>}
@@ -99,11 +104,30 @@ function Stats({ g }: { g: GameCard }) {
   );
 }
 
-/** /gallery: public games, phone first. Sort, genre, content level, search. */
+/** UI-6: a grid of GameTiles (search, filters, and "All games" under the shelves). */
+function TileGrid({ games, label = "Games" }: { games: GameCard[]; label?: string }) {
+  return (
+    <ul className="tile-grid" aria-label={label} data-testid="game-grid">
+      {games.map((g) => (
+        <li key={g.slug}>
+          <GameTile {...toTile(g)} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * /gallery (T-29, restyled by UI-6, spec 4.10): shelves (Friends played, New,
+ * Multiplayer, Remix-friendly) over every listed game; search, kit chips, sort
+ * and content level. The server only lists public, live, shown games up to
+ * the viewer's level (T-31, T-31b).
+ */
 export function GalleryPage({ api, levels }: { api: GalleryApi; levels?: LevelSetter }) {
   const [params, setParams] = useSearchParams();
   const sort = (["new", "plays", "remixes"].includes(params.get("sort") ?? "") ? params.get("sort") : "new") as Sort;
   const genre = params.get("genre") ?? "";
+  const kit = KIT_CHIPS.some((k) => k.id === params.get("kit")) ? params.get("kit")! : "";
   const q = params.get("q") ?? "";
   const [level, setLevel] = useState<ContentLevel>(() => viewerLevel());
   const [text, setText] = useState(q);
@@ -115,18 +139,20 @@ export function GalleryPage({ api, levels }: { api: GalleryApi; levels?: LevelSe
   useEffect(() => {
     let live = true;
     setError(undefined);
-    api.list({ sort, genre: genre || undefined, level, q: q || undefined }).then(
+    api.list({ sort, genre: genre || undefined, ...(kit ? { kit } : {}), level, q: q || undefined }).then(
       (d) => live && setData(d),
       (e: unknown) => live && setError(errText(e)),
     );
     return () => {
       live = false;
     };
-  }, [api, sort, genre, level, q, reload]);
+  }, [api, sort, genre, kit, level, q, reload]);
 
   // T-43: the server caps the list at the viewer's own level; ask before going above it.
   const capped = data?.viewerLevel !== undefined && level !== "everyone" && rank(data.viewerLevel) < rank(level) ? level : undefined;
-  const filtered = !!(q || genre);
+  const filtered = !!(q || genre || kit);
+  // Shelves only for the plain view; a search, a filter or a sort shows one grid.
+  const browsing = !filtered && sort === "new";
 
   const set = (k: string, v: string) => {
     const next = new URLSearchParams(params);
@@ -136,7 +162,7 @@ export function GalleryPage({ api, levels }: { api: GalleryApi; levels?: LevelSe
   };
 
   return (
-    <div className="page gallery">
+    <div className="page gallery gallery-v2">
       <header className="gallery-head">
         <h1>Games friends made</h1>
         <p className="lead">Play them right here, and see exactly how each one was made.</p>
@@ -154,6 +180,17 @@ export function GalleryPage({ api, levels }: { api: GalleryApi; levels?: LevelSe
           <input id={searchId} type="search" placeholder="Search titles and pitches" value={text} onChange={(e) => setText(e.target.value)} />
           <button type="submit">Search</button>
         </form>
+        <div className="kit-chips kit-chips-small" role="group" aria-label="Kit" data-testid="kit-filter">
+          <button type="button" className="kit-chip" aria-pressed={!kit} onClick={() => set("kit", "")}>
+            <span>All</span>
+          </button>
+          {KIT_CHIPS.map((k) => (
+            <button key={k.id} type="button" className="kit-chip" aria-pressed={kit === k.id} data-testid={`kit-${k.id}`} onClick={() => set("kit", kit === k.id ? "" : k.id)}>
+              <img src={k.thumb} alt="" width={48} height={27} loading="lazy" />
+              <span>{k.label}</span>
+            </button>
+          ))}
+        </div>
         <div className="gallery-filters">
           <label>
             Sort{" "}
@@ -182,19 +219,12 @@ export function GalleryPage({ api, levels }: { api: GalleryApi; levels?: LevelSe
               ))}
             </select>
           </label>
-        </div>
-        {data && data.genres.length > 0 && (
-          <div className="callout-chips" role="group" aria-label="Genre">
-            <button type="button" className="chip" aria-pressed={!genre} onClick={() => set("genre", "")}>
-              All
+          {genre && (
+            <button type="button" className="chip" aria-pressed="true" onClick={() => set("genre", "")}>
+              {genre} ✕<span className="visually-hidden"> (clear the genre)</span>
             </button>
-            {data.genres.map((g) => (
-              <button key={g} type="button" className="chip" aria-pressed={genre.toLowerCase() === g.toLowerCase()} onClick={() => set("genre", g)}>
-                {g}
-              </button>
-            ))}
-          </div>
-        )}
+          )}
+        </div>
       </header>
       {error && (
         <p role="alert" className="notice notice-error">
@@ -220,7 +250,10 @@ export function GalleryPage({ api, levels }: { api: GalleryApi; levels?: LevelSe
           </p>
           {filtered ? (
             <>
-              <p className="lead">No games match {q ? `"${q}"` : "this filter"}{genre && q ? ` in ${genre}` : genre ? ` (${genre})` : ""}.</p>
+              <p className="lead">
+                No games match {q ? `"${q}"` : "this filter"}
+                {(genre || kit) && q ? ` in ${genre || kitLabel(kit)}` : genre || kit ? ` (${genre || kitLabel(kit)})` : ""}.
+              </p>
               <button
                 type="button"
                 className="secondary"
@@ -242,26 +275,18 @@ export function GalleryPage({ api, levels }: { api: GalleryApi; levels?: LevelSe
           )}
         </div>
       )}
-      {data && data.games.length > 0 && (
-        <ul className="game-grid" aria-label="Games">
-          {data.games.map((g) => (
-            <li key={g.slug}>
-              <Link className="game-card" to={`/gallery/${encodeURIComponent(g.slug)}`} aria-label={g.title}>
-                <Cover url={g.coverUrl} title={g.title} />
-                <div className="game-card-body">
-                  <h3>{g.title}</h3>
-                  <p className="game-pitch">{g.pitch}</p>
-                  <div className="row">
-                    {g.genre && <span className="tag">{g.genre}</span>}
-                    {g.contentLevel !== "everyone" && <span className="tag">{g.contentLevel}</span>}
-                  </div>
-                  <Stats g={g} />
-                </div>
-              </Link>
-            </li>
+      {data && data.games.length > 0 && browsing && (
+        <div className="shelves" data-testid="shelves">
+          {shelves(data.games).map((s) => (
+            <Shelf key={s.id} title={s.title} games={s.games.slice(0, 12)} testId={`shelf-${s.id}`} />
           ))}
-        </ul>
+          <section className="all-games" aria-labelledby={`${searchId}-all`}>
+            <h2 id={`${searchId}-all`}>All games</h2>
+            <TileGrid games={data.games} />
+          </section>
+        </div>
       )}
+      {data && data.games.length > 0 && !browsing && <TileGrid games={data.games} />}
       <p className="home-links">
         <Link to="/">Start a party</Link> · <Link to="/me/games">My games</Link> · <Link to="/me/publish">Publish a game</Link>
       </p>
@@ -269,27 +294,49 @@ export function GalleryPage({ api, levels }: { api: GalleryApi; levels?: LevelSe
   );
 }
 
+/** The makers as an avatar stack plus names (one colour each, in credit order). */
+function Makers({ names, testId }: { names: string[]; testId?: string }) {
+  if (!names.length) return <p className="makers">Friends on BuildParty</p>;
+  return (
+    <p className="makers" data-testid={testId}>
+      <span className="avatar-stack" aria-hidden="true">
+        {names.slice(0, 6).map((n, i) => (
+          <span key={i} className="seat-avatar small" style={seatStyle(i)}>
+            {initial(n)}
+          </span>
+        ))}
+      </span>
+      <span>{names.join(", ")}</span>
+    </p>
+  );
+}
+
+/** UI-6 Credits tab (spec 4.11): the makers, then the remix chain as chips, nearest original first, then asset credits. */
 function Credits({ page }: { page: Page }) {
   return (
-    <section className="section" aria-label="Credits">
+    <section className="section credits" aria-label="Credits" data-testid="credits">
       <h2>Made by</h2>
-      <p>{page.makers.length ? page.makers.join(", ") : "Friends on BuildParty"}</p>
+      <Makers names={page.makers} />
       {page.credits.length > 0 && (
-        <ul className="credit-chain">
-          {page.credits.map((c, i) => (
-            <li key={`${c.gameId}-${i}`}>
-              Remix of{" "}
-              {c.status === "removed" ? (
-                <em>original removed</em>
-              ) : c.url ? (
-                <Link to={c.url}>{c.title}</Link>
-              ) : (
-                <strong>{c.title}</strong>
-              )}
-              {c.authors.length > 0 && c.status !== "removed" && <> by {c.authors.join(", ")}</>}
-            </li>
-          ))}
-        </ul>
+        <>
+          <h3>Remix chain</h3>
+          <ol className="credit-chips" aria-label="Remix chain">
+            {page.credits.map((c, i) => (
+              <li key={`${c.gameId}-${i}`} className={c.status === "removed" ? "removed" : undefined}>
+                {/* Every link reads "Remix of ..." to a screen reader; on screen only the first says it, the arrows say the rest. */}
+                <span className={i === 0 ? undefined : "visually-hidden"}>Remix of </span>
+                {c.status === "removed" ? (
+                  <em>original removed</em>
+                ) : c.url ? (
+                  <Link to={c.url}>{c.title}</Link>
+                ) : (
+                  <strong>{c.title}</strong>
+                )}
+                {c.authors.length > 0 && c.status !== "removed" && <> by {c.authors.join(", ")}</>}
+              </li>
+            ))}
+          </ol>
+        </>
       )}
       <AssetCreditsList credits={page.assetCredits} />
     </section>
@@ -490,6 +537,8 @@ function ReportForm({ api, slug, onDone }: { api: GalleryApi; slug: string; onDo
   );
 }
 
+type GameTab = "about" | "recipe" | "credits";
+
 /** /gallery/:slug: Play in place, credits, versions, Remix, Download, Report, and the Recipe tab. */
 export function GamePage({ api, levels }: { api: GalleryApi; levels?: LevelSetter }) {
   const { slug = "" } = useParams();
@@ -503,7 +552,7 @@ export function GamePage({ api, levels }: { api: GalleryApi; levels?: LevelSette
   }, [params]);
   const [page, setPage] = useState<Page>();
   const [error, setError] = useState<string>();
-  const [tab, setTab] = useState<"about" | "recipe">("about");
+  const [tab, setTab] = useState<GameTab>(() => (["recipe", "credits"].includes(params.get("tab") ?? "") ? (params.get("tab") as GameTab) : "about"));
   const [recipe, setRecipe] = useState<Recipe>();
   const [playing, setPlaying] = useState<string>();
   const [reporting, setReporting] = useState(false);
@@ -568,9 +617,14 @@ export function GamePage({ api, levels }: { api: GalleryApi; levels?: LevelSette
     setPlaying(url);
     api.play(slug, { k, seat }).catch(() => undefined);
   };
+  const tabs: { id: GameTab; label: string }[] = [
+    { id: "about", label: "About" },
+    { id: "recipe", label: "Recipe" },
+    { id: "credits", label: "Credits" },
+  ];
 
   return (
-    <div className="page game-page">
+    <div className="page game-page game-page-v2">
       <p className="crumbs">
         <Link to="/gallery">← Gallery</Link>
       </p>
@@ -607,7 +661,7 @@ export function GamePage({ api, levels }: { api: GalleryApi; levels?: LevelSette
         ) : (
           <div className="hero-cover">
             <Cover url={page.coverUrl} title={page.title} big />
-            <button type="button" className="play-big" onClick={() => play(page.playUrl)}>
+            <button type="button" className="play-big" data-testid="play" onClick={() => play(page.playUrl)}>
               ▶ Play
             </button>
           </div>
@@ -615,19 +669,27 @@ export function GamePage({ api, levels }: { api: GalleryApi; levels?: LevelSette
         <div className="hero-text">
           <h1>{page.title}</h1>
           <p className="lead">{page.pitch}</p>
-          <div className="row">
+          <Makers names={page.makers} testId="hero-makers" />
+          <p className="game-proof">
+            {page.loved !== undefined && <span className="proof-loved">{page.loved}% loved</span>}
+            {!!page.friendsPlayed && (
+              <span>
+                {page.friendsPlayed} {page.friendsPlayed === 1 ? "friend" : "friends"} played
+              </span>
+            )}
+            {page.kit && <span className="tag">{kitLabel(page.kit) ?? page.kit}</span>}
             {page.genre && <span className="tag">{page.genre}</span>}
             {page.tags.map((t) => (
               <span key={t} className="badge">
                 {t}
               </span>
             ))}
-          </div>
+          </p>
           <Stats g={page} />
           <div className="row actions-row">
             {page.remixUrl && (
-              <a className="button" href={page.remixUrl}>
-                Remix
+              <a className="button big remix-cta" href={page.remixUrl} data-testid="remix-with-friends">
+                Remix with friends
               </a>
             )}
             {page.downloadUrl && (
@@ -659,17 +721,15 @@ export function GamePage({ api, levels }: { api: GalleryApi; levels?: LevelSette
         </div>
       </div>
 
-      <div className="tabs game-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === "about"} onClick={() => setTab("about")}>
-          About
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "recipe"} onClick={() => setTab("recipe")}>
-          Recipe
-        </button>
+      <div className="tabs game-tabs" role="tablist" aria-label="About this game">
+        {tabs.map((t) => (
+          <button key={t.id} type="button" role="tab" id={`game-tab-${t.id}`} aria-selected={tab === t.id} aria-controls={`game-panel-${t.id}`} data-testid={`tab-${t.id}`} onClick={() => setTab(t.id)}>
+            {t.label}
+          </button>
+        ))}
       </div>
-      {tab === "about" ? (
-        <div role="tabpanel" aria-label="About">
-          <Credits page={page} />
+      {tab === "about" && (
+        <div role="tabpanel" id="game-panel-about" aria-labelledby="game-tab-about" aria-label="About">
           <section className="section" aria-label="Versions">
             <h2>Versions</h2>
             <ul className="versions">
@@ -686,9 +746,15 @@ export function GamePage({ api, levels }: { api: GalleryApi; levels?: LevelSette
           </section>
           <GameLicences key={slug} load={() => api.recipe(slug, { k, seat }).then((r) => r.assets)} />
         </div>
-      ) : (
-        <div role="tabpanel" aria-label="Recipe">
+      )}
+      {tab === "recipe" && (
+        <div role="tabpanel" id="game-panel-recipe" aria-labelledby="game-tab-recipe" aria-label="Recipe">
           {recipe ? <RecipeView recipe={recipe} /> : <p>Loading the recipe…</p>}
+        </div>
+      )}
+      {tab === "credits" && (
+        <div role="tabpanel" id="game-panel-credits" aria-labelledby="game-tab-credits" aria-label="Credits tab">
+          <Credits page={page} />
         </div>
       )}
     </div>
