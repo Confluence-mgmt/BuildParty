@@ -23,7 +23,7 @@ import type { PartyGame } from "@buildparty/protocol";
 import { GameManager, LocalGameHost, PortPool } from "../../gamehost/src/index.ts";
 import { freeRange, Player } from "../../gamehost/tests/helpers.ts";
 import { Browser } from "../../auth/tests/helpers.ts";
-import { ticketKey, Tickets } from "../../auth/src/index.ts";
+import { ticketKey, Tickets, worldSigningKey } from "../../auth/src/index.ts";
 import { partyAgents } from "../src/agents.ts";
 import { MAX_MEMBER_TOKENS, Store } from "../src/db.ts";
 import { createPartyServer, type PartyServer } from "../src/server.ts";
@@ -282,7 +282,10 @@ test("i: forged, expired, unbound, revoked or another party's tickets are refuse
   const src = store.tickets.verify(good, p.partyId);
   assert.ok(src.ok && src.ticket.source, "bound to the token it came from");
   const source = src.ok ? src.ticket.source : "";
-  const expired = new Tickets(ticketKey(store.sqlite), () => Date.now() - 13 * 3600_000).issue(p.partyId, mid, undefined, source).ticket;
+  const expired = new Tickets(ticketKey(store.sqlite), () => Date.now() - 13 * 3600_000, worldSigningKey(store.sqlite)).issue(p.partyId, mid, undefined, source).ticket;
+  // T-26c (spot-check of PRs 67/68, finding 4): a real ticket from the host token's source for someone other than the host.
+  const hostTokenOtherMember = store.tickets.issue(p.partyId, "m_someone_else", undefined, source).ticket;
+  assert.equal(store.tickets.verify(hostTokenOtherMember, p.partyId).ok, true, "signed and live: only the host binding refuses it");
   const forgedKey = new Tickets(Buffer.alloc(32, 7)).issue(p.partyId, mid, undefined, source).ticket;
   const [head, payload] = good.split(".");
   const tampered = `${head}.${Buffer.from(JSON.stringify({ p: p.partyId, m: "m_someone_else", e: 9_999_999_999, s: source })).toString("base64url")}.${good.split(".")[2]}`;
@@ -296,7 +299,9 @@ test("i: forged, expired, unbound, revoked or another party's tickets are refuse
   const noUsePayload = Buffer.from(JSON.stringify({ p: p.partyId, m: mid, e: 9_999_999_999, s: source })).toString("base64url");
   const noUse = `bpt1.${noUsePayload}.${createHmac("sha256", ticketKey(store.sqlite)).update("ticket").update("\0").update(noUsePayload).digest("base64url")}`;
   assert.equal(store.tickets.verify(noUse).ok, false);
-  const bad = { expired, forgedKey, tampered, otherParty, unbound, wrongSource, respelt, noUse, junk: "bpt1.x.y" };
+  const bad = { expired, forgedKey, tampered, otherParty, unbound, wrongSource, respelt, noUse, hostTokenOtherMember, junk: "bpt1.x.y" };
+  assert.equal(store.playTicket(p.partyId, hostTokenOtherMember), false);
+  assert.equal(store.worldSeat(p.partyId, hostTokenOtherMember), undefined);
   assert.equal(store.tickets.verify(expired, p.partyId).ok, false);
 
   // Member routes take the member's token, never a ticket (tickets travel in URLs).

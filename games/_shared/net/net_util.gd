@@ -18,18 +18,30 @@ const MAX_AUTH_BYTES := 4096
 ## check_auth's only success value.
 const AUTH_OK := "ok"
 ## T-32a world tickets (server/auth/src/ticket.ts, never changed here):
-## `bpt1.<payload>.<mac>`, both base64url; payload JSON {p: party id,
-## m: member id, e: expiry epoch s, s: source, u: "world" | "build"}; mac =
-## HMAC-SHA256(key, "ticket" + NUL + payload).
+## `bpt1.<payload>.<sig>`, both base64url; payload JSON {p: party id,
+## m: member id, e: expiry epoch s, s: source, u: "world" | "build"}.
+## T-26c: sig = RSA PKCS#1 v1.5 over SHA-256("ticket" + NUL + payload), made
+## by the party server's private key; a game server holds only the public key,
+## so game code can check a seat but never make one.
 const TICKET_PREFIX := "bpt1."
 const TICKET_MAX_BYTES := 1024
 ## The only kind a game server takes (a "build" ticket opens play links, not seats).
 const TICKET_USE := "world"
 ## Longest member id a ticket may carry (same rule as the kits' saves).
 const MAX_MEMBER_ID := 64
-## Env var the game host puts the verifying key in (base64url). Never on the
-## command line (other processes can read it) and never in an export.
+## Env var the game host puts the verifying key in (base64url of a PEM public
+## key). Never on the command line and never in an export.
 const TICKET_KEY_ENV := "BP_WORLD_KEY"
+## T-26c: the longest life the party server gives a world ticket, plus clock
+## slack (server/auth WORLD_TICKET_TTL_SECONDS + WORLD_TICKET_SKEW_SECONDS):
+## a ticket claiming more was not made by it.
+const WORLD_TICKET_MAX_LIFE_S := 120 + 60
+## Host-only override of that limit, in seconds (tests whose clients keep one
+## ticket for a long session). Read once and unset, like the key.
+const TICKET_MAX_LIFE_ENV := "BP_WORLD_TICKET_MAX_S"
+## RSA-2048 signatures are 256 bytes.
+const TICKET_SIG_BYTES := 256
+const PEM_PUBLIC_BEGIN := "-----BEGIN PUBLIC KEY-----"
 
 
 ## Parses command-line user args (after `--`). Known flags:
@@ -259,7 +271,7 @@ static func check_auth(expected: String, payload: PackedByteArray) -> String:
 ##   local play and tests only); "member" is "" (Net names the player).
 ## now: epoch seconds (tests pass a fixed time).
 static func check_join(expected: String, payload: PackedByteArray, key: PackedByteArray = PackedByteArray(),
-		party: String = "", now: int = -1) -> Dictionary:
+		party: String = "", now: int = -1, max_life: int = WORLD_TICKET_MAX_LIFE_S) -> Dictionary:
 	if payload.size() > MAX_AUTH_BYTES:
 		return _auth_fail("auth too large")
 	var json := JSON.new()
@@ -275,7 +287,7 @@ static func check_join(expected: String, payload: PackedByteArray, key: PackedBy
 		var ticket = data.get("ticket")
 		if typeof(ticket) != TYPE_STRING or String(ticket).is_empty():
 			return _auth_fail("no ticket")
-		var t := verify_ticket(key, ticket, party, now)
+		var t := verify_ticket(key, ticket, party, now, max_life)
 		if not t.ok:
 			return _auth_fail(t.reason)
 		return {"ok": true, "reason": AUTH_OK, "member": t.member}
@@ -291,15 +303,18 @@ static func _auth_fail(reason: String) -> Dictionary:
 	return {"ok": false, "reason": reason, "member": ""}
 
 
-## Verifies a T-32a world ticket with the party server's key: the exact
-## signature spelling, then kind "world", expiry and party. Returns {"ok",
-## "reason" (malformed, bad-signature, not-a-world-ticket, expired,
-## wrong-party, bad-member, no-party), "member", "expires"}. The payload is
-## decoded only after its signature checks out.
-static func verify_ticket(key: PackedByteArray, ticket: String, party: String, now: int = -1) -> Dictionary:
+## Verifies a T-32a world ticket with the party server's public key (PEM
+## bytes, from ticket_key_from_env): the exact signature spelling, then kind
+## "world", expiry (and no longer life than the server gives) and party.
+## Returns {"ok", "reason" (malformed, bad-signature, not-a-world-ticket,
+## expired, too-long, wrong-party, bad-member, no-party), "member", "expires"}.
+## The payload is decoded only after its signature checks out.
+static func verify_ticket(key: PackedByteArray, ticket: String, party: String, now: int = -1,
+		max_life: int = WORLD_TICKET_MAX_LIFE_S) -> Dictionary:
 	var fail := func(reason: String) -> Dictionary:
 		return {"ok": false, "reason": reason, "member": "", "expires": 0}
-	if key.size() < 16:
+	var public_key := _public_key(key)
+	if public_key == null:
 		return fail.call("no key")
 	if party.is_empty():
 		return fail.call("no-party")  # a server with a key but no --party takes nobody
@@ -308,9 +323,9 @@ static func verify_ticket(key: PackedByteArray, ticket: String, party: String, n
 	var parts := ticket.substr(TICKET_PREFIX.length()).split(".")
 	if parts.size() != 2 or parts[0].is_empty() or parts[1].is_empty():
 		return fail.call("malformed")
-	if not is_base64url(parts[0]) or not is_base64url(parts[1]):
+	if not is_base64url(parts[0]):
 		return fail.call("malformed")
-	if not tokens_equal(ticket_mac(key, parts[0]), parts[1]):
+	if not ticket_signed(public_key, parts[0], parts[1]):
 		return fail.call("bad-signature")
 	var json := JSON.new()
 	if json.parse(base64url_decode(parts[0]).get_string_from_utf8()) != OK or typeof(json.data) != TYPE_DICTIONARY:
@@ -326,6 +341,8 @@ static func verify_ticket(key: PackedByteArray, ticket: String, party: String, n
 	var t := now if now >= 0 else int(Time.get_unix_time_from_system())
 	if float(e) <= float(t):
 		return fail.call("expired")
+	if float(e) > float(t + max_life):
+		return fail.call("too-long")
 	if not tokens_equal(String(p), party):
 		return fail.call("wrong-party")
 	if not is_member_id(String(m)):
@@ -333,15 +350,35 @@ static func verify_ticket(key: PackedByteArray, ticket: String, party: String, n
 	return {"ok": true, "reason": AUTH_OK, "member": String(m), "expires": int(e)}
 
 
-## base64url (no padding) of HMAC-SHA256(key, "ticket" + NUL + payload), as
-## server/auth/src/ticket.ts signs world tickets.
-static func ticket_mac(key: PackedByteArray, payload: String) -> String:
-	var ctx := HMACContext.new()
-	ctx.start(HashingContext.HASH_SHA256, key)
+## True when sig (base64url, exact spelling) is the server's RSA signature of
+## "ticket" + NUL + payload, as server/auth/src/ticket.ts signs world tickets.
+static func ticket_signed(public_key: CryptoKey, payload: String, sig: String) -> bool:
+	if public_key == null or not is_base64url(sig):
+		return false
+	var raw := base64url_decode(sig)
+	# Only the exact spelling (lax decoders forgive extra characters), and only an
+	# RSA-2048-sized signature (anything else makes the engine log an error).
+	if raw.size() != TICKET_SIG_BYTES or base64url_encode(raw) != sig:
+		return false
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
 	ctx.update("ticket".to_utf8_buffer())
 	ctx.update(PackedByteArray([0]))
 	ctx.update(payload.to_utf8_buffer())
-	return base64url_encode(ctx.finish())
+	return Crypto.new().verify(HashingContext.HASH_SHA256, ctx.finish(), raw, public_key)
+
+
+## The public key in PEM bytes, or null (also for a private key: a world must never hold one).
+static func _public_key(pem: PackedByteArray) -> CryptoKey:
+	# Check the header bytes first: decoding random bytes as text makes the engine log errors.
+	var begin := PEM_PUBLIC_BEGIN.to_utf8_buffer()
+	if pem.size() < begin.size() + 32 or pem.slice(0, begin.size()) != begin:
+		return null
+	var text := pem.get_string_from_utf8()
+	var k := CryptoKey.new()
+	if k.load_from_string(text, true) != OK:
+		return null
+	return k
 
 
 static func base64url_encode(raw: PackedByteArray) -> String:
@@ -368,13 +405,24 @@ static func is_base64url(text: String) -> bool:
 	return true
 
 
-## The verifying key from the game host's env var (base64url), or empty.
+## The longest world-ticket life from the host's env var (whole seconds, 1 s to
+## 7 days), else WORLD_TICKET_MAX_LIFE_S.
+static func max_life_from_env(value: String) -> int:
+	var v := value.strip_edges()
+	if not v.is_valid_int():
+		return WORLD_TICKET_MAX_LIFE_S
+	var n := v.to_int()
+	return n if n >= 1 and n <= 7 * 86400 else WORLD_TICKET_MAX_LIFE_S
+
+
+## The verifying key from the game host's env var (base64url of a PEM public
+## key), as PEM bytes, or empty when it is not a usable public key.
 static func ticket_key_from_env(value: String) -> PackedByteArray:
 	var v := value.strip_edges()
 	if not is_base64url(v):
 		return PackedByteArray()
 	var key := base64url_decode(v)
-	return key if key.size() >= 16 else PackedByteArray()
+	return key if _public_key(key) != null else PackedByteArray()
 
 
 ## A member id the server can key saves by: 1 to 64 letters, digits and
