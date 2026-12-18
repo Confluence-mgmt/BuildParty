@@ -12,7 +12,7 @@ UI-3: Board canvas and style vote with hidden, timed vote sessions (M6 wave 2, h
 - UI-4 and UI-8: start a Board vote with the `startVote` action; read
   `board.vote` for the bar; reuse `VoteBar`.
 
-## Handoff (Dec 18)
+### Handoff (Dec 18)
 
 - **State:** PR #107 (branch `claude/project-thread-o6ls36`), auto-merge (squash) on.
   Reviewer re-review: APPROVE. CI was fully green on dd1c6fe. After merging main
