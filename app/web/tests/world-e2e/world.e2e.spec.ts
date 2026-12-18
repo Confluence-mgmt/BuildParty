@@ -445,9 +445,9 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
       const question = (await vote.locator(".question").innerText()).trim();
       for (const p of all) {
         await tab(p, "Board");
-        const v = p.page.getByRole("region", { name: REALIZE_VOTE });
-        if (!(await v.isVisible())) continue;
-        if ((await v.locator(".question").innerText()).trim() !== question) continue;
+        // Wait for this friend's page to reach the same question: the host's page can be one patch ahead.
+        const v = p.page.getByRole("region", { name: REALIZE_VOTE }).filter({ has: p.page.locator(".question", { hasText: question }) });
+        if (!(await v.waitFor({ timeout: 15_000 }).then(() => true, () => false))) continue;
         await v.getByRole("button", { name: REALIZE_PICK_A }).click();
       }
       await expect(ana.page.getByRole("region", { name: REALIZE_VOTE }).locator(".question").filter({ hasText: question })).toHaveCount(0, { timeout: 30_000 });
