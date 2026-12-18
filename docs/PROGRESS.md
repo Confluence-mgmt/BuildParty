@@ -2760,6 +2760,7 @@ UI-3: Board canvas and style vote with hidden, timed vote sessions (M6 wave 2, h
   are gone).
 - UI-4 and UI-8: start a Board vote with the `startVote` action; read
   `board.vote` for the bar; reuse `VoteBar`.
+
 <!-- docs/progress/UI-6.md -->
 
 ## UI-6: landing, gallery, remix pages, admin restyle
