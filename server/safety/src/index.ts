@@ -5,3 +5,4 @@ export { ClaudeSafetyClassifier, FakeSafetyClassifier, NoModelClassifier, Classi
 export { SafetyStore, SAFETY_DDL, REPORT_REASONS, REPORT_REASON_LABEL, type ReportReason, type GameState, type AdminAction, type AuditEntry, type AuditStatus, type Report, type ReportSource } from "./store.ts";
 export { CATEGORIES, CATEGORY_LABEL, policyText, type Category } from "./policy.ts";
 export * from "./levels.ts";
+export { licenceIssues, privateOnly, UPLOADS_DIR, LIBRARY_DIR, type LicenceIssue } from "./licence.ts";
