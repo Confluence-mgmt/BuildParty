@@ -935,6 +935,45 @@ If it is red again on the same Godot crash, it is the T-15d flaky area: open
 a flake task and do not re-run again. If it has merged, tell those four PRs'
 workers to merge main once, then only when `mergeable_state` is `dirty`.
 
+<!-- docs/progress/T-15i.md -->
+
+## T-15i: guard main and give urgent CI runs every runner
+
+### Done
+
+T-15i (T-15i PR): a red main no longer leaves the fix PR queued behind
+doomed runs. `main-guard.yml` runs the fast checks (docs, lint, test shard
+`py`) on every push to `main`; on failure, or when the full `ci` on `main`
+fails twice (one re-run of its failed jobs rules out a flake), it cancels
+every open PR's `ci` run and opens one `main-red` issue with the failing
+check and a log excerpt. When main is green again it closes the issue and
+dispatches a fresh `ci` (on the PR's new merge commit, via new `ci.yml`
+dispatch inputs) for every held PR and every PR that failed while red.
+The `priority` label (`ci-priority.yml`) cancels every other PR's run and
+restarts them when the priority PR is done. Runbook in
+`docs/features/ci.md` "Main guard and priority"; decision 0015i.
+`tests/test_main_guard.py` covers it against a fake GitHub API.
+
+### Handoff (Dec 18)
+
+- **State (06:45 UTC):** PR 116 open, auto-merge (squash) on. First run
+  failed only `test (1)`: `tests/test_ci_speed.py` flagged a docs path
+  named in `scripts/ci/ci_hold.py`; fixed in 266f56f. Label `priority`
+  exists; `main-red` and `ci-priority` labels are created on first use.
+- **Verify the first time main goes red:** the `main-guard` run on that
+  push fails, an issue "main is red: CI on open PRs is held" (label
+  `main-red`) lists the held PRs, and the PRs' `ci` runs show cancelled.
+  After the fix merges, the next `main-guard` run closes the issue with a
+  "Restarted ci on: #..." comment, and each listed PR gets a
+  `workflow_dispatch` `ci` run whose `ci` check lands on the PR head.
+- **Gotchas:** a restart run is its own concurrency group (not cancelled
+  by a later push to the PR). The cancelled run's red `ci` check stays
+  until the restart's green one replaces it. If the dispatch check does
+  not satisfy the ruleset, restart by merging main into the PR and record
+  it here. Code must not name `docs/features/...` paths (change-filter test).
+- **First step on resume:** check PR 116 merged; if not, read its failing
+  job log and fix only that.
+
 <!-- docs/progress/T-16.md -->
 
 ## T-16: playtest feedback loop and version rollback
