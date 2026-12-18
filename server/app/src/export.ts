@@ -36,6 +36,34 @@ export interface ExportDeps {
   concurrent?: number;
 }
 
+export type DownloadAccess = { ok: true; party: boolean; partyId: string } | { ok: false; error: string };
+
+/**
+ * Who may download game `id` (the project here, T-45's desktop builds too):
+ * the party that made it (party id plus a host or member token as Bearer), or
+ * anyone `allow` lets in (T-29: a public or link game at a published version).
+ * Only a party linked to the game learns more than "not allowed" (not even
+ * whether it exists).
+ */
+export async function downloadAccess(d: Pick<ExportDeps, "store" | "games" | "ensureRoom" | "allow">, req: Request, id: string): Promise<DownloadAccess> {
+  const partyId = typeof req.query.party === "string" ? req.query.party : "";
+  const h = req.get("authorization") ?? "";
+  const token = h.startsWith("Bearer ") ? h.slice(7).trim() : "";
+  const exists = d.games.exists(id);
+  const publicOk = exists && (d.allow?.(id, req) ?? false);
+  const member = !!partyId && !!token && d.store.hasParty(partyId) && d.store.isSeat(partyId, token);
+  const refused: DownloadAccess = { ok: false, error: "only the party that made this game can download it" };
+  if (!publicOk && (!member || !exists)) return refused;
+  let party = false;
+  if (member && exists) {
+    const worked = (d.games.meta(id).parties ?? []).includes(partyId);
+    const room = worked ? undefined : await d.ensureRoom(partyId);
+    party = worked || (room?.party.state.party.gameSlug === id && !(d.games.meta(id).parties ?? []).length);
+  }
+  if (!party && !publicOk) return refused;
+  return { ok: true, party, partyId };
+}
+
 export function mountExport(app: express.Application, d: ExportDeps): void {
   const limit = new RateLimiter((d.perMinute ?? 6) / 60, d.perMinute ?? 6);
   const maxRunning = d.concurrent ?? 2;
@@ -44,23 +72,9 @@ export function mountExport(app: express.Application, d: ExportDeps): void {
     const id = String(req.params.id);
     const version = req.query.version === undefined ? undefined : String(req.query.version);
     if (!GAME_ID.test(id) || (version !== undefined && version !== "main" && !VERSION.test(version))) return void res.status(400).json({ error: "bad game id or version" });
-    const partyId = typeof req.query.party === "string" ? req.query.party : "";
-    const h = req.get("authorization") ?? "";
-    const token = h.startsWith("Bearer ") ? h.slice(7).trim() : "";
-    const exists = d.games.exists(id);
-    const publicOk = exists && (d.allow?.(id, req) ?? false);
-    const member = !!partyId && !!token && d.store.hasParty(partyId) && d.store.isSeat(partyId, token);
-    // Only a party linked to the game learns more than 403 (not even whether it exists).
-    const refuse = () => void res.status(403).json({ error: "only the party that made this game can download it" });
-    if (!publicOk && (!member || !exists)) return refuse();
-    let party = false;
-    if (member && exists) {
-      const worked = (d.games.meta(id).parties ?? []).includes(partyId);
-      const room = worked ? undefined : await d.ensureRoom(partyId);
-      party = worked || (room?.party.state.party.gameSlug === id && !(d.games.meta(id).parties ?? []).length);
-    }
-    const ok = party || publicOk;
-    if (!ok) return void res.status(403).json({ error: "only the party that made this game can download it" });
+    const access = await downloadAccess(d, req, id);
+    if (!access.ok) return void res.status(403).json({ error: access.error });
+    const { party, partyId } = access;
     if (!limit.take(partyId || req.ip || "?")) return void res.status(429).json({ error: "too many downloads, try again in a minute" });
     if (running >= maxRunning) return void res.status(503).json({ error: "the server is busy making other downloads, try again in a minute" });
     running++;

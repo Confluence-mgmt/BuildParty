@@ -12,6 +12,7 @@ import { partyAgents } from "./agents.ts";
 import { assetCover, worldScreenshot } from "./gallery.ts";
 import { LiveWorlds } from "./live.ts";
 import { playBuilderFromEnv } from "./webbuild.ts";
+import { desktopFromEnv } from "./desktop.ts";
 import { adoptFolders, GameStore, objectStoreFromEnv, storeProjects } from "../../gamestore/src/index.ts";
 import { pathsFromEnv, restoreOnBoot, startBackupsFromEnv } from "../../backup/src/index.ts";
 import type { AgentDeps } from "./agents.ts";
@@ -69,6 +70,8 @@ export async function startApp(overrides: AppOverrides = {}): Promise<{ port: nu
     gameStore,
     agents: (store) => partyAgents({ config, store, gameStore, live, ...overrides, builder }),
     live,
+    // T-45: desktop downloads when GODOT and the desktop export templates are on this machine.
+    desktop: desktopFromEnv(process.env, join(dataDir, "desktop-builds"), (l) => console.log(`[buildparty] ${l}`)),
     // T-30 remix: "is it published" comes from the gallery (T-29); a save is copied for "start from their world".
     remix: { worlds },
     // T-27 My games: last played = the newest world of the party (T-24).

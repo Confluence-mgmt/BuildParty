@@ -26,6 +26,7 @@
  */
 import type { GameStore } from "../../gamestore/src/index.ts";
 import { mountExport } from "./export.ts";
+import { desktopLinks, mountDesktop, type DesktopExporter } from "./desktop.ts";
 import { createGallery, scrubFile, splitPlayTicket, type Gallery, type GalleryDeps } from "../../gallery/src/index.ts";
 import { clientAddress, isTicket, parseTrustedProxy, WORLD_TICKET_TTL_SECONDS } from "../../auth/src/index.ts";
 import { existsSync } from "node:fs";
@@ -159,6 +160,12 @@ export interface PartyServerOptions {
    * LiveWorlds to the agents (src/agents.ts) and the local game host.
    */
   live?: LiveWorlds;
+  /**
+   * T-45: desktop downloads (Windows, Linux, macOS unsigned) of Godot games, on
+   * the gallery page and for the party. Off when absent (boot.ts turns it on
+   * when GODOT and the desktop export templates are there).
+   */
+  desktop?: { exporter: DesktopExporter; buildsDir?: string };
   /** T-31: what moderation calls on the gallery (T-29) to hide or unpublish, and game titles and owners for the admin queue. */
   moderation?: { gallery?: GalleryControl; describe?: (gameId: string) => GameInfo | undefined };
 }
@@ -268,6 +275,17 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
         alert: (slug, version, note) => safety.alert(slug, `${version}: ${note}`),
         // T-30: the game page's Remix button opens the remix page at the published version.
         remixUrl: opts.remix ? (slug, version) => `/remix/${encodeURIComponent(slug)}?version=${encodeURIComponent(version)}` : undefined,
+        // T-45: desktop builds of Godot games (a version with a project.godot).
+        desktopLinks: opts.desktop
+          ? (slug, version, k) => {
+              try {
+                opts.gameStore!.read(slug, "project.godot", version);
+              } catch {
+                return undefined;
+              }
+              return desktopLinks(slug, version, k);
+            }
+          : undefined,
         ...opts.gallery,
       })
     : undefined;
@@ -408,6 +426,17 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
           publicRecipe: (_path, body) => scrubFile(body),
           creditLive: published ? (l) => linkLive(g, l, published) : undefined,
         });
+        if (opts.desktop) {
+          mountDesktop(app, {
+            store,
+            games: g,
+            ensureRoom,
+            allow: gallery ? (id, req) => gallery.allowExport(id, req) : undefined,
+            exporter: opts.desktop.exporter,
+            buildsDir: opts.desktop.buildsDir ?? join(config.gamesDir, "..", "desktop-builds"),
+            log: (l) => console.log(`[buildparty] ${l}`),
+          });
+        }
       }
       app.use(express.json({ limit: "16kb" }));
       // T-20b: patch files for the worlds' Reload addon, members only.

@@ -5,7 +5,8 @@
 Hosts publish a game version as private, link-only or public. The gallery
 lists public games (search, sort by new, plays or remixes, genre, content
 level); each game page plays the real build in place and shows credits,
-versions, the recipe, Remix, Download and Report.
+versions, the recipe, Remix, Download, Desktop download (Windows, Linux,
+macOS unsigned; T-45, [Steam and desktop builds](steam.md)) and Report.
 
 ## How it works
 

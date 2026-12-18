@@ -72,6 +72,13 @@
       "use": "Roblox games run on Roblox under Roblox's own terms; groups publish with their own Roblox account. Not a licence we grant or redistribute.",
       "status": "planned (T-37)",
       "platform": true
+    },
+    {
+      "name": "GodotSteam (GDExtension)",
+      "license": "MIT",
+      "url": "https://codeberg.org/godotsteam/godotsteam",
+      "use": "Optional Steamworks API for Godot games (achievements, overlay, lobbies). Off by default (BP_GODOTSTEAM=1, decision 0045); the server copies its own vetted copy into an export, never a party's.",
+      "status": "planned (T-45 flag, off)"
     }
   ]
 }

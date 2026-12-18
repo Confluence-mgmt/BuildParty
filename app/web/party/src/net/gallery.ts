@@ -36,6 +36,15 @@ export interface AssetCredits {
   sources: string[];
 }
 
+/** T-45: a desktop build of a published version (Windows, Linux, macOS unsigned). */
+export interface DesktopLink {
+  platform: string;
+  label: string;
+  url: string;
+  unsigned: boolean;
+  note?: string;
+}
+
 export interface GamePage extends GameCard {
   version: string;
   versions: { version: string; at: number; playUrl: string; current: boolean }[];
@@ -45,6 +54,8 @@ export interface GamePage extends GameCard {
   assetCredits?: AssetCredits;
   /** Not for private games (their party downloads them with party tokens). */
   downloadUrl?: string;
+  /** T-45: only Godot games, only on servers that make desktop builds, never private games. */
+  desktopDownloads?: DesktopLink[];
   remixUrl?: string;
   canReport: boolean;
   canEdit: boolean;

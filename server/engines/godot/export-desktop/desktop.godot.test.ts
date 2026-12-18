@@ -50,6 +50,13 @@ describe("desktop export on real Godot (T-45)", { skip: !ON && "set BP_DESKTOP_E
     assert.equal(existsSync(join(out, "linux", "smoke.pck")), false, "the pack is embedded");
   });
 
+  it("ships Godot's licence next to every build", () => {
+    for (const p of m.platforms) {
+      assert.match(readFileSync(join(out, p.dir, "GODOT-LICENSE.txt"), "utf8"), /Godot Engine contributors/);
+      assert.ok(p.files.some((f) => f.path === "GODOT-LICENSE.txt"), p.id);
+    }
+  });
+
   it("leaves a universal macOS .app", () => {
     const app = join(out, "macos", "smoke.app");
     assert.ok(existsSync(join(app, "Contents", "Info.plist")));

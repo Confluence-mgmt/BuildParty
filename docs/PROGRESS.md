@@ -1943,11 +1943,25 @@ T-43 (T-43 PR): M5 wave 2: onboarding and first-run polish in `app/web` ([task](
 
 ## T-45: Steam-ready desktop exports (upload off until Mike's keys)
 
-### In progress
+### Done
 
-T-45 (M5 wave 3, [task](tasks/T-45-steam-desktop.md)): desktop exports
-for Godot games (Windows, Linux, macOS unsigned), SteamPipe layout (dry),
-gallery "Desktop download". Task file committed first; tests next.
+T-45 (T-45 PR): M5 wave 3: Godot games build for the desktop and are laid out for Steam ([task](tasks/T-45-steam-desktop.md), decision 0045, [feature page](features/steam.md)). `GodotAdapter.export(game, "desktop", out)` (`server/engines/godot/export-desktop/`): server-owned presets (stock templates, party preset never read), Windows x86_64 and Linux x86_64 with the pack embedded, macOS universal `.app` (ad-hoc signature only, not notarized, labelled unsigned), the T-26b project check and the Web export's isolation, per-platform folders and zips (exec bits kept), `desktop.json` with SHA-256, Godot's licence next to every build. `tools/steam/`: SteamPipe layout (`app_build`/`depot_build` VDFs from the game's title and version; dry = Preview and placeholder ids) and `upload.sh` (steamcmd with a saved login token only when every Steam variable exists; otherwise SKIP). GodotSteam (MIT GDExtension, stock templates, no custom engine) behind `BP_GODOTSTEAM=1`, off. Gallery and party "Desktop download" (`GET /games/:id/desktop/:platform`, same access as the project download, built once per commit, one at a time). CI job `desktop-export` in `ci`: platformer kit exported for Windows, Linux and macOS, Linux build headless 5 s with no errors, a frame from the exported build, dry SteamPipe layout, upload skips.
+
+**Mike:** Steam app id, depots, builder account (`STEAM_APP_ID`, `STEAM_DEPOT_WINDOWS|LINUX|MACOS`, `STEAM_BUILDER_USER`, `STEAM_CONFIG_VDF`); Apple account for macOS signing. Both parked in [launch.md](launch.md) "Needs Mike".
+
+### Notes for the next worker
+
+- Export a game: `cd server/engines && GODOT=... node --import tsx godot/export-desktop/cli.ts <game> <out>`;
+  templates with `scripts/ci/install-godot.sh --desktop-templates` (~25 s for all three platforms).
+- `make desktop-test` = the `desktop-export` job; `make steam-test` is in `make test`.
+- When T-26c merges: switch `export-desktop/run.ts` to `runGodot("export", ...)`
+  like `webexport.ts`, and import `godotEnv`/`checkPartyProject` from `server/sandbox`.
+- The Docker image has no desktop templates yet, so hosted desktop downloads
+  are off until a deploy task adds `install-godot.sh --desktop-templates` (~300 MB).
+- A real Steam upload needs a manual workflow in a protected environment
+  with the Steam secrets (never `ci`); `tools/steam/README.md` has Mike's steps.
+- GodotSteam on: pin and vet a GodotSteam GDExtension copy into
+  `BP_GODOTSTEAM_DIR` (SHA-256), then the game-side API (achievements, overlay).
 
 <!-- docs/progress/T-48.md -->
 

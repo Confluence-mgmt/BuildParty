@@ -41,6 +41,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [Realize](features/realize.md)
 - [Remix](features/remix.md)
 - [Safety](features/safety.md)
+- [Steam and desktop builds](features/steam.md)
 - [Usage (was budget)](features/usage.md)
 
 ## Work records

@@ -44,7 +44,13 @@ let benMemberToken = "";
 const friends: Friend[] = [];
 
 function start() {
-  app = createPartyServer(config, { games: null, gameStore: games, gallery: { checks, remixUrl: (s, v) => `/remix/${s}?version=${v}`, generateCover: assetCover({ providers: [] }) } });
+  app = createPartyServer(config, {
+    games: null,
+    gameStore: games,
+    gallery: { checks, remixUrl: (s, v) => `/remix/${s}?version=${v}`, generateCover: assetCover({ providers: [] }) },
+    // T-45: desktop builds on (a stand-in exporter: only access and links are tested here, see desktop.test.ts).
+    desktop: { exporter: { desktop: async () => ({ ok: false, detail: "no Godot in this test" }) }, buildsDir: join(config.gamesDir, "..", "desktop-builds") },
+  });
   return app.listen();
 }
 
@@ -183,6 +189,13 @@ test("publish: only a host account, only a built version, checks block, then it 
   const zip = await anon(g.downloadUrl);
   assert.equal(zip.status, 200);
   assert.equal((await anon("/games/glow-caves/export?version=bp-v1")).status, 403, "only the published version");
+  // T-45: Desktop download for Windows, Linux and macOS (unsigned), same rule as the project download.
+  assert.deepEqual(
+    g.desktopDownloads.map((d: { platform: string; unsigned: boolean }) => [d.platform, d.unsigned]),
+    [["windows", false], ["linux", false], ["macos", true]],
+  );
+  assert.equal((await anon(g.desktopDownloads[1].url)).status, 202, "anyone may start the public version's desktop build");
+  assert.equal((await anon("/games/glow-caves/desktop/linux?version=bp-v1")).status, 403, "only the published version");
 });
 
 test("visibility matrix: private, link and public for logged-out, guest, stranger, maker, owner and admin", async () => {
@@ -240,6 +253,9 @@ test("visibility matrix: private, link and public for logged-out, guest, strange
   assert.equal((await anon(`/games/secret-game/export?version=bp-v2`)).status, 403);
   // A private game has no Remix button and no Download link.
   assert.equal((await ana.req("GET", "/api/gallery/secret-game")).json.game.downloadUrl, undefined);
+  assert.equal((await ana.req("GET", "/api/gallery/secret-game")).json.game.desktopDownloads, undefined);
+  assert.equal((await anon(`/games/link-game/desktop/windows?version=bp-v2`)).status, 403);
+  assert.equal((await anon(`/games/secret-game/desktop/windows?version=bp-v2`)).status, 403);
   assert.equal((await ana.req("GET", "/api/gallery/secret-game")).json.game.remixUrl, undefined);
   // T-30: only public games can be remixed (a link game's slug can be guessed), so a link game has no Remix button either.
   assert.equal((await ana.req("GET", "/api/gallery/link-game")).json.game.remixUrl, undefined);

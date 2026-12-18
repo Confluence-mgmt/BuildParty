@@ -140,6 +140,7 @@ export const ROUTES: RouteEntry[] = [
   { method: "GET", path: "/party-worlds/:partyId/:key/:base/:file", class: "static", auth: "128-bit party web key in path", owner: "T-26", file: "server/app/src/live.ts" },
   // Export (T-28)
   { method: "GET", path: "/games/:id/export", class: "read", auth: "the game's party or gallery rule (6/min per party)", owner: "T-28", file: "server/app/src/export.ts" },
+  { method: "GET", path: "/games/:id/desktop/:platform", class: "read", auth: "the game's party or gallery rule (4 builds/min, one build at a time)", owner: "T-45", file: "server/app/src/desktop.ts" },
   // Remix (T-30)
   { method: "GET", path: "/games/:id/remix-info", class: "read", auth: "public (published games)", owner: "T-30", file: "server/app/src/remix.ts" },
   { method: "POST", path: "/games/:id/remix", class: "write", auth: "public (party-create limit)", owner: "T-30", file: "server/app/src/remix.ts" },

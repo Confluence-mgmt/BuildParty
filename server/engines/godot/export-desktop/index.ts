@@ -87,6 +87,38 @@ export interface DesktopExportResult {
   manifest?: DesktopManifest;
 }
 
+/**
+ * Godot's licence, shipped next to every desktop build (MIT asks for the
+ * notice in copies; tools/licenses/tools.json "Godot export templates").
+ */
+export const GODOT_LICENSE_FILE = "GODOT-LICENSE.txt";
+export const GODOT_LICENSE = `This game was made with Godot Engine (https://godotengine.org/license/).
+
+Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md).
+Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Godot's third-party components and their licences:
+https://github.com/godotengine/godot/blob/master/COPYRIGHT.txt
+`;
+
 /** Only the folder's own `.git` and `build/`, like the Web export. */
 const skipTop = (root: string) => (p: string) => {
   const rel = relative(root, p);
@@ -210,6 +242,7 @@ export async function exportDesktop(godot: string, gameDir: string, out: string,
         if (r.code !== 0 || !existsSync(target)) return fail(`${id}: exit ${r.code}${existsSync(target) ? "" : `, no ${p.output(slug)}`}`, log);
         if (id === "linux") chmodSync(target, 0o755);
         if (id === "macos" && !existsSync(join(target, "Contents", "MacOS"))) return fail("macos: the .app has no Contents/MacOS", log);
+        writeFileSync(join(dir, GODOT_LICENSE_FILE), GODOT_LICENSE);
         builds.push({ id, label: p.label, arch: p.arch, signed: p.signed, ...(p.note ? { note: p.note } : {}), dir: id, executable: p.output(slug), zip: `${slug}-${id}.zip`, zipBytes: 0, zipSha256: "", files: [] });
       }
     } finally {

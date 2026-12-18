@@ -37,10 +37,18 @@ file, with no Roblox account or Studio.
   with Lune; unknown classes fail closed). Export runs every step, and lint
   always uses BuildParty's Selene config. Tools, pins and the mock layer:
   [tools/roblox/README.md](../../tools/roblox/README.md).
+- Godot export targets: `web` and, since T-45, `desktop` (Windows, Linux,
+  macOS unsigned, laid out for Steam): `server/engines/godot/export-desktop/`,
+  see [Steam and desktop builds](steam.md). Its launcher `run.ts` is in the
+  lint's `LAUNCHERS`; nothing outside `godot/` may call `exportDesktop`.
+  The conformance suite skips the desktop export unless `BP_DESKTOP_EXPORT=1`
+  (it runs in the `desktop-export` job).
 - Decisions: [0034](../decisions/0034-m5-engines-prelaunch.md),
-  [0035](../decisions/0035-roblox-toolchain.md). Tasks:
+  [0035](../decisions/0035-roblox-toolchain.md),
+  [0045](../decisions/0045-steam-desktop-exports.md). Tasks:
   [T-34](../tasks/T-34-engine-adapter.md),
-  [T-35](../tasks/T-35-roblox-toolchain.md).
+  [T-35](../tasks/T-35-roblox-toolchain.md),
+  [T-45](../tasks/T-45-steam-desktop.md).
 
 ## How to test it
 

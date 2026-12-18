@@ -21,6 +21,7 @@ import { Markdown } from "../lib/markdown";
 import { GameLicences } from "../../../legal/LegalPages";
 import type { SafetyApi } from "../net/safety";
 import { ErrorPage } from "./ErrorPage";
+import { DesktopDownloads } from "./DesktopDownloads";
 import { isBusy } from "../lib/errors";
 
 /** T-43: what turning a level on means, in one line. */
@@ -641,6 +642,7 @@ export function GamePage({ api, levels }: { api: GalleryApi; levels?: LevelSette
               </button>
             )}
           </div>
+          {page.desktopDownloads && <DesktopDownloads links={page.desktopDownloads} />}
           {note && (
             <p role="status" className="notice">
               {note}
