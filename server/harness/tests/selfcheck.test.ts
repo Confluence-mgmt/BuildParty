@@ -416,3 +416,83 @@ test("blankStat and errorLines", () => {
   assert.equal(blankStat({ width: 100, height: 100, rgb }).likelyBlank, false);
   assert.deepEqual(errorLines("\u001b[31mERROR: boom\u001b[0m\nERROR: 3 resources still in use at exit\nok"), ["ERROR: boom"]);
 });
+
+test("review fixes: memory on the merge-queue path, repair copies are base plus the frozen change, unchanged repairs skip the gates, out-of-turns repairs", async () => {
+  // 1. With submit (no memory folder) the second attempt still reads the first attempt's label.
+  const g = scratchGame();
+  const { cpSync } = await import("node:fs");
+  let gatesRun = 0;
+  const rejectThenAccept: GateRunner = {
+    async run(i: GateInput): Promise<GateReport> {
+      gatesRun++;
+      // A gate run that writes into the copy (as Godot's import or a game would).
+      writeFileSync(join(i.copyDir, "written-by-gates.txt"), "x");
+      const ok = gatesRun > 1;
+      return {
+        accepted: true, gates: [], screenshots: [], usage: { costUsd: 0, turns: 0 },
+        verdict: { pass: ok, score: ok ? 9 : 2, reasons: [], criteria: i.acceptance.map((c) => ({ criterion: c, pass: ok, reason: ok ? "seen" : "not seen" })) },
+      };
+    },
+  };
+  const submit = {
+    async copyBase(dest: string) {
+      cpSync(g.game, dest, { recursive: true });
+      return "v1";
+    },
+    async enqueue() {
+      return { ok: true, merged: true };
+    },
+  };
+  const w1 = new FakeWorker([(t, i) => {
+    if (i.attempt === 2) assert.throws(() => t.read("written-by-gates.txt"), "the gates' writes do not carry into the repair round");
+    t.write("a.txt", `x${i.attempt}`);
+  }]);
+  const r1 = await runHarness({ ...opts(g), taskId: "P-02", mechanic: false, submit }, { lead: new FakeLead(), worker: w1, judge: new FakeJudge(), checks: new FakeChecks(), gates: rejectThenAccept });
+  assert.equal(r1.status, "passed", r1.failureReport);
+  assert.equal(r1.attempts[1].repairOf, 1);
+  assert.match(workerPrompt(w1.calls[1]), /#1 review_fail/);
+  assert.equal(existsSync(join(g.game, ".buildparty/attempts")), false, "no memory written into the live game");
+  assert.deepEqual(r1.attempts[1].changedFiles, ["a.txt"]);
+
+  // 2. A repair round that changes nothing is not gated again.
+  const g2 = scratchGame();
+  let gated2 = 0;
+  const alwaysReject: GateRunner = {
+    async run(i: GateInput): Promise<GateReport> {
+      gated2++;
+      return { accepted: false, failedGate: "playtest", reason: "The input demo failed 1 of 1 checks", gates: [], screenshots: [], usage: { costUsd: 0, turns: 0 } };
+    },
+  };
+  const w2 = new FakeWorker([(t, i) => (i.attempt === 1 ? t.write("a.txt", "x") : undefined)]);
+  const r2 = await runHarness({ ...opts(g2), maxAttempts: 2 }, { lead: new FakeLead(), worker: w2, judge: new FakeJudge(), checks: new FakeChecks(), gates: alwaysReject, engine: fakeEngine() });
+  assert.equal(r2.attempts[1].outcome, "no_changes");
+  assert.equal(gated2, 1, "the unchanged repair was not gated");
+
+  // 3. A self-checking worker that runs out of turns keeps its change for a repair round.
+  const g3 = scratchGame();
+  const w3 = new FakeWorker(
+    [
+      (t) => (t.write("player.gd", "extends Node2D\nconst HIGH_JUMP := true\n"), { stop: "max_turns" as const }),
+      async (t, i) => {
+        assert.equal(i.repairOf, 1);
+        assert.match(t.read("player.gd"), /HIGH_JUMP/);
+        assert.match(i.feedback!, /ran out of turns/);
+        await i.selfCheck!.check();
+      },
+    ],
+    undefined,
+    { selfChecks: true },
+  );
+  const r3 = await runHarness({ ...opts(g3), mechanic: false, taskId: "P-03" }, { lead: new FakeLead(), worker: w3, judge: new FakeJudge(), checks: new FakeChecks(), engine: fakeEngine() });
+  assert.equal(r3.status, "passed", r3.failureReport);
+  assert.equal(r3.attempts[0].outcome, "worker_stopped");
+  assert.equal(r3.attempts[1].repairOf, 1);
+});
+
+test("failure memory never enters a game's history: the game store and the version history ignore it", () => {
+  for (const f of ["server/gamestore/src/store.ts", "server/agents/feedback/src/versions.ts"]) {
+    const src = readFileSync(join(REPO, f), "utf8");
+    const line = src.split("\n").find((l) => /^export const (DEFAULT_IGNORE|IGNORED) = /.test(l)) ?? "";
+    assert.match(line, /"\.buildparty\/attempts\/"/, f);
+  }
+});

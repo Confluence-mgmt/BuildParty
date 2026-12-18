@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { appendMemory, ATTEMPTS_DIR, formatMemory, memoryFile, outcomeLabel, readMemory, type TaskMemory } from "./attempts.ts";
+import { appendMemory, ATTEMPTS_DIR, formatMemory, MAX_RECORDS, memoryFile, outcomeLabel, readMemory, type AttemptMemory, type TaskMemory } from "./attempts.ts";
 import { Budget, overCaps } from "./budget.ts";
 import { readGameSoul, REPO_ROOT, tail } from "./checks.ts";
 import { formatCard, kitCardFor } from "./kitcards.ts";
@@ -207,15 +207,13 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
 
     let feedback: string | undefined;
     /** The round to repair (its copy, base and frames), set when a round failed in a repairable way. */
-    let repair: { n: number; copyDir: string; baseDir: string; baseVersion: string; frames: string[] } | undefined;
+    let repair: { n: number; snap: Snapshot; baseDir: string; baseVersion: string; frames: string[]; gated: boolean } | undefined;
     let restarts = 0;
     /** Per round: did the playtest gate fail on the demo (for the memory label)? */
     const demoFailed = new Set<number>();
     const remember = (rec: AttemptRecord) => {
       rec.label = outcomeLabel(rec, demoFailed.has(rec.attempt));
-      if (!memFile) return;
-      try {
-        memory = appendMemory(memFile, memory, {
+      const entry: AttemptMemory = {
           id: `${runId}#${rec.attempt}`,
           at: new Date().toISOString(),
           hypothesis: rec.worker.summary.slice(0, 600),
@@ -227,17 +225,19 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
             .join(" ")
             .slice(0, 600),
           ...(rec.repairOf ? { from: `${runId}#${rec.repairOf}` } : {}),
-        });
+      };
+      // In this run the memory always grows (the next round reads it); on disk only with a memory folder.
+      memory = { ...memory, attempts: [...memory.attempts, entry].slice(-MAX_RECORDS) };
+      if (!memFile) return;
+      try {
+        appendMemory(memFile, { ...memory, attempts: memory.attempts.slice(0, -1) }, entry);
       } catch (e) {
         log(`[harness] could not write the failure memory: ${(e as Error).message}`);
       }
     };
     for (let n = 1; n <= maxAttempts; n++) {
       const prev = attempts.at(-1);
-      if (prev) {
-        remember(prev);
-        if (!REPAIRABLE.has(prev.outcome)) repair = undefined;
-      }
+      if (prev) remember(prev);
       if (budget.exhausted()) {
         status = "budget_exceeded";
         log(`[harness] task budget used up before attempt ${n}`);
@@ -264,7 +264,12 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
           baseVersion = await opts.submit.copyBase(baseDir);
         }
       }
-      const copyDir = createWorkerCopy(repair ? repair.copyDir : baseDir, join(workRoot, `attempt-${n}`, basename(gameDir)));
+      // A repair round is the base plus the failed round's frozen change (the
+      // snapshot taken before any check ran code in that copy), never the
+      // copy as the gates left it.
+      const copyDir = createWorkerCopy(baseDir, join(workRoot, `attempt-${n}`, basename(gameDir)));
+      if (repair) mergeBack(repair.snap, copyDir);
+      const startTree = repair?.gated ? treeHash(copyDir) : undefined;
       const attemptDir = join(artifactsDir, `attempt-${n}`);
       mkdirSync(attemptDir, { recursive: true });
       const repairOf = repair?.n;
@@ -307,8 +312,9 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
       attempts.push(rec);
       // Until a round fails in a repairable way, the next one starts from the base.
       repair = undefined;
-      const repairable = (shots: string[] = []) => {
-        repair = { n, copyDir, baseDir, baseVersion, frames: shots.filter((p) => existsSync(p)) };
+      /** gated: the gates (or the judge) already rejected this round's files. */
+      const repairable = (shots: string[] = [], gated = false) => {
+        if (snap) repair = { n, snap, baseDir, baseVersion, frames: shots.filter((p) => existsSync(p)), gated };
       };
 
       const changes = changedFiles(baseDir, copyDir);
@@ -328,6 +334,14 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
       if (stop !== "done") {
         rec.outcome = over || budget.exhausted() ? "budget_exceeded" : "worker_stopped";
         rec.feedback = feedback = `The worker stopped early (${stop}) before finishing. Make the change in fewer steps.`;
+        if (stop === "max_turns" && !over && selfCheck && snap && !budget.exhausted()) {
+          // T-54b: with the finish rule a worker may run out of turns while
+          // fixing what its own checks found: keep its change for a repair round.
+          rec.feedback = feedback = `${repairHeader()}You ran out of turns before your own checks passed. ${selfCheck.finishBlock() ?? "Finish now if they pass."}`;
+          log(`[harness] attempt ${n}: worker ran out of turns; its change goes to a repair round`);
+          repairable();
+          continue;
+        }
         log(`[harness] attempt ${n}: worker stopped (${stop}); copy discarded`);
         if (budget.exhausted()) {
           status = "budget_exceeded";
@@ -339,6 +353,13 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
         rec.outcome = "no_changes";
         rec.feedback = feedback = "The previous attempt changed no files.";
         log(`[harness] attempt ${n}: no changes`);
+        continue;
+      }
+      if (startTree && treeHash(copyDir) === startTree) {
+        // A repair round that changed nothing would only re-run the gates on what they just rejected.
+        rec.outcome = "no_changes";
+        rec.feedback = feedback = "The repair round changed nothing; the gates already rejected these files.";
+        log(`[harness] attempt ${n}: repair round changed nothing; gates not run again`);
         continue;
       }
 
@@ -416,7 +437,7 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
         const plain = g.feedback ?? `Rejected at the ${rec.failedGate} gate: ${g.reason ?? "the reviewer's verdict skipped or failed a criterion"}`;
         if (REPAIRABLE.has(rec.outcome)) {
           rec.feedback = feedback = `${plain}\n\n${repairHeader()}${structuredFeedback(g, rec.failedGate)}`;
-          repairable(g.screenshots);
+          repairable(g.screenshots, true);
         } else rec.feedback = feedback = plain;
         log(`[gates] attempt ${n}: rejected at ${rec.failedGate}: ${g.reason ?? ""}`);
         continue;
@@ -466,7 +487,7 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
         ...j.verdict.criteria.filter((c) => !c.pass).map((c) => `${c.criterion}: ${c.reason}`),
         ...j.verdict.reasons,
       ].join("\n- ")}`;
-      repairable([checks.screenshot]);
+      repairable([checks.screenshot], true);
     }
     const last = attempts.at(-1);
     if (last && !last.label) remember(last);

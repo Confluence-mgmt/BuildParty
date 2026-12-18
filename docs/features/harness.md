@@ -64,8 +64,11 @@ Decision: [0054b](../decisions/0054b-worker-eyes.md).
   the harness records `self_check_failed` and repairs; the gates never run on
   it. The worker's own run is evidence, never a pass: the gates still judge.
 - **Repair rounds** (`harness.ts`): after `playtest_failed`, `judge_failed`
-  or `self_check_failed` the next round copies the failed round's copy and
-  keeps its base (and merge-queue base version). Feedback is structured:
+  or `self_check_failed` (and a self-checking worker out of turns) the next
+  round is the base plus the failed round's frozen change (the snapshot taken
+  before any check ran code) and keeps its base and merge-queue base version.
+  A repair after a gate rejection that changes nothing is `no_changes`, not
+  gated again. Feedback is structured:
   failing gate, each failing demo expectation (measured against expected) and
   reviewer criterion, then the gate's usual feedback; up to 4 frames of the
   failing run go to a folder the worker may `Read`. Build failures, no
@@ -82,7 +85,8 @@ Decision: [0054b](../decisions/0054b-worker-eyes.md).
   `review_fail`, `self_check_fail`, `no_change`, `stopped`, `passed`, ...)
   and the reason. The last 6 go into every worker's prompt, so the next
   attempt and the next sprint know what failed. Never copied, diffed or merged
-  (`workspace.ts` `IGNORED`). With `submit` (a live party game) it is off
+  (`workspace.ts` `IGNORED`), and the game store and version history ignore
+  it. With `submit` (a live party game) it is off
   unless `attemptsDir` is given: T-47 passes a folder outside the live game.
 - **Debug log up front** (`prefeed.ts`): before attempt 1 the worker gets the
   `docs/debug-log.md` entries sharing the most words with the task, plan and

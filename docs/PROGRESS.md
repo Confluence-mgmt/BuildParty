@@ -2034,7 +2034,7 @@ T-52b ([PR 85](https://github.com/Confluence-mgmt/BuildParty/pull/85)): M7: lice
 
 ## T-54b: give the worker eyes, repair instead of restart, kit cards
 
-### Done
+### In progress (awaiting the eval sweep)
 
 T-54b (T-54b PR): M7: the worker runs, plays and looks at its own change
 before it may finish ([task](tasks/T-54b-worker-eyes.md), decision 0054b,
@@ -2061,6 +2061,15 @@ around the tools. Tests: `tests/selfcheck.test.ts` (13 dry) and
 `tests/godot/selfcheck.test.ts` (real Godot through the sandbox on the
 platformer kit). The T-05 stuck-rule test now expects 5 rounds (1 start, 4
 repairs) instead of 3 restarts, as the brief asks.
+
+Review round 1 fixes: the in-run memory also grows on the merge-queue path
+(no file there), so round 2 always sees round 1's label; a repair round is
+the base plus the failed round's frozen snapshot (not the copy as the gates
+left it); a repair after a gate rejection that changes nothing is
+`no_changes` without re-running the gates; a self-checking worker that runs
+out of turns keeps its change for a repair round; the game store
+(`DEFAULT_IGNORE`) and version history (`IGNORED` in
+`server/agents/feedback/src/versions.ts`) ignore `.buildparty/attempts/`.
 
 ### Measurement
 

@@ -167,7 +167,8 @@ test("the repo's games/smoke is never touched by tests", () => {
 
 test("a verdict that says pass but fails or skips a criterion is not a pass", async () => {
   const g = scratchGame();
-  const worker = new FakeWorker([(t) => t.write("a.txt", "x")]);
+  // T-54b: each round changes the file (a repair round that changes nothing is not re-judged).
+  const worker = new FakeWorker([(t, i) => t.write("a.txt", `x${i.attempt}`)]);
   const judge = new FakeJudge((i) => ({
     pass: true,
     score: 9,
