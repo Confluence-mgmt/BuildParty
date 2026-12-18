@@ -1,0 +1,56 @@
+/* UI-4: plan view and build lanes (spec 4.6 and 4.7). Kept out of styles.css so parallel UI tasks don't collide. */
+
+/* Plan view */
+.plan-view h2 { font-family: var(--font-display, inherit); }
+.plan-lane-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: var(--s3); margin: var(--s3) 0; padding: 0; list-style: none; }
+.plan-lane { display: flex; gap: var(--s3); align-items: flex-start; padding: var(--s3); border-radius: var(--r-md); background: var(--raised); border: 1px solid var(--line); border-left: 6px solid var(--seat, var(--muted)); min-width: 0; }
+.plan-lane .seat-avatar { flex: none; }
+.plan-lane-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.plan-lane-goal { font-size: var(--fs-15); overflow-wrap: anywhere; }
+.plan-lane-meta { font-size: var(--fs-13); color: var(--muted); }
+.plan-view .ready-check { margin: var(--s3) 0; }
+.plan-actions { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }
+.plan-actions .hint { margin: 0; }
+.im-in { min-height: var(--tap-primary); padding: 8px 28px; border-radius: var(--r-pill); font-size: var(--fs-17); font-weight: 800; }
+.im-in.on { border-color: var(--ready); color: var(--ready); }
+.plan-actions .link { min-height: var(--tap); }
+
+/* Build view: Kanban + preview */
+.build-view { container-type: inline-size; }
+.build-count { margin-top: 0; }
+.build-tabs { display: flex; gap: var(--s2); margin-bottom: var(--s3); }
+.build-tabs [role="tab"] { flex: 1; background: var(--raised); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r-pill); font-weight: 700; }
+.build-tabs [role="tab"][aria-selected="true"] { background: var(--brand-fill, #6B4EF0); color: #fff; border-color: transparent; }
+.build-split { display: grid; gap: var(--s4); min-width: 0; }
+.build-view.show-lanes .build-preview { display: none; }
+.build-view.show-preview .build-board { display: none; }
+.build-board { display: grid; grid-template-columns: 1fr; gap: var(--s3); min-width: 0; }
+.build-col { min-width: 0; padding: var(--s2); border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); }
+.build-col ul { display: flex; flex-direction: column; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.build-col-head { display: flex; justify-content: space-between; margin: 0 0 var(--s2); font-size: var(--fs-15); color: var(--muted); }
+.build-col-count { font-weight: 700; }
+.build-col .lane-card { min-width: 0; }
+.build-col .lane-card h3 { overflow-wrap: anywhere; }
+.build-preview { min-height: 240px; border-radius: var(--r-lg); overflow: hidden; background: var(--surface); border: 1px solid var(--line); display: grid; }
+.build-preview iframe { width: 100%; height: 100%; min-height: 320px; border: 0; background: #000; }
+.build-preview-empty { margin: auto; padding: var(--s5); text-align: center; color: var(--muted); }
+@container (min-width: 420px) { .build-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (min-width: 760px) { .build-board { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* Desktop: lanes left, the live preview on the right at 40%, no tabs. */
+@media (min-width: 1100px) {
+  .build-tabs { display: none; }
+  .build-view .build-split { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  .build-view.show-lanes .build-preview, .build-view.show-preview .build-board { display: grid; }
+  .build-view .build-board { grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+}
+
+/* Changes sheet */
+.changes-list { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: var(--s2); font-size: var(--fs-17); }
+.changes-pass { color: var(--ready); font-weight: 700; }
+.changes-frames { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--s2); }
+.changes-frames img { width: 100%; border-radius: var(--r-sm); }
+
+@media (prefers-reduced-motion: reduce) {
+  .build-view *, .plan-view * { animation: none !important; transition: none !important; }
+}

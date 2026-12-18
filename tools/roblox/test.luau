@@ -1,12 +1,21 @@
 --!nocheck
 -- BuildParty's Lune test runner for Roblox places (T-35).
 --
---   lune run tools/roblox/test.luau <game folder>
+--   lune run tools/roblox/test.luau <game folder> [result.json]
 --
 -- Runs every *.spec.luau anywhere under the game folder against the mock layer in tools/roblox/mock/roblox.luau, prints
 -- one PASS or FAIL line per test, then "lune: N passed, M failed", and exits
 -- 1 when any test (or spec file) fails. A game with no specs passes with a
--- note. Spec and game code see only the Luau standard library plus the
+-- note. With a result path, it last writes
+-- {"done":true,"passed":N,"failed":M} there; check.sh's test step passes
+-- only when that file says done with 0 failed (T-35b).
+--
+-- Each spec file's top level and each test run in their own coroutine: a
+-- test that yields (coroutine.yield, or game code that does) and is not
+-- finished after the resume FAILS ("yielded and never finished"), instead
+-- of suspending the runner, which made Lune exit 0 early (T-35b, H1). Each
+-- spec file gets a freshly loaded mock layer, so one spec cannot change
+-- the mocks for the next (L3). Spec and game code see only the Luau standard library plus the
 -- mocked Roblox globals and the runner's globals: no Lune fs, net or
 -- process, so a spec cannot reach the machine through the runner.
 --
@@ -23,10 +32,18 @@ local luau = require("@lune/luau")
 local process = require("@lune/process")
 local serde = require("@lune/serde")
 
--- The mock layer sits next to this file.
-local mock = require("./mock/roblox")
+-- The mock layer sits next to this file. Loaded afresh for every spec file
+-- (below); `mock` is the current spec file's copy.
+local HERE = string.match(debug.info(1, "s"), "^(.*)/[^/]*$") or "."
+local MOCK_PATH = HERE .. "/mock/roblox.luau"
+local MOCK_SOURCE = fs.readFile(MOCK_PATH)
+local function loadMock()
+	return luau.load(MOCK_SOURCE, { debugName = "mock/roblox" })()
+end
+local mock = loadMock()
 
 local gameDir = process.args[1]
+local resultPath = process.args[2]
 if not gameDir or gameDir == "" then
 	print("usage: lune run tools/roblox/test.luau <game folder>")
 	process.exit(2)
@@ -38,6 +55,74 @@ local function join(a: string, b: string): string
 		return b
 	end
 	return a .. "/" .. b
+end
+
+-- The game folder, read once up front on the main thread. Lune's fs calls
+-- may yield the calling thread, and specs run in coroutines that must not
+-- yield (below), so spec-time lookups (rbx.place(), require) read this
+-- snapshot instead of the disk. Paths are relative to the game folder.
+local snapDirs: { [string]: { string } } = {}
+local snapFiles: { [string]: string } = {}
+local function snapshot(rel: string)
+	local names = fs.readDir(join(gameDir, rel))
+	table.sort(names)
+	snapDirs[rel] = names
+	for _, name in names do
+		local child = join(rel, name)
+		local full = join(gameDir, child)
+		if fs.isDir(full) then
+			snapshot(child)
+		elseif string.match(name, "%.luau?$") or string.match(name, "%.json$") then
+			snapFiles[child] = fs.readFile(full)
+		else
+			snapFiles[child] = ""
+		end
+	end
+end
+snapshot("")
+
+-- "a/./b/../c/" -> "a/c"; nil when it leaves the game folder.
+local function norm(path: string): string?
+	local parts = {}
+	for seg in string.gmatch(path, "[^/]+") do
+		if seg == ".." then
+			if #parts == 0 then
+				return nil
+			end
+			table.remove(parts)
+		elseif seg ~= "." then
+			table.insert(parts, seg)
+		end
+	end
+	return table.concat(parts, "/")
+end
+local vfs = {}
+function vfs.isDir(path: string): boolean
+	local n = norm(path)
+	return n ~= nil and snapDirs[n] ~= nil
+end
+function vfs.isFile(path: string): boolean
+	local n = norm(path)
+	return n ~= nil and snapFiles[n] ~= nil
+end
+function vfs.exists(path: string): boolean
+	return vfs.isDir(path) or vfs.isFile(path)
+end
+function vfs.readDir(path: string): { string }
+	local n = norm(path)
+	local names = n and snapDirs[n]
+	if not names then
+		error("not a folder in the game: " .. path, 0)
+	end
+	return table.clone(names)
+end
+function vfs.readFile(path: string): string
+	local n = norm(path)
+	local text = n and snapFiles[n]
+	if not text then
+		error("not a file in the game: " .. path, 0)
+	end
+	return text
 end
 
 -- Standard library a spec or game script may use (no Lune modules).
@@ -95,7 +180,7 @@ local function baseEnv(): { [string]: any }
 end
 
 local function compile(path: string, env)
-	local source = fs.readFile(join(gameDir, path))
+	local source = vfs.readFile(path)
 	return luau.load(source, { debugName = path, environment = env, injectGlobals = false })
 end
 
@@ -115,22 +200,21 @@ end
 
 -- A fresh mocked DataModel with the project's scripts placed where Rojo puts them.
 local function newPlace()
-	local projectFile = join(gameDir, "default.project.json")
-	if not fs.isFile(projectFile) then
+	if not vfs.isFile("default.project.json") then
 		error("no default.project.json in " .. gameDir, 0)
 	end
-	local project = serde.decode("json", fs.readFile(projectFile))
+	local project = serde.decode("json", vfs.readFile("default.project.json"))
 	local game, services, player = mock.newGame()
 	local sources = {} -- instance -> game-relative path
 	local byPath = {} -- game-relative path -> instance
 	local loaded = {} -- ModuleScript -> value
 
 	local function mount(dirPath: string, parent)
-		for _, name in fs.readDir(join(gameDir, dirPath)) do
+		for _, name in vfs.readDir(dirPath) do
 			local rel = join(dirPath, name)
-			if fs.isDir(join(gameDir, rel)) then
+			if vfs.isDir(rel) then
 				local initKind, initPath
-				for _, f in fs.readDir(join(gameDir, rel)) do
+				for _, f in vfs.readDir(rel) do
 					local base, kind = scriptFor(f)
 					if base == "init" then
 						initKind, initPath = kind, join(rel, f)
@@ -164,11 +248,11 @@ local function newPlace()
 				if type(mounted) == "table" then
 					mounted = mounted.optional
 				end
-				if type(mounted) == "string" and not fs.metadata(join(gameDir, mounted)).exists then
+				if type(mounted) == "string" and not vfs.exists(mounted) then
 					mounted = nil
 				end
 				local fileKind = nil
-				if mounted and fs.isFile(join(gameDir, mounted)) then
+				if mounted and vfs.isFile(mounted) then
 					local _, kind = scriptFor(mounted)
 					fileKind = kind
 				end
@@ -179,7 +263,7 @@ local function newPlace()
 				end
 				if mounted then
 					local p = mounted
-					if fs.isDir(join(gameDir, p)) then
+					if vfs.isDir(p) then
 						mount(p, target)
 					else
 						-- A single file mounted at a named node (its class comes from the file name in Rojo).
@@ -326,11 +410,10 @@ end
 -- Collect and run ------------------------------------------------------------
 
 local function findSpecs(dir: string, out: { string })
-	local names = fs.readDir(join(gameDir, dir))
-	table.sort(names)
+	local names = vfs.readDir(dir)
 	for _, name in names do
 		local rel = join(dir, name)
-		if fs.isDir(join(gameDir, rel)) then
+		if vfs.isDir(rel) then
 			findSpecs(rel, out)
 		elseif string.match(name, "%.spec%.luau?$") then
 			table.insert(out, rel)
@@ -339,14 +422,45 @@ local function findSpecs(dir: string, out: { string })
 	return out
 end
 
+-- The last thing the runner does: the record check.sh's test step reads.
+local function finish(passed: number, failed: number)
+	if resultPath and resultPath ~= "" then
+		fs.writeFile(resultPath, string.format('{"done":true,"passed":%d,"failed":%d}\n', passed, failed))
+	end
+	process.exit(if failed > 0 then 1 else 0)
+end
+
+-- Runs fn in its own coroutine. Returns ok and, when not ok, why: an error,
+-- or a yield that left it unfinished (nothing resumes it again).
+local function runIsolated(fn): (boolean, string?)
+	local co = coroutine.create(fn)
+	local ok, err = coroutine.resume(co)
+	if not ok then
+		local msgOk, msg = pcall(tostring, err)
+		if not msgOk or type(msg) ~= "string" then
+			return false, "(error value could not be shown)"
+		end
+		-- Lune wraps a coroutine's error as "runtime error: <msg>" plus a
+		-- traceback; keep the one line the old xpcall runner printed.
+		msg = string.gsub(string.match(msg, "^[^\n]*") or msg, "^runtime error: ", "")
+		return false, msg
+	end
+	if coroutine.status(co) ~= "dead" then
+		pcall(coroutine.close, co)
+		return false, "yielded and never finished (a spec must not yield)"
+	end
+	return true, nil
+end
+
 local specs = findSpecs("", {})
 if #specs == 0 then
 	print("lune: no *.spec.luau files in " .. gameDir .. " (nothing to test)")
-	process.exit(0)
+	finish(0, 0)
 end
 
 local passed, failed = 0, 0
 for _, spec in specs do
+	mock = loadMock()
 	local tests = {}
 	local prefix = {}
 	local env = baseEnv()
@@ -366,7 +480,7 @@ for _, spec in specs do
 			return newPlace().require(path)
 		end,
 	}
-	local ok, err = pcall(function()
+	local ok, err = runIsolated(function()
 		compile(spec, env)()
 	end)
 	if not ok then
@@ -374,9 +488,7 @@ for _, spec in specs do
 		print(string.format("FAIL %s (could not load): %s", spec, tostring(err)))
 	end
 	for _, t in tests do
-		local tok, terr = xpcall(t.fn, function(e)
-			return tostring(e)
-		end)
+		local tok, terr = runIsolated(t.fn)
 		if tok then
 			passed += 1
 			print(string.format("PASS %s > %s", spec, t.name))
@@ -388,4 +500,4 @@ for _, spec in specs do
 end
 
 print(string.format("lune: %d passed, %d failed", passed, failed))
-process.exit(if failed > 0 then 1 else 0)
+finish(passed, failed)

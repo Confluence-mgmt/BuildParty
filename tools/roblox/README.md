@@ -28,7 +28,18 @@ make roblox-test                             # every place + the adapter's tests
 - `verify-place.luau`: checks the built place's scripts against the checked
   files.
 - `test.luau`: the Lune spec runner. `config/testing.d.luau` gives luau-lsp
-  its globals.
+  its globals. It reads the game folder once up front, runs each spec
+  file's top level and each test in its own coroutine (a test that yields
+  and is left unfinished FAILS), loads a fresh mock layer per spec file,
+  and last writes `$BP_CI_OUT/lune-result.json`
+  (`{"done":true,"passed":N,"failed":M}`). The test step passes only when
+  that file exists and says done with 0 failed (T-35b).
+- Type checks are strict for every game file (T-35b): the analyze step
+  fails any non-spec `.lua`/`.luau` file whose first line is not
+  `--!strict` (or that also has `--!nocheck`/`--!nonstrict`), and any
+  `.luaurc`, `.robloxrc` or `.config.luau` in the game. Specs may stay nonstrict, so the
+  project step refuses a spec file that Rojo would build into the place
+  (keep specs in `tests/`).
 - `mock/roblox.luau`: the mock layer.
 
 ## Writing specs
@@ -54,7 +65,9 @@ Matchers: `toBe`, `toEqual` (deep), `toBeTruthy`, `toBeFalsy`, `toBeNil`,
 `require(path)` and `instance(path)`.
 
 Specs and game code see only the Luau standard library, the mocks below and
-the runner's globals: no Lune `fs`, `net` or `process`.
+the runner's globals: no Lune `fs`, `net` or `process`. A spec must not
+yield: `coroutine.yield()` (in a test or in game code it runs) fails that
+test with "yielded and never finished".
 
 ## Mock layer
 

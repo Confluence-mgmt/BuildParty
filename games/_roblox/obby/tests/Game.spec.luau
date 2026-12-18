@@ -165,6 +165,7 @@ describe("obby game", function()
 		local t = setup()
 		local old, new = player("ana", 1), player("ana", 1)
 		t.obby.join(old)
+		t.obby.data(old).bestTime = 42
 		local update = t.store.UpdateAsync
 		local once = true
 		t.store.UpdateAsync = function(self, key, fn)
@@ -177,6 +178,39 @@ describe("obby game", function()
 		expect(t.obby.leave(old)).toBe(true)
 		t.store.UpdateAsync = update
 		expect(new:GetAttribute("SaveOk")).toBe(true)
+		-- T-35b: the rejoin loaded the final save, and its own leave keeps it.
+		expect(t.obby.data(new).bestTime).toBe(42)
 		expect(t.obby.leave(new)).toBe(true)
+		expect(t.store.data["player_1"].data.bestTime).toBe(42)
+	end)
+end)
+
+-- T-35b regressions (spot-check of PR 100): one live session per user.
+describe("obby rejoin", function()
+	it("holds an overlapping rejoin until the old session's leave has saved", function()
+		local t = setup()
+		local old, new = player("ana", 1), player("ana", 1)
+		t.obby.join(old)
+		t.obby.data(old).bestTime = 42
+		t.obby.data(old).finishes = 2
+		t.obby.join(new)
+		expect(t.obby.data(new)).toBeNil()
+		expect(t.obby.touch(new, 1)).toBe("ignored")
+		t.obby.leave(old)
+		expect(t.obby.data(new).bestTime).toBe(42)
+		t.obby.leave(new)
+		expect(t.store.data["player_1"].data.bestTime).toBe(42)
+		expect(t.store.data["player_1"].data.finishes).toBe(2)
+	end)
+
+	it("never loads a held rejoin that leaves first", function()
+		local t = setup()
+		local old, new = player("ana", 1), player("ana", 1)
+		t.obby.join(old)
+		t.obby.join(new)
+		expect(t.obby.leave(new)).toBe(false)
+		t.obby.leave(old)
+		expect(t.obby.data(new)).toBeNil()
+		expect(new:FindFirstChild("leaderstats")).toBeNil()
 	end)
 end)

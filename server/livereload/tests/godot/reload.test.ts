@@ -21,7 +21,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { attachPlayProxy, LocalGameHost, PortPool } from "../../../gamehost/src/index.ts";
-import { worldTicket } from "../../../gamehost/tests/world-ticket.ts";
+import { LONG_TEST_LIFE_S, TEST_WORLD_VERIFY_KEY, worldTicket } from "../../../gamehost/tests/world-ticket.ts";
 import { portIsFree } from "../../../gamehost/src/util.ts";
 import { LiveReload, type ReloadResult } from "../../src/index.ts";
 
@@ -271,7 +271,7 @@ before(async () => {
     ports: new PortPool(from, from + 1),
     dataRoot: join(root, "data"),
     reload: lr.hook(),
-    ticketKey: TICKET_KEY,
+    worldVerifyKey: TEST_WORLD_VERIFY_KEY, worldTicketMaxLifeS: LONG_TEST_LIFE_S,
     readyTimeoutMs: 60_000,
     maxRestarts: 1,
     restartDelayMs: 200,

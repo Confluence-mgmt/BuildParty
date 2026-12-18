@@ -1,5 +1,4 @@
-.PHONY: check docs-check docs-fix lint strings-check test sandbox-test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test world-e2e live-world-live licenses-test obs-test backup-test remix-e2e remix-live engines-test roblox-test worker-eval-test worker-eval reviewer-rejudge
-
+.PHONY: check
 check: docs-check lint test roblox-test
 
 # T-49b docs indexes (docs/features/docs-process.md): docs-check fails on an
@@ -8,12 +7,15 @@ check: docs-check lint test roblox-test
 # fast `docs` CI job and runs inside make test (tests/test_docs.py).
 # docs-fix sorts the indexes, adds missing lines and regenerates PROGRESS.md:
 # run it before pushing and after every merge of main.
+.PHONY: docs-check
 docs-check:
 	node scripts/docs/docs.mjs check
 
+.PHONY: docs-fix
 docs-fix:
 	node scripts/docs/docs.mjs fix
 
+.PHONY: lint
 lint: strings-check
 	npx --yes markdownlint-cli2@0.17.2
 	python3 -m yamllint -s .
@@ -22,17 +24,32 @@ lint: strings-check
 # scans the web app's copy and the agents' chat lines and prompt templates,
 # skips admin pages; legitimate uses go in tools/strings/allowlist.txt.
 # Its own tests (seeded violations) run in make test (tests/test_user_strings.py).
+.PHONY: strings-check
 strings-check:
 	python3 tools/strings/check.py
 
-test: licenses-test packages-test web-test auth-test sandbox-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test gallery-test safety-test remix-test budget-test obs-test backup-test engines-test
+# T-15h: every suite registers itself with `TEST_SUITES += <suite>` on
+# the line above its own `.PHONY:` line, so adding a suite touches no
+# shared line (docs/features/ci.md). Second expansion lets `test:` see
+# suites defined below it; `make test-suites` prints them (the ci shards
+# read it). app-test-deps first: suites run in file order, so none may
+# rely on an earlier suite having installed its node_modules.
+.SECONDEXPANSION:
+.PHONY: test
+test: app-test-deps $$(TEST_SUITES)
 	python3 -m unittest discover -s tests -t . -v
+
+.PHONY: test-suites
+test-suites:
+	@echo $(TEST_SUITES)
 
 # T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
 # positions and the counter 1 s after the last change (a wrong token is
 # refused; a screenshot per client), then the Web export in 2 browsers
 # (desktop and phone) both see 2 players. Outputs in build/ci/mp-smoke/.
 # On CI the screenshots are also printed as base64 (scripts/ci/mp-shots.sh).
+TEST_SUITES += mp-test
+.PHONY: mp-test
 mp-test:
 	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
 	  scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt; fi
@@ -47,6 +64,8 @@ mp-test:
 # T-26c launcher for party code (server/sandbox): typecheck, unit tests, then
 # real Godot: from inside an import, an export and a game server, a probe
 # script reaches none of the app's secrets; a fork bomb and a memory hog die.
+TEST_SUITES += sandbox-test
+.PHONY: sandbox-test
 sandbox-test:
 	cd server/sandbox && npm ci --no-audit --no-fund --loglevel=error
 	cd server/sandbox && npm run typecheck && npm test
@@ -56,6 +75,8 @@ sandbox-test:
 # server (start, connect, idle stop, crash and restart, caps, two parties
 # isolated, the /play proxy, Edgegap against a mocked API), then the real thing:
 # two headless Godot mp-smoke worlds, a Godot player each through the proxy.
+TEST_SUITES += gamehost-test
+.PHONY: gamehost-test
 gamehost-test:
 	cd server/gamehost && npm ci --no-audit --no-fund --loglevel=error
 	cd server/gamehost && npm run typecheck && npm test
@@ -72,6 +93,8 @@ gamehost-test:
 # that is not allowed (or none). Allowed list and reviewed exceptions:
 # tools/licenses/policy.json. The /legal/licenses page is built from the same
 # report by app/web's Vite plugin. No installs, no network.
+TEST_SUITES += licenses-test
+.PHONY: licenses-test
 licenses-test:
 	node --test tools/licenses/test/*.test.mjs
 	node tools/licenses/licenses.mjs check
@@ -81,6 +104,8 @@ licenses-test:
 # the conformance suite's contract on every registered adapter, then the
 # conformance runtime checks on real Godot 4.6.3 (check, GUT tests, full build
 # with screenshot, headless play, Web export, .pck patch, changed-script check).
+TEST_SUITES += engines-test
+.PHONY: engines-test
 engines-test:
 	for d in server/harness server/gates server/flow server/gamehost server/livereload server/mergequeue; do \
 	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
@@ -95,6 +120,7 @@ engines-test:
 # (Selene, StyLua, luau-lsp, Lune specs, rojo build -> build/ci/<name>/<name>.rbxl)
 # on every place under games/_roblox/, then the Roblox adapter's conformance
 # runtime checks and its own tests on the real tools. The CI `roblox` job.
+.PHONY: roblox-test
 roblox-test:
 	for d in server/harness server/gates server/flow server/gamehost server/livereload server/mergequeue server/engines; do \
 	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
@@ -105,6 +131,8 @@ roblox-test:
 # T-30 remix (server/remix): typecheck, the 3-generation credit chain, unpublished
 # and deleted originals, the license block. The routes are in make app-test, the
 # Director's remix opening in make director-test, the browser flow in make party-e2e.
+TEST_SUITES += remix-test
+.PHONY: remix-test
 remix-test:
 	test -d server/gamestore/node_modules || (cd server/gamestore && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/remix && npm ci --no-audit --no-fund --loglevel=error
@@ -117,12 +145,16 @@ remix-test:
 # parties, games and world saves, an interval and a shutdown backup, wipe,
 # `backup restore --at latest`, the server again on the restored data, and the
 # restored games import in Godot 4.6.3 with 0 errors. Log in build/backup-drill/.
+TEST_SUITES += backup-test
+.PHONY: backup-test
 backup-test: app-test-deps
 	cd server/backup && npm ci --no-audit --no-fund --loglevel=error
 	cd server/backup && npm run typecheck && npm test
 	cd server/backup && GODOT=$$(../../scripts/ci/install-godot.sh) npm run test:drill
 	@if [ "$$CI" = "true" ]; then cat build/backup-drill/drill.log; fi
 
+TEST_SUITES += gamestore-test
+.PHONY: gamestore-test
 gamestore-test:
 	test -d server/harness/node_modules || (cd server/harness && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/gamestore && npm ci --no-audit --no-fund --loglevel=error
@@ -135,6 +167,8 @@ gamestore-test:
 # The visibility matrix and the HTTP redaction test run on the real party
 # server in app-test (server/app/tests/gallery.test.ts); the browser test
 # (publish, find it logged out, play, recipe) runs in party-e2e.
+TEST_SUITES += gallery-test
+.PHONY: gallery-test
 gallery-test:
 	test -d server/gamestore/node_modules || (cd server/gamestore && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/gallery && npm ci --no-audit --no-fund --loglevel=error
@@ -147,6 +181,8 @@ gallery-test:
 # patch, a failed download that reconnects, restart path, broken-patch
 # rollback. Times in build/livereload/timings.json, screenshots in
 # build/livereload/shots/ (printed as base64 on CI).
+TEST_SUITES += livereload-test
+.PHONY: livereload-test
 livereload-test:
 	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
 	  scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt; fi
@@ -165,6 +201,8 @@ livereload-test:
 # change, "Fixed" only after world.reloaded, a broken fix rolled back and the
 # folder put back, a late joiner, the restart path, a change while the world
 # is off. Events and logs in build/live-world/.
+TEST_SUITES += live-world-test
+.PHONY: live-world-test
 live-world-test: app-test-deps
 	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
 	  scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt; fi
@@ -180,6 +218,8 @@ live-world-test: app-test-deps
 # merge hot-reloaded (T-20) and converged. Throughput in
 # build/mergequeue/throughput.json, a late friend's screenshot in
 # build/mergequeue/shots/ (printed as base64 on CI).
+TEST_SUITES += mergequeue-test
+.PHONY: mergequeue-test
 mergequeue-test:
 	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
 	  scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt; fi
@@ -197,6 +237,8 @@ mergequeue-test:
 # drop, Fixed), then the acceptance check on real Godot: a scripted call-out
 # on a platformer coin and an open-world beacon (scripts/ci/callout_check.py,
 # rendered under Xvfb) becomes a task in the right lane with its screenshot.
+TEST_SUITES += callout-test
+.PHONY: callout-test
 callout-test:
 	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
 	  scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt; fi
@@ -210,6 +252,7 @@ callout-test:
 # T-19 multiplayer kits: every Godot check per kit (import, GUT, Web export,
 # screenshot, and kit_check.py: a server, 2 clients and a late joiner converge).
 # Needs Godot plus Xvfb; CI runs the same per kit in the games matrix jobs.
+.PHONY: kits-test
 kits-test:
 	for kit in games/_kits/*/; do scripts/ci/check.sh "$${kit%/}" || exit 1; done
 
@@ -218,12 +261,16 @@ kits-test:
 # autosave interval, migration, fallback to the last compatible save, host
 # restore, also while the world runs). Installs the pinned Godot when CI=true
 # or BP_GODOT_TESTS=1.
+TEST_SUITES += worlds-test
+.PHONY: worlds-test
 worlds-test:
 	cd server/worlds && npm ci --no-audit --no-fund --loglevel=error
 	cd server/worlds && npm run typecheck && npm test && npm run test:godot
 
 # T-09 shared packages (root npm workspace): protocol schemas and Board logic.
 # Build, typecheck, tests (protocol doc freshness; Board coverage >= 90%).
+TEST_SUITES += packages-test
+.PHONY: packages-test
 packages-test:
 	npm ci --no-audit --no-fund --loglevel=error
 	npm run build
@@ -233,6 +280,8 @@ packages-test:
 # T-11 web client (app/web): typecheck, Vitest component tests, production
 # build, and Playwright (2 browsers against the mock party server). Needs the
 # shared packages built first. On CI, installs Playwright's Chromium.
+TEST_SUITES += web-test
+.PHONY: web-test
 web-test: packages-test
 	cd app/web && npm ci --no-audit --no-fund --loglevel=error
 	cd app/web && npm run typecheck && npm test && npm run build
@@ -244,6 +293,8 @@ web-test: packages-test
 # against a mocked OAuth server (skipped without its credentials).
 # T-31 publish safety: policy categories, content levels, PublishChecks with a
 # mocked classifier, reports and auto-hide, admin routes, audit log ($0).
+TEST_SUITES += safety-test
+.PHONY: safety-test
 safety-test:
 	test -d server/auth/node_modules || (cd server/auth && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/safety && npm ci --no-audit --no-fund --loglevel=error
@@ -251,6 +302,7 @@ safety-test:
 
 # T-31 live: a small labeled set through Haiku 5.5 (well under $1); writes
 # build/safety-live.json with precision and recall. Needs ANTHROPIC_API_KEY.
+.PHONY: safety-live
 safety-live:
 	test -d server/safety/node_modules || (cd server/safety && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/safety && npm run test:live
@@ -260,6 +312,8 @@ safety-live:
 # request and party ids; the ErrorReporter against a mock Sentry; disk use;
 # admin-only /metrics and /api/admin/health on Express), then a scripted party
 # run through the real party server (no models, $0) whose metrics are checked.
+TEST_SUITES += obs-test
+.PHONY: obs-test
 obs-test: app-test-deps
 	test -d server/app/node_modules || (cd server/app && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/obs && npm ci --no-audit --no-fund --loglevel=error
@@ -268,6 +322,8 @@ obs-test: app-test-deps
 # T-32b budget meter (server/budget): cost store, 80%/100% thresholds, the
 # job queue at 100%, cost estimates; then the routes and a mid-session join
 # through the real party server (fake models, $0).
+TEST_SUITES += budget-test
+.PHONY: budget-test
 budget-test: app-test-deps
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
@@ -275,6 +331,8 @@ budget-test: app-test-deps
 	cd server/budget && npm ci --no-audit --no-fund --loglevel=error
 	cd server/budget && npm run typecheck && npm test
 
+TEST_SUITES += auth-test
+.PHONY: auth-test
 auth-test:
 	cd server/auth && npm ci --no-audit --no-fund --loglevel=error
 	cd server/auth && npm run typecheck && npm test
@@ -283,9 +341,12 @@ auth-test:
 # test with a server restart, and a SIGKILL crash-restart test; T-15 adds the
 # real buddy in a real room (imports server/agents/buddy and server/flow). Needs
 # the shared packages built (packages-test, or the line below when run alone).
+TEST_SUITES += app-test
+.PHONY: app-test
 app-test: app-test-deps
 	cd server/app && npm run typecheck && npm test
 
+.PHONY: app-test-deps
 app-test-deps:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
@@ -308,6 +369,7 @@ app-test-deps:
 # join, pitch, merge, vote, GameSoul, realize votes with style frames, lanes,
 # plan approval, a dry harness build, a play link. Video and screenshots land
 # in app/web/test-results/party-e2e/. CI job `party-e2e`.
+.PHONY: party-e2e
 party-e2e:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	for d in server/flow server/harness server/assets server/auth server/worlds server/gamestore server/gallery server/safety server/remix server/agents/buddy server/agents/director server/agents/producer server/agents/feedback server/agents/callout server/app app/web; do \
@@ -321,6 +383,7 @@ party-e2e:
 # browsers (desktop host, a phone, a desktop): request, call-out, two lanes at
 # once, playtest, server restart. Videos, screenshots and timings in
 # app/web/test-results/world-e2e/. CI job `world-e2e`.
+.PHONY: world-e2e
 world-e2e: app-test-deps
 	for d in server/assets server/auth server/worlds server/gamestore server/gamehost server/livereload server/mergequeue app/web; do \
 	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
@@ -333,6 +396,7 @@ world-e2e: app-test-deps
 # request) are made by the real harness with Claude workers, at most $1.50
 # each with 2 attempts (4 changes, under $10 in all). The party chat stays
 # scripted. Needs ANTHROPIC_API_KEY; harness-live suite `world`.
+.PHONY: live-world-live
 live-world-live:
 	@test -n "$$ANTHROPIC_API_KEY" || (echo "live-world-live needs ANTHROPIC_API_KEY" >&2; exit 1)
 	BP_WORLD_LIVE=1 $(MAKE) world-e2e
@@ -345,6 +409,7 @@ live-world-live:
 # recipe, remix, live change, republish, credit chain, export import,
 # unpublish, reports, restore. Videos and screenshots in
 # app/web/test-results/remix-e2e/. CI job `remix-e2e`.
+.PHONY: remix-e2e
 remix-e2e: app-test-deps
 	for d in server/assets server/auth server/worlds server/gamestore server/gamehost server/livereload server/mergequeue server/gallery server/safety server/remix app/web; do \
 	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
@@ -357,11 +422,13 @@ remix-e2e: app-test-deps
 # (at most $1.50, 2 attempts) and both publishes run the real Haiku safety
 # checks (well under $1). Under $10 in all. The party chat stays scripted.
 # Needs ANTHROPIC_API_KEY; harness-live suite `remix`.
+.PHONY: remix-live
 remix-live:
 	@test -n "$$ANTHROPIC_API_KEY" || (echo "remix-live needs ANTHROPIC_API_KEY" >&2; exit 1)
 	BP_REMIX_LIVE=1 $(MAKE) remix-e2e
 
 # Run the party server locally on :2567 (SQLite in server/app/data/).
+.PHONY: app
 app:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	test -d server/worlds/node_modules || (cd server/worlds && npm ci --no-audit --no-fund --loglevel=error)
@@ -369,6 +436,8 @@ app:
 
 # T-05 studio harness: typecheck, mocked tests (no API key), and the real-Godot
 # health check (installs the pinned Godot when CI=true or BP_GODOT_TESTS=1).
+TEST_SUITES += harness-test
+.PHONY: harness-test
 harness-test:
 	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
 	cd server/harness && npm run typecheck && npm test && npm run test:godot
@@ -376,9 +445,11 @@ harness-test:
 # Live end to end with real Claude models. Skips without ANTHROPIC_API_KEY.
 # Also runs the T-07 live reviewer check (gates-live), so the manual
 # harness-live workflow covers both.
+.PHONY: harness-live
 harness-live: harness-live-core gates-live
 
 # Only the harness's own live tests (real lead, workers, judge): up to ~$20.
+.PHONY: harness-live-core
 harness-live-core:
 	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
 	cd server/harness && BP_LIVE=1 npm run test:live
@@ -386,6 +457,8 @@ harness-live-core:
 # T-07 gates: typecheck, mocked tests (no API key), and the real-Godot fixture
 # tests (each broken change caught at the right gate). Those need Xvfb; on a CI
 # runner without it, install it here (the workflow is a protected path).
+TEST_SUITES += gates-test
+.PHONY: gates-test
 gates-test:
 	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
 	cd server/gates && npm ci --no-audit --no-fund --loglevel=error
@@ -395,6 +468,7 @@ gates-test:
 
 # Live reviewer with real Claude: neon pink against a muted style bible is
 # rejected. Skips without ANTHROPIC_API_KEY.
+.PHONY: gates-live
 gates-live:
 	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
 	cd server/gates && npm ci --no-audit --no-fund --loglevel=error
@@ -402,18 +476,23 @@ gates-live:
 
 # T-06 question flow: typecheck and scripted-answer tests with mocked models.
 # Its plan dry run calls the harness CLI, so it needs the harness's packages.
+TEST_SUITES += flow-test
+.PHONY: flow-test
 flow-test:
 	test -d server/harness/node_modules || (cd server/harness && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/flow && npm ci --no-audit --no-fund --loglevel=error
 	cd server/flow && npm run typecheck && npm test
 
 # Live: Sonnet phrases the questions, Opus writes the brief. Skips without ANTHROPIC_API_KEY.
+.PHONY: flow-live
 flow-live:
 	cd server/flow && npm ci --no-audit --no-fund --loglevel=error
 	cd server/flow && npm run test:live
 
 # T-08 end to end: `studio new "<idea>"` with fake models and a fake kit copy
 # (pipeline order, budget, deadline, failure reports). No API key, no Godot.
+TEST_SUITES += e2e-test
+.PHONY: e2e-test
 e2e-test:
 	test -d server/harness/node_modules || (cd server/harness && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/gates/node_modules || (cd server/gates && npm ci --no-audit --no-fund --loglevel=error)
@@ -423,6 +502,7 @@ e2e-test:
 
 # One sentence to a playable web build, live (real models; costs up to the game
 # budget, default $8). Usage: make studio IDEA="a cozy game where you grow glowing mushrooms"
+.PHONY: studio
 studio:
 	test -d server/harness/node_modules || (cd server/harness && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/gates/node_modules || (cd server/gates && npm ci --no-audit --no-fund --loglevel=error)
@@ -432,6 +512,8 @@ studio:
 
 # T-12 buddy agent: typecheck and scripted conversations with mocked models.
 # Imports the T-06 flow (server/flow) and the T-09 packages (root workspace).
+TEST_SUITES += buddy-test
+.PHONY: buddy-test
 buddy-test:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
@@ -440,6 +522,7 @@ buddy-test:
 
 # Live: real Haiku and Sonnet, two friends, under $1. Skips without ANTHROPIC_API_KEY.
 # Also harness-live.yml `suite: buddy` (T-15).
+.PHONY: buddy-live
 buddy-live:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
@@ -449,6 +532,8 @@ buddy-live:
 # T-13 Director: typecheck, mocked-model scenarios for every group mode (real
 # Board logic, fake timers) and guardrail tests. Writes GameSoul.md with the
 # T-06 flow (server/flow) and imports the T-09 packages (root workspace).
+TEST_SUITES += director-test
+.PHONY: director-test
 director-test:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
@@ -457,6 +542,7 @@ director-test:
 
 # Live: real Opus merges, inspire pitches and the GameSoul brief, under $2.
 # Skips without ANTHROPIC_API_KEY. Also harness-live.yml `suite: director` (T-15).
+.PHONY: director-live
 director-live:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
@@ -466,6 +552,8 @@ director-live:
 # T-14 realize together: typecheck, mocked scenarios on the real Board logic,
 # and one real `harness run --fake` dry run on a copy of games/smoke.
 # Imports the T-06 flow, the T-05 harness CLI and the T-09 packages.
+TEST_SUITES += producer-test
+.PHONY: producer-test
 producer-test:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
@@ -477,6 +565,7 @@ producer-test:
 
 # Live: real Sonnet (Art Director) and Opus (Producer), three friends, capped at $1.
 # Skips without ANTHROPIC_API_KEY. Also harness-live.yml `suite: producer` (T-15).
+.PHONY: producer-live
 producer-live:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
@@ -487,6 +576,8 @@ producer-live:
 # temp folder), the Director's next sprint from notes (built-in and mocked
 # Opus), the playtest conversation with a mocked Haiku consent reader, and the
 # sprint through T-14's approval into the harness queue (fake harness).
+TEST_SUITES += feedback-test
+.PHONY: feedback-test
 feedback-test:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	for d in server/flow server/agents/buddy server/agents/producer; do \
@@ -497,6 +588,7 @@ feedback-test:
 # Live party: three scripted friends on the real party server with real Claude
 # behind every agent and a dry build, capped under $5 (tests/live in server/app).
 # Skips without ANTHROPIC_API_KEY. Also harness-live.yml `suite: party` (T-15).
+.PHONY: party-live
 party-live:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	for d in server/flow server/harness server/assets server/agents/buddy server/agents/director server/agents/producer server/agents/feedback server/app; do \
@@ -507,6 +599,8 @@ party-live:
 # tests, a keyless realize run with three style frames on the Board (imports
 # the T-14 producer, T-06 flow and T-09 packages), and a real Godot import of
 # every asset kind (installs the pinned Godot when CI=true or BP_GODOT_TESTS=1).
+TEST_SUITES += assets-test
+.PHONY: assets-test
 assets-test:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
@@ -518,6 +612,7 @@ assets-test:
 
 # Live: three real style frames with whichever image key exists (OPENAI_API_KEY,
 # else FAL_KEY), under $1. Skips without either key. harness-live suite `assets`.
+.PHONY: assets-live
 assets-live:
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/assets && npm ci --no-audit --no-fund --loglevel=error
@@ -526,6 +621,7 @@ assets-live:
 # T-54 worker eval suite (tools/worker-eval, evals/worker). Dry, in `ci` as
 # its own job: typecheck, unit tests, then every hidden verifier on real
 # Godot must pass on its task's reference solution and fail on the base game.
+.PHONY: worker-eval-test
 worker-eval-test:
 	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
 	cd server/gates && npm ci --no-audit --no-fund --loglevel=error
@@ -538,6 +634,7 @@ worker-eval-test:
 # the hidden verifiers. Costs money (about $10 a sweep): run it from the
 # manual worker-eval workflow, never from `ci`. MODEL and EFFORT override the
 # worker's; MAX_USD stops starting tasks past that spend (default 15).
+.PHONY: worker-eval
 worker-eval:
 	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
 	cd server/gates && npm ci --no-audit --no-fund --loglevel=error
@@ -550,6 +647,7 @@ worker-eval:
 
 # Re-judge a sweep's stored evidence bundles with the current reviewer
 # prompt, no worker re-run (about $0.10 a bundle): make reviewer-rejudge RUN=build/worker-eval/<run>
+.PHONY: reviewer-rejudge
 reviewer-rejudge:
 	@test -n "$(RUN)" || { echo "usage: make reviewer-rejudge RUN=build/worker-eval/<run>"; exit 2; }
 	cd server/harness && npm ci --no-audit --no-fund --loglevel=error

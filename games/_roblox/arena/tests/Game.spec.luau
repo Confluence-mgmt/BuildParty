@@ -229,6 +229,7 @@ describe("arena game", function()
 		local t = setup()
 		local old, new = player("ana", 1), player("ana", 1)
 		t.g.join(old)
+		t.g.data(old).wins = 3
 		local update = t.store.UpdateAsync
 		local once = true
 		t.store.UpdateAsync = function(self, key, fn)
@@ -241,6 +242,62 @@ describe("arena game", function()
 		expect(t.g.leave(old)).toBe(true)
 		t.store.UpdateAsync = update
 		expect(new:GetAttribute("SaveOk")).toBe(true)
+		-- T-35b: the rejoin loaded the final save, and its own leave keeps it.
+		expect(t.g.data(new).wins).toBe(3)
 		expect(t.g.leave(new)).toBe(true)
+		expect(t.store.data["player_1"].data.wins).toBe(3)
+	end)
+end)
+
+-- T-35b regressions (spot-check of PR 100): one live session per user.
+describe("arena rejoin", function()
+	it("keeps the rejoin's board entry when the old session leaves after it joined", function()
+		local t = setup()
+		local old, new = player("ana", 1), player("ana", 1)
+		t.g.join(old)
+		t.g.join(new)
+		expect(new:FindFirstChild("leaderstats")).toBeNil()
+		t.g.leave(old)
+		expect(t.g.board().entries["1"]).toBeTruthy()
+		expect(new:FindFirstChild("leaderstats")).toBeTruthy()
+		expect(t.g.data(new)).toBeTruthy()
+		-- Two real players start a countdown: the rejoin counts once.
+		t.g.join(player("ben", 2))
+		expect(t.g.step()).toBe("countdown")
+	end)
+
+	it("keeps the old session's final save when the rejoin lands during it", function()
+		local t = setup()
+		local old, new = player("ana", 1), player("ana", 1)
+		t.g.join(old)
+		t.g.data(old).wins = 3
+		t.g.data(old).kills = 7
+		local update = t.store.UpdateAsync
+		local once = true
+		t.store.UpdateAsync = function(self, key, fn)
+			if once then
+				once = false
+				t.g.join(new)
+				expect(t.g.data(new)).toBeNil()
+			end
+			return update(self, key, fn)
+		end
+		t.g.leave(old)
+		t.store.UpdateAsync = update
+		expect(t.g.data(new).wins).toBe(3)
+		t.g.leave(new)
+		expect(t.store.data["player_1"].data.wins).toBe(3)
+		expect(t.store.data["player_1"].data.kills).toBe(7)
+	end)
+
+	it("never loads a held rejoin that leaves first", function()
+		local t = setup()
+		local old, new = player("ana", 1), player("ana", 1)
+		t.g.join(old)
+		t.g.join(new)
+		expect(t.g.leave(new)).toBe(false)
+		t.g.leave(old)
+		expect(t.g.data(new)).toBeNil()
+		expect(t.g.board().entries["1"]).toBeNil()
 	end)
 end)
