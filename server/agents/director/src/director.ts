@@ -210,6 +210,8 @@ export class Director {
   private arm(ms: number): void {
     this.clearTimer();
     this.timedOut = false;
+    // A host skip counts only for the wait it ended, never a later one.
+    this.skipped = false;
     const epoch = ++this.epoch;
     this.timer = this.timers.set(() => {
       void this.serial(() => this.expire(epoch));
@@ -413,6 +415,8 @@ export class Director {
     const open = openVote(this.board());
     if (open && open.options.length === ids.length && ids.every((id) => open.options.includes(id))) {
       this.voteSessionId = open.id;
+      // Keep the clock everyone sees: wait only until the session's own endsAt.
+      if (!this.timedOut) this.arm(Math.max(0, open.endsAt - Date.now()));
       return;
     }
     if (open) this.act("endVote", { endedBy: "host" });

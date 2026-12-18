@@ -101,5 +101,25 @@ describe("UI-3 vote sessions", () => {
     assert.deepEqual(p.director.voteIds, ids);
     assert.equal(p.state.vote?.id, id);
     assert.equal(p.log.filter((l) => l.action === "startVote").length, 1);
+    // The restarted wait ends at the session's own endsAt, not a fresh full wait.
+    const waits = [...p.timers.pending.values()].map((t) => t.ms);
+    assert.equal(waits.length, 1);
+    assert.ok(waits[0] <= p.state.vote!.endsAt - Date.now() + 5, `wait ${waits[0]} ms is past the session's endsAt`);
+    assert.ok(waits[0] < 3 * 60_000);
+  });
+
+  it("a host skip during the pitch wait does not mark a later vote as host-revealed", async () => {
+    const p = new TestParty();
+    await p.startIdeate();
+    // Skip with no pitches yet: the Director keeps waiting for pitches.
+    assert.equal(await p.director.skip("m1"), true);
+    await p.settle();
+    assert.equal(p.director.stage, "collect");
+    for (const [i, [title, line]] of PITCHES.entries()) await p.pitch(`m${i + 1}`, title, line);
+    if ((p.director.stage as string) !== "vote") return assert.fail(`expected a vote, got ${p.director.stage}`);
+    await p.vote("m2", p.director.voteIds[0]);
+    await p.timeout();
+    const ended = p.log.filter((l) => l.action === "endVote").map((l) => (l.input as { endedBy: string }).endedBy);
+    assert.deepEqual(ended, ["timer"]);
   });
 });
