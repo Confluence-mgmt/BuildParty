@@ -10,6 +10,8 @@ export interface Seat {
   inviteUrl?: string;
   /** Colyseus reconnection token from the last join, for a reload. */
   reconnectionToken?: string;
+  /** UI-6: the landing prompt's pitch, sent once as the host's first buddy message, then dropped. */
+  pitch?: string;
 }
 
 const key = (partyId: string) => `buildparty.seat.${partyId}`;

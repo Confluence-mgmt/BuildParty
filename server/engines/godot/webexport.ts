@@ -6,14 +6,14 @@
  *
  * The game's code is written by agents, and a headless export opens the
  * project in the editor, which runs `@tool` scripts and editor plugins. So the
- * export runs with a minimal environment (no server secrets) in its own user
- * and PID namespace, under `prlimit` caps when it exists, killed with
- * everything it started on timeout, and its log goes where the caller says.
+ * export runs with a minimal environment (no server secrets) in the T-26c
+ * sandbox (runGodot: own uid and namespaces, caps), killed with everything it
+ * started on timeout, and its log goes where the caller says.
  */
-import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
-import { checkPartyProject, godotEnv } from "../../gamehost/src/godot-env.ts";
+import { checkPartyProject, godotEnv } from "../../sandbox/src/godot-env.ts";
+import { runGodot, sandboxMode } from "../../sandbox/src/run.ts";
 import { applyServerWebPreset, WEB_PRESET } from "./presets/web.ts";
 
 /** Files a Web export must leave, else it failed. */
@@ -31,36 +31,21 @@ const skipTop = (root: string) => (p: string) => {
   return !TOP_SKIP.some((d) => rel === d || rel.startsWith(`${d}${sep}`));
 };
 
-const HAS_PRLIMIT = spawnSync("prlimit", ["--version"], { stdio: "ignore" }).status === 0;
-
 /**
- * Its own user and PID namespace (`unshare`), so the game's code cannot see
- * the server's process (`/proc/<server pid>/environ` holds every secret) and
- * everything it starts dies with it. Probed once; where the host forbids user
- * namespaces the export still runs with the scrubbed environment, and the
- * server says so at the first export (PROGRESS: a blocker before going public).
+ * T-26c: the export runs through the sandbox (server/sandbox runGodot: its own
+ * uid and namespaces, no network, caps). Where this host gives no isolation
+ * (BP_SANDBOX=off, or no namespaces outside production) the server says so at
+ * the first export.
  */
-// setpriv drops every capability after the private /proc is mounted: without it the namespace's root could
-// unmount that /proc and see the host's again (and the server's environ, same uid on the host).
-const UNSHARE = ["unshare", "--user", "--map-root-user", "--pid", "--fork", "--mount-proc", "--", "setpriv", "--bounding-set=-all", "--inh-caps=-all", "--"];
-let isolated: boolean | undefined;
-/** Whether exports run in their own namespace on this host (probed on first use). */
 export function exportIsolated(): boolean {
   return canIsolate();
 }
 const warned = new WeakSet<(l: string) => void>();
 function canIsolate(log?: (l: string) => void): boolean {
-  if (isolated === undefined) {
-    const genv = godotEnv({}, { templates: false });
-    try {
-      isolated = spawnSync(UNSHARE[0]!, [...UNSHARE.slice(1), "true"], { stdio: "ignore", timeout: 10_000, env: genv.env }).status === 0;
-    } finally {
-      genv.dispose();
-    }
-  }
+  const isolated = sandboxMode() !== "off";
   if (!isolated && log && !warned.has(log)) {
     warned.add(log);
-    log("WARNING: web exports run without a private PID namespace (unshare refused): game code can read the server's process");
+    log("WARNING: web exports run without a private PID namespace (no sandbox on this host): game code can read the server's process");
   }
   return isolated;
 }
@@ -102,20 +87,12 @@ export async function exportWeb(godot: string, gameDir: string, out: string, tim
     // No server secrets: only PATH from the host, its own home, the host's export templates linked in (T-26b godotEnv).
     const genv = godotEnv({ LANG: "C.UTF-8" }, { home: join(scratch, "home") });
     const args = ["--headless", "--path", src, "--export-release", WEB_PRESET, join(dest, "index.html")];
-    // CPU seconds and file size caps (memory caps break Godot's large address-space reservations).
-    const capped = HAS_PRLIMIT ? ["prlimit", "--cpu=900", `--fsize=${2 * 1024 ** 3}`, "--", godot, ...args] : [godot, ...args];
-    const [cmd, ...argv] = canIsolate(log) ? [...UNSHARE, ...capped] : capped;
+    canIsolate(log);
     let text = "";
     const code = await new Promise<number | null>((done) => {
-      // Its own process group: a timeout kills Godot and anything it started (which could hold our pipes open).
-      const child = spawn(cmd!, argv, { stdio: ["ignore", "pipe", "pipe"], env: genv.env, detached: true });
-      const killAll = () => {
-        try {
-          process.kill(-child.pid!, "SIGKILL");
-        } catch {
-          /* gone */
-        }
-      };
+      // T-26c: in the sandbox (caps, no network); a kill takes everything the export started with it.
+      const child = runGodot("export", godot, args, { env: genv.env, log });
+      const killAll = () => child.kill("SIGKILL");
       child.stdout.on("data", (d) => (text = (text + d).slice(-200_000)));
       child.stderr.on("data", (d) => (text = (text + d).slice(-200_000)));
       let settled = false;

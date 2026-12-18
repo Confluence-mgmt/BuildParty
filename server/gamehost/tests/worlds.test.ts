@@ -5,7 +5,7 @@
  * is tested in server/worlds and through the party server's launcher.
  */
 import assert from "node:assert/strict";
-import type { ChildProcess } from "node:child_process";
+import type { GodotProcess } from "../../sandbox/src/run.ts";
 import { after, describe, test } from "node:test";
 import type { WorldSessionLike, WorldsHook } from "../src/index.ts";
 import { rig, until, type Rig } from "./helpers.ts";
@@ -19,7 +19,7 @@ interface FakeSession extends WorldSessionLike {
   partyId: string;
   gameSlug: string;
   gameVersion?: string;
-  attached: ChildProcess[];
+  attached: GodotProcess[];
   stops: number;
   detaches: number;
   emit(text: string): void;

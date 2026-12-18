@@ -17,10 +17,11 @@ Mike's line: **$200 total** of Anthropic API credits for live testing.
 | 2026-12-17 | question flow (unmetered, batches 1 to 6) | T-08b | about 11 (estimate) | not metered; under $1 a run |
 | 2026-12-17 | studio (batch 7: crate-doors-6, fox-rooftops-6, robot-swarm-6; runs 50167739827, 50167743382, 50167746876; $4 cap each) | T-08b | 10.82 | 0 of 15 tasks accepted; robots passed the baseline |
 | 2026-12-17 | question flow (unmetered, batch 7) | T-08b | about 3 (estimate) | not metered; under $1 a run |
+| 2026-12-18 | worker-eval (baseline sweep, 26 tasks, main 887c7af, run 50216997114, $15 cap) | T-54 | 10.95 | pass@1 50% (13 of 26), solved 100%; gates recall 21%; T-54b reuses this baseline |
 
-**Total metered: $63.01** over 14 paid runs (from [PROGRESS.md](PROGRESS.md),
+**Total metered: $73.96** over 15 paid runs (from [PROGRESS.md](PROGRESS.md),
 T-08b notes), plus about $14 unmetered. Treat cumulative spend as about
-**$77** against the $200 line.
+**$88** against the $200 line.
 
 Paid studio batches are **paused** (coordinator, 23:00 UTC Dec 17): resume
 only after T-54b (worker eyes) and T-54c (code-first reviewer) merge, and

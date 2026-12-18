@@ -2,8 +2,8 @@
  * The gallery on the party server (T-29). Decision 0029.
  *
  * JSON:
- * - GET  /api/gallery?sort=new|plays|remixes&genre=&level=everyone|teen|mature&q=&offset=
- *        public, live, not hidden games (cards)
+ * - GET  /api/gallery?sort=new|plays|remixes&genre=&kit=&level=everyone|teen|mature&q=&offset=
+ *        public, live, not hidden games (cards); UI-6: kit family filter, `loved`, `friendsPlayed` (signed in)
  * - GET  /api/gallery/mine                  signed in: games this account hosts, versions, publish state
  * - POST /api/gallery/:slug/publish         host account: {version, title, pitch, tags, visibility, contentLevel, cover}
  *        201 the page view; 422 {issues} when the publish checks fail; 409 no web build for that version
@@ -33,7 +33,8 @@ import type Database from "better-sqlite3";
 import { z } from "zod";
 import { checkRepoPath, GAME_ID, isExported, NotFoundError, VERSION, type GameMeta, type GameStore } from "../../gamestore/src/index.ts";
 import { stubPublishChecks, type PublishChecks } from "./checks.ts";
-import { buildRecipe, findKey, funScore, genreOf, isText, nameOf, pitchOf, type PlaytestVersion, type Recipe } from "./recipe.ts";
+import { buildRecipe, findKey, funScore, genreOf, isText, lovedScore, nameOf, pitchOf, type PlaytestVersion, type Recipe } from "./recipe.ts";
+import { isMultiplayerKit, KIT_FAMILIES, kitFamily, kitOfSoul, type KitFamily } from "./kits.ts";
 import { CONTENT_LEVELS, GalleryStore, newKey, SORTS, TakenDownError, VISIBILITIES, type BuildManifest, type ContentLevel, type Published, type Visibility } from "./store.ts";
 import { canView, levelFits, PLAY_TICKET_SEGMENT, sameKey, splitPlayTicket, type Access, type Role } from "./access.ts";
 import { injectMeta } from "./meta.ts";
@@ -302,20 +303,34 @@ export function createGallery(d: GalleryDeps): Gallery {
   const pageUrl = (p: Published) => `/gallery/${enc(p.slug)}${p.visibility === "link" ? `?k=${enc(p.linkKey)}` : ""}`;
   const makers = (id: string) => meta(id)?.credits ?? [];
 
-  const card = (p: Published) => ({
-    slug: p.slug,
-    title: p.title,
-    pitch: p.pitch,
-    genre: p.genre,
-    tags: p.tags,
-    contentLevel: p.contentLevel,
-    coverUrl: coverUrl(p),
-    plays: p.plays,
-    remixes: remixCounts().get(p.slug) ?? 0,
-    fun: funScore(playtestsOf(p.slug)),
-    makers: makers(p.slug),
-    publishedAt: p.publishedAt,
-  });
+  /** UI-6: the kit the game started from (game store meta, else its GameSoul line). */
+  const kitSlug = (p: Published) => {
+    const m = meta(p.slug)?.kit?.name;
+    if (m && (kitFamily(m) || isMultiplayerKit(m))) return m;
+    return kitOfSoul((p.recipe as Recipe | undefined)?.gameSoul) ?? m;
+  };
+  const card = (p: Published) => {
+    const fun = playtestsOf(p.slug);
+    const kit = kitSlug(p);
+    return {
+      slug: p.slug,
+      title: p.title,
+      pitch: p.pitch,
+      genre: p.genre,
+      tags: p.tags,
+      contentLevel: p.contentLevel,
+      coverUrl: coverUrl(p),
+      plays: p.plays,
+      remixes: remixCounts().get(p.slug) ?? 0,
+      fun: funScore(fun),
+      // UI-6: "% loved" only from LOVED_MIN_RATINGS fun ratings up; the kit family for filters and shelves.
+      ...lovedScore(fun),
+      kit: kitFamily(kit, p.genre),
+      multiplayer: isMultiplayerKit(kit),
+      makers: makers(p.slug),
+      publishedAt: p.publishedAt,
+    };
+  };
 
   /** The credit chain, nearest original first: T-30's remixOf when present, else the fromTag links. */
   const creditChain = (id: string): CreditLink[] => {
@@ -548,8 +563,17 @@ export function createGallery(d: GalleryDeps): Gallery {
     const genre = typeof req.query.genre === "string" ? req.query.genre.slice(0, 40) : undefined;
     const q = typeof req.query.q === "string" ? req.query.q.slice(0, 80) : undefined;
     const offset = Math.max(0, Math.min(10_000, Number(req.query.offset) || 0));
-    let games = store.listPublic({ sort, genre: genre || undefined, level, q }).map(card);
+    // UI-6: the kit filter chips (a family from kits.ts).
+    const kit = KIT_FAMILIES.includes(req.query.kit as KitFamily) ? (req.query.kit as KitFamily) : undefined;
+    let games: (ReturnType<typeof card> & { friendsPlayed?: number })[] = store.listPublic({ sort, genre: genre || undefined, level, q }).map(card);
+    if (kit) games = games.filter((g) => g.kit === kit);
     if (sort === "remixes") games = games.sort((a, b) => b.remixes - a.remixes || b.publishedAt - a.publishedAt);
+    // UI-6: "N friends played", for signed-in viewers only (a count, never who).
+    const account = d.auth.accountFor(req);
+    if (account) {
+      const friends = store.friendsPlayed(account.id);
+      games = games.map((g) => (friends.get(g.slug) ? { ...g, friendsPlayed: friends.get(g.slug) } : g));
+    }
     res.set("cache-control", "no-cache");
     res.json({ games: games.slice(offset, offset + PAGE), total: games.length, offset, genres: store.genres(), sort, level, viewerLevel: own });
   });

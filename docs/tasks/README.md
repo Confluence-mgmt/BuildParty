@@ -53,6 +53,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-20-hot-reload.md](T-20-hot-reload.md): T-20: hot reload into the live world
 - [T-20b-live-wiring.md](T-20b-live-wiring.md): T-20b: wire hot reload into the party server and players' worlds
 - [T-20c-restart-readiness.md](T-20c-restart-readiness.md): T-20c: a build that starts and then crashes is never announced live
+- [T-20d-auto-reconnect.md](T-20d-auto-reconnect.md): T-20d: players auto-reconnect after a rollback or world crash
 - [T-21-callouts.md](T-21-callouts.md): T-21: call-outs ("that's not how I imagined it")
 - [T-22-gamehost.md](T-22-gamehost.md): T-22: game server manager + hosting adapters
 - [T-23-merge-queue.md](T-23-merge-queue.md): T-23: live merge queue for many lanes at once
@@ -64,7 +65,9 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-25-assets.md](T-25-assets.md): T-25: asset router (2D first) and real style frames
 - [T-26-world-e2e.md](T-26-world-e2e.md): T-26: M3 integration: three friends build live, end to end
 - [T-26b-secrets.md](T-26b-secrets.md): T-26b: game processes never see app secrets, plus four small fixes
+- [T-26c-game-isolation.md](T-26c-game-isolation.md): T-26c: party game code runs isolated from the app (own uid and namespaces)
 - [T-26d-export-presets.md](T-26d-export-presets.md): T-26d: server-owned export presets and a sandboxed build origin
+- [T-26e-harness-sandbox.md](T-26e-harness-sandbox.md): T-26e: the studio harness sandbox sees only its workspace
 - [T-27-accounts.md](T-27-accounts.md): T-27: accounts (passkeys) + claiming guest identities
 - [T-27b-deploy-safe-origin.md](T-27b-deploy-safe-origin.md): T-27b: deploy-safe origin for accounts
 - [T-28-game-store.md](T-28-game-store.md): T-28: game store (one git repo per game) + export
@@ -79,6 +82,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-33-m4-e2e.md](T-33-m4-e2e.md): T-33: M4 integration: publish, discover, remix, republish
 - [T-34-engine-adapter.md](T-34-engine-adapter.md): T-34: engine adapter interface (Godot first, no behaviour change)
 - [T-35-roblox-toolchain.md](T-35-roblox-toolchain.md): T-35: Roblox toolchain, smoke place and RobloxAdapter
+- [T-35b-roblox-gate-fixes.md](T-35b-roblox-gate-fixes.md): T-35b: close the Roblox test-gate hole and the kits' rejoin bugs
 - [T-36-roblox-kits.md](T-36-roblox-kits.md): T-36: Roblox starter kits (obby, arena, tycoon)
 - [T-39-observability.md](T-39-observability.md): T-39: observability
 - [T-40-backups.md](T-40-backups.md): T-40: backups + restore drill
@@ -100,3 +104,4 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-54c.md](T-54c.md): T-54c: "code decides" reviewer, calibrated on eval data
 - [UI-1-design-system.md](UI-1-design-system.md): UI-1: design system + Party Room shell
 - [UI-2-lobby-chat.md](UI-2-lobby-chat.md): UI-2: invite, lobby, buddy chat
+- [UI-6-landing-gallery.md](UI-6-landing-gallery.md): UI-6: landing, gallery, remix pages, admin restyle

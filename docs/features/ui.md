@@ -18,6 +18,11 @@ drawers, and a phone gets Buddy, Stage and Party bottom tabs.
 - `PartyScreen` passes the existing screens into the shell unchanged.
 - Full reference: [design-system.md](../ui/design-system.md). Decision:
   [0061](../decisions/0061-ui-design-system.md).
+- UI-6 (landing, gallery, game and remix pages, admin): screen styles in
+  `components/home/home.css`, hero clip and kit thumbnails in
+  `app/web/party/public/landing/`; see [gallery.md](gallery.md),
+  [onboarding in party.md](party.md) and decision
+  [0061f](../decisions/0061f-landing-gallery.md).
 
 ## How to test it
 

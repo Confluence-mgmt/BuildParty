@@ -438,7 +438,7 @@ test("two groups: publish, discover, remix, change live, republish, credit, expo
     await playtestVersion1(ana);
     a = await publish(ana, "co-op, platformer");
     pitchA = (await ana.page.locator(".hero-text .lead").innerText()).trim();
-    await expect(ana.page.getByRole("region", { name: "Credits" })).toContainText("Ana");
+    await expect(ana.page.getByTestId("hero-makers")).toContainText("Ana");
     await shot(ana, "a2-published");
   });
 
@@ -462,8 +462,8 @@ test("two groups: publish, discover, remix, change live, republish, credit, expo
 
   let partyB = "";
   await step("group B: Gus taps Remix as a guest, saves his stuff, lands in a party with the original's pitch; Hal joins", async () => {
-    await gus.page.getByRole("tab", { name: "About" }).click();
-    await gus.page.getByRole("link", { name: "Remix" }).click();
+    await gus.page.getByTestId("tab-about").click();
+    await gus.page.getByTestId("remix-with-friends").click();
     await expect(gus.page).toHaveURL(new RegExp(`/remix/${a.slug}\\?version=bp-v1$`));
     await gus.page.getByLabel("Your name").fill("Gus");
     await gus.page.getByRole("button", { name: "Remix" }).click();
@@ -522,7 +522,8 @@ test("two groups: publish, discover, remix, change live, republish, credit, expo
 
   await step("the credit chain shows B's game as a remix of A's; it plays with the change", async () => {
     await hal.page.goto(BASE + `/gallery/${b.slug}`);
-    const credits = hal.page.getByRole("region", { name: "Credits" });
+    await hal.page.getByTestId("tab-credits").click();
+    const credits = hal.page.getByTestId("credits");
     await expect(credits).toContainText("Gus");
     const chain = credits.getByRole("listitem").first();
     await expect(chain).toContainText(`Remix of ${a.title}`);
@@ -566,7 +567,8 @@ test("two groups: publish, discover, remix, change live, republish, credit, expo
     await gus.page.goto(BASE + `/gallery/${a.slug}`);
     await expect(gus.page.getByRole("heading", { name: "This game is hidden" })).toBeVisible();
     await gus.page.goto(BASE + `/gallery/${b.slug}`);
-    const chain = gus.page.getByRole("region", { name: "Credits" }).getByRole("listitem").first();
+    await gus.page.getByTestId("tab-credits").click();
+    const chain = gus.page.getByTestId("credits").getByRole("listitem").first();
     await expect(chain).toContainText("Remix of original removed");
     await expect(chain).not.toContainText(a.title);
     await playInGallery(gus, b.title);
@@ -593,12 +595,16 @@ test("two groups: publish, discover, remix, change live, republish, credit, expo
     await expect(visitor.getByRole("list", { name: "Games" }).getByRole("link", { name: b.title })).toHaveCount(0);
 
     await mo.page.goto(BASE + "/admin");
-    const row = mo.page.getByRole("listitem", { name: b.title });
+    const row = mo.page.getByTestId("admin-queue").getByRole("listitem", { name: b.title });
     await expect(row).toContainText("hidden by reports");
     await expect(row).toContainText("3 reporters");
+    // UI-6: the queue on the left opens the case on the right, with one action row.
+    await row.getByRole("button").click();
+    const caseCard = mo.page.getByTestId("admin-case");
+    await expect(caseCard.getByRole("heading", { name: b.title })).toBeVisible();
     await shot(mo, "e2-admin-queue");
-    await row.getByRole("button", { name: "Restore" }).click();
-    await expect(row.getByRole("button", { name: "Restore" })).toHaveCount(0);
+    await caseCard.getByRole("button", { name: "Restore" }).click();
+    await expect(caseCard.getByRole("button", { name: "Restore" })).toHaveCount(0);
     await visitor.goto(BASE + `/gallery/${b.slug}`);
     await expect(visitor.getByRole("heading", { name: b.title, level: 1 })).toBeVisible();
     await visitor.goto(BASE + "/gallery");
