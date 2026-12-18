@@ -21,8 +21,9 @@
 //   so is a file with the same sha256 as an upload line of the manifest;
 // - each .glb / .gltf resolves its licence from, in order: its sidecar
 //   (`<file>.licence.json`, hash must match), a manifest line with the same
-//   sha256, the file's own metadata (only CC0, or CC-BY with a named author,
-//   flagged "unverified, from file metadata"), else unknown = refused;
+//   sha256, the file's own metadata (CC0 passes flagged "unverified, from
+//   file metadata"; CC-BY found there is refused until its credit is in the
+//   asset list), else unknown = refused;
 // - a sidecar whose hash doesn't match its file is ignored, and reported;
 // - a malformed model is refused, never a crash.
 import { classifyLicence } from "../../assets/catalog/licence.ts";
@@ -206,7 +207,6 @@ export function licenceReport(files: string[], read: (path: string) => Buffer | 
   };
   const ledger = o.ledger ?? defaultLedger();
   const hasC = (f: string) => issues.some((i) => i.field === f && (i.kind === "C" || i.kind === "X"));
-  const isMeta = (f: string) => f.toLowerCase().endsWith(".import") || f.endsWith(SIDECAR_SUFFIX) || f.startsWith(".buildparty/");
   const HEX = /^[0-9a-f]{64}$/;
 
   // Manifest lines by the hash of their main file; upload/C lines bind their hash as private only.
@@ -221,8 +221,9 @@ export function licenceReport(files: string[], read: (path: string) => Buffer | 
   }
 
   // 1. The ledger and upload lines, by hash, for every file of the game.
+  // Every file, metadata names included: a hash match means these are the upload's bytes, whatever the name.
   for (const f of files) {
-    if (isMeta(f) || hasC(f)) continue;
+    if (hasC(f)) continue;
     const h = hashOf(f);
     if (!h) continue;
     const rec = ledger.lookup(h);
@@ -276,7 +277,8 @@ export function licenceReport(files: string[], read: (path: string) => Buffer | 
       continue;
     }
     const dir = f.includes("/") ? f.slice(0, f.lastIndexOf("/") + 1) : "";
-    const own = m.uris.map((u) => normal(dir + u)).filter((p): p is string => !!p && fileSet.has(p));
+    // Only buffers (a .gltf's .bin) go with the model; pictures it loads are files the content check reads.
+    const own = m.bufferUris.map((u) => normal(dir + u)).filter((p): p is string => !!p && fileSet.has(p));
     const sc = sidecars.get(f);
     const line = lineBySha.get(hashOf(f)!);
     if (sc) {
@@ -339,7 +341,7 @@ export function licenceReport(files: string[], read: (path: string) => Buffer | 
 }
 
 /** A path inside the game, with ./ and ../ resolved; undefined when it leaves the game. */
-function normal(p: string): string | undefined {
+export function normal(p: string): string | undefined {
   const out: string[] = [];
   for (const part of p.split("/")) {
     if (!part || part === ".") continue;

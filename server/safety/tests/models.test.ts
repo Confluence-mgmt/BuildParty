@@ -89,7 +89,7 @@ test("the reader gets copyright, generator, Sketchfab-style extras and the KHR_x
   // .gltf JSON reads the same way, and its external files are listed.
   const g = readModel(Buffer.from(JSON.stringify({ asset: { version: "2.0", copyright: "CC0" }, buffers: [{ uri: "rock.bin" }], images: [{ uri: "tex%20a.png" }, { uri: "https://evil.example/x.png" }] })));
   assert.ok(g.ok);
-  assert.deepEqual(g.uris, ["rock.bin", "tex a.png"]);
+  assert.deepEqual([g.bufferUris, g.imageUris], [["rock.bin"], ["tex a.png"]]);
 });
 
 test("a GLB with no metadata and no record is refused as unknown, with the fix text", async () => {
@@ -165,6 +165,8 @@ test("a malformed GLB (bad header, truncated chunk) is refused without crashing"
     ["random bytes", Buffer.from([1, 2, 3, 0, 9, 9])],
     ["gltf 1.0", Buffer.from(JSON.stringify({ asset: { version: "1.0" } }))],
     ["empty", Buffer.alloc(0)],
+    ["version is an object", Buffer.from(JSON.stringify({ asset: { version: { toString: 1 } } }))],
+    ["version is a number", Buffer.from(JSON.stringify({ asset: { version: 2 } }))],
   ];
   for (const [what, bytes] of cases) {
     const g = game({ "models/broken.glb": bytes });
@@ -259,4 +261,53 @@ test("a .gltf with its .bin passes when its licence is known; the .bin is not 'u
   const r2 = await checks(new FakeSafetyClassifier([])).run(game({ "models/slime.gltf": gltf, "models/slime.bin": bin, "models/other.bin": bin }));
   assert.equal(r2.pass, false);
   assert.deepEqual(r2.issues.map((i) => i.field), ["models/other.bin"]);
+});
+
+test("review round 1: a glTF can't hide other files from the content check through its uris", async () => {
+  const flag = () => new FakeSafetyClassifier([{ match: /SECRET-HATE/, category: "hate" }]);
+  // A buffer uri pointing at a script: the script is still text-checked.
+  const viaBuffer = game({ "models/a.gltf": JSON.stringify({ asset: { version: "2.0", copyright: "CC0 1.0" }, buffers: [{ uri: "../scripts/main.gd", byteLength: 4 }] }), "scripts/main.gd": 'extends Node\nvar s = "SECRET-HATE"\n' });
+  const r1 = await checks(flag()).run(viaBuffer);
+  assert.equal(r1.pass, false, "the script was read");
+  assert.equal(r1.issues[0]!.field, "scripts/main.gd");
+  // An image uri pointing at a picture: the picture is still vision-checked.
+  const fake = new FakeSafetyClassifier([]);
+  const viaImage = game({ "models/a.gltf": JSON.stringify({ asset: { version: "2.0", copyright: "CC0 1.0" }, images: [{ uri: "../art/bad.png" }] }), "art/bad.png": png("bad") });
+  const r2 = await checks(fake).run(viaImage);
+  assert.equal(r2.pass, true);
+  assert.deepEqual(fake.imageCalls.flat().map((i) => i.where), ["art/bad.png"]);
+});
+
+test("review round 1: pictures in every glTF layout reach the vision check", async () => {
+  const pic = png("tex");
+  const b64 = `data:image/png;base64,${pic.toString("base64")}`;
+  const view = { buffer: 0, byteOffset: 0, byteLength: pic.length };
+  const cases: [string, Record<string, string | Buffer>][] = [
+    ["external texture file", { "m/a.gltf": JSON.stringify({ asset: { version: "2.0", copyright: "CC0" }, images: [{ uri: "tex.png" }] }), "m/tex.png": pic }],
+    ["bufferView of an external .bin", { "m/a.gltf": JSON.stringify({ asset: { version: "2.0", copyright: "CC0" }, buffers: [{ uri: "a.bin", byteLength: pic.length }], bufferViews: [view], images: [{ bufferView: 0, mimeType: "image/png" }] }), "m/a.bin": pic }],
+    ["bufferView of a data: buffer", { "m/a.gltf": JSON.stringify({ asset: { version: "2.0", copyright: "CC0" }, buffers: [{ uri: `data:application/octet-stream;base64,${pic.toString("base64")}`, byteLength: pic.length }], bufferViews: [view], images: [{ bufferView: 0, mimeType: "image/png" }] }) }],
+    ["data: image in a .gltf", { "m/a.gltf": JSON.stringify({ asset: { version: "2.0", copyright: "CC0" }, images: [{ uri: b64 }] }) }],
+    ["data: image in a GLB", { "m/a.glb": glb({ copyright: "CC0" }, { extra: { images: [{ uri: b64 }] } }) }],
+  ];
+  for (const [what, files] of cases) {
+    const fake = new FakeSafetyClassifier([]);
+    const r = await checks(fake).run(game(files));
+    assert.equal(r.pass, true, `${what}: ${JSON.stringify(r.issues)}`);
+    assert.equal(fake.imageCalls.flat().length, 1, what);
+    assert.ok(fake.imageCalls.flat()[0]!.bytes.equals(pic), what);
+  }
+  // A picture the model points at that can't be found is refused, not skipped.
+  const missing = await checks(new FakeSafetyClassifier([])).run(game({ "m/a.gltf": JSON.stringify({ asset: { version: "2.0", copyright: "CC0" }, buffers: [{ uri: "gone.bin" }], bufferViews: [view], images: [{ bufferView: 0 }] }) }));
+  assert.equal(missing.pass, false);
+  assert.match(missing.issues[0]!.field, /m\/a\.gltf \(image 0\)/);
+});
+
+test("review round 1: an upload renamed to a metadata name is still refused by hash", async () => {
+  const pic = png("upload");
+  const ledger = new MemoryLedger([{ sha256: sha(pic), class: "C", why: "an asset a friend uploaded", name: "k.png", at: "t" }]);
+  for (const f of ["art/k.png.import", "art/k.png.licence.json", ".buildparty/k.png", ".buildparty/assets.json.bak"]) {
+    const g = game({ [f]: pic });
+    assert.deepEqual(rep(g, ledger).issues.map((i) => [i.field, i.kind]), [[f, "C"]], f);
+    assert.equal((await checks(new FakeSafetyClassifier([]), ledger).run(g)).pass, false, f);
+  }
 });

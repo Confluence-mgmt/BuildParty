@@ -170,9 +170,9 @@ export function storeUpload(i: UploadInput): UploadResult {
   for (let n = 2; existsSync(join(i.gameDir, UPLOADS_DIR, name)) || lib.some((l) => l.id === `upload/${name}`); n++) name = `${base}-${n}.${type}`;
   const file = `${UPLOADS_DIR}/${name}`;
   const dir = insideGame(i.gameDir);
-  atomicWrite(join(dir, name), i.bytes);
-  // T-52c: the upload's bytes are private only wherever they end up (moved, renamed, line deleted).
+  // T-52c: recorded first (a failed write leaves no file), so the bytes are private only wherever they end up.
   defaultLedger().record({ sha256, class: "C", why: "an asset a friend uploaded", name, at: (i.now?.() ?? new Date()).toISOString() });
+  atomicWrite(join(dir, name), i.bytes);
   const imp = libraryImport(`res://${file}`, KIND[type]);
   if (imp) atomicWrite(join(dir, `${name}.import`), imp);
 

@@ -98,9 +98,13 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
 - **Tampered sidecars are ignored**, reported in the result's `notes`, and
   the asset falls back to the next source. **Malformed models** (bad
   header, truncated chunk, not glTF 2.0) are refused, never a crash.
-- Allowed models still get the content check: their embedded pictures go
-  to the vision check (a shared texture once), their title, author and
-  licence words to the text check. Decision
+- Allowed models still get the content check: every picture a model
+  carries (GLB binary chunk, `data:` uris, bufferViews of a `data:` buffer
+  or of its `.bin`) goes to the vision check (a shared texture once), and
+  picture files it loads by uri are checked as ordinary files; its title,
+  author and licence words go to the text check. A `.bin` it loads is
+  skipped only when its bytes are neither a picture nor text, so a buffer
+  uri can't hide a script or a picture. Decision
   [0052c](../decisions/0052c-models-and-hash-bound-licences.md).
 
 ## How it works
@@ -133,9 +137,12 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
    against their file's hash; reads each model with
    `server/safety/src/gltf-meta.ts` (GLB header and chunks, `.gltf` JSON,
    `asset.copyright`, `asset.generator`, `asset.extras`, KHR_xmp_json_ld)
-   and resolves its licence in the order above. PublishChecks passes the
-   allowed models (and a `.gltf`'s `.bin`) to the content check, which
-   reads their embedded pictures instead of refusing them.
+   and resolves its licence in the order above. The ledger lookup runs on
+   every file, `.import`, `.licence.json` and `.buildparty/` names
+   included. PublishChecks passes the allowed models (and a `.gltf`'s
+   buffer files) to the content check, which reads their pictures
+   (`modelImages`) instead of refusing them. End-to-end tests that upload
+   in one process and publish in another must set `BP_LICENCE_LEDGER`.
 
 ## How to test it
 
@@ -209,7 +216,10 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   passes marked "unverified". The ledger is per server (a wiped or new
   ledger forgets old uploads; the `assets/uploads/` folder rule still
   holds). The mesh itself can't be content-checked, only its pictures and
-  words. FBX, OBJ, DAE and BLEND stay refused as unreadable.
+  words. Pictures in formats the vision check can't read (KTX2/Basis
+  textures, `KHR_texture_basisu`) are refused as unreadable, as is a
+  picture the model points at that can't be found. FBX, OBJ, DAE and
+  BLEND stay refused as unreadable.
 - Party worlds refuse `.glb` files outright (T-26b's allowlist in
   `server/gamehost/src/godot-env.ts`), so a library model can publish but
   not yet run in a live party world: separate task.

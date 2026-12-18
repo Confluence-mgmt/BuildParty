@@ -8,8 +8,10 @@
 // Storage: one JSON object per line (append-only, like the T-31 audit log),
 // at BP_LICENCE_LEDGER, else <repo>/data/licence-ledger.jsonl (git-ignored).
 // Under `node --test` with no BP_LICENCE_LEDGER each test process gets its
-// own file in the OS temp folder, so test suites never share records.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
+// own file in the OS temp folder (deleted on exit), so test suites never
+// share records. An end-to-end test that uploads in one process and
+// publishes in another must set BP_LICENCE_LEDGER for both.
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -97,8 +99,19 @@ const REPO = fileURLToPath(new URL("../../../", import.meta.url));
 /** Where the default ledger lives (see the header). */
 export function ledgerPath(env: NodeJS.ProcessEnv = process.env): string {
   if (env.BP_LICENCE_LEDGER) return env.BP_LICENCE_LEDGER;
-  if (env.NODE_TEST_CONTEXT) return join(tmpdir(), `bp-licence-ledger-test-${process.pid}.jsonl`);
+  if (env.NODE_TEST_CONTEXT) return testPath();
   return join(REPO, "data", "licence-ledger.jsonl");
+}
+
+let testFile: string | undefined;
+/** One temp ledger per test process, deleted when it exits. */
+function testPath(): string {
+  if (!testFile) {
+    const p = join(tmpdir(), `bp-licence-ledger-test-${process.pid}.jsonl`);
+    testFile = p;
+    process.once("exit", () => rmSync(p, { force: true }));
+  }
+  return testFile;
 }
 
 const opened = new Map<string, FileLedger>();

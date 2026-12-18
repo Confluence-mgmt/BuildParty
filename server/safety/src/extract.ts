@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ImageMime } from "./classifier.ts";
-import { readModel } from "./gltf-meta.ts";
+import { modelImages, readModel } from "./gltf-meta.ts";
 import { REPO_ROOT } from "./policy.ts";
 
 export const sha256 = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
@@ -178,10 +178,16 @@ export function extract(src: Source, known: Set<string>, allowed: ModelFiles = {
         out.unreadable.push(f);
         continue;
       }
-      // The same texture in many models (a Kenney colormap) is checked once.
-      for (const im of m.images) {
+      // Every picture the model carries (GLB chunk, data: uris, its .bin), checked like any picture;
+      // the same texture in many models (a Kenney colormap) is checked once.
+      const dir = f.includes("/") ? f.slice(0, f.lastIndexOf("/") + 1) : "";
+      const readUri = (u: string) => {
+        const p = inGame(dir + u);
+        return p ? src.read(p) : undefined;
+      };
+      for (const im of modelImages(m, readUri)) {
         const h = sha256(im.bytes);
-        if (embedded.has(h) || known.has(h)) continue;
+        if (im.bytes.length && (embedded.has(h) || known.has(h))) continue;
         embedded.add(h);
         out.images.push({ where: `${f} (${im.name})`, bytes: im.bytes });
       }
@@ -189,9 +195,12 @@ export function extract(src: Source, known: Set<string>, allowed: ModelFiles = {
       if (words.trim()) out.texts.push({ where: f, text: words });
       continue;
     }
-    if (allowed.parts.has(f)) continue;
+    // A model's buffer file (.bin) is skipped only when its bytes are neither a picture nor text:
+    // a buffer uri pointing at a script or a picture is still read as one.
+    if (allowed.parts.has(f) && !imageMime(b) && utf8(b) === undefined) continue;
     // Pictures by their bytes, whatever the extension (a PNG renamed .dat is still a picture).
     if (imageMime(b)) {
+      embedded.add(sha256(b));
       out.images.push({ where: f, bytes: b });
       continue;
     }
@@ -213,6 +222,19 @@ export function extract(src: Source, known: Set<string>, allowed: ModelFiles = {
     if (joined.trim()) out.texts.push({ where: f, text: joined });
   }
   return out;
+}
+
+/** A path inside the game, with ./ and ../ resolved; undefined when it leaves the game. */
+function inGame(p: string): string | undefined {
+  const out: string[] = [];
+  for (const part of p.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (!out.length) return undefined;
+      out.pop();
+    } else out.push(part);
+  }
+  return out.join("/");
 }
 
 /** True when the bytes start like a real sound or font file (Ogg, WAV, MP3, FLAC, TrueType, OpenType, WOFF). */
