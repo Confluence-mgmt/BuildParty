@@ -843,6 +843,25 @@ fails at once with the probe instead of retrying. Not a product bug.
 ### Open
 
 - None from this task.
+<!-- docs/progress/T-15g.md -->
+
+## T-15g: fix main's red CI graph test
+
+### Done
+
+T-15g (T-15g PR): main was red in `make test` shard 1 since T-15e (PR 95)
+and T-54 (PR 83) merged side by side. The `worker-eval` job now waits for
+`docs`, `lint` and the change filter like every other expensive job, and
+`tests/test_ci_speed.py` lists it among the always-run jobs that the `ci`
+gate needs and never lets skip. `docs/spend-log.md` left the change filter's
+docs-only list because `tools/worker-eval/src/paths.ts` reads it; a new test
+checks that a PR changing it runs every suite.
+
+A second red-main cause is fixed here too: since T-52c (#94) the remix
+licence check pulls `server/safety` into the producer's typecheck, and
+`make producer-test` never installed its node_modules, so a clean runner
+failed with "Cannot find module '@anthropic-ai/sdk'". The target now
+installs it (the same line T-37's PR 101 carries, so the two merge cleanly).
 
 <!-- docs/progress/T-16.md -->
 
