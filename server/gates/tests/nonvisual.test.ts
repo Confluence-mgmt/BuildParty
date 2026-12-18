@@ -272,6 +272,13 @@ end
     for (const hook of ["Remote.OnServerEvent:Connect(onBuy)\n", "Remote.OnServerInvoke = onBuy\n"]) {
       assert.deepEqual(findRemoteHandlers(both + hook, "s.server.luau")[0].unchecked, [UNREAD], hook);
     }
+    // Ninth review: a comment after `end` and the rest on the next line (StyLua keeps that form).
+    const hanging = `local onBuy = function(player, item)\n\tif typeof(item) ~= "number" then\n\t\treturn\n\tend\nend -- the checked one\n\tand function(player, item)\n\t\treturn item\n\tend\n`;
+    for (const hook of ["Remote.OnServerEvent:Connect(onBuy)\n", "Remote.OnServerInvoke = onBuy\n"]) {
+      assert.deepEqual(findRemoteHandlers(hanging + hook, "s.server.luau")[0].unchecked, [UNREAD], hook);
+    }
+    const inlineHanging = `Remote.OnServerInvoke = function(player, item)\n\tif typeof(item) ~= "number" then\n\t\treturn\n\tend\nend -- c\n\tand function(player, item)\n\t\treturn item\n\tend\n`;
+    assert.ok(findRemoteHandlers(inlineHanging, "s.server.luau").some((h) => h.unchecked.includes(UNREAD)));
     const plain = `local onBuy = function(player, item)\n\tif typeof(item) ~= "number" then\n\t\treturn\n\tend\nend\nRemote.OnServerEvent:Connect(onBuy)\n`;
     assert.deepEqual(findRemoteHandlers(plain, "s.server.luau")[0].unchecked, []);
     // One handler hooked to two remotes is still read.

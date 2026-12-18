@@ -203,6 +203,15 @@ function indentedInside(code: string, fnStart: number, end: number): boolean {
   return true;
 }
 
+/**
+ * Whether the code after index i (blanked, so comments are spaces) carries on the expression that
+ * ended there, across lines too: `end -- c\n and function ... end` binds the second function.
+ */
+function continuesExpression(code: string, i: number): boolean {
+  const next = code.slice(i).replace(/^\s+/, "");
+  return /^(?:[+\-*/%^<>=~.:([{"'`#,]|(?:and|or)\b)/.test(next);
+}
+
 /** How many blocks are open at index i of blanked code. */
 function depthAt(code: string, i: number): number {
   const re = /\b(function|if|do|repeat|end|until)\b/g;
@@ -262,7 +271,7 @@ export function findRemoteHandlers(src: string, file: string): RemoteHandler[] {
     const client = params.slice(1);
     // Sanity: an inline Connect handler's `end` is followed by `)`. If not (or no end was found), the body
     // boundary is wrong and the scan may have read someone else's checks: never call it checked.
-    if (end >= code.length || (inline && kind === "RemoteEvent" && !/^\s*\)/.test(code.slice(end))) || (inline && kind === "RemoteFunction" && !/^[ \t]*(?:;|\n|$)/.test(code.slice(end))) || !indentedInside(code, fnStart, end)) {
+    if (end >= code.length || (inline && kind === "RemoteEvent" && !/^\s*\)/.test(code.slice(end))) || (inline && kind === "RemoteFunction" && continuesExpression(code, end)) || !indentedInside(code, fnStart, end)) {
       out.push({ remote, kind, file, line: lineOf(at), params: client, unchecked: [UNREAD], source: `(the handler's end could not be found)\n${src.slice(fnStart, fnStart + MAX_HANDLER_CHARS)}` });
       return;
     }
@@ -304,7 +313,7 @@ export function findRemoteHandlers(src: string, file: string): RemoteHandler[] {
     // module) without naming it, and a local inside a block is out of the hookup's sight.
     const local = /\blocal\s+(?:function\s+)?$/.test(code.slice(Math.max(0, defAt - 40), defAt));
     if (!local) return `(the handler ${name} is not a local: a global can be rebound through getfenv without naming it)`;
-    if (b.start !== b.at && !/^[ \t]*(?:;|\n|$)/.test(code.slice(blockEnd(code, b.start)))) {
+    if (b.start !== b.at && continuesExpression(code, blockEnd(code, b.start))) {
       return `(the handler ${name} is not a plain function expression: something follows its end)`;
     }
     if (depthAt(code, b.at) !== 0) return `(the handler ${name} is defined inside a block, not at the file's top level)`;
