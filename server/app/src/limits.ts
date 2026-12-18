@@ -132,6 +132,9 @@ export const ROUTES: RouteEntry[] = [
   // Call-outs (T-21)
   { method: "POST", path: "/parties/:id/callouts", class: "upload", auth: "member or host token", bodyBytes: 1600 * KB, owner: "T-21", file: "server/app/src/callouts.ts" },
   { method: "GET", path: "/callout-shots/:id/:file", class: "static", auth: "signed link or member token", owner: "T-21", file: "server/app/src/callouts.ts" },
+  // Bring your own assets (T-52b): raw GLB, PNG or OGG bytes, class C (private only)
+  { method: "GET", path: "/parties/:id/assets/uploads", class: "read", auth: "member or host token", owner: "T-52b", file: "server/app/src/uploads.ts" },
+  { method: "POST", path: "/parties/:id/assets/uploads", class: "upload", auth: "member or host token (1 per 5 s per member)", bodyBytes: 21 * 1024 * KB, owner: "T-52b", file: "server/app/src/uploads.ts" },
   // Hot reload patches (T-20b)
   { method: "GET", path: "/patches/:partyId/:file", class: "static", auth: "game token or member token", owner: "T-20b", file: "server/app/src/live.ts" },
   { method: "GET", path: "/party-worlds/:partyId/:key/:base/:file", class: "static", auth: "128-bit party web key in path", owner: "T-26", file: "server/app/src/live.ts" },

@@ -9,6 +9,7 @@ import { ClassifierError, type ImageItem, type SafetyClassifier, type TextItem, 
 import { extract, imageMime, kitHashes } from "./extract.ts";
 import { fits, LEVEL_LABEL, maxLevel, type ContentLevel } from "./levels.ts";
 import { CATEGORY_FIX, CATEGORY_LABEL, type Category } from "./policy.ts";
+import { licenceIssues } from "./licence.ts";
 
 /** The version T-29 wants to publish (shape agreed with T-29). */
 export interface PublishCheckInput {
@@ -29,7 +30,7 @@ export interface PublishCheckInput {
   publisherId: string;
 }
 
-export type IssueCategory = Category | "level" | "check" | "banned";
+export type IssueCategory = Category | "level" | "check" | "banned" | "licence";
 
 export interface PublishIssue {
   /** Where: "title", "pitch", "cover" or a file path. */
@@ -165,6 +166,11 @@ export function createPublishChecks(o: PublishChecksOptions): PublishChecks {
         add("account", "banned", "This account can't publish right now (an admin turned publishing off).", "Ask an admin if you think that's a mistake.");
         return done();
       }
+
+      // 0. T-52b asset licences: instant, no model. A refused licence stops here (no model spend on a game that can't go out).
+      const lic = licenceIssues(input.files, input.read);
+      for (const i of lic) add(i.field, "licence", i.message, i.fix);
+      if (lic.length) return done();
 
       const ex = extract({ files: input.files, read: input.read }, o.known ?? kitHashes());
       kitFiles = ex.kitFiles;
