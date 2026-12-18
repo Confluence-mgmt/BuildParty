@@ -12,6 +12,7 @@ import { FakeChecks, FakeJudge, FakeLead, FakeWorker } from "../../harness/src/f
 import { runHarness } from "../../harness/src/harness.ts";
 import { createWorkerCopy } from "../../harness/src/workspace.ts";
 import { FakePlaytester, FakeReviewer } from "../../gates/src/fake.ts";
+import { codeFirstJudge } from "../../gates/src/evidence.ts";
 import { GatePipeline } from "../../gates/src/pipeline.ts";
 import { ClaudeReviewer } from "../../gates/src/reviewer.ts";
 import type { HarnessCall, StudioDeps } from "./studio.ts";
@@ -37,7 +38,8 @@ export function liveDeps(opts: { quick?: boolean; allowUnisolated?: boolean } = 
     baseline: liveBaseline(opts),
     harness: async (c: HarnessCall) => {
       const checks = ready(c.gameDir);
-      const gates = new GatePipeline({ build: checks, playtest: playtesterOf(engine, checks), reviewer: new ClaudeReviewer() });
+      // T-54c: BP_REVIEWER=code-first swaps the classic reviewer for the code-first verdict.
+      const gates = new GatePipeline({ build: checks, playtest: playtesterOf(engine, checks), reviewer: new ClaudeReviewer(), judge: codeFirstJudge() });
       return runHarness(
         { gameDir: c.gameDir, task: c.task, taskId: c.taskId, mechanic: c.mechanic, acceptance: c.acceptance, maxAttempts: c.attempts, caps: c.caps, artifactsDir: c.artifactsDir },
         { lead: new ClaudeLead(), worker: new ClaudeWorker(), judge: new ClaudeJudge(), checks, gates },
