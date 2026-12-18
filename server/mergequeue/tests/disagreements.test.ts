@@ -428,3 +428,42 @@ test("Undo is only for the Director's picks, waits for the winner to be live, an
     r3.done();
   }
 });
+
+// T-51b: with untilLive, a decision that keeps the waiting change is final only once the queue says it is live.
+test("untilLive: history, notice and rework wait for the kept change; a failed one is recorded as failed and its own owner is offered the rework", async () => {
+  const b = (x: string) => Buffer.from(PLAYER.replace("200", x));
+  const kase = (id: string) => ({
+    change: { id, laneId: "feel", ownerId: "ben", title: "Slower hero" },
+    live: { id: `${id}-live`, laneId: "hero", ownerId: "ana", title: "Faster hero" },
+    files: [{ path: "scripts/player.gd", base: b("200"), live: b("260"), change: b("120") }],
+  });
+  const history: DecisionRecord[] = [];
+  const notices: string[] = [];
+  const offers: string[] = [];
+  const r = new DirectorResolver({
+    ask: async () => "either",
+    recommender: { recommend: async () => ({ pick: "change", why: "it fixes a report" }) },
+    untilLive: true,
+    timeoutMs: 1000,
+    history: (x) => history.push({ ...x }),
+    notice: (t) => notices.push(t),
+    offerRework: (owner, p) => offers.push(`${owner}:${p.title}`),
+  });
+  // Kept, then live: announced only now, the loser (Ana) offered a rework.
+  const ok = await r.resolve(kase("t1"));
+  assert.ok("winner" in ok && ok.winner === "change");
+  assert.deepEqual([history.length, notices.length, offers.length], [0, 0, 0], "nothing final before it is live");
+  r.settled("t1", { status: "merged", version: "m1", batch: ["t1"], ms: 1, cached: [] });
+  assert.equal(history.length, 1);
+  assert.deepEqual(offers, ["ana:Faster hero"]);
+  // Kept, then refused by a gate: recorded as failed, Ana's copy marked live, Ben offered the rework.
+  await r.resolve(kase("t2"));
+  r.settled("t2", { status: "rejected", reason: "failed the build gate" });
+  const rec = history.at(-1)!;
+  assert.ok(rec.failed);
+  assert.match(rec.why, /did not go live/);
+  assert.equal(rec.undoable, false);
+  assert.deepEqual(offers, ["ana:Faster hero", "ben:Slower hero"]);
+  assert.ok(r.parking.list().some((p) => p.title === "Faster hero" && p.decisionId === rec.id && p.recovered), "Ana's version was never lost");
+  assert.match(notices.at(-1)!, /didn't pass its checks/);
+});

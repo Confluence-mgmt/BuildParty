@@ -115,6 +115,14 @@ export interface DirectorResolverOptions {
   offerRework?: (ownerId: string, parked: Parked, r: DecisionRecord) => void;
   /** Where losing versions go. Default: an in-memory lot. */
   parking?: ParkingLot;
+  /**
+   * T-51b: hold the history entry, the notice, the Undo and the rework offer
+   * of a decision that keeps the waiting change (or a merge) until the queue
+   * says it went live (`settled`). If it fails its gates, the decision is
+   * recorded as failed, the live version stays, and the change's owner is
+   * offered the rework instead. Off by default (T-51's behaviour).
+   */
+  untilLive?: boolean;
   /** Default timeout when PartyRules has none. Default 3 min. */
   timeoutMs?: number;
   /**
@@ -140,6 +148,8 @@ export class DirectorResolver implements ConflictResolver {
   readonly cards = new Map<string, ConflictCardView>();
   readonly parking: ParkingLot;
   private undoing = new Set<string>();
+  /** T-51b: decisions waiting for their kept change to go live, by the queued change's id. */
+  private pending = new Map<string, { record: DecisionRecord; reason: string; undo?: Parked; card?: ConflictCardView; undoable: boolean }>();
   /** Each decision's case (undo parks the version it replaces). */
   private cases = new Map<string, ConflictCase>();
   private readonly now: () => number;
@@ -232,6 +242,8 @@ export class DirectorResolver implements ConflictResolver {
    * forgotten decision can no longer be undone.
    */
   forget(decisionId: string): void {
+    // A decision still waiting for its change to go live stays.
+    for (const p of this.pending.values()) if (p.record.id === decisionId) return;
     const i = this.decisions.findIndex((d) => d.id === decisionId);
     if (i >= 0) this.decisions.splice(i, 1);
     this.cases.delete(decisionId);
@@ -423,14 +435,71 @@ export class DirectorResolver implements ConflictResolver {
     resolution.decision = record;
     this.decisions.push(record);
     this.cases.set(id, c);
-    if (d.card) {
-      this.post({ ...d.card, stage: d.by === "timeout" ? "timed-out" : "decided", decided: { pick, by: d.by, why: d.why, decisionId: id, undoable: record.undoable } });
+    // T-51b: a kept change (or merge) still has to pass its gates; the decision is final only once it is live.
+    const wait = this.o.untilLive && pick !== "live";
+    const undoable = record.undoable;
+    if (wait) record.undoable = false;
+    const card = d.card ? { ...d.card, stage: d.by === "timeout" ? ("timed-out" as const) : ("decided" as const), decided: { pick, by: d.by, why: d.why, decisionId: id, undoable: record.undoable } } : undefined;
+    if (card) this.post(card);
+    if (wait) {
+      const old = this.pending.get(c.change.id);
+      if (old) this.fail(old, "a new decision replaced it");
+      this.pending.set(c.change.id, { record, reason, ...(undo ? { undo } : {}), ...(card ? { card } : {}), undoable });
+      return resolution;
     }
+    this.announce(record, reason, undo);
+    return resolution;
+  }
+
+  /** The decision is final: notice, history, and the losing owner's buddy offers a rework. */
+  private announce(record: DecisionRecord, reason: string, undo: Parked | undefined): void {
     this.o.notice?.(reason + (record.undoable ? ". One tap undoes it." : "."));
     this.o.history?.(record);
-    // The losing owner's buddy offers to rework their version as a new task.
-    if (pick !== "merged" && undo?.ownerId && undo.ownerId !== "director") this.o.offerRework?.(undo.ownerId, undo, record);
-    return resolution;
+    if (record.pick !== "merged" && undo?.ownerId && undo.ownerId !== "director") this.o.offerRework?.(undo.ownerId, undo, record);
+  }
+
+  /**
+   * T-51b: the queue's outcome for a change (its `onOutcome`). A decision
+   * that kept this change is final when it merged; otherwise it failed.
+   */
+  settled(changeId: string, outcome: Outcome): void {
+    const p = this.pending.get(changeId);
+    if (!p) return;
+    this.pending.delete(changeId);
+    if (outcome.status !== "merged") return this.fail(p, (outcome as { reason?: string }).reason ?? outcome.status);
+    p.record.undoable = p.undoable;
+    if (p.card?.decided && p.undoable) this.repost({ ...p.card, decided: { ...p.card.decided, undoable: true } });
+    this.announce(p.record, p.reason, p.undo);
+  }
+
+  /** The kept change never went live: the record says so, the live version stays, its owner may rework it. */
+  private fail(p: { record: DecisionRecord; undo?: Parked; card?: ConflictCardView }, why: string): void {
+    const r = p.record;
+    const c = this.cases.get(r.id);
+    r.undoable = false;
+    r.failed = { at: this.now(), why };
+    r.why = `${r.why}; but the kept version did not go live (${why}), so the game keeps what it had`;
+    // The live side parked as the undo copy is in fact live.
+    if (p.undo && !this.parking.get(p.undo.id)?.recovered) this.parking.recover(p.undo.id, "restore");
+    if (p.card?.decided) this.repost({ ...p.card, decided: { ...p.card.decided, why: r.why, undoable: false } });
+    this.o.notice?.(`The version the group kept didn't pass its checks (${why}), so the game keeps what it had.`);
+    this.o.history?.(r);
+    // The change that failed is parked for its owner to rework.
+    if (c && c.change.ownerId && c.change.ownerId !== "director") {
+      const files: FileMap = c.changeFiles ?? new Map(c.files.map((f) => [f.path, f.change]));
+      const parked = this.parking.park({
+        taskId: c.change.id, laneId: c.change.laneId, ownerId: c.change.ownerId, title: c.change.title,
+        files, base: new Map(c.files.map((f) => [f.path, f.live])), decisionId: r.id, reason: `kept but failed its checks: ${why}`,
+      });
+      r.parked.push(parked.id);
+      this.o.offerRework?.(c.change.ownerId, parked, r);
+    }
+  }
+
+  /** Updates a decided card (only the resolver's own corrections use it). */
+  private repost(card: ConflictCardView): void {
+    this.cards.set(card.id, card);
+    this.o.card?.(card);
   }
 
   private post(card: ConflictCardView): void {

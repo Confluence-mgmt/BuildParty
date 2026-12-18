@@ -117,7 +117,14 @@ Director).
    patch).
 6. **Apply.** The queue applies the decision (writes the kept version, puts
    it live, the Board's queue line says so); nothing in `conflicts.ts` writes
-   the game folder.
+   the game folder. A decision that keeps the waiting change (or a merge) is
+   final only once that change is live (`DirectorResolver` `untilLive`,
+   `settled()` from the queue's `onOutcome`): only then the history line,
+   the notice, Undo and the loser's rework offer. If the kept change fails
+   its gates (or is replaced), the record is marked `failed`, the card says
+   the game kept what it had, the live side's parked copy is marked back,
+   and the failed change is parked and offered to its own owner as a rework
+   (spot-check of PR 77).
 7. **Rework.** The losing owner's buddy offers to rework the parked version:
    a call-out from that owner ("Rework my version ..."), so the buddy asks
    yes or no and a yes makes a lane task (T-21's path).

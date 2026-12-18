@@ -56,7 +56,7 @@ export interface QueuedRunnerOptions {
    * T-51b: the party's Director for lane disagreements (src/conflicts.ts).
    * Without one, a clash goes back to its worker (T-23's rework).
    */
-  director?: ConflictResolver;
+  director?: ConflictResolver & { settled?(changeId: string, outcome: Outcome): void };
   /** Re-runs after a "rework" (the live game moved under the change). Default 1. */
   reworks?: number;
   log?: (line: string) => void;
@@ -196,6 +196,8 @@ function queueFor(o: QueuedRunnerOptions, gameDir: string, log: (l: string) => v
       },
       onMerged: (_version, changes) => cur().onMerged?.(changes.map((c) => c.id)),
       onOutcome: (c, out) => {
+        // T-51b: a decision that kept this change is final only once it is live.
+        (cur().director ?? o.director)?.settled?.(c.id, out);
         const l = outcomeLine(c, out);
         cur().status(l.agent, l.text, l.pct);
       },

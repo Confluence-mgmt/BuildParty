@@ -70,7 +70,7 @@ interface Seat {
 }
 
 /** A party of three (Ana hosts, Ben, Cy), its game "slug", Ana's lane "hero" and Ben's lane "feel". */
-async function party(slug: string, mode: "everyone" | "leader" = "everyone") {
+async function party(slug: string, mode: "everyone" | "leader" = "everyone", slow: { from: string; to: string } = { from: "200.0", to: "120.0" }) {
   const created = await postJson(base, "/parties", { hostName: "Ana", budgetUsd: 5 });
   const { partyId, hostToken, inviteToken } = created.json as { partyId: string; hostToken: string; inviteToken: string };
   const seat = async (name: string, opts: Record<string, unknown>): Promise<Seat> => {
@@ -105,7 +105,7 @@ async function party(slug: string, mode: "everyone" | "leader" = "everyone") {
   assert.ok(link.act("claimLane", { memberId: ana.id, laneId: "hero" }).ok);
   assert.ok(link.act("claimLane", { memberId: ben.id, laneId: "feel" }).ok);
   script.set(`${slug}-fast`, { from: "200.0", to: "300.0", ms: 50 });
-  script.set(`${slug}-slow`, { from: "200.0", to: "120.0", ms: 400 });
+  script.set(`${slug}-slow`, { ...slow, ms: 400 });
   const run = (a as unknown as { harness: HarnessRunner }).harness;
   const call = (taskId: string, laneId: string, task: string): HarnessCall => ({ gameDir, taskId, laneId, task, acceptance: ["it works"], out: join(gamesDir, "..", "out", taskId) });
   // Both lanes start from the same version; Ana's lands first, Ben's clashes with it.
@@ -258,6 +258,34 @@ test("timeout: nobody answers, the Director's pick applies, and one tap on Undo 
   await until(() => p.ben.f.notices.filter((n) => n.code === "not-allowed").length >= 1, "a second undo is refused");
 });
 
+test("the kept change fails its checks: nothing is announced as kept, the live version stays, and its own owner is offered the rework", { timeout: 60_000 }, async () => {
+  // Ben's version adds editor code (@tool), which the queue's gate refuses after the friends pick it.
+  const p = await party("fails", "everyone", { from: "extends Node\nconst SPEED := 200.0", to: "@tool\nextends Node\nconst SPEED := 120.0" });
+  const c = await p.card("asking-owners");
+  p.ana.f.send({ type: "conflict-pick", cardId: c.id, pick: "change" });
+  p.ben.f.send({ type: "conflict-pick", cardId: c.id, pick: "change" });
+  const [, slow] = await p.runs;
+  assert.equal(slow.status, "failed", "Ben's change was refused by the gate");
+  assert.equal(p.speed(), "300.0", "Ana's version is still live");
+  const d = await until(() => {
+    const x = p.ana.session?.conflicts?.at(-1);
+    return x?.decided && /did not go live/.test(x.decided.why) ? x : undefined;
+  }, "the card says the kept version did not go live");
+  assert.equal(d.decided!.undoable, false);
+  // History: one record, marked failed; never a plain "Ben's version was kept".
+  const hist = p.a.conflicts.decisions();
+  assert.equal(hist.length, 1);
+  assert.ok(hist[0]!.failed, JSON.stringify(hist[0]));
+  // Ana's version was never lost: her copy in the lot is marked back, and she gets no rework offer.
+  const parked = p.a.conflicts.parking.list();
+  const anas = parked.find((x) => x.title === "Faster hero")!;
+  assert.ok(anas.recovered, "Ana's parked copy is marked as still live");
+  await until(() => p.a.callouts.list().some((x) => x.memberId === p.ben.id && /Rework my version "Slower hero"/.test(x.text)), "Ben is offered the rework");
+  assert.ok(!p.a.callouts.list().some((x) => x.memberId === p.ana.id), "Ana is not offered a rework of a live version");
+  assert.ok(!p.ana.f.notices.some((n) => n.code === "conflict" && /kept "Slower hero"/.test(n.text)), "no notice that Ben's version was kept");
+  await until(() => p.ana.f.notices.some((n) => n.code === "conflict" && /didn't pass its checks/.test(n.text)), "the failure notice");
+});
+
 test("excerpts: each side's changed lines and what they replaced", () => {
   const b = (s: string) => Buffer.from(s);
   const e = excerpts({
@@ -399,7 +427,11 @@ test("undo rights and the 20-decision window: a shown card loses Undo, a decisio
     live: { id: `cl${i}`, laneId: "y", ownerId: "h", title: "b" },
     files: [{ path: "q.gd", base: Buffer.from("1\n2\n3\n4\n5\n"), live: Buffer.from("x\n2\n3\n4\n5\n"), change: Buffer.from("1\n2\n3\n4\ny\n") }],
   });
-  for (let i = 0; i < 20; i++) assert.equal((await pc.director.resolve(clean(i))).decision?.by, "clean-merge");
+  for (let i = 0; i < 20; i++) {
+    assert.equal((await pc.director.resolve(clean(i))).decision?.by, "clean-merge");
+    // The queue reports the merged change live (a kept change is final only then).
+    pc.director.settled(`cc${i}`, { status: "merged", version: `m${i}`, batch: [`cc${i}`], ms: 1, cached: [] });
+  }
   assert.ok(!pc.resolver.decisions.some((d) => d.id === shownId), "forgotten");
   const card = pc.session().find((c) => c.decided?.decisionId === shownId);
   assert.ok(card, "its card is still shown");

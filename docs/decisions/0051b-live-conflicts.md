@@ -40,6 +40,12 @@ record of each decision.
   path), so T-47's task queuing stays untouched.
 - **Before/after is each side's changed lines** until T-08c demo frames are
   wired through the `frames` hook.
+- **Final only when live:** a decision that keeps the waiting change (or a
+  merge) is announced, recorded and offered as a rework only once the queue
+  reports that change live; if its gates refuse it, the record says
+  `failed`, the live version stays, and the change's own owner gets the
+  rework offer (`DirectorResolver` option `untilLive`, off for T-51's
+  direct users).
 - **Timeout:** `BP_CONFLICT_TIMEOUT_MS` (default 3 min); a host control in
   the app is a follow-up.
 

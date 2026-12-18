@@ -77,7 +77,7 @@ const MAX_DECISIONS = 20;
 export class PartyConflicts {
   readonly resolver: DirectorResolver;
   /** What the merge queue calls: the resolver, plus closing the card when a case fails. */
-  readonly director: ConflictResolver;
+  readonly director: ConflictResolver & { settled(changeId: string, outcome: Outcome): void };
   /** decision id -> the two owners (Undo rights outlive the card on screen). */
   private readonly owners = new Map<string, string[]>();
   /** Decisions being undone right now (never forgotten mid-undo). */
@@ -121,6 +121,8 @@ export class PartyConflicts {
         }
       },
       parking: this.parking,
+      // A kept change is announced, recorded and its loser offered a rework only once it is live.
+      untilLive: true,
       timeoutMs,
       ...(this.o.now ? { now: this.o.now } : {}),
     });
@@ -131,6 +133,7 @@ export class PartyConflicts {
           throw e;
         }),
       maxDecisionMs: () => this.resolver.maxDecisionMs(),
+      settled: (changeId, outcome) => this.resolver.settled(changeId, outcome),
     };
   }
 

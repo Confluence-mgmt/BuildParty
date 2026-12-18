@@ -107,6 +107,8 @@ export interface DecisionRecord {
   /** Announced as reversible with one tap (timeouts and Director picks). */
   undoable: boolean;
   undoneAt?: number;
+  /** T-51b: the kept change never went live (failed its gates, replaced): the game kept what it had. */
+  failed?: { at: number; why: string };
   resolution: Resolution;
 }
 
