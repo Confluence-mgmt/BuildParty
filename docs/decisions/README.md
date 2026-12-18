@@ -59,3 +59,4 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0051c-conflict-edge-cases.md](0051c-conflict-edge-cases.md): 0051c: conflict edge cases: undoable default picks, ownerless sides, restart (T-51c)
 - [0052-asset-licences.md](0052-asset-licences.md): 0052: asset licence classes and the library-first catalog
 - [0052b-licence-enforcement.md](0052b-licence-enforcement.md): 0052b: licence classes enforced at publish and remix; bring your own is private only
+- [0054c-code-first-reviewer.md](0054c-code-first-reviewer.md): 0054c: code decides first, the reviewer judges per criterion

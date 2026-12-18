@@ -760,6 +760,30 @@ T-15b (T-15b PR): Director hand-off fixes: the pitch (GameSoul.md, the Board's w
 
 T-15c (T-15c PR): CI apt 403 flake fixed (the Dec 2026 runner images already ship xvfb and Mesa, so the wrapper now skips apt entirely there; the cache and retries cover images that do not): the Ubuntu 26.04 runner's `packages.microsoft.com` repo answered `InRelease 403` and failed `apt-get update` (Install xvfb step, and `make test`'s Xvfb install). Every CI apt call now goes through `scripts/ci/apt-install.sh`: 3 tries with backoff and `Acquire::Retries=3`; on CI a third-party source that answers 403 is switched off for the job, an Ubuntu mirror that answers 403 twice is swapped for `archive.ubuntu.com`; failure names the packages and the mirror; `.deb` cache in `~/.cache/buildparty/apt` (`actions/cache`, keyed on runner image version plus package list; a hit installs offline with `dpkg -i`); `--update-only` runs before every `playwright install --with-deps`. Package list `scripts/ci/display-packages.txt`. `ci.yml` `test` job installs Xvfb with the cache before `make test`. Tests `tests/test_apt_install.py` (stub apt: retry, source switch-off, mirror fallback, failure message, cache hit, no direct apt)
 
+<!-- docs/progress/T-15d.md -->
+
+## T-15d: fix the flaky real-Godot checks blocking main
+
+### Done
+
+T-15d (T-15d PR): main's `test` job was red on the hot-reload log check
+("no unexpected errors in any log"): the test's crashing build quit only after
+its first frame, which loaded the world and listened, so on slow runners the
+host marked it running and a reconnecting client got a 502. The build now
+ends itself before the main scene's `_ready` (where the world listens), and the test asserts it never runs.
+The worlds identity check ("Sam A did not get B's save") flaked because
+mp-smoke's walker was timed from the connect, not the spawn; it now starts
+at the square's first frame, and the "apart" wait leaves room for the rejoin
+drift. Under load a third flake showed up in the worlds kits test (a friend's
+hero briefly named "Player 2": names are client-sent, not saved); its wait now
+asks for both names. Proven with repeated local runs under CPU load (see the PR).
+
+### Open
+
+- "More than 3 sends to closing peers" (one red on 441e7e3) did not
+  reproduce locally; the likely cause and fix are in the task file's
+  Out of scope.
+
 <!-- docs/progress/T-16.md -->
 
 ## T-16: playtest feedback loop and version rollback
@@ -2134,6 +2158,33 @@ T-52b ([PR 85](https://github.com/Confluence-mgmt/BuildParty/pull/85)): M7: lice
   copies of a remix.
 - Upload caps are guesses (GLB 20 MB, PNG 8 MB, OGG 10 MB; 40 files, 100 MB
   per game); tune with real Mixamo and Fab files.
+
+<!-- docs/progress/T-54c.md -->
+
+## T-54c: "code decides" reviewer, calibrated on eval data
+
+### In progress (part 1: modules, not wired)
+
+[Task](tasks/T-54c.md), decision [0054c](decisions/0054c-code-first-reviewer.md), feature page [gates](features/gates.md).
+
+- `server/gates/src/{color,rubric,verdict,rejudge}.ts` and the prompt
+  `server/gates/agents/judge/AGENT.md`: hard facts are decided in code first
+  (errors, blank or unreadable frames, demo expectations, mutant and
+  hands-off when T-47 passes them, missing mapped evidence, palette by
+  CIEDE2000 with a gross floor). Must/should tiers, fonts judged by class,
+  per-criterion verdicts tied to evidence ids, and the look as a 0 to 1 score.
+- 12 stored fixture bundles with labels give their expected verdicts
+  (mocked reviewer). This is a plumbing check, not calibration.
+
+### Next (part 2)
+
+- After T-34 merges, swap the `this.gates.reviewer.review` call in
+  `server/gates/src/pipeline.ts` for `decide()`. Pass demo results, frames
+  with sources, errors, and T-47's mutant result.
+- Calibrate with T-54's `make reviewer-rejudge` until precision and recall
+  are at least 0.85 (under about $15), recorded in
+  `docs/worker-eval-results.md`. Replace the batch 6 table in the feature
+  page with the per-task list from the bundles.
 
 <!-- docs/progress/open-items.md -->
 
