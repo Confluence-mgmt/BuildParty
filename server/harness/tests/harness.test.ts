@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { join } from "node:path";
 import { test } from "node:test";
 import { FakeChecks, FakeJudge, FakeLead, FakeWorker } from "../src/fake.ts";
-import { runHarness, workerTask, type HarnessOptions } from "../src/harness.ts";
+import { runHarness, unseeableCriterion, workerTask, type HarnessOptions } from "../src/harness.ts";
 import { FPS_TEMPLATE, scratchGame, SMOKE } from "./helpers.ts";
 
 function opts(g: ReturnType<typeof scratchGame>, extra: Partial<HarnessOptions> = {}): HarnessOptions {
@@ -352,4 +352,73 @@ test("the mechanic flag reaches the gates", async () => {
     { lead: new FakeLead(), worker: new FakeWorker([(t) => t.write("jump.txt", "x")]), judge: new FakeJudge(), checks: new FakeChecks(), gates } as never,
   );
   assert.deepEqual(seen, [true]);
+});
+
+test("unseeableCriterion: log lines, prints and test results are unseeable; screen criteria are not", () => {
+  for (const a of [
+    "The run log shows GUT tests test_x and test_y passing",
+    "The run log contains the line \"Lantern Fox: player spawned at\" and no script errors",
+    "Log says music started",
+    "The game prints \"door 1 opened\"",
+    "prints a line when the door opens",
+    "The unit tests pass",
+    "test_crate_moves_one_tile passes",
+    "The console shows no warnings",
+    "The game logs 'level complete'",
+    "A message is printed when the level ends",
+    "The test suite passes",
+    "The test for undo passes",
+    "stdout contains 'win'",
+    "The debugger shows the door state",
+    "The run log shows 'You win' on screen",
+    "The log says the win banner appeared",
+    "The tests pass and the score label shows 3",
+    "Tests are green",
+    "Running the tests shows 5 passed",
+    "The door_opened signal is emitted",
+    "The run log contains the line \"Lantern Fox: player spawned at\" and no script errors",
+    "The script defines a speed variable",
+    "speed is set to 400 in player.gd",
+  ]) assert.equal(unseeableCriterion(a), true, a);
+  for (const a of [
+    "The input demo's screenshots show the crate on the plate and the door open",
+    "The fox leaves paw prints in the snow",
+    "A floating '+1 SCRAP' text is visible near the player",
+    "The main screen is mostly in the style bible palette colours",
+    "The game plays to the end of the playtest with no audio errors and no other errors",
+    "The arcade console glows green",
+    "The game console overlay in the corner shows HP",
+    "The player can gut the fish at the table",
+    "A Test Passed banner is shown",
+    "The score text says 'Tests passed: 3' on screen",
+    "The log line of trees fills the screen",
+    "The arcade console shows a high score",
+    "Godot output shows no errors",
+    "The run log shows no script errors",
+    "No errors in the log",
+  ]) assert.equal(unseeableCriterion(a), false, a);
+});
+
+test("with the gates, criteria the lead adds about logs or tests are dropped; the caller's stay", async () => {
+  const g = scratchGame(SMOKE);
+  const caller = ["The input demo shows the door opening", "The run log shows the caller's own line"];
+  const lead = new FakeLead((i) => ({
+    summary: "s", steps: ["x"],
+    acceptance: [...i.acceptance!, "The run log shows GUT test test_door passing", "The door is red in a screenshot"],
+  }));
+  const seen: string[][] = [];
+  const gates = { run: async (i: { acceptance: string[] }) => { seen.push(i.acceptance); return { accepted: false, failedGate: "build" as const, reason: "stop", gates: [], screenshots: [] }; } };
+  await runHarness(
+    opts(g, { task: "door", taskId: "P-02", acceptance: caller, maxAttempts: 1 }),
+    { lead, worker: new FakeWorker([(t) => t.write("d.txt", "x")]), judge: new FakeJudge(), checks: new FakeChecks(), gates } as never,
+  );
+  assert.deepEqual(seen, [[...caller, "The door is red in a screenshot"]]);
+});
+
+test("without the gates (judge reads the run log), lead criteria about tests stay", async () => {
+  const g = scratchGame(SMOKE);
+  const lead = new FakeLead(() => ({ summary: "s", steps: ["x"], acceptance: ["test_speed passes"] }));
+  const judge = new FakeJudge();
+  await runHarness(opts(g, { maxAttempts: 1 }), { lead, worker: new FakeWorker([(t) => t.write("d.txt", "x")]), judge, checks: new FakeChecks() });
+  assert.deepEqual(judge.calls.at(-1)?.acceptance, ["test_speed passes"]);
 });

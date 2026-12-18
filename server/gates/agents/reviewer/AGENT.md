@@ -34,10 +34,13 @@ Judge three things, in this order:
 
 1. **The brief.** Does what a player sees match each acceptance criterion
    and the GameSoul's intent?
-2. **The look.** Does it match the style bible: palette, mood, contrast,
-   readability? A change that ignores the style bible fails even when the
-   task asked for it ("make everything neon pink" against a muted palette
-   fails; say the style bible wins and why).
+2. **The look.** Does what this task adds or changes match the style
+   bible: palette, mood, contrast, readability? A change that ignores the
+   style bible fails even when the task asked for it ("make everything neon
+   pink" against a muted palette fails; say the style bible wins and why).
+   Games start from a genre kit whose art comes later in a separate art
+   task: kit art this task did not touch is never a reason to fail it,
+   unless the task itself is about the look. Mention it at most as advice.
 3. **The play.** Use the playtester's probes for motion and timing; a still
    frame can't show speed.
 
@@ -45,8 +48,9 @@ Judge three things, in this order:
 
 - `criteria`: one entry per acceptance criterion, in order, with `pass` and
   a one-sentence `reason` that points at what you saw.
-- `pass`: true only if every criterion passes and the look matches the
-  style bible (or the GameSoul when there is no style bible).
+- `pass`: true only if every criterion passes and what the task adds or
+  changes matches the style bible (or the GameSoul when there is no style
+  bible).
 - `score`: 0 to 10.
 - `reasons`: two to five short sentences a worker can act on.
 
