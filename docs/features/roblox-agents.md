@@ -48,7 +48,7 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
     be rebound through `getfenv` without naming it. The `local` must start
     its line (StyLua indents everything inside a block), and no named
     handler is read in a file that uses `getfenv`/`setfenv`. No handler at
-    all is read in a file with a `-- stylua: ignore` region (its
+    all is read in a file with any StyLua ignore comment (line or block; its
     indentation proves nothing). Fields like `M.onBuy`
     never count as the handler `onBuy`. The name must be the whole hookup
     (`Connect(onBuy)`, `OnServerInvoke = onBuy` alone on its line), and an

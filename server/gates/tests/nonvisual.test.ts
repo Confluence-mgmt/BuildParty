@@ -289,6 +289,11 @@ end
     // And an \`if\` after a generic type's \`>\` is a statement, so the block is counted.
     const gen = `type A<T> = { T }\ndo\n\ttype B = A<number>\n\tif x then\n\t\ty()\n\tend\n\tlocal h = 1\nend\n`;
     assert.equal(blockEnd(blankStringsAndComments(gen), gen.indexOf("do")), gen.lastIndexOf("end") + 3);
+    // Twelfth review: \`local a = ...\` then \`if\` must not miscount blocks; block-comment StyLua ignores count.
+    const vararg = `local function first(...)\n\tlocal a = ...\n\tif a then\n\t\treturn a\n\tend\n\treturn nil\nend\n${decoy}Remote.OnServerEvent:Connect(onBuy)\n`;
+    assert.deepEqual(findRemoteHandlers(vararg, "s.server.luau")[0].unchecked, []);
+    assert.deepEqual(findRemoteHandlers(`--[[ stylua: ignore ]]\n${decoy}Remote.OnServerEvent:Connect(onBuy)\n`, "s.server.luau")[0].unchecked, [UNREAD]);
+    assert.deepEqual(findRemoteHandlers(`--[=[stylua: ignore start]=]\n${decoy}Remote.OnServerEvent:Connect(onBuy)\n`, "s.server.luau")[0].unchecked, [UNREAD]);
     const plain = `local onBuy = function(player, item)\n\tif typeof(item) ~= "number" then\n\t\treturn\n\tend\nend\nRemote.OnServerEvent:Connect(onBuy)\n`;
     assert.deepEqual(findRemoteHandlers(plain, "s.server.luau")[0].unchecked, []);
     // One handler hooked to two remotes is still read.
@@ -312,6 +317,11 @@ end
 end
 `;
     assert.deepEqual(findRemoteHandlers(good, "s.server.luau")[0].unchecked, []);
+  });
+
+  it("a vararg before an if does not drop a test's describe (twelfth review)", () => {
+    const src = 'describe("vararg helper", function()\n\tlocal function first(...)\n\t\tlocal a = ...\n\t\tif a then\n\t\t\treturn a\n\t\tend\n\t\treturn nil\n\tend\n\tit("returns the first argument", function()\n\t\texpect(first(1)).toBe(1)\n\tend)\nend)\n';
+    assert.deepEqual(testNames(src), ["vararg helper > returns the first argument"]);
   });
 
   it("reads declared test names, nested describes included", () => {

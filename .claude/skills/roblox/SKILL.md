@@ -179,4 +179,4 @@ shown to others goes through `TextService` filtering.
   or as a top-level `local function` used only by its hookups: the
   reviewer can't read globals, handlers from other modules, or names that
   are reused, and treats them as unchecked. Never use `getfenv`/`setfenv`
-  or `-- stylua: ignore` in server code.
+  or StyLua ignore comments in server code.

@@ -42,5 +42,7 @@ describe("luau-scan", () => {
     // Ordinary nested statements and if-expressions balance.
     const nested = "if a then\n\tif b then\n\t\tx()\n\telse\n\t\ty()\n\tend\nelseif c then\n\tlocal v = if d then\n\t\tif e then 1 else 2\n\telse if f then 3 else 4\nend\nlocal s = [[x]]\nif s then end\nlocal w = -- note\n\tif a then 1 else 2\n";
     assert.deepEqual(blocksBalance(nested), { ok: true });
+    // Twelfth review: a vararg and a generic type's `>` end a value; the `if` after them is a statement.
+    assert.deepEqual(blocksBalance("local function f(...)\n\tlocal a = ...\n\tif a then\n\t\treturn a\n\tend\nend\ntype M = Map<string>\nif x then\nend\nlocal s = a .. if b then 1 else 2\n"), { ok: true });
   });
 });

@@ -262,7 +262,7 @@ export function findRemoteHandlers(src: string, file: string): RemoteHandler[] {
   const code = blankStringsAndComments(src);
   const out: RemoteHandler[] = [];
   // The boundary and top-level checks rely on StyLua's indentation; an ignore region switches it off.
-  const unformatted = /--\s*stylua\s*:\s*ignore/i.test(src);
+  const unformatted = /--(?:\[=*\[)?\s*stylua\s*:\s*ignore/i.test(src);
   const covered: number[] = [];
   const lineOf = (i: number) => code.slice(0, i).split("\n").length;
   const lineText = (i: number) => src.split("\n")[lineOf(i) - 1]?.trim().slice(0, 300) ?? "";
