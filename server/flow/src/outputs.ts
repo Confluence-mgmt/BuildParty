@@ -10,7 +10,7 @@ import { cap, findCreep, findIp, oneLine, type ScopeContext } from "./guard.ts";
 import type { BriefRewrite, FlowModel } from "./model.ts";
 import { validate } from "./schema.ts";
 import { nearestStyle, styleById } from "./style.ts";
-import type { BuildPlan, FlowOutputs, GameSoul, PlanTask, StyleBible } from "./types.ts";
+import { DEFAULT_ENGINE, type BuildPlan, type FlowOutputs, type GameSoul, type PlanTask, type StyleBible } from "./types.ts";
 
 export const OUTPUT_DIR = ".buildparty";
 
@@ -29,6 +29,7 @@ export function draftGameSoul(st: FlowState): GameSoul {
   const scope = SCOPES.find((s) => s.id === a.scope) ?? SCOPES[0];
   const artId = String(a.artStyle);
   return {
+    engine: DEFAULT_ENGINE,
     name: titleFromGame(st.game),
     pitch: oneLine(String(a.pitch)),
     genre: g.id === a.genre ? g.label : oneLine(String(a.genre ?? g.label)),
@@ -200,7 +201,7 @@ export function buildPlan(game: string, soul: GameSoul, style: StyleBible, polic
     [...mech, art, audio],
     true,
   );
-  return { version: 1, game, gameSoul: ".buildparty/GameSoul.md", styleBible: ".buildparty/style-bible.md", kit: { slug, policy, setup }, tasks };
+  return { version: 1, engine: soul.engine ?? DEFAULT_ENGINE, game, gameSoul: ".buildparty/GameSoul.md", styleBible: ".buildparty/style-bible.md", kit: { slug, policy, setup }, tasks };
 }
 
 // ---------------------------------------------------------------- render and parse
@@ -225,6 +226,7 @@ ${s.mechanics.map((m, i) => `${i + 1}. ${m}`).join("\n")}
 
 ## Build
 
+- **Engine:** ${s.engine ?? DEFAULT_ENGINE}
 - **Genre:** ${s.genre}
 - **Kit:** \`${s.kit.slug}\`: ${s.kit.label}
 - **Camera:** ${s.camera}
@@ -303,6 +305,9 @@ export function parseGameSoul(md: string): GameSoul {
   const scope = /^([a-z-]+), (\d+) minutes: (.*)$/.exec(field(md, "Scope", true));
   const later = section(md, "Later").filter((l) => l !== "Nothing parked yet.");
   return {
+    // T-34: a GameSoul.md from before the engine line is a Godot game.
+    // An unknown value stays as written, so the schema check names it.
+    engine: (field(md, "Engine", true) || DEFAULT_ENGINE) as GameSoul["engine"],
     name: title,
     pitch: field(md, "Pitch"),
     genre: field(md, "Genre", true),

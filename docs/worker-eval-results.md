@@ -12,7 +12,7 @@ by PR when the run happened in Actions.
 - Re-judge runs (`make reviewer-rejudge`) are listed under the table.
 
 The **baseline** is the first row: T-54b (worker eyes) and T-54c (code-first
-reviewer) must beat it. It is pending until T-34 merges.
+reviewer) must beat it. It is pending until the first sweep on main.
 
 | Date | Run | Label | Worker model / effort | Commit | Tasks | pass@1 | Solved (verifier, any gate verdict) | Gates precision / recall | Reviewer precision / recall | Cost |
 |---|---|---|---|---|---|---|---|---|---|---|

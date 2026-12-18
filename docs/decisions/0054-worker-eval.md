@@ -27,9 +27,9 @@ cheap eval suite with hidden checks first.
 - Every attempt stores an **evidence bundle** (reviewer input with images,
   verdict, gate report, verifier result) so a reviewer change is re-judged
   for about $0.10 a task without rerunning workers.
-- `tools/worker-eval/src/engine.ts` is the only file importing the harness
-  and gates engine (plus `src/godot.ts` importing the sandbox), so T-34's
-  move touches at most two import lines.
+- `tools/worker-eval/src/engine.ts` is the only file importing the harness,
+  gates and engine adapter; the build gate and playtester come from
+  `server/engines` (T-34), with the studio's quick build gate.
 - Verifier runs use the harness ProcessSandbox and refuse to run
   unconfined during a sweep (an API key is in the parent's environment);
   every runner event carries a per-run nonce.

@@ -1,16 +1,15 @@
-// The one file that imports the harness and the gates (read-only: nothing in
-// server/ is changed). T-34 moves server/harness into server/engines; when it
-// lands, only these import paths change.
+// The one file that imports the harness, the gates and the engine adapter
+// (read-only: nothing in server/ is changed). Godot checks and the playtester
+// come from the game's engine adapter (T-34, server/engines), as in the studio.
 import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { GodotChecks } from "../../../server/harness/src/checks.ts";
+import { engineFor } from "../../../server/engines/registry.ts";
 import { ClaudeJudge, ClaudeLead, ClaudeWorker, type QueryFn } from "../../../server/harness/src/claude.ts";
 import { runHarness, verdictPasses } from "../../../server/harness/src/harness.ts";
 import type { GateInput, GateReport, GateRunner, HarnessResult } from "../../../server/harness/src/types.ts";
 import { GatePipeline } from "../../../server/gates/src/pipeline.ts";
-import { GodotPlaytester } from "../../../server/gates/src/playtest.ts";
 import { ClaudeReviewer } from "../../../server/gates/src/reviewer.ts";
 import type { Reviewer, ReviewerInput } from "../../../server/gates/src/types.ts";
 import { REPO_ROOT } from "./paths.ts";
@@ -78,17 +77,20 @@ export interface EngineOptions {
   model?: string;
   /** Worker effort override. */
   effort?: string;
-  /** The build gate's mode: "check" (import, GUT, Web export) like the studio, or "import" (faster). */
+  /** The build gate: "import" (quick, the studio's default) or "check" (import, GUT, Web export). */
   buildMode?: "check" | "import";
   allowUnisolated?: boolean;
 }
 
 /** The real studio harness with the real gates, the reviewer recorded. */
 export async function realEngine(gameDir: string, o: EngineOptions) {
-  const checks = new GodotChecks({ allowUnisolated: o.allowUnisolated, mode: o.buildMode ?? "check" });
-  checks.prepare(gameDir, { templates: (o.buildMode ?? "check") === "check" });
+  const full = o.buildMode === "check";
+  const engine = engineFor(gameDir);
+  if (!engine.playtester) throw new Error(`${engine.label} has no headless playtest`);
+  const checks = engine.checks({ allowUnisolated: o.allowUnisolated, quick: !full });
+  checks.prepare?.(gameDir, { templates: full });
   const reviewer = new RecordingReviewer(new ClaudeReviewer());
-  const gates = new RecordingGates(new GatePipeline({ build: checks, playtest: new GodotPlaytester(checks), reviewer }), reviewer);
+  const gates = new RecordingGates(new GatePipeline({ build: checks, playtest: engine.playtester(checks), reviewer }), reviewer);
   let worker = new ClaudeWorker();
   if (o.model || o.effort) {
     const q = await sdkQuery();
@@ -96,5 +98,5 @@ export async function realEngine(gameDir: string, o: EngineOptions) {
       q({ ...args, options: { ...args.options, ...(o.model ? { model: o.model } : {}), ...(o.effort ? { effort: o.effort as never } : {}) } })) as QueryFn;
     worker = new ClaudeWorker(wrapped);
   }
-  return { lead: new ClaudeLead(), worker, judge: new ClaudeJudge(), checks, gates };
+  return { lead: new ClaudeLead(), worker, judge: new ClaudeJudge(), checks, gates, engine };
 }

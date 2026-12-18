@@ -29,7 +29,9 @@ import type { GameInfo, ReloadHook, StartRequest, StartResult } from "../../game
 import { classify, type Classification, type ReloadPath } from "./classify.ts";
 import { Control, readJson, writeJsonAtomic, type ControlResult } from "./control.ts";
 import { diffGames, resourceOf, type GameDiff } from "./diff.ts";
-import { buildPack, importGame, ROOT_SKIP } from "./pack.ts";
+import { ROOT_SKIP } from "./pack.ts";
+import { godotEngine } from "../../engines/godot/adapter.ts";
+import type { LiveReloadHooks } from "../../engines/types.ts";
 
 export interface PatchInfo {
   id: string;
@@ -126,6 +128,8 @@ interface Party {
 
 export interface LiveReloadOptions {
   godot: string;
+  /** T-34: the engine's live-reload hooks (default: the Godot adapter's, with `godot`). */
+  engine?: LiveReloadHooks;
   /** Build copies, the live mirror, undo packs and snapshots. */
   workDir: string;
   /** Patch files clients download: <patchDir>/<partyId>/<id>.pck. */
@@ -213,8 +217,10 @@ export class LiveReload {
   private parties = new Map<string, Party>();
   private readonly applyTimeoutMs: number;
   private readonly restartTimeoutMs: number;
+  private readonly engine: LiveReloadHooks;
 
   constructor(private readonly o: LiveReloadOptions) {
+    this.engine = o.engine ?? godotEngine({ godot: o.godot }).liveReload;
     this.applyTimeoutMs = o.applyTimeoutMs ?? 45_000;
     this.restartTimeoutMs = o.restartTimeoutMs ?? 30_000;
     mkdirSync(o.workDir, { recursive: true });
@@ -368,8 +374,8 @@ export class LiveReload {
     const undoFile = join(this.o.workDir, req.partyId, "undo", `${id}.pck`);
     const scratchRoot = join(this.o.workDir, "scratch");
     const [patch, undo] = await Promise.all([
-      buildPack({ godot: this.o.godot, gameDir: req.gameDir, files: c.files, outFile: pck, scratchRoot }),
-      c.undoFiles.length ? buildPack({ godot: this.o.godot, gameDir: p.tree, files: c.undoFiles, outFile: undoFile, scratchRoot }) : undefined,
+      this.engine.pack({ gameDir: req.gameDir, files: c.files, outFile: pck, scratchRoot }),
+      c.undoFiles.length ? this.engine.pack({ gameDir: p.tree, files: c.undoFiles, outFile: undoFile, scratchRoot }) : undefined,
     ]);
     const buildMs = Date.now() - t0;
     const info: PatchInfo = { id, url: this.o.patchUrl(req.partyId, `${id}.pck`), sha256: patch.sha256, files: c.files, pck, undo: undo?.file ?? "" };
@@ -501,7 +507,7 @@ export class LiveReload {
     const vdir = join(this.o.workDir, partyId, "builds", `${version.replace(/[^\w.-]/g, "_")}-${randomBytes(3).toString("hex")}`);
     copyBuild(dir, vdir);
     if (!existsSync(join(vdir, ".godot", "global_script_class_cache.cfg")) || !existsSync(join(vdir, ".godot", "imported"))) {
-      await importGame(this.o.godot, vdir, `${vdir}.import.log`);
+      await this.engine.prepare(vdir, `${vdir}.import.log`);
     }
     return vdir;
   }

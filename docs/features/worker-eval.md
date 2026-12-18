@@ -58,7 +58,9 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   stored verifier results, so a reviewer change is measured without paying
   for workers again.
 - `tools/worker-eval/src/engine.ts` is the only file that imports the
-  harness and gates engine; `src/godot.ts` imports only the sandbox.
+  harness, gates and engine adapter: build checks and the playtester come
+  from `server/engines` (T-34) with the studio's quick build gate (import
+  and load); `src/godot.ts` and `src/run.ts` import only the sandbox.
 - Decision: [0054](../decisions/0054-worker-eval.md).
 
 ## How to test it

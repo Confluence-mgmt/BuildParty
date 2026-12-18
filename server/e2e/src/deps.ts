@@ -5,23 +5,30 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSyn
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { ClaudeModel } from "../../flow/src/model.ts";
-import { GodotChecks } from "../../harness/src/checks.ts";
+import { getEngine } from "../../engines/registry.ts";
+import type { EngineAdapter, EngineChecks } from "../../engines/types.ts";
 import { ClaudeJudge, ClaudeLead, ClaudeWorker } from "../../harness/src/claude.ts";
 import { FakeChecks, FakeJudge, FakeLead, FakeWorker } from "../../harness/src/fake.ts";
 import { runHarness } from "../../harness/src/harness.ts";
 import { createWorkerCopy } from "../../harness/src/workspace.ts";
 import { FakePlaytester, FakeReviewer } from "../../gates/src/fake.ts";
 import { GatePipeline } from "../../gates/src/pipeline.ts";
-import { GodotPlaytester } from "../../gates/src/playtest.ts";
 import { ClaudeReviewer } from "../../gates/src/reviewer.ts";
 import type { HarnessCall, StudioDeps } from "./studio.ts";
 
+function playtesterOf(engine: EngineAdapter, checks: EngineChecks) {
+  if (!engine.playtester) throw new Error(`${engine.label} has no headless playtest`);
+  return engine.playtester(checks);
+}
+
 export function liveDeps(opts: { quick?: boolean; allowUnisolated?: boolean } = {}): StudioDeps {
-  let checks: GodotChecks | undefined;
-  const ready = (gameDir: string): GodotChecks => {
+  // T-34: the studio makes Godot games (plan.json engine "godot"); the adapter supplies checks and playtester.
+  const engine = getEngine("godot");
+  let checks: EngineChecks | undefined;
+  const ready = (gameDir: string): EngineChecks => {
     if (!checks) {
-      checks = new GodotChecks({ allowUnisolated: opts.allowUnisolated, mode: opts.quick === false ? "check" : "import" });
-      checks.prepare(gameDir, { templates: opts.quick === false });
+      checks = engine.checks({ allowUnisolated: opts.allowUnisolated, quick: opts.quick !== false });
+      checks.prepare?.(gameDir, { templates: opts.quick === false });
     }
     return checks;
   };
@@ -30,7 +37,7 @@ export function liveDeps(opts: { quick?: boolean; allowUnisolated?: boolean } = 
     baseline: liveBaseline(opts),
     harness: async (c: HarnessCall) => {
       const checks = ready(c.gameDir);
-      const gates = new GatePipeline({ build: checks, playtest: new GodotPlaytester(checks), reviewer: new ClaudeReviewer() });
+      const gates = new GatePipeline({ build: checks, playtest: playtesterOf(engine, checks), reviewer: new ClaudeReviewer() });
       return runHarness(
         { gameDir: c.gameDir, task: c.task, taskId: c.taskId, mechanic: c.mechanic, acceptance: c.acceptance, maxAttempts: c.attempts, caps: c.caps, artifactsDir: c.artifactsDir },
         { lead: new ClaudeLead(), worker: new ClaudeWorker(), judge: new ClaudeJudge(), checks, gates },
@@ -76,10 +83,11 @@ export type BaselineGates = (gameDir: string) => GatePipeline;
  */
 export function liveBaseline(opts: { allowUnisolated?: boolean } = {}, makeGates?: BaselineGates): NonNullable<StudioDeps["baseline"]> {
   const make: BaselineGates = makeGates ?? ((gameDir) => {
-    const ch = new GodotChecks({ allowUnisolated: opts.allowUnisolated, mode: "check" });
-    ch.prepare(gameDir, { templates: true });
+    const engine = getEngine("godot");
+    const ch = engine.checks({ allowUnisolated: opts.allowUnisolated });
+    ch.prepare?.(gameDir, { templates: true });
     // The kit's own look is not judged here: a reviewer that always passes, free, and never decodes images.
-    return new GatePipeline({ build: ch, playtest: new GodotPlaytester(ch), reviewer: new FakeReviewer(() => true, { costUsd: 0, turns: 0 }) });
+    return new GatePipeline({ build: ch, playtest: playtesterOf(engine, ch), reviewer: new FakeReviewer(() => true, { costUsd: 0, turns: 0 }) });
   });
   return async (gameDir: string, outDir: string) => {
     const scratch = mkdtempSync(join(tmpdir(), "bp-baseline-"));
