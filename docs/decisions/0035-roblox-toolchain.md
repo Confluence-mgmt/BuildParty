@@ -19,6 +19,16 @@ flow) build on these choices.
   lint (Selene), format (`stylua --check`), analyze (`rojo sourcemap`, then
   `luau-lsp analyze --platform roblox`), test (Lune), build (`rojo build`).
   Every step runs even after a failure, and prints `roblox-<step>: ok|FAILED`.
+  The adapter reads the step results from `<out>/steps.txt`, never from the
+  output, which specs can print into.
+- **A place holds only the game's own files.** A `project` step runs first
+  and stops the run if it fails: no symlinks in the game, and every `$path`
+  (nested `*.project.json` included) and every file in
+  `rojo sourcemap --include-non-scripts` must resolve inside the game
+  folder. Without it a project could mount `/data` or `/app` files into its
+  `.rbxl` and carry them out in an export or a publish.
+- **Every Luau file is checked,** hidden files and `build/` folders
+  included, because Rojo builds those in too.
 - **Selene without Roblox's network std:** `selene generate-roblox-std`
   downloads an unpinned API dump at run time. Instead a small
   `roblox-lite` std declares the Roblox globals as `any`; type checks

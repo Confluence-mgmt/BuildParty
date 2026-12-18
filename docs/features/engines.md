@@ -29,7 +29,9 @@ file, with no Roblox account or Studio.
   of those plus `rojo build`; export `rbxl` = the place file; kits = the
   folders in `games/_roblox/`. Everything runs through
   `tools/roblox/check.sh`, started only by `roblox/run.ts` inside the
-  harness sandbox (no network). Tools, pins and the mock layer:
+  harness sandbox (no network). A `project` step first refuses symlinks and
+  any `$path` or built file outside the game folder, so a place never
+  carries another folder's files. Tools, pins and the mock layer:
   [tools/roblox/README.md](../../tools/roblox/README.md).
 - Decisions: [0034](../decisions/0034-m5-engines-prelaunch.md),
   [0035](../decisions/0035-roblox-toolchain.md). Tasks:
@@ -45,7 +47,10 @@ file, with no Roblox account or Studio.
   `games/_roblox/`, then the Roblox conformance runtime checks and
   `roblox/adapter.test.ts` (a syntax error fails lint and analyze, a type
   error analyze, an unformatted file format, a failing spec test and is
-  named; specs cannot reach Lune's libraries; the export is a real `.rbxl`).
+  named; broken hidden or `build/` files fail too; a project mounting files
+  from outside the game, or holding a symlink, fails the project step;
+  printed step lines from a spec change nothing; specs cannot reach Lune's
+  libraries; the export is a real `.rbxl`).
 - `BP_ENGINE_RUNTIME` picks which engines' runtime checks run (`godot`,
   `roblox`, or a comma list).
 - A new adapter adds one `conformance(...)` call with a fixture game in

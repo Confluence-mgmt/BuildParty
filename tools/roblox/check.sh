@@ -5,11 +5,16 @@
 #   tools/roblox/check.sh <game folder> [step ...]
 #
 # Steps, in order (default: all): lint (Selene), format (stylua --check),
-# analyze (rojo sourcemap + luau-lsp analyze with the pinned Roblox
-# definitions), test (Lune specs, tools/roblox/test.luau), build (rojo
-# build -> <out>/<name>.rbxl). Every step runs even after a failure, so the
-# log shows them all; each prints "roblox-<step>: ok" or "roblox-<step>: FAILED",
-# then one summary line "roblox: <passed>/<total> steps ok". Exit 1 if any failed.
+# analyze (luau-lsp analyze with the pinned Roblox definitions and the Rojo
+# sourcemap), test (Lune specs, tools/roblox/test.luau), build (rojo build
+# -> <out>/<name>.rbxl). The project step always runs first: no symlinks in
+# the game, and every $path and every file Rojo would build in stays inside
+# the game folder; when it fails, no other step runs. The other steps all run
+# even after a failure, so the log shows them all. Each step prints
+# "roblox-<step>: ok" or "roblox-<step>: FAILED" and appends the same line
+# to <out>/steps.txt (the record the engine adapter reads: printed output
+# from specs cannot add to it), then one summary line
+# "roblox: <passed>/<total> steps ok". Exit 1 if any failed.
 #
 #   BP_ROBLOX_BIN  folder with the tools (default: tools/roblox/install.sh, which downloads)
 #   BP_CI_OUT      output folder (default build/ci/<name>); the .rbxl and sourcemap go here
@@ -42,8 +47,12 @@ pick() { # first existing file in the game, else the default
 SELENE_CFG=$(pick selene.toml) || SELENE_CFG=$HERE/config/selene.toml
 STYLUA_CFG=$(pick stylua.toml .stylua.toml) || STYLUA_CFG=$HERE/config/stylua.toml
 
-# Luau sources: every .lua/.luau under the game, outside build output and hidden folders.
-mapfile -t SOURCES < <(cd "$GAME" && find . \( -name build -o -name node_modules -o -name '.*' ! -name . \) -prune -o -type f \( -name '*.luau' -o -name '*.lua' \) -print | sed 's|^\./||' | sort)
+# Luau sources: every .lua/.luau file anywhere in the game, hidden and
+# build folders included (Rojo builds those in too). Kept as ./paths so a
+# file named like an option is never read as one.
+mapfile -t SOURCES < <(cd "$GAME" && find . -type f \( -name '*.luau' -o -name '*.lua' \) -print | sort)
+STEPS_FILE=$OUT/steps.txt
+: > "$STEPS_FILE"
 
 cd "$GAME"
 passed=0
@@ -52,16 +61,39 @@ run_step() {
   local step=$1; shift
   echo "== roblox-$step"
   if "$@"; then
-    echo "roblox-$step: ok"; passed=$((passed + 1))
+    echo "roblox-$step: ok"; echo "roblox-$step: ok" >> "$STEPS_FILE"; passed=$((passed + 1))
   else
-    echo "roblox-$step: FAILED"; failed+=("$step")
+    echo "roblox-$step: FAILED"; echo "roblox-$step: FAILED" >> "$STEPS_FILE"; failed+=("$step")
   fi
+}
+
+# Rojo puts every $path and every file under it into the place, so a path
+# (or symlink) that leaves the game would ship another folder's files.
+step_project() {
+  local links
+  links=$(find . -type l -print)
+  if [ -n "$links" ]; then echo "symlinks are not allowed in a Roblox game:"; echo "$links"; return 1; fi
+  inside() { # every listed path resolves inside the game
+    local p real ok=0
+    while IFS= read -r p; do
+      [ -n "$p" ] || continue
+      real=$(realpath -m -- "$p")
+      case "$real" in "$GAME"|"$GAME"/*) ;; *) echo "outside the game folder: $p"; ok=1 ;; esac
+    done <<< "$1"
+    return $ok
+  }
+  local paths
+  # First the project's own $paths (before Rojo reads anything), then every file Rojo would build in.
+  paths=$("$BIN/lune" run "$HERE/project-paths.luau" "$GAME") || return 1
+  inside "$paths" || return 1
+  "$BIN/rojo" sourcemap default.project.json --include-non-scripts --output "$OUT/sourcemap.json" || return 1
+  paths=$("$BIN/lune" run "$HERE/project-paths.luau" "$GAME" "$OUT/sourcemap.json") || return 1
+  inside "$paths"
 }
 
 step_lint() { [ ${#SOURCES[@]} -eq 0 ] || "$BIN/selene" --config "$SELENE_CFG" --no-summary "${SOURCES[@]}"; }
 step_format() { [ ${#SOURCES[@]} -eq 0 ] || "$BIN/stylua" --check --config-path "$STYLUA_CFG" "${SOURCES[@]}"; }
 step_analyze() {
-  "$BIN/rojo" sourcemap default.project.json --output "$OUT/sourcemap.json" || return 1
   [ ${#SOURCES[@]} -eq 0 ] && return 0
   local log rc
   log=$("$BIN/luau-lsp" analyze --platform roblox --sourcemap "$OUT/sourcemap.json" \
@@ -78,9 +110,14 @@ step_build() {
   "$BIN/rojo" build default.project.json --output "$tmp" && [ -s "$tmp" ] && mv -f "$tmp" "$OUT/$NAME.rbxl" && echo "built $OUT/$NAME.rbxl"
 }
 
+run_step project step_project
+if [ ${#failed[@]} -gt 0 ]; then
+  echo "roblox: 0/1 steps ok; failed: project (no other step ran)"
+  exit 1
+fi
 for s in "${STEPS[@]}"; do run_step "$s" "step_$s"; done
 
-total=${#STEPS[@]}
+total=$((${#STEPS[@]} + 1))
 if [ ${#failed[@]} -eq 0 ]; then
   echo "roblox: $passed/$total steps ok"
   exit 0

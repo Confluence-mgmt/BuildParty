@@ -12,10 +12,15 @@ make roblox-test                             # every place + the adapter's tests
 - `tools.lock`: name, version, SHA-256 and URL of each tool and of the
   Roblox type definitions. Bump a line, run `install.sh`, update
   `tools/licenses/tools.json`.
-- `check.sh`: the one script CI, workers and the engine adapter run. A
+- `check.sh`: the one script CI, workers and the engine adapter run. It
+  always runs a `project` step first (no symlinks; every `$path` and every
+  file Rojo builds in stays inside the game) and stops if that fails. Step
+  results also go to `$BP_CI_OUT/steps.txt`, which the adapter reads. A
   game's own `selene.toml` and `stylua.toml` (or `.stylua.toml`) win over
   `config/`. Output (`<name>.rbxl`, `sourcemap.json`) goes to `$BP_CI_OUT`,
   default `build/ci/<name>/`.
+- `project-paths.luau`: lists a project's `$path`s and Rojo's file list for
+  the project step.
 - `test.luau`: the Lune spec runner. `config/testing.d.luau` gives luau-lsp
   its globals.
 - `mock/roblox.luau`: the mock layer.

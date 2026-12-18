@@ -6,7 +6,7 @@
 // one-time tool install (tools/roblox/install.sh) is a trusted step with
 // network on, outside the sandbox, like Godot's install-godot.sh.
 import { spawnSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { runSandboxed } from "../../harness/src/sandbox.ts";
 import type { CheckStep } from "../../harness/src/types.ts";
@@ -40,11 +40,15 @@ export function installRobloxTools(repoRoot: string): string {
 /**
  * Run tools/roblox/check.sh on gameDir in the sandbox, writing the log,
  * sourcemap and .rbxl under outDir. One CheckStep per check.sh step
- * ("roblox-lint", ...), plus "sandbox" or "timeout" when those failed.
+ * ("roblox-project", "roblox-lint", ...), read from the steps.txt record
+ * check.sh writes (never from output, which specs can print into), plus
+ * "sandbox" or "timeout" when those failed.
  */
 export async function runRobloxCheck(gameDir: string, outDir: string, steps: readonly RobloxStep[], o: RobloxRunOptions): Promise<CheckResult> {
   mkdirSync(outDir, { recursive: true });
   const logPath = join(outDir, "checks.log");
+  const stepsFile = join(outDir, "steps.txt");
+  rmSync(stepsFile, { force: true });
   const started = Date.now();
   const r = await runSandboxed("bash", [join(o.repoRoot, "tools/roblox/check.sh"), gameDir, ...steps], {
     cwd: gameDir,
@@ -58,7 +62,7 @@ export async function runRobloxCheck(gameDir: string, outDir: string, steps: rea
     logFile: logPath,
   });
   const out = `${r.stdout}\n${r.stderr}`;
-  const parsed = parseRobloxSteps(out);
+  const parsed = existsSync(stepsFile) ? parseRobloxSteps(readFileSync(stepsFile, "utf8")) : [];
   let result: CheckStep[] = parsed;
   if (r.code === SANDBOX_SETUP_FAILED && parsed.length === 0) result = [{ name: "sandbox", ok: false }];
   else if (r.timedOut) result = [...parsed, { name: "timeout", ok: false }];
@@ -67,7 +71,7 @@ export async function runRobloxCheck(gameDir: string, outDir: string, steps: rea
   return { ok, steps: result, logPath, logTail: out.slice(-12_000), durationMs: Date.now() - started };
 }
 
-/** check.sh's "roblox-<step>: ok|FAILED" lines, in order. */
+/** "roblox-<step>: ok|FAILED" lines (check.sh's steps.txt), in order. */
 export function parseRobloxSteps(out: string): CheckStep[] {
   return [...out.matchAll(/^roblox-([a-z]+): (ok|FAILED)$/gm)].map((m) => ({ name: `roblox-${m[1]}`, ok: m[2] === "ok" }));
 }

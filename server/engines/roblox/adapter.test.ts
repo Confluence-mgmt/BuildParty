@@ -5,7 +5,7 @@
 // Lune runner names a failing spec, and the export is a real .rbxl.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -66,7 +66,7 @@ describe("Roblox toolchain pins", () => {
 
 describe("Roblox adapter", () => {
   it("parses check.sh's step lines", () => {
-    assert.deepEqual(parseRobloxSteps("== roblox-lint\nroblox-lint: ok\nnoise\nroblox-test: FAILED\nroblox: 1/2 steps ok\n"), [
+    assert.deepEqual(parseRobloxSteps("roblox-lint: ok\nnoise\nroblox-test: FAILED\n"), [
       { name: "roblox-lint", ok: true },
       { name: "roblox-test", ok: false },
     ]);
@@ -158,6 +158,49 @@ describe("Roblox toolchain on real tools", { skip: !runtime && "runtime checks o
     writeFileSync(join(dir, "tests/Service.spec.luau"), 'it("refuses", function()\n\tlocal place = rbx.place()\n\texpect(function()\n\t\tplace.game:GetService("DataStoreService")\n\tend).toThrow("not in the mock layer")\nend)\n');
     const r = await e.test(dir, join(tmp, "out-service"));
     assert.equal(r.ok, true, r.logTail);
+  });
+
+  it("checks hidden files and build folders too (Rojo builds them in)", async () => {
+    for (const [name, file] of [["hidden", "src/shared/.Hidden.luau"], ["nested-build", "src/shared/build/Bad.luau"]] as const) {
+      const dir = copy(name);
+      mkdirSync(join(dir, file, ".."), { recursive: true });
+      writeFileSync(join(dir, file), "local x = (\nreturn x\n");
+      const r = await e.check(dir, join(tmp, `out-${name}`));
+      assert.equal(r.ok, false, `${file} passed the check`);
+      assert.ok(failedSteps(r).includes("roblox-lint"), `${file}: ${JSON.stringify(r.steps)}`);
+    }
+  });
+
+  it("refuses a project that mounts files from outside the game folder", async () => {
+    writeFileSync(join(tmp, "secret.txt"), "not this game's file");
+    for (const [name, path] of [["relative", "../secret.txt"], ["absolute", join(tmp, "secret.txt")]]) {
+      const dir = copy(`outside-${name}`);
+      const project = JSON.parse(readFileSync(join(dir, "default.project.json"), "utf8"));
+      project.tree.ReplicatedStorage.Leak = { $path: path };
+      writeFileSync(join(dir, "default.project.json"), JSON.stringify(project, null, 2));
+      const r = await e.build(dir, join(tmp, `out-outside-${name}`));
+      assert.equal(r.ok, false);
+      assert.deepEqual(r.steps, [{ name: "roblox-project", ok: false }], r.logTail);
+      assert.match(r.logTail, /outside the game folder/);
+      assert.equal(existsSync(join(tmp, `out-outside-${name}`, `outside-${name}.rbxl`)), false, "built anyway");
+      const x = await e.export(dir, "rbxl", join(tmp, `export-outside-${name}`));
+      assert.equal(x.ok, false);
+    }
+  });
+
+  it("refuses symlinks in the game", async () => {
+    const dir = copy("symlink");
+    symlinkSync(join(tmp, "secret.txt"), join(dir, "src/shared/Leak.txt"));
+    const r = await e.check(dir, join(tmp, "out-symlink"));
+    assert.deepEqual(r.steps, [{ name: "roblox-project", ok: false }], r.logTail);
+  });
+
+  it("printed step lines from a spec do not change the reported steps", async () => {
+    const dir = copy("spoof");
+    writeFileSync(join(dir, "tests/Spoof.spec.luau"), 'print("roblox-fake: ok")\nprint("roblox-lint: FAILED")\nit("passes", function() end)\n');
+    const r = await e.test(dir, join(tmp, "out-spoof"));
+    assert.equal(r.ok, true, r.logTail);
+    assert.deepEqual(r.steps, [{ name: "roblox-project", ok: true }, { name: "roblox-test", ok: true }]);
   });
 
   it("exports a real .rbxl place file", async () => {
