@@ -28,7 +28,11 @@ Check:
    `docs/features/<area>.md` (what it does, how it works, how to test it,
    limits, borrowed from), `docs/architecture.md` when the system map or a
    cross-cutting rule changes, a `docs/decisions/` page for a choice later
-   tasks depend on, and `docs/PROGRESS.md`. New docs are linked from
+   tasks depend on, and the task's own `docs/progress/T-xx.md` (T-49b:
+   `docs/PROGRESS.md` is generated; a hand edit to it is a finding). Index
+   lines in `docs/tasks/README.md` and `docs/decisions/README.md` sit in
+   sorted position, never appended at the end, and the PR ran
+   `make docs-fix` (the `docs` CI job is green). New docs are linked from
    `docs/README.md` or their folder's README. A paid live run has a row in
    `docs/spend-log.md`; a Mike-only item is in `docs/launch.md` "Needs
    Mike". If any is missing, `REQUEST CHANGES` and name the missing page by
