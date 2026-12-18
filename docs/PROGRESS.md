@@ -2781,6 +2781,26 @@ demo), reviewer recall 68%. Details in
   Seed matchers read only a finding's title, quote and screen, never repro
   steps (repro text always mentions invites and waits).
 
+### Handoff (Dec 18)
+
+- State: PR #82 (branch `claude/project-thread-p8j2o1`) has every T-55
+  change, an approving independent re-review (all 11 first-round findings
+  fixed), auto-merge on (squash). Last seen: CI queued on the newest merge of
+  main; earlier heads failed only on main's own problems (test timeout,
+  call-out sheet flake, both fixed on main by PRs 99, 111, 112).
+- Left: the PR merging; then the first live run after T-47 (calibrate first,
+  then the three scenarios, about $25 to $35, log each in
+  `docs/spend-log.md`).
+- Gotchas: `make persona-test` runs as its own CI job `persona` (needs docs,
+  lint, games); adding a CI job means updating the gate pins in
+  `tests/test_ci_speed.py` (`OTHER_JOBS`) and `tests/test_docs_process.py`.
+  Makefile `.PHONY` and `ci.yml` gate `needs` conflict on most merges of main:
+  keep main's line and re-add `persona-test persona-playtest` / `persona`.
+  Run `make docs-fix` after every merge. Fallback model cache prices in
+  `tools/persona-playtest/src/claude.ts` (sonnet-5, opus-5) are unverified.
+- First step on resume: check PR #82; if it is red, read the failed job's
+  log, merge main, `make docs-fix`, push. If merged, nothing is left until T-47.
+
 <!-- docs/progress/UI-1.md -->
 
 ## UI-1: design system + Party Room shell
