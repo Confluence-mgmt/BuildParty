@@ -1,0 +1,38 @@
+---
+# Roblox globals for Selene (T-35), plus the Lune spec runner's globals.
+base: luau
+name: roblox-lite
+globals:
+  game: {any: true}
+  workspace: {any: true}
+  script: {any: true}
+  plugin: {any: true}
+  Instance: {any: true}
+  Vector2: {any: true}
+  Vector3: {any: true}
+  CFrame: {any: true}
+  Color3: {any: true}
+  BrickColor: {any: true}
+  UDim: {any: true}
+  UDim2: {any: true}
+  Enum: {any: true}
+  Random: {any: true}
+  TweenInfo: {any: true}
+  NumberRange: {any: true}
+  NumberSequence: {any: true}
+  ColorSequence: {any: true}
+  RaycastParams: {any: true}
+  OverlapParams: {any: true}
+  task: {any: true}
+  warn: {any: true}
+  tick: {any: true}
+  time: {any: true}
+  wait: {any: true}
+  delay: {any: true}
+  spawn: {any: true}
+  shared: {any: true}
+  # tools/roblox/test.luau spec globals
+  describe: {any: true}
+  it: {any: true}
+  expect: {any: true}
+  rbx: {any: true}

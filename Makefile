@@ -1,6 +1,6 @@
-.PHONY: check docs-check docs-fix lint strings-check test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test world-e2e live-world-live licenses-test obs-test backup-test remix-e2e remix-live engines-test persona-test persona-playtest
+.PHONY: check docs-check docs-fix lint strings-check test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test world-e2e live-world-live licenses-test obs-test backup-test remix-e2e remix-live engines-test roblox-test persona-test persona-playtest
 
-check: docs-check lint test
+check: docs-check lint test roblox-test
 
 # T-49b docs indexes (docs/features/docs-process.md): docs-check fails on an
 # unsorted or incomplete docs/tasks or docs/decisions index, or a
@@ -81,6 +81,18 @@ engines-test:
 	cd server/engines && npm ci --no-audit --no-fund --loglevel=error
 	cd server/engines && npm run typecheck && npm test
 	cd server/engines && GODOT=$$(../../scripts/ci/install-godot.sh --templates) npm run test:godot
+
+# T-35 Roblox toolchain (tools/roblox, games/_roblox, server/engines/roblox):
+# install the pinned tools (SHA-256 checked, cached), run tools/roblox/check.sh
+# (Selene, StyLua, luau-lsp, Lune specs, rojo build -> build/ci/<name>/<name>.rbxl)
+# on every place under games/_roblox/, then the Roblox adapter's conformance
+# runtime checks and its own tests on the real tools. The CI `roblox` job.
+roblox-test:
+	for d in server/harness server/gates server/flow server/gamehost server/livereload server/mergequeue server/engines; do \
+	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
+	export BP_ROBLOX_BIN=$$(tools/roblox/install.sh) && \
+	  for g in games/_roblox/*/; do test -f $$g/default.project.json || continue; tools/roblox/check.sh $$g || exit 1; done && \
+	  cd server/engines && npm run test:roblox
 
 # T-30 remix (server/remix): typecheck, the 3-generation credit chain, unpublished
 # and deleted originals, the license block. The routes are in make app-test, the

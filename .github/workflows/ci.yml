@@ -68,7 +68,8 @@ jobs:
   test:
     name: test
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # T-15e: green runs take 17.5-19.5 min since T-34; PR 95 shards this job.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -274,6 +275,30 @@ jobs:
             } else {
               await github.rest.issues.createComment({ owner, repo, issue_number, body });
             }
+
+  # T-35 Roblox: check (Selene, StyLua, luau-lsp), test (Lune specs) and
+  # build (rojo build) every place under games/_roblox/, then the Roblox
+  # adapter's conformance runtime checks. Pinned tools (tools/roblox/tools.lock,
+  # SHA-256 checked) are cached by the lock's hash. Uploads the .rbxl files.
+  roblox:
+    name: roblox
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/roblox
+          key: roblox-tools-${{ hashFiles('tools/roblox/tools.lock') }}
+      - run: make roblox-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: roblox-places
+          path: build/ci/*/*.rbxl
+          if-no-files-found: error
 
   # Runs the local entry point end to end, so `scripts/ci/check.sh games/<name>`
   # is proven to reproduce the four jobs above.
@@ -554,7 +579,7 @@ jobs:
     name: ci
     if: always()
     # yamllint disable-line rule:line-length
-    needs: [docs, lint, test, persona, games, godot-import, godot-test, web-export, screenshot, check-local, image, party-e2e, world-e2e, remix-e2e]
+    needs: [docs, lint, test, persona, games, godot-import, godot-test, web-export, screenshot, roblox, check-local, image, party-e2e, world-e2e, remix-e2e]
     runs-on: ubuntu-latest
     steps:
       - name: All gates passed

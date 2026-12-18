@@ -784,6 +784,17 @@ asks for both names. Proven with repeated local runs under CPU load (see the PR)
   reproduce locally; the likely cause and fix are in the task file's
   Out of scope.
 
+<!-- docs/progress/T-15e.md -->
+
+## T-15e: make CI fast and stop wasted runs
+
+### In progress
+
+- Stopgap (separate small PR): the `test` job's timeout goes from 20 to 35
+  minutes. Green `make test` runs took 17.5 to 19.5 minutes after T-34 and
+  PR 94's run was cancelled in its last step. The main T-15e PR (95) splits
+  `make test` into shards, so the job gets short again.
+
 <!-- docs/progress/T-16.md -->
 
 ## T-16: playtest feedback loop and version rollback
@@ -1784,6 +1795,45 @@ T-34 (T-34 PR): M5 wave 1: the engine adapter interface, Godot first, no behavio
   check, test and build fail there while CI passes. Run `npm run test:godot`
   without `with-display.sh` (the harness sandbox starts its own Xvfb).
 
+<!-- docs/progress/T-35.md -->
+
+## T-35: Roblox toolchain, smoke place and RobloxAdapter
+
+### Done
+
+T-35 (T-35 PR): M5 wave 2: the Roblox toolchain and the second engine adapter ([task](tasks/T-35-roblox-toolchain.md), decision 0035, [feature page](features/engines.md)). Rojo 7.8.0, Lune 0.11.2, Selene 0.33.0, StyLua 2.7.0, luau-lsp 1.71.0 and luau-lsp's Roblox definitions pinned with SHA-256 in `tools/roblox/tools.lock` (`install.sh` refuses a mismatch; CI caches by the lock's hash; the Docker image has a `roblox` stage and `deploy/ci-image.sh` builds the smoke place inside it offline). `tools/roblox/check.sh <game>` runs lint, format, analyze, test, build for CI, workers and the adapter. Lune runner `tools/roblox/test.luau` with a documented mock DataModel built from `default.project.json` (`tools/roblox/mock/roblox.luau`, list in `tools/roblox/README.md`); specs get no Lune libraries. `games/_roblox/smoke/`: Rojo project with a server Script that spawns a part, ModuleScripts (pure score logic, spawner), a client LocalScript and 6 specs. `server/engines/roblox/`: `RobloxAdapter` (check, test, build, export `rbxl`, kits; runHeadless, screenshot, liveReload unsupported) and its launcher `run.ts` (check.sh in the harness sandbox). Passes the conformance suite (contract everywhere, runtime in the `roblox` CI job, required by `ci`). Licences in `tools/licenses/tools.json` set to "in use"
+
+### Notes for the next worker
+
+- `make roblox-test` (the `roblox` CI job, also in `make check`): installs
+  the tools, runs `check.sh` on every `games/_roblox/*/`, then
+  `npm run test:roblox` in `server/engines` (conformance runtime plus
+  `roblox/adapter.test.ts`: each kind of break fails its own step).
+- `BP_ENGINE_RUNTIME` names engines now: `godot`, `roblox` or a comma list
+  (`1` still means Godot).
+- T-36 kits: add folders under `games/_roblox/<slug>/` with a
+  `default.project.json`; the adapter lists them, CI checks them. Add a
+  label in `KIT_LABELS` (`server/engines/roblox/adapter.ts`). Extend the
+  mock layer only with what a kit uses, and list it in the README.
+- T-37: the gates CLI and studio (`server/gates/src/cli.ts`,
+  `server/e2e/src/deps.ts`) still throw for an engine without a playtester;
+  let the playtest gate skip for Roblox there. Open Cloud keys are parked
+  in `docs/launch.md`.
+- No `checkChanged` for Roblox yet (merge queue rebase gate, T-38).
+- Review fixes (PR 92): `check.sh` checks every Luau file (hidden and
+  `build/` too), runs a `project` step first (symlinks, `$path`s and built
+  files must stay inside the game) and writes `steps.txt`, which `run.ts`
+  parses instead of the output. Round 2: scripts must come from
+  `.lua`/`.luau` files (no model, rbxmx, sync-rule or JSON `Source` code),
+  real paths (`pwd -P`, `realpathSync`), optional `$path` in the runner,
+  specs found in every folder, `flock` around `install.sh`. Round 3: the
+  build reopens the `.rbxl` (`verify-place.luau`) and keeps it only if
+  every script is exactly a checked `.lua`/`.luau` file; the JSON `Source`
+  grep is gone. Round 4 (approved): unknown classes fail closed, export
+  runs every step, lint ignores a game's own selene.toml.
+- Selene uses a `roblox-lite` std (globals as `any`), not
+  `generate-roblox-std`, which downloads an unpinned API dump.
+
 <!-- docs/progress/T-39.md -->
 
 ## T-39: observability
@@ -2192,6 +2242,30 @@ T-52b ([PR 85](https://github.com/Confluence-mgmt/BuildParty/pull/85)): M7: lice
   what it cost; pending rows in the spend log count at their cap (else $15).
   Seed matchers read only a finding's title, quote and screen, never repro
   steps (repro text always mentions invites and waits).
+
+<!-- docs/progress/UI-1.md -->
+
+## UI-1: design system + Party Room shell
+
+### Done
+
+UI-1 (PR #80): Design system and Party Room shell (M6 wave 1, hybrid UI spec v1): tokens in `styles.css` (ink-violet grounds, `--brand` plus `--brand-fill`/`--brand-text` for 4.5:1, seat colours `--p1`..`--p6`, Fredoka + Inter self-hosted under OFL and listed on `/legal/licenses`, type scale, radii, 48 px taps, 150 ms / 400 ms motion off under reduced motion, optional `.canvas-light` board canvas); 14 primitives in `components/ui/` (PhaseBar with phone stepper, Seat, RoomCode, PrimaryAction, StickyCard, LaneCard, ChangesChip, Toast, BottomTabs, Sheet, GameTile, SavePointTimeline, ReadyCheck, VoteSession) with a `/dev/ui` gallery and `/dev/ui/shell`; `PartyShell` (desktop rail + stage + buddy dock, tablet 64 px rail + drawers, phone Buddy/Stage/Party bottom tabs + stepper + sticky primary action, full-bleed Play with the buddy in a sheet); seat colour helper from the party state; every e2e suite selects phone tabs by `data-testid`; `tests/e2e/ui.spec.ts` (axe WCAG 2.1 AA, 48 px taps, 360 px, reduced motion); [design-system.md](ui/design-system.md), decision [0061](decisions/0061-ui-design-system.md) ([task](tasks/UI-1-design-system.md), feature page [ui.md](features/ui.md)).
+
+### Notes for UI-2 to UI-7
+
+- Start from [design-system.md](ui/design-system.md) and `/dev/ui`. Import primitives from
+  `components/ui`; give a new one its own file in your screen folder first.
+- Phone tabs are `tab-buddy`, `tab-stage`, `tab-party`; the old "Buddy chat"
+  and "Board" tab names are gone. The e2e `tab(p, name)` helpers map the old
+  names through `SHELL_TAB`.
+- The desktop `main` landmark is now "Stage" (was "Board").
+- `ChatPanel`'s messages are `<li>` inside `<ol role="log">`, which axe
+  flags (listitem); `tests/e2e/ui.spec.ts` leaves `[role=log]` out of the
+  party-page axe check until UI-2 restyles the chat.
+- The shell's `playing` mode and `topExtras` slot (timer, needs-you, host
+  menu) are not wired yet: UI-5 and UI-3/UI-4 turn them on.
+- The Party rail shows the new seats above the old `PartyPanel`, which still
+  lists members: UI-2 drops that list when it restyles the lobby.
 
 <!-- docs/progress/open-items.md -->
 
