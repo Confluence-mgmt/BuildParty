@@ -2482,7 +2482,7 @@ after this PR merges, then its row in `docs/worker-eval-results.md`.
 - 12 stored fixture bundles with labels give their expected verdicts
   (mocked reviewer). This is a plumbing check, not calibration.
 
-### In progress (part 2: wired, opt-in)
+### Done (part 2, PR 97: wired, opt-in)
 
 - `GatePipeline` takes an optional `judge`; with one the reviewer gate is
   `decide()`. The studio CLI and live e2e studio pass it when
@@ -2492,11 +2492,20 @@ after this PR merges, then its row in `docs/worker-eval-results.md`.
   that reaches the reviewer stores an unlabelled `bundle.json` next to `gates.json` for re-judging.
 - Dry tests: `tests/pipeline-codefirst.test.ts` (7, recorded judge, $0).
 
+### In progress (calibration)
+
+- `make reviewer-rejudge` (tools/worker-eval) also scores the code-first
+  verdict on each attempt's `gates/bundle.json` and reports its precision
+  and recall next to the classic reviewer's. Dry test:
+  `tools/worker-eval/tests/rejudge-codefirst.test.ts`.
+- The baseline sweep (Actions run 50216997114, main 887c7af) predates
+  PR 97, so it has no gates bundles: one more sweep on main after this PR
+  (about $10, logged in docs/spend-log.md), then re-judge.
+
 ### Next
 
-- Calibrate with T-54's `make reviewer-rejudge` once its sweep has
-  bundles, until precision and recall are at least 0.85 (under about $15),
-  recorded in `docs/worker-eval-results.md`; then make code-first the
+- Tune thresholds until precision and recall are at least 0.85 (under about
+  $15), recorded in `docs/worker-eval-results.md`; then make code-first the
   default. Replace the batch 6 table in the feature page with the per-task
   list from the bundles. T-47 passes its mutant result into the input.
 
