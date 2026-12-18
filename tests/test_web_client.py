@@ -19,7 +19,7 @@ WEB = ROOT / "app/web"
 class WebClientWiringTest(unittest.TestCase):
     def test_make_test_runs_the_web_client(self) -> None:
         make = (ROOT / "Makefile").read_text()
-        self.assertRegex(make, r"(?m)^test: .*\bweb-test\b")
+        self.assertRegex(make, r"(?m)^TEST_SUITES \+= web-test$")  # T-15h
         target = make.split("\nweb-test:", 1)[1].split("\n\n", 1)[0]
         for step in ("npm ci", "npm run typecheck", "npm test", "npm run build", "playwright test"):
             self.assertIn(step, target)

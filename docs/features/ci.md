@@ -44,12 +44,13 @@ T-15e ([decision 0015e](../decisions/0015e-ci-speed.md)):
   failure, a cancel, or a skip of `docs`, `lint`, `test` or `games` fails.
 - **Shards:** `scripts/ci/test_shard.py <1|2|3|py>`. Shard 2: mp, worlds,
   gamehost, livereload, app. Shard 3: callout, mergequeue, live-world,
-  engines, gates. Shard 1: every other `make test` target, read from the
-  Makefile, then the python suite. Locally `make test` is unchanged. Shards
-  1-3 first install the Web export templates, and shards 2-3 run
-  `make app-test-deps`: in one serial `make test` earlier targets had done
-  both, and live-world's secrets test and gamehost's typecheck rely on it
-  (found on the first sharded run).
+  engines, gates. Shard 1: every other `make test` suite, read from
+  `make test-suites`, then the python suite. Shards 1-3 first install the
+  Web export templates and run `make app-test-deps`: in one serial
+  `make test` earlier targets had done both, and live-world's secrets test
+  and gamehost's typecheck rely on it (found on the first sharded run).
+  Shard 1 joined in T-15h, when suites started running in Makefile order;
+  `make test` itself now lists `app-test-deps` first.
 - **Caches:** Godot editor and web export templates (keyed on
   `scripts/ci/godot-version` + `checksums.sha256`), Docker layers
   (buildx `type=gha`, `mode=min`), apt `.deb`s (T-15c), `~/.npm` (keyed on
@@ -116,6 +117,36 @@ runs hold the 20 runners the fix PR needs. On Dec 18 the fix waited about
    passed): the issue opens after the failed jobs fail twice; the same
    steps apply, and only a green full `ci` closes it.
 
+## Rules for every PR (T-15h)
+
+Green PRs were going stale from merge conflicts, not from main moving:
+main does not require branches to be up to date, and merge queues need an
+organization-owned repo (this one is a personal account's). PR 76 lost 4 of
+its 7 green runs to conflicts on two Makefile lines that every PR adding a
+suite edited.
+
+- **Adding a test suite:** put these lines in your suite's own block, with
+  its comment above them, and touch no other line of the Makefile:
+
+  ```make
+  TEST_SUITES += foo-test
+  .PHONY: foo-test
+  foo-test:
+      cd server/foo && npm ci && npm test   # recipe lines start with a tab
+  ```
+
+  Any other target gets only its `.PHONY: <target>` line. There is no shared
+  `.PHONY:` list and the `test:` rule names no suite
+  (`test: app-test-deps $$(TEST_SUITES)`, with `.SECONDEXPANSION:` so it sees
+  suites defined below it). The ci shards read `make test-suites`; a suite
+  not in a fixed shard runs in shard 1. `tests/test_makefile_layout.py`
+  enforces the layout.
+- **Merging main:** merge main into your PR only when GitHub reports the PR
+  as conflicting (`mergeable_state` is `dirty`), or when CI needs a fix that
+  landed on main. Never merge main just because it moved: every push
+  restarts CI and throws away a green run. Check with
+  `gh api repos/Confluence-mgmt/BuildParty/pulls/<n> --jq .mergeable_state`.
+
 ## Timings
 
 Measured from the GitHub API (jobs of each run: first job created to last
@@ -180,6 +211,7 @@ and [limits](https://docs.github.com/en/actions/reference/limits) pages, and
   `tests/test_docs_process.py`.
 - `printf 'docs/a.md\n' | scripts/ci/changes.py --event pull_request`
 - `scripts/ci/test_shard.py --list 1`
+- `python3 -m unittest tests.test_makefile_layout` and `make test-suites`
 
 ## Limits
 
@@ -210,6 +242,10 @@ and [limits](https://docs.github.com/en/actions/reference/limits) pages, and
   [`workflow_run`](https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#workflow_run)).
   Re-running a failed job once before calling main red is the retry rule of
   flaky-test tooling such as GitHub's own re-run and Bazel's `--flaky_test_attempts`.
+- GNU make manual: [appending to variables](https://www.gnu.org/software/make/manual/html_node/Appending.html)
+  (`TEST_SUITES +=` per suite, the pattern of Linux's kbuild `obj-y +=`
+  lists) and [secondary expansion](https://www.gnu.org/software/make/manual/html_node/Secondary-Expansion.html)
+  (so `test:` can list suites defined below it).
 - GitHub Actions docs: [concurrency](https://docs.github.com/en/actions/using-jobs/using-concurrency)
   (per-PR group, `cancel-in-progress` expression),
   [`needs` and job outputs](https://docs.github.com/en/actions/using-jobs/using-jobs-in-a-workflow),

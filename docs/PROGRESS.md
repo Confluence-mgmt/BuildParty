@@ -826,6 +826,37 @@ while this PR waited for CI.
   shows `cancelled` with "Canceling since a higher priority waiting request
   for ci-pr-<n> exists".
 
+<!-- docs/progress/T-15f.md -->
+
+## T-15f: fix the call-out sheet flake in the world e2e
+
+### Done
+
+T-15f (T-15f PR): the world e2e's "Cy's call-out opened the sheet within
+6 tries" failed 4 of about 60 CI runs on Dec 18, in PRs that do not touch
+the web client. Cause: the test clicked a critter its probe called on
+screen but that stood up to 112 px past the window edge (the picker's pick
+tolerance), so the click missed the game canvas and blurred it, and the
+retry's Escape was lost too. Reproduced exactly by forcing such a click.
+The test now aims only inside the window (`critterTarget`, unit-tested),
+walks toward the critter otherwise, and waits on the picker's state (mode
+on, click taken, call-out sent) before it expects the sheet; a missed click
+fails at once with the probe instead of retrying. Not a product bug.
+The game publishes critter click points every frame and the test reads and
+clicks in one step inside the page: under CPU load the round trips alone
+took over a second, long enough for the walking critter to leave the point,
+so the click picked the block beside it (3 to 4 wrong picks per call-out
+beside 6 busy loops before; none after).
+
+Local `make world-e2e` runs (4-core sandbox): before the fix 9 of 9 passed
+(2 beside 6 and 10 busy loops), and a forced click 40 px past the edge gave
+the CI failure line for line. With the final fix: 3 of 3 passed (1 beside
+6 busy loops), every call-out on the first click.
+
+### Open
+
+- None from this task.
+
 <!-- docs/progress/T-15g.md -->
 
 ## T-15g: fix main's red CI graph test
@@ -846,6 +877,64 @@ licence check pulls `server/safety` into the producer's typecheck, and
 failed with "Cannot find module '@anthropic-ai/sdk'". The target now
 installs it (the same line T-37's PR 101 carries, so the two merge cleanly).
 
+<!-- docs/progress/T-15h.md -->
+
+## T-15h: stop Makefile merge conflicts between PRs
+
+### Done
+
+T-15h (T-15h PR): green PRs were losing their CI runs to merge conflicts on
+two Makefile lines that every PR adding a suite edited (PR 76 lost 4 of 7
+green runs that way). The single `.PHONY:` list is gone: each of the 59
+targets has its own `.PHONY: <target>` line above it. The `test:` rule
+names no suite: each of the 30 suites registers itself with
+`TEST_SUITES += <suite>` in its own block, `test:` reads
+`$$(TEST_SUITES)` (second expansion), and `make test-suites` prints the
+list for `scripts/ci/test_shard.py`.
+
+Proof of identical behaviour, main (c7f7db1) against this branch:
+`make -pRrq` reports the same 59 phony targets (plus the new
+`test-suites`), and `test_shard.py --list` gives the same set of suites for
+shards 1, 2, 3 and py, with shards 2, 3 and py in the same order. Shard 1
+now runs its suites in Makefile order, so shard 1 (like shards 2 and 3)
+and `make test` run `app-test-deps` first. `tests/test_makefile_layout.py`
+enforces the layout and checks no pre-T-15h suite was dropped.
+
+`docs/features/ci.md` gains "Rules for every PR": how to add a suite, and
+merge main only when GitHub reports the PR as conflicting (or a needed fix
+landed on main), never just because main moved.
+
+The "merge queue" Needs Mike row is not on main (only on PR 76's branch);
+the T-50 worker drops it there. Merge queues need an org-owned repo.
+
+### Handoff (Dec 18)
+
+State at 06:50 UTC: PR 115 is open with auto-merge (squash) on and no
+conflict. Its first full run (50234832859) failed only `test (2)`: the
+Godot editor crashed with signal 11 while importing mp-platformer in
+`server/worlds` `identity.test.ts`. That is an engine crash in a suite this
+PR does not change (shard 2 has the same suites in the same order). This
+handoff push starts a fresh run, which serves as the one re-run.
+
+After PR 115 merges, these open PRs need one merge of main. Resolve the
+Makefile by taking main's version and adding back only the lines listed:
+
+- PR 76 (T-50): `TEST_SUITES += voice-test` and `.PHONY: voice-test`,
+  directly above `voice-test:`.
+- PR 102 (T-45): `TEST_SUITES += steam-test` and `.PHONY: steam-test`
+  above `steam-test:`, `.PHONY: desktop-test` above `desktop-test:`, and
+  its `check:` line edit.
+- PR 82 (T-55): `.PHONY: persona-test` and `.PHONY: persona-playtest`,
+  each above its target. Neither is in `make test`.
+- PR 101 (T-37) edits only the `roblox-test` comment and recipe. It may
+  conflict on the comment line next to `.PHONY: roblox-test`; keep both.
+
+First step on resume: check PR 115 with
+`gh api repos/Confluence-mgmt/BuildParty/pulls/115 --jq .merged,.mergeable_state`.
+If it is red again on the same Godot crash, it is the T-15d flaky area: open
+a flake task and do not re-run again. If it has merged, tell those four PRs'
+workers to merge main once, then only when `mergeable_state` is `dirty`.
+
 <!-- docs/progress/T-15i.md -->
 
 ## T-15i: guard main and give urgent CI runs every runner
@@ -865,7 +954,7 @@ restarts them when the priority PR is done. Runbook in
 `docs/features/ci.md` "Main guard and priority"; decision 0015i.
 `tests/test_main_guard.py` covers it against a fake GitHub API.
 
-## Handoff (Dec 18)
+### Handoff (Dec 18)
 
 - **State (06:45 UTC):** PR 116 open, auto-merge (squash) on. First run
   failed only `test (1)`: `tests/test_ci_speed.py` flagged a docs path
@@ -1636,24 +1725,17 @@ root `.git` (worktree pointer) is allowed by the check; nothing can load from it
 
 T-26c (T-26c PR): Party game code is isolated from the app ([task](tasks/T-26c-game-isolation.md), decision 0026c; closes T-26b follow-ups 0 and 3). One launcher, `runGodot(kind, cmd, args, opts)` in `server/sandbox`, starts every Godot run of party code (game server, per-party and gallery web exports, hot reload's import and `.pck` export, the merge queue's parse gate); the spawn lint fails on any other Godot spawn. Each run: fresh mount, PID, IPC, UTS namespaces (and an empty network namespace for export and import) built by `jail.sh` (tmpfs root, system read-only, only the run's folders at their real paths, private `/tmp`, fresh `/proc`, `pivot_root`, every capability dropped, no-new-privs, a small init that forwards TERM to the command), rlimits, a per-kind timeout, and a watchdog that kills the whole namespace past 16 processes or its memory cap; links and special files it leaves are swept before the app reads them. In the image a root supervisor (`server/sandbox/src/supervisor.ts`, started by `deploy/entrypoint.sh`) runs each one as its own uid (61001+, group `bpgame`); the app (node) keeps no capability; `/data` is 0700; compose adds `CAP_SYS_ADMIN` and `apparmor=unconfined`; Fly needs nothing. Outside the image the same jail runs in a user namespace; production refuses unisolated runs. Tests: `make sandbox-test` (real Godot: a probe autoload inside an import, an export and a game server reaches no app `/proc` entry, database, data folder, store or screenshots, writes nothing outside its folders, dials nothing from editor runs; links swept; fork bomb and memory hog killed), `deploy/isolation-check.sh` in the CI `image` job (the same through the supervisor, plus the run's uid and the real party server's /proc and database)
 
+T-26c item 4 (second T-26c PR): worlds can't mint tickets. World tickets are signed RSA-2048 (PKCS#1 v1.5, SHA-256; the key in SQLite `server_secrets` 'world-rsa'); a world gets only the public PEM in `BP_WORLD_KEY` and verifies with Godot's `Crypto.verify` (no Ed25519 in Godot); an HMAC key, the T-26b per-party key or a private key is refused. Spot-check 67/68 finding 4: `issue` clamps a world ticket to its 120 s TTL and both the server and Godot refuse one whose expiry is past now + TTL + 60 s (`too-long`); a host-token ticket seats only the party's host member. Build tickets stay HMAC (app-only). Tests: auth worldkey (public key verifies, cannot mint, forged member, TTL cap, expired), Godot parity (minted, forged-member, too-long, build-kind, no shared or private key), real-Godot gamehost tickets (forged, minted, forged-member, expired, too-long, wrong-party), app security (host token for another member, expired)
+
 ### Follow-ups
 
-1. **HIGH, proposed T-26e: the harness's ProcessSandbox leaves the file
-   system readable.** `server/harness/src/confine.sh` makes every mount
-   read-only, not invisible, and runs as the app's uid: when the studio runs
-   inside the party server (T-47's real workers), a worker's game code in a
-   gate or playtest can read `/data` (the database). Route its Godot runs
-   through `runGodot` (or give confine.sh the jail's allowlist root).
+1. Done in T-26e (PR 87): the harness's worker tool processes run in the same
+   jail (kind `worker`).
 2. Game servers keep the host network (they serve players, on 127.0.0.1):
    one can still reach the app's own port and the internet. A network
    namespace with a relay for the /play proxy would close it (T-24e limits
    loopback meanwhile).
-3. Same-party ticket minting (T-26c item 4): game servers still hold their
-   party's HMAC world key; verify-only public keys come as the second T-26c PR,
-   with the spot-check of PRs 67/68 finding 4: refuse world tickets whose
-   expiry is past now + TTL + 60 s, and bind a host-token ticket's member id
-   to the host member in `playTicket` (tests: an expired and a forged-member
-   ticket).
+3. Done in the second T-26c PR (item 4, below).
 4. Caps are rlimits plus a /proc watchdog, not cgroups. A fork bomb as root
    (dev machines running as root only: RLIMIT_NPROC does not bind root) grows
    until the watchdog's next look, a few seconds. A storm of short-lived
@@ -1667,6 +1749,13 @@ T-26c (T-26c PR): Party game code is isolated from the app ([task](tasks/T-26c-g
    fake Godot in a test must write its notes inside the project copy or the
    env's HOME, not next to itself; `$$` is a PID in the run's own namespace
    (small and the same across runs). `BP_SANDBOX=off|userns|uid` forces a mode.
+
+### Handoff (Dec 18)
+
+- **State:** the sandbox (items 1-3) is on `main` via PR 87 (T-26e carried it, 05:43 UTC); PR 84 was closed unmerged. Item 4 (verify-only RSA world tickets, 120 s TTL cap and `too-long`, host token seats only the host) is PR 117, auto-merge on, branch `claude/project-thread-czffh7`.
+- **Left:** PR 117 green and merged. The first image run failed only because `deploy/worlds-check.sh` expected `bad-signature` for another party's ticket; with one public key it is `wrong-party` (fixed in d6b70ed).
+- **Gotchas:** Godot's `OS.execute` drops `$var` from shell strings; real Godot is at `/root/.cache/buildparty/godot/4.6.3/` locally (GODOT unset); GUT downloads 403 locally; `t26d-build-origin.test.ts` fails 2 cases locally on `main` too; tests that stand in for the party server use `new Tickets(key, undefined, TEST_WORLD_SIGNING_KEY)`.
+- **First step on resume:** check PR 117's CI; if `main` moved, merge it, run `make docs-fix`, push, and keep auto-merge on.
 
 <!-- docs/progress/T-26d.md -->
 
@@ -2204,6 +2293,32 @@ T-35 (T-35 PR): M5 wave 2: the Roblox toolchain and the second engine adapter ([
 - Selene uses a `roblox-lite` std (globals as `any`), not
   `generate-roblox-std`, which downloads an unpinned API dump.
 
+<!-- docs/progress/T-35b.md -->
+
+## T-35b: Close the Roblox test-gate hole and the kits' rejoin bugs
+
+### Done
+
+T-35b (T-35b PR): fixes from the read-only spot-check of PR 92 and PR 100 ([task](tasks/T-35b-roblox-gate-fixes.md), [decision 0036b](decisions/0036b-one-session-per-user.md), feature pages [engines](features/engines.md) and [Roblox kits](features/roblox-kits.md)). H1: a spec that yields no longer ends Lune with exit 0; each test runs in its own coroutine (unfinished = failed) and the test step needs `lune-result.json` saying done with 0 failed. M1: analyze requires `--!strict` on every non-spec file, refuses `--!nocheck`/`--!nonstrict` and any `.luaurc`/`.robloxrc`/`.config.luau`; the project step refuses specs built into the place. M2 + M3: one live session per user in every kit (`Sessions.luau`): a quick rejoin waits for the old session's leave to save, so it loads the final save and never shares a plot or board entry. LOW: export names the failed steps (L1), finds the place through a symlinked folder (L2), a fresh mock layer per spec file (L3), `newGame` skips `build/` only at the top level (L4), the obby autosaves every 60 s (L5), a freed tycoon plot goes to the longest-waiting player (L7). Regression tests for each in the kit specs and `server/engines/roblox/adapter.test.ts`; the spot-check's probes now fail as they should (P1) or pass (P4, P5)
+
+### Open
+
+- L6: `tools/roblox/install.sh` trusts a cached `bin/.complete` without
+  re-hashing the binaries (CI cache and workers share `~/.cache`). Fix:
+  keep the zip SHA-256 values in `.complete` and re-check the binaries in
+  the adapter's `prepare()`.
+- No cross-server session lock in `Save.luau` (two servers holding one
+  player can both save). Follow-up if games need it.
+
+### Notes for the next worker
+
+- New kit files that must stay identical in every kit:
+  `src/shared/Sessions.luau` and `tests/Sessions.spec.luau` (the adapter
+  test checks them with `Save.luau`).
+- Every non-spec `.luau` file in a Roblox game must start with
+  `--!strict`; agents writing Roblox code (T-37) should be told so.
+- Specs must not yield; the runner fails a yielded test by name.
+
 <!-- docs/progress/T-36.md -->
 
 ## T-36: Roblox starter kits (obby, arena, tycoon)
@@ -2652,17 +2767,19 @@ T-52c (T-52c PR): M7: library 3D models publish, licences bound to bytes ([task]
 
 ## T-54: worker eval suite (measure before spending)
 
-### In progress
+### Done
 
 T-54 (worker eval suite, [task](tasks/T-54-worker-eval.md), decision
-[0054](decisions/0054-worker-eval.md), [feature page](features/worker-eval.md)).
-Part 1 done (dry, $0): 26 hidden-verifier tasks on 5 bases in
-`evals/worker/`, each fails on the base and passes on its reference
-(CI job `worker-eval` in `ci`); `make worker-eval` sweep with pass@1,
-Solved, gates and reviewer precision / recall, cost, turns, time and the
-failing gate; evidence bundles and `make reviewer-rejudge`; manual
-workflow `worker-eval.yml`. Part 2: the one baseline sweep (about $10)
-after this PR merges, then its row in `docs/worker-eval-results.md`.
+[0054](decisions/0054-worker-eval.md), [feature page](features/worker-eval.md)),
+PR #83: 26 hidden-verifier tasks on 5 bases in `evals/worker/`, each fails
+on the base and passes on its reference (CI job `worker-eval` in `ci`);
+`make worker-eval` sweep with pass@1, Solved, gates and reviewer precision /
+recall, cost, turns, time and the failing gate; evidence bundles and
+`make reviewer-rejudge`; manual workflow `worker-eval.yml`. **Baseline**
+(main 887c7af, run 50216997114, $10.95): pass@1 50%, Solved 100%, gates
+recall 21% (10 of 13 failures at the playtest gate on the worker's own
+demo), reviewer recall 68%. Details in
+[worker-eval-results.md](worker-eval-results.md).
 
 ### Notes for the next worker
 
@@ -2712,9 +2829,9 @@ after this PR merges, then its row in `docs/worker-eval-results.md`.
   verdict on each attempt's `gates/bundle.json` and reports its precision
   and recall next to the classic reviewer's. Dry test:
   `tools/worker-eval/tests/rejudge-codefirst.test.ts`.
-- The baseline sweep (Actions run 50216997114, main 887c7af) predates
-  PR 97, so it has no gates bundles: one more sweep on main after this PR
-  (about $10, logged in docs/spend-log.md), then re-judge.
+- PR 109 merged. The baseline sweep (Actions run 50216997114, main
+  887c7af) predates PR 97, so it has no gates bundles; the calibration set
+  is T-54b's branch sweep instead (below).
 
 ### Next
 
@@ -2722,6 +2839,86 @@ after this PR merges, then its row in `docs/worker-eval-results.md`.
   $15), recorded in `docs/worker-eval-results.md`; then make code-first the
   default. Replace the batch 6 table in the feature page with the per-task
   list from the bundles. T-47 passes its mutant result into the input.
+
+### Handoff (Dec 18)
+
+- **State:** parts 1 and 2 merged (PR 78, PR 97); the re-judge tool scores
+  the code-first verdict (PR 109). The code-first verdict is opt-in
+  (`BP_REVIEWER=code-first`); the classic reviewer is still the default.
+  No calibration run has been done and no spend logged for T-54c.
+- **Re-judge plan:** the calibration set is T-54b's branch sweep, Actions
+  run 50231179263 (8760a71, includes PR 97, so every attempt that reached
+  the reviewer has `harness/attempt-n/gates/bundle.json`). It was still
+  running at 06:45 UTC. When it has finished, start the `worker-eval`
+  workflow on main with `mode=rejudge` and `rejudge_run=50231179263`
+  (about $0.10 per bundle per reviewer). Read the
+  "Code-first verdict on N bundles: precision ..., recall ..." line from
+  the job log; the `worker-eval-rejudge` artifact holds `rejudge-*.json`.
+  Copy the spend row from the job summary into `docs/spend-log.md`, and
+  say in `docs/worker-eval-results.md` that the set came from the T-54b
+  branch sweep.
+- **Target:** precision and recall of at least 0.85, under about $15 in
+  total. Weigh recall: the T-54 baseline had gates precision 100% and
+  recall 21% (48 of 61 correct attempts rejected, 3 of them at the
+  reviewer). Thresholds to tune: `PALETTE_NEAR_DE` 12 and
+  `PALETTE_GROSS_DE` 30 (`server/gates/src/color.ts`), `LOOK_FLOOR` 0.25,
+  `LOOK_NOTE` 0.5 and `BLANK_MAX_SHARE` 0.5 (`server/gates/src/verdict.ts`).
+  Once the target is met, make code-first the default.
+- **Gotchas:** this sandbox can't download Actions artifacts (the blob host
+  is blocked), so read results from job logs (`gh api
+  .../actions/jobs/<id>/logs`). Any new file importing
+  `@anthropic-ai/sdk` must be listed in `server/budget/tests/gaps.test.ts`
+  CLIENTS. `tools/worker-eval/src/engine.ts` is the only `src/` file there
+  that may import server code. Delete `build/worker-eval/` before
+  `make lint` after a local validate.
+- **First step on resume:** check run 50231179263 is complete, then start
+  the re-judge as above.
+
+<!-- docs/progress/T-54d.md -->
+
+## T-54d: the playtest gate finds a late-spawning player, never its container
+
+### Done
+
+[Task](tasks/T-54d-playtest-player-lookup.md), feature page [gates](features/gates.md#late-players-and-containers-t-54d).
+
+- `server/gates/godot/playtest.gd` waits up to 4 game seconds for a sure
+  player (the `player` group, or a body by name) before it sets up, and its
+  name fallback skips containers (`Players`, or a node holding player-ish
+  children). Fixes the open-world baseline failures `ow-drone-slower` and
+  `ow-sprint` (T-54 run 50216997114), where the gate probed
+  `/root/World/Players`.
+- `server/gates/tests/godot/late-player.test.ts`: open-world kit with the
+  hero spawning 1.5 s late passes and probes `Players/1`; a hero that never
+  spawns is skipped, never the container. Both failed on the old code. A
+  third case (from review): a `Player` body with `PlayerSprite` and
+  `PlayerInput` children is still the player at frame 2.
+- A late setup pulls its offset back so every probe window ends in the run.
+- Dry, $0. The next T-54 sweep should show both tasks judged on the worker's change.
+
+<!-- docs/progress/T-90.md -->
+
+## T-90: write the Sunday resume handoff
+
+### Done
+
+T-90 (T-90 PR): [handoff/2026-12-18-resume.md](handoff/2026-12-18-resume.md)
+records the state at the Dec 18 06:50 UTC pause (Mike's plan usage): 83 of
+103 tasks merged, the 14 open PRs with the Sunday action for each, the T-47
+critical path and its live runs, product truth numbers (last live batch 0 of
+15, eval pass@1 50%, gates recall 21%, about $88 of $200 spent, about $115
+worst case after in-flight runs), incidents and fixes, standing rules 8 to 10,
+Needs Mike, and the first 10 steps for Sunday. Linked from
+[README.md](README.md) and [launch.md](launch.md). Also copies UI-4's handoff (PR 119 merged at 06:53, handoff was kept in the
+project files) into [UI-4.md](progress/UI-4.md). Also fixes main's red `lint`: the T-15h, T-26c and T-54c
+handoff headings were `##`, a duplicate sibling heading in the generated
+PROGRESS.md (MD024); now `###`. Docs only, $0.
+
+### Notes for the next worker
+
+- Each open PR's own `docs/progress/<id>.md` has a "Handoff (Dec 18)"
+  section with more detail than the handoff's table.
+- Auto-merge kept working over the weekend: refresh the PR table first.
 
 <!-- docs/progress/UI-1.md -->
 
@@ -2783,6 +2980,51 @@ puts list items in a `role=log` (axe now covers the chat). Feature page
 - In the lobby the rail's seat list is hidden: the seat circles are the member
   list there.
 - Follow-up: chips for interview questions (needs option ids in the flow).
+
+<!-- docs/progress/UI-4.md -->
+
+## UI-4: plan approval + build lanes
+
+### Done
+
+UI-4 (wave 2b of the UI overhaul, hybrid UI spec rows 6 and 7) is done: the
+plan view shows lane cards in owner colours with a goal and task count, an
+ETA ("about 10 minutes", the harness estimate when there is one), T-48's usage
+note for the host, the ready-check row, **I'm in** for friends and **Lock it
+in** for the host (the leader in leader mode); everyone mode locks only once
+every connected friend is in, leader and inspire modes at any time; **Send
+back with a note** revises through T-14. After the lock the Stage shows the
+build Kanban (Queued, Building, Testing, Ready) of lane cards with a status
+line, a mini progress bar, a ChangesChip with a plain-language list, "Playtest
+bot passed ✓", and the live preview at 40% on desktop, a tab on phones.
+Server: `Party.ready`, messages `ready` and `lock-plan`, Board `setReady` /
+`readyCheck` / `lockPlan`, `RealizeSession.lockPlan`; Task fields `progress`,
+`changes`, `etaMin` agreed with T-47. Feature page
+[plan-and-build.md](features/plan-and-build.md), decision
+[0061d](decisions/0061d-ready-check.md), [task](tasks/UI-4-plan-build-lanes.md),
+screenshots [docs/screenshots/UI-4](screenshots/UI-4/).
+
+### Notes for later tasks
+
+- Selectors: `plan-view`, `plan-lane`, `plan-eta`, `im-in` (aria-pressed),
+  `lock-in`, `lock-waiting`, `send-back`, `build-lanes`, `build-board`,
+  `col-queued|building|testing|ready`, `lane-card` (with `data-lane-id` and
+  `data-column`), `changes-sheet`, `build-preview`, `build-tab-lanes`,
+  `build-tab-preview`. The plan region is now named "Lock in the plan" (was
+  "Approve the plan"); e2e suites lock in with `im-in` then `lock-in`.
+- Mock: `POST /mock/parties/:id/approval` now resets the seeded tasks to todo
+  and the plan to unapproved; `POST /mock/parties/:id/build-step` moves lanes.
+- T-47: whichever of T-47 and UI-4 merges second keeps the same three Task
+  lines (identical text).
+- Follow-up: the UI-1 `LaneCard` "<owner>'s buddy" line reads oddly for
+  Director lanes; a `ownerLabel` prop would fix it (UI-1 primitive).
+
+### Handoff (Dec 18)
+
+- **State:** PR 119 (branch claude/project-thread-7psg5o, head c6a1a4b), auto-merge squash ON. Every CI job passed (docs, lint, test shards, party-e2e, world-e2e, remix-e2e, image, worker-eval); only the final `ci` gate job was still QUEUED for a runner at 06:55. When it runs it should pass and GitHub merges the PR with no one present.
+- **Merged:** PR 119 merged by itself at 06:53 UTC Dec 18; T-90 copied this handoff here from the project files.
+- **Left (follow-ups, not blockers):** LaneCard says "Director's buddy" for unclaimed lanes (needs an owner-label prop on the UI-1 primitive); the preview shows the last finished build only; T-47 writes Task.progress/changes/etaMin (identical zod lines in both PRs: whichever merges second keeps one copy).
+- **Gotchas:** `.gitignore` ignores any `build/` dir, so the web code lives in components/plan/. Protocol stays v3 (T-50 = v4, UI-3 = v5 pending). Plan region renamed "Lock in the plan"; e2e lock-in = testids im-in then lock-in. Mock /approval now resets seeded tasks to todo; /build-step moves lanes. realize.ts: `lock()` is the realize-question lock; the plan lock is `lockPlan()`.
 
 <!-- docs/progress/UI-6.md -->
 

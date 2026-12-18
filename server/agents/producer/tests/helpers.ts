@@ -21,6 +21,9 @@ const ACTIONS: Record<string, (s: BoardState, i: any) => ActionResult> = {
   releaseLane: board.releaseLane,
   proposeTasks: board.proposeTasks,
   approvePlan: board.approvePlan,
+  // UI-4 ready-check
+  setReady: board.setReady,
+  lockPlan: board.lockPlan,
   setTaskStatus: board.setTaskStatus,
   pushStatus: board.pushStatus,
   setMode: board.setMode,

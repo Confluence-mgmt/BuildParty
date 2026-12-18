@@ -6,7 +6,9 @@
 #
 # Steps, in order (default: all): lint (Selene), format (stylua --check),
 # analyze (luau-lsp analyze with the pinned Roblox definitions and the Rojo
-# sourcemap), test (Lune specs, tools/roblox/test.luau), build (rojo build
+# sourcemap; every non-spec file must be --!strict and no .luaurc is
+# allowed), test (Lune specs, tools/roblox/test.luau; passes only with the
+# runner's lune-result.json saying done with 0 failed), build (rojo build
 # -> <out>/<name>.rbxl, kept only when every script in it is exactly a
 # checked .lua/.luau file). The project step always runs first: no symlinks in
 # the game, and every $path and every file Rojo would build in stays inside
@@ -91,22 +93,58 @@ step_project() {
   inside "$paths" || return 1
   "$BIN/rojo" sourcemap default.project.json --include-non-scripts --output "$OUT/sourcemap.json" || return 1
   paths=$("$BIN/lune" run "$HERE/project-paths.luau" "$GAME" "$OUT/sourcemap.json") || { printf '%s\n' "$paths" | grep '^script source' ; return 1; }
-  inside "$paths"
+  inside "$paths" || return 1
+  # Specs may skip --!strict (analyze step), so none may ship in the place.
+  local specs
+  specs=$(printf '%s\n' "$paths" | grep -E '\.spec\.luau?$' || true)
+  if [ -n "$specs" ]; then echo "spec file in the place (keep specs out of the mounted folders, e.g. in tests/):"; echo "$specs"; return 1; fi
 }
 
 step_lint() { [ ${#SOURCES[@]} -eq 0 ] || "$BIN/selene" --config "$SELENE_CFG" --no-summary "${SOURCES[@]}"; }
 step_format() { [ ${#SOURCES[@]} -eq 0 ] || "$BIN/stylua" --check --config-path "$STYLUA_CFG" "${SOURCES[@]}"; }
+# luau-lsp reports type errors only in files that opt in, so the analyze
+# step makes the opt-in mandatory (T-35b): every non-spec .lua/.luau file
+# starts with --!strict and has no other mode comment, and the game carries
+# no .luaurc/.robloxrc/.config.luau (which can set nocheck, typeErrors=false
+# or extra globals).
+# Specs may stay nonstrict: the project step keeps them out of the place.
+strict_ok() {
+  local bad=0 f first rcs
+  rcs=$(find . \( -name .luaurc -o -name .robloxrc -o -name .config.luau \) -print)
+  if [ -n "$rcs" ]; then echo "a game may not carry its own Luau config (type checking is BuildParty's):"; echo "$rcs"; bad=1; fi
+  for f in "${SOURCES[@]}"; do
+    case "$f" in *.spec.lua|*.spec.luau) continue ;; esac
+    IFS= read -r first < "$f" || true
+    first=${first%$'\r'}
+    if ! [[ "$first" =~ ^--!strict[[:space:]]*$ ]]; then
+      echo "$f: the first line must be --!strict (type errors are only reported in strict mode)"; bad=1
+    elif grep -qE '^[[:space:]]*--!(nocheck|nonstrict)' "$f"; then
+      echo "$f: --!nocheck / --!nonstrict is not allowed (the file must stay --!strict)"; bad=1
+    fi
+  done
+  return $bad
+}
 step_analyze() {
   [ ${#SOURCES[@]} -eq 0 ] && return 0
-  local log rc
+  local log rc strict=0
+  strict_ok || strict=1
   log=$("$BIN/luau-lsp" analyze --platform roblox --sourcemap "$OUT/sourcemap.json" \
     --definitions "@roblox=$BIN/roblox.d.luau" --definitions "@testing=$HERE/config/testing.d.luau" \
     "${SOURCES[@]}" 2>&1); rc=$?
   # luau-lsp prints its own [INFO]/[WARN] start-up lines; keep the findings.
   printf '%s\n' "$log" | grep -v '^\[\(INFO\|WARN\)\]' || true
-  return $rc
+  [ $rc -eq 0 ] && [ $strict -eq 0 ]
 }
-step_test() { "$BIN/lune" run "$HERE/test.luau" "$GAME"; }
+# The runner's exit code alone is not enough: a spec that suspends Lune's
+# main thread ends the process with 0 before any summary (T-35b). Pass only
+# when the runner also wrote its result file, done with 0 failed.
+step_test() {
+  local result="$OUT/lune-result.json"
+  rm -f "$result"
+  "$BIN/lune" run "$HERE/test.luau" "$GAME" "$result" || return 1
+  [ -f "$result" ] || { echo "roblox-test: the runner wrote no result (a spec ended the run early)"; return 1; }
+  grep -qxE '\{"done":true,"passed":[0-9]+,"failed":0\}' "$result" || { echo "roblox-test: result is not done with 0 failed: $(head -c 200 "$result")"; return 1; }
+}
 step_build() {
   local tmp="$OUT/.tmp-$NAME.rbxl"
   rm -f "$tmp"
