@@ -444,6 +444,38 @@ T-07 (T-07 gates PR): Quality gates in the harness: build check, headless playte
     and the party server's harness calls (server/app/src/agents.ts,
     server/agents/producer/src/adapter.ts) pass no `mechanic`, so party
     builds still use the word check.
+- **T-08b batch 7 (after the planner fix, budget $4 each, 2026-12-17).**
+  Mike raised the live test budget to $200 of API credits at 22:06 UTC
+  (stop at $180, see CLAUDE.md and [spend-log](spend-log.md)). After
+  batch 7, paid batches are paused until T-54b (worker eyes) and T-54c
+  (code-first reviewer) merge; then they run through the T-54 eval suite.
+
+  | Idea | Result | Minutes | Cost | Link |
+  |---|---|---|---|---|
+  | crate-doors-6 (run 50167739827) | 0 of 5 accepted | 20 | $3.63 | <https://studio-50167739827.buildparty.pages.dev/crate-doors-6/> |
+  | fox-rooftops-6 (run 50167743382) | 0 of 5 accepted | 21 | $3.54 | <https://studio-50167743382.buildparty.pages.dev/fox-rooftops-6/> |
+  | robot-swarm-6 (run 50167746876) | 0 of 5 accepted (baseline passed: PR #69's Xvfb retry) | 19 | $3.65 | <https://studio-50167746876.buildparty.pages.dev/robot-swarm-6/> |
+
+  Batch 7 metered spend: $10.82. T-08b total: $63.01 metered over 14 paid
+  runs, plus the unmetered question flow (about $14).
+
+  Why tasks failed, and the $0 fix in the next PR:
+  1. The task lead (server/harness/agents/lead) still added criteria like
+     "the run log shows GUT tests ... passing" or "the log contains ...":
+     its prompt told it to. Fix: the lead prompt asks for criteria the
+     input demo or screenshots show, and the harness drops lead-added
+     criteria about logs, prints or test results when the gates run
+     (`unseeableCriterion`; the caller's criteria always stay).
+  2. The reviewer failed mechanic tasks because the kit's untouched art
+     was off the style bible. Fix: the look is judged on what the task
+     adds or changes; kit art is the art task's job.
+  3. Grid kits reload the level on reset, which freed the player the demo
+     started with ("no player in the scene"). Fix: `demo.gd` finds the
+     player again through playtest.gd's `_find_player`. Real-Godot test
+     P-04 in `server/gates/tests/godot/demos.test.ts` (fails without it).
+  4. Not fixed (worker quality): demo checks on wrong node paths or off by
+     a tile, an undo that pops two moves, a demo that pressed `ui_accept`
+     where the panel wanted a number key.
 
 - **T-08c done (dry), see the Done table.** Its live check ran as T-08b
   batch 6 with demos on and missed the bar (at least 2 of 3 genres approved):
@@ -1959,9 +1991,7 @@ T-52 (T-52 PR): M7: free asset catalog, library first, no keys ([task](tasks/T-5
   build`), commit nothing from `data/`, and check `npm run catalog -- stats`.
   Quaternius packs without a zip link on their page need a checked
   `download` URL in `server/assets/catalog/sources.json`.
-- T-52b: enforce classes at publish and remix (class C blocks publish; class
-  B credit lines into the recipe and the remix chain from
-  `.buildparty/credits.json`), bring-your-own uploads as class C.
+- T-52b done: see [T-52b](progress/T-52b.md).
 - T-54b / T-53: register `ASSET_TOOL_SPECS` with the worker and the Asset
   Scout; the functions are in `server/assets/tools/index.ts`.
 - UI-8: asset browser in the Party Room on top of `search` and previews.
@@ -2019,6 +2049,33 @@ stays only if pass@1 improves.
   same `bp` MCP server in `workertools.ts`; not done here (out of scope).
 - Tool outputs go under the run's `workRoot` (a temp folder), which the
   image's sandbox supervisor allows; keep them there.
+<!-- docs/progress/T-52b.md -->
+
+## T-52b: licence enforcement at publish and remix + bring your own assets
+
+### Done
+
+T-52b ([PR 85](https://github.com/Confluence-mgmt/BuildParty/pull/85)): M7: licence enforcement at publish and remix + bring your own assets ([task](tasks/T-52b-licence-enforcement.md), decision 0052b, [feature page](features/assets.md)). `server/safety/src/licence.ts` inside PublishChecks (before any model call) and again in the gallery publish route (holds with stub checks): class C (Fab, Mixamo, paid, uploads) refused at every gallery visibility, class X or unclassified lines, a licence that no longer matches its class, class B without a credit, any `assets/uploads/` file, unlisted `assets/library/` files; each issue names the asset and the fix. Credits: one pure `creditsFromManifest` (`server/assets/tools/credit-lines.ts`) feeds the game page (`assetCredits`, web Credits section, screenshot `docs/screenshots/T-52b/credits.png`), the export README ("Asset credits") and the remix. Remix: original's required CC-BY lines frozen in `remixOf.assetCredits` (own + inherited); class C and uploads block remix with the check's reason. Bring your own: `server/assets/uploads/` (GLB 2.0, PNG, Ogg by bytes; 20/8/10 MB; 40 files, 100 MB per game; owned=yes required; class C `LicenseRef-User-Upload` line + `.import`), routes `POST/GET /parties/:id/assets/uploads` (`server/app/src/uploads.ts`, T-41 `upload` class, 21 MB cap, 1 per 5 s per member). Classifier now reads `LicenseRef-User-Upload` as class C. Tests: safety licence, uploads, remix asset credits, app assets-uploads, web Credits
+
+### Licence enforcement follow-ups
+
+- UI-8: an upload button in the asset browser (`POST /parties/:id/assets/uploads`,
+  raw bytes, `owned=yes` after a tick box) and the private-only notice from
+  `GET .../assets/uploads` on the party page; today the notice shows only in
+  the API answer and as the publish refusal.
+- T-31's content check blocks every `.glb` it can't read, even CC0 catalog
+  models: give it known-safe hashes from the catalog index (files whose
+  sha256 matches a catalog card) so library models can be published.
+- Uploads write into the party's game folder directly, not through the merge
+  queue; a worker's change to `.buildparty/assets.json` landing at the same
+  moment can drop a line (same race as `recordAsset`). The licence check
+  still sees the file under `assets/uploads/`.
+- Reviewer round 1 should-fixes left as follow-ups: refuse upload blobs by
+  sha256 anywhere in the game (kept outside the repo), check library lines
+  against the catalog pins, carry `remixOf.assetCredits` into `fromTag`
+  copies of a remix.
+- Upload caps are guesses (GLB 20 MB, PNG 8 MB, OGG 10 MB; 40 files, 100 MB
+  per game); tune with real Mixamo and Fab files.
 
 <!-- docs/progress/open-items.md -->
 

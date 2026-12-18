@@ -56,3 +56,4 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0051-lane-disagreements.md](0051-lane-disagreements.md): 0051: lane disagreements: owners, then leader or vote
 - [0052-asset-licences.md](0052-asset-licences.md): 0052: asset licence classes and the library-first catalog
 - [0054b-worker-eyes.md](0054b-worker-eyes.md): 0054b: the worker runs and watches its own change; repair, not restart
+- [0052b-licence-enforcement.md](0052b-licence-enforcement.md): 0052b: licence classes enforced at publish and remix; bring your own is private only

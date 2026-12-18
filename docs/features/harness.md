@@ -26,6 +26,12 @@ reads what earlier attempts at the same task tried.
   `checks.ts` (Godot health check), `budget.ts` (USD and turn caps),
   `fake.ts` (no-model runs), `cli.ts` (`harness run`).
 - Prompts `server/harness/agents/{lead,gameplay-programmer,judge}/AGENT.md`.
+  The lead writes criteria the input demo or screenshots can show. With the
+  gates, the harness drops lead-added criteria about logs, printed lines,
+  tests or code (`unseeableCriterion`: the gates' reviewer never sees
+  those); the caller's criteria always stay, and a plan left with none ends
+  the run with an error. Pure "no errors" criteria stay (the reviewer sees
+  error lines).
 - Hooks for the party: `submit` (the merge queue) and `onMerged` (hot
   reload, which takes a change back out when it can't go live:
   `revertOnFailure` in `server/livereload`); the app runs party tasks through
@@ -101,8 +107,8 @@ Decision: [0054b](../decisions/0054b-worker-eyes.md).
 
 ## Limits
 
-- Worker reliability is the biggest gap: in the 11 paid live runs only 1 task
-  was accepted (T-08b batch 6). T-47 (real workers in the party) and T-54
+- Worker reliability is the biggest gap: in the 14 paid live runs only 1 task
+  was accepted (T-08b batch 6; batch 7 accepted 0 of 15). T-47 (real workers in the party) and T-54
   (reliability fixes) work on it.
 - Process isolation for party game code is being tightened (T-26c).
 - T-54b: the tools need an engine that replays demos (Godot); on another

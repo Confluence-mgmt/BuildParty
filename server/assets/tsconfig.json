@@ -16,6 +16,7 @@
     "src",
     "tests",
     "catalog",
-    "tools"
+    "tools",
+    "uploads"
   ]
 }

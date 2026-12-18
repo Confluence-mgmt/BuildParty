@@ -35,7 +35,7 @@ const REFUSE: [RegExp, string][] = [
 const PRIVATE: [RegExp, string][] = [
   [/(\bfab\b|fab standard|unreal marketplace|quixel)/, "LicenseRef-Fab-Standard"],
   [/mixamo/, "LicenseRef-Mixamo"],
-  [/(user upload|uploaded by the user|licenseref-upload)/, "LicenseRef-User-Upload"],
+  [/(user upload|uploaded by the user|licenseref-upload|licenseref-user-upload)/, "LicenseRef-User-Upload"],
   [/(\bpaid\b|purchased|royalty-free licence|royalty-free license|licenseref-paid)/, "LicenseRef-Paid"],
 ];
 

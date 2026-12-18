@@ -181,6 +181,18 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
     // One entry per distinct criterion, so the judge's verdict can be matched 1:1.
     const seen = new Set<string>();
     plan.acceptance = plan.acceptance.filter((a) => !seen.has(normCriterion(a)) && seen.add(normCriterion(a)) && a.trim() !== "");
+    // The gates' reviewer sees screenshots, the input demo and error lines,
+    // never the run log or test results, so a criterion the lead added about
+    // those can only fail. The caller's own criteria always stay.
+    if (deps.gates) {
+      const given = new Set((opts.acceptance ?? []).map(normCriterion));
+      const dropped = plan.acceptance.filter((a) => !given.has(normCriterion(a)) && unseeableCriterion(a));
+      if (dropped.length) {
+        plan.acceptance = plan.acceptance.filter((a) => !dropped.includes(a));
+        log(`[harness] dropped ${dropped.length} criteria the reviewer cannot see: ${dropped.join(" / ")}`);
+        if (plan.acceptance.length === 0) throw new Error(`every lead criterion needed the run log or tests (dropped: ${dropped.join(" / ")})`);
+      }
+    }
     log(`[lead] ${plan.summary} | acceptance: ${plan.acceptance.join(" / ")}`);
     if (plan.acceptance.length === 0) throw new Error("lead returned no acceptance criteria");
 
@@ -538,6 +550,32 @@ function baseContentsOf(baseDir: string, changes: Changes): Map<string, Buffer |
     out.set(f, existsSync(p) ? readFileSync(p) : null);
   }
   return out;
+}
+
+/**
+ * A criterion only the run log or a test run could prove: a printed or
+ * logged line, a GUT or unit test result, or the code itself. The gates'
+ * reviewer never sees those (T-08b batch 7: most rejections were these).
+ */
+export function unseeableCriterion(a: string): boolean {
+  if (/\bGUT\b/.test(a)) return true; // the test framework, never "gut the fish"
+  // The reviewer does see error lines, so a pure "no errors" criterion stays.
+  if (/\bno\b[^.]*\berrors?\b/i.test(a) && !/["'“‘]|\btests?\b|\bline\b|\bprint/i.test(a)) return false;
+  // About the log, tests or code: dropped whatever else the sentence says.
+  const strong = [
+    /\b(run log|in the logs?|the logs? (show|shows|say|says|contain|contains|has|have)|log (shows|says|contains|has)|test suite|unit tests?|test_\w+|running the tests|in the code|script contains|debugger)\b/i,
+    /\bthe (code|script|function) (sets|defines|has|calls|uses)\b|\b\w+\.gd\b/i,
+    /\bsignal is emitted\b|\bemits? ["'“\w]+ signal\b/i,
+  ];
+  if (strong.some((r) => r.test(a))) return true;
+  // Tests passing, unless it is a sign or banner the game shows.
+  if (/\btests? (pass|passes|passing|passed|are green)\b|\bthe test for [\w ]+ (pass|passes|passed)\b/i.test(a) && !/\bon screen\b|\bbanner\b|\bsign\b/i.test(a)) return true;
+  // Printed or logged text: dropped unless the sentence says it is on screen.
+  const weak = [
+    /(^|\bthe |\bgodot |\bin the )(console|stdout|stderr|output)\b( (shows|says|contains|prints|logs?))?/i,
+    /\blogs?\s*["'“]|\bprint(s|ed)?\s*["'“(]|\bprint(s|ed)? (a |the )?(line|message)|\bis printed\b/i,
+  ];
+  return weak.some((r) => r.test(a)) && !/\bon screen\b|\bbanner\b|\b(text|label) (says|reads|shows)\b/i.test(a);
 }
 
 /**
