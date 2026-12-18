@@ -254,6 +254,19 @@ end
       const [h] = findRemoteHandlers(rebind, "s.server.luau");
       assert.deepEqual(h.unchecked, [UNREAD], rebind);
     }
+    // Seventh review: the name must be the whole argument; `decoy and function ... end` runs the function.
+    for (const hook of [
+      "Remote.OnServerEvent:Connect(onBuy and function(player, item)\n\tplayer.leaderstats.Coins.Value += item\nend)\n",
+      "Remote.OnServerEvent:Connect(onBuy or function(player, item)\n\tplayer.leaderstats.Coins.Value += item\nend)\n",
+      "Remote.OnServerEvent:Connect(onBuy())\n",
+      "Remote.OnServerInvoke = onBuy and function(player, item)\n\treturn item\nend\n",
+      "Remote.OnServerInvoke = onBuy()\n",
+      "Remote.OnServerInvoke = function(player, item)\n\tif typeof(item) ~= \"number\" then\n\t\treturn\n\tend\nend and function(player, item)\n\treturn item\nend\n",
+    ]) {
+      const hs = findRemoteHandlers(decoy + hook, "s.server.luau");
+      assert.ok(hs.length > 0 && hs.every((h) => h.unchecked.includes(UNREAD) || h.unchecked.includes("item")), hook);
+      assert.ok(hs.some((h) => h.unchecked.includes(UNREAD)), hook);
+    }
     // One handler hooked to two remotes is still read.
     const shared = `${decoy}A.OnServerEvent:Connect(onBuy)\nB.OnServerEvent:Connect(onBuy)\n`;
     assert.deepEqual(findRemoteHandlers(shared, "s.server.luau").map((h) => h.unchecked), [[], []]);

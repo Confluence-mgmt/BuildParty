@@ -262,7 +262,7 @@ export function findRemoteHandlers(src: string, file: string): RemoteHandler[] {
     const client = params.slice(1);
     // Sanity: an inline Connect handler's `end` is followed by `)`. If not (or no end was found), the body
     // boundary is wrong and the scan may have read someone else's checks: never call it checked.
-    if (end >= code.length || (inline && kind === "RemoteEvent" && !/^\s*\)/.test(code.slice(end))) || !indentedInside(code, fnStart, end)) {
+    if (end >= code.length || (inline && kind === "RemoteEvent" && !/^\s*\)/.test(code.slice(end))) || (inline && kind === "RemoteFunction" && !/^[ \t]*(?:;|\n|$)/.test(code.slice(end))) || !indentedInside(code, fnStart, end)) {
       out.push({ remote, kind, file, line: lineOf(at), params: client, unchecked: [UNREAD], source: `(the handler's end could not be found)\n${src.slice(fnStart, fnStart + MAX_HANDLER_CHARS)}` });
       return;
     }
@@ -320,8 +320,8 @@ export function findRemoteHandlers(src: string, file: string): RemoteHandler[] {
       }
     }
   };
-  scan(new RegExp(`${remoteExpr}\\s*\\.\\s*OnServerEvent\\s*:\\s*(?:Connect|Once|ConnectParallel)\\s*\\(\\s*(function\\s*\\(([^)]*)\\)|[A-Za-z_]\\w*(?![\\w.:\\[]))`, "g"), "RemoteEvent");
-  scan(new RegExp(`${remoteExpr}\\s*\\.\\s*OnServerInvoke\\s*=\\s*(function\\s*\\(([^)]*)\\)|[A-Za-z_]\\w*(?![\\w.:\\[]))`, "g"), "RemoteFunction");
+  scan(new RegExp(`${remoteExpr}\\s*\\.\\s*OnServerEvent\\s*:\\s*(?:Connect|Once|ConnectParallel)\\s*\\(\\s*(function\\s*\\(([^)]*)\\)|[A-Za-z_]\\w*(?=\\s*\\)))`, "g"), "RemoteEvent");
+  scan(new RegExp(`${remoteExpr}\\s*\\.\\s*OnServerInvoke\\s*=\\s*(function\\s*\\(([^)]*)\\)|[A-Za-z_]\\w*(?=[ \\t]*(?:;|\\n|$)))`, "g"), "RemoteFunction");
   // Any other mention (aliases, remote["OnServerEvent"], a handler from a table): unreadable, never silently checked.
   const mentions = [
     ...[...code.matchAll(/OnServer(Event|Invoke)/g)].map((m) => ({ at: m.index!, kind: m[1] })),
