@@ -41,7 +41,7 @@ for (const [label, viewport] of [
     await expect(page.getByText(/your AI buddy for this party/)).toBeVisible();
     await expect(page.getByText(/Quick tour · 1 of 3/)).toBeVisible();
     await page.screenshot({ path: `${OUT}/${label}-03-lobby-first-run.png` });
-    if (phone) await page.getByRole("tab", { name: "Party" }).click();
+    if (phone) await page.getByTestId("tab-party").click();
     await expect(page.getByLabel("Invite link")).toHaveValue(/\/join\/[\w-]+$/);
     await expect(page.getByRole("heading", { name: "Just you so far" })).toBeVisible();
     await page.getByRole("button", { name: "QR code" }).click();
@@ -52,11 +52,11 @@ for (const [label, viewport] of [
     await page.screenshot({ path: `${OUT}/${label}-04-share-sheet.png`, fullPage: true });
 
     // The tour can be skipped and stays gone after a reload.
-    if (phone) await page.getByRole("tab", { name: "Buddy chat" }).click();
+    if (phone) await page.getByTestId("tab-buddy").click();
     await page.getByRole("button", { name: "Skip tour" }).click();
     await expect(page.getByText(/Quick tour/)).toHaveCount(0);
     if (phone) {
-      await page.getByRole("tab", { name: "Board" }).click();
+      await page.getByTestId("tab-stage").click();
       await expect(page.getByRole("button", { name: "Tell my buddy an idea" })).toBeVisible();
       await page.screenshot({ path: `${OUT}/${label}-05-empty-board.png` });
     }

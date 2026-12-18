@@ -42,6 +42,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [Remix](features/remix.md)
 - [Safety](features/safety.md)
 - [Steam and desktop builds](features/steam.md)
+- [UI: design system and Party Room shell](features/ui.md)
 - [Usage (was budget)](features/usage.md)
 
 ## Work records
@@ -57,6 +58,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [ops/backup.md](ops/backup.md): backups and restore
 - [ops/routes.md](ops/routes.md): every route and its rate limit class
 - [policy/content.md](policy/content.md): content policy for publishing
+- [ui/design-system.md](ui/design-system.md): tokens, primitives and the Party Room shell (UI-1)
 
 ## Legal drafts (need lawyer review)
 
