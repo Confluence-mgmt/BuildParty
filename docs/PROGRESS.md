@@ -1365,6 +1365,41 @@ Tests:
    exit 70 and leaves the unreached links on disk (quarantine or re-sweep if a
    later reader ignores the exit code); `chownTree`'s chmod in the
    supervisor's `finish` is unguarded.
+<!-- docs/progress/T-26c.md -->
+
+## T-26c: party game code runs isolated from the app
+
+### Done
+
+T-26c (T-26c PR): Party game code is isolated from the app ([task](tasks/T-26c-game-isolation.md), decision 0026c; closes T-26b follow-ups 0 and 3). One launcher, `runGodot(kind, cmd, args, opts)` in `server/sandbox`, starts every Godot run of party code (game server, per-party and gallery web exports, hot reload's import and `.pck` export, the merge queue's parse gate); the spawn lint fails on any other Godot spawn. Each run: fresh mount, PID, IPC, UTS namespaces (and an empty network namespace for export and import) built by `jail.sh` (tmpfs root, system read-only, only the run's folders at their real paths, private `/tmp`, fresh `/proc`, `pivot_root`, every capability dropped, no-new-privs, a small init that forwards TERM to the command), rlimits, a per-kind timeout, and a watchdog that kills the whole namespace past 16 processes or its memory cap; links and special files it leaves are swept before the app reads them. In the image a root supervisor (`server/sandbox/src/supervisor.ts`, started by `deploy/entrypoint.sh`) runs each one as its own uid (61001+, group `bpgame`); the app (node) keeps no capability; `/data` is 0700; compose adds `CAP_SYS_ADMIN` and `apparmor=unconfined`; Fly needs nothing. Outside the image the same jail runs in a user namespace; production refuses unisolated runs. Tests: `make sandbox-test` (real Godot: a probe autoload inside an import, an export and a game server reaches no app `/proc` entry, database, data folder, store or screenshots, writes nothing outside its folders, dials nothing from editor runs; links swept; fork bomb and memory hog killed), `deploy/isolation-check.sh` in the CI `image` job (the same through the supervisor, plus the run's uid and the real party server's /proc and database)
+
+### Follow-ups
+
+1. **HIGH, proposed T-26e: the harness's ProcessSandbox leaves the file
+   system readable.** `server/harness/src/confine.sh` makes every mount
+   read-only, not invisible, and runs as the app's uid: when the studio runs
+   inside the party server (T-47's real workers), a worker's game code in a
+   gate or playtest can read `/data` (the database). Route its Godot runs
+   through `runGodot` (or give confine.sh the jail's allowlist root).
+2. Game servers keep the host network (they serve players, on 127.0.0.1):
+   one can still reach the app's own port and the internet. A network
+   namespace with a relay for the /play proxy would close it (T-24e limits
+   loopback meanwhile).
+3. Same-party ticket minting (T-26c item 4): game servers still hold their
+   party's HMAC world key; verify-only public keys come as the second T-26c PR,
+   with the spot-check of PRs 67/68 finding 4: refuse world tickets whose
+   expiry is past now + TTL + 60 s, and bind a host-token ticket's member id
+   to the host member in `playTicket` (tests: an expired and a forged-member
+   ticket).
+4. Caps are rlimits plus a /proc watchdog, not cgroups. A fork bomb as root
+   (dev machines running as root only: RLIMIT_NPROC does not bind root) grows
+   until the watchdog's next look, a few seconds.
+5. `server/e2e/src/studio.ts` (T-26b follow-up 5) still runs its export
+   outside the launcher (CI only, the lint's listed exception).
+6. Notes for the next worker: a sandboxed run sees only its folders, so a
+   fake Godot in a test must write its notes inside the project copy or the
+   env's HOME, not next to itself; `$$` is a PID in the run's own namespace
+   (small and the same across runs). `BP_SANDBOX=off|userns|uid` forces a mode.
 
 <!-- docs/progress/T-27.md -->
 
@@ -1738,6 +1773,40 @@ restore work. Models are mocked: CI spends $0. Local run Dec 17 2026: 2.9 min.
   now fails).
 - Gallery builds cannot keep Godot `user://` saves (sandboxed frame, no
   storage): known since T-29, the kits still start and play alone.
+
+<!-- docs/progress/T-34.md -->
+
+## T-34: engine adapter interface (Godot first, no behaviour change)
+
+### Done
+
+T-34 (T-34 PR): M5 wave 1: the engine adapter interface, Godot first, no behaviour change ([task](tasks/T-34-engine-adapter.md), decision 0034). `server/engines/` (own package, no runtime deps): `EngineAdapter` (`types.ts`) with `supports` for newGame, check, test, build, runHeadless, screenshot, export, kits and liveReload (optional members exist exactly when supported; callers skip the rest), plus optional `checkChanged` (the merge queue's changed-file check); `registry.ts` (`getEngine`, `engineFor(gameDir)`, `engineOf(plan)`: no engine field means Godot); `godot/adapter.ts` hands off to the existing launchers (harness sandbox `GodotChecks` with a new `test` mode, gates `GodotPlaytester`, live reload's `.pck` exporter) and never spawns; the gallery web export (`godot/webexport.ts`, from `app/src/webbuild.ts`) and the queue's parse check (`godot/filecheck.ts`, from `app/src/queue.ts`) moved verbatim. Callers now use only the interface: harness (game folder check, CLI), gates CLI, studio (`e2e/src/deps.ts`, kit check), live reload (`engine` option), the party server's web build, dry kit copy and rebase gate. `plan.json` gets `"engine": "godot"` and GameSoul.md a `- **Engine:** godot` line (optional in both schemas; enum godot, roblox). Tests: `server/engines/conformance.ts` (the suite every adapter passes, capability-aware skips; contract 10 checks anywhere, runtime 9 on real Godot: check, broken check, GUT, full build with screenshot, headless play, screenshots, Web export, .pck patch, changed-script check), `tests/registry.test.ts`, `tests/lint.test.ts` (no direct Godot entry points outside the adapter; adapter code starts no process); `make engines-test` in `make test`
+
+### Notes for the next worker
+
+- New engine (T-35 Roblox): add `server/engines/roblox/adapter.ts`, register
+  it in `registry.ts`, add one `conformance(...)` call with a fixture in
+  `server/engines/conformance.test.ts`. Unsupported steps: set `supports.x =
+  false` and leave the member out (the suite checks both). The Roblox
+  adapter can skip `runHeadless`, `screenshot` and `liveReload` in M5.
+- Reach Godot only through the adapter (`getEngine("godot")`,
+  `engineFor(gameDir)`, `godotEngine({ godot })`); `tests/lint.test.ts`
+  fails on a direct `new GodotChecks`, `new GodotPlaytester`, `exportWeb`,
+  `buildPack` or `importGame` call elsewhere.
+- T-26c: the gallery web export is now `server/engines/godot/webexport.ts`
+  and the merge queue's parse check `server/engines/godot/filecheck.ts`
+  (same code, moved). Their spawns are the lines to turn into
+  `sandbox.runGodot(...)`. Allowed process starters in `server/engines/` are
+  listed in `LAUNCHERS` in `tests/lint.test.ts`.
+- Not moved on purpose: the live world runtime (`server/gamehost` game
+  servers, `LiveWorlds.exportWeb` in `server/app/src/live.ts`), and the
+  studio's plan-driven `kit.setup` copy. `GodotChecks` and `GodotPlaytester`
+  still live in harness and gates (the adapter wraps them); move them into
+  `server/engines/godot/` after T-26c lands.
+- Local runs: the conformance runtime checks need GUT for games/smoke's
+  tests; the GUT download is blocked in worker sandboxes (403), so locally
+  check, test and build fail there while CI passes. Run `npm run test:godot`
+  without `with-display.sh` (the harness sandbox starts its own Xvfb).
 
 <!-- docs/progress/T-39.md -->
 

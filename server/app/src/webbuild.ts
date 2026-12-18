@@ -12,19 +12,22 @@
  * The game's code is written by agents (and, after a remix, by another
  * party), and a headless export opens the project in the editor, which runs
  * `@tool` scripts and editor plugins. So the export runs with a minimal
- * environment (no server secrets) in the sandbox (T-26c: its own uid and
- * namespaces, only its own folders, no network, caps),
+ * environment (no server secrets) in its own user and PID namespace (the
+ * server's process is out of sight; no capabilities, so its /proc stays
+ * private), under `prlimit` caps when it exists,
  * one at a time per server, killed with everything it started after 5 min,
  * and its log goes outside the served play folder.
  *
  * BP_PLAY_BUILD=dry forces the dry page; =web needs Godot. Default: web when
  * GODOT (or BP_GODOT) is set, else dry.
  */
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, relative, sep } from "node:path";
-import { checkPartyProject, godotEnv } from "../../gamehost/src/index.ts";
-import { runGodot, sandboxMode } from "../../sandbox/src/run.ts";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { godotEngine } from "../../engines/godot/adapter.ts";
 import { DryPlayBuilder, type PlayBuilder } from "./agents.ts";
+
+// T-34: the export itself is Godot's, behind the engine adapter (server/engines/godot/webexport.ts).
+export { exportIsolated, exportWeb } from "../../engines/godot/webexport.ts";
 
 export interface WebPlayBuilderOptions {
   godot: string;
@@ -34,9 +37,6 @@ export interface WebPlayBuilderOptions {
   logDir?: string;
   log?: (line: string) => void;
 }
-
-/** Files a Web export must leave, else it failed. */
-const EXPORTED = ["index.html", "index.js", "index.wasm", "index.pck"];
 
 /** One export at a time per server (each is a full Godot editor process). */
 let queue: Promise<unknown> = Promise.resolve();
@@ -63,7 +63,10 @@ export class WebPlayBuilder implements PlayBuilder {
     if (!project) return dry;
     const t0 = Date.now();
     const logDir = this.o.logDir ?? join(dirname(input.playDir), "build-logs");
-    const r = await oneAtATime(() => exportWeb(this.o.godot, input.gameDir, out, this.o.timeoutMs ?? 300_000, join(logDir, `${input.slug}.export.log`), this.o.log));
+    const engine = godotEngine({ godot: this.o.godot });
+    const r = await oneAtATime(() =>
+      engine.export(input.gameDir, "web", out, { timeoutMs: this.o.timeoutMs ?? 300_000, logFile: join(logDir, `${input.slug}.export.log`), log: this.o.log }),
+    );
     const secs = ((Date.now() - t0) / 1000).toFixed(1);
     if (!r.ok) {
       this.o.log?.(`web build of ${input.slug} failed (${r.detail}); ${exported() ? "the last web build stays" : "the dry page stays"}`);
@@ -82,107 +85,6 @@ export class WebPlayBuilder implements PlayBuilder {
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
-  }
-}
-
-/** Only the folder's own `.git` and `build/`, not any file or folder of that name deeper down. */
-const skipTop = (root: string) => (p: string) => {
-  const rel = relative(root, p);
-  return rel !== ".git" && rel !== "build" && !rel.startsWith(`.git${sep}`) && !rel.startsWith(`build${sep}`);
-};
-
-/**
- * T-26c: the export runs through the sandbox (server/sandbox runGodot: its own
- * uid and namespaces, no network, caps). Where this host gives no isolation
- * (BP_SANDBOX=off, or no namespaces outside production) the server says so at
- * the first export.
- */
-export function exportIsolated(): boolean {
-  return canIsolate();
-}
-const warned = new WeakSet<(l: string) => void>();
-function canIsolate(log?: (l: string) => void): boolean {
-  const isolated = sandboxMode() !== "off";
-  if (!isolated && log && !warned.has(log)) {
-    warned.add(log);
-    log("WARNING: web exports run without a private PID namespace (no sandbox on this host): game code can read the server's process");
-  }
-  return isolated;
-}
-
-/**
- * Exports `gameDir` (on a copy: the folder is a live git worktree) to the web
- * and swaps the result into `out` only when every file is there. Scratch
- * folders sit next to `out` (same file system, so the swap is two renames,
- * never a copy) with a leading dot, which /play does not serve.
- */
-export async function exportWeb(godot: string, gameDir: string, out: string, timeoutMs: number, logFile: string, log?: (l: string) => void): Promise<{ ok: boolean; detail: string }> {
-  const parent = dirname(out);
-  mkdirSync(parent, { recursive: true });
-  const name = basename(out);
-  // Leftovers of an export that died mid-way.
-  for (const f of readdirSync(parent)) if (f.startsWith(`.${name}.`)) rmSync(join(parent, f), { recursive: true, force: true });
-  const scratch = mkdtempSync(join(parent, `.${name}.build-`));
-  const src = join(scratch, "game");
-  const dest = join(scratch, "web");
-  try {
-    cpSync(gameDir, src, { recursive: true, filter: skipTop(gameDir) });
-    // T-26b: an editor run executes @tool scripts and editor plugins; refuse those before Godot opens the project.
-    const check = checkPartyProject(src);
-    if (!check.ok) {
-      mkdirSync(dirname(logFile), { recursive: true });
-      writeFileSync(logFile, `${check.reason}\n`);
-      return { ok: false, detail: check.reason };
-    }
-    mkdirSync(dest, { recursive: true });
-    mkdirSync(join(scratch, "home"), { recursive: true });
-    // No server secrets: only PATH from the host, its own home, the host's export templates linked in (T-26b godotEnv).
-    const genv = godotEnv({ LANG: "C.UTF-8" }, { home: join(scratch, "home") });
-    const args = ["--headless", "--path", src, "--export-release", "Web", join(dest, "index.html")];
-    canIsolate(log);
-    let text = "";
-    const code = await new Promise<number | null>((done) => {
-      // T-26c: in the sandbox (caps, no network); a kill takes everything the export started with it.
-      const child = runGodot("export", godot, args, { env: genv.env, log });
-      const killAll = () => child.kill("SIGKILL");
-      child.stdout.on("data", (d) => (text = (text + d).slice(-200_000)));
-      child.stderr.on("data", (d) => (text = (text + d).slice(-200_000)));
-      let settled = false;
-      const finish = (c: number | null) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        killAll();
-        child.stdout.destroy();
-        child.stderr.destroy();
-        done(c);
-      };
-      const timer = setTimeout(() => {
-        text += "\n(killed: the export took too long)";
-        killAll();
-        setTimeout(() => finish(null), 2_000);
-      }, timeoutMs);
-      // On exit, not close: a leftover child can keep the pipes open forever. Give the pipes a moment to drain.
-      child.on("exit", (c) => setTimeout(() => finish(c), 500));
-      child.on("close", (c) => finish(c));
-      child.on("error", (e) => {
-        text += `\n${e.message}`;
-        finish(-1);
-      });
-    });
-    const missing = EXPORTED.filter((f) => !existsSync(join(dest, f)));
-    if (code !== 0 || missing.length) {
-      mkdirSync(dirname(logFile), { recursive: true });
-      writeFileSync(logFile, text);
-      return { ok: false, detail: `exit ${code}${missing.length ? `, no ${missing.join(", ")}` : ""}` };
-    }
-    rmSync(logFile, { force: true });
-    const old = join(scratch, "old");
-    if (existsSync(out)) renameSync(out, old);
-    renameSync(dest, out);
-    return { ok: true, detail: "ok" };
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
   }
 }
 

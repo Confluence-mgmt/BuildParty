@@ -3,7 +3,7 @@
 // 2 on a usage error.
 import { parseArgs } from "node:util";
 import { ClaudeJudge, ClaudeLead, ClaudeWorker } from "./claude.ts";
-import { GodotChecks } from "./checks.ts";
+import { engineFor } from "../../engines/registry.ts";
 import { FakeChecks, FakeJudge, FakeLead, FakeWorker } from "./fake.ts";
 import { runHarness, type HarnessDeps } from "./harness.ts";
 import { realWorkers, workerIsolation } from "./sandbox.ts";
@@ -85,9 +85,11 @@ export async function main(argv: string[]): Promise<number> {
       );
       return 3;
     }
-    const checks = new GodotChecks({ allowUnisolated: values["allow-unisolated"] });
-    checks.prepare(values.game);
-    deps = { lead: new ClaudeLead(), worker: new ClaudeWorker(), judge: new ClaudeJudge(), checks };
+    // T-34: the game's engine adapter runs its checks (Godot: the CI checks in the sandbox).
+    const engine = engineFor(values.game);
+    const checks = engine.checks({ allowUnisolated: values["allow-unisolated"] });
+    checks.prepare?.(values.game);
+    deps = { lead: new ClaudeLead(), worker: new ClaudeWorker(), judge: new ClaudeJudge(), checks, engine };
   }
   const caps = Object.fromEntries(
     Object.entries({
