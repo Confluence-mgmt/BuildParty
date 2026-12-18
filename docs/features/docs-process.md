@@ -12,7 +12,8 @@ after a ~25-minute `ci` run (T-49b, decision
 The rules for every worker:
 
 - Write progress in your own `docs/progress/T-xx.md`. `docs/PROGRESS.md` is
-  generated from `docs/progress/`; never hand-edit it.
+  generated from `docs/progress/`; never hand-edit it. CI fails a PR that
+  changes code but not its own progress file (T-49c).
 - Insert task and decision index lines in sorted position by number, never
   at the end of the file.
 - Run `make docs-fix` before pushing and after every merge of main.
@@ -35,9 +36,33 @@ The rules for every worker:
   progress file is not named `T-xx.md` or `open-items.md`; or
   `docs/PROGRESS.md` differs from the generator's output. It prints the fix
   command.
+- Pairing (T-49c): the check also fails when a task file
+  (`docs/tasks/T-xx-*.md`) has no `docs/progress/T-xx.md`, or a progress
+  file has no task file. Exceptions: `open-items.md`, and a task file that
+  says "folded into T-yy" (T-04b, folded into T-04).
+- Task prefixes (T-49c): `TASK_PREFIXES` in `scripts/docs/docs.mjs`
+  (`["T", "UI"]`) is the only list; it drives task and progress file names,
+  index order (all T tasks, then all UI tasks), pairing and the PR check. A
+  new prefix such as `RS` or `AL` is a one-line change there.
 - `make docs-fix` (`docs.mjs fix`) sorts each index run, drops duplicates,
   adds a line for each unlisted file (its top-level heading as the text) and
   regenerates `docs/PROGRESS.md`. Running it twice changes nothing.
+- Link rewrite: progress files link relative to `docs/progress/`; the
+  generator rewrites inline links, angle-bracket links
+  (`[a](<../x y.md>)` to `[a](<x y.md>)`) and reference definitions
+  (`[t]: ../tasks/x.md` to `[t]: tasks/x.md`) for `docs/`. URLs, `#anchors`,
+  `/absolute` paths and code (fenced or inline) are left alone.
+- PR check (T-49c): `node scripts/docs/docs.mjs pr-check --base B --head H
+  --branch .. --title .. --labels ..`, run by the `docs` job on pull
+  requests only (step "PR touches its own progress note", `fetch-depth: 0`,
+  base `HEAD^1` and head `HEAD^2` of the PR merge commit). If the PR changes
+  any file outside `docs/`, it must add or change `docs/progress/<id>.md`
+  (a deletion does not count). The id comes from the branch name (`T-02`
+  or `t02`, the guard hook's rule), a `BP_TASK=T-xx` line in a commit
+  message, or the PR title; any of them can name the note. It fails with a
+  one-line `Fix:`. The `no-progress` label or `[no-progress]` in the title
+  skips it (pure dependency bumps); the skip is printed and written to the
+  job summary. PR text reaches the script through `env`, never the shell.
 - `.gitattributes` marks both indexes and `docs/PROGRESS.md` `merge=union`:
   when two branches insert at the same spot, a local `git merge` keeps both
   lines instead of conflicting, and `make docs-fix` restores the order.
@@ -58,6 +83,13 @@ The rules for every worker:
   link rewriting; and, in a temp git repo, that two branches which each add a
   task line at the same spot and a progress file both merge into main with
   no conflict (and that the same merge conflicts without `.gitattributes`).
+- T-49c tests in the same file: `PrCheckTest` (temp git repo: a code-only
+  PR fails, then passes once its note changes; another task's note, a
+  deleted note and a PR with no id fail; docs-only, `BP_TASK=`, title,
+  UI and guard-style branch ids pass; `no-progress` label and title tag
+  skip and log), `PairingTest`, `LinkRewriteTest`, `PrefixTest` (adding
+  `RS` to the list is the only change needed) and a ci.yml check that the
+  step runs on pull requests only and takes PR text through `env`.
 
 ## Limits
 
@@ -78,10 +110,23 @@ The rules for every worker:
   `make docs-fix` fixes it.
 - `docs/README.md` (feature list), `docs/launch.md` and `docs/debug-log.md`
   are still shared files; they change less often and are out of scope here.
+- The PR check reads the PR's text when the run starts. The workflow does
+  not re-run on a label or title edit, so after adding `no-progress` or
+  fixing the title, re-run the `docs` job (or push).
+- A branch whose random suffix looks like a task id (`thread-12`) gives an
+  extra candidate id; it can't make a PR pass without that task's note.
+- `.claude/hooks/guard.py` still recognises only `T-` ids.
 - The `ci` gate still waits for every job, so a green `docs` job does not
   make the whole PR green sooner; it only makes a docs failure visible early.
 
 ## Borrowed from
+
+- The PR check (T-49c): the Changesets bot and `changeset status`, which
+  fail a PR that has no changeset, and towncrier `check`, which fails a
+  branch with no news fragment; the `no-progress` skip mirrors Changesets'
+  empty changeset and towncrier's skip label. Pairing and the title as an
+  id source have no outside source: see decision
+  [0049c](../decisions/0049c-progress-note-gate.md).
 
 - The news-fragment pattern: towncrier (one file per change in a fragments
   folder, the changelog generated from them; used by pip and Twisted) and
