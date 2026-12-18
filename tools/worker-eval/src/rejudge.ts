@@ -80,7 +80,13 @@ export async function codeFirstRows(bundles: Bundle[], judge: import("./engine.t
       rows.push({ ...base, pass: false, decidedBy: "code", costUsd: 0, reasons: [], notes: [], error: `bundle did not load: ${(e as Error).message.slice(0, 200)}` });
       continue;
     }
-    const v = await cf.decide(loaded.input, judge);
+    let v;
+    try {
+      v = await cf.decide(loaded.input, judge);
+    } catch (e) {
+      rows.push({ ...base, pass: false, decidedBy: "code", costUsd: 0, reasons: [], notes: [], error: `verdict failed: ${(e as Error).message.slice(0, 200)}` });
+      continue;
+    }
     const failed = !v.pass && v.decidedBy === "reviewer" && /^The reviewer gave no verdict/.test(v.reasons[0] ?? "");
     rows.push({ ...base, pass: v.pass, decidedBy: v.decidedBy, costUsd: v.usage.costUsd, reasons: v.reasons, notes: v.notes, ...(failed ? { error: v.reasons[0] } : {}) });
   }
@@ -123,7 +129,7 @@ export async function rejudgeRun(runDir: string, docs = true): Promise<number> {
   writeFileSync(join(runDir, `rejudge-${stamp}.json`), JSON.stringify({ ...c, codeFirst: cf, costUsd: cost, rows, codeFirstRows: cfRows }, null, 2) + "\n");
   const pct = (x: number | null) => (x === null ? "n/a" : `${Math.round(x * 100)}%`);
   console.log(`Reviewer vs verifier on ${rows.length} bundles: before precision ${pct(c.before.precision)} recall ${pct(c.before.recall)}; now precision ${pct(c.after.precision)} recall ${pct(c.after.recall)}; ${c.flipped} verdicts flipped; $${cost.toFixed(2)}.`);
-  console.log(cf ? `Code-first verdict on ${cf.n} bundles: precision ${pct(cf.precision)} recall ${pct(cf.recall)}; ${cfRows.filter((r) => r.decidedBy === "code").length} decided by code ($0); ${cfErrors} without a verdict, left out; $${cfCost.toFixed(2)}.` : "Code-first verdict: no gates/bundle.json in this sweep (it predates T-54c part 2).");
+  console.log(cf ? `Code-first verdict on ${cf.n} bundles: precision ${pct(cf.precision)} recall ${pct(cf.recall)}; ${cfRows.filter((r) => !r.error && r.decidedBy === "code").length} decided by code ($0); ${cfErrors} without a verdict, left out; $${cfCost.toFixed(2)}.` : "Code-first verdict: no gates/bundle.json in this sweep (it predates T-54c part 2).");
   const cfText = cf ? `; code-first precision ${pct(cf.precision)}, recall ${pct(cf.recall)}` : "";
   if (docs) appendSpend({ date: new Date().toISOString().slice(0, 10), suite: "reviewer-rejudge", task: "T-54/T-54c", usd: cost, result: `${rows.length} bundles, precision ${pct(c.after.precision)}, recall ${pct(c.after.recall)}${cfText}` });
   return 0;
