@@ -250,6 +250,8 @@ export const WS_MESSAGES: Record<string, string> = {
   rollback: "room limit",
   "conflict-pick": "room limit (T-51b)",
   "conflict-undo": "room limit (T-51b)",
+  "vote-done": "room limit (UI-3)",
+  "vote-reveal": "room limit; host or leader only (UI-3)",
 };
 
 /** Express-style path to a RegExp (`:x` one segment, trailing `*` the rest). */

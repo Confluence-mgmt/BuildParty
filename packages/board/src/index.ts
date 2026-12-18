@@ -27,6 +27,9 @@ import {
   StatusLine,
   Task,
   TaskStatus,
+  VoteKind,
+  VoteSession,
+  type Session,
 } from "@buildparty/protocol";
 
 export type { BoardState } from "@buildparty/protocol";
@@ -53,6 +56,7 @@ export type ErrorCode =
   | "gates-not-passed"
   | "task-lane-mismatch"
   | "path-conflict"
+  | "no-vote"
   | "unsupported-message";
 
 export interface BoardError {
@@ -86,6 +90,9 @@ export type BoardEvent =
   | { type: "path-claimed"; path: string; laneId: string; taskId: string }
   | { type: "claims-released"; taskId: string; paths: string[] }
   | { type: "status"; agent: string }
+  | { type: "vote-started"; sessionId: string; kind: z.infer<typeof VoteKind>; cardIds: string[] }
+  | { type: "vote-done"; sessionId: string; memberId: string }
+  | { type: "vote-revealed"; sessionId: string; endedBy: z.infer<typeof VoteSession>["endedBy"] & string }
   | { type: "game-set"; slug: string };
 
 export type ActionResult =
@@ -206,7 +213,9 @@ export function leave(state: BoardState, input: z.input<typeof MemberInput>): Ac
   }
   for (const card of next.cards) delete card.votes[memberId];
   if (next.party.leaderId === memberId) next.party.leaderId = next.party.hostId;
-  return done(next, [{ type: "member-left", memberId, lanesToDirector }]);
+  // UI-3: the vote closes on the rest when the last one who had not voted leaves.
+  if (next.vote) next.vote.done = next.vote.done.filter((id) => id !== memberId);
+  return done(next, [{ type: "member-left", memberId, lanesToDirector }, ...recheck(next)]);
 }
 
 const ConnectionInput = z.object({ memberId: Id, connected: z.boolean() });
@@ -219,7 +228,8 @@ export function setConnected(state: BoardState, input: z.input<typeof Connection
   if (!member(state, memberId)) return fail("unknown-member", `no member ${memberId}`);
   const next = copy(state);
   member(next, memberId)!.connected = connected;
-  return done(next, [{ type: "member-connection", memberId, connected }]);
+  // UI-3: like the Director's "everyone connected voted", a drop can close the vote on the rest.
+  return done(next, [{ type: "member-connection", memberId, connected }, ...(connected ? [] : recheck(next))]);
 }
 
 // ------------------------------------------------------------------- cards
@@ -264,11 +274,22 @@ export function vote(state: BoardState, input: z.input<typeof VoteInput>): Actio
   if (card.kind === "objection") return fail("not-allowed", "objections are discussed, not voted on");
   const previous = card.votes[memberId] ?? 0;
   if (previous === value) return done(state);
+  const session = openVote(state);
+  const inSession = !!session && session.options.includes(cardId);
+  if (inSession) {
+    // UI-3: picks are capped, and final once you tap I'm done.
+    if ((session.locked ?? []).includes(memberId)) return fail("not-allowed", "you are done voting; the votes show at the reveal");
+    if (value === 1 && previous !== 1 && picksUsed(state, session, memberId) >= session.perPerson) {
+      return fail("not-allowed", `you have used all ${session.perPerson} of your picks; take one back first`);
+    }
+  }
   const next = copy(state);
   const c = next.cards.find((x) => x.id === cardId)!;
   if (value === 0) delete c.votes[memberId];
   else c.votes[memberId] = value;
-  return done(next, [{ type: "vote-changed", cardId, memberId, value, previous }]);
+  const events: BoardEvent[] = [{ type: "vote-changed", cardId, memberId, value, previous }];
+  if (inSession) events.push(...recheck(next));
+  return done(next, events);
 }
 
 const MergeInput = z.object({
@@ -376,7 +397,7 @@ export function tally(state: BoardState, input: z.input<typeof TallyInput> = {})
     pool = pool.filter((c) => cardIds.includes(c.id));
   }
   if (pool.length === 0) return fail("no-candidates", "no pitch or merged card to vote on");
-  const emit = (outcome: TallyOutcome, s: BoardState = state) => done(s, [{ type: "tally", outcome, round }]);
+  const emit = (outcome: TallyOutcome, s: BoardState = state) => done(withResult(s, pool, outcome), [{ type: "tally", outcome, round }]);
 
   if (pool.every((c) => Object.keys(c.votes).length === 0)) {
     return emit({ kind: "no-votes", cardIds: pool.map((c) => c.id) });
@@ -402,6 +423,189 @@ export function tally(state: BoardState, input: z.input<typeof TallyInput> = {})
   const next = copy(state);
   for (const c of next.cards) if (tiedIds.includes(c.id)) c.votes = {};
   return emit({ kind: "runoff", cardIds: tiedIds, score: best }, next);
+}
+
+/**
+ * UI-3: a revealed vote session over exactly the tallied cards keeps the
+ * outcome, so every client can crown the winner (or show the runoff). The
+ * tally itself (and its tie rules) is unchanged.
+ */
+function withResult(s: BoardState, pool: Card[], outcome: TallyOutcome): BoardState {
+  const vs = s.vote;
+  if (!vs || vs.status !== "revealed") return s;
+  const ids = pool.map((c) => c.id);
+  if (ids.length !== vs.options.length || !ids.every((id) => vs.options.includes(id))) return s;
+  const next = structuredClone(s);
+  next.vote!.result = { kind: outcome.kind, cardIds: outcome.kind === "winner" ? [outcome.cardId] : outcome.cardIds };
+  return next;
+}
+
+// ------------------------------------------------------------ vote sessions
+
+/** The open vote session, if any. */
+export function openVote(state: BoardState): VoteSession | undefined {
+  return state.vote?.status === "open" ? state.vote : undefined;
+}
+
+/** How many of a member's +1 picks are on the session's options. */
+export function picksUsed(state: BoardState, session: VoteSession, memberId: string): number {
+  return state.cards.filter((c) => session.options.includes(c.id) && c.votes[memberId] === 1).length;
+}
+
+/**
+ * A member has voted fully: every pick used, or (one pick) any vote on the
+ * options, as the Director's "everyone voted" check always counted.
+ */
+function votedFully(state: BoardState, vs: VoteSession, memberId: string): boolean {
+  if (picksUsed(state, vs, memberId) >= vs.perPerson) return true;
+  return vs.perPerson === 1 && state.cards.some((c) => vs.options.includes(c.id) && c.votes[memberId] !== undefined);
+}
+
+/**
+ * Recomputes `done` (tapped I'm done, or voted fully) on a copy, in place,
+ * and reveals once every connected member is done. Done is not final until
+ * the member taps I'm done (`locked`): a friend may still change a pick.
+ */
+function recheck(next: BoardState): BoardEvent[] {
+  const vs = openVote(next);
+  if (!vs) return [];
+  const ids = new Set(next.members.map((m) => m.id));
+  const locked = (vs.locked ?? []).filter((id) => ids.has(id));
+  const was = new Set(vs.done);
+  vs.done = next.members.filter((m) => locked.includes(m.id) || votedFully(next, vs, m.id)).map((m) => m.id);
+  if (vs.locked) vs.locked = locked;
+  const events: BoardEvent[] = vs.done.filter((id) => !was.has(id)).map((memberId) => ({ type: "vote-done" as const, sessionId: vs.id, memberId }));
+  const present = next.members.filter((m) => m.connected).map((m) => m.id);
+  if (present.length > 0 && present.every((id) => vs.done.includes(id))) events.push(...reveal(next, "all-done"));
+  return events;
+}
+
+function reveal(next: BoardState, endedBy: "timer" | "all-done" | "host"): BoardEvent[] {
+  const vs = next.vote!;
+  vs.status = "revealed";
+  vs.endedBy = endedBy;
+  return [{ type: "vote-revealed", sessionId: vs.id, endedBy }];
+}
+
+const StartVoteInput = z.object({
+  id: Id.optional(),
+  kind: VoteKind,
+  options: z.array(Id).min(1).max(12),
+  perPersonVotes: z.number().int().min(1).max(12).default(1),
+  seconds: z.number().int().min(5).max(3600),
+  now: z.number().int().nonnegative().describe("Epoch ms; the Board keeps no clock"),
+});
+
+/**
+ * UI-3: opens a timed, hidden vote over some cards (the Director's merged or
+ * inspire pitches, or the vibe chips). Until the reveal each member's state
+ * shows only their own votes on those cards (`boardView`). It ends when the
+ * timer runs out (`endVote`), every connected member is done (`voteDone`, or
+ * their last pick), or the host (or leader) reveals (`revealVote`). Votes
+ * already on the cards stay. A new session replaces a revealed one; an open
+ * one must end first.
+ */
+export function startVote(state: BoardState, input: z.input<typeof StartVoteInput>): ActionResult {
+  const p = parse(StartVoteInput, input);
+  if ("err" in p) return p.err;
+  const { id, kind, options, perPersonVotes, seconds, now } = p.data;
+  if (openVote(state)) return fail("bad-transition", "a vote is already open; end it first");
+  if (new Set(options).size !== options.length) return fail("invalid-input", "options has duplicates");
+  for (const cid of options) {
+    const c = state.cards.find((x) => x.id === cid);
+    if (!c) return fail("unknown-card", `no card ${cid}`);
+    if (c.kind === "objection") return fail("not-allowed", "objections are discussed, not voted on");
+  }
+  const sessionId = id ?? `v${now.toString(36)}`;
+  const next = copy(state);
+  next.vote = {
+    id: sessionId,
+    kind,
+    options,
+    perPerson: Math.min(perPersonVotes, options.length),
+    startedAt: now,
+    endsAt: now + seconds * 1000,
+    done: [],
+    status: "open",
+  };
+  // Members whose earlier votes already count are done from the start.
+  return done(next, [{ type: "vote-started", sessionId, kind, cardIds: options }, ...recheck(next)]);
+}
+
+const VoteDoneInput = z.object({ memberId: Id });
+
+/** "I'm done": the member's picks are final. When every connected member is done, the votes are revealed. */
+export function voteDone(state: BoardState, input: z.input<typeof VoteDoneInput>): ActionResult {
+  const p = parse(VoteDoneInput, input);
+  if ("err" in p) return p.err;
+  const { memberId } = p.data;
+  if (!member(state, memberId)) return fail("unknown-member", `no member ${memberId}`);
+  if (!openVote(state)) return fail("no-vote", "no vote is open");
+  if ((state.vote!.locked ?? []).includes(memberId)) return done(state);
+  const next = copy(state);
+  next.vote!.locked = [...(next.vote!.locked ?? []), memberId];
+  return done(next, recheck(next));
+}
+
+/** The host (or the leader, in leader mode) reveals the open vote now. */
+export function revealVote(state: BoardState, input: z.input<typeof ActorInput>): ActionResult {
+  const p = parse(ActorInput, input);
+  if ("err" in p) return p.err;
+  if (!openVote(state)) return fail("no-vote", "no vote is open");
+  if (!canSteer(state, p.data.actorId)) return fail("not-allowed", "only the host (or the leader) reveals the vote");
+  const next = copy(state);
+  return done(next, reveal(next, "host"));
+}
+
+const EndVoteInput = z.object({ endedBy: z.enum(["timer", "host"]).default("timer"), now: z.number().int().nonnegative().optional() });
+
+/**
+ * The server (or the Director's timer) ends the open vote. With `now` it is a
+ * timer check: before `endsAt` nothing changes. Not a client message.
+ */
+export function endVote(state: BoardState, input: z.input<typeof EndVoteInput> = {}): ActionResult {
+  const p = parse(EndVoteInput, input);
+  if ("err" in p) return p.err;
+  const vs = openVote(state);
+  if (!vs) return done(state);
+  if (p.data.now !== undefined && p.data.now < vs.endsAt) return done(state);
+  const next = copy(state);
+  return done(next, reveal(next, p.data.endedBy));
+}
+
+/**
+ * What one member may see of the Board (UI-3). While a vote is open, the
+ * option cards keep only `viewerId`'s own votes, so no state or patch sent
+ * to a client carries another member's choice. Pass no viewer (an agent
+ * speaking to the group, e.g. buddy narration) to hide every vote. Without
+ * an open vote the state is returned as it is (same object).
+ */
+export function boardView(state: BoardState, viewerId?: string): BoardState {
+  const vs = openVote(state);
+  if (!vs || viewerId === DIRECTOR) return state;
+  const opts = new Set(vs.options);
+  return {
+    ...state,
+    cards: state.cards.map((c) => {
+      if (!opts.has(c.id)) return c;
+      const own = viewerId !== undefined ? c.votes[viewerId] : undefined;
+      return { ...c, votes: own !== undefined ? { [viewerId!]: own } : {} };
+    }),
+  };
+}
+
+/**
+ * The agents' session as one member may see it (UI-3): a hidden question
+ * (the style vote) keeps only the viewer's own vote, plus who has voted.
+ */
+export function sessionView(session: Session, viewerId?: string): Session {
+  const q = session.question;
+  if (!q?.hidden) return session;
+  const own = viewerId !== undefined ? q.votes[viewerId] : undefined;
+  return {
+    ...session,
+    question: { ...q, votes: own !== undefined ? { [viewerId!]: own } : {}, voted: q.voted ?? Object.keys(q.votes) },
+  };
 }
 
 // ------------------------------------------------------------- mode, phase
@@ -739,6 +943,10 @@ export function applyClientMessage(state: BoardState, actorId: string, message: 
       return setMode(state, { actorId, mode: msg.mode, leaderId: msg.leaderId });
     case "start-phase":
       return startPhase(state, { actorId, phase: msg.phase });
+    case "vote-done":
+      return voteDone(state, { memberId: actorId });
+    case "vote-reveal":
+      return revealVote(state, { actorId });
     default:
       return fail("unsupported-message", `${msg.type} is handled by the party server, not the Board`);
   }

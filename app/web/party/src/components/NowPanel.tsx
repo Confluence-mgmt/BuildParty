@@ -3,6 +3,7 @@ import { PROTOCOL_VERSION, type BoardState, type ClientMessage, type Phase, type
 import { canSteer, memberName } from "../lib/board";
 import { partyServerUrl } from "../net/config";
 import { PlaytestPanel, VersionHistory } from "./PlaytestPanel";
+import { StyleVote } from "./board/StyleVote";
 import type { BudgetApi, BudgetMeterView } from "../lib/budget";
 import { aboutTime, buildMinutes, planUsageNote } from "../lib/usage";
 
@@ -99,6 +100,8 @@ export function RealizeVote({ board, me, session, send }: { board: BoardState; m
   const [own, setOwn] = useState("");
   const now = useNow();
   if (!q) return null;
+  // UI-3: the hidden style vote has its own screen (three big frames, the vote bar, the reveal).
+  if (q.hidden && q.step === "artStyle") return <StyleVote board={board} me={me} session={session} send={send} />;
   const mine = me ? q.votes[me] : undefined;
   const counts: Record<string, number> = {};
   for (const val of Object.values(q.votes)) counts[val] = (counts[val] ?? 0) + 1;

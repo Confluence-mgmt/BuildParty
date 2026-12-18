@@ -14,13 +14,17 @@ import { z } from "zod";
  * additive over version 1: typed card links, `welcome`, `session`, realize
  * votes, plan rejection and the host's skip. Version 3 (T-16) adds the
  * playtest (`playtest-start`, `playtest-end`), `rollback`, and the session's
- * `playtest`, `sprint` and `versions`. Every older client message is still a
- * valid message (saved parties replay), see CLIENT_VERSIONS.
+ * `playtest`, `sprint` and `versions`. Version 4 is T-50's (`via` on
+ * `chat-to-buddy`). Version 5 (UI-3) adds the Board's hidden, timed
+ * `vote` session (`vote-done`, `vote-reveal`), `cardIds` on status lines,
+ * and the session question's `hidden` and `voted` plus each answer's
+ * `value` and `counts`. Every older client message is still a valid message
+ * (saved parties replay), see CLIENT_VERSIONS.
  */
-export const PROTOCOL_VERSION = 3 as const;
+export const PROTOCOL_VERSION = 5 as const;
 
 /** Client message versions the server accepts: every change since 1 is additive. */
-export const CLIENT_VERSIONS = [1, 2, 3] as const;
+export const CLIENT_VERSIONS = [1, 2, 3, 4, 5] as const;
 
 // ---------------------------------------------------------------- primitives
 
@@ -174,6 +178,7 @@ export const StatusLine = z
     agent: ShortText,
     text: z.string().trim().min(1).max(280),
     pct: z.number().min(0).max(100),
+    cardIds: z.array(Id).max(12).optional().describe("UI-3: the cards the agent is working on (its avatar shows on them)"),
   })
   .describe("Live status line for one agent (latest per agent is kept)");
 export type StatusLine = z.infer<typeof StatusLine>;
@@ -240,6 +245,32 @@ export const CalloutRequest = z
   .describe("POST /parties/:id/callouts body (member token as Bearer): one call-out from the call-out sheet (T-21)");
 export type CalloutRequest = z.infer<typeof CalloutRequest>;
 
+export const VoteKind = z.enum(["pitches", "vibes"]).describe("pitches: the game to make (merged or inspire pitches). vibes: inspire mode's vibe chips");
+export type VoteKind = z.infer<typeof VoteKind>;
+
+export const VoteEnd = z.enum(["timer", "all-done", "host"]).describe("timer: time ran out. all-done: everyone connected is done. host: the host (or leader) revealed");
+export type VoteEnd = z.infer<typeof VoteEnd>;
+
+export const VoteSession = z
+  .object({
+    id: Id,
+    kind: VoteKind,
+    options: z.array(Id).min(1).max(12).describe("The card ids being voted on"),
+    perPerson: z.number().int().min(1).max(12).describe("Picks each member has (+1 votes over the options)"),
+    startedAt: z.number().int().nonnegative().describe("Epoch ms"),
+    endsAt: z.number().int().nonnegative().describe("Epoch ms: the votes are revealed then at the latest"),
+    done: z.array(Id).max(6).describe("Who is done (tapped I'm done, or voted fully); never what they picked"),
+    locked: z.array(Id).max(6).optional().describe("Who tapped I'm done: their picks are final"),
+    status: z.enum(["open", "revealed"]),
+    endedBy: VoteEnd.optional(),
+    result: z
+      .object({ kind: z.enum(["winner", "runoff", "leader-decides", "no-votes"]), cardIds: z.array(Id).max(12) })
+      .optional()
+      .describe("The tally after the reveal: the winner, or the cards tied for a runoff"),
+  })
+  .describe("UI-3: a timed vote on the Board. While open, each member's state shows only their own votes on the options");
+export type VoteSession = z.infer<typeof VoteSession>;
+
 export const BoardState = z
   .object({
     party: Party,
@@ -249,6 +280,7 @@ export const BoardState = z
     tasks: z.array(Task),
     claims: z.array(Claim),
     status: z.array(StatusLine),
+    vote: VoteSession.optional().describe("UI-3: the open (or last revealed) vote session"),
   })
   .describe("Everything on the shared Board; the party server holds one per party");
 export type BoardState = z.infer<typeof BoardState>;
@@ -257,7 +289,7 @@ export type BoardState = z.infer<typeof BoardState>;
 
 const v = z.literal(PROTOCOL_VERSION).describe("Protocol version");
 /** Client messages: any supported version (all changes since 1 are additive). */
-const cv = z.union([z.literal(1), z.literal(2), z.literal(3)]).describe("Protocol version (1, 2 or 3)");
+const cv = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(5)]).describe("Protocol version (1 to 5)");
 const Token = z.string().min(1).max(256);
 
 export const JoinMsg = z.object({
@@ -367,6 +399,14 @@ export const ConflictUndoMsg = z
   .object({ v: cv, type: z.literal("conflict-undo"), decisionId: Id })
   .describe("T-51b: one-tap Undo of the Director's pick (either owner, the host or the leader)");
 
+export const VoteDoneMsg = z
+  .object({ v: cv, type: z.literal("vote-done") })
+  .describe("UI-3: I'm done voting in the open vote session (version 5)");
+
+export const VoteRevealMsg = z
+  .object({ v: cv, type: z.literal("vote-reveal") })
+  .describe("UI-3: host (or leader): reveal the open vote now (the Board's session, else the hidden style question; version 5)");
+
 export const ClientMessage = z
   .discriminatedUnion("type", [
     JoinMsg,
@@ -386,6 +426,8 @@ export const ClientMessage = z
     RollbackMsg,
     ConflictPickMsg,
     ConflictUndoMsg,
+    VoteDoneMsg,
+    VoteRevealMsg,
   ])
   .describe("Client to server");
 export type ClientMessage = z.infer<typeof ClientMessage>;
@@ -494,14 +536,24 @@ export const Session = z
         options: z.array(RealizeOption).max(12),
         recommended: z.string().max(64),
         deadline: z.number().int().nonnegative().describe("Epoch ms: after it, non-voters take the recommended answer"),
-        votes: z.record(Id, z.string().max(200)).describe("memberId to the option id (or own words) they voted"),
+        votes: z.record(Id, z.string().max(200)).describe("memberId to the option id (or own words) they voted; only your own while hidden"),
+        hidden: z.boolean().optional().describe("UI-3: votes stay hidden until the question settles (the style vote)"),
+        voted: z.array(Id).max(6).optional().describe("UI-3: who has voted (never what)"),
       })
       .optional()
       .describe("The open realize vote"),
     styleOptions: z.array(RealizeOption).max(6).optional().describe("The Art Director's looks for this game"),
     style: z.string().max(280).optional().describe("The look the group picked"),
     answers: z
-      .array(z.object({ step: z.string().max(32), label: z.string().max(280), how: z.enum(["votes", "lock", "timeout"]) }))
+      .array(
+        z.object({
+          step: z.string().max(32),
+          label: z.string().max(280),
+          how: z.enum(["votes", "lock", "timeout"]),
+          value: z.string().max(200).optional().describe("UI-3: the winning option id (or own words)"),
+          counts: z.record(z.string().max(200), z.number().int().nonnegative()).optional().describe("UI-3: votes per option, for the reveal"),
+        }),
+      )
       .max(12)
       .optional()
       .describe("Realize answers so far"),
@@ -649,6 +701,7 @@ export const SCHEMAS = {
   Callout,
   CalloutRequest,
   ConflictCard,
+  VoteSession,
   BoardState,
   Session,
   PartyGame,

@@ -13,7 +13,7 @@
  */
 import { matchMaker, Room, ServerError, type Client } from "@colyseus/core";
 import { ClientMessage, JoinMsg, PROTOCOL_VERSION, type BoardState, type CalloutRequest, type SessionMsg, type WelcomeMsg } from "@buildparty/protocol";
-import { MAX_MEMBERS, type ActionResult, type BoardError, type BoardEvent } from "@buildparty/board";
+import { boardView, MAX_MEMBERS, openVote, sessionView, type ActionResult, type BoardError, type BoardEvent } from "@buildparty/board";
 import type { Store } from "./db.ts";
 import { hashToken, newToken } from "./db.ts";
 import { Party, randomId, type ApplyOutcome, type ServerActionName } from "./party.ts";
@@ -379,6 +379,9 @@ export class PartyRoom extends Room {
       case "rollback":
       case "conflict-pick":
       case "conflict-undo":
+      case "vote-reveal":
+        // UI-3: a Board vote session is revealed on the Board; otherwise the agents may hold a hidden style question.
+        if (msg.type === "vote-reveal" && openVote(this.party.state)) return this.boardMessage(client, memberId, msg);
         if (this.gateway.routes?.(msg) && this.gateway.onClientMessage) {
           void Promise.resolve(this.gateway.onClientMessage(memberId, msg)).catch((e) => {
             console.error(`gateway ${msg.type}`, e);
@@ -386,7 +389,7 @@ export class PartyRoom extends Room {
           });
           return;
         }
-        if (msg.type === "approve-plan" || msg.type === "claim-lane") return this.boardMessage(client, memberId, msg);
+        if (msg.type === "approve-plan" || msg.type === "claim-lane" || msg.type === "vote-reveal") return this.boardMessage(client, memberId, msg);
         return this.notice(client, "warn", `${msg.type}: nothing is waiting for that right now`, "not-allowed");
       case "playtest": {
         // T-16: the agents own playtests; without them the note is only logged.
@@ -408,14 +411,30 @@ export class PartyRoom extends Room {
     this.publish(r);
   }
 
-  /** Broadcasts the change between `before` and the new state as one patch; queues its events for the gateway. */
+  /**
+   * Broadcasts the change between `before` and the new state as one patch; queues its events for the gateway.
+   * UI-3: while a vote session is open (or as it ends), each member gets the patch between their own views
+   * (`boardView`), so no patch carries another member's hidden votes. Everyone gets the same seq, even when
+   * their own patch is empty, so nobody sees a gap.
+   */
   private publish(r: ApplyOutcome): void {
     if (!r.ok) return;
     this.queueEvents(r.events);
     const patch = diff(r.before, r.state);
     if (patch.length === 0) return;
     this.seq += 1;
-    this.broadcast("state", { v: PROTOCOL_VERSION, type: "state", seq: this.seq, patch });
+    if (!openVote(r.before) && !openVote(r.state)) {
+      this.broadcast("state", { v: PROTOCOL_VERSION, type: "state", seq: this.seq, patch });
+      return;
+    }
+    const views = new Map<string, ReturnType<typeof diff>>();
+    for (const c of this.clients) {
+      const memberId = this.memberOf.get(c.sessionId);
+      if (!memberId) continue;
+      let own = views.get(memberId);
+      if (!own) views.set(memberId, (own = diff(boardView(r.before, memberId), boardView(r.state, memberId))));
+      c.send("state", { v: PROTOCOL_VERSION, type: "state", seq: this.seq, patch: own });
+    }
   }
 
   /** T-22: sends the party's world to one client, when one was ever started. */
@@ -536,6 +555,8 @@ export class PartyRoom extends Room {
   private sessionFor(client: Client, m: SessionMsg): SessionMsg {
     const memberId = this.memberOf.get(client.sessionId);
     const token = this.tokenOf.get(client.sessionId);
+    // UI-3: a hidden question (the style vote) shows each member only their own vote.
+    m = { ...m, session: sessionView(m.session, memberId) };
     if (!memberId || !token) return m;
     const ticket = this.ticketFor(memberId, token, "build");
     const origin = this.d.publicUrl;
@@ -565,7 +586,7 @@ export class PartyRoom extends Room {
   }
 
   private sendFull(client: Client): void {
-    const full: BoardState = this.party.state;
+    const full: BoardState = boardView(this.party.state, this.memberOf.get(client.sessionId) ?? "");
     client.send("state", { v: PROTOCOL_VERSION, type: "state", seq: this.seq, full });
   }
 
