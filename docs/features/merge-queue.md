@@ -190,6 +190,11 @@ Director).
      still runs: an in-process registry per folder marks it, and the late
      decision's Undo is handed to the new party. Two parking lots on one
      folder never reuse a parked id and read each other's new entries.
+     Limit: in that recreated room the friends don't see the card of the
+     case the closed party still runs and nobody is asked again; it ends on
+     its timeout (the Director's pick, undoable) and its decided card shows
+     up when it is handed over. A real restart reopens the case and asks
+     again.
 4. **The queue gives up: nothing is offered.** The queue passes an
    `AbortSignal` to `resolve()` and aborts it when it stops waiting (its own
    timeout) or the change leaves the queue. The case closes at once; its
@@ -246,8 +251,9 @@ Director).
   without asking; corrupt parking and case files) and
   `server/app/tests/conflicts-restart.test.ts` (restart a party mid-case and
   after a decision on a copy of its folder; a kept change not yet live goes
-  through the queue; lost case files and torn journal lines; no timer left
-  after close).
+  through the queue; lost case files and torn journal lines; no timer of the
+  party's own holding the process after close; no double decision in a recreated room; closed parties
+  leave the registry).
 
 All mocked. No live model run.
 

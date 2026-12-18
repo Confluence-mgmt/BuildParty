@@ -326,9 +326,9 @@ export class DirectorResolver implements ConflictResolver {
 
   /**
    * T-51c: the party's agents closed. Open cases go on (the game's queue
-   * outlives the agents and still waits for them), but their timers no
-   * longer keep the process alive: a server that stops exits at once, and
-   * the restarted party reopens the case from its journal.
+   * outlives the agents and still waits for them), but their own timers no
+   * longer keep the process alive (the queue's wait is the queue's), and the
+   * restarted party reopens the case from its journal.
    */
   detach(): void {
     this.detached = true;

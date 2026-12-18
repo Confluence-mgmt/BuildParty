@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
-import { partyConflicts, PartyConflicts } from "../src/conflicts.ts";
+import { conflictRegistrySize, partyConflicts, PartyConflicts } from "../src/conflicts.ts";
 import type { Outcome, Parked } from "../../mergequeue/src/types.ts";
 import { sleep, until } from "./helpers.ts";
 
@@ -283,6 +283,26 @@ test("a party recreated in the same process (same folder) does not reopen a case
     assert.ok(after.resolver.decisions.some((x) => x.id === d.id), "its Undo was handed to the new party");
     assert.deepEqual(await after.undo("a", d.id), { ok: true });
     after.close();
+  } finally {
+    clearInterval(hold);
+  }
+});
+
+test("closed parties leave the in-process registry (no party is kept in memory after it closes and its cases end)", async () => {
+  const hold = setInterval(() => undefined, 1000);
+  try {
+    const start = conflictRegistrySize();
+    const dir = mkdtempSync(join(tmpdir(), "bp-t51c-leak-"));
+    const pc = new PartyConflicts({ board: () => board() as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir, timeoutMs: 200 });
+    const open = pc.director.resolve(kase(60));
+    await until(() => pc.session().some((c) => c.stage === "asking-owners"), "open");
+    assert.equal(conflictRegistrySize().owned, start.owned + 1);
+    assert.equal(conflictRegistrySize().newest, start.newest + 1);
+    pc.close();
+    assert.equal(conflictRegistrySize().newest, start.newest, "closed: no longer the folder's party");
+    await open;
+    await sleep(20);
+    assert.deepEqual(conflictRegistrySize(), start, "its case ended: nothing of it is left");
   } finally {
     clearInterval(hold);
   }

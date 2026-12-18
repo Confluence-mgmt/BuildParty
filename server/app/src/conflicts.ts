@@ -101,6 +101,11 @@ const owned = new Map<string, Map<string, PartyConflicts>>();
 /** The newest party per folder: a closed party hands its late decisions to it. */
 const newest = new Map<string, PartyConflicts>();
 
+/** T-51c test hook: how many folders the in-process registries still hold (closed parties must not stay). */
+export function conflictRegistrySize(): { owned: number; newest: number } {
+  return { owned: owned.size, newest: newest.size };
+}
+
 export class PartyConflicts {
   readonly resolver: DirectorResolver;
   /** What the merge queue calls: the resolver, plus closing the card when a case fails. */
@@ -185,6 +190,7 @@ export class PartyConflicts {
     if (!m) owned.set(this.key, (m = new Map()));
     if (mine) m.set(cardId, this);
     else if (m.get(cardId) === this) m.delete(cardId);
+    if (m.size === 0) owned.delete(this.key);
   }
 
   /** T-51c: a closed party in this process finished a case this party skipped at reload: take its Undo over. */
@@ -265,6 +271,8 @@ export class PartyConflicts {
       res = await this.resolver.resume(x.saved, x.card, x.decided);
     } catch (e) {
       this.failed(c, e);
+      // Never left owned by a party that will not finish it.
+      this.own(x.card.id, false);
       return;
     }
     const d = res.decision;
@@ -363,6 +371,12 @@ export class PartyConflicts {
     }
     this.o.notice?.(null, "warn", "The Director couldn't settle a clash between two lanes; that change goes back to its lane to be redone.", "conflict");
     this.o.changed();
+    // Its card may already be gone: release any card of this case this party still owns.
+    for (const [cardId, holder] of owned.get(this.key) ?? []) {
+      if (holder !== this) continue;
+      const k = this.readJournal().cases.get(cardId)?.card;
+      if (k && k.sides[0]?.taskId === c.change.id && k.sides[1]?.taskId === c.live.id) this.own(cardId, false);
+    }
   }
 
   /** Ends every open question of a card (owners: either, leader: no pick, vote: closed). */
@@ -390,6 +404,8 @@ export class PartyConflicts {
     // T-51c: open cases go on for the game's queue, but never keep a stopping process alive.
     this.resolver.detach();
     for (const t of this.voteTimers) t.unref();
+    // A closed party leaves the registry (its open cases keep it only until they end).
+    if (newest.get(this.key) === this) newest.delete(this.key);
   }
 
   /** Timers of this party's open cases and votes that keep the process alive (0 after close). */

@@ -34,8 +34,10 @@ parked file, and could offer two reworks for a late "keep live" decision.
   and no buddy offer. `offer()` is idempotent per decision id as a guard.
 - **Closing unrefs, it does not cancel.** The game's queue outlives a
   party's agents and still waits for an open case, so a case keeps its
-  timeout while the process lives; its timers are unref'd so a stopping
-  server exits at once, and the journal reopens the case on restart.
+  timeout while the process lives; its own timers are unref'd so they
+  never hold the process (the queue's wait stays ref'd until `games.close`;
+  a signal stop exits through `process.exit`), and the journal reopens the
+  case on restart.
 - **A restarted decision waits for the game's queue** (made lazily on the
   party's first build) up to 10 minutes; any outcome but live or a new
   case's loss is "failed", which parks the change for its owner, because

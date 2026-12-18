@@ -2089,19 +2089,21 @@ journal, saved case files, `DirectorResolver.adopt` / `resume`,
 yet live is re-applied through the queue; the queue's `AbortSignal` makes a
 late "keep live" decision withdrawn with no second rework offer (T-51b
 follow-up 6), and offers are one per decision; a corrupt parking or case
-file is moved aside and logged; no timer left after close. Spot-check gaps
+file is moved aside and logged; closing a party leaves no timer of its own holding the process. Spot-check gaps
 1-3, 6, 7 closed. Gap 4 (timers) verified with a test.
 
 Tests: `server/mergequeue/tests/edge-cases.test.ts` (14),
-`server/app/tests/conflicts-restart.test.ts` (9); `edge-cases.test.ts` now 14. Reviewer round 1 fixes:
-closing unrefs every case and vote timer (a stopping server exits at once,
-child-process test); a restarted kept change waits for the game's lazily
+`server/app/tests/conflicts-restart.test.ts` (10). Reviewer round 1 fixes:
+closing unrefs every case and vote timer (child-process test; the queue's
+own wait stays ref'd until `games.close`); a restarted kept change waits for the game's lazily
 made queue; any non-live outcome after a restart parks the change for its
 owner; a dropped Undo stays dropped across a restart. Round 2: a party recreated
 in the same process never reopens a case the closed one still runs (one
 decision, Undo handed over); parked ids are never reused across lots; the
 T-51b close test keeps its own event loop alive; docs say the queue's wait
-stays ref'd and a signal stop exits through process.exit. Test count fix for T-51
+stays ref'd and a signal stop exits through process.exit. Round 3: closed
+parties leave the in-process registry (no leak), a failed resumed case is
+released, the T-51b close test clears its interval in a finally. Test count fix for T-51
 (gap 7): `disagreements.test.ts` had 13 tests at PR 77's merge, not 10; it
 has 19 after T-51b. $0 (no live run).
 
