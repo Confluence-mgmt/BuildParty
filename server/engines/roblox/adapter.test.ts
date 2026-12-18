@@ -94,7 +94,7 @@ describe("Roblox adapter", () => {
   });
 
   it("keeps the kits' shared Save and MemoryStore modules identical", () => {
-    for (const file of ["src/shared/Save.luau", "src/shared/MemoryStore.luau", "tests/Save.spec.luau"]) {
+    for (const file of ["src/shared/Save.luau", "src/shared/MemoryStore.luau", "tests/Save.spec.luau", "src/shared/Sessions.luau", "tests/Sessions.spec.luau"]) {
       const [first, ...rest] = ["obby", "arena", "tycoon"].map((k) => readFileSync(join(REPO_ROOT, "games/_roblox", k, file), "utf8"));
       for (const other of rest) assert.equal(other, first, `${file} differs between kits`);
     }
@@ -108,6 +108,20 @@ describe("Roblox adapter", () => {
     for (const f of ["default.project.json", "KIT.md", "src/server/Game.luau", "src/shared/Save.luau", "tests/Progress.spec.luau"]) {
       assert.equal(existsSync(join(dir, f)), true, f);
     }
+  });
+
+  it("copies a kit's nested build folders; skips only its top-level build output (T-35b L4)", async () => {
+    const kit = join(tmp, "kit-with-build");
+    cpSync(SMOKE, kit, { recursive: true, filter: (p) => !/[/\\]build$|\.rbxl$/.test(p) });
+    mkdirSync(join(kit, "src/shared/build"), { recursive: true });
+    writeFileSync(join(kit, "src/shared/build/Parts.luau"), "--!strict\nreturn {}\n");
+    mkdirSync(join(kit, "build"), { recursive: true });
+    writeFileSync(join(kit, "build/old.rbxl"), "x");
+    const dir = join(tmp, "new-from-kit-with-build");
+    const r = await robloxEngine().newGame("no-such-kit", dir, { standIn: kit });
+    assert.equal(r.ok, true, r.detail);
+    assert.equal(existsSync(join(dir, "src/shared/build/Parts.luau")), true, "nested build/ folder was dropped");
+    assert.equal(existsSync(join(dir, "build")), false, "top-level build output was copied");
   });
 
   it("lists the smoke kit and copies it without build output", async () => {
@@ -313,6 +327,110 @@ describe("Roblox toolchain on real tools", { skip: !runtime && "runtime checks o
     const r = await e.test(dir, join(tmp, "out-spoof"));
     assert.equal(r.ok, true, r.logTail);
     assert.deepEqual(r.steps, [{ name: "roblox-project", ok: true }, { name: "roblox-test", ok: true }]);
+  });
+
+  // T-35b (spot-check of PR 92) ------------------------------------------------
+
+  const resultOf = (out: string) => JSON.parse(readFileSync(join(out, "lune-result.json"), "utf8")) as { done: boolean; passed: number; failed: number };
+
+  it("a spec that yields cannot end the run early: the yielded test fails, and so does a failing one (H1)", async () => {
+    const dir = copy("yield");
+    writeFileSync(join(dir, "tests/AAA.spec.luau"), 'it("real failure", function()\n\texpect(1).toBe(2)\nend)\n');
+    writeFileSync(join(dir, "tests/ZZZ.spec.luau"), 'it("yield", function()\n\tcoroutine.yield()\nend)\nit("after the yield", function() end)\n');
+    const out = join(tmp, "out-yield");
+    const r = await e.test(dir, out);
+    assert.equal(r.ok, false, r.logTail);
+    assert.deepEqual(failedSteps(r), ["roblox-test"]);
+    assert.match(r.logTail, /FAIL tests\/ZZZ\.spec\.luau > yield: .*yielded/);
+    assert.match(r.logTail, /PASS tests\/ZZZ\.spec\.luau > after the yield/);
+    const res = resultOf(out);
+    assert.equal(res.done, true);
+    assert.equal(res.failed, 2);
+    const built = await e.build(dir, join(tmp, "out-yield-build"));
+    assert.equal(built.ok, false, "a place with failing specs built");
+    const x = await e.export(dir, "rbxl", join(tmp, "export-yield"));
+    assert.equal(x.ok, false, "a place with failing specs exported");
+  });
+
+  it("a spec that yields while loading, or alone, fails the test step (H1)", async () => {
+    for (const [name, body] of [
+      ["top-level", 'coroutine.yield()\nit("never", function() end)\n'],
+      ["only", 'it("yield", function()\n\tcoroutine.yield()\nend)\n'],
+      ["error-object", 'it("yields in tostring", function()\n\terror(setmetatable({}, { __tostring = function()\n\t\tcoroutine.yield()\n\t\treturn "x"\n\tend }))\nend)\n'],
+    ] as const) {
+      const dir = copy(`yield-${name}`);
+      writeFileSync(join(dir, "tests/Yield.spec.luau"), body);
+      const r = await e.test(dir, join(tmp, `out-yield-${name}`));
+      assert.equal(r.ok, false, `${name}: ${r.logTail}`);
+      assert.deepEqual(failedSteps(r), ["roblox-test"], name);
+    }
+  });
+
+  it("the test step needs the runner's result file, done with 0 failed (H1)", async () => {
+    const out = join(tmp, "out-result");
+    const r = await e.test(copy("result"), out);
+    assert.equal(r.ok, true, r.logTail);
+    const res = resultOf(out);
+    assert.equal(res.done, true);
+    assert.equal(res.failed, 0);
+    assert.ok(res.passed > 0);
+    // check.sh reads the file the runner wrote; a run whose runner never got
+    // to write it (killed, or ended early) fails.
+    const check = readFileSync(join(REPO_ROOT, "tools/roblox/check.sh"), "utf8");
+    assert.match(check, /lune-result\.json/);
+  });
+
+  it("type checks every game file: no --!strict header, --!nocheck or a .luaurc fails (M1)", async () => {
+    const cases: [string, (dir: string) => void][] = [
+      ["no-header", (dir) => writeFileSync(join(dir, "src/shared/Loose.luau"), 'local x: number = "nope"\nreturn x\n')],
+      ["nocheck", (dir) => writeFileSync(join(dir, "src/shared/Loose.luau"), '--!nocheck\nlocal x: number = "nope"\nreturn x\n')],
+      ["strict-then-nocheck", (dir) => writeFileSync(join(dir, "src/shared/Loose.luau"), '--!strict\n--!nocheck\nlocal x: number = "nope"\nreturn x\n')],
+      ["luaurc", (dir) => writeFileSync(join(dir, ".luaurc"), '{"languageMode": "nocheck"}\n')],
+      ["nested-luaurc", (dir) => writeFileSync(join(dir, "src/shared/.luaurc"), '{"typeErrors": false}\n')],
+    ];
+    for (const [name, make] of cases) {
+      const dir = copy(`strict-${name}`);
+      make(dir);
+      const r = await e.check(dir, join(tmp, `out-strict-${name}`));
+      assert.equal(r.ok, false, `${name} passed: ${r.logTail}`);
+      assert.ok(failedSteps(r).includes("roblox-analyze"), `${name}: ${JSON.stringify(r.steps)}`);
+    }
+  });
+
+  it("refuses a spec file that Rojo would build into the place (M1)", async () => {
+    const dir = copy("spec-in-place");
+    writeFileSync(join(dir, "src/shared/Sneaky.spec.luau"), 'local x: number = "nope"\nreturn x\n');
+    const r = await e.check(dir, join(tmp, "out-spec-in-place"));
+    assert.deepEqual(r.steps, [{ name: "roblox-project", ok: false }], r.logTail);
+    assert.match(r.logTail, /spec file in the place/);
+  });
+
+  it("gives every spec file a fresh mock layer (L3)", async () => {
+    const dir = copy("mock-fresh");
+    writeFileSync(join(dir, "tests/AAA.spec.luau"), 'it("changes the mock", function()\n\tpcall(function()\n\t\tInstance.new = function()\n\t\t\treturn nil\n\t\tend\n\tend)\nend)\n');
+    writeFileSync(join(dir, "tests/ZZZ.spec.luau"), 'it("sees the real mock", function()\n\texpect(Instance.new("Part")).toBeTruthy()\nend)\n');
+    const r = await e.test(dir, join(tmp, "out-mock-fresh"));
+    assert.equal(r.ok, true, r.logTail);
+  });
+
+  it("an export that fails names the failed steps, without sandbox noise (L1)", async () => {
+    const dir = copy("export-lint");
+    const f = join(dir, "src/shared/Score.luau");
+    writeFileSync(f, readFileSync(f, "utf8").replace("Score.MAX_STREAK = 5", "Score.MAX_STREAK    =    5"));
+    const x = await e.export(dir, "rbxl", join(tmp, "export-lint"));
+    assert.equal(x.ok, false);
+    assert.match(x.detail, /failed: roblox-format/);
+    assert.doesNotMatch(x.detail, /rojo build failed|Permission denied/);
+  });
+
+  it("exports a game reached through a symlink with another name (L2)", async () => {
+    const real = copy("export-real-name");
+    const link = join(tmp, "export-link-name");
+    symlinkSync(real, link);
+    const out = join(tmp, "export-via-link");
+    const x = await e.export(link, "rbxl", out);
+    assert.equal(x.ok, true, x.detail);
+    assert.equal(existsSync(join(out, "export-link-name.rbxl")), true, "the export keeps the folder name it was given");
   });
 
   it("exports a real .rbxl place file", async () => {

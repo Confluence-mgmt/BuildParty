@@ -1,8 +1,14 @@
 --!strict
 -- The tycoon's server logic (T-36): plots, income ticks, buying, rebirths
 -- and saving. Services are passed in so specs can drive it: `save`
--- (Save.Saver), `clock` (seconds) and `plots` (the Plots folder from
--- Plot.buildAll). Main.server.luau wires the real ones.
+-- (Save.Saver), `clock` (seconds), `plots` (the Plots folder from
+-- Plot.buildAll) and, optionally, `joined(player)`, called when a join
+-- completes or a waiting player gets a plot (Main moves the character
+-- there). Main.server.luau wires the real ones.
+--
+-- One live session per user (T-35b, Sessions.luau): a quick rejoin waits
+-- until the old session's leave has saved, so it never loads a stale save
+-- or shares the old session's plot.
 --
 -- Saved per player (version 2): { cash, owned = { id, ... }, rebirths }.
 -- Player attributes the HUD reads: Cash, Income, Rebirths, Plot, SaveOk.
@@ -12,10 +18,11 @@ local Economy = require(Shared:WaitForChild("Economy"))
 local Plot = require(Shared:WaitForChild("Plot"))
 local Plots = require(Shared:WaitForChild("Plots"))
 local Save = require(Shared:WaitForChild("Save"))
+local Sessions = require(Shared:WaitForChild("Sessions"))
 
 local Game = {}
 
-export type Deps = { save: Save.Saver, clock: () -> number, plots: Instance }
+export type Deps = { save: Save.Saver, clock: () -> number, plots: Instance, joined: ((player: Player) -> ())? }
 
 type PlayerState = { player: Player, economy: Economy.State, plot: number? }
 
@@ -85,21 +92,10 @@ function Game.new(deps: Deps): Tycoon
 	-- Players whose save is still loading. leave() during the load removes
 	-- them, and join() then drops the player instead of adding a ghost.
 	local joining: { [Player]: boolean } = {}
-	-- True when another Player object with this UserId is in the game or
-	-- joining (a quick rejoin): its session still owns the save permission.
-	local function sharedUser(player: Player): boolean
-		for other in players do
-			if other ~= player and other.UserId == player.UserId then
-				return true
-			end
-		end
-		for other in joining do
-			if other ~= player and other.UserId == player.UserId then
-				return true
-			end
-		end
-		return false
-	end
+	local sessions = Sessions.new()
+	-- Players in the game without a plot (all were taken), in join order:
+	-- a freed plot goes to the first one.
+	local unplotted: { Player } = {}
 	local lastTick = deps.clock()
 	local t = {} :: Tycoon
 
@@ -131,21 +127,28 @@ function Game.new(deps: Deps): Tycoon
 		end
 	end
 
-	function t.join(player: Player)
-		if players[player] or joining[player] then
-			return
+	local function joined(player: Player)
+		if deps.joined then
+			deps.joined(player)
 		end
+	end
+
+	-- The user's live session starts: load the save, claim a plot.
+	local function start(player: Player)
 		joining[player] = true
 		local _, data = deps.save.load(player.UserId)
 		if not joining[player] then
-			if not sharedUser(player) then
-				deps.save.release(player.UserId)
-			end
+			-- Left during the load: drop the player, let a waiting rejoin start.
+			deps.save.release(player.UserId)
+			sessions.finish(player.UserId, player)
 			return
 		end
 		joining[player] = nil
 		local p = { player = player, economy = Game.fromData(data), plot = Plots.claim(plots, tostring(player.UserId)) }
 		players[player] = p
+		if not p.plot then
+			table.insert(unplotted, player)
+		end
 		local stats = Instance.new("Folder")
 		stats.Name = "leaderstats"
 		for _, name in { "Cash", "Rebirths" } do
@@ -157,23 +160,47 @@ function Game.new(deps: Deps): Tycoon
 		stats.Parent = player
 		player:SetAttribute("SaveOk", deps.save.isLoaded(player.UserId))
 		show(p)
+		joined(player)
+	end
+
+	function t.join(player: Player)
+		if players[player] or joining[player] then
+			return
+		end
+		sessions.enter(player.UserId, player, function()
+			start(player)
+		end)
 	end
 
 	function t.leave(player: Player): boolean
+		if sessions.cancel(player.UserId, player) then
+			return false -- a rejoin that never started
+		end
 		local p = players[player]
 		if not p then
-			joining[player] = nil
+			joining[player] = nil -- start() drops it when the load returns
 			return false
 		end
 		players[player] = nil
-		local model = plotModel(Plots.release(plots, tostring(player.UserId)))
+		local i = table.find(unplotted, player)
+		if i then
+			table.remove(unplotted, i)
+		end
+		local freed = Plots.release(plots, tostring(player.UserId))
+		local model = plotModel(freed)
 		if model then
 			Plot.show(model, nil, nil, nil)
 		end
-		local saved = deps.save.save(player.UserId, Game.toData(p.economy))
-		if not sharedUser(player) then
-			deps.save.release(player.UserId)
+		local heir = if freed then table.remove(unplotted, 1) else nil
+		local hp = if heir then players[heir] else nil
+		if heir and hp then
+			hp.plot = Plots.claim(plots, tostring(heir.UserId))
+			show(hp)
+			joined(heir)
 		end
+		local saved = deps.save.save(player.UserId, Game.toData(p.economy))
+		deps.save.release(player.UserId)
+		sessions.finish(player.UserId, player)
 		return saved
 	end
 

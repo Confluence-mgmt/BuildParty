@@ -49,6 +49,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0034-m5-engines-prelaunch.md](0034-m5-engines-prelaunch.md): 0034: M5 engines and pre-launch (engine adapter interface, Roblox toolchain, Steam, pre-launch)
 - [0035-roblox-toolchain.md](0035-roblox-toolchain.md): 0035: Roblox toolchain, mock layer and adapter (T-35)
 - [0036-roblox-kits.md](0036-roblox-kits.md): 0036: Roblox starter kits (T-36)
+- [0036b-one-session-per-user.md](0036b-one-session-per-user.md): 0036b: one live session per user in the Roblox kits; a test gate that needs a result file (T-35b)
 - [0039-observability.md](0039-observability.md): 0039: observability
 - [0040-backups.md](0040-backups.md): 0040: backups and the restore drill
 - [0041-rate-limits.md](0041-rate-limits.md): 0041: one limiter in front of every route (T-41)
