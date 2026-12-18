@@ -84,5 +84,5 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-49c-progress-note-gate.md](T-49c-progress-note-gate.md): T-49c: CI requires each PR's own progress note; safe link rewrite
 - [T-51-lane-disagreements.md](T-51-lane-disagreements.md): T-51: lane disagreements follow the spec (owners, then leader or vote)
 - [T-52-asset-catalog.md](T-52-asset-catalog.md): T-52: free asset catalog + search and import tools (library first, no keys)
-- [T-54-worker-eval.md](T-54-worker-eval.md): T-54: worker eval suite (measure before spending)
 - [T-52b-licence-enforcement.md](T-52b-licence-enforcement.md): T-52b: licence enforcement at publish and remix + bring your own assets
+- [T-54-worker-eval.md](T-54-worker-eval.md): T-54: worker eval suite (measure before spending)
