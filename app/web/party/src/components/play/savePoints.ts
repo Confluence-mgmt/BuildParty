@@ -63,8 +63,8 @@ export function rewindChanges(versions: Version[], target: number): { direction:
 export function canRewind(board: BoardState, me: string | undefined, session: Session | undefined): boolean {
   if (!me || me !== board.party.hostId || !session?.versions?.length) return false;
   if (["approved", "building", "revising"].includes(session.stage) || session.build?.status === "running") return false;
-  // The server also waits while a call-out is being fixed (one writer per game folder).
-  if (session.callouts?.some((c) => c.status === "open")) return false;
+  // The server also waits while a call-out fix is running (one writer per game folder): its task is in progress.
+  if (session.callouts?.some((c) => c.status === "open" && board.tasks.find((t) => t.id === c.taskId)?.status === "doing")) return false;
   return !["playing", "feedback", "proposing"].includes(session.playtest?.stage ?? "");
 }
 

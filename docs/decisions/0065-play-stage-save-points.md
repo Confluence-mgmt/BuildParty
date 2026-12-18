@@ -24,7 +24,7 @@ Reversible: client-only screens plus three optional protocol fields.
   same confirmation as "Rewind here". There is no per-change undo in the merge
   queue yet, so Undo honestly says it goes back to the save point and that
   changes since it go too. Shown only to the host when the server would take
-  a rollback.
+  a rollback (no build, playtest or running call-out fix).
 - **"Rewinding is free and keeps everyone's notes" is shown** because it is
   true: a rollback is a git commit with no model call and no building, and
   notes live outside the game's repo (tested in `server/agents/feedback`).

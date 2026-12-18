@@ -64,10 +64,15 @@ describe("world toast (UI-5)", () => {
     const b = renderParty({ board, me: board.party.hostId, view: { session: { ...built(board), stage: "building" }, reload: done("Ana") } });
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     b.unmount();
-    // Nor while a call-out is being fixed (the server waits for it: one writer per game folder).
-    const fixing = { id: "co1", memberId: friend(board).id, text: "too fast", status: "open" as const, routedTo: "director" as const, at: 1 };
-    renderParty({ board, me: board.party.hostId, view: { session: { ...built(board), callouts: [fixing] }, reload: done("Ana") } });
+    // Nor while a call-out fix runs (the server waits for it: one writer per game folder) ...
+    const fixing = { id: "co1", memberId: friend(board).id, text: "too fast", status: "open" as const, routedTo: "director" as const, taskId: "t-co1", at: 1 };
+    const task = (status: "doing" | "todo") => ({ id: "t-co1", laneId: board.lanes[0]!.id, title: "Slower critter", acceptance: ["ok"], status, agent: "worker" });
+    const running = renderParty({ board: { ...board, tasks: [...board.tasks, task("doing")] }, me: board.party.hostId, view: { session: { ...built(board), callouts: [fixing] }, reload: done("Ana") } });
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    running.unmount();
+    // ... but an open call-out still waiting on the Board does not block it (the server takes the rollback).
+    renderParty({ board: { ...board, tasks: [...board.tasks, task("todo")] }, me: board.party.hostId, view: { session: { ...built(board), callouts: [fixing] }, reload: done("Ana") } });
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
   });
 });
 

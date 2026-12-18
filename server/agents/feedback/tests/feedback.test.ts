@@ -519,7 +519,7 @@ describe("UI-5: the fun card and save points", () => {
     assert.equal(party.said.filter((x) => x.memberId === "m1" && x.text === CHANGE_QUESTION).length, 1);
   });
 
-  it("'Say more' during play is refused without changing anything; tags picked early survive into the questions", async () => {
+  it("a refused 'Say more' during play leaves no score or tags behind", async () => {
     const { pt } = setup();
     await pt.start("m1");
     const r = await pt.submit("m2", 3, "", ["confusing"], true);
@@ -528,6 +528,13 @@ describe("UI-5: the fun card and save points", () => {
     await pt.hear("m2", "3");
     await pt.hear("m2", "skip");
     assert.equal(pt.history().versions[0].notes.find((x) => x.memberId === "m2")?.tags, undefined, "the refused more left no tags");
+  });
+
+  it("tags sent with the form during play are kept on the note", async () => {
+    const { pt } = setup();
+    await pt.start("m1");
+    await pt.submit("m2", 4, "", ["more"]);
+    assert.deepEqual(pt.history().versions[0].notes.find((x) => x.memberId === "m2")?.tags, ["more"]);
   });
 
   it("'Say more' while the buddy waits for the OK to share is refused (the typed note is kept)", async () => {

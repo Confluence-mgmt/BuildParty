@@ -58,6 +58,10 @@ phone or desktop, while the game keeps changing under them.
 
 ## Limits
 
+- UI-5: the Stage frame is not sandboxed until T-26d (PR 88) lands (decision
+  0065). A world that stops or crash-restarts sends players back to the party;
+  they press Play again once it is up.
+
 - A game tab whose party page was closed cannot rejoin after two minutes
   (no fresh ticket); reopen the world from the party page.
 - All game servers run inside the one app container; Edgegap scale-out needs a

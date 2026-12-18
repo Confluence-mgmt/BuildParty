@@ -2239,6 +2239,7 @@ UI-5: play-first stage and live world (M6 wave 2, hybrid UI spec rows 8 and 9): 
 
 ### Follow-ups
 
+- When T-26d (PR 88) lands: add `sandbox="allow-scripts allow-pointer-lock"` to the Stage frame in `components/play/PlayView.tsx`.
 - Per-change Undo for a world toast through the merge queue's parked versions (T-51), instead of rewinding to the latest save point.
 - `styles.css` still holds the old `.world-toast*`, `.world-frame` and `.callout-backdrop`/`.callout-sheet` rules, now unused: drop them in UI-7's sweep.
 - The phase banner's "Play the game" link duplicates the big Play on the stage once built: UI-4 (NowPanel) can drop it.

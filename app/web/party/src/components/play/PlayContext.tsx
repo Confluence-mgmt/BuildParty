@@ -80,7 +80,10 @@ export function PlayProvider({ board, me, session, game, send, onChat, children 
       playing: playing?.kind === "world" && !running ? undefined : playing,
       playWorld,
       playVersion: (version, url) => setPlaying({ kind: "version", version, url }),
-      exit: () => setPlaying(undefined),
+      exit: () => {
+        setPlaying(undefined);
+        setWaiting(false);
+      },
       onChat,
       askRewind: (n, why) => setRewind({ n, why }),
     }),
@@ -136,7 +139,7 @@ function RewindSheet(p: { board: BoardState; session?: Session; target: number; 
         <p className="hint">Changes made since the last save point go too. You can come back later: every save point stays.</p>
         {sprintWaiting && <p className="hint">The next sprint waiting for approval is dropped, because it was planned on a later version.</p>}
         <p className="rewind-free">{REWIND_NOTE}</p>
-        {!p.allowed && <p className="notice notice-warn">Only the host can rewind, and not while a build or playtest runs.</p>}
+        {!p.allowed && <p className="notice notice-warn">Only the host can rewind, and not while a build, a playtest or a call-out fix runs.</p>}
         <div className="row">
           <button type="button" data-testid="rewind-confirm" disabled={!p.allowed} onClick={p.onConfirm}>
             Yes, rewind
