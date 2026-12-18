@@ -2438,17 +2438,19 @@ T-52c (T-52c PR): M7: library 3D models publish, licences bound to bytes ([task]
 
 ## T-54: worker eval suite (measure before spending)
 
-### In progress
+### Done
 
 T-54 (worker eval suite, [task](tasks/T-54-worker-eval.md), decision
-[0054](decisions/0054-worker-eval.md), [feature page](features/worker-eval.md)).
-Part 1 done (dry, $0): 26 hidden-verifier tasks on 5 bases in
-`evals/worker/`, each fails on the base and passes on its reference
-(CI job `worker-eval` in `ci`); `make worker-eval` sweep with pass@1,
-Solved, gates and reviewer precision / recall, cost, turns, time and the
-failing gate; evidence bundles and `make reviewer-rejudge`; manual
-workflow `worker-eval.yml`. Part 2: the one baseline sweep (about $10)
-after this PR merges, then its row in `docs/worker-eval-results.md`.
+[0054](decisions/0054-worker-eval.md), [feature page](features/worker-eval.md)),
+PR #83: 26 hidden-verifier tasks on 5 bases in `evals/worker/`, each fails
+on the base and passes on its reference (CI job `worker-eval` in `ci`);
+`make worker-eval` sweep with pass@1, Solved, gates and reviewer precision /
+recall, cost, turns, time and the failing gate; evidence bundles and
+`make reviewer-rejudge`; manual workflow `worker-eval.yml`. **Baseline**
+(main 887c7af, run 50216997114, $10.95): pass@1 50%, Solved 100%, gates
+recall 21% (10 of 13 failures at the playtest gate on the worker's own
+demo), reviewer recall 68%. Details in
+[worker-eval-results.md](worker-eval-results.md).
 
 ### Notes for the next worker
 
