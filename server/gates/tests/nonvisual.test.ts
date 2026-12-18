@@ -279,6 +279,10 @@ end
     }
     const inlineHanging = `Remote.OnServerInvoke = function(player, item)\n\tif typeof(item) ~= "number" then\n\t\treturn\n\tend\nend -- c\n\tand function(player, item)\n\t\treturn item\n\tend\n`;
     assert.ok(findRemoteHandlers(inlineHanging, "s.server.luau").some((h) => h.unchecked.includes(UNREAD)));
+    // Tenth review: a generic type's `>` made the block counter miss an `if`, so a block-local looked top-level.
+    const generic = `type A<T> = { T }\ndo\n\ttype B = A<number>\n\tif remote.Name == "" then\n\t\tremote.Name = "R"\n\tend\n\tlocal h = function(_player: Player, amount: unknown)\n\t\tif typeof(amount) ~= "number" then\n\t\t\treturn\n\t\tend\n\tend\nend\ngetfenv().h = function(_player: Player, amount: unknown)\n\tprint(amount)\nend\nremote.OnServerEvent:Connect(h)\n`;
+    assert.deepEqual(findRemoteHandlers(generic, "s.server.luau")[0].unchecked, [UNREAD]);
+    assert.deepEqual(findRemoteHandlers(generic.replace(/\ngetfenv\(\)\.h = function[\s\S]*?\nend\n/, "\n"), "s.server.luau")[0].unchecked, [UNREAD], "indented: not top level");
     const plain = `local onBuy = function(player, item)\n\tif typeof(item) ~= "number" then\n\t\treturn\n\tend\nend\nRemote.OnServerEvent:Connect(onBuy)\n`;
     assert.deepEqual(findRemoteHandlers(plain, "s.server.luau")[0].unchecked, []);
     // One handler hooked to two remotes is still read.

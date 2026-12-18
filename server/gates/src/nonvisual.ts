@@ -316,6 +316,11 @@ export function findRemoteHandlers(src: string, file: string): RemoteHandler[] {
     if (b.start !== b.at && continuesExpression(code, blockEnd(code, b.start))) {
       return `(the handler ${name} is not a plain function expression: something follows its end)`;
     }
+    // The format step must pass, so StyLua has indented everything inside a block: a top-level local
+    // starts its line. This holds even where depthAt misreads an `if` (e.g. after a generic type's `>`).
+    const lineStart = code.lastIndexOf("\n", defAt - 1) + 1;
+    if (!/^local\b/.test(code.slice(lineStart))) return `(the handler ${name} is not a local at the start of a line at the file's top level)`;
+    if (/(?<![\w.:])(?:getfenv|setfenv)\b/.test(code)) return `(the file uses getfenv/setfenv, which can rebind names: handler ${name} not read)`;
     if (depthAt(code, b.at) !== 0) return `(the handler ${name} is defined inside a block, not at the file's top level)`;
     return { start: b.start, params: paramNames(b.params) };
   };

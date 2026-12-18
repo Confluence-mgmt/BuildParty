@@ -45,7 +45,9 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
     `local function name(` or `local name = function(`, defined once,
     before its hookup, and the name appears nowhere else in the file (no
     parameter, `local a, b =` list, `for` variable or call); a global can
-    be rebound through `getfenv` without naming it. Fields like `M.onBuy`
+    be rebound through `getfenv` without naming it. The `local` must start
+    its line (StyLua indents everything inside a block), and no named
+    handler is read in a file that uses `getfenv`/`setfenv`. Fields like `M.onBuy`
     never count as the handler `onBuy`. The name must be the whole hookup
     (`Connect(onBuy)`, `OnServerInvoke = onBuy` alone on its line), and an
     inline `OnServerInvoke = function ... end` must not be continued after
