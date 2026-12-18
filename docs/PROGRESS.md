@@ -907,7 +907,7 @@ landed on main), never just because main moved.
 The "merge queue" Needs Mike row is not on main (only on PR 76's branch);
 the T-50 worker drops it there. Merge queues need an org-owned repo.
 
-## Handoff (Dec 18)
+### Handoff (Dec 18)
 
 State at 06:50 UTC: PR 115 is open with auto-merge (squash) on and no
 conflict. Its first full run (50234832859) failed only `test (2)`: the
@@ -1711,7 +1711,7 @@ T-26c item 4 (second T-26c PR): worlds can't mint tickets. World tickets are sig
    env's HOME, not next to itself; `$$` is a PID in the run's own namespace
    (small and the same across runs). `BP_SANDBOX=off|userns|uid` forces a mode.
 
-## Handoff (Dec 18)
+### Handoff (Dec 18)
 
 - **State:** the sandbox (items 1-3) is on `main` via PR 87 (T-26e carried it, 05:43 UTC); PR 84 was closed unmerged. Item 4 (verify-only RSA world tickets, 120 s TTL cap and `too-long`, host token seats only the host) is PR 117, auto-merge on, branch `claude/project-thread-czffh7`.
 - **Left:** PR 117 green and merged. The first image run failed only because `deploy/worlds-check.sh` expected `bad-signature` for another party's ticket; with one public key it is `wrong-party` (fixed in d6b70ed).
@@ -2801,7 +2801,7 @@ demo), reviewer recall 68%. Details in
   default. Replace the batch 6 table in the feature page with the per-task
   list from the bundles. T-47 passes its mutant result into the input.
 
-## Handoff (Dec 18)
+### Handoff (Dec 18)
 
 - **State:** parts 1 and 2 merged (PR 78, PR 97); the re-judge tool scores
   the code-first verdict (PR 109). The code-first verdict is opt-in
@@ -2871,7 +2871,9 @@ critical path and its live runs, product truth numbers (last live batch 0 of
 worst case after in-flight runs), incidents and fixes, standing rules 8 to 10,
 Needs Mike, and the first 10 steps for Sunday. Linked from
 [README.md](README.md) and [launch.md](launch.md). Also copies UI-4's handoff (PR 119 merged at 06:53, handoff was kept in the
-project files) into [UI-4.md](progress/UI-4.md). Docs only, $0.
+project files) into [UI-4.md](progress/UI-4.md). Also fixes main's red `lint`: the T-15h, T-26c and T-54c
+handoff headings were `##`, a duplicate sibling heading in the generated
+PROGRESS.md (MD024); now `###`. Docs only, $0.
 
 ### Notes for the next worker
 
