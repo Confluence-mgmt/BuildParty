@@ -140,14 +140,18 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
   // The host can turn it off; refreshes keep it off until the host turns it on again.
   const [roomCode, setRoomCode] = useState<{ code?: string; off: boolean }>({ off: false });
   const [codeTick, setCodeTick] = useState(0);
+  // Bumped by the host's switch: a refresh that started before it must not undo what the switch showed.
+  const codeGen = useRef(0);
   const joined = view.status === "connected";
   useEffect(() => {
     if (!worldsToken || !joined) return;
     let live = true;
-    const refresh = () =>
-      fetchRoomCode(partyId, worldsToken)
-        .then((c) => live && setRoomCode(c))
-        .catch(() => live && setRoomCode((r) => ({ off: r.off })));
+    const refresh = () => {
+      const gen = codeGen.current;
+      return fetchRoomCode(partyId, worldsToken)
+        .then((c) => live && gen === codeGen.current && setRoomCode(c))
+        .catch(() => live && gen === codeGen.current && setRoomCode((r) => ({ off: r.off })));
+    };
     void refresh();
     const timer = setInterval(() => void refresh(), 60_000);
     const onVisible = () => document.visibilityState === "visible" && void refresh();
@@ -165,6 +169,7 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
         ? {
             off: roomCode.off,
             setOn: (on: boolean) => {
+              codeGen.current += 1;
               const done = on
                 ? fetchRoomCode(partyId, hostToken, undefined, true).then(setRoomCode)
                 : turnRoomCodeOff(partyId, hostToken).then(() => setRoomCode({ off: true }));
