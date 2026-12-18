@@ -44,7 +44,8 @@ features, limits.
   is dropped when it returns (no ghost player, plot or round count); each
   `Game.spec` drives this with a store whose `GetAsync` calls `leave`. A
   quick rejoin (a new Player with the same UserId) keeps its save
-  permission even if the old session's load or leave finishes later.
+  permission when the old session's load or final save finishes later
+  (specced both ways in every kit).
 - **Respawns.** `Main.server.luau` connects `CharacterAdded` and handles
   an existing character before the (yielding) join, so each character is
   wired exactly once, and moves a character only once it has a
@@ -67,10 +68,10 @@ tools/roblox/check.sh games/_roblox/obby      # one kit: project, lint, format, 
 make roblox-test                              # every place + adapter tests (CI job `roblox`)
 ```
 
-Specs per kit: obby 34 (checkpoint order, timer, best times, leaderboard,
-course ids, jump reach, game and save flow, HUD), arena 39 (round state machine, score
+Specs per kit: obby 35 (checkpoint order, timer, best times, leaderboard,
+course ids, jump reach, game and save flow, HUD), arena 40 (round state machine, score
 and ranking, combat rules, layout and tool ids, game flow with kills, assists, winner,
-saves, HUD), tycoon 28 (economy, plots, plot instances, game flow with
+saves, HUD), tycoon 29 (economy, plots, plot instances, game flow with
 saves, migration, rebirth, full server, HUD); each count includes the 9
 shared `Save` specs.
 
@@ -88,8 +89,12 @@ shared `Save` specs.
 - Obby and arena leaderboards cover one server (no OrderedDataStore).
 - Tycoon income is per tick, not physical ore drops; a 7th player gets no
   plot.
-- No session locking across servers (ProfileStore-style): two servers
-  holding the same player at once can each save. Roblox moves a player
+- No session locking (ProfileStore-style): two servers holding the same
+  player at once can each save, and a rejoin can load before the old
+  session's final save lands, then later save over it with older data.
+  `Save` keeps one "may write" flag per UserId, not per session: if an old
+  session's late load succeeds after a rejoin's load failed, the rejoin
+  may save. A per-load token in `Save` closes both; follow-up. Roblox moves a player
   between servers rarely; a lock is a follow-up if games need it.
 - Picking a kit in the group flow is T-38; agent prompts and publishing
   are T-37.

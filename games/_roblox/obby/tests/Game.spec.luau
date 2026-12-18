@@ -160,4 +160,23 @@ describe("obby game", function()
 		expect(t.obby.leave(new)).toBe(true)
 		expect(t.store.data["player_1"]).toBeTruthy()
 	end)
+
+	it("keeps a rejoin's save when the old session's final save finishes late", function()
+		local t = setup()
+		local old, new = player("ana", 1), player("ana", 1)
+		t.obby.join(old)
+		local update = t.store.UpdateAsync
+		local once = true
+		t.store.UpdateAsync = function(self, key, fn)
+			if once then
+				once = false
+				t.obby.join(new)
+			end
+			return update(self, key, fn)
+		end
+		expect(t.obby.leave(old)).toBe(true)
+		t.store.UpdateAsync = update
+		expect(new:GetAttribute("SaveOk")).toBe(true)
+		expect(t.obby.leave(new)).toBe(true)
+	end)
 end)

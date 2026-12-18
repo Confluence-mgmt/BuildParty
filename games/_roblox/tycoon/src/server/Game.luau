@@ -139,9 +139,7 @@ function Game.new(deps: Deps): Tycoon
 		local _, data = deps.save.load(player.UserId)
 		if not joining[player] then
 			if not sharedUser(player) then
-				if not sharedUser(player) then
-					deps.save.release(player.UserId)
-				end
+				deps.save.release(player.UserId)
 			end
 			return
 		end
@@ -173,7 +171,9 @@ function Game.new(deps: Deps): Tycoon
 			Plot.show(model, nil, nil, nil)
 		end
 		local saved = deps.save.save(player.UserId, Game.toData(p.economy))
-		deps.save.release(player.UserId)
+		if not sharedUser(player) then
+			deps.save.release(player.UserId)
+		end
 		return saved
 	end
 

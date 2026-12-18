@@ -125,9 +125,7 @@ function Game.new(deps: Deps): ArenaGame
 		local _, data = deps.save.load(player.UserId)
 		if not joining[player] then
 			if not sharedUser(player) then
-				if not sharedUser(player) then
-					deps.save.release(player.UserId)
-				end
+				deps.save.release(player.UserId)
 			end
 			return
 		end
@@ -162,7 +160,9 @@ function Game.new(deps: Deps): ArenaGame
 			other.hitsOn[idOf(player)] = nil
 		end
 		local saved = deps.save.save(player.UserId, p.data)
-		deps.save.release(player.UserId)
+		if not sharedUser(player) then
+			deps.save.release(player.UserId)
+		end
 		return saved
 	end
 
