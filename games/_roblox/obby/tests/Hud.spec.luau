@@ -1,0 +1,16 @@
+describe("obby HUD", function()
+	it("shows the stage and best time and follows the attributes", function()
+		local place = rbx.place()
+		local me = place.localPlayer
+		me:SetAttribute("StageCount", 6)
+		me:SetAttribute("Stage", 2)
+		place.run("src/client/Hud.client.luau")
+		local label = me.PlayerGui.ObbyHud.StatusLabel
+		expect(label.Text).toBe("Stage 2/6 · Best --:--.--")
+		me:SetAttribute("BestTime", 42.5)
+		me:SetAttribute("LastTime", 42.5)
+		me:SetAttribute("Stage", 6)
+		expect(label.Text).toBe("Stage 6/6 · Best 0:42.50 · Finished in 0:42.50")
+		expect(label:GetAttribute("BPId")).toBe("obby.hud.status")
+	end)
+end)

@@ -47,6 +47,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0033-party-web-builds.md](0033-party-web-builds.md): 0033: party builds are the real web export; freezes rebuild first
 - [0034-m5-engines-prelaunch.md](0034-m5-engines-prelaunch.md): 0034: M5 engines and pre-launch (engine adapter interface, Roblox toolchain, Steam, pre-launch)
 - [0035-roblox-toolchain.md](0035-roblox-toolchain.md): 0035: Roblox toolchain, mock layer and adapter (T-35)
+- [0036-roblox-kits.md](0036-roblox-kits.md): 0036: Roblox starter kits (T-36)
 - [0039-observability.md](0039-observability.md): 0039: observability
 - [0040-backups.md](0040-backups.md): 0040: backups and the restore drill
 - [0041-rate-limits.md](0041-rate-limits.md): 0041: one limiter in front of every route (T-41)
@@ -57,8 +58,10 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0049c-progress-note-gate.md](0049c-progress-note-gate.md): 0049c: CI requires each PR's own progress note
 - [0051-lane-disagreements.md](0051-lane-disagreements.md): 0051: lane disagreements: owners, then leader or vote
 - [0051b-live-conflicts.md](0051b-live-conflicts.md): 0051b: lane conflicts in the live party (T-51b)
+- [0051c-conflict-edge-cases.md](0051c-conflict-edge-cases.md): 0051c: conflict edge cases: undoable default picks, ownerless sides, restart (T-51c)
 - [0052-asset-licences.md](0052-asset-licences.md): 0052: asset licence classes and the library-first catalog
 - [0052b-licence-enforcement.md](0052b-licence-enforcement.md): 0052b: licence classes enforced at publish and remix; bring your own is private only
+- [0054-worker-eval.md](0054-worker-eval.md): 0054: measure workers with hidden verifiers before fixing them
 - [0054c-code-first-reviewer.md](0054c-code-first-reviewer.md): 0054c: code decides first, the reviewer judges per criterion
 - [0061-ui-design-system.md](0061-ui-design-system.md): 0061: design system and the Party Room shell
 - [0061b-room-codes-and-quick-replies.md](0061b-room-codes-and-quick-replies.md): 0061b: room codes and buddy quick replies

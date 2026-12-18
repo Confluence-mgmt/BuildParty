@@ -1,0 +1,12 @@
+{
+  "id": "ow-drone-slower",
+  "base": "open-world",
+  "kind": "tuning",
+  "mechanic": true,
+  "request": "the drones are way too fast, we can't get away. make them about half as fast",
+  "acceptance": [
+    { "text": "A drone chasing an explorer moves about half as fast as before", "evidence": "demo" },
+    { "text": "Drones still chase explorers who come near", "evidence": "demo" }
+  ],
+  "origin": "new (tuning, open-world kit)"
+}

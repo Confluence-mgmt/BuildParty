@@ -1,0 +1,11 @@
+{
+  "id": "arena-faster-hero",
+  "base": "arena",
+  "kind": "tuning",
+  "mechanic": true,
+  "request": "the swarm keeps catching us, can our heroes walk like 1.5x faster?",
+  "acceptance": [
+    { "text": "Holding a direction for one second moves the hero about 1.5 times as far as before", "evidence": "demo" }
+  ],
+  "origin": "new (tuning, batch 6 robot swarm style)"
+}

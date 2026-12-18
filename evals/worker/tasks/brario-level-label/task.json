@@ -1,0 +1,12 @@
+{
+  "id": "brario-level-label",
+  "base": "brario",
+  "kind": "ui",
+  "mechanic": false,
+  "request": "show which level we're on in the corner, like 'Level 1'",
+  "acceptance": [
+    { "text": "The HUD shows the current level number, 'Level 1' on the first level", "evidence": "shot" },
+    { "text": "It says 'Level 2' after moving to the next level", "evidence": "demo" }
+  ],
+  "origin": "batch 6 fox rooftops style (UI)"
+}

@@ -76,6 +76,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-33-m4-e2e.md](T-33-m4-e2e.md): T-33: M4 integration: publish, discover, remix, republish
 - [T-34-engine-adapter.md](T-34-engine-adapter.md): T-34: engine adapter interface (Godot first, no behaviour change)
 - [T-35-roblox-toolchain.md](T-35-roblox-toolchain.md): T-35: Roblox toolchain, smoke place and RobloxAdapter
+- [T-36-roblox-kits.md](T-36-roblox-kits.md): T-36: Roblox starter kits (obby, arena, tycoon)
 - [T-39-observability.md](T-39-observability.md): T-39: observability
 - [T-40-backups.md](T-40-backups.md): T-40: backups + restore drill
 - [T-41-rate-limits.md](T-41-rate-limits.md): T-41: rate-limit and abuse audit across all routes
@@ -87,8 +88,10 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-49c-progress-note-gate.md](T-49c-progress-note-gate.md): T-49c: CI requires each PR's own progress note; safe link rewrite
 - [T-51-lane-disagreements.md](T-51-lane-disagreements.md): T-51: lane disagreements follow the spec (owners, then leader or vote)
 - [T-51b-live-conflicts.md](T-51b-live-conflicts.md): T-51b: lane conflicts in the live party (Director + Board conflict card)
+- [T-51c-conflict-edge-cases.md](T-51c-conflict-edge-cases.md): T-51c: conflict-card edge cases (undoable default picks, ownerless sides, restart)
 - [T-52-asset-catalog.md](T-52-asset-catalog.md): T-52: free asset catalog + search and import tools (library first, no keys)
 - [T-52b-licence-enforcement.md](T-52b-licence-enforcement.md): T-52b: licence enforcement at publish and remix + bring your own assets
+- [T-54-worker-eval.md](T-54-worker-eval.md): T-54: worker eval suite (measure before spending)
 - [T-54c.md](T-54c.md): T-54c: "code decides" reviewer, calibrated on eval data
 - [UI-1-design-system.md](UI-1-design-system.md): UI-1: design system + Party Room shell
 - [UI-2-lobby-chat.md](UI-2-lobby-chat.md): UI-2: invite, lobby, buddy chat
