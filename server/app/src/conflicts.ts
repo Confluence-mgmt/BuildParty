@@ -30,7 +30,7 @@ import { ClaudeConflictRecommender, SpendMeter } from "../../agents/director/src
 import { partyScoped } from "../../budget/src/registry.ts";
 import {
   DEFAULT_CONFLICT_TIMEOUT_MS, DirectorResolver, ParkingLot,
-  type ConflictCardView, type ConflictCase, type ConflictPick, type ConflictQuestion, type DecisionRecord, type MergeQueue,
+  type ConflictCardView, type ConflictCase, type ConflictPick, type ConflictResolver, type ConflictQuestion, type DecisionRecord, type MergeQueue,
   type OwnerAnswer, type OwnerQuestion, type Outcome, type Parked, type PartyRules, type Recommender,
 } from "../../mergequeue/src/index.ts";
 
@@ -71,9 +71,16 @@ interface Waits {
 /** The newest cards the session shows (open ones first in line, then the last decided). */
 const MAX_CARDS = 6;
 const MAX_LINES = 6;
+/** Decisions kept in memory (undoable until forgotten); older ones live on in the history file. */
+const MAX_DECISIONS = 20;
 
 export class PartyConflicts {
   readonly resolver: DirectorResolver;
+  /** What the merge queue calls: the resolver, plus closing the card when a case fails. */
+  readonly director: ConflictResolver;
+  /** decision id -> the two owners (Undo rights outlive the card on screen). */
+  private readonly owners = new Map<string, string[]>();
+  private closed = false;
   readonly parking: ParkingLot;
   private readonly cards = new Map<string, ConflictCardView>();
   private readonly waits = new Map<string, Waits>();
@@ -115,6 +122,47 @@ export class PartyConflicts {
       timeoutMs,
       ...(this.o.now ? { now: this.o.now } : {}),
     });
+    this.director = {
+      resolve: (c) =>
+        this.resolver.resolve(c).catch((e: unknown) => {
+          this.failed(c, e);
+          throw e;
+        }),
+      maxDecisionMs: () => this.resolver.maxDecisionMs(),
+    };
+  }
+
+  /** A case that threw after its card went up: close the card so nobody waits on it. */
+  private failed(c: ConflictCase, e: unknown): void {
+    this.log(`case ${c.change.id} vs ${c.live.id} failed: ${(e as Error)?.message ?? e}`);
+    for (const [id, card] of this.cards) {
+      if (card.decided || card.stage === "undone" || card.sides[0]!.taskId !== c.change.id || card.sides[1]!.taskId !== c.live.id) continue;
+      this.release(id);
+      this.cards.delete(id);
+      this.lines.delete(`${c.change.id}\n${c.live.id}`);
+      this.resolver.dropCard(id);
+    }
+    this.o.notice?.(null, "warn", "The Director couldn't settle a clash between two lanes; that change goes back to its lane to be redone.", "conflict");
+    this.o.changed();
+  }
+
+  /** Ends every open question of a card (owners: either, leader: no pick, vote: closed). */
+  private release(cardId: string): void {
+    const w = this.waits.get(cardId);
+    if (!w) return;
+    for (const [, o] of w.owners) o.done("either");
+    w.owners.clear();
+    const l = w.leader;
+    w.leader = undefined;
+    l?.done(undefined);
+    w.vote?.done();
+    this.waits.delete(cardId);
+  }
+
+  /** The party's agents closed: open questions end now (the timeout still applies the Director's pick). */
+  close(): void {
+    this.closed = true;
+    for (const id of [...this.waits.keys()]) this.release(id);
   }
 
   // ---------------------------------------------------------------- session
@@ -163,7 +211,9 @@ export class PartyConflicts {
     // A new stage: the picks of the last one are done.
     if (was && was.stage !== view.stage) this.waits.get(view.id)?.answered.clear();
     this.cards.set(view.id, view);
+    if (view.decided) this.owners.set(view.decided.decisionId, view.sides.map((s) => s.ownerId).filter((x): x is string => !!x));
     if (view.decided || view.stage === "undone") this.waits.delete(view.id);
+
     // Forget old decided cards (the history file keeps every decision).
     const closed = [...this.cards.values()].filter((c) => c.decided || c.stage === "undone");
     for (const c of closed.slice(0, Math.max(0, closed.length - MAX_CARDS))) {
@@ -182,29 +232,21 @@ export class PartyConflicts {
   }
 
   /**
-   * A chat line from a member who is being asked: "mine", "theirs",
-   * "either", "mix" (or "keep Ana's"). False when it says none of those (the
-   * line goes to the buddy as usual).
+   * A chat line from a member who is being asked. Only a short, whole
+   * answer counts ("mine", "keep theirs", "either is fine", "the mix",
+   * "Ana's"); a question or a longer line goes to the buddy as usual, so
+   * chat never decides a clash by accident. Votes are card-only.
    */
   hear(memberId: string, text: string): boolean {
-    const t = text.toLowerCase();
-    const word = (re: RegExp) => re.test(t);
+    const pickOf = (card: ConflictCardView, side?: "change" | "live"): CardPick | undefined => answerOf(text, card, side);
     for (const [cardId, w] of this.waits) {
       const card = this.cards.get(cardId);
-      if (!card) continue;
+      if (!card || card.stage === "vote") continue;
       const owner = w.owners.get(memberId);
-      const sideOf = (who: "mine" | "theirs") => (who === "mine" ? owner?.side : owner?.side === "change" ? "live" : "change");
-      let pick: CardPick | undefined;
-      if (word(/\b(either|whatever|don'?t mind|do not mind|both fine|no preference)\b/)) pick = "either";
-      else if (word(/\b(mix|merged?|both|a bit of both)\b/) && card.options.some((x) => x.pick === "merged")) pick = "merged";
-      else if (owner && word(/\b(mine|my version|my one|keep my)\b/)) pick = sideOf("mine");
-      else if (owner && word(/\b(theirs|their version|their one|keep their)\b/)) pick = sideOf("theirs");
-      else {
-        const named = card.sides.find((s) => s.name && t.includes(s.name.toLowerCase()));
-        if (named && card.sides.filter((s) => t.includes(s.name.toLowerCase())).length === 1) pick = named.pick;
-      }
-      if (!pick) continue;
-      if (pick === "either" && !owner) continue;
+      const leader = w.leader?.id === memberId;
+      if (!owner && !leader) continue;
+      const pick = pickOf(card, owner?.side);
+      if (!pick || (pick === "either" && !owner)) continue;
       if (this.pick(memberId, cardId, pick).ok) return true;
     }
     return false;
@@ -251,10 +293,9 @@ export class PartyConflicts {
   /** One-tap Undo (`conflict-undo`): either owner, the host or the leader. */
   async undo(memberId: string, decisionId: string): Promise<{ ok: boolean; note?: string }> {
     const r = this.resolver.decisions.find((d) => d.id === decisionId);
-    if (!r) return { ok: false, note: "There is no such decision." };
+    if (!r) return { ok: false, note: "That decision is too old to undo (or the server restarted). Ask your buddy for the change instead." };
     const st = this.o.board();
-    const card = [...this.cards.values()].find((c) => c.decided?.decisionId === decisionId);
-    const owners = card ? card.sides.map((s) => s.ownerId) : [];
+    const owners = this.owners.get(decisionId) ?? [];
     if (!(owners.includes(memberId) || st.party.hostId === memberId || st.party.leaderId === memberId)) {
       return { ok: false, note: "Only the two owners, the host or the leader can undo this." };
     }
@@ -325,7 +366,7 @@ export class PartyConflicts {
 
   private askOwner(ownerId: string, q: OwnerQuestion, signal?: AbortSignal): Promise<OwnerAnswer> {
     // Someone who left (or never joined) can't answer: they don't mind.
-    if (!q.cardId || !this.isMember(ownerId)) return Promise.resolve("either");
+    if (!q.cardId || this.closed || !this.isMember(ownerId)) return Promise.resolve("either");
     const card = this.cards.get(q.cardId);
     const side = card?.sides.find((s) => s.taskId === q.mine.taskId && s.ownerId === ownerId)?.pick ?? (card?.sides[0]?.taskId === q.mine.taskId ? "change" : "live");
     const w = this.waitsFor(q.cardId);
@@ -342,7 +383,7 @@ export class PartyConflicts {
   }
 
   private askLeader(leaderId: string, q: ConflictQuestion, signal?: AbortSignal): Promise<ConflictPick | undefined> {
-    if (!this.isMember(leaderId)) return Promise.resolve(undefined);
+    if (this.closed || !this.isMember(leaderId)) return Promise.resolve(undefined);
     const w = this.waitsFor(q.cardId);
     return new Promise<ConflictPick | undefined>((resolve, reject) => {
       if (signal?.aborted) return reject(new Error("closed"));
@@ -357,6 +398,7 @@ export class PartyConflicts {
   }
 
   private vote(q: ConflictQuestion, voters: string[], signal?: AbortSignal): Promise<Record<string, ConflictPick>> {
+    if (signal?.aborted || this.closed) return Promise.resolve({});
     const card = this.cards.get(q.cardId);
     const w = this.waitsFor(q.cardId);
     const left = card ? card.deadlineAt - this.now() - 1000 : 0;
@@ -366,6 +408,7 @@ export class PartyConflicts {
       let timer: NodeJS.Timeout | undefined;
       const done = () => {
         clearTimeout(timer);
+        signal?.removeEventListener("abort", done);
         if (w.vote?.picks === picks) w.vote = undefined;
         resolve(Object.fromEntries(picks));
       };
@@ -386,6 +429,12 @@ export class PartyConflicts {
       this.log(`decision history: ${(e as Error).message}`);
     }
     this.log(`decision ${r.id}: kept ${r.pick} by ${r.by}${r.undoneAt ? " (undone)" : ""}`);
+    // Old decisions leave memory (the history file keeps them); they can't be undone after that.
+    const ds = this.resolver.decisions;
+    for (const d of ds.slice(0, Math.max(0, ds.length - MAX_DECISIONS))) {
+      this.resolver.forget(d.id);
+      this.owners.delete(d.id);
+    }
   }
 
   private isMember(id: string): boolean {
@@ -509,4 +558,27 @@ function conflictOptions(d: PartyConflictDeps, recommender: Recommender | undefi
     ...(d.voteMs !== undefined ? { voteMs: d.voteMs } : {}),
     ...(d.log ? { log: d.log } : {}),
   };
+}
+
+/** Filler around a short answer ("keep mine please!"). */
+const FILLER = /\b(please|pls|thanks|thank you|ok|okay|yes|yeah|yep|i'?d|i would|i want|i'?ll take|let'?s|keep|pick|go with|use|the|version|one|it'?s|is)\b/g;
+
+/**
+ * A short whole answer to "yours, theirs, mix or either?", or undefined.
+ * `side` is the asked owner's side (mine/theirs need it).
+ */
+export function answerOf(text: string, card: Pick<ConflictCardView, "sides" | "options">, side?: "change" | "live"): CardPick | undefined {
+  const t = text.toLowerCase().trim();
+  if (!t || t.includes("?") || t.length > 60) return undefined;
+  const either = /^(either|either (one|is|are) fine|whatever|i don'?t mind|don'?t mind|do not mind|no preference|both (are )?(fine|ok|okay|good)|both work|fine either way|up to them|you pick)[.! ]*$/;
+  if (either.test(t.replace(/\b(please|thanks)\b/g, "").trim())) return "either";
+  const core = t.replace(/[.,!']/g, (m) => (m === "'" ? "'" : " ")).replace(FILLER, " ").replace(/\s+/g, " ").trim();
+  if (/^(mix|merged?|the mix|both|a bit of both|mix of both|(the )?director'?s mix)$/.test(core)) return card.options.some((o) => o.pick === "merged") ? "merged" : undefined;
+  if (side && /^(mine|my|my own|my change|me)$/.test(core)) return side;
+  if (side && /^(theirs|their|their change|them)$/.test(core)) return side === "change" ? "live" : "change";
+  const named = card.sides.filter((s) => {
+    const n = s.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`^${n}('?s)?$`).test(core);
+  });
+  return named.length === 1 ? named[0]!.pick : undefined;
 }

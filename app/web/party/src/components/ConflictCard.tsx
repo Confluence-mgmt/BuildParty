@@ -41,6 +41,8 @@ export interface ConflictCardProps {
   me?: string;
   /** Leader mode: the leader's id. */
   leaderId?: string;
+  /** T-51b: the host (may Undo, like the owners and the leader). */
+  hostId?: string;
   /** The viewer's pick so far (owners and voters), to show it as chosen. */
   myPick?: ConflictPick | "either";
   onPick: (cardId: string, pick: ConflictPick | "either") => void;
@@ -81,7 +83,7 @@ const BY: Record<string, string> = {
   "clean-merge": "the Director (no overlap)",
 };
 
-export function ConflictCard({ card, me, leaderId, myPick, onPick, onUndo, now = Date.now() }: ConflictCardProps) {
+export function ConflictCard({ card, me, leaderId, hostId, myPick, onPick, onUndo, now = Date.now() }: ConflictCardProps) {
   const id = useId();
   const open = card.stage === "asking-owners" || card.stage === "leader" || card.stage === "vote";
   const mayPick = open && canPick(card, me, leaderId);
@@ -169,7 +171,7 @@ export function ConflictCard({ card, me, leaderId, myPick, onPick, onUndo, now =
             Kept <strong>{kept?.label ?? card.decided.pick}</strong>, decided by {BY[card.decided.by] ?? card.decided.by}: {card.decided.why}.
           </p>
           <p className="hint">Nothing is lost: the other version is parked, and its owner's buddy can turn it into a new task.</p>
-          {card.decided.undoable && (
+          {card.decided.undoable && (!me || me === hostId || me === leaderId || card.sides.some((s) => s.ownerId === me)) && (
             <button type="button" onClick={() => onUndo(card.decided!.decisionId)}>
               Undo
             </button>

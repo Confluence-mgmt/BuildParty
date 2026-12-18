@@ -225,6 +225,24 @@ export class DirectorResolver implements ConflictResolver {
     }
   }
 
+  /**
+   * T-51b: drops a decision from memory (its record, case and card). A live
+   * party calls it for old decisions, so a long party does not keep every
+   * case's file bytes; the forgotten decision can no longer be undone.
+   */
+  forget(decisionId: string): void {
+    const i = this.decisions.findIndex((d) => d.id === decisionId);
+    if (i >= 0) this.decisions.splice(i, 1);
+    this.cases.delete(decisionId);
+    for (const [id, c] of this.cards) if (c.decided?.decisionId === decisionId) this.cards.delete(id);
+  }
+
+  /** Drops a card that never got a decision (its case failed). */
+  dropCard(cardId: string): void {
+    const c = this.cards.get(cardId);
+    if (c && !c.decided) this.cards.delete(cardId);
+  }
+
   /** The longest a case can take (the queue waits at least this long). */
   maxDecisionMs(): number {
     return this.o.party?.().timeoutMs ?? this.o.timeoutMs ?? DEFAULT_CONFLICT_TIMEOUT_MS;

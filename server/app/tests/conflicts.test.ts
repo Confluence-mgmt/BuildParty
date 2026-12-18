@@ -16,7 +16,7 @@ import { after, before, test } from "node:test";
 import type { ConflictCard, Session } from "@buildparty/protocol";
 import type { HarnessCall, HarnessOutcome, HarnessRunner } from "../../agents/producer/src/adapter.ts";
 import { partyAgents, PartyAgents } from "../src/agents.ts";
-import { excerpts } from "../src/conflicts.ts";
+import { answerOf, excerpts, PartyConflicts } from "../src/conflicts.ts";
 import { LiveWorlds } from "../src/live.ts";
 import { createPartyServer, type PartyServer } from "../src/server.ts";
 import { Friend, postJson, sleep, testConfig, until } from "./helpers.ts";
@@ -147,6 +147,12 @@ test("both owners agree: the card reaches both owners (and Cy), their pick appli
   // Cy can't pick yet.
   p.cy.f.send({ type: "conflict-pick", cardId: c.id, pick: "live" });
   await p.cy.f.lastNotice("not-allowed");
+  // Ordinary chat never decides: a question naming the other friend is not an answer.
+  p.ben.f.send({ type: "chat-to-buddy", text: "what did Ana change?" });
+  p.ben.f.send({ type: "chat-to-buddy", text: "I like bananas and my own ideas" });
+  await sleep(300);
+  assert.equal(p.ben.session?.conflicts?.at(-1)?.stage, "asking-owners");
+  assert.deepEqual(p.ben.session?.conflicts?.at(-1)?.answered, []);
   // Ana taps "Keep theirs" on the card; Ben answers his buddy in chat.
   p.ana.f.send({ type: "conflict-pick", cardId: c.id, pick: "change" });
   await until(() => p.seats.every((s) => s.session?.conflicts?.at(-1)?.answered.includes(p.ana.id)), "Ana answered");
@@ -260,4 +266,58 @@ test("excerpts: each side's changed lines and what they replaced", () => {
     files: [{ path: "p.gd", base: b("x\nconst S := 1\n"), live: b("x\nconst S := 2\n"), change: b("x\nconst S := 3\n") }, { path: "i.png", base: b("\0png"), live: b("\0a"), change: b("\0b") }],
   });
   assert.deepEqual(e, { change: "const S := 3", live: "const S := 2", before: "const S := 1" });
+});
+
+test("answerOf: only short whole answers count", () => {
+  const card = {
+    sides: [{ pick: "change" as const, name: "Ben", title: "S", taskId: "a" }, { pick: "live" as const, name: "Ana", title: "F", taskId: "b" }],
+    options: [{ pick: "change" as const, label: "x" }, { pick: "live" as const, label: "y" }],
+  };
+  const merged = { ...card, options: [...card.options, { pick: "merged" as const, label: "m" }] };
+  assert.equal(answerOf("mine please", card, "change"), "change");
+  assert.equal(answerOf("Keep theirs!", card, "change"), "live");
+  assert.equal(answerOf("either is fine", card, "change"), "either");
+  assert.equal(answerOf("both are fine", merged, "change"), "either", "'both are fine' means either, not the mix");
+  assert.equal(answerOf("the mix", merged, "live"), "merged");
+  assert.equal(answerOf("the mix", card, "live"), undefined, "no mix offered");
+  assert.equal(answerOf("Ana's", card), "live");
+  assert.equal(answerOf("keep Ana's version", card), "live");
+  assert.equal(answerOf("what did Ana change?", card, "change"), undefined);
+  assert.equal(answerOf("banana", card, "change"), undefined);
+  assert.equal(answerOf("is mine better", card, "change"), undefined);
+  assert.equal(answerOf("tell the director thanks", card, "change"), undefined);
+});
+
+test("a long party: old decisions leave memory (history keeps them); a failed case closes its card", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-conflicts-unit-"));
+  const board = { party: { id: "p", mode: "everyone", hostId: "h" }, members: [{ id: "h", name: "Hal" }], lanes: [], tasks: [], cards: [], claims: [], status: [] };
+  let changed = 0;
+  const notices: string[] = [];
+  const pc = new PartyConflicts({ board: () => board as never, say: () => undefined, changed: () => void changed++, queue: () => undefined, dir, timeoutMs: 2000, notice: (_m, _l, t) => notices.push(t) });
+  const b = (x: string) => Buffer.from(`extends Node\nconst S := ${x}\n`);
+  const kase = (i: number) => ({
+    change: { id: `c${i}`, laneId: "a", ownerId: "gone1", title: `C${i}` },
+    live: { id: `l${i}`, laneId: "b", ownerId: "gone2", title: `L${i}` },
+    files: [{ path: "p.gd", base: b("1"), live: b("2"), change: b("3") }],
+  });
+  // Owners who are not in the party don't mind: each case is decided at once.
+  for (let i = 0; i < 25; i++) await pc.director.resolve(kase(i));
+  assert.equal(pc.resolver.decisions.length, 20);
+  assert.ok(pc.resolver.cards.size <= 20);
+  assert.equal(pc.decisions().length, 25, "the history file keeps every decision");
+  assert.ok(pc.session().length <= 6);
+  // A case that throws after its card is up: the card goes, nobody waits on it.
+  const real = pc.resolver.resolve.bind(pc.resolver);
+  let seen = false;
+  pc.resolver.resolve = async (c) => {
+    (pc as unknown as { onCard: (v: unknown) => void }).onCard({ id: "conflict-x", text: "t", files: ["p.gd"], sides: [{ pick: "change", name: "A", title: "A", taskId: c.change.id }, { pick: "live", name: "B", title: "B", taskId: c.live.id }], options: [{ pick: "change", label: "a" }, { pick: "live", label: "b" }], recommended: "live", recommendedWhy: "w", stage: "asking-owners", deadlineAt: Date.now() + 1000 });
+    seen = pc.session().some((x) => x.id === "conflict-x");
+    throw new Error("disk full");
+  };
+  await assert.rejects(pc.director.resolve(kase(99)), /disk full/);
+  assert.ok(seen, "the card was up");
+  assert.ok(!pc.session().some((c) => c.id === "conflict-x"));
+  assert.ok(notices.some((n) => /couldn't settle/.test(n)));
+  pc.resolver.resolve = real;
+  pc.close();
 });

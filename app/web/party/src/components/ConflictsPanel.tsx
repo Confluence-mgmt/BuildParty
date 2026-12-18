@@ -30,6 +30,7 @@ export function ConflictsPanel({
           card={c}
           me={me}
           leaderId={leaderId}
+          hostId={board.party.hostId}
           myPick={mine[`${c.id}:${c.stage}`]}
           now={now}
           onPick={(cardId, pick) => {

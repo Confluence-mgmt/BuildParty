@@ -180,6 +180,17 @@ All mocked. No live model run.
   Director's call-out lane, not the losing owner's lane) and works from the
   owner's words, not the parked files.
 - The timeout is a server setting, not yet a host control in the app.
+- Undo does not survive a server restart: the decisions live in memory
+  (parked versions and `decisions.jsonl` are on disk). A party keeps its last
+  20 decisions in memory; older ones can't be undone.
+- Chat answers are short whole replies only ("mine", "keep theirs", "either
+  is fine", "the mix", "Ana's"); a question or a longer line goes to the
+  buddy, and votes are card-only, so ordinary chat never decides a clash.
+- A case that fails after its card is up (a disk error) closes the card with
+  a notice; the change goes back to its worker.
+- `conflicts.test.ts` checks that all three Boards show the same live
+  version; the patch reaching running Godot clients is covered by the world
+  e2e (`server/app/tests/world-e2e`), not here (no Godot in this test).
 - The conflict messages are additive inside protocol version 3 (no bump, so
   it does not clash with T-50's version 4).
 

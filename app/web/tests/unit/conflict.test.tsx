@@ -117,4 +117,12 @@ describe("T-51 conflict card", () => {
     await userEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ type: "conflict-undo", decisionId: "decision-9" }));
   });
+
+  it("T-51b: Undo shows only to the owners, the host and the leader", () => {
+    const c = card({ stage: "timed-out", decided: { pick: "live", by: "timeout", why: "time ran out", decisionId: "d9", undoable: true } });
+    const { rerender } = render(<ConflictCard card={c} me="cy" hostId="ana" onPick={vi.fn()} onUndo={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    rerender(<ConflictCard card={c} me="cy" hostId="cy" onPick={vi.fn()} onUndo={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Undo" })).toBeInTheDocument();
+  });
 });

@@ -340,7 +340,7 @@ export class PartyAgents implements BuddyGateway {
       partyId: this.partyId,
       live,
       inner,
-      director: this.conflicts.resolver,
+      director: this.conflicts.director,
       workDir: join(this.deps.config.gamesDir, "..", "queue", this.partyId),
       ...(godot ? { godot } : {}),
       kind: (call) => (this.callouts?.list().some((c) => c.taskId === call.taskId) ? "callout" : "feature"),
@@ -536,6 +536,7 @@ export class PartyAgents implements BuddyGateway {
     this.offLive?.();
     if (this.ticker) clearInterval(this.ticker);
     this.director?.close();
+    this.conflicts.close();
     await this.hub.close();
   }
 
