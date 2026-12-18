@@ -304,4 +304,20 @@ describe("tycoon rejoin", function()
 		t.g.leave(list[1])
 		expect(t.g.plotOf(late2)).toBe(1)
 	end)
+
+	it("does not hold the user's session when a join breaks before the player is added", function()
+		local t = setup()
+		local fromData = t.Game.fromData
+		t.Game.fromData = function()
+			error("broken save data")
+		end
+		local first = player("ana", 1)
+		t.g.join(first)
+		t.Game.fromData = fromData
+		expect(t.g.plotOf(first)).toBeNil()
+		local again = player("ana", 1)
+		t.g.join(again)
+		expect(t.g.plotOf(again)).toBe(1)
+		expect(again:GetAttribute("SaveOk")).toBe(true)
+	end)
 end)

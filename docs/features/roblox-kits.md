@@ -86,8 +86,8 @@ make roblox-test                              # every place + adapter tests (CI 
 Specs per kit: obby 44 (checkpoint order, timer, best times, leaderboard,
 course ids, jump reach, game and save flow, rejoins, HUD), arena 50 (round state machine, score
 and ranking, combat rules, layout and tool ids, game flow with kills, assists, winner,
-saves, rejoins, HUD), tycoon 41 (economy, plots, plot instances, game flow with
-saves, migration, rebirth, rejoins, plot hand-over, full server, HUD); each count includes the 9
+saves, rejoins, HUD), tycoon 42 (economy, plots, plot instances, game flow with
+saves, migration, rebirth, rejoins, plot hand-over, a broken join, full server, HUD); each count includes the 9
 shared `Save` specs and the 7 shared `Sessions` specs.
 
 ## Limits

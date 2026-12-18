@@ -105,11 +105,12 @@ step_format() { [ ${#SOURCES[@]} -eq 0 ] || "$BIN/stylua" --check --config-path 
 # luau-lsp reports type errors only in files that opt in, so the analyze
 # step makes the opt-in mandatory (T-35b): every non-spec .lua/.luau file
 # starts with --!strict and has no other mode comment, and the game carries
-# no .luaurc/.robloxrc (which can set nocheck or typeErrors=false).
+# no .luaurc/.robloxrc/.config.luau (which can set nocheck, typeErrors=false
+# or extra globals).
 # Specs may stay nonstrict: the project step keeps them out of the place.
 strict_ok() {
   local bad=0 f first rcs
-  rcs=$(find . \( -name .luaurc -o -name .robloxrc \) -print)
+  rcs=$(find . \( -name .luaurc -o -name .robloxrc -o -name .config.luau \) -print)
   if [ -n "$rcs" ]; then echo "a game may not carry its own Luau config (type checking is BuildParty's):"; echo "$rcs"; bad=1; fi
   for f in "${SOURCES[@]}"; do
     case "$f" in *.spec.lua|*.spec.luau) continue ;; esac

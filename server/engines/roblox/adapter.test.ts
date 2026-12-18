@@ -387,6 +387,7 @@ describe("Roblox toolchain on real tools", { skip: !runtime && "runtime checks o
       ["strict-then-nocheck", (dir) => writeFileSync(join(dir, "src/shared/Loose.luau"), '--!strict\n--!nocheck\nlocal x: number = "nope"\nreturn x\n')],
       ["luaurc", (dir) => writeFileSync(join(dir, ".luaurc"), '{"languageMode": "nocheck"}\n')],
       ["nested-luaurc", (dir) => writeFileSync(join(dir, "src/shared/.luaurc"), '{"typeErrors": false}\n')],
+      ["config-luau", (dir) => writeFileSync(join(dir, ".config.luau"), 'return { luau = { globals = { "undefinedThing" } } }\n')],
     ];
     for (const [name, make] of cases) {
       const dir = copy(`strict-${name}`);

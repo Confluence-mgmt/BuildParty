@@ -37,7 +37,7 @@ make roblox-test                             # every place + the adapter's tests
 - Type checks are strict for every game file (T-35b): the analyze step
   fails any non-spec `.lua`/`.luau` file whose first line is not
   `--!strict` (or that also has `--!nocheck`/`--!nonstrict`), and any
-  `.luaurc` or `.robloxrc` in the game. Specs may stay nonstrict, so the
+  `.luaurc`, `.robloxrc` or `.config.luau` in the game. Specs may stay nonstrict, so the
   project step refuses a spec file that Rojo would build into the place
   (keep specs in `tests/`).
 - `mock/roblox.luau`: the mock layer.

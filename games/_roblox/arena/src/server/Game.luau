@@ -139,7 +139,17 @@ function Game.new(deps: Deps): ArenaGame
 			return
 		end
 		sessions.enter(player.UserId, player, function()
-			start(player)
+			local ok, err = pcall(start, player)
+			if not ok then
+				-- A join that broke before the player was added must not hold
+				-- the user's session, or every later rejoin would wait forever.
+				warn("join failed for " .. player.Name .. ": " .. tostring(err))
+				joining[player] = nil
+				if not players[player] then
+					deps.save.release(player.UserId)
+					sessions.finish(player.UserId, player)
+				end
+			end
 		end)
 	end
 

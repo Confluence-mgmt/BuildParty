@@ -29,6 +29,6 @@ Status: accepted (T-35b). Fixes the spot-check of PR 92 (T-35) and PR 100
   once before any spec runs, because Lune's `fs` calls may yield.
 - **Strict types are mandatory, not opt-in.** luau-lsp only reports type
   errors in `--!strict` files, so analyze now requires that header on every
-  non-spec file and refuses a game `.luaurc`/`.robloxrc` (which can turn
-  checking or type errors off). Specs may stay nonstrict, so a spec file
+  non-spec file and refuses a game `.luaurc`, `.robloxrc` or `.config.luau` (which can
+  turn checking or type errors off, or declare globals). Specs may stay nonstrict, so a spec file
   may not be built into the place.

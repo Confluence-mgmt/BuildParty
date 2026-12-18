@@ -41,7 +41,7 @@ file, with no Roblox account or Studio.
   used to end Lune with exit 0 before any summary; each test now runs in
   its own coroutine and an unfinished one fails); the analyze step refuses
   any non-spec `.lua`/`.luau` file whose first line is not `--!strict` (or
-  that also carries `--!nocheck`/`--!nonstrict`) and any `.luaurc` or
+  that also carries `--!nocheck`/`--!nonstrict`) and any `.luaurc`, `.config.luau` or
   `.robloxrc`, since luau-lsp reports type errors only in strict files; and
   the project step refuses spec files that Rojo would build into the place.
   Each spec file gets a freshly loaded mock layer. A failed export names
@@ -70,7 +70,7 @@ file, with no Roblox account or Studio.
   libraries; the export is a real `.rbxl`). T-35b adds: a yielding spec
   (in a test, at load, or in an error's `__tostring`) fails test, build
   and export; the result file is required; a file without `--!strict`,
-  with `--!nocheck`, or a `.luaurc` fails analyze; a spec inside the place
+  with `--!nocheck`, or a `.luaurc` or `.config.luau` fails analyze; a spec inside the place
   fails project; one spec cannot change the mocks for the next; a failed
   export names its steps; export works through a symlinked folder name;
   `newGame` keeps a nested `build/` folder.
