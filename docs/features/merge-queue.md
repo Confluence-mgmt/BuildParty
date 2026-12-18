@@ -82,11 +82,64 @@ const director = new DirectorResolver({
 // Rework offer accepted: queue.restore(director.parking.recover(parkedId, "rework"))
 ```
 
-Not wired into the live party server yet: `server/app/src/queue.ts` builds its
-queue without a Director, so in a real party a clash still goes back to the
-worker (`rework`, nothing dropped). Plugging the hooks above in belongs with
-T-47's party-to-harness wiring; the buddy message type and the Board protocol
-card are part of that.
+### In a live party (T-51b)
+
+Since T-51b every party runs these rules. `server/app/src/conflicts.ts`
+(`PartyConflicts`) is the party's `DirectorResolver`; `PartyAgents`
+(`server/app/src/agents.ts`) makes one per party and hands it to the game's
+merge queue (`queuedRunner({ director })` in `server/app/src/queue.ts`; the
+queue outlives a party's agents, so it always asks the newest owner party's
+Director).
+
+1. **The card.** The Director's view goes to every friend as the session's
+   `conflicts` (protocol `ConflictCard`): who wants what, each side's changed
+   lines (`lines`) and the lines both started from (`before`) as the before
+   and after, the options (the Director's merged version as a third one when
+   it offers it), its pick and reason, the countdown (`deadlineAt`), who may
+   pick now (`waitingFor`) and who already has (`answered`). The Board shows
+   it on top (`ConflictsPanel` + `ConflictCard`), phone first: sides stack,
+   48 px buttons, no sideways scroll.
+2. **Owners.** Each owner's own buddy asks them in chat. They answer on the
+   card (`conflict-pick`: change, live, merged, either) or in chat ("mine",
+   "theirs", "either", "mix", or a friend's name). An owner who left counts
+   as "either".
+3. **Leader mode.** The leader's buddy asks; only the leader can pick.
+4. **Everyone and inspire mode.** A quick vote on the card. Picks stay hidden
+   until the decision (the card only says how many voted); a voter may change
+   their vote; it closes when every member has voted, after 60 s, or 1 s
+   before the timeout, whichever is first.
+5. **Timeout** (`BP_CONFLICT_TIMEOUT_MS`, default 3 min; `AgentDeps.conflicts`
+   in tests): the Director's pick applies, a Board notice says "One tap
+   undoes it", and the card shows Undo. Either owner, the host or (in
+   leader mode) the leader may tap it; a second tap while an undo runs is
+   told it is already on its way (`conflict-undo`): the parked version goes back through
+   the game's queue (`queue.restore`, rebased and gated, then T-20's live
+   patch).
+6. **Apply.** The queue applies the decision (writes the kept version, puts
+   it live, the Board's queue line says so); nothing in `conflicts.ts` writes
+   the game folder. A decision that keeps the waiting change (or a merge) is
+   final only once that change is live (`DirectorResolver` `untilLive`,
+   `ConflictResolver.settled(decisionId, how)`, called by the queue once per
+   decision): only then the history line, the notice, Undo and the loser's
+   rework offer (an Undo tap before that is told to wait). If the kept
+   change fails its gates or the world refuses it (`failed`), the record
+   says so, the card says the game kept what it had, the live side's parked
+   copy is marked back, and the failed change is parked and offered to its
+   own owner as a rework. If it leaves another way (`withdrawn`: a newer
+   change for the task, back to its worker, decided again, or the queue
+   stopped waiting) the record says it was set aside and nobody is offered a
+   rework (spot-check of PR 77).
+7. **Rework.** The losing owner's buddy offers to rework the parked version:
+   a call-out from that owner ("Rework my version ..."), so the buddy asks
+   yes or no and a yes makes a lane task (T-21's path).
+8. **History.** Every decision (and its undo) is a line in the party's
+   `conflicts/<partyId>/decisions.jsonl` next to its parking lot
+   (`conflicts/<partyId>/parked/`, survives a restart);
+   `PartyConflicts.decisions()` reads it back.
+9. **The Director's pick** is Opus (`ClaudeConflictRecommender`) when the
+   party runs live models, on the party's usage meter (`partyScoped`, 3% of
+   the party's usage, at least $0.50). Fake and no-model parties keep the
+   live version.
 
 ## How to test it
 
@@ -101,6 +154,17 @@ card are part of that.
 - `make web-test`: `tests/unit/conflict.test.tsx` (the card: owners, then
   leader, then vote; countdown; Undo).
 - `make producer-test`: the spec's edge-case row test (leader mode).
+- `make app-test`: `server/app/tests/conflicts.test.ts` (T-51b): three friends
+  on the real party server, real merge queue, scripted lanes on the same line:
+  the card reaches both owners and the third friend; owners agree (one on the
+  card, one in chat); leader mode; everyone-mode vote with hidden picks;
+  timeout, then Undo by an owner (and refused for a non-owner); the loser
+  parked and offered as a rework task; all three Boards show the same live
+  version; every server message fits the protocol.
+- `make web-test`: `tests/unit/conflict.test.tsx` (lines, `waitingFor`, the
+  panel's messages) and Playwright `tests/e2e/conflict.spec.ts` (the card at
+  360 px against the mock server: fits, 48 px buttons, one-tap picks;
+  screenshots in `docs/screenshots/T-51b/`).
 
 All mocked. No live model run.
 
@@ -119,8 +183,43 @@ All mocked. No live model run.
   12,000 characters, and it goes through every gate like any change.
 - Votes are counted per member; a vote from someone outside the party is
   ignored.
+- Live party (T-51b): no demo frames yet; the card shows each side's changed
+  lines instead (`frames` is the hook for T-08c's demo frames).
+- The recipe page does not read the decision history yet (it is in the
+  party's data folder, not in the game's `.buildparty/`, because the merge
+  queue is the game folder's only writer).
+- The rework offer is a call-out, so it routes like one (usually the
+  Director's call-out lane, not the losing owner's lane) and works from the
+  owner's words, not the parked files.
+- The timeout is a server setting, not yet a host control in the app.
+- Undo does not survive a server restart: the decisions live in memory
+  (parked versions and `decisions.jsonl` are on disk). A party keeps its last
+  20 decisions in memory; older ones can't be undone.
+- The parking lot keeps every parked version's files in memory for the
+  life of the party (and on disk); a very long party grows by one or two
+  parked versions per real clash.
+- When the party's agents close (server shutdown), open cases are not
+  decided for anyone: questions are dropped and the case ends on its
+  timeout (the Director's pick, undoable) or with the shutdown.
+- Chat answers are short whole replies only ("mine", "keep theirs", "either
+  is fine", "the mix", "Ana's"); a question or a longer line goes to the
+  buddy, and votes are card-only, so ordinary chat never decides a clash.
+- A case that fails after its card is up (a disk error) closes the card with
+  a notice; the change goes back to its worker.
+- `conflicts.test.ts` checks that all three Boards show the same live
+  version; the patch reaching running Godot clients is covered by the world
+  e2e (`server/app/tests/world-e2e`), not here (no Godot in this test).
+- The conflict messages are additive inside protocol version 3 (no bump, so
+  it does not clash with T-50's version 4).
 
 ## Borrowed from
+
+- The card (T-51b): file claims and who-owns-what from Summer Engine's
+  Board; hidden votes with a shared countdown and a reveal from Figma and
+  FigJam's voting sessions; "yours, theirs, or both" with both sides' lines
+  next to each other from git merge-conflict tools such as GitHub's web
+  conflict resolver and VS Code's merge editor ("Accept current / incoming /
+  both").
 
 - The three-way, separate-hunks merge is T-23's `merge3` (line LCS).
 - "Owners, then leader or vote" is the spec's rule; the vote reuses the

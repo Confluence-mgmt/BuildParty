@@ -51,8 +51,10 @@ lane owners; if they disagree, the leader decides (leader mode) or the group
 votes (everyone mode). If nobody decides before the host's timeout, the
 Director's pick applies and one tap undoes it. The losing version is parked,
 never dropped ([decision 0051](decisions/0051-lane-disagreements.md),
-[feature page](features/merge-queue.md)). Not yet wired into the live party
-server (T-47).
+[feature page](features/merge-queue.md)). Every live party runs it since
+T-51b: `server/app/src/conflicts.ts` is the party's Director for its game's
+queue, owners answer through their buddy or the Board card, and the card is
+the session's `conflicts` ([decision 0051b](decisions/0051b-live-conflicts.md)).
 
 ## Where things run
 

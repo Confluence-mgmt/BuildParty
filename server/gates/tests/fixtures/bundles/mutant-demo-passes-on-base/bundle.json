@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "id": "mutant-demo-passes-on-base",
+  "task": "The player can double jump",
+  "acceptance": [
+    {
+      "text": "The player can double jump",
+      "evidence": [
+        "demo:player leaves the ground"
+      ]
+    }
+  ],
+  "styleBible": "# Style bible\n\nMood: muted, calm, night. Low saturation, nothing neon.\n\nPalette (use only these):\n- #1c2138 night navy (background)\n- #ff8c1a ember orange (the player)\n- #e6e6e6 soft grey (text)\n",
+  "frames": [
+    {
+      "file": "frames/1.png",
+      "label": "frame 1",
+      "source": "play"
+    }
+  ],
+  "demo": {
+    "results": [
+      {
+        "label": "player leaves the ground",
+        "ok": true,
+        "detail": "y moved -120"
+      }
+    ]
+  },
+  "mutant": {
+    "baseAllPass": true,
+    "handsOffSame": false
+  },
+  "errors": [],
+  "label": {
+    "verifier": false,
+    "why": "the demo checks something the unchanged game already does"
+  }
+}
