@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { checkPartyProject, godotEnv } from "../../gamehost/src/godot-env.ts";
 import { runGodot } from "../../sandbox/src/run.ts";
+import { importCheckModels, issueText } from "../../sandbox/src/world-models.ts";
 import { hash } from "./diff.ts";
 
 export const PATCH_PRESET = "bp-patch";
@@ -63,12 +64,21 @@ function nextPresetIndex(cfg: string): number {
  * Runs Godot as an editor (import, export) on a party's game. T-26b: the game
  * folder is checked for editor code first (plugins, @tool, GDExtension), and
  * Godot gets an allowlisted env in a private HOME, never the app's secrets.
+ * T-26f: its 3D models pass the licence and pre-check (inside
+ * checkPartyProject) and a sandboxed import of their own first, so a base
+ * build and a live patch take the same path.
  */
-function run(godot: string, args: string[], logFile: string, timeoutMs: number, gameDir: string): Promise<number> {
+async function run(godot: string, args: string[], logFile: string, timeoutMs: number, gameDir: string): Promise<number> {
   const safe = checkPartyProject(gameDir);
   if (!safe.ok) {
     writeFileSync(logFile, `${safe.reason}\n`);
-    return Promise.reject(new Error(safe.reason));
+    throw new Error(safe.reason);
+  }
+  const models = await importCheckModels(godot, gameDir);
+  if (!models.ok) {
+    const reason = `${models.issues.length === 1 ? "A 3D model" : `${models.issues.length} 3D model files`} can't go into the world: ${models.issues.map(issueText).join(" ")}`;
+    writeFileSync(logFile, `${reason}\n`);
+    throw new Error(reason);
   }
   const genv = godotEnv();
   return new Promise<number>((resolve) => {

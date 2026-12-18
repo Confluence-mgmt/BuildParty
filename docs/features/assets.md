@@ -113,6 +113,42 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   ordinary file, so unreadable ones are still refused. Decision
   [0052c](../decisions/0052c-models-and-hash-bound-licences.md).
 
+### 3D models in live party worlds (T-26f)
+
+- **What goes in.** A `.glb` or `.gltf` (and the `.bin` it loads) runs in a
+  party's live world when T-52c's licence report accepts that exact file
+  and its class fits the world: library models (sidecar or manifest line,
+  bound by sha256) everywhere; a friend's upload, Fab, Mixamo or paid
+  models (class C) and "unverified, from file metadata" CC0 only in a
+  private world (party worlds are members only, so they are private);
+  class X, a CC-BY model missing its credit, and unknown models never.
+  A renamed, moved upload with its sidecar deleted is still caught by its
+  hash in the ledger.
+- **Checked before Godot opens it** (`server/sandbox/src/world-models.ts`,
+  called by `checkPartyProject` before every import, export and patch):
+  GLB header and chunks, JSON, buffers, views and accessors inside their
+  data, node tree without loops, and the limits below. A `.gltf` may load
+  only `data:` uris or its own files in its own folder: `http(s)`, other
+  schemes, `res://` and `../` are refused.
+- **Imported alone in the sandbox first.** The allowed models are imported
+  in a scratch project through T-26c's launcher (kind `import`: no network,
+  memory cap, timeout). An importer crash or hang is killed in there and
+  the model refused; the world is not touched. Each model's bytes are
+  imported once per server (cached).
+- **Live patches** (T-20) take the same path: `buildPack` and `importGame`
+  run both checks before Godot.
+- **Refusals** name the model and the fix, in T-52c's words: "swap it for a
+  free library model", "keep the game private", "this file looks damaged",
+  or "swap it for a smaller model".
+- **Limits** (env, defaults): `BP_MODEL_MAX_MB` 25 per model with its
+  files, `BP_WORLD_MODELS_MAX_MB` 150 per world, `BP_MODEL_MAX_NODES` 5000,
+  `BP_MODEL_MAX_MESHES` 5000, `BP_MODEL_MAX_VERTICES` 2,000,000,
+  `BP_MODEL_MAX_TEXTURE` 4096 (longest side), `BP_MODEL_MAX_IMAGES` 64,
+  `BP_MODEL_IMPORT_TIMEOUT_S` 120, `BP_MODEL_IMPORT_MEMORY_MB` 1024.
+- Screenshot (library fixtures imported and rendered in a world):
+  `docs/screenshots/T-26f/models-in-world.png`. Decision
+  [0026f](../decisions/0026f-world-models.md).
+
 ## How it works
 
 1. `npm run catalog -- build` (in `server/assets`) reads
@@ -191,6 +227,21 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   malformed GLBs refused without a throw; embedded pictures checked once;
   ledger by hash for any file type, X over C, torn lines; sidecar rules;
   `.gltf` with its `.bin`).
+- T-26f, in `make sandbox-test` and `make livereload-test` (dry, $0):
+  `server/sandbox/tests/world-models.test.ts` (CC0 library GLB and glTF
+  with `.bin` allowed; bad magic, chunk past the end, broken JSON, 100k
+  nodes, accessor past its buffer, looping node tree refused and Godot never
+  started; vertex, node, picture and size limits; laundered upload refused
+  in a public world, allowed in a private one; unknown, NC, unverified and
+  orphan `.bin`; http, `//`, `res://`, `../` and escaped `../` uris;
+  Godot's own scene `.import` allowed, ones naming code refused),
+  `server/sandbox/tests/godot/world-models.test.ts` (real Godot: import in
+  the sandbox, Godot's `.import` passes the check, a world instantiates the
+  barrel; a crashing and a hanging importer are stopped in the sandbox
+  while another world keeps ticking), `server/livereload/tests/models.test.ts`
+  (live patch and base build refuse before Godot) and
+  `server/livereload/tests/godot/models.test.ts` (a patch adding a CC0
+  model packs its imported scene).
 - Fixture packs: `server/assets/catalog/fixtures/` (made by
   `fixtures/make.ts`, tiny, CC0, ours).
 
@@ -230,9 +281,12 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   embedded or as files) are refused as unreadable, as is a picture the
   model points at that can't be found. FBX, OBJ, DAE and
   BLEND stay refused as unreadable.
-- Party worlds refuse `.glb` files outright (T-26b's allowlist in
-  `server/gamehost/src/godot-env.ts`), so a library model can publish but
-  not yet run in a live party world: separate task.
+- Live worlds (T-26f): the publish check still lets "unverified" CC0
+  models into the gallery; only live worlds treat them as private only.
+  The merge queue's script-parse gate imports a copy without the separate
+  model import check (still sandboxed, still behind the licence gate and
+  pre-check). No compose-stack (image job) test with a model yet. Limits
+  are guesses for PC/Steam games, looser than Roblox's.
 - "Unverified" and credit lines show in the publish answer and the buddy's
   reply, not yet on the publish page (UI-8).
 - A game made "from a version" (`fromTag`) of a remix gets no `remixOf`,
@@ -273,3 +327,14 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   hash-pinned licence records as in SPDX file-level `FileChecksum` +
   `LicenseConcluded` and REUSE (reuse.software, fsfe.org) `<file>.license`
   sidecar files, which `<file>.licence.json` follows with a sha256 added.
+- T-26f: the Khronos glTF-Validator (github.com/KhronosGroup/glTF-Validator)
+  for checking a file's structure (buffer, view and accessor bounds, node
+  hierarchy, uris) before any loader touches it, and its limits on what a
+  file may hold; Roblox's mesh import specifications
+  (create.roblox.com/docs/art/modeling/specifications, 20,000 triangles per
+  mesh) and Sketchfab's upload guidelines (help.sketchfab.com, file size and
+  texture resolution) as the reference for per-model caps (ours are looser:
+  PC games); Chromium's "Rule of 2" (docs/security/rule-of-2.md): untrusted
+  input in an unsafe parser runs only in a sandboxed utility process, which
+  is why Godot's importer only ever runs in T-26c's launcher
+  (`runGodot("import")`), the same launcher every world run uses.

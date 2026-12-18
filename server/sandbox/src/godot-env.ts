@@ -19,6 +19,7 @@
 import { closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, symlinkSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, extname, join, relative, sep } from "node:path";
+import { issueText, MODEL_FILE, MODEL_PART, worldModels, type ModelIssue, type WorldModelOptions } from "./world-models.ts";
 
 /** Names a caller may pass that still look like secrets: only the world's own derived key. */
 const SECRETISH = /(KEY|SECRET|TOKEN|PASSW|CREDENTIAL|DSN|COOKIE|AUTH)/;
@@ -110,13 +111,21 @@ export function godotEnv(extra: Record<string, string | undefined> = {}, opts: G
  */
 export const VETTED_TEST_ADDONS = ["addons/gut/"];
 
-export type PartyProjectCheck = { ok: true } | { ok: false; reason: string; files: string[] };
+export type PartyProjectCheck = { ok: true } | { ok: false; reason: string; files: string[]; models?: ModelIssue[] };
+
+/** Options of checkPartyProject. */
+export interface PartyProjectOptions extends WorldModelOptions {
+  /** The harness's own sandboxed test runs (vetted test addons allowed). */
+  testRun?: boolean;
+}
 
 /**
  * Files a party game may not have at all: binary scenes and resources (they
  * can carry a built-in @tool script, compressed), compiled GDScript and its
  * remaps, native extensions, and project settings Godot reads besides
  * project.godot. Party games are text: workers write .gd, .tscn and .tres.
+ * T-26f: 3D models (.glb, .gltf and their .bin files) are allowed one by one,
+ * by world-models.ts (licence report, then a pre-check of the bytes).
  */
 const REFUSED_EXT = new Set([".scn", ".res", ".gdc", ".remap", ".gdextension"]);
 const REFUSED_ROOT = new Set(["override.cfg", "project.binary", "default_bus_layout.tres"]);
@@ -136,6 +145,23 @@ export const ALLOWED_EXT = new Set([
 ]);
 /** The project.godot settings that may name a resource: anything else could be loaded (and its script run) at editor start. */
 const RESOURCE_KEYS = /^\s*(run\/main_scene|config\/icon)\s*=/;
+/**
+ * An .import file that can run a script or write files at import time: any
+ * mention of "script" except Godot's own empty defaults for a scene import
+ * (T-26f: every glTF .import has them), non-empty `_subresources` (per-mesh
+ * and per-material "save to file" paths) or a material extract path.
+ */
+export function importRunsCode(text: string): boolean {
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (!line || line.startsWith(";")) continue;
+    if (/script/i.test(line) && !/^import_script\/path\s*=\s*""$/.test(line) && !/^nodes\/root_script\s*=\s*null$/.test(line)) return true;
+    if (/^_subresources\s*=/.test(line) && !/^_subresources\s*=\s*\{\s*\}$/.test(line)) return true;
+    if (/^materials\/extract_path\s*=/.test(line) && !/^materials\/extract_path\s*=\s*""$/.test(line)) return true;
+  }
+  return false;
+}
+
 /** `@tool`, also as `@ tool`: in a .gd file anywhere (a comment too: refusing is the safe side). */
 const TOOL = /@\s*tool\b/;
 
@@ -214,7 +240,7 @@ export function enabledEditorPlugins(projectGodot: string): string[] {
  * out of the folder). Extensions are matched without case (Godot loads
  * `evil.GD`). The reason is in plain words, for the buddy to pass on.
  */
-export function checkPartyProject(dir: string, opts: { testRun?: boolean } = {}): PartyProjectCheck {
+export function checkPartyProject(dir: string, opts: PartyProjectOptions = {}): PartyProjectCheck {
   if (!existsSync(join(dir, "project.godot"))) return { ok: false, reason: "not a Godot project (no project.godot)", files: [] };
   const problems: string[] = [];
   const files: string[] = [];
@@ -229,6 +255,9 @@ export function checkPartyProject(dir: string, opts: { testRun?: boolean } = {})
   const banned: string[] = [];
   const links: string[] = [];
   const paths: string[] = [];
+  /** T-26f: model files, allowed or refused one by one after the walk. */
+  const modelFiles: string[] = [];
+  const all: string[] = [];
   // A party-written .godot/extension_list.cfg loads native code at startup; a script under .godot/ (the
   // running world can write there, and web exports copy it) could be autoloaded.
   if (existsSync(join(dir, ".godot", "extension_list.cfg"))) natives.push(".godot/extension_list.cfg");
@@ -255,6 +284,7 @@ export function checkPartyProject(dir: string, opts: { testRun?: boolean } = {})
     if (!allowedKey || refs.some((r) => !safeResPath(r))) paths.push(`project.godot: ${line.trim().slice(0, 120)}`);
   }
   for (const { rel: f, link } of walk(dir)) {
+    if (!link) all.push(f);
     if (vetted(f)) continue;
     if (link) {
       links.push(f);
@@ -263,7 +293,10 @@ export function checkPartyProject(dir: string, opts: { testRun?: boolean } = {})
     const lower = f.toLowerCase();
     const base = lower.split("/").pop()!;
     const ext = base.startsWith(".") && !base.slice(1).includes(".") ? base : extname(lower);
-    if (ext === ".gdextension") natives.push(f);
+    if (MODEL_FILE.test(f) || MODEL_PART.test(f)) {
+      if (binaryResource(join(dir, f))) banned.push(f);
+      else modelFiles.push(f);
+    } else if (ext === ".gdextension") natives.push(f);
     else if (REFUSED_EXT.has(ext) || (!f.includes("/") && REFUSED_ROOT.has(lower)) || (ext && !ALLOWED_EXT.has(ext)) || binaryResource(join(dir, f))) banned.push(f);
     else if (ext === ".gd") {
       if (TOOL.test(readFileSync(join(dir, f), "utf8"))) tools.push(f);
@@ -273,7 +306,7 @@ export function checkPartyProject(dir: string, opts: { testRun?: boolean } = {})
       for (const m of text.matchAll(/\bpath\s*=\s*"([^"]*)"/g)) if (!safeResPath(m[1]!)) paths.push(`${f}: ${m[1]}`);
     } else if (ext === ".import") {
       // An import can name a post-import script (it runs in the editor).
-      if (/script/i.test(readFileSync(join(dir, f), "utf8"))) banned.push(f);
+      if (importRunsCode(readFileSync(join(dir, f), "utf8"))) banned.push(f);
     }
   }
   const list = (xs: string[]) => xs.slice(0, 5).join(", ") + (xs.length > 5 ? `, and ${xs.length - 5} more` : "");
@@ -283,16 +316,22 @@ export function checkPartyProject(dir: string, opts: { testRun?: boolean } = {})
   if (links.length) problems.push(`it has symlinks (${list(links)})`);
   if (paths.length) problems.push(`it loads resources from places a party game may not use (${list(paths)}); only the main scene, the icon and autoloads may be set in project.godot, and every path must be res:// inside the game`);
   files.push(...tools, ...natives, ...banned, ...links, ...paths.map((p) => p.split(":")[0]!));
-  if (!problems.length) return { ok: true };
+  // T-26f: each model only when its licence fits the world and its bytes pass the pre-check.
+  const models = modelFiles.length ? worldModels(dir, all, opts).issues.filter((i) => modelFiles.includes(i.file)) : [];
+  files.push(...models.map((i) => i.file));
+  if (!problems.length && !models.length) return { ok: true };
+  const editor = problems.length ? `Party games may not run code inside the Godot editor, and this one could: ${problems.join("; ")}. Remove the @tool line, the [editor_plugins] entry or those files and try again.` : "";
+  const modelText = models.length ? `${models.length === 1 ? "A 3D model" : `${models.length} 3D model files`} can't go into the world: ${models.map(issueText).join(" ")}` : "";
   return {
     ok: false,
     files,
-    reason: `Party games may not run code inside the Godot editor, and this one could: ${problems.join("; ")}. Remove the @tool line, the [editor_plugins] entry or those files and try again.`,
+    reason: [editor, modelText].filter(Boolean).join(" "),
+    ...(models.length ? { models } : {}),
   };
 }
 
 /** Throws with checkPartyProject's reason (for paths that are not a gate). */
-export function assertPartyProject(dir: string, opts: { testRun?: boolean } = {}): void {
+export function assertPartyProject(dir: string, opts: PartyProjectOptions = {}): void {
   const r = checkPartyProject(dir, opts);
   if (!r.ok) throw new Error(r.reason);
 }

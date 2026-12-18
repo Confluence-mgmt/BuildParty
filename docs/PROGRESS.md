@@ -1719,6 +1719,29 @@ Tests:
    later reader ignores the exit code); `chownTree`'s chmod in the
    supervisor's `finish` is unguarded.
 
+<!-- docs/progress/T-26f.md -->
+
+## T-26f: licensed 3D models run in live party worlds
+
+### Done
+
+T-26f: M3: library 3D models run in live party worlds, checked before Godot sees them ([task](tasks/T-26f-world-models.md), decision 0026f, [feature page](features/assets.md)). Closes T-52c's follow-up "party worlds refuse `.glb` outright".
+
+- **Licence gate:** `checkPartyProject` allows a `.glb`/`.gltf` (and its `.bin`) only when T-52c's `licenceReport` accepts that exact file and its class fits the world (class C and "unverified" private only; X and unknown never). Party worlds are private by default; `world: "public"` for builds served to non-members.
+- **Pre-check** (`server/sandbox/src/world-models.ts`): header, chunks, JSON, buffer/view/accessor bounds, node tree, uris (only `data:` or own-folder files), 25 MB/model, 150 MB/world, 5,000 nodes, 2M vertices, 4096x4096 pictures (env `BP_MODEL_*`).
+- **Sandboxed import check:** models imported alone in a scratch project via `runGodot("import")`; crash or hang refuses the model, cached by bytes.
+- **Live patches:** `pack.ts` `run()` (importGame and buildPack) runs both checks before Godot.
+- `.import` rule: Godot's own empty `import_script/path=""` and `nodes/root_script=null` allowed; non-empty `_subresources` and material extract paths refused.
+- `server/safety/src/ledger.ts`: one parameter property made a plain field (strip-only loading).
+- Screenshot: `docs/screenshots/T-26f/models-in-world.png`.
+
+### Follow-ups
+
+- Gallery: publish still accepts "unverified" CC0 models; make them private-only there too (T-52c's check).
+- The merge queue's script-parse gate (engine adapter) imports a copy without the separate model import check.
+- Add a model case to the image job's compose test (`deploy/worlds-check.sh`).
+- Fonts imported by the library write `script_support={}` in their `.import`, which the party-game check still refuses (T-26b rule): needs its own small fix.
+
 <!-- docs/progress/T-27.md -->
 
 ## T-27: accounts (passkeys) + claiming guest identities
