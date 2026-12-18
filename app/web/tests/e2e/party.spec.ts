@@ -38,7 +38,7 @@ test("two browsers join; both see a new card and the votes update live", async (
   await expect(host.page.getByRole("article", { name: "Robot swarm" })).toBeVisible();
 
   // The host moves the phase; Ana sees it.
-  await host.page.getByRole("button", { name: "Start ideate" }).click();
+  await host.page.getByTestId("start-phase").click();
   await ana.getByTestId("tab-party").click();
   await expect(ana.getByText("Phase:")).toContainText("ideate");
 

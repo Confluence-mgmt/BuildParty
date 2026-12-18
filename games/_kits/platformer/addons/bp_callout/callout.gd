@@ -231,7 +231,7 @@ func nearest_on_screen(screen_pos: Vector2, radius: float) -> Node:
 ## in the page link (the shell drops call-outs from another party's world).
 func world_url() -> String:
 	if OS.has_feature("web"):
-		var v: Variant = JavaScriptBridge.eval("new URLSearchParams(location.search).get('server') || ''", true)
+		var v: Variant = JavaScriptBridge.eval("(function(k){var h=new URLSearchParams(location.hash.slice(1));return h.has(k)?h.get(k):(new URLSearchParams(location.search).get(k)||'')})('server')", true)
 		return String(v).substr(0, 2048) if v != null else ""
 	return ""
 
@@ -309,6 +309,7 @@ func send(msg: Dictionary) -> void:
 		JavaScriptBridge.eval(
 			"(function(m){try{window.bpLastCallout=m;window.dispatchEvent(new CustomEvent('bp-callout',{detail:m}));"
 			+ "if(window.parent&&window.parent!==window){window.parent.postMessage(m,window.location.origin);}"
+			+ "if(window.opener&&window.opener!==window){window.opener.postMessage(m,window.location.origin);}"
 			+ "if(window.BroadcastChannel){var c=new BroadcastChannel('bp-callout');c.postMessage(m);c.close();}"
 			+ "}catch(e){console.error('call-out',e);}})(" + text + ");",
 			true

@@ -211,7 +211,9 @@ describe("lobby first run", () => {
   it("a lone host is told to invite friends or go solo", async () => {
     const { send } = renderParty({ board: hostOnly(), layout: "desktop" });
     expect(screen.getByRole("heading", { name: "Just you so far" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Go solo" }));
+    // UI-2: the solo button reads "Play solo?" (spec 4.2), found by its test id.
+    expect(screen.getByTestId("start-phase")).toHaveTextContent("Play solo?");
+    await userEvent.click(screen.getByTestId("start-phase"));
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: "start-phase", phase: "ideate" }));
   });
 
@@ -245,7 +247,7 @@ describe("share sheet", () => {
     board.cards.push({ id: "c1", kind: "pitch", authorId: board.party.hostId, title: "Glow Caves", oneLine: "Light the caves together.", votes: {}, createdAt: 1 } as never);
     render(<ShareSheet url="http://localhost/join/tok1" board={board} />);
     expect(screen.getByLabelText("Invite link")).toHaveValue("http://localhost/join/tok1");
-    await user.click(screen.getByRole("button", { name: "Copy" }));
+    await user.click(screen.getByTestId("copy-link"));
     expect(await navigator.clipboard.readText()).toBe("http://localhost/join/tok1");
     await user.click(screen.getByRole("button", { name: "Copy for Discord" }));
     const text = await navigator.clipboard.readText();
@@ -256,8 +258,8 @@ describe("share sheet", () => {
 
   it("shows a QR code of the invite link", async () => {
     render(<ShareSheet url="http://localhost/join/tok1" />);
-    await userEvent.click(screen.getByRole("button", { name: "QR code" }));
-    const svg = screen.getByRole("img", { name: "QR code for the invite link" });
+    // UI-2: the QR code shows beside the room code without a tap.
+    const svg = screen.getByRole("img", { name: "QR code to join this party" });
     expect(svg.querySelector("path")!.getAttribute("d")).toMatch(/^M\d+ \d+h\d+v1h-\d+z/);
   });
 

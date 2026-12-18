@@ -328,6 +328,16 @@ export class Store {
     return { ok: true, partyId: row.partyId, expiresAt: row.expiresAt };
   }
 
+  /** UI-2: pushes a live invite's expiry out to now + ttl (room-code invites live only while the code is renewed). */
+  renewInvite(partyId: string, token: string, ttlSeconds: number): boolean {
+    const r = this.db
+      .update(invites)
+      .set({ expiresAt: this.now() + ttlSeconds * 1000 })
+      .where(and(eq(invites.tokenHash, hashToken(token)), eq(invites.partyId, partyId), isNull(invites.revokedAt)))
+      .run();
+    return r.changes > 0 && this.checkInvite(token).ok;
+  }
+
   /** Revokes one invite of this party. False when the token is not this party's live invite. */
   revokeInvite(partyId: string, token: string): boolean {
     const r = this.db

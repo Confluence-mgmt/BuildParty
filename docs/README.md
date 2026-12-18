@@ -36,6 +36,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [Kits](features/kits.md)
 - [Merge queue and lane disagreements](features/merge-queue.md)
 - [Live world](features/live-world.md)
+- [Lobby, invite and buddy chat](features/lobby-and-chat.md)
 - [Observability](features/observability.md)
 - [Party](features/party.md)
 - [Persistence](features/persistence.md)

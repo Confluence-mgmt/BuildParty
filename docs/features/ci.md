@@ -17,7 +17,7 @@ T-15e ([decision 0015e](../decisions/0015e-ci-speed.md)):
 
 | PR changes only | Skipped | Still runs |
 |---|---|---|
-| `docs/tasks/`, `docs/progress/`, `docs/decisions/`, `docs/features/`, `docs/README.md`, `docs/PROGRESS.md`, `docs/launch.md`, `docs/spend-log.md`, top-level `*.md` | per-game Godot jobs, image, party/world/remix e2e, `make test` shards 1-3 | docs, lint, test shard `py` (packages build + python tests) |
+| `docs/tasks/`, `docs/progress/`, `docs/decisions/`, `docs/features/`, `docs/README.md`, `docs/PROGRESS.md`, `docs/launch.md`, top-level `*.md` | per-game Godot jobs, image, party/world/remix e2e, `make test` shards 1-3 | docs, lint, test shard `py` (packages build + python tests) |
 | `app/`, `server/`, `packages/`, `tests/`, `tools/`, `deploy/`, `.claude/`, Docker and root npm files, any other `docs/` file (code reads `docs/ops/`, `docs/policy/`, `docs/legal/`, `docs/debug-log.md`, `docs/protocol.md`) | per-game Godot jobs | everything else |
 | anything else (`games/`, `scripts/`, `vendor/`, `Makefile`, `.github/`, ...) | nothing | everything |
 
@@ -35,6 +35,7 @@ T-15e ([decision 0015e](../decisions/0015e-ci-speed.md)):
   `scripts/ci/changes.py --event <event>`, which prints `godot`, `heavy`
   and `shards` outputs. An empty diff or a failed diff runs everything.
 - **roblox** (T-35) needs `docs`, `lint` and `games` like every expensive job and always runs (not skippable).
+- **worker-eval** (T-54, wired by T-15g) is the same: it needs `docs`, `lint` and `games` and always runs. It reads `docs/spend-log.md`, so that file is not docs-only: a PR changing it runs every suite.
 - **Skips:** per-game jobs have `if: needs.games.outputs.godot == 'true'`;
   image and the e2e suites `if: needs.games.outputs.heavy == 'true'`.
 - **Gate:** `ci` (`if: always()`, same `needs` as before) runs

@@ -42,7 +42,8 @@ describe("Party panel and host controls", () => {
 
   it("host starts the next phase", async () => {
     const { send } = renderParty({ board: hostOnly() });
-    await userEvent.click(screen.getByRole("button", { name: "Start ideate" }));
+    // UI-2: alone in the lobby the host's start button is "Play solo?" (test id start-phase).
+    await userEvent.click(screen.getByTestId("start-phase"));
     expect(send).toHaveBeenLastCalledWith({ v: PROTOCOL_VERSION, type: "start-phase", phase: "ideate" });
   });
 

@@ -4265,6 +4265,17 @@ Server to client
           "type": "string",
           "minLength": 1,
           "maxLength": 4000
+        },
+        "choices": {
+          "description": "UI-2: quick replies for a buddy question (2 to 4); a tap sends the chip's words as chat-to-buddy. Additive: older clients ignore it",
+          "minItems": 2,
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60
+          }
         }
       },
       "required": [

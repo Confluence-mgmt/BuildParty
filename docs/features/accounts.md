@@ -12,7 +12,9 @@ games with Continue on any device; My devices signs a device out.
   passkeys, several per account), `store.ts`, `origin.ts` (`PUBLIC_URL`,
   `TRUSTED_PROXY`), `ticket.ts` (signed `/play` tickets), `providers.ts`
   (Discord, off without its client id and secret), `avatar.ts`.
-- Session cookie httpOnly, Secure, SameSite=Lax, fresh id at each sign-in;
+- Session cookie httpOnly, Secure, SameSite=Strict (T-26d,
+  [0026d](../decisions/0026d-build-origin.md); OAuth links keep the session
+  that started the flow by its state), fresh id at each sign-in;
   CSRF checks on every mutating route. `isAdmin` comes only from
   `ADMIN_ACCOUNT_IDS`.
 - Web: `/account`, `/account/devices`, `/me/games`.

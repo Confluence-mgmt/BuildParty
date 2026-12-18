@@ -823,6 +823,26 @@ while this PR waited for CI.
   shows `cancelled` with "Canceling since a higher priority waiting request
   for ci-pr-<n> exists".
 
+<!-- docs/progress/T-15g.md -->
+
+## T-15g: fix main's red CI graph test
+
+### Done
+
+T-15g (T-15g PR): main was red in `make test` shard 1 since T-15e (PR 95)
+and T-54 (PR 83) merged side by side. The `worker-eval` job now waits for
+`docs`, `lint` and the change filter like every other expensive job, and
+`tests/test_ci_speed.py` lists it among the always-run jobs that the `ci`
+gate needs and never lets skip. `docs/spend-log.md` left the change filter's
+docs-only list because `tools/worker-eval/src/paths.ts` reads it; a new test
+checks that a PR changing it runs every suite.
+
+A second red-main cause is fixed here too: since T-52c (#94) the remix
+licence check pulls `server/safety` into the producer's typecheck, and
+`make producer-test` never installed its node_modules, so a clean runner
+failed with "Cannot find module '@anthropic-ai/sdk'". The target now
+installs it (the same line T-37's PR 101 carries, so the two merge cleanly).
+
 <!-- docs/progress/T-16.md -->
 
 ## T-16: playtest feedback loop and version rollback
@@ -1014,6 +1034,66 @@ T-20b (T-20b PR): M3 wave 4b: hot reload wired into the party server ([task](tas
   after the harness run returns (wait for them); a restarted server maps its
   live patches in `Reload._init`, not `_ready` (Godot loads the main scene
   before any autoload's `_ready`).
+
+<!-- docs/progress/T-20c.md -->
+
+## T-20c: a build that starts and then crashes is never announced live
+
+### Done
+
+T-20c (T-20c PR) closes Gap D and Gap E of the PR 89 / PR 91 spot-check. A
+hot-reload restart is ok, and its new base committed, only when the new build
+is ready (host running with no crash restart, its Reload status on the new
+base, snapshot restored) and stays healthy for a settle window
+(`restartSettleMs`, 3 s). A host that merely says "running" is a failed
+restart: `ok: false` with the reason, the old base comes back from the same
+snapshot, nothing is committed, and the merge queue settles the change
+`failed` (no live announcement, no rework offer to the losing lane).
+Decision [0020c](decisions/0020c-restart-readiness.md), page
+[hot-reload](features/hot-reload.md).
+
+- Tests first: `server/livereload/tests/restart.test.ts` (no Godot) was red on
+  the old code in all 6 cases (mocked host "running" with no readiness answer,
+  death and hang inside the settle window, healthy, a player who never comes
+  back, the real merge queue plus Director with LiveReload as its live target).
+- New real-Godot test with the fixture `server/livereload/tests/godot/fixtures/listens_then_dies.gd`
+  (the world server quits about 1 s after it listens). T-15d's never-listens
+  build stays.
+- The fixed `closes <= 3` log check is now a budget of 10 closing-peer lines
+  per ended connection (`dropped`, `refused peer` or `player N left`, within
+  40 log lines). This closes T-15d's open item "more than 3 sends to closing
+  peers". In 19 runs the suite never logged a `dropped` or `refused peer`
+  line: every closing-peer line came from a client leaving (the first version
+  of the check, counting only those two, failed 2 of 13 runs on exactly that).
+
+### Runs (4-core box, Godot 4.6.3 under Xvfb, whole real-Godot suite each time)
+
+| Set | Runs | Whole suite | New "listens, then dies" test | Its time (restart to rolled back) |
+|---|---|---|---|---|
+| Idle, first check | 10 | 9 of 10 green (1 red: closing-peer check, see Done) | 10 of 10 | 1.4 to 1.7 s |
+| 6 busy loops, first check | 3 | 2 of 3 green (same) | 3 of 3 | 5.0 to 7.8 s |
+| Idle, final check | 3 | 3 of 3 green | 3 of 3 | 1.6 s |
+| 6 busy loops, final check | 3 | 3 of 3 green | 3 of 3 | 2.8 to 6.3 s |
+
+Closing-peer lines with the final check: 0 to 3 per suite, for 11 ended
+connections each run. The restart test's other paths kept their times
+(restart about 4 s plus the 3 s settle window).
+
+### Open
+
+- **Clients that followed the dying build are stranded (games/_shared/reload).**
+  A restart tells clients to move to the new base before it is known to stay
+  up. Clients that reach the dying build while it runs are then left on its
+  base: with that base's client build they wait on a world that went back
+  (no reconnect, because they never saw its version); without it they show
+  "a new version of this game is out: restart it". The test re-joins them, as
+  a friend would. Fix idea: a client that moved for a restart keeps trying to
+  reconnect, and follows the server's base back (`_version` with an older
+  base), or the server tells clients about the new base only after the
+  settle window. Not in this task's files (net.gd and reload.gd were off limits).
+- A build that dies after the restart counted as back (settled, and every
+  player back or the timeout over) is the game host's crash restart, not a
+  failed reload; a "reverted" settle that reopens a decision is not built.
 
 <!-- docs/progress/T-21.md -->
 
@@ -1415,6 +1495,54 @@ root `.git` (worktree pointer) is allowed by the check; nothing can load from it
    runs `scripts/ci/export-web.sh` on worker-written games with the full
    env and no editor-code check: route it through `godotEnv()` and
    `checkPartyProject()`.
+
+<!-- docs/progress/T-26d.md -->
+
+## T-26d: server-owned export presets and a sandboxed build origin
+
+### Done
+
+Fixes the 3 HIGH findings of the PR 67/68 spot-check
+(`/mnt/project-files/build-process/spot-checks/pr67-pr68.md`, findings 1, 2,
+3, 5a, 6; [task](tasks/T-26d-export-presets.md),
+[decision 0026d](decisions/0026d-build-origin.md),
+[feature page](features/live-world.md)).
+
+- Every web export uses the server's own Web preset
+  (`server/engines/godot/presets/web.ts`); party presets naming templates,
+  shells, head includes or PWA files are refused. The zip-slip and HTML-shell
+  attacks are reproduced in a control run and shown gone
+  (`server/app/tests/godot/export-presets.test.ts`, real Godot; `make live-world-test`
+  now installs the Web templates).
+- The live world exports through `exportWeb()` (one hardened path, one at a time);
+  `.godot/` never reaches an export, so a symlink a running world plants in its cache is never copied, and the
+  editor-code check refuses any other symlink (test for the gap T-45 found in desktop exports).
+- `/party-worlds/*`, `/play/*` (gallery or not) and `/worlds/*` carry the
+  sandbox CSP + CORS (`BUILD_HEADERS`, now `server/gallery/src/build-headers.ts`).
+  World settings ride in the URL fragment (kits read `#`, then `?`); call-outs go
+  to the opener. `bp_session` is SameSite=Strict.
+- Found while testing: Colyseus answered every app response with the caller's
+  Origin plus `Allow-Credentials: true`; now `*` without credentials (server.ts).
+
+### Follow-ups
+
+- T-26c: put `sandbox.runGodot` inside `exportWeb()` (server/engines/godot/webexport.ts); both export
+  paths then get it. Findings 4 and 5b are yours.
+- `livereload/src/pack.ts` still exports patches with the party's file plus the
+  `bp-patch` preset. A pack export reads no template or shell, but replacing the
+  file with only `bp-patch` would be tidier (livereload owner).
+- Old party games keep their old kit addons (query-string readers): the server
+  link is now a fragment, so a party game made before this PR needs its
+  `addons/bp_kit`, `bp_reload`, `bp_callout` refreshed from `games/_kits`. None
+  exist outside tests (not hosted yet).
+- Builds on an opaque origin have no persistent `user://`.
+- Parked in launch.md: a separate domain for builds.
+- `bp_session` is Strict: OAuth linking keeps the session that started the flow
+  by its state (one flow per session, 503 when 10,000 are in progress).
+- When builds move to their own domain, callout.gd and net.gd must post to the
+  app's origin by name (they use `location.origin` today).
+- OAuth linking entries are keyed by session only (Discord is the only
+  provider). A second provider must key them by session and provider.
 
 <!-- docs/progress/T-27.md -->
 
@@ -2285,19 +2413,42 @@ T-52b ([PR 85](https://github.com/Confluence-mgmt/BuildParty/pull/85)): M7: lice
   raw bytes, `owned=yes` after a tick box) and the private-only notice from
   `GET .../assets/uploads` on the party page; today the notice shows only in
   the API answer and as the publish refusal.
-- T-31's content check blocks every `.glb` it can't read, even CC0 catalog
-  models: give it known-safe hashes from the catalog index (files whose
-  sha256 matches a catalog card) so library models can be published.
+- ~~T-31's content check blocks every `.glb` it can't read, even CC0 catalog
+  models.~~ Fixed by T-52c: models get a licence from their hash-bound
+  sidecar, a manifest line by sha256 or their own metadata, and allowed
+  models' embedded pictures go to the content check (decision 0052c).
 - Uploads write into the party's game folder directly, not through the merge
   queue; a worker's change to `.buildparty/assets.json` landing at the same
   moment can drop a line (same race as `recordAsset`). The licence check
   still sees the file under `assets/uploads/`.
 - Reviewer round 1 should-fixes left as follow-ups: refuse upload blobs by
-  sha256 anywhere in the game (kept outside the repo), check library lines
+  sha256 anywhere in the game (kept outside the repo; done in T-52c, the
+  licence ledger), check library lines
   against the catalog pins, carry `remixOf.assetCredits` into `fromTag`
   copies of a remix.
 - Upload caps are guesses (GLB 20 MB, PNG 8 MB, OGG 10 MB; 40 files, 100 MB
   per game); tune with real Mixamo and Fab files.
+
+<!-- docs/progress/T-52c.md -->
+
+## T-52c: library models pass the publish licence check
+
+### Done
+
+T-52c (T-52c PR): M7: library 3D models publish, licences bound to bytes ([task](tasks/T-52c-library-models-publish.md), decision 0052c, [feature page](features/assets.md)). `server/safety/src/gltf-meta.ts`: strict GLB/glTF reader (header, JSON and BIN chunk bounds, glTF 2.0; `asset.copyright`, `generator`, `extras` title/author/license/source, KHR_xmp_json_ld packet; embedded pictures; `.gltf` external uris). Catalog import writes `<file>.licence.json` sidecars (`server/assets/catalog/sidecar.ts`: class, SPDX, id, source, URL, author, credit, sha256, dependencies). `licenceReport` in `server/safety/src/licence.ts`: ledger hits and upload-line hashes refused for any file anywhere; sidecars valid only when the hash matches (else ignored and reported in `notes`); each model resolved sidecar, then manifest line by sha256, then file metadata (CC0 only, "unverified, from file metadata"), else unknown = refused with the fix; malformed models refused, no throw; class B models need their credit in the asset list. `server/safety/src/ledger.ts`: append-only JSONL ledger (`BP_LICENCE_LEDGER`, default `data/licence-ledger.jsonl`); `storeUpload` records each upload's sha256 (the one call in T-52b's code). PublishChecks: allowed models are no longer "unreadable"; their embedded pictures (once per texture) and licence words get the content check; result gains `models` and `notes`, `relay` shows credit lines and notes. Closes the T-52b follow-up on unreadable `.glb` files. Reviewer round 1 fixed: glTF buffer/image uris can't hide other files from the content check, pictures in every glTF layout (external file, external .bin bufferView, data: buffer, data: image in .gltf or GLB) are vision-checked, the ledger lookup also covers `.import`/`.licence.json`/`.buildparty/` names, `readModel` never throws (non-string version), the ledger is written before the upload file, test ledgers are deleted on exit. Round 2: only a `.bin` loaded as a buffer and never as a picture skips the content check (`.tga`, `.res`, KTX2 parts stay unreadable); round 3: "never as a picture" counts every model in the game, ignoring case; round 4: picture uris matched by folded file name (`\`, `+`); round 5: a malformed `%` escape in any picture uri turns off all `.bin` skipping. Tests: `server/safety/tests/models.test.ts` (13), `server/assets/tools/tests/library-publish.test.ts` (4); `make assets-test` now installs safety's deps
+
+### Follow-ups
+
+- Party worlds refuse `.glb` files outright (`ALLOWED_EXT` in
+  `server/gamehost/src/godot-env.ts`, T-26b): library models publish but
+  can't run in a live party world yet. Needs its own security task (Godot's
+  GLB importer on worker-written bytes).
+- Check sidecars and manifest lines against the catalog index's sha256
+  pins once the catalog is wired into the server (today they are trusted as
+  written; the ledger covers uploads).
+- UI-8: show "unverified, from file metadata" and the credit lines from the
+  publish result on the publish page.
+- Ledger per server: carry it in the T-40 backups.
 
 <!-- docs/progress/T-54.md -->
 
@@ -2334,7 +2485,7 @@ after this PR merges, then its row in `docs/worker-eval-results.md`.
 
 ## T-54c: "code decides" reviewer, calibrated on eval data
 
-### In progress (part 1: modules, not wired)
+### Done (part 1, PR 78)
 
 [Task](tasks/T-54c.md), decision [0054c](decisions/0054c-code-first-reviewer.md), feature page [gates](features/gates.md).
 
@@ -2347,15 +2498,23 @@ after this PR merges, then its row in `docs/worker-eval-results.md`.
 - 12 stored fixture bundles with labels give their expected verdicts
   (mocked reviewer). This is a plumbing check, not calibration.
 
-### Next (part 2)
+### In progress (part 2: wired, opt-in)
 
-- After T-34 merges, swap the `this.gates.reviewer.review` call in
-  `server/gates/src/pipeline.ts` for `decide()`. Pass demo results, frames
-  with sources, errors, and T-47's mutant result.
-- Calibrate with T-54's `make reviewer-rejudge` until precision and recall
-  are at least 0.85 (under about $15), recorded in
-  `docs/worker-eval-results.md`. Replace the batch 6 table in the feature
-  page with the per-task list from the bundles.
+- `GatePipeline` takes an optional `judge`; with one the reviewer gate is
+  `decide()`. The studio CLI and live e2e studio pass it when
+  `BP_REVIEWER=code-first` (default: classic reviewer until calibrated).
+- `src/evidence.ts` builds the verdict input from the gates (frames with
+  sources, demo results, probes, findings, errors) and every gate run
+  that reaches the reviewer stores an unlabelled `bundle.json` next to `gates.json` for re-judging.
+- Dry tests: `tests/pipeline-codefirst.test.ts` (7, recorded judge, $0).
+
+### Next
+
+- Calibrate with T-54's `make reviewer-rejudge` once its sweep has
+  bundles, until precision and recall are at least 0.85 (under about $15),
+  recorded in `docs/worker-eval-results.md`; then make code-first the
+  default. Replace the batch 6 table in the feature page with the per-task
+  list from the bundles. T-47 passes its mutant result into the input.
 
 <!-- docs/progress/UI-1.md -->
 
@@ -2380,6 +2539,43 @@ UI-1 (PR #80): Design system and Party Room shell (M6 wave 1, hybrid UI spec v1)
   menu) are not wired yet: UI-5 and UI-3/UI-4 turn them on.
 - The Party rail shows the new seats above the old `PartyPanel`, which still
   lists members: UI-2 drops that list when it restyles the lobby.
+
+<!-- docs/progress/UI-2.md -->
+
+## UI-2: invite, lobby, buddy chat
+
+### Done
+
+UI-2 (wave 2 of the UI overhaul, hybrid UI spec rows 2 and 3): 4-letter room
+codes (the host makes one with `POST /parties/:id/code`; "Turn room code off"
+sends `DELETE` and the code stays off until "Turn room code on" sends
+`{enable: true}`; a dead code revokes its invite, which also expires 20
+minutes after its last renewal; `GET /code/:code` is limited per client, per /48, server-wide
+and by a miss budget) shown at 64 px with a QR code and Copy link; join by code on the
+landing page and `/join`; six seat circles with dashed Invite slots; a name
+dice; the host's "Everyone's in, start" / "Play solo?" button; buddy chat with
+owner-colour bubbles, quick-reply chips from a new optional `buddy-say.choices`
+field (the real buddy sends them on "May I post this?" and on card reactions)
+plus "Say it my way", a mini sticky card with "Posted to Board", and a header
+with the buddy's mood dot and the open question pinned. The chat log no longer
+puts list items in a `role=log` (axe now covers the chat). Feature page
+[lobby-and-chat.md](features/lobby-and-chat.md), decision
+[0061b](decisions/0061b-room-codes-and-quick-replies.md)
+([task](tasks/UI-2-lobby-chat.md)).
+
+### Notes for later UI tasks
+
+- Selectors: `chat-msg` (every chat message; the log no longer has `li`),
+  `seat-filled` (one per member; the old `.members .member` list is gone),
+  `start-phase` (the host's start button, any phase), `room-code`,
+  `copy-link`, `seat-filled`, `seat-open`, `code-input`, `code-join`,
+  `room-code-toggle`, `room-code-off`, `name-dice`, `quick-reply`, `say-my-way`, `posted-card`, `posted-to-board`,
+  `buddy-mood`, `pinned-question`.
+- The QR code's accessible name is now "QR code to join this party" (the old
+  name contained "invite link" and clashed with `getByLabel("Invite link")`).
+- In the lobby the rail's seat list is hidden: the seat circles are the member
+  list there.
+- Follow-up: chips for interview questions (needs option ids in the flow).
 
 <!-- docs/progress/open-items.md -->
 
