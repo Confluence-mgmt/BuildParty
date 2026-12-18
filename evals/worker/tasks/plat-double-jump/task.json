@@ -1,0 +1,13 @@
+{
+  "id": "plat-double-jump",
+  "base": "platformer",
+  "kind": "mechanic",
+  "mechanic": true,
+  "request": "can we get a double jump? like press jump again while you're in the air and you go up once more",
+  "acceptance": [
+    { "text": "Pressing jump a second time in the air lifts the hero clearly higher than one jump can", "evidence": "demo" },
+    { "text": "Only one extra jump: a third press in the air does nothing until the hero lands", "evidence": "demo" },
+    { "text": "The hero lands back on the floor afterwards", "evidence": "demo" }
+  ],
+  "origin": "T-08c fixture P-01 (double jump)"
+}

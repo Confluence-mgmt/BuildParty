@@ -2200,6 +2200,36 @@ T-52c (T-52c PR): M7: library 3D models publish, licences bound to bytes ([task]
 - UI-8: show "unverified, from file metadata" and the credit lines from the
   publish result on the publish page.
 - Ledger per server: carry it in the T-40 backups.
+<!-- docs/progress/T-54.md -->
+
+## T-54: worker eval suite (measure before spending)
+
+### In progress
+
+T-54 (worker eval suite, [task](tasks/T-54-worker-eval.md), decision
+[0054](decisions/0054-worker-eval.md), [feature page](features/worker-eval.md)).
+Part 1 done (dry, $0): 26 hidden-verifier tasks on 5 bases in
+`evals/worker/`, each fails on the base and passes on its reference
+(CI job `worker-eval` in `ci`); `make worker-eval` sweep with pass@1,
+Solved, gates and reviewer precision / recall, cost, turns, time and the
+failing gate; evidence bundles and `make reviewer-rejudge`; manual
+workflow `worker-eval.yml`. Part 2: the one baseline sweep (about $10)
+after this PR merges, then its row in `docs/worker-eval-results.md`.
+
+### Notes for the next worker
+
+- Only `tools/worker-eval/src/engine.ts` imports the harness, gates and
+  `server/engines` adapter (T-34, done); `src/godot.ts` and `src/run.ts`
+  import only the harness sandbox.
+- Verifiers wait on `process_frame` (Godot runs at `--fixed-fps 30`);
+  waiting on `physics_frame` halves game time.
+- Templates `2d-grid-puzzle` and `2d-brario-platformer` are fetched on
+  demand (`scripts/vendor/sync.sh fetch summer-template-<slug>`).
+- A sweep needs unprivileged namespaces and prlimit (the verifier sandbox):
+  without them it stops before any task spends.
+- T-54b / T-54c: run `make worker-eval LABEL=<task>` (or the workflow) and
+  compare with the baseline row; use `make reviewer-rejudge` for reviewer
+  changes.
 
 <!-- docs/progress/T-54c.md -->
 

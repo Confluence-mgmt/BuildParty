@@ -1,0 +1,39 @@
+diff --git a/scripts/game_manager.gd b/scripts/game_manager.gd
+index 2f312cf..9a4bec5 100644
+--- a/scripts/game_manager.gd
++++ b/scripts/game_manager.gd
+@@ -112,7 +112,10 @@ func _apply_move_mode() -> void:
+ 		if child.has_method("set_physics_active"):
+ 			child.set_physics_active(realtime)
+ 
++func _process(_delta: float) -> void:
++	_refresh_status()
++
+ func _refresh_status() -> void:
+-	status_label.text = "%s  [Tab: %s | %s]" % [
+-		_status_text, CAM_LABELS[LevelManager.cam_view], MOVE_LABELS[LevelManager.move_mode]
++	status_label.text = "%s  Moves: %d  [Tab: %s | %s]" % [
++		_status_text, level.moves, CAM_LABELS[LevelManager.cam_view], MOVE_LABELS[LevelManager.move_mode]
+ 	]
+diff --git a/scripts/level.gd b/scripts/level.gd
+index d59b8e4..813638e 100644
+--- a/scripts/level.gd
++++ b/scripts/level.gd
+@@ -64,6 +64,8 @@ var _stars := {}           # Vector2i -> star vis (uncollected)
+ var _star_total := 0       # stars the level started with
+ var _stars_collected := 0
+ var _won := false
++## Steps the player has taken in this level (shown in the status line).
++var moves := 0
+ var _lost := false
+ 
+ func build(map_lines: Array, grid_ref: Grid, tick_manager: TickManager) -> void:
+@@ -174,6 +176,8 @@ func try_move(entity: GridEntity, dir: Vector2i) -> bool:
+ 			entity.on_bump(other)
+ 			return false
+ 	_relocate(entity, target)
++	if entity == player:
++		moves += 1
+ 	return true
+ 
+ func _relocate(entity, cell: Vector2i) -> void:
