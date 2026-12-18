@@ -1,0 +1,36 @@
+/* UI-2: buddy chat (hybrid spec 4.3). --seat is the owner's colour (set on .chat). */
+.chat-head { display: flex; align-items: center; gap: 8px; padding: 4px 0 8px; }
+.chat-buddy { font-size: var(--fs-16, 16px); font-weight: 600; }
+.chat-mood { font-size: 13px; color: var(--muted); }
+.mood-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--ready, #2FD27A); }
+.mood-dot.mood-needs-you { background: var(--warn, #FFB020); box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn, #FFB020) 25%, transparent); }
+.mood-dot.mood-thinking { background: var(--brand-text, #A996FF); }
+@media (prefers-reduced-motion: no-preference) {
+  .mood-dot.mood-thinking { animation: mood-pulse 1.2s ease-in-out infinite; }
+}
+@keyframes mood-pulse { 50% { opacity: .35; } }
+
+.chat-pinned { display: grid; gap: 2px; margin: 0 0 8px; padding: 8px 12px; border-radius: var(--radius); background: color-mix(in srgb, var(--warn, #FFB020) 12%, var(--card)); border-left: 4px solid var(--warn, #FFB020); font-size: 14px; }
+.chat-pinned { overflow-wrap: anywhere; font-weight: 600; }
+
+.chat .msg { white-space: pre-line; }
+.chat .msg.buddy { border-left: 4px solid var(--seat, var(--muted)); }
+.chat .msg.me { border-right: 4px solid var(--seat, var(--muted)); background: color-mix(in srgb, var(--seat, #3a3355) 12%, var(--card)); }
+.chat .msg.me .who { color: var(--ink); }
+.chat .msg.hint { border-left-style: dashed; }
+
+.quick-replies { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; white-space: normal; }
+.chip { min-height: var(--tap, 48px); padding: 8px 14px; border-radius: 999px; background: transparent; color: var(--ink); border: 2px solid var(--seat, var(--line)); font-weight: 600; font-size: 15px; }
+.chip:hover, .chip:focus-visible { background: color-mix(in srgb, var(--seat, #6B4EF0) 22%, transparent); }
+.chip.chip-own { border-style: dashed; border-color: var(--line); color: var(--muted); font-weight: 500; }
+
+.msg.posted { align-self: flex-start; background: transparent; padding: 0; display: grid; gap: 4px; max-width: 85%; }
+.sticky-card.mini { display: grid; gap: 2px; padding: 10px 12px; min-width: 0; }
+.sticky-card.mini .mini-title { font-size: 15px; }
+.sticky-card.mini .mini-line { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.posted-link { justify-self: start; min-height: var(--tap, 48px); font-weight: 600; color: var(--brand-text, #A996FF); }
+
+/* Phone: the buddy's name, mood and the open question stay in view while the chat scrolls,
+   and the newest line clears the sticky composer and the tab bar. */
+.shell-phone .chat-top { position: sticky; top: 0; z-index: 2; background: var(--bg); padding-top: 4px; }
+.shell-phone .chat .end { scroll-margin-bottom: calc(var(--tabbar-h, 57px) + 96px); }

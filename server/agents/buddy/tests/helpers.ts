@@ -9,6 +9,8 @@ export interface Said {
   memberId: string;
   buddyName: string;
   text: string;
+  /** UI-2: quick-reply chips sent with the line. */
+  choices?: string[];
 }
 
 export class TestParty implements BoardPort {
@@ -38,8 +40,8 @@ export class TestParty implements BoardPort {
     return r;
   }
 
-  say(memberId: string, buddyName: string, text: string): void {
-    this.said.push({ memberId, buddyName, text });
+  say(memberId: string, buddyName: string, text: string, choices?: string[]): void {
+    this.said.push({ memberId, buddyName, text, ...(choices ? { choices } : {}) });
   }
 
   // ---------------------------------------------------------------- test controls
@@ -92,6 +94,10 @@ export class TestParty implements BoardPort {
   /** What one member's buddy said, oldest first. */
   linesFor(memberId: string): string[] {
     return this.said.filter((s) => s.memberId === memberId).map((s) => s.text);
+  }
+  /** UI-2: the chips sent with one member's newest line. */
+  lastChoices(memberId: string): string[] | undefined {
+    return this.said.filter((s) => s.memberId === memberId).at(-1)?.choices;
   }
   last(memberId: string): string {
     const l = this.linesFor(memberId);
