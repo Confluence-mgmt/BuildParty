@@ -1,0 +1,43 @@
+# 0051c: Conflict edge cases (undoable default picks, ownerless sides, restart)
+
+Status: accepted (T-51c). Builds on 0051 and 0051b. Closes gaps 1-3, 6, 7
+of the PR 77 spot-check and T-51b follow-up 6.
+
+## Context
+
+The spec promises: owners decide, else the leader or a vote, else the
+Director's pick, which one tap undoes. PR 77 recorded empty votes, ties and
+"neither minded" as the group's choice (no Undo), counted a side with no
+owner as agreeing, kept decisions only in memory, crashed on a corrupt
+parked file, and could offer two reworks for a late "keep live" decision.
+
+## Decision
+
+- **A default pick is the Director's.** No votes, a tie, nobody minded:
+  `by: director`, `undoable: true` (timeout stays `by: timeout`). A tie is
+  still broken by the Director's pick when it is among the tied.
+- **No owner is not consent.** A side with no owner or owner `director` is
+  `unowned`: the other owner's "mine" (or "mix") goes to the leader or a
+  vote; their "theirs" decides; "either" is the Director's pick. Both sides
+  unowned: the Director's pick (nobody has a say), undoable.
+- **The decision log is the journal.** `decisions.jsonl` keeps decision
+  records plus `case-open` / `case-decided` / `case-closed` events; case
+  files live in the parking lot (`cases/<cardId>.json`, base64 like parked
+  versions) because the log should stay small text. Replay on start: last
+  record per id wins. Open cases resume after the Board is attached (owners
+  must be known), on the same deadline. A decided-but-not-live case is
+  re-applied through `queue.restore` because the queue's in-memory entry is
+  gone after a restart.
+- **The queue tells the resolver when it gives up** (an `AbortSignal` on
+  `resolve`), instead of the resolver guessing from a late `settled`. The
+  case closes at once and its record is withdrawn: one rework (the queue's)
+  and no buddy offer. `offer()` is idempotent per decision id as a guard.
+- **Corrupt files are moved aside, not deleted.** Justification: a torn
+  file may still hold a friend's work worth recovering by hand; deleting
+  loses it and throwing takes the party's resolver down.
+
+## Not done
+
+Owner answers given before a restart are not replayed (asked again with the
+time left: simpler and the friends see the card again anyway). Recipe page
+reading the log stays T-51b follow-up 1.

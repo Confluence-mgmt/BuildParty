@@ -22,7 +22,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { merge3 } from "./merge3.ts";
-import { ParkingLot } from "./parking.ts";
+import { ParkingLot, type SavedCase } from "./parking.ts";
 import type {
   ConflictCase, ConflictPick, ConflictResolver, DecidedBy, DecisionRecord, FileMap, Outcome, OwnerAnswer, Parked, Resolution,
 } from "./types.ts";
@@ -123,6 +123,9 @@ export interface DirectorResolverOptions {
    * offered the rework instead. Off by default (T-51's behaviour).
    */
   untilLive?: boolean;
+  /** T-51c: every case opening and decision, for a restart (see CaseEvent). */
+  journal?: (e: CaseEvent) => void;
+  log?: (line: string) => void;
   /** Default timeout when PartyRules has none. Default 3 min. */
   timeoutMs?: number;
   /**
@@ -134,6 +137,23 @@ export interface DirectorResolverOptions {
   /** Deprecated (T-23): per-owner wait. The case timeout covers it now. */
   answerTimeoutMs?: number;
   now?: () => number;
+}
+
+/**
+ * T-51c: the case journal (the party appends it to decisions.jsonl next to
+ * the decision records), so a restarted party can reopen a case with the
+ * time it had left, or finish a decision whose kept change was not live yet.
+ */
+export type CaseEvent =
+  | { event: "case-open"; cardId: string; at: number; card: ConflictCardView }
+  | { event: "case-decided"; cardId: string; at: number; decisionId: string; pick: ConflictPick; by: DecidedBy; why: string }
+  | { event: "case-closed"; cardId: string; at: number; why: string };
+
+/** A decision a restarted party already made, to finish without asking again. */
+export interface Predecided {
+  pick: ConflictPick;
+  by: DecidedBy;
+  why: string;
 }
 
 export const DEFAULT_CONFLICT_TIMEOUT_MS = 3 * 60_000;
@@ -148,6 +168,8 @@ export class DirectorResolver implements ConflictResolver {
   readonly cards = new Map<string, ConflictCardView>();
   readonly parking: ParkingLot;
   private undoing = new Set<string>();
+  /** T-51c: decisions whose loser was already offered a rework (exactly one offer per decision). */
+  private offered = new Set<string>();
   /** T-51b: decisions waiting for their kept change to go live, by decision id. */
   private pending = new Map<string, { record: DecisionRecord; reason: string; undo?: Parked; card?: ConflictCardView; undoable: boolean }>();
   /** Each decision's case (undo parks the version it replaces). */
@@ -159,33 +181,83 @@ export class DirectorResolver implements ConflictResolver {
     this.now = o.now ?? Date.now;
   }
 
-  async resolve(c: ConflictCase): Promise<Resolution> {
+  /**
+   * `signal` (T-51c): the queue stopped waiting for this case (its own
+   * timeout, or the change left the queue). The case closes at once and its
+   * decision is recorded as withdrawn: nobody is told it was kept, nobody is
+   * offered a rework (the queue already sent the change back to its lane).
+   */
+  resolve(c: ConflictCase, signal?: AbortSignal): Promise<Resolution> {
+    return this.run(c, signal);
+  }
+
+  /**
+   * T-51c: a restarted party reopens a case from its saved files and card:
+   * same card, same deadline, so the friends get only the time that was
+   * left (none left: the Director's pick applies at once). With `decided`,
+   * the decision was already made before the restart and is finished as is.
+   */
+  resume(saved: SavedCase, card: ConflictCardView, decided?: Predecided): Promise<Resolution> {
+    return this.run(saved.case, undefined, { card, ...(saved.merged ? { merged: saved.merged } : {}), ...(decided ? { decided } : {}) });
+  }
+
+  /**
+   * T-51c: puts a decision made before a restart back (from the history
+   * file), so its one-tap Undo still works. Needs its parked copy; with its
+   * saved case, the undo also parks the version it replaces. Returns false
+   * when it can't be undone (already undone, failed, its parked copy gone).
+   */
+  adopt(record: Omit<DecisionRecord, "resolution">, saved?: SavedCase, card?: ConflictCardView): boolean {
+    if (this.decisions.some((d) => d.id === record.id)) return false;
+    if (!record.undoable || record.undoneAt || record.failed || !record.undo || !this.parking.get(record.undo)) return false;
+    if (record.pick === "merged" && !saved?.merged) return false;
+    const resolution: Resolution = record.pick === "merged" ? { merged: saved!.merged!, reason: record.why } : { winner: record.pick, reason: record.why };
+    const r: DecisionRecord = { ...record, parked: [...record.parked], answers: { ...record.answers }, resolution };
+    resolution.decision = r;
+    this.decisions.push(r);
+    this.offered.add(r.id);
+    if (saved) this.cases.set(r.id, saved.case);
+    if (card) this.repost({ ...card, stage: r.by === "timeout" ? "timed-out" : "decided", decided: { pick: r.pick, by: r.by, why: r.why, decisionId: r.id, undoable: true } });
+    return true;
+  }
+
+  private async run(c: ConflictCase, signal?: AbortSignal, from?: { card: ConflictCardView; merged?: FileMap; decided?: Predecided }): Promise<Resolution> {
     const files = c.files.map((f) => f.path);
     const shown = files.join(", ");
-    const clean = cleanMerge(c);
+    const clean = from ? undefined : cleanMerge(c);
     if (clean) {
       const reason = `"${c.change.title}" and "${c.live.title}" both edit ${shown} in different places: the Director merged them`;
-      return this.finish(c, { pick: "merged", by: "clean-merge", why: reason, merged: clean, answers: {}, undoable: false });
+      return this.finish(c, { pick: "merged", by: "clean-merge", why: reason, merged: clean, answers: {}, undoable: false, ...(signal?.aborted ? { withdrawn: "the queue stopped waiting for it" } : {}) });
     }
 
-    const id = newId("conflict");
+    const id = from?.card.id ?? newId("conflict");
     const rules = this.o.party?.();
-    const timeoutMs = rules?.timeoutMs ?? this.o.timeoutMs ?? DEFAULT_CONFLICT_TIMEOUT_MS;
-    const prepMs = Math.min(this.o.prepMs ?? Math.min(30_000, timeoutMs / 4), timeoutMs);
+    const fullMs = rules?.timeoutMs ?? this.o.timeoutMs ?? DEFAULT_CONFLICT_TIMEOUT_MS;
+    // A resumed case keeps its deadline: only the time that was left.
+    const timeoutMs = from ? Math.max(0, from.card.deadlineAt - this.now()) : fullMs;
+    const prepMs = Math.min(this.o.prepMs ?? Math.min(30_000, fullMs / 4), timeoutMs);
     // Tells the buddies, the leader's prompt and the vote that the case is closed.
     const closed = new AbortController();
-    const deadlineAt = this.now() + timeoutMs;
+    const deadlineAt = from?.card.deadlineAt ?? this.now() + timeoutMs;
     let timer: NodeJS.Timeout | undefined;
     // Not unref'd: an open case is real work the process waits for.
     const deadline = new Promise<"timeout">((r) => (timer = setTimeout(() => r("timeout"), timeoutMs)));
+    let onAbort: (() => void) | undefined;
+    const gaveUp = new Promise<"gave-up">((r) => {
+      if (!signal) return;
+      if (signal.aborted) return r("gave-up");
+      signal.addEventListener("abort", (onAbort = () => r("gave-up")), { once: true });
+    });
     try {
       // The Director's pick and the frames get a short window, together, so the friends keep most of the time.
       type Frames = { change?: string; live?: string };
       const none: Frames = {};
       let prepTimer: NodeJS.Timeout | undefined;
       const prepDone = new Promise<"timeout">((r) => (prepTimer = setTimeout(() => r("timeout"), prepMs)));
+      // A resumed case keeps the Director's pick it had (and its merged version).
+      const kept: Promise<Recommendation> | undefined = from ? Promise.resolve({ pick: from.card.recommended, why: from.card.recommendedWhy, ...(from.merged ? { merged: from.merged } : {}) }) : undefined;
       const [rec, got] = await Promise.all([
-        race(this.recommend(c), prepDone),
+        kept ?? race(this.recommend(c), prepDone),
         race<Frames>(this.o.frames?.(c).catch(() => none) ?? Promise.resolve(none), prepDone),
       ]).finally(() => clearTimeout(prepTimer));
       const recommendation: Recommendation = rec === "timeout" ? { pick: "live", why: "players already have it and it passed the checks" } : rec;
@@ -212,16 +284,29 @@ export class DirectorResolver implements ConflictResolver {
         stage: "asking-owners",
         deadlineAt,
       };
+      if (!from) {
+        // T-51c: the case's files and card are saved, so a restart can finish it.
+        try {
+          this.parking.saveCase(id, { case: c, ...(merged ? { merged } : {}) });
+        } catch (e) {
+          this.o.log?.(`[director] could not save case ${id}: ${(e as Error).message}`);
+        }
+        this.o.journal?.({ event: "case-open", cardId: id, at: this.now(), card: structuredClone(card) });
+      }
       this.post(card);
       const question: ConflictQuestion = { cardId: id, text: card.text, options, recommended: recommendation.pick };
 
       const answers: Record<string, OwnerAnswer> = {};
-      const decided = await race(this.decide(c, card, question, rules, answers, !!merged, recommendation, closed.signal), deadline);
-      const d = decided === "timeout"
-        ? { pick: recommendation.pick, by: "timeout" as const, why: `nobody decided in ${minutes(timeoutMs)}, so the Director's pick applies (${recommendation.why}); one tap undoes it` }
+      const timedOut = { pick: recommendation.pick, by: "timeout" as const, why: `nobody decided in ${minutes(fullMs)}, so the Director's pick applies (${recommendation.why}); one tap undoes it` };
+      // Nothing to ask: decided before the restart, or no time left (nobody is asked for a case already over).
+      const decided = from?.decided ?? (timeoutMs <= 0 ? "timeout" : await Promise.race([this.decide(c, card, question, rules, answers, !!merged, recommendation, closed.signal), deadline, gaveUp]));
+      const withdrawn = decided === "gave-up" || signal?.aborted;
+      const d = decided === "timeout" ? timedOut
+        : decided === "gave-up" ? { pick: recommendation.pick, by: "director" as const, why: "nobody had decided when the change went back to its lane" }
         : decided;
       return this.finish(c, {
         ...d,
+        ...(withdrawn ? { withdrawn: "the queue stopped waiting for the decision" } : {}),
         answers: { ...answers },
         ...(merged ? { merged } : {}),
         recommended: recommendation.pick,
@@ -231,6 +316,7 @@ export class DirectorResolver implements ConflictResolver {
       });
     } finally {
       clearTimeout(timer);
+      if (onAbort) signal?.removeEventListener("abort", onAbort);
       closed.abort();
     }
   }
@@ -245,9 +331,12 @@ export class DirectorResolver implements ConflictResolver {
     // A decision still waiting for its change to go live stays.
     if (this.pending.has(decisionId)) return false;
     const i = this.decisions.findIndex((d) => d.id === decisionId);
+    const cardId = this.decisions[i]?.cardId ?? [...this.cards.values()].find((c) => c.decided?.decisionId === decisionId)?.id;
     if (i >= 0) this.decisions.splice(i, 1);
     this.cases.delete(decisionId);
+    this.offered.delete(decisionId);
     for (const [id, c] of this.cards) if (c.decided?.decisionId === decisionId) this.cards.delete(id);
+    if (cardId) this.parking.dropCase(cardId);
     return true;
   }
 
@@ -324,8 +413,9 @@ export class DirectorResolver implements ConflictResolver {
   ): Promise<{ pick: ConflictPick; by: DecidedBy; why: string; votes?: Record<string, ConflictPick> }> {
     const files = card.files;
     const shown = files.join(", ");
-    const ask = async (owner: string | undefined, mine: { id: string; title: string }, theirs: { id: string; title: string }) => {
-      if (!owner || owner === "director") return "either" as const;
+    // T-51c: a side with no owner (or the Director's own lane) has nobody to agree for it: "unowned", never consent.
+    const ask = async (owner: string | undefined, mine: { id: string; title: string }, theirs: { id: string; title: string }): Promise<OwnerAnswer | "unowned"> => {
+      if (!owner || owner === "director") return "unowned";
       const oq: OwnerQuestion = {
         text: `"${mine.title}" and "${theirs.title}" both change ${shown}. Which version should the game keep: yours, theirs${mergedOffered ? ", the Director's mix of both" : ""}, or either?`,
         mine: { taskId: mine.id, title: mine.title },
@@ -344,24 +434,37 @@ export class DirectorResolver implements ConflictResolver {
       ask(c.change.ownerId, c.change, c.live),
       sameOwner ? Promise.resolve("either" as const) : ask(c.live.ownerId, c.live, c.change),
     ]);
-    const a = asPick(fromChange, "change");
-    const b = asPick(fromLive, "live");
-    if (a && b && a === b) return { pick: a, by: "owners", why: "both owners picked it" };
-    if (a && !b) return { pick: a, by: "owners", why: "its owner picked it and the other didn't mind" };
-    if (b && !a) return { pick: b, by: "owners", why: "its owner picked it and the other didn't mind" };
-    if (!a && !b) return { pick: rec.pick, by: "owners", why: `neither owner minded, so the Director's pick applies (${rec.why})` };
+    const unowned = fromChange === "unowned" ? "change" : fromLive === "unowned" ? "live" : undefined;
+    const a = fromChange === "unowned" ? undefined : asPick(fromChange, "change");
+    const b = fromLive === "unowned" ? undefined : asPick(fromLive, "live");
+    // Nobody with a say minded (both sides unowned counts too): the Director's pick, undoable.
+    const nobody = { pick: rec.pick, by: "director" as const, why: `${unowned ? "nobody with a say minded" : "neither owner minded"}, so the Director's pick applies (${rec.why}); one tap undoes it` };
+    let clash = "the owners disagreed";
+    if (unowned) {
+      const said = a ?? b;
+      if (!said) return nobody;
+      // The one owner gave way to the lane with no owner: nobody objects.
+      if (said === unowned) return { pick: said, by: "owners", why: "its owner gave way to the other lane, which has no owner" };
+      // "Mine" (or the mix) against a side nobody speaks for is not an agreement: the leader or the group decides.
+      clash = "the other lane has no owner to agree";
+    } else {
+      if (a && b && a === b) return { pick: a, by: "owners", why: "both owners picked it" };
+      if (a && !b) return { pick: a, by: "owners", why: "its owner picked it and the other didn't mind" };
+      if (b && !a) return { pick: b, by: "owners", why: "its owner picked it and the other didn't mind" };
+      if (!a && !b) return nobody;
+    }
 
-    // The owners disagree: the party's mode decides.
-    if (!rules) return { pick: rec.pick, by: "director", why: `the owners disagreed and the party has no leader or vote set up, so the Director picked (${rec.why}); one tap undoes it` };
+    // The owners disagree (or one side has nobody to agree): the party's mode decides.
+    if (!rules) return { pick: rec.pick, by: "director", why: `${clash} and the party has no leader or vote set up, so the Director picked (${rec.why}); one tap undoes it` };
     if (rules.mode === "leader" && rules.leaderId) {
       const leader = rules.leaderId;
       // The leader is one of the owners: their answer is the leader's decision.
       const own = leader === c.change.ownerId ? a : leader === c.live.ownerId ? b : undefined;
-      if (own) return { pick: own, by: "leader", why: `the owners disagreed and ${this.nameOf(leader)} leads, so their pick stands` };
+      if (own) return { pick: own, by: "leader", why: `${clash} and ${this.nameOf(leader)} leads, so their pick stands` };
       this.post({ ...card, stage: "leader" });
       const p = await this.o.leaderPick?.(leader, q, signal).catch(() => undefined);
-      if (p && q.options.some((o) => o.pick === p)) return { pick: p, by: "leader", why: `the owners disagreed and ${this.nameOf(leader)} (the leader) picked it` };
-      return { pick: rec.pick, by: "director", why: `the owners disagreed and the leader didn't pick, so the Director picked (${rec.why}); one tap undoes it` };
+      if (p && q.options.some((o) => o.pick === p)) return { pick: p, by: "leader", why: `${clash} and ${this.nameOf(leader)} (the leader) picked it` };
+      return { pick: rec.pick, by: "director", why: `${clash} and the leader didn't pick, so the Director picked (${rec.why}); one tap undoes it` };
     }
     // Everyone and inspire: a quick group vote.
     this.post({ ...card, stage: "vote" });
@@ -373,9 +476,10 @@ export class DirectorResolver implements ConflictResolver {
     for (const p of Object.values(valid)) count.set(p, (count.get(p) ?? 0) + 1);
     const best = Math.max(0, ...count.values());
     const top = [...count].filter(([, n]) => n === best).map(([p]) => p);
-    if (best > 0 && top.length === 1) return { pick: top[0]!, by: "vote", why: `the owners disagreed and the group voted for it (${best} of ${Object.keys(valid).length})`, votes: valid };
+    if (best > 0 && top.length === 1) return { pick: top[0]!, by: "vote", why: `${clash} and the group voted for it (${best} of ${Object.keys(valid).length})`, votes: valid };
+    // T-51c: a tie or no votes is the Director's pick, so one tap undoes it (Loomio/Discourse: no quorum, no binding outcome).
     const tie = best > 0 ? (top.includes(rec.pick) ? rec.pick : top[0]!) : rec.pick;
-    return { pick: tie, by: "vote", why: best > 0 ? `the vote was tied, so the Director's pick broke it (${rec.why})` : `nobody voted, so the Director's pick applies (${rec.why})`, votes: valid };
+    return { pick: tie, by: "director", why: best > 0 ? `the vote was tied, so the Director's pick broke it (${rec.why}); one tap undoes it` : `nobody voted, so the Director's pick applies (${rec.why}); one tap undoes it`, votes: valid };
   }
 
   private finish(
@@ -383,6 +487,8 @@ export class DirectorResolver implements ConflictResolver {
     d: {
       pick: ConflictPick; by: DecidedBy; why: string; answers: Record<string, OwnerAnswer>; merged?: FileMap;
       recommended?: ConflictPick; undoable: boolean; card?: ConflictCardView; leaderId?: string; votes?: Record<string, ConflictPick>;
+      /** T-51c: the queue stopped waiting: recorded, never announced or offered. */
+      withdrawn?: string;
     },
   ): Resolution {
     const shown = c.files.map((f) => f.path).join(", ");
@@ -432,19 +538,25 @@ export class DirectorResolver implements ConflictResolver {
       ...(d.recommended ? { recommended: d.recommended } : {}),
       ...(d.leaderId ? { leaderId: d.leaderId } : {}),
       ...(d.votes ? { votes: d.votes } : {}),
+      ...(d.card ? { cardId: d.card.id } : {}),
       resolution,
     };
     resolution.decision = record;
     this.decisions.push(record);
     this.cases.set(id, c);
+    if (d.card) this.o.journal?.({ event: "case-decided", cardId: d.card.id, at: record.at, decisionId: id, pick, by: d.by, why: d.why });
     // T-51b: a kept change (or merge) still has to pass its gates; the decision is final only once it is live.
-    const wait = this.o.untilLive && pick !== "live";
+    const wait = this.o.untilLive && pick !== "live" && !d.withdrawn;
     const undoable = record.undoable;
     if (wait) record.undoable = false;
     // Until it is live the card does not promise an Undo.
     const shownWhy = wait ? d.why.replace(/[;,]? one tap undoes it/, "") : d.why;
     const card = d.card ? { ...d.card, stage: d.by === "timeout" ? ("timed-out" as const) : ("decided" as const), decided: { pick, by: d.by, why: shownWhy, decisionId: id, undoable: record.undoable } } : undefined;
     if (card) this.post(card);
+    if (d.withdrawn) {
+      this.withdraw(record, undo, card, d.withdrawn);
+      return resolution;
+    }
     if (wait) {
       this.pending.set(id, { record, reason, ...(undo ? { undo } : {}), ...(card ? { card } : {}), undoable });
       return resolution;
@@ -457,7 +569,29 @@ export class DirectorResolver implements ConflictResolver {
   private announce(record: DecisionRecord, reason: string, undo: Parked | undefined): void {
     this.o.notice?.(reason + (record.undoable ? ". One tap undoes it." : "."));
     this.o.history?.(record);
-    if (record.pick !== "merged" && undo?.ownerId && undo.ownerId !== "director") this.o.offerRework?.(undo.ownerId, undo, record);
+    if (record.pick !== "merged" && undo?.ownerId && undo.ownerId !== "director") this.offer(undo.ownerId, undo, record);
+  }
+
+  /** T-51c: at most one rework offer per decision, whichever path makes it. */
+  private offer(ownerId: string, parked: Parked, record: DecisionRecord): void {
+    if (this.offered.has(record.id)) return;
+    this.offered.add(record.id);
+    this.o.offerRework?.(ownerId, parked, record);
+  }
+
+  /**
+   * The decision never took effect (the change left the queue before or
+   * while it went live): recorded and its card corrected, never announced,
+   * nobody offered a rework.
+   */
+  private withdraw(r: DecisionRecord, undo: Parked | undefined, card: ConflictCardView | undefined, why: string): void {
+    r.undoable = false;
+    r.failed = { at: this.now(), why };
+    r.why = `${r.why.replace(/[;,]? one tap undoes it/, "")}; then it was set aside before going live (${why})`;
+    // A live side parked as the undo copy is in fact still live.
+    if (r.pick !== "live" && undo && !this.parking.get(undo.id)?.recovered) this.parking.recover(undo.id, "restore");
+    if (card?.decided) this.repost({ ...card, decided: { ...card.decided, why: r.why, undoable: false } });
+    this.o.history?.(r);
   }
 
   /** T-51b: true while a decision waits for its kept change to go live. */
@@ -485,16 +619,14 @@ export class DirectorResolver implements ConflictResolver {
     }
     const r = p.record;
     const c = this.cases.get(r.id);
+    if (how === "withdrawn") return this.withdraw(r, p.undo, p.card, why);
     r.undoable = false;
     r.failed = { at: this.now(), why };
-    r.why = how === "failed"
-      ? `${r.why.replace(/[;,]? one tap undoes it/, "")}; but the kept version did not go live (${why}), so the game keeps what it had`
-      : `${r.why.replace(/[;,]? one tap undoes it/, "")}; then it was set aside before going live (${why})`;
+    r.why = `${r.why.replace(/[;,]? one tap undoes it/, "")}; but the kept version did not go live (${why}), so the game keeps what it had`;
     // The live side parked as the undo copy is in fact still live.
     if (p.undo && !this.parking.get(p.undo.id)?.recovered) this.parking.recover(p.undo.id, "restore");
     if (p.card?.decided) this.repost({ ...p.card, decided: { ...p.card.decided, why: r.why, undoable: false } });
     this.o.history?.(r);
-    if (how === "withdrawn") return;
     this.o.notice?.(`The version the group kept didn't pass its checks (${why}), so the game keeps what it had.`);
     // The change that failed is parked for its own owner to rework.
     if (c && c.change.ownerId && c.change.ownerId !== "director") {
@@ -504,7 +636,7 @@ export class DirectorResolver implements ConflictResolver {
         files, base: new Map(c.files.map((f) => [f.path, f.live])), decisionId: r.id, reason: `kept but failed its checks: ${why}`,
       });
       r.parked.push(parked.id);
-      this.o.offerRework?.(c.change.ownerId, parked, r);
+      this.offer(c.change.ownerId, parked, r);
     }
   }
 

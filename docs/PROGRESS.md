@@ -1988,7 +1988,7 @@ T-49c done ([task](tasks/T-49c-progress-note-gate.md), decision
 
 ### Done
 
-T-51 (T-51 PR): M7: lane disagreements follow the spec ([task](tasks/T-51-lane-disagreements.md), decision 0051, [feature page](features/merge-queue.md)). Two lanes change the same lines: a clean merge applies with nobody asked; otherwise both sides pause, the Director posts a conflict card ("Ben wants X, Ana wants Y", demo frames when there are any, its own pick marked), both owners are asked through their buddies; agree (or one doesn't mind): done; disagree: leader mode the leader decides (a leader who owns a side: their answer stands), everyone/inspire mode a quick group vote (tie or no votes: the Director's pick); the Director (Opus, `server/agents/director/src/conflict.ts`, rules in `agents/director/AGENT.md`) may offer a merged version as a third option. Host timeout (default 3 min): the Director's pick applies, announced, one-tap Undo (`director.undo(id, (p) => queue.restore(p))`: rebased and gated, a later friend's edit to the same file is merged or decided again, never overwritten; undone only once live; parks what it replaces). The loser is parked, never deleted (`ParkingLot`, optional folder survives restarts), its owner's buddy is offered a rework; every decision is a `DecisionRecord` for the task history. The T-23 "live version wins" path is gone: `conflict-lost` needs a decision id and a parked id, else the change goes back to its worker. Board card `app/web/party/src/components/ConflictCard.tsx` (screenshot `docs/screenshots/T-51/`, rendered from the component; unstyled beyond the base theme until UI-1). Tests: `server/mergequeue/tests/disagreements.test.ts` (10), the 4-lane sim checks records and parked losers, `server/agents/director/tests/conflict.test.ts`, `app/web/tests/unit/conflict.test.tsx`, edge-row test now leader mode. Wired into the live party by T-51b
+T-51 (T-51 PR): M7: lane disagreements follow the spec ([task](tasks/T-51-lane-disagreements.md), decision 0051, [feature page](features/merge-queue.md)). Two lanes change the same lines: a clean merge applies with nobody asked; otherwise both sides pause, the Director posts a conflict card ("Ben wants X, Ana wants Y", demo frames when there are any, its own pick marked), both owners are asked through their buddies; agree (or one doesn't mind): done; disagree: leader mode the leader decides (a leader who owns a side: their answer stands), everyone/inspire mode a quick group vote (tie or no votes: the Director's pick); the Director (Opus, `server/agents/director/src/conflict.ts`, rules in `agents/director/AGENT.md`) may offer a merged version as a third option. Host timeout (default 3 min): the Director's pick applies, announced, one-tap Undo (`director.undo(id, (p) => queue.restore(p))`: rebased and gated, a later friend's edit to the same file is merged or decided again, never overwritten; undone only once live; parks what it replaces). The loser is parked, never deleted (`ParkingLot`, optional folder survives restarts), its owner's buddy is offered a rework; every decision is a `DecisionRecord` for the task history. The T-23 "live version wins" path is gone: `conflict-lost` needs a decision id and a parked id, else the change goes back to its worker. Board card `app/web/party/src/components/ConflictCard.tsx` (screenshot `docs/screenshots/T-51/`, rendered from the component; unstyled beyond the base theme until UI-1). Tests: `server/mergequeue/tests/disagreements.test.ts` (test count: see [T-51c](progress/T-51c.md)), the 4-lane sim checks records and parked losers, `server/agents/director/tests/conflict.test.ts`, `app/web/tests/unit/conflict.test.tsx`, edge-row test now leader mode. Wired into the live party by T-51b
 
 ### Follow-ups
 
@@ -2049,6 +2049,37 @@ Review: three independent reviewer rounds; fixes: chat answers are short whole r
    it and offers the change's owner a rework while the queue also sends the
    change back to its worker (two offers). Fix: treat a late "keep live"
    decision as withdrawn too (resolver needs to know it was orphaned).
+
+<!-- docs/progress/T-51c.md -->
+
+## T-51c: conflict-card edge cases (undoable default picks, ownerless sides, restart)
+
+### Done
+
+T-51c ([task](tasks/T-51c-conflict-edge-cases.md), decision [0051c](decisions/0051c-conflict-edge-cases.md), [feature page](features/merge-queue.md#edge-cases-t-51c)):
+no votes, a tie and "nobody minded" are the Director's pick (`by: director`,
+undoable); a side with no owner is never consent (leader or vote decides);
+undoable decisions and open cases survive a restart (`decisions.jsonl` case
+journal, saved case files, `DirectorResolver.adopt` / `resume`,
+`PartyConflicts.resume()` on attach; time left kept); a decided change not
+yet live is re-applied through the queue; the queue's `AbortSignal` makes a
+late "keep live" decision withdrawn with no second rework offer (T-51b
+follow-up 6), and offers are one per decision; a corrupt parking or case
+file is moved aside and logged; no timer left after close. Spot-check gaps
+1-3, 6, 7 closed. Gap 4 (timers) verified with a test.
+
+Tests: `server/mergequeue/tests/edge-cases.test.ts` (13),
+`server/app/tests/conflicts-restart.test.ts` (4). Test count fix for T-51
+(gap 7): `disagreements.test.ts` had 13 tests at PR 77's merge, not 10; it
+has 19 after T-51b. $0 (no live run).
+
+### Notes for the next worker
+
+1. Owner answers given before a restart are not replayed; a reopened case
+   asks again with the time left.
+2. A pending decision re-applied after a restart goes through
+   `queue.restore` as a new change titled after the kept change (task id
+   `<change id>-kept`).
 
 <!-- docs/progress/T-52.md -->
 

@@ -22,6 +22,12 @@
  *
  * The merge queue applies the decision (the kept version, then T-20's live
  * patch); nothing here writes the game folder.
+ *
+ * T-51c: decisions.jsonl is also the case journal (`case-open`,
+ * `case-decided`, `case-closed` lines next to the decision records). A
+ * restarted party reloads it: undoable decisions come back with their card
+ * and one-tap Undo, open cases reopen with the time they had left, and a
+ * decision whose kept change was not live yet goes through the game's queue.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -33,6 +39,9 @@ import {
   type ConflictCardView, type ConflictCase, type ConflictPick, type ConflictResolver, type ConflictQuestion, type DecisionRecord, type MergeQueue,
   type OwnerAnswer, type OwnerQuestion, type Outcome, type Parked, type PartyRules, type Recommender,
 } from "../../mergequeue/src/index.ts";
+import type { CaseEvent, Predecided } from "../../mergequeue/src/director.ts";
+import type { SavedCase } from "../../mergequeue/src/parking.ts";
+import type { FileMap, Resolution } from "../../mergequeue/src/types.ts";
 
 export type CardPick = ConflictPick | "either";
 
@@ -90,12 +99,18 @@ export class PartyConflicts {
   private readonly lines = new Map<string, { change?: string; live?: string; before?: string }>();
   private readonly historyFile: string;
   private readonly now: () => number;
+  /** T-51c: cases that were open (or decided, not yet live) when the party last stopped. */
+  private readonly toResume: { saved: SavedCase; card: ConflictCardView; decided?: Predecided }[] = [];
+  private resumed = false;
+  /** T-51c: what the last start reloaded (for logs and tests). */
+  readonly reloaded = { decisions: 0, open: 0, skipped: 0 };
 
   constructor(private readonly o: PartyConflictsOptions) {
     mkdirSync(o.dir, { recursive: true });
-    this.parking = new ParkingLot(join(o.dir, "parked"));
-    this.historyFile = join(o.dir, "decisions.jsonl");
     this.now = o.now ?? Date.now;
+    // A corrupt parked file is moved aside and logged, never a crash (T-51c).
+    this.parking = new ParkingLot(join(o.dir, "parked"), this.now, (l) => this.log(l));
+    this.historyFile = join(o.dir, "decisions.jsonl");
     const env = Number(process.env.BP_CONFLICT_TIMEOUT_MS);
     const timeoutMs = o.timeoutMs ?? (Number.isFinite(env) && env > 0 ? env : DEFAULT_CONFLICT_TIMEOUT_MS);
     this.resolver = new DirectorResolver({
@@ -121,20 +136,147 @@ export class PartyConflicts {
         }
       },
       parking: this.parking,
+      journal: (e) => this.append(e),
+      log: (l) => this.log(l),
       // A kept change is announced, recorded and its loser offered a rework only once it is live.
       untilLive: true,
       timeoutMs,
       ...(this.o.now ? { now: this.o.now } : {}),
     });
     this.director = {
-      resolve: (c) =>
-        this.resolver.resolve(c).catch((e: unknown) => {
+      resolve: (c, signal) =>
+        this.resolver.resolve(c, signal).catch((e: unknown) => {
           this.failed(c, e);
           throw e;
         }),
       maxDecisionMs: () => this.resolver.maxDecisionMs(),
       settled: (id, how, why) => this.resolver.settled(id, how, why),
     };
+    this.reload();
+  }
+
+  // ---------------------------------------------------------------- restart (T-51c)
+
+  /**
+   * Reads decisions.jsonl (decision records, last line per id wins, and the
+   * case journal) and puts back what a restart must not lose: undoable
+   * decisions (Undo works, their card is shown again) and open cases
+   * (reopened by `resume()` once the party's Board is attached).
+   */
+  private reload(): void {
+    const { records, cases } = this.readJournal();
+    const byCard = new Set([...records.values()].flatMap((r) => (r.cardId ? [r.cardId] : [])));
+    const undoable = [...records.values()].filter((r) => r.undoable && !r.undoneAt && !r.failed).slice(-MAX_DECISIONS);
+    for (const r of undoable) {
+      const saved = r.cardId ? this.parking.loadCase(r.cardId) : undefined;
+      const card = r.cardId ? cases.get(r.cardId)?.card : undefined;
+      if (this.resolver.adopt(r, saved, card)) this.reloaded.decisions++;
+      else (this.reloaded.skipped++, this.log(`restart: decision ${r.id} can't be undone any more (its parked copy is gone)`));
+    }
+    for (const [cardId, k] of cases) {
+      if (k.closed || byCard.has(cardId)) continue;
+      const saved = this.parking.loadCase(cardId);
+      if (!saved || !k.card) {
+        this.reloaded.skipped++;
+        this.log(`restart: case ${cardId} has no saved files; it is dropped`);
+        this.append({ event: "case-closed", cardId, at: this.now(), why: "its files were lost in a restart" });
+        continue;
+      }
+      this.toResume.push({ saved, card: k.card, ...(k.decided ? { decided: k.decided } : {}) });
+      this.reloaded.open++;
+    }
+    if (this.reloaded.decisions || this.reloaded.open) this.log(`restart: ${this.reloaded.decisions} undoable decision(s) and ${this.reloaded.open} open case(s) reloaded`);
+  }
+
+  /**
+   * T-51c: reopens the cases that were open when the party stopped (call it
+   * once the Board is attached: owners are asked again, with only the time
+   * that was left). Safe to call more than once.
+   */
+  resume(): void {
+    if (this.resumed) return;
+    this.resumed = true;
+    for (const x of this.toResume.splice(0)) void this.resumeOne(x);
+  }
+
+  /** Cases still waiting for `resume()`. */
+  waitingToResume(): number {
+    return this.toResume.length;
+  }
+
+  private async resumeOne(x: { saved: SavedCase; card: ConflictCardView; decided?: Predecided }): Promise<void> {
+    const c = x.saved.case;
+    let res: Resolution;
+    try {
+      res = await this.resolver.resume(x.saved, x.card, x.decided);
+    } catch (e) {
+      this.failed(c, e);
+      return;
+    }
+    const d = res.decision;
+    // Kept the live version: already final (its loser was offered a rework).
+    if (!d || !this.resolver.isPending(d.id)) return;
+    // The kept change (or the merge) lost its queue entry in the restart: it goes through the game's queue again.
+    const queue = this.o.queue();
+    if (!queue) return this.resolver.settled(d.id, "failed", "the game was not taking changes after the restart");
+    const files: FileMap = new Map(c.changeFiles ?? c.files.map((f) => [f.path, f.change]));
+    if ("merged" in res) for (const [f, b] of res.merged) files.set(f, b);
+    // It expects the case's files as they were live when the case opened, and its other files on its own base.
+    const base: FileMap = new Map(c.changeBase ?? []);
+    for (const f of c.files) base.set(f.path, f.live);
+    const p: Parked = {
+      id: `resume-${d.id}`, taskId: c.change.id, laneId: c.change.laneId, ...(c.change.ownerId ? { ownerId: c.change.ownerId } : {}),
+      title: c.change.title, files, base, parkedAt: this.now(), decisionId: d.id, reason: "kept before the party restarted",
+    };
+    let out: Outcome;
+    try {
+      out = await queue.restore(p, { id: `${c.change.id}-kept`.slice(0, 64), title: c.change.title });
+    } catch (e) {
+      out = { status: "rejected", reason: (e as Error).message };
+    }
+    // "Nothing to bring back": it went live just before the restart.
+    if (out.status === "merged" || (out.status === "rejected" && /nothing to bring back/.test(out.reason))) this.resolver.settled(d.id, "live", "after the restart");
+    else this.resolver.settled(d.id, out.status === "rejected" ? "failed" : "withdrawn", (out as { reason?: string }).reason ?? "it did not go live");
+    this.o.changed();
+  }
+
+  /** decisions.jsonl: the newest record per decision id, and each case's journal. */
+  private readJournal(): {
+    records: Map<string, Omit<DecisionRecord, "resolution">>;
+    cases: Map<string, { card?: ConflictCardView; decided?: Predecided; closed?: boolean }>;
+  } {
+    const records = new Map<string, Omit<DecisionRecord, "resolution">>();
+    const cases = new Map<string, { card?: ConflictCardView; decided?: Predecided; closed?: boolean }>();
+    if (!existsSync(this.historyFile)) return { records, cases };
+    for (const line of readFileSync(this.historyFile, "utf8").split("\n")) {
+      if (!line.trim()) continue;
+      let x: (Omit<DecisionRecord, "resolution"> & { event?: undefined }) | CaseEvent;
+      try {
+        x = JSON.parse(line);
+      } catch {
+        // A torn last line (crash mid-write) is skipped.
+        continue;
+      }
+      if (!x || typeof x !== "object") continue;
+      if (x.event) {
+        const k = cases.get(x.cardId) ?? {};
+        if (x.event === "case-open") k.card = x.card;
+        else if (x.event === "case-decided") k.decided = { pick: x.pick, by: x.by, why: x.why };
+        else k.closed = true;
+        cases.set(x.cardId, k);
+      } else if (typeof x.id === "string" && x.pick) {
+        records.set(x.id, x);
+      }
+    }
+    return { records, cases };
+  }
+
+  private append(e: CaseEvent): void {
+    try {
+      appendFileSync(this.historyFile, `${JSON.stringify(e)}\n`);
+    } catch (err) {
+      this.log(`case journal: ${(err as Error).message}`);
+    }
   }
 
   /** A case that threw after its card went up: close the card so nobody waits on it. */
@@ -143,6 +285,8 @@ export class PartyConflicts {
     for (const [id, card] of this.cards) {
       if (card.decided || card.stage === "undone" || card.sides[0]!.taskId !== c.change.id || card.sides[1]!.taskId !== c.live.id) continue;
       this.release(id);
+      this.append({ event: "case-closed", cardId: id, at: this.now(), why: `the case failed: ${(e as Error)?.message ?? e}`.slice(0, 400) });
+      this.parking.dropCase(id);
       this.cards.delete(id);
       this.lines.delete(`${c.change.id}\n${c.live.id}`);
       this.resolver.dropCard(id);
@@ -337,18 +481,8 @@ export class PartyConflicts {
 
   /** Every decision this party made, oldest first (the last record per id wins: an undo updates it). */
   decisions(): Omit<DecisionRecord, "resolution">[] {
-    if (!existsSync(this.historyFile)) return [];
-    const byId = new Map<string, Omit<DecisionRecord, "resolution">>();
-    for (const line of readFileSync(this.historyFile, "utf8").split("\n")) {
-      if (!line.trim()) continue;
-      try {
-        const r = JSON.parse(line) as Omit<DecisionRecord, "resolution">;
-        byId.set(r.id, r);
-      } catch {
-        // A torn last line (crash mid-write) is skipped.
-      }
-    }
-    return [...byId.values()];
+    // The case journal lines (T-51c) are not decisions.
+    return [...this.readJournal().records.values()];
   }
 
   /** A member left: their open questions count as "either" (the leader's: no pick). */
@@ -455,6 +589,8 @@ export class PartyConflicts {
       this.log(`decision history: ${(e as Error).message}`);
     }
     this.log(`decision ${r.id}: kept ${r.pick} by ${r.by}${r.undoneAt ? " (undone)" : ""}`);
+    // A final decision with nothing left to undo no longer needs its case's files (T-51c).
+    if (r.cardId && (!r.undoable || r.undoneAt || r.failed)) this.parking.dropCase(r.cardId);
     // Old decisions leave memory (the history file keeps them); they can't be undone after that.
     const ds = this.resolver.decisions;
     let shown = false;
