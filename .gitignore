@@ -27,3 +27,8 @@ server/sandbox/.probe-*/
 # T-52 asset catalog mirror (npm run catalog -- build)
 /data/asset-catalog/
 /data/asset-cache/
+
+# T-35 Roblox builds (rojo build) and sourcemaps
+*.rbxl
+*.rbxlx
+games/_roblox/*/sourcemap.json

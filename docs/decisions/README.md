@@ -48,6 +48,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0032c-budget-gaps.md](0032c-budget-gaps.md): 0032c: closing the budget accounting gaps
 - [0033-party-web-builds.md](0033-party-web-builds.md): 0033: party builds are the real web export; freezes rebuild first
 - [0034-m5-engines-prelaunch.md](0034-m5-engines-prelaunch.md): 0034: M5 engines and pre-launch (engine adapter interface, Roblox toolchain, Steam, pre-launch)
+- [0035-roblox-toolchain.md](0035-roblox-toolchain.md): 0035: Roblox toolchain, mock layer and adapter (T-35)
 - [0039-observability.md](0039-observability.md): 0039: observability
 - [0040-backups.md](0040-backups.md): 0040: backups and the restore drill
 - [0041-rate-limits.md](0041-rate-limits.md): 0041: one limiter in front of every route (T-41)

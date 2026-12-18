@@ -1,0 +1,5 @@
+# The Selene config for every BuildParty Roblox place (T-35). check.sh always
+# uses it (a game cannot switch lint off). roblox-lite.yml declares the Roblox globals as "any":
+# luau-lsp (with the pinned Roblox definitions) does the type checks, so
+# Selene needs no network-generated Roblox standard library.
+std = "roblox-lite"
