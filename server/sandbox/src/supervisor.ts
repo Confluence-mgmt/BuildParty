@@ -94,7 +94,10 @@ function lockEgress(): string | undefined {
   for (const bin of families()) {
     // Short timeouts: this runs inside the socket handler, which stalls every live run while it waits.
     const opt = { encoding: "utf8" as const, timeout: 3_000, env: jailEnv({}) };
-    if (spawnSync(bin, ["-w", "-C", ...rule], opt).status === 0) continue;
+    const c = spawnSync(bin, ["-w", "-C", ...rule], opt);
+    if (c.status === 0) continue;
+    // Insert only when the rule is known to be missing (exit 1), never after a timeout: no duplicates.
+    if (c.status !== 1) return `${bin} -C: ${(c.stderr || c.error?.message || `exit ${c.status}`).trim()}`;
     const r = spawnSync(bin, ["-w", "-I", rule[0]!, "1", ...rule.slice(1)], opt);
     if (r.status !== 0) return `${bin}: ${(r.stderr || r.error?.message || `exit ${r.status}`).trim()}`;
   }
