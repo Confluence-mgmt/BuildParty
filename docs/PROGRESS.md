@@ -728,6 +728,30 @@ T-15b (T-15b PR): Director hand-off fixes: the pitch (GameSoul.md, the Board's w
 
 T-15c (T-15c PR): CI apt 403 flake fixed (the Dec 2026 runner images already ship xvfb and Mesa, so the wrapper now skips apt entirely there; the cache and retries cover images that do not): the Ubuntu 26.04 runner's `packages.microsoft.com` repo answered `InRelease 403` and failed `apt-get update` (Install xvfb step, and `make test`'s Xvfb install). Every CI apt call now goes through `scripts/ci/apt-install.sh`: 3 tries with backoff and `Acquire::Retries=3`; on CI a third-party source that answers 403 is switched off for the job, an Ubuntu mirror that answers 403 twice is swapped for `archive.ubuntu.com`; failure names the packages and the mirror; `.deb` cache in `~/.cache/buildparty/apt` (`actions/cache`, keyed on runner image version plus package list; a hit installs offline with `dpkg -i`); `--update-only` runs before every `playwright install --with-deps`. Package list `scripts/ci/display-packages.txt`. `ci.yml` `test` job installs Xvfb with the cache before `make test`. Tests `tests/test_apt_install.py` (stub apt: retry, source switch-off, mirror fallback, failure message, cache hit, no direct apt)
 
+<!-- docs/progress/T-15d.md -->
+
+## T-15d: fix the flaky real-Godot checks blocking main
+
+### Done
+
+T-15d (T-15d PR): main's `test` job was red on the hot-reload log check
+("no unexpected errors in any log"): the test's crashing build quit only after
+its first frame, which loaded the world and listened, so on slow runners the
+host marked it running and a reconnecting client got a 502. The build now
+ends itself before the main scene loads, and the test asserts it never runs.
+The worlds identity check ("Sam A did not get B's save") flaked because
+mp-smoke's walker was timed from the connect, not the spawn; it now starts
+at the square's first frame, and the "apart" wait leaves room for the rejoin
+drift. Under load a third flake showed up in the worlds kits test (a friend's
+hero briefly named "Player 2": names are client-sent, not saved); its wait now
+asks for both names. Proven with repeated local runs under CPU load (see the PR).
+
+### Open
+
+- "More than 3 sends to closing peers" (one red on 441e7e3) did not
+  reproduce locally; the likely cause and fix are in the task file's
+  Out of scope.
+
 <!-- docs/progress/T-16.md -->
 
 ## T-16: playtest feedback loop and version rollback
