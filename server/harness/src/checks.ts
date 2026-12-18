@@ -29,9 +29,10 @@ export interface GodotCheckOptions {
   /**
    * "check" (default): scripts/ci/check.sh, all four CI steps. "import": only
    * scripts/ci/import.sh plus Genex's whole-project load, a fast build check
-   * (no GUT, no Web export) for the gates' tests.
+   * (no GUT, no Web export) for the gates' tests. "test" (T-34, the engine
+   * adapter's test()): only scripts/ci/test.sh, the game's GUT tests.
    */
-  mode?: "check" | "import";
+  mode?: "check" | "import" | "test";
   log?: (line: string) => void;
   /** Where GUT is cached for copies that gained tests/ (default ~/.cache/buildparty/gut). */
   gutCache?: string;
@@ -104,7 +105,7 @@ export class GodotChecks implements CheckRunner {
     const box = this.sandbox(copyDir, outDir, logPath);
     // A worker that adds tests/ needs GUT, but the sandbox has no network.
     const gutNote = provideGut(copyDir, this.root, this.opts.gutCache ?? defaultGutCache());
-    const script = this.opts.mode === "import" ? "import.sh" : "check.sh";
+    const script = this.opts.mode === "import" ? "import.sh" : this.opts.mode === "test" ? "test.sh" : "check.sh";
     // screenshot.sh falls back to xvfb-run, which hangs in the sandbox's pid
     // namespace: give the whole check a display from with-display.sh instead.
     const display = script === "check.sh" && needsVirtualDisplay() ? [join(this.root, "scripts/ci/with-display.sh"), "bash"] : [];
@@ -115,8 +116,8 @@ export class GodotChecks implements CheckRunner {
     });
     let out = (gutNote ? gutNote + "\n" : "") + r.stdout + "\n" + r.stderr;
     const steps = parseSteps(out);
-    // import.sh prints no summary line of its own: its exit code is the step.
-    if (script === "import.sh") steps.push({ name: "import", ok: r.code === 0 && !r.timedOut });
+    // import.sh and test.sh print no summary line of their own: the exit code is the step.
+    if (script !== "check.sh") steps.push({ name: script.replace(/\.sh$/, ""), ok: r.code === 0 && !r.timedOut });
     const setupFailed = r.code === SANDBOX_SETUP_FAILED && parseSteps(out).length === 0;
     if (setupFailed) {
       steps.length = 0;
@@ -127,7 +128,7 @@ export class GodotChecks implements CheckRunner {
     // references in scripts and scenes the main scene does not load. Not after
     // a sandbox setup failure: the project was never imported, so it would
     // only bury the real reason under hundreds of missing-import errors.
-    if (this.godot && !r.timedOut && !setupFailed) {
+    if (this.godot && !r.timedOut && !setupFailed && script !== "test.sh") {
       const g = await runSandboxed(this.godot, ["--headless", "--path", copyDir, "-s", GENEX_CHECK], {
         ...box,
         cwd: copyDir,
