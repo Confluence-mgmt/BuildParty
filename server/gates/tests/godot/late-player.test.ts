@@ -8,7 +8,7 @@
 // BP_GODOT_TESTS=1), and a display or Xvfb exists. Otherwise skips.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { before, test } from "node:test";
@@ -37,8 +37,7 @@ function kitWithDelay(name: string, delay: number): string {
   return game;
 }
 
-async function play(name: string, delay: number) {
-  const game = kitWithDelay(name, delay);
+async function play(name: string, delay: number, game = kitWithDelay(name, delay)) {
   const build = await checks.run(game, join(work, `${name}-build`));
   assert.equal(build.ok, true, `kit copy builds: ${JSON.stringify(build).slice(0, 400)}`);
   const report = await new GodotPlaytester(checks, { seconds: 10 }).run(game, join(work, `${name}-out`));
@@ -68,4 +67,43 @@ test("a hero that never spawns in time: the empty Players container is never pro
   assert.equal(setup?.player, "", "no player found");
   assert.ok(Number(setup?.t) >= 4, `waited for a player up to PLAYER_WAIT, set up at ${setup?.t} s`);
   assert.equal(report.ok, true, `no player is skipped, not failed: ${report.reason}`);
+});
+
+/** A body named Player whose own children are named like players too (PlayerSprite, PlayerInput with player_input.gd). */
+function bodyWithPlayerChildren(): string {
+  const game = join(work, "body");
+  mkdirSync(game, { recursive: true });
+  writeFileSync(join(game, "project.godot"), 'config_version=5\n\n[application]\n\nconfig/name="body"\nrun/main_scene="res://main.tscn"\n');
+  writeFileSync(join(game, "player.gd"), 'extends CharacterBody2D\n\n\nfunc _physics_process(_delta: float) -> void:\n\tvelocity = Vector2(Input.get_axis("ui_left", "ui_right"), Input.get_axis("ui_up", "ui_down")) * 200.0\n\tmove_and_slide()\n');
+  writeFileSync(join(game, "player_input.gd"), "extends Node\n");
+  writeFileSync(join(game, "main.tscn"), [
+    '[gd_scene load_steps=3 format=3]',
+    '',
+    '[ext_resource type="Script" path="res://player.gd" id="1_player"]',
+    '[ext_resource type="Script" path="res://player_input.gd" id="2_input"]',
+    '',
+    '[node name="Main" type="Node2D"]',
+    '',
+    '[node name="Player" type="CharacterBody2D" parent="."]',
+    'position = Vector2(320, 240)',
+    'script = ExtResource("1_player")',
+    '',
+    '[node name="PlayerSprite" type="Polygon2D" parent="Player"]',
+    'color = Color(0.9, 0.5, 0.2, 1)',
+    'polygon = PackedVector2Array(-16, -16, 16, -16, 16, 16, -16, 16)',
+    '',
+    '[node name="PlayerInput" type="Node" parent="Player"]',
+    'script = ExtResource("2_input")',
+    '',
+  ].join("\n"));
+  return game;
+}
+
+test("a Player body with PlayerSprite and PlayerInput children is the player, set up at frame 2 as before", { skip, timeout: 10 * 60_000 }, async () => {
+  const { report, setup } = await play("body", 0, bodyWithPlayerChildren());
+  assert.equal(setup?.player, "/root/Main/Player", `the body, not a child: ${JSON.stringify(setup)}`);
+  assert.equal(setup?.player_kind, "CharacterBody2D");
+  assert.ok(Number(setup?.t) < 0.2, `no wait: set up at ${setup?.t} s`);
+  assert.equal(report.ok, true, `${report.reason}\n${report.logTail}`);
+  assert.match(report.reason, /the player responds to input/);
 });

@@ -271,6 +271,10 @@ func _setup() -> void:
 		if InputMap.has_action(name) and not _random_actions.has(name):
 			_random_actions.append(name)
 
+	# A late setup (menus, a late spawn) must still fit every probe window
+	# before the run ends: pull the offset back into the boot time if not.
+	var span := BOOT_SECONDS + (WINDOW + GAP) * float(1 + _actions.size())
+	_offset = clampf(_seconds - 0.2 - span, 0.0, _offset)
 	var at := _offset + BOOT_SECONDS
 	_windows.append({"name": "baseline", "action": "", "from": at, "to": at + WINDOW})
 	at += WINDOW + GAP
@@ -353,15 +357,21 @@ func _player_ish(n: Node, by_script: bool) -> bool:
 
 
 ## A node that holds players rather than being one: named "Players", or with a
-## child that is player-ish (a spawned player, a "PlayerSpawner", a node in the
-## "player" group). The probe would measure a container that never moves, so
-## the search looks inside it instead.
+## child that is a player itself (a 2D/3D node in the "player" group, or a
+## physics body named or scripted like a player) or a player spawner. A
+## physics body is never a container: its own PlayerSprite, PlayerCamera or
+## PlayerInput children don't make it one (T-54d review).
 func _container(n: Node) -> bool:
-	var name := String(n.name).to_lower()
-	if name == "players":
+	if n is CollisionObject2D or n is CollisionObject3D:
+		return false
+	if String(n.name).to_lower() == "players":
 		return true
 	for c in n.get_children():
-		if c.is_in_group("player") or _player_ish(c, false) or _player_ish(c, true):
+		if (c is Node2D or c is Node3D) and c.is_in_group("player"):
+			return true
+		if (c is CollisionObject2D or c is CollisionObject3D) and (_player_ish(c, false) or _player_ish(c, true)):
+			return true
+		if c is MultiplayerSpawner or (_player_ish(c, false) and String(c.name).to_lower().ends_with("spawner")):
 			return true
 	return false
 

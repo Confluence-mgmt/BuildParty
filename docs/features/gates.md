@@ -84,9 +84,14 @@ The output is a harness `Verdict` with one criterion per acceptance item, so
 player and that is a physics body or already has a 2D/3D child. Otherwise
 it keeps pressing start buttons (if any) and waits, up to `PLAYER_WAIT` (4
 game seconds), then sets up with whatever it finds; the probe plan starts
-from that moment. The name and script fallback never returns a container:
-a node named `Players`, or one with a player-ish child (a spawned player, a
-`PlayerSpawner`, a group member). Before this, the open-world kit (terrain
+from that moment (pulled back into the boot second if needed, so every probe
+window still ends before the run does). The name and script fallback never
+returns a container: a node named `Players`, or a non-body node holding a
+player (a group member, or a physics body named or scripted like a player)
+or a player spawner. A physics body is never a container, so a `Player`
+body with `PlayerSprite` or `PlayerInput` children is still the player at
+frame 2. While it waits, a game with no player-like node at all may get a
+visible start-like button (Next, OK, Go) pressed, up to 4 times. Before this, the open-world kit (terrain
 first, hero spawned into `Players` after) had its empty `Players` Node3D
 probed, and every open-world task failed "player can't move". Test:
 `server/gates/tests/godot/late-player.test.ts` (real Godot).
