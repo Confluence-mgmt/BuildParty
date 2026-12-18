@@ -43,7 +43,9 @@ interface Seen {
   me: number;
   version: { base: string; patches: string[] };
   overlay: string;
-  players: Record<string, { peer: string; pos: [number, number]; vel: [number, number]; coins: number; hearts: number }>;
+  players: Record<string, { peer: string; pos: [number, number]; vel: [number, number]; coins: number; hearts: number; member?: string }>;
+  /** T-20d: Net.status() of this peer. */
+  net?: { phase: string; text: string; tries: number; reason: string };
 }
 
 const root = mkdtempSync(join(tmpdir(), "bp-livereload-"));
@@ -521,9 +523,13 @@ test("T-20c: restart to a build that listens, then dies: not ok, rolled back, th
   cpSync(LISTENS_THEN_DIES, join(v5b, "addons/bp_test/listens_then_dies.gd"));
   const pg = join(v5b, "project.godot");
   writeFileSync(pg, readFileSync(pg, "utf8").replace(/^(TestDriver=.*)$/m, '$1\nListensThenDies="*res://addons/bp_test/listens_then_dies.gd"'));
-  // No client build of v5b (as for T-15d's v5): clients keep their v3 build
-  // and reconnect. A client that did reload into the dying build is stranded
-  // after the rollback (games/_shared/reload): a follow-up in docs/progress/T-20c.md.
+  // No client build of v5b (as for T-15d's v5): clients keep their v3 build.
+  // T-20d: a client that reaches v5b while it runs is told the world runs a
+  // build it has no copy of; it keeps reconnecting (Net) and follows the
+  // world back to v3 after the rollback, with no manual rejoin.
+  const pidsBefore = Object.fromEntries(["ana", "ben", "cy"].map((n) => [n, seen(n)?.pid]));
+  // (By member id: a hero's display name can still read "Player N" until its name syncs.)
+  const membersBefore = Object.values(seen("server")!.players).map((p) => p.member ?? "").sort();
   const v5bRunning: string[] = [];
   const stopWatching = host.onChange((info) => {
     if (info.version === "v5b" && info.status === "running") v5bRunning.push(info.status);
@@ -551,28 +557,35 @@ test("T-20c: restart to a build that listens, then dies: not ok, rolled back, th
     assert.equal(host.status(PARTY)!.token, token, "the fallback keeps the party's token");
     // The world is back on v3 with the snapshot's state (the server's own view).
     await until("the server's world restored on v3", () => seen("server")?.version.base === "v3" && seen("server")!.pid !== 0, 60_000);
-    // Friends who reached v5b while it ran were told to move to it and are left
-    // waiting for a version that never came (games/_shared/reload: follow-up in
-    // docs/progress/T-20c.md). They join again from the party, as a friend would.
-    for (const n of ["ana", "ben", "cy"]) {
-      const pid = seen(n)?.pid;
-      if (pid) {
-        try {
-          process.kill(pid, "SIGKILL");
-        } catch {
-          /* gone */
-        }
-      }
-      rmSync(join(root, `out-${n}.json`), { force: true });
-    }
-    for (const name of ["Ana", "Ben", "Cy"]) startClient(name, "v3");
-    await until("everyone back on v3 with places and coins", () =>
+    // T-20d: every friend comes back on their own, on v3, within 15 s of the
+    // rollback, in the same game process (no manual rejoin), as the same member,
+    // with their place and coins.
+    const backFrom = Date.now();
+    await until("everyone back on v3 with places and coins, on their own", () =>
       allOn({ base: "v3", patches: 0 }) &&
       ["server", "ana", "ben"].every((n) => {
         const p = seen(n)!.players;
         return ["Ana", "Ben"].every((who) => near(p[who]!.pos, before[who]!.pos, 2) && p[who]!.coins === before[who]!.coins);
       }),
-    60_000);
+    15_000);
+    timings.restart_listens_then_dies_back_ms = Date.now() - backFrom;
+    console.log(`TIMING rollback done to every friend back on v3: ${Date.now() - backFrom} ms`);
+    for (const n of ["ana", "ben", "cy"]) {
+      assert.equal(seen(n)?.pid, pidsBefore[n], `${n}: the same game process, nobody rejoined by hand`);
+      assert.equal(seen(n)?.version.base, "v3");
+    }
+    // Same members: the restored world knows every friend by their ticket's member id, each once.
+    const membersAfter = Object.values(seen("server")!.players).map((p) => p.member ?? "").sort();
+    assert.deepEqual(membersAfter, membersBefore);
+    assert.deepEqual(membersBefore, ["m-ana", "m-ben", "m-cy"]);
+    for (const n of ["ana", "ben", "cy"]) assert.equal(seen(n)?.net?.phase, "connected", `${n}: ${JSON.stringify(seen(n)?.net)}`);
+    const during = (n: string) => readFileSync(join(root, `${n}.log`), "utf8").slice(dyingWindow[n]![0]);
+    for (const n of ["ana", "ben", "cy"]) assert.match(during(n), /Net: lost the world \(.+\); reconnecting/);
+    // Who reached the dying build while it ran (the stranded case before T-20d) and followed the world back.
+    const reached = ["ana", "ben", "cy"].filter((n) => /the world runs build v5b/.test(during(n)));
+    console.log(`T-20d: reached v5b while it ran: ${reached.join(", ") || "nobody"}`);
+    // The case this test exists for: a friend followed the dying build first, and still came back.
+    assert.ok(reached.length >= 1, "nobody reached the dying build: the stranded case was not exercised");
     assert.match(notices.at(-1) ?? "", /could not go live: .*The world went back to the version before it/);
     // Stays rolled back: the host is not left crash-restarting v5b.
     await sleep(2000);

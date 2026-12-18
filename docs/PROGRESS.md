@@ -1098,6 +1098,96 @@ connections each run. The restart test's other paths kept their times
   player back or the timeout over) is the game host's crash restart, not a
   failed reload; a "reverted" settle that reopens a decision is not built.
 
+<!-- docs/progress/T-20d.md -->
+
+## T-20d: players auto-reconnect after a rollback or world crash
+
+### Done
+
+T-20d (T-20d PR) closes the open item in [T-20c](progress/T-20c.md) ("clients that
+followed the dying build are stranded"; T-20c, PR 103, also reported it to
+the planner as "friends stuck after a rollback until they rejoin": this is
+that fix) and the T-32b gap "the game client
+does not reconnect by itself after a world crash". Task
+[T-20d](tasks/T-20d-auto-reconnect.md), decision
+[0020d](decisions/0020d-auto-reconnect.md), page
+[hot-reload](features/hot-reload.md) ("Reconnect").
+
+- `Net` (games/_shared/net, synced to mp-smoke and the three kits) reconnects
+  a lost world: a close with no goodbye, or 5 missed 2 s heartbeats. Equal
+  jitter backoff 0.5, 1, 2, 4, 8 s (cap) for 60 s, first step only after an
+  announced restart; a fresh ticket before every try (T-24e sources, else the
+  last ticket that got in); the old peer dropped and the old world's spawned
+  nodes freed before each try. Gives up on "The world is down. Rejoin from
+  the party" with a Rejoin button. A deliberate `leave()` and a server
+  goodbye (`kick()`, a replacement by a second connection, a server
+  `leave()`) never reconnect: the server sends `_bye` and closes 0.3 s later.
+- The party page posts a "world back" hint (`bp-world-back`) when its `game`
+  message shows the world running again; the game tries at once.
+- Reload hands its lost-world loop to Net; a client with no copy of the
+  world's new build keeps reconnecting and follows a rollback back; a client
+  that moved to a new build joins in keep-trying mode. T-20c's restart and
+  rollback code is unchanged.
+- Tests first:
+  - `server/livereload/tests/godot/reload.test.ts`: the T-20c "listens, then
+    dies" test no longer kills and restarts the clients: all three friends
+    are back on v3 by themselves within 15 s of the rollback (same
+    processes, same member ids, places and coins).
+  - `server/gamehost/tests/godot/reconnect.test.ts` (new, real Godot): a
+    killed world, an expired ticket on the retry, a kick, a deliberate leave,
+    a world that stays down.
+  - GUT `games/mp-smoke/tests/test_net_util.gd` (the backoff schedule) and
+    `app/web/tests/unit/worldTickets.test.tsx` (the hint).
+
+Screenshot (a rendered mp-smoke client, Xvfb, Godot movie frames): Net's
+banner while it reconnects, and after the limit with the Rejoin button:
+[reconnect-banner.png](screenshots/T-20d/reconnect-banner.png).
+
+### Runs (4-core box, Godot 4.6.3, Xvfb)
+
+| Suite | Runs | Result | Timing |
+|---|---|---|---|
+| livereload real Godot (11 tests) | 5 | 11/11 in the last 2 (the first failed one assertion of the new test on display names; switched to member ids) | rollback to every friend back: 302 to 605 ms; all three reached the dying build first, then came back |
+| gamehost reconnect (5, then 6 tests) | 3 | 5/5 in the second, 6/6 after review (new: a client paused 12 s keeps its world) (first run found the lost goodbye, fixed by the 0.3 s close) | crash to both back 3.4 s; give-up at 8.2 s for an 8 s limit |
+| gamehost other real-Godot (7 tests) | 1 | 7/7 | |
+| server/worlds real Godot (identity, kits, worlds) | 1 | 23/23 | |
+| kit_check.py (platformer, arena, open-world) | 1 | PASS | |
+| web unit worldTickets | 1 | 10/10 | |
+| mp_check.py (mp-smoke, 1 server + 2 clients) | 2 | PASS | the first run showed a server `leave()` goodbye lost in the same read as the close; the server now parks its peer 0.3 s (polled), and both clients log the goodbye |
+
+Closing-peer lines in the livereload suite: 0 for 12 to 14 ended connections.
+
+Independent review (reviewer subagent, round 1) found, all fixed with tests:
+a heartbeat false positive for a client whose frames stopped (a background
+tab lost a healthy world; now unanswered pings are counted, and a new test
+pauses a client 12 s); an announced restart retried every 0.5 s for the
+whole minute (now 8 fast tries, then the doubling; GUT checks the ticket
+rate); ticket reuse where a fresh-ticket source exists (now skipped, per
+0024e); the T-20c test only logging who reached the dying build (now
+asserted); heartbeat loss ignoring `auto_reconnect`; `start_server` after a
+populated `leave()` (parked port); a loss just past the limit giving up with
+no try; the world-back hint after an empty first render; a replaced window
+left with no words (now "You are playing in another window", Play here).
+
+Round 2 (reviewer subagent): APPROVE. Its non-blocking notes, also fixed:
+time a client's frames were stopped no longer counts toward the 60 s limit;
+a heartbeat loss with reconnecting off ends the episode; a restart
+announcement counts only for a loss within a minute of it.
+
+### Follow-ups
+
+1. Desktop clients get no "reconnect now" hint (no party page): they wait
+   out the backoff, 8 s at most between tries.
+2. With many friends behind one address, each reconnecting tab fetches a
+   ticket per try (about 12 a minute at most): watch T-24e follow-up 1
+   (shared-address lockout) if worlds crash-loop.
+3. A replaced window whose own frames were stopped can read the goodbye
+   and the close in one poll, miss the goodbye and take the seat back once
+   (bounded by the 60 s limit). A per-window session id in the auth payload
+   would let the server refuse replaced sessions outright.
+4. The kits' own HUD notes ("server gone") now show only on a goodbye; the
+   reconnect words are Net's banner. A kit-styled banner is UI work.
+
 <!-- docs/progress/T-21.md -->
 
 ## T-21: call-outs ("that's not how I imagined it")

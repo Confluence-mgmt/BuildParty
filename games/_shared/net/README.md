@@ -84,10 +84,33 @@ check applies and players are `peer-<id>`; offline you are `local`.
 | `Net.send_to_server(node, method, args)` | Run `node.method(args)` on the authority (a direct call there, `rpc_id(1, ...)` from a client) |
 | `Net.sender()` | Who sent the RPC being handled (0 = local call) |
 | `Net.sender_owns(node)` | True when the sender owns `node` (its name is their peer id) or the call is local on the authority |
+| `Net.status()` | T-20d: `{phase, text, tries, reason}`; phase `none`, `connecting`, `connected`, `reconnecting`, `down` (gave up), `left` (the server said goodbye) |
+| `Net.is_reconnecting()` | T-20d: a lost world is being reconnected |
+| `Net.kick(peer_id, reason)` | T-20d, server: drop a player on purpose (a goodbye first: the client does not reconnect) |
+| `Net.expect_restart()` | T-20d, client: the world announced a restart; retry at the first step when it goes |
+| `Net.reconnect(why, down_text)` | T-20d, client: drop this connection and reconnect as if lost (same episode) |
+| `Net.rejoin()` | T-20d, client: start over after "the world is down" (the banner's Rejoin button) |
+| `Net.auto_reconnect`, `Net.show_banner` | T-20d: reconnect a lost world (default on); show Net's small banner (default on) |
 
 Signals: `player_joined(peer_id)` and `player_left(peer_id)` on the
 authority; `connected(my_id)`, `connection_failed(reason)` and
 `disconnected` on clients.
+
+### Reconnect (T-20d)
+
+A client that loses the world (the connection closes with no goodbye, or 5
+heartbeats in a row go unanswered) reconnects on its own: backoff with
+jitter (0.5, 1, 2, 4, then 8 s at most) for 60 s, a fresh world ticket before
+every try, at once when the party page posts `bp-world-back`. Signals
+`reconnecting(attempt, wait_s)` and `reconnected(my_id)`; giving up fires
+`connection_failed("world down")` (`failure_text`: "The world is down.
+Rejoin from the party"). `disconnected` fires only when the connection is
+gone for good: the server said goodbye (`kick`, a second connection for the
+same member, a server `leave()`) or `auto_reconnect` is off. Nodes the old
+world spawned on this client are freed before a try. Tests only:
+`--reconnect-limit=S`; `--reconnect` makes the first join keep trying (Reload
+passes it to a client it restarts on a new build). Details:
+`docs/features/hot-reload.md` "Reconnect".
 
 `net_util.gd` holds the pure parts (flag parsing, token handling, auth
 payload, world ticket check, replication configs, player colors), tested by

@@ -26,6 +26,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0020-hot-reload.md](0020-hot-reload.md): 0020: Hot reload into the live world
 - [0020b-live-wiring.md](0020b-live-wiring.md): 0020b: Hot reload wired into the party server
 - [0020c-restart-readiness.md](0020c-restart-readiness.md): 0020c: A restart counts only when the world is truly back
+- [0020d-auto-reconnect.md](0020d-auto-reconnect.md): 0020d: Game clients reconnect a lost world on their own
 - [0021-callouts.md](0021-callouts.md): 0021: Call-outs from the live world (T-21)
 - [0022-game-hosting.md](0022-game-hosting.md): 0022: Game world hosting (one game server per party)
 - [0023-merge-queue.md](0023-merge-queue.md): 0023: Live merge queue for many lanes
