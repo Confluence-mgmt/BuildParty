@@ -97,12 +97,14 @@ test("every client message type parses", () => {
     { type: "playtest-start", minutes: 5 },
     { type: "playtest-end" },
     { type: "rollback", version: 1, confirm: true },
+    { type: "conflict-pick", cardId: "conflict-1", pick: "either" },
+    { type: "conflict-undo", decisionId: "decision-1" },
   ];
   for (const m of msgs) {
     const r = parseClientMessage({ v: PROTOCOL_VERSION, ...m });
     assert.ok(r.success, `${m.type}: ${r.error?.message}`);
   }
-  assert.equal(ClientMessage.options.length, 15);
+  assert.equal(ClientMessage.options.length, 17);
 });
 
 test("client messages need the current version and a known type", () => {

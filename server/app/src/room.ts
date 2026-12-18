@@ -377,6 +377,8 @@ export class PartyRoom extends Room {
       case "playtest-start":
       case "playtest-end":
       case "rollback":
+      case "conflict-pick":
+      case "conflict-undo":
         if (this.gateway.routes?.(msg) && this.gateway.onClientMessage) {
           void Promise.resolve(this.gateway.onClientMessage(memberId, msg)).catch((e) => {
             console.error(`gateway ${msg.type}`, e);

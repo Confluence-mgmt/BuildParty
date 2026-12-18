@@ -57,6 +57,13 @@ ANTHROPIC_API_KEY=... bin/gates.mjs run --game ../../games/smoke --task "make th
   the real reviewer rejects neon pink and passes the good change. Skips
   without `ANTHROPIC_API_KEY`.
 
+## Code-first verdict (T-54c)
+
+`src/verdict.ts` (`decide`), `src/rubric.ts`, `src/color.ts` (CIEDE2000) and
+`src/rejudge.ts` (stored evidence bundles), prompt `agents/judge/AGENT.md`:
+code decides hard facts first, the reviewer judges each criterion against
+evidence ids. Not wired into the pipeline yet. See `docs/features/gates.md`.
+
 ## Layout
 
 - `src/pipeline.ts` gate order · `src/playtest.ts` + `godot/playtest.gd`

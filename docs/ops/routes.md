@@ -145,3 +145,5 @@ Every message counts against the room limit (per connection and per member). Ext
 | `playtest-start` | room limit |
 | `playtest-end` | room limit |
 | `rollback` | room limit |
+| `conflict-pick` | room limit (T-51b) |
+| `conflict-undo` | room limit (T-51b) |
