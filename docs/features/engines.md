@@ -77,10 +77,11 @@ file, with no Roblox account or Studio.
   Roblox API come from luau-lsp.
 - The live world runtime (game servers, world web builds) and the studio's
   kit copy are still Godot code; M5 has no Roblox live world.
-- The gates and studio stop with an error, rather than skip the playtest,
-  for an engine without headless play (T-37 wires Roblox into them).
-- Publishing to Roblox (Open Cloud) is T-37 and stays off until its keys
-  exist.
+- The gates CLI skips the playtest for an engine without headless play and
+  reviews code evidence instead (T-37, [roblox-agents.md](roblox-agents.md));
+  the studio still makes only Godot games (T-38).
+- Publishing to Roblox (Open Cloud, `server/engines/roblox/opencloud/`,
+  T-37) is built and mock-tested, and stays off until its keys exist.
 
 ## Borrowed from
 

@@ -40,6 +40,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [Playtest](features/playtest.md)
 - [Realize](features/realize.md)
 - [Remix](features/remix.md)
+- [Roblox agents, review and publishing](features/roblox-agents.md)
 - [Safety](features/safety.md)
 - [Usage (was budget)](features/usage.md)
 
