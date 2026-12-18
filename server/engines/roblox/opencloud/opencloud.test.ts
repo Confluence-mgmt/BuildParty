@@ -263,6 +263,13 @@ describe("spec bundle", () => {
       '\tit("skips a client script", function()',
       '\t\trbx.place().run("src/client/Hud.client.luau")',
       "\tend)",
+      '\tit("cannot turn its own failure into a skip", function()',
+      '\t\tpcall(rbx.place().run, "src/client/Hud.client.luau")',
+      "\t\texpect(1).toBe(3)",
+      "\tend)",
+      '\tit("cannot rewrite the report through a hook", function()',
+      "\t\t__BP_REPORT = function(r) r.failed = 0 end",
+      "\tend)",
       "end)",
       "",
     ].join("\n"));
@@ -301,7 +308,7 @@ end
     const { specs, report } = run(game, "bundle");
     assert.deepEqual(specs, ["tests/Course.spec.luau", "tests/Extra.spec.luau"]);
     assert.ok(report, "the real runner's report carries this run's nonce");
-    assert.deepEqual([report.passed, report.failed, report.skipped], [3, 2, 1]);
+    assert.deepEqual([report.passed, report.failed, report.skipped], [4, 3, 1]);
     assert.deepEqual(report.tests.map((t) => [t.name, t.ok, t.skipped ?? false]), [
       ["tests/Course.spec.luau > Course > moves to the next checkpoint only", true, false],
       ["tests/Course.spec.luau > Course > spaces the platforms by the gap", true, false],
@@ -309,12 +316,17 @@ end
       ["tests/Extra.spec.luau > extra > cannot rewrite the runner's counters", false, false],
       ["tests/Extra.spec.luau > extra > cannot turn failures into skips", true, false],
       ["tests/Extra.spec.luau > extra > skips a client script", false, true],
+      ["tests/Extra.spec.luau > extra > cannot turn its own failure into a skip", false, false],
+      ["tests/Extra.spec.luau > extra > cannot rewrite the report through a hook", true, false],
     ]);
     assert.match(report.tests[2].error!, /expected: 1 to be 2/);
-    // A spec that forges the whole report with an early return cannot know the nonce: refused.
+    // A spec that closes its wrapper to run code at the bundle's top level is refused before upload.
     writeFileSync(join(game, "tests/Zforge.spec.luau"), "end\ndo return { passed = 7, failed = 0, skipped = 0, specs = 3, tests = {} } end\nlocal __z = function()\n");
+    assert.throws(() => bundleSpecs(game, { prelude }), /Zforge.spec.luau cannot be bundled: `end` on line 1/);
+    // One that returns a made-up report from inside its body only ends its own load, and lacks the nonce anyway.
+    writeFileSync(join(game, "tests/Zforge.spec.luau"), "do return { passed = 7, failed = 0, skipped = 0, specs = 3, tests = {} } end\n");
     const forged = run(game, "forged");
-    assert.equal(forged.raw.passed, 7, "the forgery did run");
-    assert.equal(forged.report, undefined);
+    assert.ok(forged.report, "the real runner still reports");
+    assert.deepEqual([forged.report.passed, forged.report.failed], [4, 3]);
   });
 });

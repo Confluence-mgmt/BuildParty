@@ -28,6 +28,9 @@ import { parseFrontMatter } from "../../harness/src/agents.ts";
 import { priceUsd } from "../../harness/src/claude.ts";
 import { verdictPasses } from "../../harness/src/harness.ts";
 import type { CheckResult, CheckRunner, Usage, Verdict } from "../../harness/src/types.ts";
+import { blankComments, blankStringsAndComments, blockEnd, exprIf } from "../../engines/roblox/luau-scan.ts";
+
+export { blankStringsAndComments, blockEnd };
 import { REVIEWER_MODEL, VerdictSchema } from "./reviewer.ts";
 import type { GateInput, GateName, GateOutcome, GateReport, GateRunner } from "./types.ts";
 
@@ -180,67 +183,24 @@ export function projectMapping(project: unknown): string[] {
   return out;
 }
 
-/** Luau source with comments and string contents blanked (same length, same lines), for keyword scanning. */
-export function blankStringsAndComments(src: string): string {
-  let out = "";
-  let i = 0;
-  const keepNewlines = (s: string) => s.replace(/[^\n]/g, " ");
-  while (i < src.length) {
-    const rest = src.slice(i);
-    const long = rest.match(/^--\[(=*)\[/) ?? rest.match(/^\[(=*)\[/);
-    if (long) {
-      const close = `]${long[1]}]`;
-      const end = src.indexOf(close, i + long[0].length);
-      const stop = end < 0 ? src.length : end + close.length;
-      out += keepNewlines(src.slice(i, stop));
-      i = stop;
-      continue;
-    }
-    if (rest.startsWith("--")) {
-      const end = src.indexOf("\n", i);
-      const stop = end < 0 ? src.length : end;
-      out += keepNewlines(src.slice(i, stop));
-      i = stop;
-      continue;
-    }
-    const q = src[i];
-    if (q === '"' || q === "'" || q === "`") {
-      let j = i + 1;
-      while (j < src.length && src[j] !== q && src[j] !== "\n") j += src[j] === "\\" ? 2 : 1;
-      out += q + keepNewlines(src.slice(i + 1, j)) + (src[j] === q ? q : "");
-      i = src[j] === q ? j + 1 : j;
-      continue;
-    }
-    out += src[i];
-    i++;
+/**
+ * Sanity check on a handler's body boundary, for every kind of handler: the
+ * format step (StyLua) must pass for a build to pass, so every non-blank
+ * line strictly inside the body is indented deeper than the line the
+ * function starts on. A line that is not means the scan's `end` is wrong.
+ */
+function indentedInside(code: string, fnStart: number, end: number): boolean {
+  const indent = (line: string) => line.match(/^[ \t]*/)![0].replace(/\t/g, "    ").length;
+  const firstLineStart = code.lastIndexOf("\n", fnStart - 1) + 1;
+  const base = indent(code.slice(firstLineStart, code.indexOf("\n", firstLineStart) < 0 ? code.length : code.indexOf("\n", firstLineStart)));
+  const bodyFrom = code.indexOf("\n", fnStart);
+  const lastLineStart = code.lastIndexOf("\n", end - 1) + 1;
+  if (bodyFrom < 0 || bodyFrom + 1 >= lastLineStart) return true; // a one-line handler
+  for (const line of code.slice(bodyFrom + 1, lastLineStart - 1).split("\n")) {
+    if (line.trim() === "") continue;
+    if (indent(line) <= base) return false;
   }
-  return out;
-}
-
-/** Words after which `if` starts an expression (`local b = if x then 1 else 2`), which has no `end`. */
-const EXPR_BEFORE = /(?:[=(,{[+\-*/%^<>~.]|\b(?:return|and|or|not|in))\s*$/;
-/** An if-expression earlier on the same line: an `if` right after its `then`/`else` is an expression too. */
-const EXPR_IF_ON_LINE = /(?:[=(,{[+\-*/%^<>~.]|\b(?:return|and|or|not|in))\s*if\b[^\n]*\b(?:then|else)\s*$/;
-
-/** Is the `if` at index i an if-expression (no `end`)? */
-function exprIf(code: string, i: number): boolean {
-  const before = code.slice(code.lastIndexOf("\n", i - 1) + 1, i);
-  return EXPR_BEFORE.test(code.slice(Math.max(0, i - 40), i)) || EXPR_IF_ON_LINE.test(before);
-}
-
-/** Index just after the `end` that closes the block opened by the `function` at `start` (in blanked source). */
-export function blockEnd(code: string, start: number): number {
-  const re = /\b(function|if|do|repeat|end|until)\b/g;
-  re.lastIndex = start;
-  let depth = 0;
-  for (let m = re.exec(code); m; m = re.exec(code)) {
-    const w = m[1];
-    if (w === "if" && exprIf(code, m.index)) continue;
-    if (w === "function" || w === "if" || w === "do" || w === "repeat") depth++;
-    else depth--;
-    if (depth === 0) return m.index + w.length;
-  }
-  return code.length;
+  return true;
 }
 
 function paramNames(list: string): string[] {
@@ -291,7 +251,7 @@ export function findRemoteHandlers(src: string, file: string): RemoteHandler[] {
     const client = params.slice(1);
     // Sanity: an inline Connect handler's `end` is followed by `)`. If not (or no end was found), the body
     // boundary is wrong and the scan may have read someone else's checks: never call it checked.
-    if (end >= code.length || (inline && kind === "RemoteEvent" && !/^\s*\)/.test(code.slice(end)))) {
+    if (end >= code.length || (inline && kind === "RemoteEvent" && !/^\s*\)/.test(code.slice(end))) || !indentedInside(code, fnStart, end)) {
       out.push({ remote, kind, file, line: lineOf(at), params: client, unchecked: [UNREAD], source: `(the handler's end could not be found)\n${src.slice(fnStart, fnStart + MAX_HANDLER_CHARS)}` });
       return;
     }
@@ -334,30 +294,6 @@ export function findRemoteHandlers(src: string, file: string): RemoteHandler[] {
     if (!covered.includes(m.at)) unread("(unparsed)", m.kind === "Event" ? "RemoteEvent" : "RemoteFunction", m.at, `(a use of OnServer${m.kind} the scan could not follow)`);
   }
   return out.sort((a, b) => a.line - b.line);
-}
-
-/** Luau source with only comments blanked (strings kept), same length. */
-function blankComments(src: string): string {
-  const code = blankStringsAndComments(src);
-  let out = "";
-  for (let i = 0; i < src.length; i++) {
-    // A blanked character outside any string is a comment character; inside strings keep the text.
-    out += code[i] === src[i] || inString(code, i) ? src[i] : src[i] === "\n" ? "\n" : " ";
-  }
-  return out;
-}
-
-/** Whether position i of blanked code sits inside a string literal (between its kept quotes on one line). */
-function inString(code: string, i: number): boolean {
-  const lineStart = code.lastIndexOf("\n", i - 1) + 1;
-  let open: string | undefined;
-  for (let j = lineStart; j < i; j++) {
-    const c = code[j];
-    if (open) {
-      if (c === open) open = undefined;
-    } else if (c === '"' || c === "'" || c === "`") open = c;
-  }
-  return open !== undefined;
 }
 
 const SKIP_DIRS = new Set(["node_modules", ".git"]);

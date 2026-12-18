@@ -168,6 +168,50 @@ end
     assert.deepEqual(findRemoteHandlers(multi, "s.server.luau")[0].unchecked, [UNREAD], "a multi-line one the scan can't follow is unreadable, never checked");
   });
 
+  it("interpolated strings and \\z escapes do not hide code or fake keywords (third review 3)", () => {
+    // The reviewer's snippet: a keyword inside a nested backtick string must not count as a block.
+    const src = `Remote.OnServerEvent:Connect(function(player, amount)
+	local tag = \`{ \`do\` }\`
+	player.leaderstats.Coins.Value += amount
+end)
+local function elsewhere(amount)
+	if typeof(amount) ~= "number" then return end
+end
+`;
+    const [h] = findRemoteHandlers(src, "s.server.luau");
+    assert.deepEqual(h.unchecked, ["amount"], "the handler ends at its own end, so elsewhere's check is not borrowed");
+    const z = `Remote.OnServerEvent:Connect(function(player, amount)
+	local s = "a\\z
+		do"
+	player.Gold = amount
+end)
+local function elsewhere(amount)
+	if typeof(amount) ~= "number" then return end
+end
+`;
+    assert.deepEqual(findRemoteHandlers(z, "s.server.luau")[0].unchecked, ["amount"], "a \\z string continues over the newline");
+    const code = blankStringsAndComments("local s = `a {x + `{y}`} b` .. \"\\z\n  q\"");
+    assert.equal(code, "local s = `  {x + `{y}`}  ` .. \"  \n   \"", "code inside {...} stays code, text and escapes are blanked");
+  });
+
+  it("a RemoteFunction handler whose end the scan misplaces is unreadable (third review 4)", () => {
+    // An unformatted body line at the function's own indent means the boundary is wrong.
+    const src = `ask.OnServerInvoke = function(player, n)
+	local ok = n
+return n
+end
+`;
+    assert.deepEqual(findRemoteHandlers(src, "s.server.luau")[0].unchecked, [UNREAD]);
+    const good = `ask.OnServerInvoke = function(player, n)
+	if typeof(n) ~= "number" then
+		return 0
+	end
+	return n
+end
+`;
+    assert.deepEqual(findRemoteHandlers(good, "s.server.luau")[0].unchecked, []);
+  });
+
   it("reads declared test names, nested describes included", () => {
     assert.deepEqual(testNames(`describe("A", function()\n\tlocal x = if true then 1 else 2\n\tit("one", function()\n\t\tif x then end\n\tend)\n\tdescribe("B", function()\n\t\tit("two", function() end)\n\tend)\n\tit("three", function() end)\nend)\nit("top", function() end)\n-- it("commented", function() end)\n`), [
       "A > one", "A > B > two", "A > three", "top",

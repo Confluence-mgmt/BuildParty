@@ -30,7 +30,13 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
     (place tree) and `default.project.json` (folder mapping), and scans
     every non-spec, non-client `.luau` file for `OnServerEvent:Connect` /
     `OnServerInvoke =` handlers, inline or named. Strings and comments are
-    blanked first; the handler body runs to its matching `end`.
+    blanked first by the shared Luau scanner
+    (`server/engines/roblox/luau-scan.ts`: long brackets, escapes including
+    `\z`, and backtick strings whose `{...}` parts stay code); the handler
+    body runs to its matching `end`. Every handler body must be indented
+    deeper than its first line (StyLua's format step guarantees it), and an
+    inline `Connect` handler's `end` must be followed by `)`; otherwise the
+    boundary is wrong and the handler is listed as unreadable.
   - Files come from the build's sourcemap (what ships: every Script and
     ModuleScript file), symlinks never followed. A handler the scan can't
     follow (a handler from another module, `local ev = r.OnServerEvent`,
@@ -68,12 +74,19 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
     `/cloud/v2/universes/{u}/places/{p}/versions/{v}/luau-execution-session-tasks`,
     polls the task, and returns the report (or the error and logs).
   - `bundle.ts`: the in-place runner, one Luau script with every spec.
-    Spec bodies come first, as functions in a list the runner copies before
-    any spec runs; the runner's state, builtins, paths and skip marker live
-    in a closure declared after them, so a spec can't reach its counters.
-    The report carries a random per-run nonce and the spec count, and
-    `runSpecsInPlace` refuses a report without them (a spec can still end
-    the script early with a forged table, but not a signed one).
+    The runner is built first, in a closure: it captures every builtin it
+    uses (`pcall`, `string.find`, `table.clone`, `game`, `require`, ...)
+    before any spec code exists, and keeps its counters, paths and report
+    nonce where specs can't see them. Each spec body then becomes a
+    function in a list the runner copies and runs once. A skip counts only
+    when a test's error is the very error `place.run` threw for a client
+    script in that test. The report carries a random per-run nonce and the
+    spec count, and `runSpecsInPlace` refuses a report without them.
+    `bundleSpecs` refuses a spec whose blocks don't balance (a stray `end`
+    would close its wrapper and run code at the script's top level); the
+    authoritative check is the Lune test step, which loads every spec alone
+    through the real Luau parser, so run in-place tests only on a game that
+    passed it.
   - `index.ts`: `openCloudStatus()` says which features are on, no network.
   - Keys: `ROBLOX_API_KEY` (scopes `universe:publish`,
     `universe-places:write`, `universe.place.luau-execution-session:write`),
@@ -91,6 +104,8 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
   through the RobloxAdapter (`server/gates/tests/roblox/`), `gates check
   --fake` on a Roblox game, and the Open Cloud tests including the bundled
   runner under Lune.
+- `cd server/engines && npm test` also runs `roblox/luau-scan.test.ts`
+  (blanking, interpolated strings, `\z`, block balance).
 - `cd server/engines && npm test`: `roblox/opencloud/opencloud.test.ts`
   against a mocked HTTP layer (off without keys, request shapes, polling,
   refusals, 403 wording without the key, 429 retry, bad task paths).
@@ -105,6 +120,10 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
   if-expression) is shown as unreadable. A
   validation done in a helper the heuristic doesn't recognize shows as
   "unchecked" (the stand-in reviewer then rejects it).
+- The bundle's balance check is the same scanner heuristic: a multi-line
+  if-expression whose inner `if` starts a line after `then`/`else` is
+  miscounted. That is why in-place runs come after the Lune test step,
+  whose real parser rejects any spec that doesn't load on its own.
 - In-place runs: client-script tests report SKIP (no player in a Luau
   Execution session); specs that use the Lune mock layer's helpers (like
   `Fire` on signals) behave differently in a real place. Not run for real
