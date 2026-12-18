@@ -27,6 +27,8 @@ server/sandbox/.probe-*/
 # T-52 asset catalog mirror (npm run catalog -- build)
 /data/asset-catalog/
 /data/asset-cache/
+# T-52c licence ledger (upload hashes; BP_LICENCE_LEDGER overrides)
+/data/licence-ledger.jsonl
 
 # T-35 Roblox builds (rojo build) and sourcemaps
 *.rbxl

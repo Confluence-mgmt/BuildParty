@@ -1,6 +1,6 @@
 /**
  * Godot Web export (moved here from server/app/src/webbuild.ts by T-34,
- * unchanged): `godot --export-release Web` on a copy of a game folder, swapped
+ * T-26d adds the server-owned preset and skips `.godot/`): `godot --export-release Web` on a copy of a game folder, swapped
  * into the output folder only when every file is there. The party server's
  * WebPlayBuilder (T-33) reaches it through the Godot adapter's export("web").
  *
@@ -14,14 +14,21 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rm
 import { basename, dirname, join, relative, sep } from "node:path";
 import { checkPartyProject, godotEnv } from "../../sandbox/src/godot-env.ts";
 import { runGodot, sandboxMode } from "../../sandbox/src/run.ts";
+import { applyServerWebPreset, WEB_PRESET } from "./presets/web.ts";
 
 /** Files a Web export must leave, else it failed. */
 export const EXPORTED = ["index.html", "index.js", "index.wasm", "index.pck"];
 
-/** Only the folder's own `.git` and `build/`, not any file or folder of that name deeper down. */
+/**
+ * Only the folder's own `.git`, `build/` and `.godot/`, not any file or folder of that name deeper down.
+ * T-26d: `.godot/` is the editor's cache (imported .scn/.res, uid_cache.bin, the class cache, export
+ * credentials); a live world's folder has one written by the running game, so it never reaches the editor
+ * run. Godot imports the copy afresh.
+ */
+const TOP_SKIP = [".git", "build", ".godot"];
 const skipTop = (root: string) => (p: string) => {
   const rel = relative(root, p);
-  return rel !== ".git" && rel !== "build" && !rel.startsWith(`.git${sep}`) && !rel.startsWith(`build${sep}`);
+  return !TOP_SKIP.some((d) => rel === d || rel.startsWith(`${d}${sep}`));
 };
 
 /**
@@ -67,11 +74,19 @@ export async function exportWeb(godot: string, gameDir: string, out: string, tim
       writeFileSync(logFile, `${check.reason}\n`);
       return { ok: false, detail: check.reason };
     }
+    // T-26d: the party's export_presets.cfg is replaced by the server's (custom templates, HTML shells,
+    // head includes and PWA files would read or write server files); only its include/exclude filters stay.
+    const preset = applyServerWebPreset(src);
+    if (!preset.ok) {
+      mkdirSync(dirname(logFile), { recursive: true });
+      writeFileSync(logFile, `${preset.reason}\n`);
+      return { ok: false, detail: preset.reason };
+    }
     mkdirSync(dest, { recursive: true });
     mkdirSync(join(scratch, "home"), { recursive: true });
     // No server secrets: only PATH from the host, its own home, the host's export templates linked in (T-26b godotEnv).
     const genv = godotEnv({ LANG: "C.UTF-8" }, { home: join(scratch, "home") });
-    const args = ["--headless", "--path", src, "--export-release", "Web", join(dest, "index.html")];
+    const args = ["--headless", "--path", src, "--export-release", WEB_PRESET, join(dest, "index.html")];
     canIsolate(log);
     let text = "";
     const code = await new Promise<number | null>((done) => {

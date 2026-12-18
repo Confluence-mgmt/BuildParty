@@ -58,5 +58,5 @@ static func wants_touch() -> bool:
 static func page_param(key: String) -> String:
 	if not OS.has_feature("web"):
 		return ""
-	var v = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('%s') || ''" % key.uri_encode())
+	var v = JavaScriptBridge.eval("(function(k){var h=new URLSearchParams(location.hash.slice(1));return h.has(k)?h.get(k):(new URLSearchParams(location.search).get(k)||'')})('%s')" % key.uri_encode())
 	return String(v) if v != null else ""

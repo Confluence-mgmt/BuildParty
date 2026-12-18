@@ -29,6 +29,8 @@ const GODOT = process.env.GODOT;
 const REPO = resolve(fileURLToPath(new URL("../../../../", import.meta.url)));
 const KIT = join(REPO, "games/_kits/platformer");
 const DRIVER = fileURLToPath(new URL("./fixtures/test_driver.gd", import.meta.url));
+/** T-20c: an autoload that makes the world server exit about 1 s after it listens. */
+const LISTENS_THEN_DIES = fileURLToPath(new URL("./fixtures/listens_then_dies.gd", import.meta.url));
 const PARTY = "p-reload";
 /** T-24d: the world takes signed world tickets (as the party server runs it); each friend has their own. */
 const TICKET_KEY = randomBytes(32);
@@ -72,6 +74,9 @@ function copyServerLog(): void {
   }
 }
 let startedToken = "";
+/** T-20c: byte ranges of each client log written during the "listens, then dies" test (its reconnect lines are allowed there only). */
+const dyingWindow: Record<string, [number, number]> = {};
+const logSize = (n: string) => (existsSync(join(root, `${n}.log`)) ? statSync(join(root, `${n}.log`)).size : 0);
 /** Patch files whose first download gets a 503 (one client's failure). */
 const failFirst = new Set<string>();
 /** Patch files whose downloads wait until `holdUntil()` is true (a slow download). */
@@ -503,6 +508,81 @@ test("restart to a build that does not start: the old build comes back from the 
   assert.match(notices.at(-1) ?? "", /could not go live: .*The world went back to the version before it/);
 });
 
+test("T-20c: restart to a build that listens, then dies: not ok, rolled back, the queue would settle failed", { skip: !GODOT, timeout: 180_000 }, async () => {
+  const before = seen("server")!.players;
+  const token = host.status(PARTY)!.token;
+  const failedBefore = failed.length;
+  const updatedBefore = updated.length;
+  // The old quit(3)-after-a-frame style, a second later: the world listens,
+  // the host's port probe calls it running, and then it exits.
+  const v5b = join(root, "games/v5b");
+  cpSync(join(root, "games/v3"), v5b, { recursive: true });
+  mkdirSync(join(v5b, "addons/bp_test"), { recursive: true });
+  cpSync(LISTENS_THEN_DIES, join(v5b, "addons/bp_test/listens_then_dies.gd"));
+  const pg = join(v5b, "project.godot");
+  writeFileSync(pg, readFileSync(pg, "utf8").replace(/^(TestDriver=.*)$/m, '$1\nListensThenDies="*res://addons/bp_test/listens_then_dies.gd"'));
+  // No client build of v5b (as for T-15d's v5): clients keep their v3 build
+  // and reconnect. A client that did reload into the dying build is stranded
+  // after the rollback (games/_shared/reload): a follow-up in docs/progress/T-20c.md.
+  const v5bRunning: string[] = [];
+  const stopWatching = host.onChange((info) => {
+    if (info.version === "v5b" && info.status === "running") v5bRunning.push(info.status);
+  });
+  for (const n of ["ana", "ben", "cy", "dee"]) dyingWindow[n] = [logSize(n), Infinity];
+  // Closed again in the finally at the end, so a failure here never leaves the allowance open.
+  try {
+    let r: ReloadResult;
+    try {
+      r = await lr.apply({ partyId: PARTY, gameDir: v5b, version: "v5b", who: "Ben", task: "a build that listens, then dies" });
+    } finally {
+      stopWatching();
+    }
+    assert.ok(v5bRunning.length > 0, "the build listened: the host called it running (the case T-20 used to commit)");
+    assert.equal(r.ok, false, "a build that dies after it listens is not live");
+    assert.equal(r.path, "restart");
+    assert.equal(r.rolledBack, true, r.error);
+    assert.match(r.error ?? "", /crashed|stopped|did not come back/);
+    timings.restart_listens_then_dies_ms = r.ms;
+    console.log(`TIMING restart to a build that listens then dies, then back on the old one: ${r.ms} ms (${r.error})`);
+    assert.deepEqual(lr.version(PARTY), { base: "v3", patches: [] }, "v5b was never committed");
+    assert.equal(updated.length, updatedBefore, "no onUpdated: nothing announces it live");
+    assert.equal(failed.length, failedBefore + 1, "reported as failed once");
+    await until("v3 running again", () => host.status(PARTY)?.status === "running" && host.status(PARTY)?.version === "v3", 60_000);
+    assert.equal(host.status(PARTY)!.token, token, "the fallback keeps the party's token");
+    // The world is back on v3 with the snapshot's state (the server's own view).
+    await until("the server's world restored on v3", () => seen("server")?.version.base === "v3" && seen("server")!.pid !== 0, 60_000);
+    // Friends who reached v5b while it ran were told to move to it and are left
+    // waiting for a version that never came (games/_shared/reload: follow-up in
+    // docs/progress/T-20c.md). They join again from the party, as a friend would.
+    for (const n of ["ana", "ben", "cy"]) {
+      const pid = seen(n)?.pid;
+      if (pid) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          /* gone */
+        }
+      }
+      rmSync(join(root, `out-${n}.json`), { force: true });
+    }
+    for (const name of ["Ana", "Ben", "Cy"]) startClient(name, "v3");
+    await until("everyone back on v3 with places and coins", () =>
+      allOn({ base: "v3", patches: 0 }) &&
+      ["server", "ana", "ben"].every((n) => {
+        const p = seen(n)!.players;
+        return ["Ana", "Ben"].every((who) => near(p[who]!.pos, before[who]!.pos, 2) && p[who]!.coins === before[who]!.coins);
+      }),
+    60_000);
+    assert.match(notices.at(-1) ?? "", /could not go live: .*The world went back to the version before it/);
+    // Stays rolled back: the host is not left crash-restarting v5b.
+    await sleep(2000);
+    assert.equal(host.status(PARTY)?.version, "v3");
+    assert.equal(host.status(PARTY)?.status, "running");
+  } finally {
+    for (const n of ["ana", "ben", "cy", "dee"]) dyingWindow[n]![1] = logSize(n);
+  }
+});
+
 test("a friend who joins on the current version while a patch is prepared still gets it", { skip: !GODOT, timeout: 180_000 }, async () => {
   // Everyone is on v3 (no patches). Dee starts on v3 too, so their hello
   // matches the server's version, but it arrives while the next patch's
@@ -602,23 +682,71 @@ test("T-20b (T-16 rollback): going back to an older build after a live patch: cl
 });
 
 test("no unexpected errors in any log (only the broken patch's own parse error on the server)", { skip: !GODOT }, () => {
-  const bad = (f: string, allowed: RegExp[]) =>
-    readFileSync(join(root, f), "utf8")
-      .split("\n")
-      .filter((l) => /\b(ERROR|SCRIPT ERROR)\b/.test(l) && !/resources still in use at exit/.test(l))
-      .filter((l) => !allowed.some((a) => a.test(l)));
+  /** Error lines of a log; `window` is a byte range of it where `windowAllowed` lines are allowed too. */
+  const bad = (f: string, allowed: RegExp[], window?: [number, number], windowAllowed: RegExp[] = []) => {
+    const text = readFileSync(join(root, f), "utf8");
+    const out: string[] = [];
+    let at = 0;
+    for (const l of text.split("\n")) {
+      const from = at;
+      at += Buffer.byteLength(l) + 1;
+      if (!/\b(ERROR|SCRIPT ERROR)\b/.test(l) || /resources still in use at exit/.test(l)) continue;
+      if (allowed.some((a) => a.test(l))) continue;
+      if (window && from >= window[0] && from < window[1] && windowAllowed.some((a) => a.test(l))) continue;
+      out.push(l);
+    }
+    return out;
+  };
   // Godot's WebSocketMultiplayerPeer logs the STATE_OPEN line when the server
   // still sends sync/spawn data to a peer whose close is already in flight.
   // Catch-ups and restarts close connections on purpose, so this is plain
-  // disconnect noise (seen about once in 11 runs). The swap-time cause is
-  // fixed: not-ready peers get _resync and leave before the world swaps.
+  // disconnect noise. The swap-time cause is fixed: not-ready peers get
+  // _resync and leave before the world swaps.
   const closing = /ERROR: Condition "ready_state != STATE_OPEN" is true\. Returning: FAILED$/;
   // The parse errors of the two broken patches (kit/player.gd, then the new kit/new_enemy.gd) are expected.
   assert.deepEqual(bad("server.log", [/Parse Error: .*/, /Failed to load script "res:\/\/kit\/(player|new_enemy)\.gd" with error "Parse error"/, closing]), []);
-  const closes = readFileSync(join(root, "server.log"), "utf8").split("\n").filter((l) => closing.test(l)).length;
-  assert.ok(closes <= 3, `${closes} sends to closing peers: more than the odd one`);
+  // T-20c: closing-peer lines are budgeted per ended connection, not a fixed
+  // count. Each connection-end event allows PER_DROP of them (one per sync or
+  // RPC frame until SceneMultiplayer forgets the peer; docs/decisions/0020c):
+  // "Net: ... dropped" and "refused peer" (the server closes it: the lines
+  // come after) and "Net: player N left" (the client closed it: the lines come
+  // just before, from the sends that notice the close). A closing-peer line
+  // with no such event within NEAR lines before or after it still fails:
+  // that is a peer stuck open.
+  const PER_DROP = 10;
+  const NEAR = 40;
+  const ended = /^\[stdout\] Net: (member .* joined again as peer \d+; peer \d+ dropped|refused peer \d+: |player \d+ left$)/;
+  const serverLines = readFileSync(join(root, "server.log"), "utf8").split("\n");
+  let credit = 0;
+  let creditUntil = -1;
+  let events = 0;
+  let closes = 0;
+  let unpaid: number[] = [];
+  serverLines.forEach((l, i) => {
+    if (ended.test(l)) {
+      events++;
+      // Pays for the closing lines just before it, then for the ones after.
+      const due = unpaid.filter((n) => n >= i - NEAR);
+      const paid = due.slice(-PER_DROP);
+      unpaid = unpaid.filter((n) => !paid.includes(n));
+      credit = PER_DROP - paid.length;
+      creditUntil = i + NEAR;
+    } else if (closing.test(l)) {
+      closes++;
+      if (credit > 0 && i <= creditUntil) credit--;
+      else unpaid.push(i);
+    }
+  });
+  const orphans = unpaid.map((n) => n + 1);
+  console.log(`closing-peer lines: ${closes} for ${events} ended connection(s) (budget ${PER_DROP} each)`);
+  const context = orphans.slice(0, 3).map((n) => serverLines.slice(Math.max(0, n - 12), n + 3).join("\n")).join("\n---\n");
+  assert.deepEqual(orphans, [], `${closes} sends to closing peers for ${events} ended connection(s): lines ${orphans.join(", ")} of server.log have no dropped, refused or left peer near them, or are over the budget:\n${context}`);
   // While a world restarts, a client's reconnect can reach the /play proxy
   // before the new server listens: the proxy answers 503 to the handshake.
   const handshake = [/^ERROR: Invalid status code\. Got: '503', expected '101'\.$/, /^ERROR: Invalid response headers\.$/];
-  for (const n of ["ana", "ben", "cy", "dee"]) assert.deepEqual(bad(`${n}.log`, handshake), [], `${n}.log`);
+  // T-20c: only while the "listens, then dies" build runs and goes: a 502
+  // from the proxy (the world exits under a connecting client), sends to its
+  // closing connection, and a hero's first RPC that the dying server never confirms.
+  const dying = [/^ERROR: Invalid status code\. Got: '502', expected '101'\.$/, closing, /^ERROR: Condition "err != OK" is true\. Returning: err$/];
+  for (const n of ["ana", "ben", "cy", "dee"]) assert.deepEqual(bad(`${n}.log`, handshake, dyingWindow[n], dying), [], `${n}.log`);
 });

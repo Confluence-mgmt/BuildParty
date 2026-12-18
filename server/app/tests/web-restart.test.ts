@@ -43,3 +43,17 @@ test("odd base names stay data (quoted), not code", () => {
   const r = run(`https://bp.example/party-worlds/p_a/k/${encodeURIComponent(evil)}/index.html?base=${encodeURIComponent(evil)}`, evil, "v2");
   assert.match(r.replaced!, /\/v2\/index\.html\?base=v2$/);
 });
+
+test("T-26d: the settings in the fragment (#base=) move to the new base too, and stay in the fragment", () => {
+  const r = run("https://bp.example/party-worlds/p_a/" + "a".repeat(32) + "/v1/index.html#server=wss%3A%2F%2Fx%3Fticket%3Dbpt1.x&token=t&base=v1", "v1", "v2");
+  assert.equal(r.reloaded, false);
+  const u = new URL(r.replaced!);
+  assert.equal(u.pathname, `/party-worlds/p_a/${"a".repeat(32)}/v2/index.html`);
+  assert.equal(u.search, "", "nothing moves into the query (the server would see it)");
+  const h = new URLSearchParams(u.hash.slice(1));
+  assert.equal(h.get("base"), "v2");
+  assert.equal(h.get("token"), "t");
+  assert.equal(h.get("server"), "wss://x?ticket=bpt1.x");
+  // A fragment whose base is another one just reloads.
+  assert.deepEqual(run("https://bp.example/party-worlds/p_a/k/v1/index.html#base=v0", "v1", "v2"), { reloaded: true });
+});
