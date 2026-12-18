@@ -23,7 +23,7 @@ test("a new passkey makes an account and signs in with a safe cookie", async () 
   const setCookie = r.headers.getSetCookie().find((c) => c.startsWith("bp_session="))!;
   assert.match(setCookie, /HttpOnly/);
   assert.match(setCookie, /Secure/);
-  assert.match(setCookie, /SameSite=Lax/);
+  assert.match(setCookie, /SameSite=Strict/, "T-26d: no cross-site request carries the session");
   assert.match(setCookie, /Path=\//);
   const me = await b.req("GET", "/auth/me");
   assert.equal(me.json.account.id, r.json.account.id);

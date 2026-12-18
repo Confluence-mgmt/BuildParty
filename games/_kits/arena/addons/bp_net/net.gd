@@ -75,7 +75,9 @@ var _was_connected := false
 ## join and every retry (a ticket is never reused). A Callable that returns a
 ## ticket String (it may await) overrides the built-in sources:
 ##   web:    the page has ?fresh=1 (the party page opened it): ask that page
-##           (window.parent.postMessage, BroadcastChannel "bp-ticket"); it
+##           (window.parent / window.opener postMessage, BroadcastChannel
+##           "bp-ticket"; T-26d: a sandboxed build reaches the page only by
+##           postMessage); it
 ##           answers with a ticket from POST /parties/<id>/ticket.
 ##   native: --ticket-from=<url> (POST, Authorization: Bearer --ticket-token).
 var ticket_source: Callable
@@ -319,6 +321,7 @@ func _web_ticket() -> String:
 		+ "window.addEventListener('message',on);"
 		+ "if(window.BroadcastChannel){ch=new BroadcastChannel('%s');ch.onmessage=function(e){take(e.data);};ch.postMessage(m);}"
 		+ "if(window.parent&&window.parent!==window){window.parent.postMessage(m,window.location.origin);}"
+		+ "if(window.opener&&window.opener!==window){window.opener.postMessage(m,window.location.origin);}"
 		+ "setTimeout(function(){fin('');},ms);})(%s,%d)") % [TICKET_CHANNEL, JSON.stringify(ask), int(TICKET_WAIT_S * 1000)])
 	var a: Dictionary = await _web_ticket_came
 	while a.get("nonce") != nonce:
@@ -335,7 +338,7 @@ func _on_web_ticket(args: Array) -> void:
 func _page_param(key: String) -> String:
 	if not OS.has_feature("web"):
 		return ""
-	var v: Variant = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('%s') || ''" % key.uri_encode())
+	var v: Variant = JavaScriptBridge.eval("(function(k){var h=new URLSearchParams(location.hash.slice(1));return h.has(k)?h.get(k):(new URLSearchParams(location.search).get(k)||'')})('%s')" % key.uri_encode())
 	return String(v) if v != null else ""
 
 

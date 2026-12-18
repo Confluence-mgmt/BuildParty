@@ -160,7 +160,7 @@ livereload-test:
 live-world-test: app-test-deps
 	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
 	  scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt; fi
-	cd server/app && GODOT=$$(../../scripts/ci/install-godot.sh) ../../scripts/ci/with-display.sh node --import tsx --test --test-concurrency=1 tests/godot/*.test.ts
+	cd server/app && GODOT=$$(../../scripts/ci/install-godot.sh --templates) ../../scripts/ci/with-display.sh node --import tsx --test --test-concurrency=1 tests/godot/*.test.ts
 	@if [ "$$CI" = "true" ]; then for f in build/live-world/shots/*.png; do \
 	  if [ -f "$$f" ]; then echo "::group::$$f base64"; base64 -w0 "$$f"; echo; echo "::endgroup::"; fi; done; fi
 
@@ -462,6 +462,8 @@ producer-test:
 	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/harness/node_modules || (cd server/harness && npm ci --no-audit --no-fund --loglevel=error)
+	# The remix licence check (T-52c) pulls in server/safety, which needs its own SDK install.
+	test -d server/safety/node_modules || (cd server/safety && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/agents/producer && npm ci --no-audit --no-fund --loglevel=error
 	cd server/agents/producer && npm run typecheck && npm test
 
@@ -502,6 +504,7 @@ assets-test:
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/harness/node_modules || (cd server/harness && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/agents/producer/node_modules || (cd server/agents/producer && npm ci --no-audit --no-fund --loglevel=error)
+	test -d server/safety/node_modules || (cd server/safety && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/assets && npm ci --no-audit --no-fund --loglevel=error
 	cd server/assets && npm run typecheck && npm test && npm run test:godot
 

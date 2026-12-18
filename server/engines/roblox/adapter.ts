@@ -29,9 +29,16 @@ const SUPPORTS: Record<Capability, boolean> = {
 };
 
 const PROJECT = "default.project.json";
-/** Kits live in games/_roblox/<slug>/ (T-36 adds more). */
+/** Kits live in games/_roblox/<slug>/ (T-36: obby, arena, tycoon; docs/features/roblox-kits.md). */
 const KITS_DIR = "games/_roblox";
-const KIT_LABELS: Record<string, string> = { smoke: "Roblox smoke place" };
+const KIT_LABELS: Record<string, string> = {
+  arena: "Roblox arena (rounds, score)",
+  obby: "Roblox obby (checkpoints, timer)",
+  smoke: "Roblox smoke place",
+  tycoon: "Roblox tycoon (plots, income, rebirths)",
+};
+/** Starter kits built for many players in one Roblox server (the smoke place is a toolchain canary). */
+const MULTIPLAYER_KITS = new Set(["arena", "obby", "tycoon"]);
 /** Never copied into a new game: build output and BuildParty's own metadata. */
 const SKIP = /(^|[/\\])(build|\.buildparty|node_modules|sourcemap\.json|[^/\\]+\.rbxlx?)$/;
 
@@ -72,7 +79,7 @@ export class RobloxAdapter implements EngineAdapter {
     return readdirSync(dir)
       .filter((slug) => existsSync(join(dir, slug, PROJECT)))
       .sort()
-      .map((slug) => ({ slug, label: KIT_LABELS[slug] ?? slug, multiplayer: false, local: true }));
+      .map((slug) => ({ slug, label: KIT_LABELS[slug] ?? slug, multiplayer: MULTIPLAYER_KITS.has(slug), local: true }));
   }
 
   /** Copies a kit (games/_roblox/<kit>) into gameDir unless it already holds a project; standIn when the kit is missing. */

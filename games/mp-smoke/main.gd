@@ -100,5 +100,5 @@ func state() -> Dictionary:
 
 
 func _page_param(key: String) -> String:
-	var v = JavaScriptBridge.eval("new URLSearchParams(window.location.search).get('%s') || ''" % key)
+	var v = JavaScriptBridge.eval("(function(k){var h=new URLSearchParams(location.hash.slice(1));return h.has(k)?h.get(k):(new URLSearchParams(location.search).get(k)||'')})('%s')" % key)
 	return String(v) if v != null else ""

@@ -80,6 +80,36 @@ describe("Roblox adapter", () => {
     assert.deepEqual([...e.exportTargets], ["rbxl"]);
   });
 
+  it("lists the T-36 starter kits, labelled and multiplayer, next to the smoke place", () => {
+    const kits = robloxEngine().kits();
+    assert.deepEqual(kits.map((k) => k.slug), ["arena", "obby", "smoke", "tycoon"]);
+    for (const slug of ["arena", "obby", "tycoon"]) {
+      const k = kits.find((x) => x.slug === slug)!;
+      assert.equal(k.multiplayer, true, slug);
+      assert.equal(k.local, true, slug);
+      assert.notEqual(k.label, slug, `${slug} has a label`);
+      assert.ok(existsSync(join(REPO_ROOT, "games/_roblox", slug, "KIT.md")), `${slug} has a KIT.md`);
+    }
+    assert.equal(kits.find((x) => x.slug === "smoke")!.multiplayer, false);
+  });
+
+  it("keeps the kits' shared Save and MemoryStore modules identical", () => {
+    for (const file of ["src/shared/Save.luau", "src/shared/MemoryStore.luau", "tests/Save.spec.luau"]) {
+      const [first, ...rest] = ["obby", "arena", "tycoon"].map((k) => readFileSync(join(REPO_ROOT, "games/_roblox", k, file), "utf8"));
+      for (const other of rest) assert.equal(other, first, `${file} differs between kits`);
+    }
+  });
+
+  it("copies a starter kit into a new game", async () => {
+    const dir = join(tmp, "new-obby");
+    const r = await robloxEngine().newGame("obby", dir);
+    assert.equal(r.ok, true, r.detail);
+    assert.equal(r.kit, "obby");
+    for (const f of ["default.project.json", "KIT.md", "src/server/Game.luau", "src/shared/Save.luau", "tests/Progress.spec.luau"]) {
+      assert.equal(existsSync(join(dir, f)), true, f);
+    }
+  });
+
   it("lists the smoke kit and copies it without build output", async () => {
     const e = robloxEngine();
     assert.ok(e.kits().some((k) => k.slug === "smoke" && k.local));
