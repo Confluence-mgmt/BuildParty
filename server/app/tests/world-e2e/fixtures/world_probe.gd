@@ -60,7 +60,7 @@ func _snapshot() -> Dictionary:
 		instances["player_speed"].append(c.get("SPEED"))
 		instances["jump_velocity"].append(c.get("JUMP_VELOCITY"))
 	var critters := 0
-	var on_screen: Variant = null
+	var critters_at := []
 	var picker := get_tree().root.find_child("Callout", true, false)
 	if picker != null and picker.has_signal(&"picked") and not picker.is_connected(&"picked", _on_picked):
 		picker.connect(&"picked", _on_picked)
@@ -69,14 +69,17 @@ func _snapshot() -> Dictionary:
 		if s != null and _extends(s, "critter.gd"):
 			critters += 1
 			instances["critter_speed"].append(_constants(s).get("SPEED"))
-			# Where a live critter is on this player's screen, in window pixels (to click it for a call-out).
-			if on_screen == null and picker != null and not n.get("dead") and picker.has_method("screen_pos_of"):
-				# Its sprite's centre, inside its body (its origin is at its feet, on the block below).
-				var body: Variant = n.get("sprite")
-				var at: Variant = picker.screen_pos_of(body if body is CanvasItem else n)
-				if at is Vector2:
-					var w: Vector2 = get_viewport().get_screen_transform() * (at as Vector2)
-					on_screen = [snappedf(w.x, 0.1), snappedf(w.y, 0.1), str(n.get_meta(&"bp_id", ""))]
+			# Where each live critter is, in window pixels, on or off screen (to click it for a call-out).
+			# T-15f: not the picker's screen_pos_of, which counts points up to its pick radius past the
+			# edge as on screen; the e2e decides what a click can reach (probe-check.ts critterTarget).
+			# Aim at the centre of its body (its collision shape): the node's and the sprite's origin is
+			# at its feet, on the block or spike below, where a click picks that instead.
+			var shape: Variant = n.get_node_or_null("CollisionShape2D")
+			var item: Variant = shape if shape is CanvasItem else n
+			if not n.get("dead") and (n as CanvasItem).is_visible_in_tree():
+				var at := (item as CanvasItem).get_global_transform_with_canvas().origin
+				var w: Vector2 = get_viewport().get_screen_transform() * at
+				critters_at.append([snappedf(w.x, 0.1), snappedf(w.y, 0.1), str(n.get_meta(&"bp_id", ""))])
 	var tuning := {}
 	for k in instances:
 		if not instances[k].is_empty():
@@ -85,7 +88,7 @@ func _snapshot() -> Dictionary:
 	return {
 		"t": Time.get_ticks_msec(), "mode": Net.mode(), "me": Net.my_id(),
 		"version": v, "overlay": Reload.overlay_text() if has_node("/root/Reload") else "",
-		"players": players, "tuning": tuning, "instances": instances, "critters": critters, "critter_on_screen": on_screen,
+		"players": players, "tuning": tuning, "instances": instances, "critters": critters, "critters_at": critters_at,
 		# The call-out picker's state: in call-out mode, and how many picks it sent (to tell a missed click from a lost message).
 		"callout": {"active": bool(picker.get("active")), "sent": _picks} if picker != null else {},
 		"window": [DisplayServer.window_get_size().x, DisplayServer.window_get_size().y],
