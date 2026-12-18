@@ -40,7 +40,7 @@ The real path, per task:
 3. **Merge queue.** `queuedRunner` (T-26) gives the run a copy of the live
    game, rebases the result on other lanes' merges and puts it live (T-20).
 4. **Real runner** (`server/app/src/workers.ts`). Each run is a child
-   process, `server/app/src/worker-main.ts`, with only `workerEnv()`: a
+   process, `server/app/src/worker-main.ts`, with only `workerEnv()` (`server/app/src/worker-env.ts`): a
    fixed allow list plus the model key, never the app's secrets. It runs in
    its own process group with a wall-clock limit (`WORKER_WALL_MS`, 20
    minutes; the live world e2e uses 12): past it the whole group is killed
