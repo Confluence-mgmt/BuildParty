@@ -2373,6 +2373,23 @@ T-45 (T-45 PR): M5 wave 3: Godot games build for the desktop and are laid out fo
   [game page with Desktop download](screenshots/T-45/gallery-desktop.jpg),
   [building](screenshots/T-45/gallery-desktop-building.jpg).
 
+## Handoff (Dec 18)
+
+- **State (06:50 UTC):** PR 102 is open at head `eebda8f`, with auto-merge (squash) on. The independent reviewer approved after 3 rounds, and every job on that head passed. Only the `ci` gate job was still waiting for a runner, so the PR merges by itself once that job runs.
+- **What is left for T-45:** nothing in scope. Follow-ups are:
+  - build desktop zips from a `git archive` of the tag, not a checkout;
+  - resolve the tag once and pass the commit through;
+  - the web export has the same `.godot` copy gap that was fixed here;
+  - put the desktop templates in the Docker image, so hosted desktop downloads can turn on;
+  - switch `export-desktop/run.ts` to `runGodot` once T-26c lands.
+- **Mike-only:** Steam app id, depots, builder account and saved login token; Apple account for macOS signing (both in `docs/launch.md`).
+- **Gotchas:**
+  - Main moved three times while this PR was open, with Makefile `.PHONY`/`test` conflicts and the `ci` needs list. Keep `steam-test`/`desktop-test`, and keep `desktop-export` in both the `ci` needs and `tests/test_ci_speed.py`.
+  - Code strings must not quote a `docs/...` path, or the T-15e docs-only guard fails.
+  - macOS universal export needs ETC2/ASTC on.
+  - Never copy `.godot`, and refuse links.
+- **First step on resume:** check that PR 102 merged. If it did not, merge `origin/main`, resolve the conflicts as above, run `make docs-fix` and `python3 -m pytest tests/`, then push.
+
 <!-- docs/progress/T-48.md -->
 
 ## T-48: show usage, not budget (no money talk to players)
