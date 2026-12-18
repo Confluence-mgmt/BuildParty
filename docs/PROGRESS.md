@@ -1824,6 +1824,45 @@ T-34 (T-34 PR): M5 wave 1: the engine adapter interface, Godot first, no behavio
   check, test and build fail there while CI passes. Run `npm run test:godot`
   without `with-display.sh` (the harness sandbox starts its own Xvfb).
 
+<!-- docs/progress/T-35.md -->
+
+## T-35: Roblox toolchain, smoke place and RobloxAdapter
+
+### Done
+
+T-35 (T-35 PR): M5 wave 2: the Roblox toolchain and the second engine adapter ([task](tasks/T-35-roblox-toolchain.md), decision 0035, [feature page](features/engines.md)). Rojo 7.8.0, Lune 0.11.2, Selene 0.33.0, StyLua 2.7.0, luau-lsp 1.71.0 and luau-lsp's Roblox definitions pinned with SHA-256 in `tools/roblox/tools.lock` (`install.sh` refuses a mismatch; CI caches by the lock's hash; the Docker image has a `roblox` stage and `deploy/ci-image.sh` builds the smoke place inside it offline). `tools/roblox/check.sh <game>` runs lint, format, analyze, test, build for CI, workers and the adapter. Lune runner `tools/roblox/test.luau` with a documented mock DataModel built from `default.project.json` (`tools/roblox/mock/roblox.luau`, list in `tools/roblox/README.md`); specs get no Lune libraries. `games/_roblox/smoke/`: Rojo project with a server Script that spawns a part, ModuleScripts (pure score logic, spawner), a client LocalScript and 6 specs. `server/engines/roblox/`: `RobloxAdapter` (check, test, build, export `rbxl`, kits; runHeadless, screenshot, liveReload unsupported) and its launcher `run.ts` (check.sh in the harness sandbox). Passes the conformance suite (contract everywhere, runtime in the `roblox` CI job, required by `ci`). Licences in `tools/licenses/tools.json` set to "in use"
+
+### Notes for the next worker
+
+- `make roblox-test` (the `roblox` CI job, also in `make check`): installs
+  the tools, runs `check.sh` on every `games/_roblox/*/`, then
+  `npm run test:roblox` in `server/engines` (conformance runtime plus
+  `roblox/adapter.test.ts`: each kind of break fails its own step).
+- `BP_ENGINE_RUNTIME` names engines now: `godot`, `roblox` or a comma list
+  (`1` still means Godot).
+- T-36 kits: add folders under `games/_roblox/<slug>/` with a
+  `default.project.json`; the adapter lists them, CI checks them. Add a
+  label in `KIT_LABELS` (`server/engines/roblox/adapter.ts`). Extend the
+  mock layer only with what a kit uses, and list it in the README.
+- T-37: the gates CLI and studio (`server/gates/src/cli.ts`,
+  `server/e2e/src/deps.ts`) still throw for an engine without a playtester;
+  let the playtest gate skip for Roblox there. Open Cloud keys are parked
+  in `docs/launch.md`.
+- No `checkChanged` for Roblox yet (merge queue rebase gate, T-38).
+- Review fixes (PR 92): `check.sh` checks every Luau file (hidden and
+  `build/` too), runs a `project` step first (symlinks, `$path`s and built
+  files must stay inside the game) and writes `steps.txt`, which `run.ts`
+  parses instead of the output. Round 2: scripts must come from
+  `.lua`/`.luau` files (no model, rbxmx, sync-rule or JSON `Source` code),
+  real paths (`pwd -P`, `realpathSync`), optional `$path` in the runner,
+  specs found in every folder, `flock` around `install.sh`. Round 3: the
+  build reopens the `.rbxl` (`verify-place.luau`) and keeps it only if
+  every script is exactly a checked `.lua`/`.luau` file; the JSON `Source`
+  grep is gone. Round 4 (approved): unknown classes fail closed, export
+  runs every step, lint ignores a game's own selene.toml.
+- Selene uses a `roblox-lite` std (globals as `any`), not
+  `generate-roblox-std`, which downloads an unpinned API dump.
+
 <!-- docs/progress/T-39.md -->
 
 ## T-39: observability
