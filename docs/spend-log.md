@@ -18,6 +18,7 @@ Mike's line: **$200 total** of Anthropic API credits for live testing.
 | 2026-12-17 | studio (batch 7: crate-doors-6, fox-rooftops-6, robot-swarm-6; runs 50167739827, 50167743382, 50167746876; $4 cap each) | T-08b | 10.82 | 0 of 15 tasks accepted; robots passed the baseline |
 | 2026-12-17 | question flow (unmetered, batch 7) | T-08b | about 3 (estimate) | not metered; under $1 a run |
 | 2026-12-18 | worker-eval (branch sweep run 50217187185, cancelled after ~13 min) | T-54b | 2.50 | estimate (no metered total; cancelled to add demo traps before measuring); re-run as 50231179263 |
+| 2026-12-18 | worker-eval (branch sweep run 50231179263, 8760a71) | T-54b | 14.53 | T-54b worker eyes: pass@1 0% of 26 (every task blocked at self_check_failed: the worker's check() could not find Godot in the runner; the verifier says 26/26 solved) |
 
 **Total metered: $63.01** over 14 paid runs (from [PROGRESS.md](PROGRESS.md),
 T-08b notes), plus about $14 unmetered. Treat cumulative spend as about
