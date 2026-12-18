@@ -141,6 +141,7 @@ var _attempt_open := false
 ## The world announced a restart (expect_restart): stay on the first backoff step.
 var _restart_expected := false
 var _announced := false
+var _restart_expected_ms := -1
 var _connected_ms := -1
 var _ping_at := -1
 var _heard_ms := -1
@@ -871,6 +872,7 @@ func _say_bye(peer_id: int, reason: String) -> void:
 ## connection goes, retry at the first backoff step: it is expected back soon.
 func expect_restart() -> void:
 	_restart_expected = true
+	_restart_expected_ms = Time.get_ticks_msec()
 	if _episode_ms >= 0:
 		_announced = true
 
@@ -910,9 +912,10 @@ func _lost(why: String, down_text: String = "") -> void:
 	if _episode_ms < 0 or Time.get_ticks_msec() - _connected_ms >= int(STABLE_S * 1000.0):
 		_start_episode()
 	_down_text = down_text if not down_text.is_empty() else TEXT_DOWN
-	if _restart_expected:
+	# An announcement counts for a loss within a minute of it, not a crash much later.
+	if _restart_expected and Time.get_ticks_msec() - _restart_expected_ms <= int(NetUtil.RECONNECT_LIMIT_S * 1000.0):
 		_announced = true
-		_restart_expected = false
+	_restart_expected = false
 	_schedule_next()
 
 
@@ -920,7 +923,7 @@ func _start_episode() -> void:
 	_episode_ms = Time.get_ticks_msec()
 	_tries = 0
 	_tries_since_loss = 0
-	_announced = _restart_expected
+	_announced = _restart_expected and Time.get_ticks_msec() - _restart_expected_ms <= int(NetUtil.RECONNECT_LIMIT_S * 1000.0)
 	_restart_expected = false
 	_down_text = TEXT_DOWN
 	_down_reason = ""
@@ -1025,6 +1028,10 @@ func _close_parked_peer() -> void:
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	var paused := _last_frame_ms >= 0 and now - _last_frame_ms > int(HEARTBEAT_S * 1000.0)
+	if paused and _episode_ms >= 0:
+		# Time this client's frames were stopped does not count toward the limit:
+		# a tab that comes back after a minute still tries before giving up.
+		_episode_ms += now - _last_frame_ms
 	_last_frame_ms = now
 	if _parked_peer != null:
 		if now >= _parked_until:
@@ -1069,6 +1076,7 @@ func _heartbeat_lost() -> void:
 		return
 	print("Net: lost the world (%s)" % why)
 	_drop_peer()
+	_end_episode()
 	_mode = "none"
 	_phase = "none"
 	disconnected.emit()

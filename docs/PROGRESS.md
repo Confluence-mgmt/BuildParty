@@ -1122,7 +1122,7 @@ banner while it reconnects, and after the limit with the Rejoin button:
 
 | Suite | Runs | Result | Timing |
 |---|---|---|---|
-| livereload real Godot (11 tests) | 4 | 11/11 in the last 2 (the first failed one assertion of the new test on display names; switched to member ids) | rollback to every friend back: 302 to 605 ms; all three reached the dying build first, then came back |
+| livereload real Godot (11 tests) | 5 | 11/11 in the last 2 (the first failed one assertion of the new test on display names; switched to member ids) | rollback to every friend back: 302 to 605 ms; all three reached the dying build first, then came back |
 | gamehost reconnect (5, then 6 tests) | 3 | 5/5 in the second, 6/6 after review (new: a client paused 12 s keeps its world) (first run found the lost goodbye, fixed by the 0.3 s close) | crash to both back 3.4 s; give-up at 8.2 s for an 8 s limit |
 | gamehost other real-Godot (7 tests) | 1 | 7/7 | |
 | server/worlds real Godot (identity, kits, worlds) | 1 | 23/23 | |
@@ -1143,6 +1143,11 @@ asserted); heartbeat loss ignoring `auto_reconnect`; `start_server` after a
 populated `leave()` (parked port); a loss just past the limit giving up with
 no try; the world-back hint after an empty first render; a replaced window
 left with no words (now "You are playing in another window", Play here).
+
+Round 2 (reviewer subagent): APPROVE. Its non-blocking notes, also fixed:
+time a client's frames were stopped no longer counts toward the 60 s limit;
+a heartbeat loss with reconnecting off ends the episode; a restart
+announcement counts only for a loss within a minute of it.
 
 ### Follow-ups
 
