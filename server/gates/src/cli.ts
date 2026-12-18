@@ -11,8 +11,10 @@ import type { EngineChecks } from "../../engines/types.ts";
 import { ClaudeJudge, ClaudeLead, ClaudeWorker } from "../../harness/src/claude.ts";
 import { FakeChecks, FakeJudge, FakeLead, FakeWorker } from "../../harness/src/fake.ts";
 import { runHarness, type HarnessDeps } from "../../harness/src/harness.ts";
+import type { GateRunner } from "../../harness/src/types.ts";
 import { createWorkerCopy } from "../../harness/src/workspace.ts";
 import { FakePlaytester, FakeReviewer, PaletteReviewer } from "./fake.ts";
+import { nonVisualGates } from "./nonvisual.ts";
 import { GatePipeline } from "./pipeline.ts";
 import { ClaudeReviewer } from "./reviewer.ts";
 
@@ -32,7 +34,8 @@ playtest, reviewer, merge. check: run the gates once on the game as it is.
   --out <dir>         artifacts folder
   --no-merge          do not merge a passing copy back (run)
   --record-fixes      append verified fixes to docs/debug-log.md (run)
-  --fake              fake models (run: fake everything; check: rule-based palette reviewer)
+  --fake              fake models (run: fake everything; check: rule-based palette reviewer,
+                      or for Roblox the rule-based remote-trust reviewer)
   --allow-unisolated  run Godot even where Linux namespaces are unavailable
 `;
 
@@ -79,7 +82,7 @@ export async function main(argv: string[]): Promise<number> {
     return 2;
   }
 
-  let gates: GatePipeline;
+  let gates: GateRunner;
   let checks: EngineChecks | undefined;
   if (fakeAll) {
     const fc = new FakeChecks();
@@ -96,8 +99,9 @@ export async function main(argv: string[]): Promise<number> {
     const engine = engineFor(game);
     checks = engine.checks({ allowUnisolated: values["allow-unisolated"], quick: values.quick });
     checks.prepare?.(game, { templates: !values.quick });
-    if (!engine.playtester) throw new Error(`${engine.label} has no headless playtest`);
-    gates = new GatePipeline(
+    // T-37: no headless playtest (Roblox): build, playtest skipped, reviewer on code evidence.
+    if (!engine.playtester) gates = nonVisualGates(checks, { fake: values.fake, engineLabel: engine.label });
+    else gates = new GatePipeline(
       {
         build: checks,
         playtest: engine.playtester(checks, { seconds: num(values.seconds) }),
