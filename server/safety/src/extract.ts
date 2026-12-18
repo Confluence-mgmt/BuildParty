@@ -227,7 +227,7 @@ export function extract(src: Source, known: Set<string>, allowed: ModelFiles = {
 /** A path inside the game, with ./ and ../ resolved; undefined when it leaves the game. */
 function inGame(p: string): string | undefined {
   const out: string[] = [];
-  for (const part of p.split("/")) {
+  for (const part of p.replace(/\\/g, "/").split("/")) {
     if (!part || part === ".") continue;
     if (part === "..") {
       if (!out.length) return undefined;

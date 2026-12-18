@@ -104,7 +104,8 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   picture files it loads by uri are checked as ordinary files; its title,
   author and licence words go to the text check. A file it loads is
   skipped only when it is a `.bin` loaded as a buffer (never as a
-  picture by any model in the game, any case) and its bytes are neither a
+  picture by any model in the game, matched by file name in any case
+  or spelling: `./`, `../`, `\`, percent-encoding, `+`) and its bytes are neither a
   picture nor text; anything else a
   uri names (a script, a `.tga`, a `.res`, a KTX2 picture) is read as an
   ordinary file, so unreadable ones are still refused. Decision
@@ -219,7 +220,10 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   passes marked "unverified". The ledger is per server (a wiped or new
   ledger forgets old uploads; the `assets/uploads/` folder rule still
   holds). The mesh itself can't be content-checked, only its pictures and
-  words, and a mesh `.bin` is bytes a script could decode at runtime.
+  words, and a mesh `.bin` is bytes a script could decode at runtime. Kit
+  models are skipped by hash, so pictures a kit `.gltf` keeps in an
+  external `.bin` would not be re-read (no kit holds a `.gltf` or `.glb`
+  today; add `modelImages` for kit models before one does).
   Pictures in formats the vision check can't read (KTX2/Basis textures,
   embedded or as files) are refused as unreadable, as is a picture the
   model points at that can't be found. FBX, OBJ, DAE and

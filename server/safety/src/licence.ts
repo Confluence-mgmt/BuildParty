@@ -273,10 +273,8 @@ export function licenceReport(files: string[], read: (path: string) => Buffer | 
     const m = b ? readModel(b) : undefined;
     if (!m?.ok) continue;
     const dir = f.includes("/") ? f.slice(0, f.lastIndexOf("/") + 1) : "";
-    for (const u of m.imageUris) {
-      const p = normal(dir + u);
-      if (p) pictures.add(p.toLowerCase());
-    }
+    // By file name, folded (case, "\\" or "/", "+" or space): any spelling a loader might resolve the same way.
+    for (const u of m.imageUris) pictures.add(fold(u));
   }
 
   // 3. Every 3D model: sidecar, then a manifest line by hash, then its own metadata, else unknown.
@@ -292,10 +290,11 @@ export function licenceReport(files: string[], read: (path: string) => Buffer | 
     }
     const dir = f.includes("/") ? f.slice(0, f.lastIndexOf("/") + 1) : "";
     // Only buffers (a .gltf's .bin) go with the model; pictures it loads are files the content check reads.
-    // Only .bin files the model loads as buffers and no model in the game loads as a picture (an image uri is checked as a file).
+    // Only .bin files the model loads as buffers and no model in the game loads as a picture under any
+    // spelling of the name (an image uri is checked as a file).
     const own = m.bufferUris
       .map((u) => normal(dir + u))
-      .filter((p): p is string => !!p && fileSet.has(p) && /\.bin$/i.test(p) && !pictures.has(p.toLowerCase()));
+      .filter((p): p is string => !!p && fileSet.has(p) && /\.bin$/i.test(p) && !pictures.has(fold(p)));
     const sc = sidecars.get(f);
     const line = lineBySha.get(hashOf(f)!);
     if (sc) {
@@ -357,10 +356,15 @@ export function licenceReport(files: string[], read: (path: string) => Buffer | 
   }
 }
 
-/** A path inside the game, with ./ and ../ resolved; undefined when it leaves the game. */
+/** A file's name folded for matching picture uris: last path part, lower case, "+" as a space. */
+function fold(p: string): string {
+  return p.replace(/\\/g, "/").split("/").pop()!.toLowerCase().replace(/\+/g, " ");
+}
+
+/** A path inside the game, with ./ and ../ resolved ("\\" read as "/"); undefined when it leaves the game. */
 export function normal(p: string): string | undefined {
   const out: string[] = [];
-  for (const part of p.split("/")) {
+  for (const part of p.replace(/\\/g, "/").split("/")) {
     if (!part || part === ".") continue;
     if (part === "..") {
       if (!out.length) return undefined;

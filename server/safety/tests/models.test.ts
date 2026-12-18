@@ -333,11 +333,15 @@ test("review round 2: only a .bin never used as a picture skips the check; .tga,
     ["same folder", { "m/b.gltf": gl({ images: [{ uri: "t.bin" }] }) }],
     ["other folder", { "n/b.gltf": gl({ images: [{ uri: "../m/t.bin" }] }) }],
     ["other case", { "m/b.gltf": gl({ images: [{ uri: "T.BIN" }] }) }],
+    ["backslash", { "b.gltf": gl({ images: [{ uri: "m\\t.bin" }] }) }],
   ] as const) {
     const r = await checks(new FakeSafetyClassifier([])).run(game({ ...k, ...extra }));
     assert.equal(r.pass, false, what);
     assert.ok(r.issues.some((i) => i.field === "m/t.bin"), `${what}: ${JSON.stringify(r.issues)}`);
   }
+  // "+" for a space in a picture uri.
+  const plus = await checks(new FakeSafetyClassifier([])).run(game({ "m/a.gltf": gl({ buffers: [{ uri: "t%20x.bin" }] }), "m/t x.bin": ktx2, "m/b.gltf": gl({ images: [{ uri: "t+x.bin" }] }) }));
+  assert.ok(plus.issues.some((i) => i.field === "m/t x.bin"), JSON.stringify(plus.issues));
   // A real mesh buffer still passes.
   const ok = await checks(new FakeSafetyClassifier([])).run(game({ "m/a.gltf": gl({ buffers: [{ uri: "a.bin" }] }), "m/a.bin": Buffer.from([0, 1, 2, 3]) }));
   assert.equal(ok.pass, true, JSON.stringify(ok.issues));
