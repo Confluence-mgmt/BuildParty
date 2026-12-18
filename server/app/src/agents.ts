@@ -53,7 +53,7 @@ import { SpendMeter as BuddyMeter } from "../../agents/buddy/src/model.ts";
 import { CalloutRouter, ClaudeCalloutModel, FakeCalloutModel, FileShotStore, type CalloutJob, type CalloutModel } from "../../agents/callout/src/index.ts";
 import { gateOf } from "../../agents/producer/src/adapter.ts";
 import { ClaudeModel } from "../../flow/src/model.ts";
-import { kitBySlug, kitFolder } from "../../flow/src/kits.ts";
+import { godotEngine } from "../../engines/godot/adapter.ts";
 import type { FlowModel } from "../../flow/src/model.ts";
 import type { GameStore } from "../../gamestore/src/index.ts";
 import { remixBase } from "../../remix/src/index.ts";
@@ -118,21 +118,11 @@ export class DryPlayBuilder implements PlayBuilder {
   constructor(private kitDir = join(REPO_ROOT, "games/smoke")) {}
 
   async prepare(gameDir: string, opts: { kit?: string } = {}): Promise<void> {
-    if (existsSync(join(gameDir, "project.godot"))) return;
-    mkdirSync(gameDir, { recursive: true });
     // T-26: a party's multiplayer kit (T-19, with Net, Persist and Reload) is the game's start,
     // so "Join world" runs the party's own game and its changes go live. Else the stand-in.
-    const kit = opts.kit ? kitBySlug(opts.kit) : undefined;
-    const folder = kit ? kitFolder(kit) : undefined;
-    const from = folder && existsSync(join(REPO_ROOT, folder, "project.godot")) ? join(REPO_ROOT, folder) : this.kitDir;
-    for (const name of readdirSync(from)) {
-      if (name === ".buildparty" || name === ".godot" || name === "build") continue;
-      cpSync(join(from, name), join(gameDir, name), {
-        recursive: true,
-        // Test-only addons stay with the kit (the CI copies them in; harness checks bring their own).
-        filter: (src) => !/[/\\]addons[/\\](gut|buildparty_ci)$/.test(src),
-      });
-    }
+    // T-34: the engine adapter copies it (test-only addons stay with the kit).
+    const r = await godotEngine().newGame(opts.kit, gameDir, { standIn: this.kitDir });
+    if (!r.ok) throw new Error(r.detail);
   }
 
   async publish({ slug, board, playDir }: { gameDir: string; slug: string; board: BoardState; playDir: string }) {
