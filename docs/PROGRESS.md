@@ -826,6 +826,37 @@ while this PR waited for CI.
   shows `cancelled` with "Canceling since a higher priority waiting request
   for ci-pr-<n> exists".
 
+<!-- docs/progress/T-15f.md -->
+
+## T-15f: fix the call-out sheet flake in the world e2e
+
+### Done
+
+T-15f (T-15f PR): the world e2e's "Cy's call-out opened the sheet within
+6 tries" failed 4 of about 60 CI runs on Dec 18, in PRs that do not touch
+the web client. Cause: the test clicked a critter its probe called on
+screen but that stood up to 112 px past the window edge (the picker's pick
+tolerance), so the click missed the game canvas and blurred it, and the
+retry's Escape was lost too. Reproduced exactly by forcing such a click.
+The test now aims only inside the window (`critterTarget`, unit-tested),
+walks toward the critter otherwise, and waits on the picker's state (mode
+on, click taken, call-out sent) before it expects the sheet; a missed click
+fails at once with the probe instead of retrying. Not a product bug.
+The game publishes critter click points every frame and the test reads and
+clicks in one step inside the page: under CPU load the round trips alone
+took over a second, long enough for the walking critter to leave the point,
+so the click picked the block beside it (3 to 4 wrong picks per call-out
+beside 6 busy loops before; none after).
+
+Local `make world-e2e` runs (4-core sandbox): before the fix 9 of 9 passed
+(2 beside 6 and 10 busy loops), and a forced click 40 px past the edge gave
+the CI failure line for line. With the final fix: 3 of 3 passed (1 beside
+6 busy loops), every call-out on the first click.
+
+### Open
+
+- None from this task.
+
 <!-- docs/progress/T-15g.md -->
 
 ## T-15g: fix main's red CI graph test
@@ -2165,6 +2196,32 @@ T-35 (T-35 PR): M5 wave 2: the Roblox toolchain and the second engine adapter ([
 - Selene uses a `roblox-lite` std (globals as `any`), not
   `generate-roblox-std`, which downloads an unpinned API dump.
 
+<!-- docs/progress/T-35b.md -->
+
+## T-35b: Close the Roblox test-gate hole and the kits' rejoin bugs
+
+### Done
+
+T-35b (T-35b PR): fixes from the read-only spot-check of PR 92 and PR 100 ([task](tasks/T-35b-roblox-gate-fixes.md), [decision 0036b](decisions/0036b-one-session-per-user.md), feature pages [engines](features/engines.md) and [Roblox kits](features/roblox-kits.md)). H1: a spec that yields no longer ends Lune with exit 0; each test runs in its own coroutine (unfinished = failed) and the test step needs `lune-result.json` saying done with 0 failed. M1: analyze requires `--!strict` on every non-spec file, refuses `--!nocheck`/`--!nonstrict` and any `.luaurc`/`.robloxrc`/`.config.luau`; the project step refuses specs built into the place. M2 + M3: one live session per user in every kit (`Sessions.luau`): a quick rejoin waits for the old session's leave to save, so it loads the final save and never shares a plot or board entry. LOW: export names the failed steps (L1), finds the place through a symlinked folder (L2), a fresh mock layer per spec file (L3), `newGame` skips `build/` only at the top level (L4), the obby autosaves every 60 s (L5), a freed tycoon plot goes to the longest-waiting player (L7). Regression tests for each in the kit specs and `server/engines/roblox/adapter.test.ts`; the spot-check's probes now fail as they should (P1) or pass (P4, P5)
+
+### Open
+
+- L6: `tools/roblox/install.sh` trusts a cached `bin/.complete` without
+  re-hashing the binaries (CI cache and workers share `~/.cache`). Fix:
+  keep the zip SHA-256 values in `.complete` and re-check the binaries in
+  the adapter's `prepare()`.
+- No cross-server session lock in `Save.luau` (two servers holding one
+  player can both save). Follow-up if games need it.
+
+### Notes for the next worker
+
+- New kit files that must stay identical in every kit:
+  `src/shared/Sessions.luau` and `tests/Sessions.spec.luau` (the adapter
+  test checks them with `Save.luau`).
+- Every non-spec `.luau` file in a Roblox game must start with
+  `--!strict`; agents writing Roblox code (T-37) should be told so.
+- Specs must not yield; the runner fails a yielded test by name.
+
 <!-- docs/progress/T-36.md -->
 
 ## T-36: Roblox starter kits (obby, arena, tycoon)
@@ -2352,7 +2409,8 @@ and time go in [spend-log.md](spend-log.md).
   can't download). Fix: the worker child now has a wall-clock limit (whole
   process group killed, plain "ran out of time" outcome), and the live spec
   echoes every `[workers]` and `[world-e2e harness]` line to the job log.
-- Run 2: pending.
+- Run 2 (run 50241843087, head 787b5de, dispatched 06:40 UTC Dec 18):
+  result pending at the Dec 18 pause; see the handoff below.
 
 ### Notes for the next worker
 
@@ -2361,6 +2419,35 @@ and time go in [spend-log.md](spend-log.md).
   first sprint's failure notes.
 - Call-out tasks have no Board evidence record yet (the call-out router
   sets their status).
+
+## Handoff (Dec 18)
+
+Paused 06:50 UTC Dec 18 (Mike's plan usage); resumes Sunday.
+
+- **State.** PR 121 (branch `claude/project-thread-2qrizf`) has all T-47
+  code, tests and docs; auto-merge (squash) is on. Main was merged in at
+  the pause (spend-log conflict only, both rows kept); `ci` was not yet
+  green on that head when work stopped.
+- **Left.** (1) `ci` green on PR 121, so it auto-merges. (2) Live
+  validation: read run 50241843087's job log for `[workers]` and
+  `[world-e2e harness]` lines (status, failedGate, usd, why per change);
+  success = at least 2 of the asked changes land live with reviewer
+  approval. Log its real cost in [spend-log.md](spend-log.md) (its row
+  now says "pending") and here. (3) After PR 93 (T-54b) lands: an e2e
+  check that a second sprint sees the first sprint's failure notes
+  (`attemptsDir`).
+- **Gotchas.** The `world-live` artifact is on
+  `*.blob.core.windows.net`, which the cloud sandbox can't download, hence
+  the log echo. The live job has 60 minutes for 4 changes, so the e2e's
+  worker wall limit is 12 minutes per change. Run 1 timed out on the first
+  change with no visible reason; if run 2 shows "ran out of time", cut
+  `caps.attempts` to 1 in `server/app/tests/world-e2e/server.ts` or make
+  the worker faster before anything else. `t26d-build-origin.test.ts`
+  fails locally in this sandbox on main too (environment, not T-47).
+- **First step on resume.** `gh api repos/Confluence-mgmt/BuildParty/pulls/121`
+  (merged? else read the failing `ci` job), then
+  `gh api repos/Confluence-mgmt/BuildParty/actions/jobs/<job>/logs | grep -E "\[workers\]|\[world-e2e harness\]"`
+  for run 50241843087.
 
 <!-- docs/progress/T-48.md -->
 
@@ -2663,17 +2750,19 @@ T-52c (T-52c PR): M7: library 3D models publish, licences bound to bytes ([task]
 
 ## T-54: worker eval suite (measure before spending)
 
-### In progress
+### Done
 
 T-54 (worker eval suite, [task](tasks/T-54-worker-eval.md), decision
-[0054](decisions/0054-worker-eval.md), [feature page](features/worker-eval.md)).
-Part 1 done (dry, $0): 26 hidden-verifier tasks on 5 bases in
-`evals/worker/`, each fails on the base and passes on its reference
-(CI job `worker-eval` in `ci`); `make worker-eval` sweep with pass@1,
-Solved, gates and reviewer precision / recall, cost, turns, time and the
-failing gate; evidence bundles and `make reviewer-rejudge`; manual
-workflow `worker-eval.yml`. Part 2: the one baseline sweep (about $10)
-after this PR merges, then its row in `docs/worker-eval-results.md`.
+[0054](decisions/0054-worker-eval.md), [feature page](features/worker-eval.md)),
+PR #83: 26 hidden-verifier tasks on 5 bases in `evals/worker/`, each fails
+on the base and passes on its reference (CI job `worker-eval` in `ci`);
+`make worker-eval` sweep with pass@1, Solved, gates and reviewer precision /
+recall, cost, turns, time and the failing gate; evidence bundles and
+`make reviewer-rejudge`; manual workflow `worker-eval.yml`. **Baseline**
+(main 887c7af, run 50216997114, $10.95): pass@1 50%, Solved 100%, gates
+recall 21% (10 of 13 failures at the playtest gate on the worker's own
+demo), reviewer recall 68%. Details in
+[worker-eval-results.md](worker-eval-results.md).
 
 ### Notes for the next worker
 
@@ -2733,6 +2822,28 @@ after this PR merges, then its row in `docs/worker-eval-results.md`.
   $15), recorded in `docs/worker-eval-results.md`; then make code-first the
   default. Replace the batch 6 table in the feature page with the per-task
   list from the bundles. T-47 passes its mutant result into the input.
+
+<!-- docs/progress/T-54d.md -->
+
+## T-54d: the playtest gate finds a late-spawning player, never its container
+
+### Done
+
+[Task](tasks/T-54d-playtest-player-lookup.md), feature page [gates](features/gates.md#late-players-and-containers-t-54d).
+
+- `server/gates/godot/playtest.gd` waits up to 4 game seconds for a sure
+  player (the `player` group, or a body by name) before it sets up, and its
+  name fallback skips containers (`Players`, or a node holding player-ish
+  children). Fixes the open-world baseline failures `ow-drone-slower` and
+  `ow-sprint` (T-54 run 50216997114), where the gate probed
+  `/root/World/Players`.
+- `server/gates/tests/godot/late-player.test.ts`: open-world kit with the
+  hero spawning 1.5 s late passes and probes `Players/1`; a hero that never
+  spawns is skipped, never the container. Both failed on the old code. A
+  third case (from review): a `Player` body with `PlayerSprite` and
+  `PlayerInput` children is still the player at frame 2.
+- A late setup pulls its offset back so every probe window ends in the run.
+- Dry, $0. The next T-54 sweep should show both tasks judged on the worker's change.
 
 <!-- docs/progress/UI-1.md -->
 

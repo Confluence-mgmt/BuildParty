@@ -10,6 +10,7 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Progress = require(Shared:WaitForChild("Progress"))
 local Save = require(Shared:WaitForChild("Save"))
+local Sessions = require(Shared:WaitForChild("Sessions"))
 local Times = require(Shared:WaitForChild("Times"))
 
 local Game = {}
@@ -48,21 +49,9 @@ function Game.new(deps: Deps): Obby
 	-- Players whose save is still loading. leave() during the load removes
 	-- them, and join() then drops the player instead of adding a ghost.
 	local joining: { [Player]: boolean } = {}
-	-- True when another Player object with this UserId is in the game or
-	-- joining (a quick rejoin): its session still owns the save permission.
-	local function sharedUser(player: Player): boolean
-		for other in players do
-			if other ~= player and other.UserId == player.UserId then
-				return true
-			end
-		end
-		for other in joining do
-			if other ~= player and other.UserId == player.UserId then
-				return true
-			end
-		end
-		return false
-	end
+	-- One live session per user (T-35b): a quick rejoin waits until the old
+	-- session's leave has saved, so it never loads a stale save.
+	local sessions = Sessions.new()
 	local count = #Config.STAGES
 	local obby = {} :: Obby
 
@@ -85,16 +74,14 @@ function Game.new(deps: Deps): Obby
 		end
 	end
 
-	function obby.join(player: Player)
-		if players[player] or joining[player] then
-			return
-		end
+	-- The user's live session starts: load the save, add the player.
+	local function start(player: Player)
 		joining[player] = true
 		local ok, data = deps.save.load(player.UserId)
 		if not joining[player] then
-			if not sharedUser(player) then
-				deps.save.release(player.UserId)
-			end
+			-- Left during the load: drop the player, let a waiting rejoin start.
+			deps.save.release(player.UserId)
+			sessions.finish(player.UserId, player)
 			return
 		end
 		joining[player] = nil
@@ -135,17 +122,38 @@ function Game.new(deps: Deps): Obby
 		return if p then Progress.respawnStage(p.run) else 1
 	end
 
+	function obby.join(player: Player)
+		if players[player] or joining[player] then
+			return
+		end
+		sessions.enter(player.UserId, player, function()
+			local ok, err = pcall(start, player)
+			if not ok then
+				-- A join that broke before the player was added must not hold
+				-- the user's session, or every later rejoin would wait forever.
+				warn("join failed for " .. player.Name .. ": " .. tostring(err))
+				joining[player] = nil
+				if not players[player] then
+					deps.save.release(player.UserId)
+					sessions.finish(player.UserId, player)
+				end
+			end
+		end)
+	end
+
 	function obby.leave(player: Player): boolean
+		if sessions.cancel(player.UserId, player) then
+			return false -- a rejoin that never started
+		end
 		local p = players[player]
 		if not p then
-			joining[player] = nil
+			joining[player] = nil -- start() drops it when the load returns
 			return false
 		end
 		players[player] = nil
 		local saved = deps.save.save(player.UserId, p.data)
-		if not sharedUser(player) then
-			deps.save.release(player.UserId)
-		end
+		deps.save.release(player.UserId)
+		sessions.finish(player.UserId, player)
 		return saved
 	end
 
