@@ -33,3 +33,10 @@ screenshots [docs/screenshots/UI-4](../screenshots/UI-4/).
   lines (identical text).
 - Follow-up: the UI-1 `LaneCard` "<owner>'s buddy" line reads oddly for
   Director lanes; a `ownerLabel` prop would fix it (UI-1 primitive).
+
+### Handoff (Dec 18)
+
+- **State:** PR 119 (branch claude/project-thread-7psg5o, head c6a1a4b), auto-merge squash ON. Every CI job passed (docs, lint, test shards, party-e2e, world-e2e, remix-e2e, image, worker-eval); only the final `ci` gate job was still QUEUED for a runner at 06:55. When it runs it should pass and GitHub merges the PR with no one present.
+- **Merged:** PR 119 merged by itself at 06:53 UTC Dec 18; T-90 copied this handoff here from the project files.
+- **Left (follow-ups, not blockers):** LaneCard says "Director's buddy" for unclaimed lanes (needs an owner-label prop on the UI-1 primitive); the preview shows the last finished build only; T-47 writes Task.progress/changes/etaMin (identical zod lines in both PRs: whichever merges second keeps one copy).
+- **Gotchas:** `.gitignore` ignores any `build/` dir, so the web code lives in components/plan/. Protocol stays v3 (T-50 = v4, UI-3 = v5 pending). Plan region renamed "Lock in the plan"; e2e lock-in = testids im-in then lock-in. Mock /approval now resets seeded tasks to todo; /build-step moves lanes. realize.ts: `lock()` is the realize-question lock; the plan lock is `lockPlan()`.

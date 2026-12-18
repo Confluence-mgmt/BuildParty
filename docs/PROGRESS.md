@@ -907,7 +907,7 @@ landed on main), never just because main moved.
 The "merge queue" Needs Mike row is not on main (only on PR 76's branch);
 the T-50 worker drops it there. Merge queues need an org-owned repo.
 
-## Handoff (Dec 18)
+### Handoff (Dec 18)
 
 State at 06:50 UTC: PR 115 is open with auto-merge (squash) on and no
 conflict. Its first full run (50234832859) failed only `test (2)`: the
@@ -1711,7 +1711,7 @@ T-26c item 4 (second T-26c PR): worlds can't mint tickets. World tickets are sig
    env's HOME, not next to itself; `$$` is a PID in the run's own namespace
    (small and the same across runs). `BP_SANDBOX=off|userns|uid` forces a mode.
 
-## Handoff (Dec 18)
+### Handoff (Dec 18)
 
 - **State:** the sandbox (items 1-3) is on `main` via PR 87 (T-26e carried it, 05:43 UTC); PR 84 was closed unmerged. Item 4 (verify-only RSA world tickets, 120 s TTL cap and `too-long`, host token seats only the host) is PR 117, auto-merge on, branch `claude/project-thread-czffh7`.
 - **Left:** PR 117 green and merged. The first image run failed only because `deploy/worlds-check.sh` expected `bad-signature` for another party's ticket; with one public key it is `wrong-party` (fixed in d6b70ed).
@@ -2801,7 +2801,7 @@ demo), reviewer recall 68%. Details in
   default. Replace the batch 6 table in the feature page with the per-task
   list from the bundles. T-47 passes its mutant result into the input.
 
-## Handoff (Dec 18)
+### Handoff (Dec 18)
 
 - **State:** parts 1 and 2 merged (PR 78, PR 97); the re-judge tool scores
   the code-first verdict (PR 109). The code-first verdict is opt-in
@@ -2856,6 +2856,30 @@ demo), reviewer recall 68%. Details in
   `PlayerInput` children is still the player at frame 2.
 - A late setup pulls its offset back so every probe window ends in the run.
 - Dry, $0. The next T-54 sweep should show both tasks judged on the worker's change.
+
+<!-- docs/progress/T-90.md -->
+
+## T-90: write the Sunday resume handoff
+
+### Done
+
+T-90 (T-90 PR): [handoff/2026-12-18-resume.md](handoff/2026-12-18-resume.md)
+records the state at the Dec 18 06:50 UTC pause (Mike's plan usage): 83 of
+103 tasks merged, the 14 open PRs with the Sunday action for each, the T-47
+critical path and its live runs, product truth numbers (last live batch 0 of
+15, eval pass@1 50%, gates recall 21%, about $88 of $200 spent, about $115
+worst case after in-flight runs), incidents and fixes, standing rules 8 to 10,
+Needs Mike, and the first 10 steps for Sunday. Linked from
+[README.md](README.md) and [launch.md](launch.md). Also copies UI-4's handoff (PR 119 merged at 06:53, handoff was kept in the
+project files) into [UI-4.md](progress/UI-4.md). Also fixes main's red `lint`: the T-15h, T-26c and T-54c
+handoff headings were `##`, a duplicate sibling heading in the generated
+PROGRESS.md (MD024); now `###`. Docs only, $0.
+
+### Notes for the next worker
+
+- Each open PR's own `docs/progress/<id>.md` has a "Handoff (Dec 18)"
+  section with more detail than the handoff's table.
+- Auto-merge kept working over the weekend: refresh the PR table first.
 
 <!-- docs/progress/UI-1.md -->
 
@@ -2955,6 +2979,13 @@ screenshots [docs/screenshots/UI-4](screenshots/UI-4/).
   lines (identical text).
 - Follow-up: the UI-1 `LaneCard` "<owner>'s buddy" line reads oddly for
   Director lanes; a `ownerLabel` prop would fix it (UI-1 primitive).
+
+### Handoff (Dec 18)
+
+- **State:** PR 119 (branch claude/project-thread-7psg5o, head c6a1a4b), auto-merge squash ON. Every CI job passed (docs, lint, test shards, party-e2e, world-e2e, remix-e2e, image, worker-eval); only the final `ci` gate job was still QUEUED for a runner at 06:55. When it runs it should pass and GitHub merges the PR with no one present.
+- **Merged:** PR 119 merged by itself at 06:53 UTC Dec 18; T-90 copied this handoff here from the project files.
+- **Left (follow-ups, not blockers):** LaneCard says "Director's buddy" for unclaimed lanes (needs an owner-label prop on the UI-1 primitive); the preview shows the last finished build only; T-47 writes Task.progress/changes/etaMin (identical zod lines in both PRs: whichever merges second keeps one copy).
+- **Gotchas:** `.gitignore` ignores any `build/` dir, so the web code lives in components/plan/. Protocol stays v3 (T-50 = v4, UI-3 = v5 pending). Plan region renamed "Lock in the plan"; e2e lock-in = testids im-in then lock-in. Mock /approval now resets seeded tasks to todo; /build-step moves lanes. realize.ts: `lock()` is the realize-question lock; the plan lock is `lockPlan()`.
 
 <!-- docs/progress/UI-6.md -->
 
