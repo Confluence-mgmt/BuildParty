@@ -25,8 +25,11 @@ Roblox account and Open Cloud keys that Mike has not added.
   build flag, the place tree from the Rojo sourcemap, the project's folder
   mapping, and the source of every server `OnServerEvent` /
   `OnServerInvoke` handler with a heuristic list of client arguments it never
-  checks. Its prompt says no visuals exist. All game text is fenced as
-  untrusted data.
+  checks, and the spec sources. Its prompt says no visuals exist. All game
+  text is fenced as untrusted data under a fence name that is random per
+  request. A handler the scan can't follow is shown as unreadable, never as
+  checked, and test lines only count when a spec declares that name (game
+  code can print into the runner's output).
 - **Client trust is the reviewer's call, helped by a heuristic.** The
   unchecked-argument list (no `typeof`/`type`/`tonumber`/`t.*`/allow-list
   lookup of the argument in the handler body) is a hint, not a code-decided

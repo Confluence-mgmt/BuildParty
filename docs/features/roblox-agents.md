@@ -31,10 +31,22 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
     every non-spec, non-client `.luau` file for `OnServerEvent:Connect` /
     `OnServerInvoke =` handlers, inline or named. Strings and comments are
     blanked first; the handler body runs to its matching `end`.
-  - A client argument counts as checked when the body has `typeof(x)`,
-    `type(x)`, `tonumber(x)`, a `t.*(x)` checker, `x:IsA(`,
-    `table.find(..., x)`, a `validate*/check*/is*(... x ...)` call or an
-    allow-list lookup `[x]`.
+  - Files come from the build's sourcemap (what ships: every Script and
+    ModuleScript file), symlinks never followed. A handler the scan can't
+    follow (a handler from another module, `local ev = r.OnServerEvent`,
+    `r["OnServerEvent"]`) is listed as "could not be read", never as
+    checked. Unchecked and unreadable handlers are listed first; past 40 the
+    list says how many were cut. `if` expressions don't open a block.
+  - A client argument counts as checked when the body compares `typeof(x)`
+    or `type(x)` (or asserts it), calls `tonumber(x)`, a `t.*(x)` checker,
+    `x:IsA(`, `table.find(..., x)`, a `validate...`/`assertX...`/`checkX...`/
+    `isX...` helper with it, or looks it up in an UPPER_CASE table
+    (`PRICES[x]`).
+  - Test lines are kept only when a spec declares that name (literal
+    `describe`/`it` strings), once each; a name reported twice is shown as
+    failing. The spec sources go to the reviewer too.
+  - Every piece of game text sits inside a fence whose name is random per
+    request and is stripped from the text; one-line fields lose newlines.
   - `ClaudeEvidenceReviewer`: one Opus call, text only, structured verdict
     (the visual reviewer's schema); system prompt
     `server/gates/agents/nonvisual-reviewer/AGENT.md` ("No visuals are
@@ -44,7 +56,10 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
     before); `--fake` uses the stand-in reviewer.
 - **Open Cloud:** `server/engines/roblox/opencloud/`.
   - `config.ts`: keys per feature; off without all of them.
-  - `client.ts`: `x-api-key` auth, injected fetch, retries 429/5xx.
+  - `client.ts`: `x-api-key` auth, injected fetch, retries 429 (any
+    method) and 5xx or network errors (GET only, so an upload or task is
+    never sent twice); the key is redacted from every error, and a key that
+    can't be a header value is refused by `config.ts`.
   - `publish.ts`: `publishPlace(rbxl)` (`PATCH /assets/v1/assets/{place}`
     multipart, poll the operation, version = `revisionId`);
     `saveTestPlace` saves without publishing.
@@ -53,6 +68,8 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
     `/cloud/v2/universes/{u}/places/{p}/versions/{v}/luau-execution-session-tasks`,
     polls the task, and returns the report (or the error and logs).
   - `bundle.ts`: the in-place runner, one Luau script with every spec.
+    Spec bodies are defined before the runner's state, so they can't change
+    its counters or report.
   - `index.ts`: `openCloudStatus()` says which features are on, no network.
   - Keys: `ROBLOX_API_KEY` (scopes `universe:publish`,
     `universe-places:write`, `universe.place.luau-execution-session:write`),
@@ -79,6 +96,7 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
 ## Limits
 
 - The client-trust check is a heuristic hint; the reviewer decides. A
+  `typeof` comparison counts even when its result is ignored. A
   validation done in a helper the heuristic doesn't recognize shows as
   "unchecked" (the stand-in reviewer then rejects it).
 - In-place runs: client-script tests report SKIP (no player in a Luau

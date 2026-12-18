@@ -74,6 +74,21 @@ describe("Open Cloud keys", () => {
   });
 });
 
+describe("keys never leak (review finding 5)", () => {
+  it("a key that cannot be a header is invalid, and an error mentioning the key is redacted", async () => {
+    const k = keysFor("ROBLOX_PLACE_ID", { ...KEYS, ROBLOX_API_KEY: "SECRET-KEY\nabc" });
+    assert.deepEqual(!k.on && k.invalid, ["ROBLOX_API_KEY"]);
+    const m = mockCloud([]);
+    const r = await publishPlace(place, { env: { ...KEYS, ROBLOX_API_KEY: "bad key" }, fetch: m.fetch });
+    assert.equal(r.status, "skipped");
+    assert.doesNotMatch(JSON.stringify(r), /bad key/);
+    assert.equal(m.calls.length, 0);
+    const throwing: HttpFetch = async (_u, init) => { throw new Error(`Headers.append: "${init.headers["x-api-key"]}" is an invalid header value`); };
+    await assert.rejects(new OpenCloudClient({ apiKey: "SECRET-1", fetch: throwing, sleep: noSleep, attempts: 1 }).request("GET", "/x"), (e: Error) => !e.message.includes("SECRET-1") && e.message.includes("[key]"));
+    assert.equal(keysFor("ROBLOX_PLACE_ID", { ...KEYS, ROBLOX_PLACE_ID: "99999999999999999999" }).on, false, "ids past 2^53 lose precision");
+  });
+});
+
 describe("place publish (mocked HTTP)", () => {
   it("uploads the .rbxl as a multipart PATCH, polls the operation, and returns the version", async () => {
     const m = mockCloud([
@@ -121,6 +136,9 @@ describe("place publish (mocked HTTP)", () => {
     const c = new OpenCloudClient({ apiKey: "k", fetch: m.fetch, sleep: async (ms) => void waits.push(ms) });
     assert.deepEqual(await c.request("GET", "/x"), { ok: true });
     assert.deepEqual(waits, [3000, 2000]);
+    const post = mockCloud([["POST /z", () => ({ status: 503 })]]);
+    await assert.rejects(new OpenCloudClient({ apiKey: "k", fetch: post.fetch, sleep: noSleep }).request("POST", "/z", {}), /HTTP 503/);
+    assert.equal(post.calls.length, 1, "a POST is never retried on 5xx (it could create a second task)");
     const always = mockCloud([["GET /y", () => ({ status: 429 })]]);
     await assert.rejects(new OpenCloudClient({ apiKey: "k", fetch: always.fetch, sleep: noSleep }).request("GET", "/y"), /HTTP 429 \(rate limited\)/);
     assert.equal(always.calls.length, 4);
@@ -171,6 +189,23 @@ describe("in-place Luau test runs (mocked HTTP)", () => {
     assert.equal(r2.status, "failed");
   });
 
+  it("polling stops at its deadline: an upload that never finishes, a task stuck in QUEUED (finding 8)", async () => {
+    const stuckOp = mockCloud([
+      ["PATCH /assets/v1/assets/222", () => ({ body: { path: "operations/op-s" } })],
+      ["GET /assets/v1/operations/op-s", () => ({ body: { done: false } })],
+    ]);
+    const a = await publishPlace(place, { env: KEYS, fetch: stuckOp.fetch, sleep: noSleep, timeoutMs: -1 });
+    assert.deepEqual(a, { status: "failed", reason: "the upload did not finish in time (operation op-s)" });
+    const stuckTask = mockCloud([
+      ...upload(),
+      ["POST /cloud/v2/", () => ({ body: { path: task, state: "QUEUED" } })],
+      [`GET /cloud/v2/${task}`, () => ({ body: { path: task, state: "QUEUED" } })],
+    ]);
+    const b = await runSpecsInPlace(OBBY, place, { env: KEYS, fetch: stuckTask.fetch, sleep: noSleep, timeoutMs: -1 });
+    assert.equal(b.status, "error");
+    assert.match(b.status === "error" ? b.reason : "", /did not finish in time/);
+  });
+
   it("refuses an unexpected task path and a malformed report", async () => {
     const m = mockCloud([...upload(), ["POST /cloud/v2/", () => ({ body: { path: "../../evil", state: "QUEUED" } })]]);
     const r = await runSpecsInPlace(OBBY, place, { env: KEYS, fetch: m.fetch, sleep: noSleep });
@@ -183,6 +218,7 @@ describe("in-place Luau test runs (mocked HTTP)", () => {
 describe("spec bundle", () => {
   it("maps script files to instances with Rojo's naming rules", () => {
     const project = { tree: { $className: "DataModel", ReplicatedStorage: { Shared: { $path: "src/shared" } }, ServerScriptService: { $path: "src/server" } } };
+    assert.deepEqual(scriptPaths({ tree: { ReplicatedStorage: { "Bad\u0001Name": { $path: "src/x" } } } }, ["src/x/A.luau"]), {}, "names Luau can't hold are left out (finding 7)");
     assert.deepEqual(scriptPaths(project, ["src/shared/Score.luau", "src/shared/lib/init.luau", "src/server/Main.server.luau", "other/x.luau"]), {
       "src/shared/Score.luau": ["ReplicatedStorage", "Shared", "Score"],
       "src/shared/lib/init.luau": ["ReplicatedStorage", "Shared", "lib"],
@@ -199,6 +235,9 @@ describe("spec bundle", () => {
       'describe("extra", function()',
       '\tit("fails on purpose", function()',
       "\t\texpect(1).toBe(2)",
+      "\tend)",
+      '\tit("cannot rewrite the runner\'s counters", function()',
+      "\t\t__bpCount.failed = 0",
       "\tend)",
       '\tit("skips a client script", function()',
       '\t\trbx.place().run("src/client/Hud.client.luau")',
@@ -240,11 +279,12 @@ end
     assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
     const line = r.stdout.split("\n").find((l) => l.startsWith("BP_REPORT "));
     const report = parseReport(JSON.parse(line!.slice("BP_REPORT ".length)))!;
-    assert.deepEqual([report.passed, report.failed, report.skipped], [2, 1, 1]);
+    assert.deepEqual([report.passed, report.failed, report.skipped], [2, 2, 1]);
     assert.deepEqual(report.tests.map((t) => [t.name, t.ok, t.skipped ?? false]), [
       ["tests/Course.spec.luau > Course > moves to the next checkpoint only", true, false],
       ["tests/Course.spec.luau > Course > spaces the platforms by the gap", true, false],
       ["tests/Extra.spec.luau > extra > fails on purpose", false, false],
+      ["tests/Extra.spec.luau > extra > cannot rewrite the runner's counters", false, false],
       ["tests/Extra.spec.luau > extra > skips a client script", false, true],
     ]);
     assert.match(report.tests[2].error!, /expected: 1 to be 2/);

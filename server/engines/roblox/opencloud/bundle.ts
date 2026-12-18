@@ -9,7 +9,7 @@
 // client script has no player there, so its tests report SKIP). Matchers
 // are the Lune runner's (tools/roblox/test.luau). The script returns
 // { passed, failed, skipped, tests = { { name, ok, skipped, error } } }.
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 
 /** Luau Execution takes scripts up to 4 MB. */
@@ -17,6 +17,8 @@ export const MAX_SCRIPT_BYTES = 4 * 1024 * 1024;
 
 const SKIP_DIRS = new Set(["node_modules", ".git"]);
 const SAFE_PATH = /^[\w./ -]+$/;
+/** Instance names the bundle can write as plain Luau strings. */
+const SAFE_NAME = /^[\w .-]{1,100}$/;
 
 /** Every *.spec.luau in the game, game-relative and sorted (like the Lune runner, hidden and build folders included). */
 export function specFiles(gameDir: string): string[] {
@@ -24,10 +26,11 @@ export function specFiles(gameDir: string): string[] {
   const walk = (dir: string) => {
     for (const name of readdirSync(dir).sort()) {
       const abs = join(dir, name);
-      const st = statSync(abs, { throwIfNoEntry: false });
-      if (st?.isDirectory()) {
+      const st = lstatSync(abs, { throwIfNoEntry: false });
+      if (!st || st.isSymbolicLink()) continue;
+      if (st.isDirectory()) {
         if (!SKIP_DIRS.has(name)) walk(abs);
-      } else if (st && /\.spec\.luau?$/.test(name)) out.push(relative(gameDir, abs));
+      } else if (/\.spec\.luau?$/.test(name)) out.push(relative(gameDir, abs));
     }
   };
   walk(gameDir);
@@ -54,12 +57,13 @@ export function scriptPaths(project: unknown, files: string[]): Record<string, s
     const m = mounts.find((x) => f === x.dir || f.startsWith(`${x.dir}/`));
     if (!m || m.names.length === 0) continue;
     if (f === m.dir) {
-      out[f] = m.names;
+      if (m.names.every((n) => SAFE_NAME.test(n))) out[f] = m.names;
       continue;
     }
     const parts = f.slice(m.dir.length + 1).split("/");
     const last = parts.pop()!.replace(/\.luau?$/, "").replace(/\.(server|client)$/, "");
-    out[f] = last === "init" ? [...m.names, ...parts] : [...m.names, ...parts, last];
+    const names = last === "init" ? [...m.names, ...parts] : [...m.names, ...parts, last];
+    if (names.every((n) => SAFE_NAME.test(n))) out[f] = names;
   }
   return out;
 }
@@ -78,10 +82,11 @@ export function bundleSpecs(gameDir: string, o: BundleOptions = {}): { script: s
   const walk = (dir: string) => {
     for (const name of readdirSync(dir).sort()) {
       const abs = join(dir, name);
-      const st = statSync(abs, { throwIfNoEntry: false });
-      if (st?.isDirectory()) {
+      const st = lstatSync(abs, { throwIfNoEntry: false });
+      if (!st || st.isSymbolicLink()) continue;
+      if (st.isDirectory()) {
         if (!SKIP_DIRS.has(name)) walk(abs);
-      } else if (st && /\.luau?$/.test(name)) all.push(relative(gameDir, abs));
+      } else if (/\.luau?$/.test(name)) all.push(relative(gameDir, abs));
     }
   };
   walk(gameDir);
@@ -95,9 +100,16 @@ export function bundleSpecs(gameDir: string, o: BundleOptions = {}): { script: s
     ...Object.entries(paths).map(([f, names]) => `\t[${lua(f)}] = { ${names.map(lua).join(", ")} },`),
     "}",
     o.prelude ?? "",
-    RUNTIME,
+    // Spec bodies are defined first, inside a function that only gets __bpRun: they cannot reach
+    // the runner's counters, results or the final report, which live in the closure below.
+    "local __bpSpecs = function(__bpRun)",
     ...specs.map((s) => `__bpRun(${lua(s)}, function(describe, it, expect, rbx)\n${readFileSync(join(gameDir, s), "utf8")}\nend)`),
-    "local __bpReport = { passed = __bpCount.passed, failed = __bpCount.failed, skipped = __bpCount.skipped, tests = __bpResults }",
+    "end",
+    "local __bpReport = (function()",
+    RUNTIME,
+    "\t__bpSpecs(__bpRun)",
+    "\treturn { passed = __bpCount.passed, failed = __bpCount.failed, skipped = __bpCount.skipped, tests = __bpResults }",
+    "end)()",
     "if __BP_REPORT then",
     "\t__BP_REPORT(__bpReport)",
     "end",

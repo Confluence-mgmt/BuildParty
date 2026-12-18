@@ -22,7 +22,9 @@ export interface OpenCloudKeys {
 
 export type KeysResult = { on: true; keys: OpenCloudKeys } | { on: false; missing: string[]; invalid: string[] };
 
-const ID = /^[1-9]\d{0,19}$/;
+const ID = /^[1-9]\d{0,15}$/;
+/** An API key goes into a header: printable ASCII, no spaces (anything else would make fetch throw with the key in the message). */
+const KEY = /^[\x21-\x7e]+$/;
 
 /**
  * The keys for one feature. placeVar says which place id it uses
@@ -32,13 +34,16 @@ const ID = /^[1-9]\d{0,19}$/;
 export function keysFor(placeVar: typeof PLACE_ID | typeof TEST_PLACE_ID, env: Env = process.env): KeysResult {
   const need = [API_KEY, UNIVERSE_ID, placeVar];
   const missing = need.filter((k) => !env[k]?.trim());
-  const invalid = [UNIVERSE_ID, placeVar].filter((k) => env[k]?.trim() && !ID.test(env[k]!.trim()));
+  const invalid = [
+    ...(env[API_KEY]?.trim() && !KEY.test(env[API_KEY]!.trim()) ? [API_KEY] : []),
+    ...[UNIVERSE_ID, placeVar].filter((k) => env[k]?.trim() && !(ID.test(env[k]!.trim()) && Number(env[k]!.trim()) <= Number.MAX_SAFE_INTEGER)),
+  ];
   if (missing.length || invalid.length) return { on: false, missing, invalid };
   return { on: true, keys: { apiKey: env[API_KEY]!.trim(), universeId: env[UNIVERSE_ID]!.trim(), placeId: env[placeVar]!.trim() } };
 }
 
 /** Plain words for a feature that is off. */
 export function offReason(feature: string, r: Extract<KeysResult, { on: false }>): string {
-  const parts = [r.missing.length ? `missing ${r.missing.join(", ")}` : "", r.invalid.length ? `${r.invalid.join(", ")} must be a number` : ""].filter(Boolean);
+  const parts = [r.missing.length ? `missing ${r.missing.join(", ")}` : "", r.invalid.length ? `${r.invalid.join(", ")} ${r.invalid.length > 1 ? "are" : "is"} not valid (ids: whole numbers; key: printable characters, no spaces)` : ""].filter(Boolean);
   return `${feature} is off: ${parts.join("; ")} (docs/launch.md, Needs Mike).`;
 }
