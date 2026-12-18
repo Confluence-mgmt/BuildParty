@@ -1,6 +1,7 @@
 # T-26g: close the sandbox's env and network holes (HIGH, small)
 
 Repo: Confluence-mgmt/BuildParty ONLY. Set BP_TASK=T-26g.
+
 - Allowed protected paths: Dockerfile, docker-compose.yml, deploy/
 - Start: now (Dec 18). Runs alongside: T-47 (real workers run on this sandbox), T-26f.
 - Source: read-only spot-check of PR 87/88 (T-26c, T-26e), Dec 18 06:00 UTC: 2 HIGH, 3 MED, 5 LOW.

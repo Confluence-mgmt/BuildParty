@@ -40,6 +40,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0026c-game-isolation.md](0026c-game-isolation.md): 0026c: party game code runs in its own uid and namespaces
 - [0026d-build-origin.md](0026d-build-origin.md): 0026d: the server owns the export preset; party builds never run on the app origin
 - [0026e-harness-sandbox.md](0026e-harness-sandbox.md): 0026e: the studio harness's worker tool processes see only their workspace
+- [0026g-sandbox-env-network.md](0026g-sandbox-env-network.md): 0026g: the jail's root steps never see a run's env; game servers open no connections
 - [0027-m4-keep-share-remix.md](0027-m4-keep-share-remix.md): Decision: M4 identity, game storage and sharing (made by orchestrator, reversible)
 - [0028-game-store.md](0028-game-store.md): 0028: game store, builds and export (T-28)
 - [0029-gallery.md](0029-gallery.md): 0029: gallery, publishing and recipes (T-29)

@@ -20,8 +20,20 @@
 # tmp:<path> (T-26e, the harness's worker runs): that host folder is the
 # run's /tmp (writable) instead of a fresh tmpfs.
 # Any setup step that fails aborts the run (exit 70): never fail open.
+#
+# Env (T-26g, decision 0026g): start this (and unshare) with PATH and the
+# run's own variables renamed BP_RUNENV_<name> only (core.ts jailEnv). Every
+# step here runs as root with the fixed PATH below; the run's variables are
+# applied with `env -i` as the very last step, after the uid drop, inside the
+# new root. So BASH_ENV, LD_PRELOAD or PATH from a run never touch root.
 set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 fail() { echo "jail.sh: $*" >&2; exit 70; }
+run_env=()
+for n in $(compgen -v BP_RUNENV_ || true); do
+  run_env+=("${n#BP_RUNENV_}=${!n}")
+  unset "$n"
+done
 [ "$#" -ge 3 ] || fail "usage: jail.sh <root> <cred> <cwd> [specs] -- cmd"
 root=$1 cred=$2 cwd=$3
 shift 3
@@ -134,13 +146,13 @@ init='trap "kill -TERM \$c 2>/dev/null" TERM; trap "kill -INT \$c 2>/dev/null" I
 while :; do wait "$c"; s=$?; kill -0 "$c" 2>/dev/null || exit "$s"; done'
 drop=(--bounding-set=-all --inh-caps=-all --ambient-caps=-all --no-new-privs)
 if [ "$cred" = - ]; then
-  final=(setpriv "${drop[@]}" -- bash -c "$init" bp-init "$@")
+  final=(setpriv "${drop[@]}" -- /usr/bin/env -i "${run_env[@]}" /bin/bash -c "$init" bp-init "$@")
 else
   case "$cred" in *[!0-9:]*|:*|*:) fail "bad cred $cred" ;; esac
   uid=${cred%%:*}
   gid=${cred#*:}
   [ "$uid" -ge 1000 ] && [ "$gid" -ge 1000 ] || fail "refusing a system uid or gid"
-  final=(setpriv --reuid="$uid" --regid="$gid" --clear-groups "${drop[@]}" -- bash -c "$init" bp-init "$@")
+  final=(setpriv --reuid="$uid" --regid="$gid" --clear-groups "${drop[@]}" -- /usr/bin/env -i "${run_env[@]}" /bin/bash -c "$init" bp-init "$@")
 fi
 # Inside: group-writable files (the app reads saves and writes requests in
 # the run's folders) and first in line for the OOM killer.

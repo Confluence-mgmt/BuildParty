@@ -9,7 +9,7 @@
  * runs it with Node's own type stripping, as root, without the app's
  * dependencies).
  */
-import { lchownSync, lstatSync, readdirSync, readFileSync, rmSync, chmodSync } from "node:fs";
+import { chmodSync, lchownSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -109,11 +109,52 @@ export function orderBinds(binds: Bind[]): Bind[] {
   return kept;
 }
 
+// --- the run's env (T-26g, decision 0026g) ------------------------------------
+
+/** The PATH `unshare` and jail.sh run with: never the run's own (it would pick which mount, setpriv and chroot run as root). */
+export const JAIL_PATH = "/usr/sbin:/usr/bin:/sbin:/bin";
+/** The run's own variables travel to jail.sh under this prefix, which no shell or loader reads; jail.sh applies them after the uid drop. */
+export const RUNENV_PREFIX = "BP_RUNENV_";
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** Names that make a shell or the dynamic loader run code or change how it parses: refused for every run, whoever asks. */
+export const REFUSED_ENV = /^(LD_[A-Z0-9_]*|BASH_ENV|ENV|GCONV_PATH|SHELLOPTS|BASHOPTS|PS4|BASH_XTRACEFD)$/i;
+
+/** Throws on a variable no sandboxed run may get (a bad name, a refused name, a NUL in the value). */
+export function checkRunEnv(runEnv: Record<string, unknown>): void {
+  for (const [k, v] of Object.entries(runEnv ?? {})) {
+    if (v === undefined) continue;
+    if (!ENV_NAME.test(k)) throw new Error(`sandbox: bad variable name ${JSON.stringify(k)}`);
+    if (REFUSED_ENV.test(k)) throw new Error(`sandbox: ${k} may not be set for a sandboxed run (it runs code in the shell or loader)`);
+    if (typeof v !== "string" || v.includes("\0")) throw new Error(`sandbox: bad value for ${k}`);
+  }
+}
+
+/**
+ * The whole env to start `unshare` (and so jail.sh) with: the fixed PATH,
+ * plus the run's own variables renamed BP_RUNENV_<name>. jail.sh renames them
+ * back with `env -i` at its very last step, after the uid drop and inside the
+ * new root, so nothing the run's env says (BASH_ENV, LD_PRELOAD, PATH) ever
+ * touches the steps that run as root (T-26g, spot-check H1).
+ */
+export function jailEnv(runEnv: Record<string, string | undefined>): Record<string, string> {
+  checkRunEnv(runEnv);
+  const out: Record<string, string> = { PATH: JAIL_PATH };
+  for (const [k, v] of Object.entries(runEnv ?? {})) if (v !== undefined) out[`${RUNENV_PREFIX}${k}`] = v;
+  return out;
+}
+
+/** The supervisor's egress lock (T-26g, H2): an OUTPUT rule rejecting new connections from every sandbox uid. */
+export function egressRule(uidBase: number, slots: number): string[] {
+  // Every uid the supervisor ever runs as: the slots and the start-up probe's (UID_BASE + SLOTS + 1).
+  return ["OUTPUT", "-m", "owner", "--uid-owner", `${uidBase + 1}-${uidBase + slots + 1}`, "-m", "conntrack", "--ctstate", "NEW", "-j", "REJECT"];
+}
+
 /**
  * The full command line: `unshare` (new mount, PID, IPC, UTS and, for export
  * and import, network namespaces; with `userns`, also a user namespace whose
  * root is the caller), then jail.sh (new root, drop to `cred`), then prlimit
- * and nice, then the command. Run it with the plan's env.
+ * and nice, then the command. Start it with jailEnv(the run's env), never
+ * with the run's env itself.
  */
 export function jailArgv(plan: JailPlan, opts: { root: string; cred: string; userns: boolean }): string[] {
   const ns = ["unshare", ...(opts.userns ? ["--user", "--map-root-user"] : []), "--mount", "--pid", "--fork", "--kill-child", "--ipc", "--uts", ...(plan.noNetwork ? ["--net"] : [])];
@@ -346,11 +387,33 @@ export function killRun(w: { unsharePid: number; reaper?: number }): void {
  * follow a link to its own database). Never follows a link. Returns what it
  * removed, relative to the folder.
  */
-/** godotEnv()'s own link from a run's HOME to the export templates: the app made it, and it only matters inside the jail. Never kept for kind "worker" (T-26e: the harness makes no such link at a folder's top). */
-export const KEEP_LINKS = new Set([".local/share/godot/export_templates"]);
+/** Where godotEnv() puts its link from a run's HOME to the export templates. */
+export const TEMPLATES_LINK = ".local/share/godot/export_templates";
 
-export function sweep(dir: string, opts: { keepLinks?: boolean } = {}): string[] {
-  const keepLinks = opts.keepLinks ?? true;
+/**
+ * Whose template link a sweep may keep: godotEnv() makes it for export and
+ * import runs only. Game servers (templates: false) and worker runs (T-26e)
+ * never have one, so a link there is always the run's own (T-26g, M2).
+ */
+export function keepsTemplateLink(kind: RunKind): boolean {
+  return kind === "export" || kind === "import";
+}
+
+/**
+ * opts.templates: the real export templates folder. A link at TEMPLATES_LINK
+ * (at the top of `dir`) is kept only when it points exactly there; any other
+ * link, there or anywhere, is removed. Without it nothing is kept.
+ */
+export function sweep(dir: string, opts: { templates?: string } = {}): string[] {
+  const keep = (p: string, rel: string): boolean => {
+    if (!opts.templates || rel !== TEMPLATES_LINK) return false;
+    try {
+      const to = readlinkSync(p);
+      return to === opts.templates || to === realpathSync(opts.templates);
+    } catch {
+      return false;
+    }
+  };
   const removed: string[] = [];
   const walk = (d: string, rel: string) => {
     // T-26e: a folder the run left without owner read or search (0311, 0644, 0000) would hide its
@@ -380,7 +443,7 @@ export function sweep(dir: string, opts: { keepLinks?: boolean } = {}): string[]
         throw new Error(`sweep: cannot look at ${p}: ${(e as Error).message}`);
       }
       if (st.isDirectory()) walk(p, rel ? `${rel}/${n}` : n);
-      else if (st.isSymbolicLink() && keepLinks && KEEP_LINKS.has(rel ? `${rel}/${n}` : n)) continue;
+      else if (st.isSymbolicLink() && keep(p, rel ? `${rel}/${n}` : n)) continue;
       else if (!st.isFile()) {
         rmSync(p, { force: true });
         removed.push(rel ? `${rel}/${n}` : n);
