@@ -55,8 +55,8 @@ from job created to job started).
 | | Jobs per run | Median wall | Median runner-min | Median queue | Slowest job |
 |---|---|---|---|---|---|
 | Before (30 green runs, Dec 17-18) | 33 | 20.6 min | 48.6 | 10.2 min | `test` 15.9 min |
-| After, full PR | AFTER_FULL |
-| After, docs-only PR | AFTER_DOCS |
+| After, full PR | AFTER_FULL | | | | |
+| After, docs-only PR | AFTER_DOCS | | | | |
 
 Before, per job (median minutes): test 15.9, world-e2e 7.5, remix-e2e 4.9,
 image 4.2, party-e2e 2.8, check-local 0.8, screenshot 0.5, godot-test 0.5,
