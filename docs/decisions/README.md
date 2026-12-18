@@ -71,6 +71,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0052c-models-and-hash-bound-licences.md](0052c-models-and-hash-bound-licences.md): 0052c: 3D models get a licence by hash; uploads are refused by hash anywhere
 - [0054-worker-eval.md](0054-worker-eval.md): 0054: measure workers with hidden verifiers before fixing them
 - [0054c-code-first-reviewer.md](0054c-code-first-reviewer.md): 0054c: code decides first, the reviewer judges per criterion
+- [0055-persona-playtests.md](0055-persona-playtests.md): 0055: persona playtests see only the screen, and findings are made by code first
 - [0061-ui-design-system.md](0061-ui-design-system.md): 0061: design system and the Party Room shell
 - [0061b-room-codes-and-quick-replies.md](0061b-room-codes-and-quick-replies.md): 0061b: room codes and buddy quick replies
 - [0061f-landing-gallery.md](0061f-landing-gallery.md): 0061f: landing, gallery shelves, "% loved" and "friends played"

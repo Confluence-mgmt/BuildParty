@@ -41,6 +41,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [Lobby, invite and buddy chat](features/lobby-and-chat.md)
 - [Observability](features/observability.md)
 - [Party](features/party.md)
+- [Persona playtests](features/persona-playtests.md)
 - [Persistence](features/persistence.md)
 - [Playtest](features/playtest.md)
 - [Realize](features/realize.md)
@@ -56,6 +57,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [tasks/README.md](tasks/README.md): every task file
 - [decisions/README.md](decisions/README.md): every decision
 - [debug-log.md](debug-log.md): error signatures and fixes (debugger loop)
+- [ux-findings/README.md](ux-findings/README.md): persona playtest reports (T-55)
 
 ## Reference
 

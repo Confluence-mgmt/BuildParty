@@ -123,6 +123,20 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: scripts/ci/test_shard.py "$SHARD"
 
+  # T-55 persona playtest harness, dry ($0): the driver against a scripted page
+  # with real Chromium and mocked models. Its own job so `test` stays short.
+  persona:
+    name: persona
+    needs: [docs, lint, games]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: make persona-test
+
   # T-02 Godot checks. `games` finds every folder under games/ with a project.godot,
   # plus the multiplayer kits in games/_kits/ (T-19), and each job below runs once
   # per game through scripts/ci/ (the same scripts a worker runs locally with
@@ -697,7 +711,7 @@ jobs:
     name: ci
     if: always()
     # yamllint disable-line rule:line-length
-    needs: [docs, lint, test, games, godot-import, godot-test, web-export, screenshot, roblox, check-local, image, party-e2e, world-e2e, remix-e2e, worker-eval]
+    needs: [docs, lint, test, persona, games, godot-import, godot-test, web-export, screenshot, roblox, check-local, image, party-e2e, world-e2e, remix-e2e, worker-eval]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
