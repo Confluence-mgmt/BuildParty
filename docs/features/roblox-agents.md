@@ -40,8 +40,10 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
   - Files come from the build's sourcemap (what ships: every Script and
     ModuleScript file), symlinks never followed. A handler the scan can't
     follow (a handler from another module, `local ev = r.OnServerEvent`,
-    `r["OnServerEvent"]`) is listed as "could not be read", never as
-    checked. Unchecked and unreadable handlers are listed first; past 40 the
+    `r["OnServerEvent"]`), a named handler bound more than once in the file
+    (two definitions, a later assignment) or defined after the `Connect`, is
+    listed as "could not be read", never as checked. Fields like `M.onBuy`
+    never count as the handler `onBuy`. Unchecked and unreadable handlers are listed first; past 40 the
     list says how many were cut. `if` expressions don't open a block.
   - A client argument counts as checked when the body compares `typeof(x)`
     or `type(x)` (or asserts it), calls `tonumber(x)`, a `t.*(x)` checker,
@@ -120,10 +122,13 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
   if-expression) is shown as unreadable. A
   validation done in a helper the heuristic doesn't recognize shows as
   "unchecked" (the stand-in reviewer then rejects it).
-- The bundle's balance check is the same scanner heuristic: a multi-line
-  if-expression whose inner `if` starts a line after `then`/`else` is
-  miscounted. That is why in-place runs come after the Lune test step,
-  whose real parser rejects any spec that doesn't load on its own.
+- The bundle's balance check (`blocksBalance`) is stricter than the
+  handler scan: it tracks open if-expressions on its block stack and
+  treats string contents as values, and refuses code it can't read that
+  way. It is still a scanner, so in-place runs come after the Lune test
+  step, whose real parser rejects any spec that doesn't load on its own.
+- In place, `place.run` of a client script skips only for scripts the
+  project maps; a made-up client path is an error.
 - In-place runs: client-script tests report SKIP (no player in a Luau
   Execution session); specs that use the Lune mock layer's helpers (like
   `Fire` on signals) behave differently in a real place. Not run for real

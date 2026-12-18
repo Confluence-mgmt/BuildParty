@@ -36,5 +36,11 @@ describe("luau-scan", () => {
     assert.equal(blocksBalance("local s = [[\n").ok, false);
     assert.equal(blocksBalance("local s = `{ x `\n").ok, false);
     assert.equal(blocksBalance("do\n").ok, false);
+    // Fourth review: a multi-line if-expression plus a statement after a long string must not cancel out.
+    const cancel = "local v = if a then\n  if b then 1 else 2\nelse 3\nend\ndo return nil end\ndo\nlocal s = [[x]]\nif true then end\n";
+    assert.equal(blocksBalance(cancel).ok, false);
+    // Ordinary nested statements and if-expressions balance.
+    const nested = "if a then\n\tif b then\n\t\tx()\n\telse\n\t\ty()\n\tend\nelseif c then\n\tlocal v = if d then\n\t\tif e then 1 else 2\n\telse if f then 3 else 4\nend\nlocal s = [[x]]\nif s then end\nlocal w = -- note\n\tif a then 1 else 2\n";
+    assert.deepEqual(blocksBalance(nested), { ok: true });
   });
 });

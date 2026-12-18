@@ -194,6 +194,43 @@ end
     assert.equal(code, "local s = `  {x + `{y}`}  ` .. \"  \n   \"", "code inside {...} stays code, text and escapes are blanked");
   });
 
+  it("a handler name bound more than once, or by a field, is unreadable: decoys are not borrowed (fourth review 1)", () => {
+    const twice = `local function onBuy(player, item)
+	if typeof(item) ~= "string" then
+		return
+	end
+end
+local function onBuy(player, item)
+	player.leaderstats.Coins.Value += item
+end
+Remote.OnServerEvent:Connect(onBuy)
+`;
+    const [a] = findRemoteHandlers(twice, "s.server.luau");
+    assert.deepEqual(a.unchecked, [UNREAD]);
+    assert.match(a.source, /bound 2 times/);
+    const field = `M.onBuy = function(player, item)
+	if typeof(item) ~= "string" then
+		return
+	end
+end
+local onBuy = function(player, item)
+	player.leaderstats.Coins.Value += item
+end
+Remote.OnServerEvent:Connect(onBuy)
+`;
+    const [b] = findRemoteHandlers(field, "s.server.luau");
+    assert.deepEqual(b.unchecked, ["item"], "the field does not count as the handler; the real one is read");
+    assert.match(b.source, /Coins.Value \+= item/);
+    const later = `Remote.OnServerEvent:Connect(onBuy)
+local function onBuy(player, item)
+	if typeof(item) ~= "string" then
+		return
+	end
+end
+`;
+    assert.deepEqual(findRemoteHandlers(later, "s.server.luau")[0].unchecked, [UNREAD]);
+  });
+
   it("a RemoteFunction handler whose end the scan misplaces is unreadable (third review 4)", () => {
     // An unformatted body line at the function's own indent means the boundary is wrong.
     const src = `ask.OnServerInvoke = function(player, n)

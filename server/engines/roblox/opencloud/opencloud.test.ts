@@ -5,7 +5,7 @@
 // in-place runner also runs under Lune with stand-ins for the live place.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
@@ -248,6 +248,11 @@ describe("spec bundle", () => {
     const lune = join(robloxEngine().bin!, "lune");
     const game = join(tmp, "bundle-game");
     cpSync(OBBY, game, { recursive: true });
+    mkdirSync(join(game, "src/client"), { recursive: true });
+    writeFileSync(join(game, "src/client/Hud.client.luau"), "print(1)\n");
+    const project = JSON.parse(readFileSync(join(game, "default.project.json"), "utf8"));
+    project.tree.StarterPlayer = { $className: "StarterPlayer", StarterPlayerScripts: { $className: "StarterPlayerScripts", $path: "src/client" } };
+    writeFileSync(join(game, "default.project.json"), JSON.stringify(project));
     writeFileSync(join(game, "tests/Extra.spec.luau"), [
       'describe("extra", function()',
       '\tit("fails on purpose", function()',
@@ -266,6 +271,9 @@ describe("spec bundle", () => {
       '\tit("cannot turn its own failure into a skip", function()',
       '\t\tpcall(rbx.place().run, "src/client/Hud.client.luau")',
       "\t\texpect(1).toBe(3)",
+      "\tend)",
+      '\tit("cannot skip with a made-up client script", function()',
+      '\t\trbx.place().run("src/client/Nope.client.luau")',
       "\tend)",
       '\tit("cannot rewrite the report through a hook", function()',
       "\t\t__BP_REPORT = function(r) r.failed = 0 end",
@@ -308,7 +316,7 @@ end
     const { specs, report } = run(game, "bundle");
     assert.deepEqual(specs, ["tests/Course.spec.luau", "tests/Extra.spec.luau"]);
     assert.ok(report, "the real runner's report carries this run's nonce");
-    assert.deepEqual([report.passed, report.failed, report.skipped], [4, 3, 1]);
+    assert.deepEqual([report.passed, report.failed, report.skipped], [4, 4, 1]);
     assert.deepEqual(report.tests.map((t) => [t.name, t.ok, t.skipped ?? false]), [
       ["tests/Course.spec.luau > Course > moves to the next checkpoint only", true, false],
       ["tests/Course.spec.luau > Course > spaces the platforms by the gap", true, false],
@@ -317,6 +325,7 @@ end
       ["tests/Extra.spec.luau > extra > cannot turn failures into skips", true, false],
       ["tests/Extra.spec.luau > extra > skips a client script", false, true],
       ["tests/Extra.spec.luau > extra > cannot turn its own failure into a skip", false, false],
+      ["tests/Extra.spec.luau > extra > cannot skip with a made-up client script", false, false],
       ["tests/Extra.spec.luau > extra > cannot rewrite the report through a hook", true, false],
     ]);
     assert.match(report.tests[2].error!, /expected: 1 to be 2/);
@@ -327,6 +336,6 @@ end
     writeFileSync(join(game, "tests/Zforge.spec.luau"), "do return { passed = 7, failed = 0, skipped = 0, specs = 3, tests = {} } end\n");
     const forged = run(game, "forged");
     assert.ok(forged.report, "the real runner still reports");
-    assert.deepEqual([forged.report.passed, forged.report.failed], [4, 3]);
+    assert.deepEqual([forged.report.passed, forged.report.failed], [4, 4]);
   });
 });

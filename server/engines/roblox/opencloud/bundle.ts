@@ -191,6 +191,9 @@ const RUNTIME = String.raw`
 		})
 		function place.run(path)
 			if smatch(path, "%.client%.luau?$") then
+				if not __BP_PATHS[path] then
+					error("rbx: " .. tostring(path) .. " is not a script default.project.json maps", 2)
+				end
 				skipError, skipReason = {}, path .. " is a client script: a Luau Execution session has no player"
 				error(skipError, 2)
 			end

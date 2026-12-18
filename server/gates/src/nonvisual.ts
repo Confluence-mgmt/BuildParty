@@ -263,12 +263,24 @@ export function findRemoteHandlers(src: string, file: string): RemoteHandler[] {
   };
   const unread = (remote: string, kind: RemoteHandler["kind"], at: number, why: string) =>
     out.push({ remote, kind, file, line: lineOf(at), params: [], unchecked: [UNREAD], source: `${why}\n${lineText(at)}` });
-  /** A named local handler: `local function name(` / `function name(` / `name = function(`. */
-  const named = (name: string): { start: number; params: string[] } | undefined => {
+  /**
+   * A named handler: `local function name(` / `function name(` / `name = function(`. It must be the
+   * only binding of that name in the file (no second definition, no other assignment, no field
+   * `M.name`) and come before the use; otherwise which function runs is unclear.
+   */
+  const named = (name: string, before: number): { start: number; params: string[] } | string => {
     const v = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const m = new RegExp(`(?:\\bfunction\\s+${v}\\s*\\(([^)]*)\\))|(?:\\b${v}\\s*=\\s*function\\s*\\(([^)]*)\\))`).exec(code);
-    if (!m) return undefined;
-    return { start: code.indexOf("function", m.index), params: paramNames(m[1] ?? m[2] ?? "") };
+    const defs = [...code.matchAll(new RegExp(`\\bfunction\\s+${v}\\s*\\(([^)]*)\\)`, "g"))].map((m) => ({ at: m.index!, start: m.index!, params: m[1] }));
+    const sets = [...code.matchAll(new RegExp(`(?<![\\w.:])${v}\\s*=(?!=)\\s*(function\\s*\\(([^)]*)\\))?`, "g"))].map((m) => ({
+      at: m.index!, start: m[1] ? m.index! + m[0].indexOf("function") : -1, params: m[2],
+    }));
+    const all = [...defs, ...sets];
+    if (all.length === 0) return `(the handler ${name} is not a function defined in this file)`;
+    if (all.length > 1) return `(the handler ${name} is bound ${all.length} times in this file: which one runs is unclear)`;
+    const [b] = all;
+    if (b.start < 0 || b.params === undefined) return `(the handler ${name} is not a function defined in this file)`;
+    if (b.at > before) return `(the handler ${name} is defined after it is connected)`;
+    return { start: b.start, params: paramNames(b.params) };
   };
   const remoteExpr = "([A-Za-z_][\\w.:]*(?:\\[[^\\]]*\\])*(?:\\s*\\([^)]*\\))?)";
   const scan = (re: RegExp, kind: RemoteHandler["kind"]) => {
@@ -277,9 +289,9 @@ export function findRemoteHandlers(src: string, file: string): RemoteHandler[] {
       const remote = label(m);
       if (m[2].startsWith("function")) add(remote, kind, m.index, m.index + m[0].indexOf("function"), paramNames(m[3] ?? ""), true);
       else {
-        const n = named(m[2]);
-        if (n) add(remote, kind, m.index, n.start, n.params);
-        else unread(remote, kind, m.index, `(the handler ${m[2]} is not a function defined in this file)`);
+        const n = named(m[2], m.index);
+        if (typeof n === "string") unread(remote, kind, m.index, n);
+        else add(remote, kind, m.index, n.start, n.params);
       }
     }
   };

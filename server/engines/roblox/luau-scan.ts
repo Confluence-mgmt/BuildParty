@@ -15,10 +15,10 @@ export interface Blanked {
   unterminated: boolean;
 }
 
-const space = (s: string) => s.replace(/[^\n]/g, " ");
+const space = (s: string, fill = " ") => s.replace(/[^\n]/g, fill);
 
 /** Blanks comments and string contents; keeps quote characters and the code inside backtick {...} parts. */
-export function lexLuau(src: string, o: { keepStrings?: boolean } = {}): Blanked {
+export function lexLuau(src: string, o: { keepStrings?: boolean; stringFill?: string } = {}): Blanked {
   const out: string[] = [];
   let unterminated = false;
   let i = 0;
@@ -86,7 +86,7 @@ export function lexLuau(src: string, o: { keepStrings?: boolean } = {}): Blanked
     }
     const a = keepFirst ? 1 : 0;
     const b = keepLast ? 1 : 0;
-    out.push(s.slice(0, a) + space(s.slice(a, s.length - b)) + s.slice(s.length - b));
+    out.push(s.slice(0, a) + space(s.slice(a, s.length - b), o.stringFill) + s.slice(s.length - b));
   };
 
   while (i < src.length) {
@@ -98,7 +98,7 @@ export function lexLuau(src: string, o: { keepStrings?: boolean } = {}): Blanked
       const end = src.indexOf(close, i + long[0].length);
       if (end < 0) unterminated = true;
       const stop = end < 0 ? src.length : end + close.length;
-      out.push(space(src.slice(i, stop)));
+      out.push(space(src.slice(i, stop), src.startsWith("--", i) ? " " : o.stringFill));
       i = stop;
       continue;
     }
@@ -186,24 +186,55 @@ export function blockEnd(code: string, start: number): number {
   return code.length;
 }
 
+/** Tokens after which an expression (so an if-expression) must follow. */
+const EXPECTS_EXPR = /(?:[=(,{[+\-*/%^<>~.#]|\b(?:return|and|or|not|in|until|while|if|elseif))$/;
+
 /**
  * Whether a whole chunk's blocks balance: every `end`/`until` closes something
  * opened inside the chunk, nothing stays open, and every string and comment
  * closes. Wrapping a balanced chunk in `function() ... end` cannot end the
- * wrapper early. A miscounted if-expression makes this fail, never pass.
+ * wrapper early. Stricter than `blockEnd`: an `if` is an expression only right
+ * after a token that needs an expression (string contents count as a value,
+ * however far back), or right after `then`/`else` of an if-expression that is
+ * still open (tracked on the block stack), so a multi-line if-expression is
+ * not miscounted. Code it can't read this way fails the check; the Lune test
+ * step's real parser stays the authoritative check before a bundle runs.
  */
 export function blocksBalance(src: string): { ok: true } | { ok: false; reason: string } {
-  const { code, unterminated } = lexLuau(src);
+  const { code, unterminated } = lexLuau(src, { stringFill: "x" });
   if (unterminated) return { ok: false, reason: "a string or comment never closes" };
-  const re = new RegExp(BLOCK.source, "g");
-  let depth = 0;
+  const lineOf = (i: number) => code.slice(0, i).split("\n").length;
+  const re = /\b(function|if|do|repeat|end|until|then|else)\b/g;
+  // Open blocks; "expr" is an if-expression still waiting for its `else`.
+  const stack: ("block" | "expr")[] = [];
+  let afterExprElse = -1; // index just after the `else` that closed an if-expression
   for (let m = re.exec(code); m; m = re.exec(code)) {
     const w = m[1];
-    if (w === "if" && exprIf(code, m.index)) continue;
-    if (w === "function" || w === "if" || w === "do" || w === "repeat") depth++;
-    else depth--;
-    if (depth < 0) return { ok: false, reason: `\`${w}\` on line ${code.slice(0, m.index).split("\n").length} closes a block the file never opened` };
+    const prev = code.slice(0, m.index).trimEnd();
+    const top = stack.at(-1);
+    if (w === "then") continue;
+    if (w === "else") {
+      if (top === "expr") {
+        stack.pop();
+        afterExprElse = m.index + w.length;
+      }
+      continue;
+    }
+    if (w === "if") {
+      const afterThenOfExpr = top === "expr" && /\bthen$/.test(prev);
+      const elseIf = /\belse$/.test(prev) && prev.length === afterExprElse;
+      stack.push(EXPECTS_EXPR.test(prev) || afterThenOfExpr || elseIf ? "expr" : "block");
+      continue;
+    }
+    if (w === "function" || w === "do" || w === "repeat") {
+      stack.push("block");
+      continue;
+    }
+    // end / until
+    if (top === undefined) return { ok: false, reason: `\`${w}\` on line ${lineOf(m.index)} closes a block the file never opened` };
+    if (top === "expr") return { ok: false, reason: `\`${w}\` on line ${lineOf(m.index)} comes inside an if-expression` };
+    stack.pop();
   }
-  if (depth !== 0) return { ok: false, reason: `${depth} block(s) never close` };
+  if (stack.length) return { ok: false, reason: `${stack.length} block(s) never close` };
   return { ok: true };
 }
