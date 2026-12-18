@@ -7,6 +7,20 @@ import { loadSeat, saveSeat } from "../lib/seat";
 import { inviteErrorKind } from "../lib/errors";
 import { lastName, rememberName } from "../lib/firstRun";
 import { ErrorPage } from "./ErrorPage";
+import { JoinByCode } from "./lobby/JoinByCode";
+import { rollName } from "./lobby/nameDice";
+import "./lobby/lobby.css";
+
+/** UI-2: /join with no token: type the room code a friend read out. */
+export function JoinCodePage({ api }: { api: PartyApi }) {
+  return (
+    <div className="page narrow">
+      <h1>Join a party</h1>
+      <p className="lead">Type the 4-letter room code your host sees on their screen, or open the invite link they sent you.</p>
+      <JoinByCode api={api} />
+    </div>
+  );
+}
 
 /** /join/:token: a friend picks a name and lands in the party. */
 export function JoinPage({ api }: { api: PartyApi }) {
@@ -111,15 +125,21 @@ export function NameForm({
       }}
     >
       <label htmlFor={id}>Your name</label>
-      <input
-        id={id}
-        ref={input}
-        value={name}
-        maxLength={40}
-        autoComplete="nickname"
-        enterKeyHint="go"
-        onChange={(e) => setName(e.target.value)}
-      />
+      <div className="row name-row">
+        <input
+          id={id}
+          ref={input}
+          value={name}
+          maxLength={40}
+          autoComplete="nickname"
+          enterKeyHint="go"
+          onChange={(e) => setName(e.target.value)}
+        />
+        {/* UI-2: Kahoot-style name generator. */}
+        <button type="button" className="secondary dice" data-testid="name-dice" aria-label="Pick a fun name" title="Pick a fun name" onClick={() => setName(rollName(name))}>
+          <span aria-hidden="true">🎲</span>
+        </button>
+      </div>
       {extra}
       <button type="submit" disabled={!clean || busy}>
         {submitLabel}

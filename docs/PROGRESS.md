@@ -2405,19 +2405,42 @@ T-52b ([PR 85](https://github.com/Confluence-mgmt/BuildParty/pull/85)): M7: lice
   raw bytes, `owned=yes` after a tick box) and the private-only notice from
   `GET .../assets/uploads` on the party page; today the notice shows only in
   the API answer and as the publish refusal.
-- T-31's content check blocks every `.glb` it can't read, even CC0 catalog
-  models: give it known-safe hashes from the catalog index (files whose
-  sha256 matches a catalog card) so library models can be published.
+- ~~T-31's content check blocks every `.glb` it can't read, even CC0 catalog
+  models.~~ Fixed by T-52c: models get a licence from their hash-bound
+  sidecar, a manifest line by sha256 or their own metadata, and allowed
+  models' embedded pictures go to the content check (decision 0052c).
 - Uploads write into the party's game folder directly, not through the merge
   queue; a worker's change to `.buildparty/assets.json` landing at the same
   moment can drop a line (same race as `recordAsset`). The licence check
   still sees the file under `assets/uploads/`.
 - Reviewer round 1 should-fixes left as follow-ups: refuse upload blobs by
-  sha256 anywhere in the game (kept outside the repo), check library lines
+  sha256 anywhere in the game (kept outside the repo; done in T-52c, the
+  licence ledger), check library lines
   against the catalog pins, carry `remixOf.assetCredits` into `fromTag`
   copies of a remix.
 - Upload caps are guesses (GLB 20 MB, PNG 8 MB, OGG 10 MB; 40 files, 100 MB
   per game); tune with real Mixamo and Fab files.
+
+<!-- docs/progress/T-52c.md -->
+
+## T-52c: library models pass the publish licence check
+
+### Done
+
+T-52c (T-52c PR): M7: library 3D models publish, licences bound to bytes ([task](tasks/T-52c-library-models-publish.md), decision 0052c, [feature page](features/assets.md)). `server/safety/src/gltf-meta.ts`: strict GLB/glTF reader (header, JSON and BIN chunk bounds, glTF 2.0; `asset.copyright`, `generator`, `extras` title/author/license/source, KHR_xmp_json_ld packet; embedded pictures; `.gltf` external uris). Catalog import writes `<file>.licence.json` sidecars (`server/assets/catalog/sidecar.ts`: class, SPDX, id, source, URL, author, credit, sha256, dependencies). `licenceReport` in `server/safety/src/licence.ts`: ledger hits and upload-line hashes refused for any file anywhere; sidecars valid only when the hash matches (else ignored and reported in `notes`); each model resolved sidecar, then manifest line by sha256, then file metadata (CC0 only, "unverified, from file metadata"), else unknown = refused with the fix; malformed models refused, no throw; class B models need their credit in the asset list. `server/safety/src/ledger.ts`: append-only JSONL ledger (`BP_LICENCE_LEDGER`, default `data/licence-ledger.jsonl`); `storeUpload` records each upload's sha256 (the one call in T-52b's code). PublishChecks: allowed models are no longer "unreadable"; their embedded pictures (once per texture) and licence words get the content check; result gains `models` and `notes`, `relay` shows credit lines and notes. Closes the T-52b follow-up on unreadable `.glb` files. Reviewer round 1 fixed: glTF buffer/image uris can't hide other files from the content check, pictures in every glTF layout (external file, external .bin bufferView, data: buffer, data: image in .gltf or GLB) are vision-checked, the ledger lookup also covers `.import`/`.licence.json`/`.buildparty/` names, `readModel` never throws (non-string version), the ledger is written before the upload file, test ledgers are deleted on exit. Round 2: only a `.bin` loaded as a buffer and never as a picture skips the content check (`.tga`, `.res`, KTX2 parts stay unreadable); round 3: "never as a picture" counts every model in the game, ignoring case; round 4: picture uris matched by folded file name (`\`, `+`); round 5: a malformed `%` escape in any picture uri turns off all `.bin` skipping. Tests: `server/safety/tests/models.test.ts` (13), `server/assets/tools/tests/library-publish.test.ts` (4); `make assets-test` now installs safety's deps
+
+### Follow-ups
+
+- Party worlds refuse `.glb` files outright (`ALLOWED_EXT` in
+  `server/gamehost/src/godot-env.ts`, T-26b): library models publish but
+  can't run in a live party world yet. Needs its own security task (Godot's
+  GLB importer on worker-written bytes).
+- Check sidecars and manifest lines against the catalog index's sha256
+  pins once the catalog is wired into the server (today they are trusted as
+  written; the ledger covers uploads).
+- UI-8: show "unverified, from file metadata" and the credit lines from the
+  publish result on the publish page.
+- Ledger per server: carry it in the T-40 backups.
 
 <!-- docs/progress/T-54.md -->
 
@@ -2508,6 +2531,43 @@ UI-1 (PR #80): Design system and Party Room shell (M6 wave 1, hybrid UI spec v1)
   menu) are not wired yet: UI-5 and UI-3/UI-4 turn them on.
 - The Party rail shows the new seats above the old `PartyPanel`, which still
   lists members: UI-2 drops that list when it restyles the lobby.
+
+<!-- docs/progress/UI-2.md -->
+
+## UI-2: invite, lobby, buddy chat
+
+### Done
+
+UI-2 (wave 2 of the UI overhaul, hybrid UI spec rows 2 and 3): 4-letter room
+codes (the host makes one with `POST /parties/:id/code`; "Turn room code off"
+sends `DELETE` and the code stays off until "Turn room code on" sends
+`{enable: true}`; a dead code revokes its invite, which also expires 20
+minutes after its last renewal; `GET /code/:code` is limited per client, per /48, server-wide
+and by a miss budget) shown at 64 px with a QR code and Copy link; join by code on the
+landing page and `/join`; six seat circles with dashed Invite slots; a name
+dice; the host's "Everyone's in, start" / "Play solo?" button; buddy chat with
+owner-colour bubbles, quick-reply chips from a new optional `buddy-say.choices`
+field (the real buddy sends them on "May I post this?" and on card reactions)
+plus "Say it my way", a mini sticky card with "Posted to Board", and a header
+with the buddy's mood dot and the open question pinned. The chat log no longer
+puts list items in a `role=log` (axe now covers the chat). Feature page
+[lobby-and-chat.md](features/lobby-and-chat.md), decision
+[0061b](decisions/0061b-room-codes-and-quick-replies.md)
+([task](tasks/UI-2-lobby-chat.md)).
+
+### Notes for later UI tasks
+
+- Selectors: `chat-msg` (every chat message; the log no longer has `li`),
+  `seat-filled` (one per member; the old `.members .member` list is gone),
+  `start-phase` (the host's start button, any phase), `room-code`,
+  `copy-link`, `seat-filled`, `seat-open`, `code-input`, `code-join`,
+  `room-code-toggle`, `room-code-off`, `name-dice`, `quick-reply`, `say-my-way`, `posted-card`, `posted-to-board`,
+  `buddy-mood`, `pinned-question`.
+- The QR code's accessible name is now "QR code to join this party" (the old
+  name contained "invite link" and clashed with `getByLabel("Invite link")`).
+- In the lobby the rail's seat list is hidden: the seat circles are the member
+  list there.
+- Follow-up: chips for interview questions (needs option ids in the flow).
 
 <!-- docs/progress/open-items.md -->
 

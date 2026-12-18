@@ -505,6 +505,7 @@ assets-test:
 	test -d server/flow/node_modules || (cd server/flow && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/harness/node_modules || (cd server/harness && npm ci --no-audit --no-fund --loglevel=error)
 	test -d server/agents/producer/node_modules || (cd server/agents/producer && npm ci --no-audit --no-fund --loglevel=error)
+	test -d server/safety/node_modules || (cd server/safety && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/assets && npm ci --no-audit --no-fund --loglevel=error
 	cd server/assets && npm run typecheck && npm test && npm run test:godot
 
