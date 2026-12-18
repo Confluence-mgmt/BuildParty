@@ -10,7 +10,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test tests/*.test.ts catalog/tests/*.test.ts tools/tests/*.test.ts",
+    "test": "node --import tsx --test tests/*.test.ts catalog/tests/*.test.ts tools/tests/*.test.ts uploads/tests/*.test.ts",
     "test:godot": "node --import tsx --test tests/godot/*.test.ts tools/tests/godot/*.test.ts",
     "test:live": "node --import tsx --test tests/live/*.test.ts",
     "catalog": "node --import tsx catalog/cli.ts"
