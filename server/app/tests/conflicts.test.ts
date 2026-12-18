@@ -356,3 +356,58 @@ test("a vote whose case already closed ends at once with no votes", async () => 
   assert.deepEqual(votes, {});
   assert.ok(Date.now() - t0 < 1000);
 });
+
+test("undo rights and the 20-decision window: a shown card loses Undo, a decision mid-undo is kept, the leader undoes only in leader mode", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-conflicts-window-"));
+  const board = { party: { id: "p", mode: "everyone", hostId: "h", leaderId: "l" }, members: [{ id: "h", name: "Hal" }, { id: "l", name: "Lu" }], lanes: [], tasks: [], cards: [], claims: [], status: [] };
+  let release: (() => void) | undefined;
+  let restores = 0;
+  const queue = {
+    restore: () => {
+      restores++;
+      return new Promise((r) => (release = () => r({ status: "merged", version: "m9", batch: [], ms: 1, cached: [] })));
+    },
+  };
+  const pc = new PartyConflicts({ board: () => board as never, say: () => undefined, changed: () => undefined, queue: () => queue as never, dir, timeoutMs: 30 });
+  const b = (x: string) => Buffer.from(`extends Node\nconst S := ${x}\n`);
+  // Owners are party members who never answer: each case times out (the Director's pick, undoable).
+  const kase = (i: number) => ({
+    change: { id: `c${i}`, laneId: "x", ownerId: "l", title: `C${i}` },
+    live: { id: `l${i}`, laneId: "y", ownerId: "h", title: `L${i}` },
+    files: [{ path: "p.gd", base: b("1"), live: b("2"), change: b(String(i + 3)) }],
+  });
+  const first = await pc.director.resolve(kase(0));
+  const id = first.decision!.id;
+  assert.equal(first.decision?.by, "timeout");
+  // The leader (an owner here too) is refused in everyone mode only when not an owner: use a non-owner leader.
+  board.members.push({ id: "z", name: "Zed" });
+  (board.party as { leaderId: string }).leaderId = "z";
+  assert.match((await pc.undo("z", id)).note ?? "", /Only the two owners/);
+  // Two taps at once: the second is told it's on its way; the first holds the decision through 25 more decisions.
+  const tap1 = pc.undo("h", id);
+  const tap2 = await pc.undo("l", id);
+  assert.match(tap2.note ?? "", /already on its way/);
+  for (let i = 1; i <= 25; i++) await pc.director.resolve(kase(i));
+  assert.ok(pc.resolver.decisions.some((d) => d.id === id), "a decision mid-undo is not forgotten");
+  release!();
+  assert.deepEqual(await tap1, { ok: true });
+  assert.equal(restores, 1);
+  // A card still on screen whose decision left the window shows no Undo: 20 clean merges (no card) push it out.
+  const shownId = (await pc.director.resolve(kase(50))).decision!.id;
+  const clean = (i: number) => ({
+    change: { id: `cc${i}`, laneId: "x", ownerId: "l", title: "a" },
+    live: { id: `cl${i}`, laneId: "y", ownerId: "h", title: "b" },
+    files: [{ path: "q.gd", base: Buffer.from("1\n2\n3\n4\n5\n"), live: Buffer.from("x\n2\n3\n4\n5\n"), change: Buffer.from("1\n2\n3\n4\ny\n") }],
+  });
+  for (let i = 0; i < 20; i++) assert.equal((await pc.director.resolve(clean(i))).decision?.by, "clean-merge");
+  assert.ok(!pc.resolver.decisions.some((d) => d.id === shownId), "forgotten");
+  const card = pc.session().find((c) => c.decided?.decisionId === shownId);
+  assert.ok(card, "its card is still shown");
+  assert.equal(card.decided!.undoable, false);
+  // Leader mode: the leader may undo.
+  (board.party as { mode: string }).mode = "leader";
+  const last = (await pc.director.resolve(kase(60))).decision!;
+  const leaderTap = pc.undo("z", last.id);
+  release!();
+  assert.deepEqual(await leaderTap, { ok: true });
+});

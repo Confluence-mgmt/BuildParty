@@ -273,7 +273,7 @@ export class PartyConflicts {
     const w = this.waits.get(cardId);
     if (!card || card.decided || card.stage === "undone") return { ok: false, note: "That disagreement is already settled." };
     if (pick !== "either" && !card.options.some((x) => x.pick === pick)) return { ok: false, note: "That version is not on this card." };
-    if (!w) return { ok: false, note: "Hold on, the card is not open yet." };
+    if (!w) return { ok: false, note: this.closed ? "The party's agents are closed; the Director's pick applies at the timeout." : "Hold on, the card is not open yet." };
     if (card.stage === "asking-owners") {
       const owner = w.owners.get(memberId);
       if (!owner) return { ok: false, note: `The two owners pick first (${card.sides.map((s) => s.name).join(" and ")}).` };
@@ -317,6 +317,7 @@ export class PartyConflicts {
     if (!r.undoable) return { ok: false, note: "This was decided by the friends, so it has no undo. Ask your buddy for a change instead." };
     const queue = this.o.queue();
     if (!queue) return { ok: false, note: "The game is not taking changes right now; try again in a moment." };
+    if (this.undoing.has(decisionId)) return { ok: false, note: "That undo is already on its way." };
     let out: Outcome;
     this.undoing.add(decisionId);
     try {
@@ -452,13 +453,20 @@ export class PartyConflicts {
     this.log(`decision ${r.id}: kept ${r.pick} by ${r.by}${r.undoneAt ? " (undone)" : ""}`);
     // Old decisions leave memory (the history file keeps them); they can't be undone after that.
     const ds = this.resolver.decisions;
+    let shown = false;
     for (const d of ds.slice(0, Math.max(0, ds.length - MAX_DECISIONS))) {
       if (this.undoing.has(d.id)) continue;
       this.resolver.forget(d.id);
       this.owners.delete(d.id);
       // A card still on screen loses its Undo with the decision.
-      for (const c of this.cards.values()) if (c.decided?.decisionId === d.id && c.decided.undoable) c.decided = { ...c.decided, undoable: false };
+      for (const c of this.cards.values()) {
+        if (c.decided?.decisionId === d.id && c.decided.undoable) {
+          c.decided = { ...c.decided, undoable: false };
+          shown = true;
+        }
+      }
     }
+    if (shown) this.o.changed();
   }
 
   private isMember(id: string): boolean {
