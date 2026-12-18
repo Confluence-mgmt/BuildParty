@@ -2168,7 +2168,7 @@ T-52b ([PR 85](https://github.com/Confluence-mgmt/BuildParty/pull/85)): M7: lice
   visible controls; automatic silent-wait, dead-end, content-level and page
   error notes; code-made findings re-rated by Haiku on live runs; report plus
   `findings.json` in `docs/ux-findings/`), personas and scenarios in
-  `evals/personas/`, `make persona-test` in `make test` ($0),
+  `evals/personas/`, `make persona-test` as its own CI job `persona` ($0),
   `make persona-playtest SCENARIO=...` and the manual `persona-playtest`
   workflow (paid). Dry calibration on the fixture found 3 of 3 seeded bugs.
   Left: the first live run of all three scenarios plus `calibrate` after T-47

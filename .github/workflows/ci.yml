@@ -93,6 +93,19 @@ jobs:
         run: scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt
       - run: make test
 
+  # T-55 persona playtest harness, dry ($0): the driver against a scripted page
+  # with real Chromium and mocked models. Its own job so `test` stays short.
+  persona:
+    name: persona
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: make persona-test
+
   # T-02 Godot checks. `games` finds every folder under games/ with a project.godot,
   # plus the multiplayer kits in games/_kits/ (T-19), and each job below runs once
   # per game through scripts/ci/ (the same scripts a worker runs locally with
@@ -541,7 +554,7 @@ jobs:
     name: ci
     if: always()
     # yamllint disable-line rule:line-length
-    needs: [docs, lint, test, games, godot-import, godot-test, web-export, screenshot, check-local, image, party-e2e, world-e2e, remix-e2e]
+    needs: [docs, lint, test, persona, games, godot-import, godot-test, web-export, screenshot, check-local, image, party-e2e, world-e2e, remix-e2e]
     runs-on: ubuntu-latest
     steps:
       - name: All gates passed

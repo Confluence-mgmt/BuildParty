@@ -80,7 +80,7 @@ the coordinator turns into task briefs. Task: [T-55](../tasks/T-55-persona-playt
 
 ## How to test it
 
-- `make persona-test` (in `make test`, $0): the driver against a scripted
+- `make persona-test` (CI job `persona`, $0): the driver against a scripted
   page and mocked models: hidden, covered, zero-size and `aria-hidden`
   controls never reach the model, refused refs and unseen links, the wait
   detector and its control, content-level hits, push-to-talk, a host and a

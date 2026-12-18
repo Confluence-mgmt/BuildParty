@@ -16,7 +16,7 @@ bores them. Brief: `build-process/m7/T-55.md` (orchestrator files).
 - `tools/persona-playtest/` (driver, detectors, judge, report, runner)
 - `.github/workflows/persona-playtest.yml` (manual only)
 - `docs/features/persona-playtests.md`, `docs/ux-findings/` (one report per run)
-- `Makefile` targets `persona-test` (dry, in `make test`) and `persona-playtest`
+- `Makefile` targets `persona-test` (dry, its own CI job `persona`) and `persona-playtest`
 
 ## Acceptance checks (each becomes a test or CI step, written first)
 

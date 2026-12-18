@@ -25,7 +25,7 @@ lint: strings-check
 strings-check:
 	python3 tools/strings/check.py
 
-test: licenses-test packages-test web-test persona-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test gallery-test safety-test remix-test budget-test obs-test backup-test engines-test
+test: licenses-test packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test gallery-test safety-test remix-test budget-test obs-test backup-test engines-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
@@ -223,7 +223,8 @@ web-test: packages-test
 # mocked models (visible-only actions, refusals, wait and content detectors,
 # push-to-talk, concurrent host and friend), the report from a fixture
 # transcript, config validation, the spend stop, and the dry calibration
-# (3 seeded UX bugs, at least 2 found). Needs Playwright's Chromium.
+# (3 seeded UX bugs, at least 2 found). Needs Playwright's Chromium. Runs as
+# its own CI job `persona` (not in `make test`, which is long enough).
 persona-test:
 	cd tools/persona-playtest && npm ci --no-audit --no-fund --loglevel=error
 	cd tools/persona-playtest && npm run typecheck && npx tsx src/cli.ts validate
