@@ -36,13 +36,19 @@ second later was committed and announced live; the merge queue settled it
 - **Crash restart = failed.** No source; justification: our own start is the
   only one that resets `restarts`, so any restart since means the new build
   died at least once.
-- **10 closing-peer lines per drop (test only).** Godot logs one
-  `ready_state != STATE_OPEN` line per sync or RPC frame sent to a peer
+- **10 closing-peer lines per ended connection (test only).** Godot logs
+  one `ready_state != STATE_OPEN` line per sync or RPC frame sent to a peer
   whose close is in flight, until the next poll removes it. At 60 frames a
-  second, 10 lines is about 160 ms of close time per dropped peer, several
-  times what a close takes even on a loaded runner (runs here showed 0 to
-  3 per whole suite). A line with no drop before it fails, so a peer stuck
-  open still turns the test red.
+  second, 10 lines is about 160 ms of close time per peer, several times
+  what a close takes even on a loaded runner (19 runs here: 0 to 4 lines
+  per whole suite). Ended connections are `Net: ... dropped` and
+  `refused peer` (server-side closes; the lines come after) and
+  `Net: player N left` (client-side closes, e.g. a client leaving to follow
+  a restart; the lines come just before, from the sends that notice it).
+  The spot-check expected only the first two, but in 19 runs the suite
+  never logged one: every closing-peer line came from a client leaving.
+  A line with no such event within 40 log lines fails, so a peer stuck open
+  still turns the test red.
 
 ## Not decided here
 

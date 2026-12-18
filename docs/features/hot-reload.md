@@ -53,8 +53,9 @@ snapshot for engine-level changes. A broken patch is rolled back.
   Client 502 handshakes, sends to closing connections and an unconfirmed
   first RPC are allowed in the client logs only for that test's byte range.
 - The log check budgets Godot's `ready_state != STATE_OPEN` lines per
-  dropped connection: each `Net: ... dropped` or `refused peer` line in the
-  server log allows 10; a closing-peer line with no drop before it fails.
+  ended connection: each `Net: ... dropped`, `refused peer` or
+  `player N left` line in the server log allows 10 within 40 lines of it; a
+  closing-peer line with no ended connection near it fails.
 - The crashing build in that suite must die before the main scene's
   `_ready` runs, where the kit's world starts listening (`OS.kill` on its
   own pid in an autoload's `_ready`; in Godot 4.6 autoloads are ready after
@@ -79,7 +80,7 @@ snapshot for engine-level changes. A broken patch is rolled back.
 - Godot resource packs (`ProjectSettings.load_resource_pack`).
 - T-20c readiness: Kubernetes readiness probes plus `minReadySeconds` (a pod
   counts as available only after it has stayed ready for a while):
-  https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#min-ready-seconds.
+  [Deployment `minReadySeconds`](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#min-ready-seconds).
 - T-20c rollback on a failed health check: Fly.io deploys (a machine that
   fails its checks rolls the deploy back), Nomad's `update` stanza
   (`min_healthy_time`, `healthy_deadline`, `auto_revert`) and Argo Rollouts
