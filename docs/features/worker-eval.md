@@ -57,6 +57,12 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   only the reviewer on the stored bundles and compares its verdicts with the
   stored verifier results, so a reviewer change is measured without paying
   for workers again.
+  Where an attempt also has the gates' own evidence bundle
+  (`harness/attempt-n/gates/bundle.json`, written since T-54c part 2), it
+  also runs the code-first verdict (T-54c) and prints its precision and
+  recall next to the classic reviewer's; the spend row and
+  `rejudge-*.json` carry both. Sweeps from before PR 97 have no such
+  bundles.
 - `tools/worker-eval/src/engine.ts` is the only file that imports the
   harness, gates and engine adapter: build checks and the playtester come
   from `server/engines` (T-34) with the studio's quick build gate (import
@@ -69,6 +75,10 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   lead, worker and gates; the worker's read of `check.gd` is denied by the
   guard; docs rows land inside their tables), then validates all 26 tasks
   with real Godot (about 3.5 min with 2 jobs).
+- `tools/worker-eval/tests/rejudge-codefirst.test.ts` (T-54c, recorded
+  judge, $0): the code-first re-judge finds gates bundles, rejects a neon
+  frame without a model call, skips sweeps without gates bundles, and
+  leaves unloadable bundles and judge failures out of the agreement.
 - One task: `cd tools/worker-eval && node bin/worker-eval.mjs validate --tasks plat-dash`.
 - Write a task: see `evals/worker/README.md`.
 

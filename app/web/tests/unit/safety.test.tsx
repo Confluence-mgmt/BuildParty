@@ -51,10 +51,14 @@ describe("admin page", () => {
   it("lists reported games with their reasons and runs hide, restore, unpublish and ban", async () => {
     const a = api();
     render(<AdminPage api={a} />);
-    const card = await screen.findByRole("listitem", { name: "Slime Race" });
-    expect(within(card).getByText("hidden by reports")).toBeInTheDocument();
+    const row = await screen.findByRole("listitem", { name: "Slime Race" });
+    expect(within(row).getByText("hidden by reports")).toBeInTheDocument();
+    expect(within(row).getByText("3 reporters")).toBeInTheDocument();
+    // UI-6: the first case is open on the right, with one action row.
+    const card = screen.getByRole("region", { name: "Case: Slime Race" });
     expect(within(card).getByText(/3 reporters · hate ×2, other ×1/)).toBeInTheDocument();
     expect(within(card).getByText(/slur on the win screen/)).toBeInTheDocument();
+    expect(screen.getAllByRole("group", { name: "Actions" })).toHaveLength(1);
     expect(within(card).queryByRole("button", { name: "Hide" })).toBeNull();
     await userEvent.click(within(card).getByRole("button", { name: "Restore" }));
     expect(a.act).toHaveBeenCalledWith("slime-race", "restore");
@@ -63,6 +67,18 @@ describe("admin page", () => {
     await userEvent.click(within(card).getByRole("button", { name: "Ban a_owner from publishing" }));
     expect(a.ban).toHaveBeenCalledWith("a_owner", "from the queue: Slime Race");
     expect(screen.getByRole("region", { name: "Audit log" })).toHaveTextContent("system · auto-hide game slime-race · 3 people reported it");
+  });
+
+  it("UI-6: picking a game in the queue opens its case", async () => {
+    const kart: QueueGame = { ...slime, gameId: "kart", title: "Copy Kart", state: "visible", autoHidden: false, reporters: 1, reasons: { copyright: 1 }, reports: [] };
+    const a = api({ queue: vi.fn(async () => ({ threshold: 3, games: [slime, kart] })) });
+    render(<AdminPage api={a} />);
+    const row = await screen.findByRole("listitem", { name: "Copy Kart" });
+    await userEvent.click(within(row).getByRole("button"));
+    const card = screen.getByRole("region", { name: "Case: Copy Kart" });
+    await userEvent.click(within(card).getByRole("button", { name: "Hide" }));
+    expect(a.act).toHaveBeenCalledWith("kart", "hide");
+    expect(screen.queryByRole("region", { name: "Case: Slime Race" })).toBeNull();
   });
 
   it("tells a non-admin (403) and a signed-out person (401) what is going on", async () => {

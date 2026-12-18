@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" role="img" aria-label="Grid puzzle: crates, plates and a door">
+  <rect width="320" height="180" fill="#2b2547"/>
+  <g stroke="#3d3563" stroke-width="2">
+    <path d="M0 36h320M0 72h320M0 108h320M0 144h320M40 0v180M80 0v180M120 0v180M160 0v180M200 0v180M240 0v180M280 0v180"/>
+  </g>
+  <rect x="200" y="36" width="40" height="72" rx="4" fill="#5B9DFF"/>
+  <circle cx="232" cy="72" r="4" fill="#0F0D18"/>
+  <rect x="82" y="74" width="36" height="32" rx="3" fill="#c98a4b" stroke="#7a4a1f" stroke-width="3"/>
+  <path d="M84 76l32 28M116 76l-32 28" stroke="#7a4a1f" stroke-width="3"/>
+  <rect x="124" y="118" width="32" height="12" rx="6" fill="#FFC23D"/>
+  <rect x="164" y="118" width="32" height="12" rx="6" fill="#FFC23D"/>
+  <circle cx="60" cy="126" r="12" fill="#FF7A6B"/><circle cx="140" cy="54" r="12" fill="#8BE04E"/>
+</svg>

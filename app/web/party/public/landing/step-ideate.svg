@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270" role="img" aria-label="Sticky-note pitches with vote dots and a crown on the winner">
+  <rect width="480" height="270" fill="#181527"/>
+  <g font-family="Fredoka, Inter, sans-serif" font-weight="600" font-size="20" fill="#0F0D18">
+    <g transform="rotate(-4 110 110)"><rect x="40" y="50" width="140" height="120" rx="12" fill="#FF7A6B"/><text x="56" y="90">Glow</text><text x="56" y="116">caves</text></g>
+    <g transform="rotate(3 250 110)"><rect x="180" y="40" width="140" height="120" rx="12" fill="#FFC23D"/><text x="196" y="80">Robot</text><text x="196" y="106">swarm</text></g>
+    <g transform="rotate(-2 390 120)"><rect x="320" y="56" width="130" height="120" rx="12" fill="#3DD6D0"/><text x="336" y="96">Spore</text><text x="336" y="122">market</text></g>
+  </g>
+  <path d="M206 30 l12 -18 l12 14 l12 -14 l12 18z" fill="#FFC23D" stroke="#0F0D18" stroke-width="2"/>
+  <g><circle cx="210" cy="140" r="8" fill="#8BE04E"/><circle cx="230" cy="140" r="8" fill="#FF72D2"/><circle cx="250" cy="140" r="8" fill="#5B9DFF"/><circle cx="80" cy="150" r="8" fill="#5B9DFF"/></g>
+  <g font-family="Inter, sans-serif" font-size="16" fill="#F4F2FA"><rect x="120" y="200" width="240" height="44" rx="22" fill="#6B4EF0"/><text x="168" y="228">Pick your 3 · 01:30</text></g>
+</svg>

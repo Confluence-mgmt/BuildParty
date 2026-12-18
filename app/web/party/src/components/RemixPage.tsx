@@ -5,6 +5,8 @@ import { saveSeat } from "../lib/seat";
 import { inviteLink } from "../net/api";
 import { creditLine, httpRemixApi, type ChainLink, type RemixApi, type RemixInfo } from "../net/remix";
 import { ModePicker, NameForm } from "./JoinPage";
+import { initial, seatStyle } from "./ui";
+import "./home/home.css";
 
 const defaultApi = httpRemixApi();
 
@@ -12,7 +14,7 @@ const defaultApi = httpRemixApi();
 export function CreditChain({ chain }: { chain: ChainLink[] }) {
   if (!chain.length) return null;
   return (
-    <ol className="credit-chain" aria-label="Credit chain">
+    <ol className="credit-chain credit-chips" aria-label="Credit chain">
       {chain.map((l, i) => (
         <li key={i} className={l.status === "removed" ? "removed" : undefined}>
           {l.status === "ok" && l.gameId ? (
@@ -31,7 +33,7 @@ export function CreditChain({ chain }: { chain: ChainLink[] }) {
 }
 
 /**
- * /remix/:gameId (T-30): what the game is, who made it and what it remixed,
+ * /remix/:gameId (T-30, restyled by UI-6): what the game is, who made it and what it remixed,
  * its remixes, and the Remix button. T-29's game page links here
  * (`remixUrl`) or embeds <RemixPanel>.
  */
@@ -73,11 +75,25 @@ export function RemixPanel({ info, api, version }: { info: RemixInfo; api: Remix
   const [error, setError] = useState<string>();
   const id = useId();
   return (
-    <div className="page narrow remix-page">
-      <h1>{info.title}</h1>
-      <p className="lead">{info.pitch}</p>
-      {info.authors.length > 0 && <p className="made-by">Made by {info.authors.join(", ")}</p>}
-      <CreditChain chain={info.chain} />
+    <div className="page narrow remix-page remix-page-v2">
+      <header className="remix-hero">
+        <p className="kicker">Remix with friends</p>
+        <h1>{info.title}</h1>
+        <p className="lead">{info.pitch}</p>
+        {info.authors.length > 0 && (
+          <div className="makers">
+            <span className="avatar-stack" aria-hidden="true">
+              {info.authors.slice(0, 6).map((n, i) => (
+                <span key={i} className="seat-avatar small" style={seatStyle(i)}>
+                  {initial(n)}
+                </span>
+              ))}
+            </span>
+            <p className="made-by">Made by {info.authors.join(", ")}</p>
+          </div>
+        )}
+        <CreditChain chain={info.chain} />
+      </header>
       <div role="tablist" aria-label="Game views" className="tabs">
         <button type="button" role="tab" aria-selected={tab === "about"} onClick={() => setTab("about")}>
           Remix it
