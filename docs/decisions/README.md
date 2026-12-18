@@ -58,5 +58,5 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0051b-live-conflicts.md](0051b-live-conflicts.md): 0051b: lane conflicts in the live party (T-51b)
 - [0052-asset-licences.md](0052-asset-licences.md): 0052: asset licence classes and the library-first catalog
 - [0052b-licence-enforcement.md](0052b-licence-enforcement.md): 0052b: licence classes enforced at publish and remix; bring your own is private only
-- [0055-persona-playtests.md](0055-persona-playtests.md): 0055: persona playtests see only the screen, and findings are made by code first
 - [0054c-code-first-reviewer.md](0054c-code-first-reviewer.md): 0054c: code decides first, the reviewer judges per criterion
+- [0055-persona-playtests.md](0055-persona-playtests.md): 0055: persona playtests see only the screen, and findings are made by code first
