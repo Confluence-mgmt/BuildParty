@@ -826,6 +826,37 @@ while this PR waited for CI.
   shows `cancelled` with "Canceling since a higher priority waiting request
   for ci-pr-<n> exists".
 
+<!-- docs/progress/T-15f.md -->
+
+## T-15f: fix the call-out sheet flake in the world e2e
+
+### Done
+
+T-15f (T-15f PR): the world e2e's "Cy's call-out opened the sheet within
+6 tries" failed 4 of about 60 CI runs on Dec 18, in PRs that do not touch
+the web client. Cause: the test clicked a critter its probe called on
+screen but that stood up to 112 px past the window edge (the picker's pick
+tolerance), so the click missed the game canvas and blurred it, and the
+retry's Escape was lost too. Reproduced exactly by forcing such a click.
+The test now aims only inside the window (`critterTarget`, unit-tested),
+walks toward the critter otherwise, and waits on the picker's state (mode
+on, click taken, call-out sent) before it expects the sheet; a missed click
+fails at once with the probe instead of retrying. Not a product bug.
+The game publishes critter click points every frame and the test reads and
+clicks in one step inside the page: under CPU load the round trips alone
+took over a second, long enough for the walking critter to leave the point,
+so the click picked the block beside it (3 to 4 wrong picks per call-out
+beside 6 busy loops before; none after).
+
+Local `make world-e2e` runs (4-core sandbox): before the fix 9 of 9 passed
+(2 beside 6 and 10 busy loops), and a forced click 40 px past the edge gave
+the CI failure line for line. With the final fix: 3 of 3 passed (1 beside
+6 busy loops), every call-out on the first click.
+
+### Open
+
+- None from this task.
+
 <!-- docs/progress/T-15g.md -->
 
 ## T-15g: fix main's red CI graph test

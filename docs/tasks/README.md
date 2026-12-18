@@ -45,6 +45,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-15c-apt-flake.md](T-15c-apt-flake.md): T-15c: fix the CI apt 403 flake
 - [T-15d-reload-ci-flake.md](T-15d-reload-ci-flake.md): T-15d: fix the flaky real-Godot checks blocking main
 - [T-15e-ci-speed.md](T-15e-ci-speed.md): T-15e: make CI fast and stop wasted runs
+- [T-15f-callout-e2e-flake.md](T-15f-callout-e2e-flake.md): T-15f: fix the call-out sheet flake in the world e2e
 - [T-15g-ci-graph-red-main.md](T-15g-ci-graph-red-main.md): T-15g: fix main's red CI graph test
 - [T-16-feedback.md](T-16-feedback.md): T-16: playtest feedback loop and version rollback
 - [T-17-deploy-readiness.md](T-17-deploy-readiness.md): T-17: Deploy readiness (Docker image, compose, deploy workflow)
