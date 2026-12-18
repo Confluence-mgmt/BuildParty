@@ -14,6 +14,7 @@ import { serveWorldTickets } from "../lib/worldTickets";
 import { httpRemixApi } from "../net/remix";
 import { httpBudgetApi } from "../lib/budget";
 import { httpAccountApi } from "../net/account";
+import { fetchRoomCode } from "../net/api";
 
 const remixApi = httpRemixApi();
 
@@ -134,9 +135,24 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
     };
   }, [seat.hostToken]);
 
+  // UI-2: the room code for the invite card (any member may show it). Asked once per visit, after the welcome.
+  const [roomCode, setRoomCode] = useState<string>();
+  const joined = view.status === "connected";
+  useEffect(() => {
+    if (!worldsToken || !joined || roomCode) return;
+    let live = true;
+    fetchRoomCode(partyId, worldsToken)
+      .then((c) => live && setRoomCode(c))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [partyId, worldsToken, joined, roomCode]);
+
   return (
     <PartyScreen
       view={view}
+      roomCode={roomCode}
       send={send}
       layout={layout}
       inviteUrl={seat.inviteUrl}

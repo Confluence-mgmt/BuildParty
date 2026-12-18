@@ -10,6 +10,9 @@
  * Test-only routes (not in T-10): POST /mock/parties/:id/cards adds a card,
  * POST /mock/parties/:id/seed fills the Board with demo content; POST
  * /mock/parties/:id/approval puts the plan up for approval (T-48).
+ * UI-2: POST /parties/:id/code (member or host token) gives the party a room
+ * code, GET /code/:code opens its invite; the mock buddy offers quick-reply
+ * chips ("Yes, make it a card") that post an idea as a pitch.
  * T-21: POST /parties/:id/callouts (member or host token) lists the call-out
  * in the session and the buddy asks to confirm; a "yes" in chat makes a task
  * in a Director "Call-outs" lane. Screenshots at GET /mock-shots/:id.
@@ -36,6 +39,11 @@ interface Party {
 const parties = new Map<string, Party>();
 const shots = new Map<string, Buffer>(); // call-out id -> JPEG or PNG bytes
 const invites = new Map<string, string>(); // inviteToken -> partyId
+const codes = new Map<string, string>(); // UI-2 room code -> partyId
+/** UI-2: a few of the real server's words (server/app/src/roomcode.ts). */
+const CODE_WORDS = ["MOSS", "FERN", "KITE", "LAKE", "PLUM", "OWLS", "REEF", "DUNE", "GLOW", "HIVE", "MINT", "YETI"];
+/** UI-2: the mock buddy's chips. A tap sends the chip's words back as chat. */
+export const MOCK_CHOICES = ["Yes, make it a card", "Not yet"];
 
 /** Top-level diff: one replace per changed BoardState key (valid JSON Patch). */
 export function diff(a: BoardState, b: BoardState): JsonPatchOp[] {
@@ -50,6 +58,12 @@ interface Seat {
   memberId: string;
 }
 
+/** UI-2: a short title from an idea: its first few words, capitalised. */
+function titleOf(idea: string): string {
+  const words = idea.replace(/^(a|an|the)\s+/i, "").split(/\s+/).slice(0, 3).join(" ");
+  return (words.charAt(0).toUpperCase() + words.slice(1)).replace(/[.,!?]+$/, "").slice(0, 60) || "My idea";
+}
+
 export class MockPartyRoom extends Room {
   board!: BoardState;
   seq = 0;
@@ -58,6 +72,8 @@ export class MockPartyRoom extends Room {
   inviteToken = "";
   memberTokens = new Map<string, string>(); // memberToken -> memberId
   callouts: Callout[] = [];
+  /** UI-2: the idea each member's mock buddy offered to card, waiting for "Yes, make it a card". */
+  offered = new Map<string, string>();
   autoDispose = false;
   maxClients = 32; // several tabs per member are fine; the Board caps people at 6
 
@@ -173,14 +189,20 @@ export class MockPartyRoom extends Room {
   buddy(memberId: string, text: string) {
     const member = this.board.members.find((m) => m.id === memberId);
     const buddyName = member?.buddy.name ?? "Buddy";
-    const say = (t: string) => this.sendTo(memberId, "buddy-say", { v, type: "buddy-say", memberId, buddyName, text: t });
-    const pitch = /^pitch:\s*(.+)$/i.exec(text.trim());
+    const say = (t: string, choices?: string[]) =>
+      this.sendTo(memberId, "buddy-say", { v, type: "buddy-say", memberId, buddyName, text: t, ...(choices ? { choices } : {}) });
+    let pitch = /^pitch:\s*(.+)$/i.exec(text.trim())?.[1];
+    const offered = this.offered.get(memberId);
+    this.offered.delete(memberId);
+    if (!pitch && offered && text.trim() === MOCK_CHOICES[0]) pitch = `${titleOf(offered)} - ${offered}`;
     this.clock.setTimeout(() => {
       if (!pitch) {
-        say(`Love that. When you are ready, write "pitch: <title> - <one line>" and I will post it to the Board. (I am the mock buddy; the real one arrives with T-12.)`);
+        if (offered && text.trim() === MOCK_CHOICES[1]) return say("No problem, nothing's posted. Tell me more whenever you like.");
+        this.offered.set(memberId, text.trim().slice(0, 280));
+        say(`Love that. Want me to turn it into a pitch card for the Board? (I am the mock buddy; the real one arrives with T-12.)`, MOCK_CHOICES);
         return;
       }
-      const [title, oneLine] = pitch[1]!.split(/\s+[-–—]\s+/, 2);
+      const [title, oneLine] = pitch.split(/\s+[-–—]\s+/, 2);
       const r = this.commit(
         addCard(this.board, {
           authorId: memberId,
@@ -394,6 +416,29 @@ export async function startMockServer(port = 2567): Promise<MockServer> {
           full: b.members.length >= MAX_MEMBERS,
         });
       });
+      // UI-2: room codes (the real routes: server/app/src/server.ts).
+      app.post("/parties/:id/code", (req, res) => {
+        const party = parties.get(req.params.id!);
+        if (!party) return void res.status(404).json({ error: "no such party" });
+        const auth = (req.get("authorization") ?? "").replace(/^Bearer /, "");
+        if (auth !== party.hostToken && !party.room.memberTokens.has(auth)) return void res.status(401).json({ error: "member or host token required" });
+        let code = [...codes].find(([, id]) => id === req.params.id)?.[0];
+        if (!code) {
+          code = CODE_WORDS.find((w) => !codes.has(w));
+          if (!code) return void res.status(503).json({ error: "no room code free right now; share the link" });
+          codes.set(code, req.params.id!);
+        }
+        res.json({ code });
+      });
+      app.get("/code/:code", (req, res) => {
+        const code = req.params.code!.replace(/[\s-]/g, "").toUpperCase();
+        if (!/^[A-Z]{4}$/.test(code)) return void res.status(400).json({ error: "a room code is 4 letters" });
+        const partyId = codes.get(code);
+        const party = partyId ? parties.get(partyId) : undefined;
+        if (!party) return void res.status(404).json({ error: "no party with that code" });
+        const b = party.room.board;
+        res.json({ partyId, inviteToken: party.inviteToken, hostName: party.hostName, members: b.members.length, maxMembers: MAX_MEMBERS, full: b.members.length >= MAX_MEMBERS });
+      });
       app.post("/parties/:id/callouts", (req, res) => {
         const party = parties.get(req.params.id!);
         if (!party) return void res.status(404).json({ error: "no such party" });
@@ -454,6 +499,7 @@ export async function startMockServer(port = 2567): Promise<MockServer> {
     close: async () => {
       parties.clear();
       invites.clear();
+      codes.clear();
       await server.gracefullyShutdown(false);
     },
   };

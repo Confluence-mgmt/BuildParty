@@ -420,7 +420,7 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
     }
     await expect(ana.page.locator(".members .member")).toHaveCount(3);
 
-    await ana.page.getByRole("button", { name: "Start ideate" }).click();
+    await ana.page.getByTestId("start-phase").click();
     await pitch(ana, "A co-op platformer where we jump across glowing mushroom caves and stomp critters");
     await pitch(ben, "A platformer race where we jump over spikes and collect coins together");
     await pitch(cy, "A side-scrolling platformer where friends stomp little critters and grab coins");

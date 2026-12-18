@@ -417,7 +417,7 @@ test("two groups: publish, discover, remix, change live, republish, credit, expo
       await p.page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith("buildparty.seat.") && /(member|host)Token/.test(localStorage.getItem(k) ?? "")));
       await saveMyStuff(p, partyA);
     }
-    await ana.page.getByRole("button", { name: "Start ideate" }).click();
+    await ana.page.getByTestId("start-phase").click();
     await pitch(ana, "A co-op platformer where we jump across glowing mushroom caves and stomp critters");
     await pitch(ben, "A platformer race where we jump over spikes and collect coins together");
     await expect(ana.page.getByTestId("phase-banner")).toContainText("Vote for the game", { timeout: 60_000 });
@@ -487,7 +487,7 @@ test("two groups: publish, discover, remix, change live, republish, credit, expo
 
   await step("group B: keep the base, realize, build the remix", async () => {
     await tab(gus, "Party");
-    await gus.page.getByRole("button", { name: "Start ideate" }).click();
+    await gus.page.getByTestId("start-phase").click();
     const base = (p: Person) => p.page.getByRole("article", { name: `Remix: ${a.title}` });
     for (const p of [gus, hal]) {
       await tab(p, "Board");

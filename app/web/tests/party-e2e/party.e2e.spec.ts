@@ -97,7 +97,7 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   await shot(ben, "02-lobby");
 
   // --- ideate: the host starts it; everyone pitches through their buddy
-  await ana.page.getByRole("button", { name: "Start ideate" }).click();
+  await ana.page.getByTestId("start-phase").click();
   for (const p of all) await expect(p.page.getByTestId("phase-banner")).toContainText("Ideate together");
   await pitch(ana, "A cozy co-op game where we grow glowing mushrooms in a cave");
   await pitch(ben, "A top-down arena where we hold off a swarm of tiny robots");

@@ -61,3 +61,4 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0052b-licence-enforcement.md](0052b-licence-enforcement.md): 0052b: licence classes enforced at publish and remix; bring your own is private only
 - [0054c-code-first-reviewer.md](0054c-code-first-reviewer.md): 0054c: code decides first, the reviewer judges per criterion
 - [0061-ui-design-system.md](0061-ui-design-system.md): 0061: design system and the Party Room shell
+- [0061b-room-codes-and-quick-replies.md](0061b-room-codes-and-quick-replies.md): 0061b: room codes and buddy quick replies

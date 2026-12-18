@@ -17,10 +17,17 @@ export interface InviteInfo {
   full?: boolean;
 }
 
-/** The party server's HTTP side (T-10: POST /parties, GET /invite/:token). */
+/** UI-2: what a typed room code opens: the party's invite (the join page still asks for a name). */
+export interface CodeInfo extends InviteInfo {
+  inviteToken: string;
+}
+
+/** The party server's HTTP side (T-10: POST /parties, GET /invite/:token; UI-2: GET /code/:code). */
 export interface PartyApi {
   createParty(hostName: string, mode?: PartyMode): Promise<CreatedParty>;
   resolveInvite(token: string): Promise<InviteInfo>;
+  /** UI-2: a room code ("MOSS") to its invite. Optional so older test doubles still fit. */
+  resolveCode?(code: string): Promise<CodeInfo>;
 }
 
 async function json<T>(res: Response): Promise<T> {
@@ -50,7 +57,21 @@ export function httpApi(base = partyServerUrl()): PartyApi {
     async resolveInvite(token) {
       return json<InviteInfo>(await fetch(`${base}/invite/${encodeURIComponent(token)}`));
     },
+    async resolveCode(code) {
+      return json<CodeInfo>(await fetch(`${base}/code/${encodeURIComponent(code)}`));
+    },
   };
+}
+
+/** UI-2: the party's room code, for anyone with a host or member token. Undefined when none is free. */
+export async function fetchRoomCode(partyId: string, token: string, base = partyServerUrl()): Promise<string | undefined> {
+  const res = await fetch(`${base}/parties/${encodeURIComponent(partyId)}/code`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: "{}",
+  });
+  if (res.status === 503) return undefined;
+  return (await json<{ code: string }>(res)).code;
 }
 
 /** The friend-facing invite link on this client's own origin. */

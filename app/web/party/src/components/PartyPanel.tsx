@@ -9,6 +9,7 @@ import type { PartyLevelApi } from "../net/safety";
 import type { BudgetApi } from "../lib/budget";
 import { UsageMeter } from "./UsageMeter";
 import { ShareSheet } from "./ShareSheet";
+import { SeatCircles } from "./lobby/SeatCircles";
 
 const v = PROTOCOL_VERSION;
 type Send = (msg: ClientMessage) => void;
@@ -24,6 +25,7 @@ export function PartyPanel({
   budget,
   admin,
   onChat,
+  roomCode,
 }: {
   board: BoardState;
   me?: string;
@@ -38,6 +40,8 @@ export function PartyPanel({
   admin?: boolean;
   /** T-43: "Go solo" also opens the buddy chat. */
   onChat?: () => void;
+  /** UI-2: the party's 4-letter room code, once the server gave one. */
+  roomCode?: string;
 }) {
   const alone = board.members.length === 1 && me === board.party.hostId && (board.party.phase === "lobby" || board.party.phase === "ideate");
   return (
@@ -45,12 +49,12 @@ export function PartyPanel({
       <p className="phase">
         Phase: <strong>{board.party.phase}</strong> · Mode: <strong>{MODE_LABEL[board.party.mode]}</strong>
       </p>
-      {inviteUrl && <ShareSheet url={inviteUrl} board={board} />}
+      {inviteUrl && <ShareSheet url={inviteUrl} board={board} code={roomCode} />}
+      <SeatCircles board={board} me={me} onInvite={inviteUrl ? () => inviteFocus() : undefined} />
       {alone && <LoneHost board={board} send={send} onChat={onChat} />}
       <p className="save-stuff">
         <a href="/account">Save my stuff</a> to keep this party on any device.
       </p>
-      <Members board={board} me={me} />
       <WorldPanel game={game} send={send} who={me ? { id: me, name: board.members.find((m) => m.id === me)?.name } : undefined} />
       {budget && me === board.party.hostId && <UsageMeter api={budget} admin={admin} />}
       {canSteer(board, me) && <HostControls board={board} me={me!} send={send} />}
@@ -61,6 +65,13 @@ export function PartyPanel({
   );
 }
 
+/** UI-2: an open seat's "Invite" puts the invite card in view (and focuses Copy link). */
+function inviteFocus(): void {
+  const btn = document.querySelector<HTMLButtonElement>("[data-testid=copy-link]");
+  btn?.scrollIntoView?.({ block: "center" });
+  btn?.focus();
+}
+
 /** T-43: the host is alone: invite friends or go solo. */
 function LoneHost({ board, send, onChat }: { board: BoardState; send: Send; onChat?: () => void }) {
   const id = useId();
@@ -68,47 +79,19 @@ function LoneHost({ board, send, onChat }: { board: BoardState; send: Send; onCh
   return (
     <section className="empty-state lone-host" aria-labelledby={id}>
       <h2 id={id}>Just you so far</h2>
-      <p className="empty">Invite friends with the link above, or go solo: your buddy is happy to build a game with just you. Friends can still join later.</p>
+      <p className="empty">Read out the room code or send the link, or play solo: your buddy is happy to build a game with just you. Friends can still join later.</p>
+      {/* UI-2: the host's one start button; with only the host it asks "Play solo?" (spec 4.2). */}
       <button
         type="button"
-        className="secondary"
+        className={lobby ? "start-big" : "secondary"}
+        data-testid={lobby ? "start-phase" : "talk-solo"}
         onClick={() => {
           if (lobby) send({ v, type: "start-phase", phase: "ideate" });
           onChat?.();
         }}
       >
-        Go solo
+        {lobby ? "Play solo?" : "Talk to my buddy"}
       </button>
-    </section>
-  );
-}
-
-function Members({ board, me }: { board: BoardState; me?: string }) {
-  const id = useId();
-  return (
-    <section aria-labelledby={id} className="section">
-      <h2 id={id}>Members</h2>
-      <ul className="members">
-        {board.members.map((m) => {
-          const tags = [m.role === "host" ? "host" : undefined, board.party.leaderId === m.id && board.party.mode === "leader" ? "leader" : undefined, m.id === me ? "you" : undefined].filter(Boolean);
-          return (
-            <li key={m.id} aria-labelledby={`${id}-${m.id}`} className="member">
-              <span className={`dot ${m.connected ? "on" : "off"}`} aria-hidden="true" />
-              <span className="name" id={`${id}-${m.id}`}>
-                {m.name}
-                {tags.length > 0 && <span className="visually-hidden"> ({tags.join(", ")})</span>}
-              </span>
-              {tags.map((t) => (
-                <span key={t} className="tag" aria-hidden="true">
-                  {t}
-                </span>
-              ))}
-              {!m.connected && <span className="visually-hidden">offline</span>}
-              <span className="buddy">with {m.buddy.name}</span>
-            </li>
-          );
-        })}
-      </ul>
     </section>
   );
 }
@@ -135,6 +118,8 @@ function HostControls({ board, me, send }: { board: BoardState; me: string; send
   const next = nextPhase(board.party.phase);
   const openTasks = board.tasks.some((t) => t.status === "todo" || t.status === "doing" || t.status === "review");
   const needsApproval = next === "implement" && !board.party.planApproved;
+  const lobbyStart = board.party.phase === "lobby";
+  const alone = board.members.length === 1;
 
   const choose = (m: PartyMode) => {
     if (m === "leader") {
@@ -184,9 +169,18 @@ function HostControls({ board, me, send }: { board: BoardState; me: string; send
         </div>
       )}
       <div className="row actions">
-        <button type="button" disabled={needsApproval} onClick={() => send({ v, type: "start-phase", phase: next })}>
-          Start {next}
-        </button>
+        {/* UI-2: in the lobby the host's button says what it means; alone, the "Play solo?" card above stands in for it. */}
+        {!(lobbyStart && alone) && (
+          <button
+            type="button"
+            className={lobbyStart ? "start-big" : undefined}
+            data-testid="start-phase"
+            disabled={needsApproval}
+            onClick={() => send({ v, type: "start-phase", phase: next })}
+          >
+            {lobbyStart ? "Everyone's in, start" : `Start ${next}`}
+          </button>
+        )}
         {board.party.planApproved ? (
           <button type="button" disabled>
             Plan approved
