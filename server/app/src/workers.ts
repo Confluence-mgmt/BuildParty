@@ -17,8 +17,8 @@
  * refuses (exit 3) where they can't.
  */
 import { spawn } from "node:child_process";
-import { mkdirSync } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { cpSync, existsSync, mkdirSync } from "node:fs";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { HarnessCall, HarnessOutcome, HarnessRunner } from "../../agents/producer/src/adapter.ts";
 import { meteredRunner } from "../../budget/src/registry.ts";
@@ -210,5 +210,15 @@ export function runChild(cmd: string, args: string[], o: { cwd: string; env: Nod
     });
     p.stdin.on("error", () => undefined);
     p.stdin.end(o.input);
+  });
+}
+
+/** Copies a record's frames into `dest` and returns their names (the party server serves them under /play). */
+export function copyFrames(frames: string[], dest: string): string[] {
+  mkdirSync(dest, { recursive: true });
+  return frames.filter((f) => existsSync(f)).map((f, i) => {
+    const name = `${String(i + 1).padStart(2, "0")}-${basename(f).replace(/[^A-Za-z0-9._-]/g, "_")}`;
+    cpSync(f, join(dest, name));
+    return name;
   });
 }

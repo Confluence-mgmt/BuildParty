@@ -66,7 +66,7 @@ import type { Config } from "./config.ts";
 import type { Store } from "./db.ts";
 import { admitted } from "../../budget/src/registry.ts";
 import type { HarnessOutcome, TaskRecord } from "../../agents/producer/src/adapter.ts";
-import { copyFrames } from "./realtask.ts";
+import { copyFrames } from "./workers.ts";
 import { PAUSED_CODE, PAUSED_TEXT, pausedRunner, realHarnessRunner, workersMode, type WorkersSetting } from "./workers.ts";
 
 /** Repo root (for the stand-in kit and the harness CLI). */

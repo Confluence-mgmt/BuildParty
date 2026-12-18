@@ -163,12 +163,5 @@ function demoCounts(gatesDir: string | undefined): { passed: number; failed: num
   }
 }
 
-/** Copies a record's frames into `dest` and returns their names (the party server serves them under /play). */
-export function copyFrames(frames: string[], dest: string): string[] {
-  mkdirSync(dest, { recursive: true });
-  return frames.filter((f) => existsSync(f)).map((f, i) => {
-    const name = `${String(i + 1).padStart(2, "0")}-${basename(f).replace(/[^A-Za-z0-9._-]/g, "_")}`;
-    cpSync(f, join(dest, name));
-    return name;
-  });
-}
+
+export { copyFrames } from "./workers.ts";

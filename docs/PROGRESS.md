@@ -2444,7 +2444,10 @@ Paused 06:50 UTC Dec 18 (Mike's plan usage); resumes Sunday.
   = at least 2 of the asked changes land live with reviewer approval. (3) After PR 93 (T-54b) lands: an e2e
   check that a second sprint sees the first sprint's failure notes
   (`attemptsDir`).
-- **Gotchas.** The `world-live` artifact is on
+- **Gotchas.** The party server must never load `realtask.ts` (it pulls
+  the gates and the Anthropic SDK, which party-e2e doesn't install):
+  `agents.ts` imports `copyFrames` from `workers.ts`; only the worker
+  child imports `realtask.ts`. The `world-live` artifact is on
   `*.blob.core.windows.net`, which the cloud sandbox can't download, hence
   the log echo. The live job has 60 minutes for 4 changes, so the e2e's
   worker wall limit is 12 minutes per change. Run 1 timed out on the first
