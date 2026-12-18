@@ -63,11 +63,13 @@ test("a host publishes; a logged-out friend finds it, plays it and reads its rec
   await phone.getByRole("button", { name: "Search" }).click();
   const card = phone.getByRole("list", { name: "Games" }).getByRole("link", { name: "Lantern League" });
   await expect(card).toBeVisible();
-  await expect(card).toContainText("Maze");
+  await expect(card).toContainText("by Ana, Ben");
   await phone.screenshot({ path: `${SHOTS}/gallery-03-gallery-phone.png` });
   await card.click();
   await expect(phone.getByRole("heading", { name: "Lantern League" })).toBeVisible();
-  await expect(phone.getByRole("region", { name: "Credits" })).toContainText("Ana, Ben");
+  await expect(phone.getByTestId("hero-makers")).toContainText("Ana, Ben");
+  await phone.getByTestId("tab-credits").click();
+  await expect(phone.getByTestId("credits")).toContainText("Ana, Ben");
   await expect(phone.getByRole("link", { name: "Download project" })).toHaveAttribute("href", `/games/${seed.slug}/export?version=bp-v1`);
 
   // Play: the build runs in place, in a sandboxed frame without the site's storage or cookies.
@@ -88,8 +90,8 @@ test("a host publishes; a logged-out friend finds it, plays it and reads its rec
   await phone.screenshot({ path: `${SHOTS}/gallery-05-recipe-phone.png`, fullPage: true });
 
   // The play was counted once for this phone.
-  await phone.goto("/gallery?q=lantern");
-  await expect(phone.getByRole("list", { name: "Games" }).getByRole("link", { name: "Lantern League" })).toContainText("1 play");
+  await phone.goto(`/gallery/${seed.slug}`);
+  await expect(phone.getByTestId("game-stats")).toContainText("1 play");
 
   // A shared link unfurls: server-rendered title, description and cover.
   const html = await (await phone.request.get(`/gallery/${seed.slug}`)).text();

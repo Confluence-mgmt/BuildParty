@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270" role="img" aria-label="Three art style cards and a ready check row">
+  <rect width="480" height="270" fill="#181527"/>
+  <g>
+    <rect x="28" y="30" width="130" height="150" rx="14" fill="#221E36" stroke="#302A4A" stroke-width="2"/>
+    <rect x="40" y="42" width="106" height="70" rx="8" fill="#1d2b53"/><rect x="48" y="90" width="18" height="18" fill="#FFC23D"/><rect x="66" y="90" width="18" height="18" fill="#FF7A6B"/><rect x="84" y="72" width="18" height="36" fill="#8BE04E"/>
+    <rect x="175" y="22" width="130" height="166" rx="14" fill="#221E36" stroke="#A996FF" stroke-width="4"/>
+    <rect x="187" y="34" width="106" height="80" rx="8" fill="#FF72D2"/><circle cx="220" cy="80" r="20" fill="#F4F2FA"/><path d="M240 100 l40 -40 l10 40z" fill="#0F0D18"/>
+    <rect x="322" y="30" width="130" height="150" rx="14" fill="#221E36" stroke="#302A4A" stroke-width="2"/>
+    <rect x="334" y="42" width="106" height="70" rx="8" fill="#F4F2FA"/><path d="M344 100 q20 -40 40 0 t40 0" stroke="#0F0D18" stroke-width="3" fill="none"/>
+    <g font-family="Inter, sans-serif" font-size="15" fill="#A7A1BF"><text x="44" y="140">Chunky pixels</text><text x="191" y="146" fill="#F4F2FA">Flat vector</text><text x="338" y="140">Ink lines</text></g>
+  </g>
+  <g><circle cx="150" cy="226" r="18" fill="#FF7A6B"/><circle cx="196" cy="226" r="18" fill="#FFC23D"/><circle cx="242" cy="226" r="18" fill="#8BE04E"/><circle cx="288" cy="226" r="18" fill="#3DD6D0"/>
+    <g fill="#2FD27A" stroke="#0F0D18" stroke-width="2"><circle cx="164" cy="240" r="8"/><circle cx="210" cy="240" r="8"/><circle cx="256" cy="240" r="8"/></g></g>
+  <g font-family="Inter, sans-serif" font-size="15" fill="#F4F2FA"><text x="322" y="232">I'm in · 3 of 4</text></g>
+</svg>

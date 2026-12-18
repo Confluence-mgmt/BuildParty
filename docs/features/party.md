@@ -17,6 +17,12 @@ and phase bar (ideate, realize, implement) on phone or desktop.
   [protocol.md](../protocol.md)).
 - Web client `app/web/party/` (React, Vite): landing, `/join/:token`,
   `/party/:id` lobby, onboarding tour, share sheet, error pages (T-43).
+- Landing (UI-6): a hero with a muted looping clip (poster only under reduced
+  motion), the prompt "What should we make tonight?" (its pitch is sent once
+  as the host's first buddy message when the lobby connects), 6 kit chips that
+  fill the prompt, a "Played by friends" strip and the Ideate, Realize,
+  Implement picture strip; a slot (`data-testid="join-slot"`) for UI-2's
+  join-by-code field. Still 2 taps to a lobby.
 - One member token per device, revoke rules and signed world tickets (T-32a);
   one limiter in front of every route (T-41, [routes](../ops/routes.md)).
 - Decisions: [0009](../decisions/0009-m2-app-server.md),
