@@ -41,7 +41,7 @@ const OPEN_ITEMS = "open-items.md";
 const ENTRY = /^- \[[^\]]*\]\(([^)\s#]+)[^)]*\)/;
 // A task file whose own "- Status:" header line says "folded into T-yy"
 // needs no progress file of its own (a mention in prose does not count).
-const FOLDED = new RegExp(`^- Status:.*\\bfolded into (?:${PREFIX_GROUP})-\\d+[a-z]*\\b`, "im");
+const FOLDED = new RegExp(`^- Status:.*\\bfolded into (?<p>${PREFIX_GROUP})-(?<n>\\d+)(?<s>[a-z]*)\\b`, "im");
 const NO_PROGRESS = "no-progress";
 
 function prefixRank(p) {
@@ -62,6 +62,12 @@ function keyOf(name, pattern) {
 function normId(prefix, n, s = "") {
   const p = TASK_PREFIXES.find((x) => x.toLowerCase() === prefix.toLowerCase()) ?? prefix.toUpperCase();
   return `${p}-${n}${s.toLowerCase()}`;
+}
+
+// Same task whatever the zero padding: "T-2" and "T-02" -> "t-2".
+function sameId(id) {
+  const m = id.match(TASK_ID);
+  return m ? `${m.groups.p.toLowerCase()}-${Number(m.groups.n)}${m.groups.s.toLowerCase()}` : id.toLowerCase();
 }
 
 function idOf(name, pattern) {
@@ -209,7 +215,14 @@ function checkPairs(root, errors) {
     if (id) notes.add(id);
   }
   for (const [id, f] of tasks) {
-    if (notes.has(id) || FOLDED.test(read(root, `${TASKS_DIR}/${f}`))) continue;
+    if (notes.has(id)) continue;
+    const folded = read(root, `${TASKS_DIR}/${f}`).match(FOLDED);
+    if (folded) {
+      const into = normId(folded.groups.p, folded.groups.n, folded.groups.s);
+      if (tasks.has(into) && into !== id) continue;
+      errors.push(`${TASKS_DIR}/${f}: says folded into ${into}, but there is no such task in ${TASKS_DIR}/`);
+      continue;
+    }
     errors.push(`${TASKS_DIR}/${f}: no ${PROGRESS_DIR}/${id}.md; write it (## ${id}: title), ` +
       'or say "folded into T-yy" in the task file');
   }
@@ -235,7 +248,8 @@ function moveTarget(target) {
 
 const INLINE = /\]\((<[^<>\n]*>|[^)\s<]+)(\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\)/g;
 // Footnote definitions ([^1]: text) are not links and are left alone.
-const REF_DEF = /^( {0,3}\[(?!\^)[^\]]+\]:[ \t]*)(<[^<>\n]*>|\S+)(.*)$/;
+// Only a real definition: the destination, then nothing or a title.
+const REF_DEF = /^( {0,3}\[(?!\^)[^\]]+\]:[ \t]*)(<[^<>\n]*>|\S+)(\s*(?:"[^"]*"|'[^']*'|\([^)]*\))?\s*)$/;
 
 function rewriteTargets(text) {
   return text.replace(INLINE, (all, target, title = "") => `](${moveTarget(target)}${title})`);
@@ -350,7 +364,9 @@ export function prCheck(root, { base, head, branch = "", title = "", labels = ""
     .filter((f) => path.posix.dirname(f) === PROGRESS_DIR)
     .map((f) => idOf(path.posix.basename(f), TASK_FILE))
     .filter(Boolean));
-  const hit = ids.find((id) => notes.has(id));
+  const noteKeys = new Map([...notes].map((n) => [sameId(n), n]));
+  const hitKey = ids.map(sameId).find((k) => noteKeys.has(k));
+  const hit = hitKey && noteKeys.get(hitKey);
   if (hit) return { ok: true, lines: [`progress-note check passed: ${PROGRESS_DIR}/${hit}.md changed`] };
   return { ok: false, lines: [
     `progress-note check failed: this PR (task ${ids.join(" / ")}) changes ${outside.length} file(s) outside docs/ ` +

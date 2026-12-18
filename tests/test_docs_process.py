@@ -279,6 +279,12 @@ class PairingTest(Fixture):
         tool("gen-progress", root=self.tmp)
         self.assertFailsWithFix(r"T-10-gamma\.md: no docs/progress/T-10\.md")
 
+    def test_folded_into_a_missing_task_does_not_exempt(self) -> None:
+        write(self.tmp / "docs/tasks/T-10-gamma.md", "# T-10: gamma\n\n- Status: folded into T-99\n")
+        (self.tmp / "docs/progress/T-10.md").unlink()
+        tool("gen-progress", root=self.tmp)
+        self.assertFailsWithFix(r"T-10-gamma\.md: .*folded into T-99.*no such task")
+
     def test_suffix_ids_do_not_pair_with_the_base_task(self) -> None:
         # T-02 and T-02b are different tasks: each needs its own pair.
         (self.tmp / "docs/progress/T-02b.md").unlink()
@@ -341,6 +347,11 @@ class LinkRewriteTest(Fixture):
         text = self.gen("A claim.[^1]\n\n[^1]: See the notes here\n[^n]: ../not-a-link.md\n")
         self.assertIn("[^1]: See the notes here\n", text)
         self.assertIn("[^n]: ../not-a-link.md\n", text)
+
+    def test_prose_that_looks_like_a_definition_is_kept(self) -> None:
+        text = self.gen("[Note]: see below for more\n[t]: ../tasks/T-01-alpha.md 'ok'\n")
+        self.assertIn("[Note]: see below for more\n", text)
+        self.assertIn("[t]: tasks/T-01-alpha.md 'ok'\n", text)
 
     def test_inline_links_still_work(self) -> None:
         text = self.gen("[t](../tasks/T-01-alpha.md) and [u](../tasks/T-02-beta.md#x 'q')\n")
@@ -460,6 +471,10 @@ class PrCheckTest(unittest.TestCase):
     def test_ui_task_id(self) -> None:
         self.commit({"app/x.ts": "x\n", "docs/progress/UI-2.md": "## UI-2\n"})
         self.assertPasses(self.pr_check(title="UI-2: board"))
+
+    def test_unpadded_id_matches_padded_note(self) -> None:
+        self.commit({"server/app.ts": "x\n", "docs/progress/T-02.md": "## T-02\n\nx\n"})
+        self.assertPasses(self.pr_check(title="T-2: beta"))
 
     def test_guard_style_branch_names(self) -> None:
         self.commit({"server/app.ts": "x\n", "docs/progress/T-02.md": "## T-02\n"})

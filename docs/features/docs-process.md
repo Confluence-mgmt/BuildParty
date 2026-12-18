@@ -122,6 +122,13 @@ The rules for every worker:
 - A branch whose random suffix looks like a task id (`thread-12`) gives an
   extra candidate id; it can't make a PR pass without that task's note.
 - `.claude/hooks/guard.py` still recognises only `T-` ids.
+- The link rewrite only touches reference definitions at the start of a
+  line (up to 3 spaces): one inside a blockquote or list item
+  (`> [r]: ../x.md`) is not rewritten, so use an inline link there.
+- The `- Status: ... folded into T-yy` marker must sit on one line, and
+  T-yy must be an existing task file.
+- Ids from branches, titles and `BP_TASK=` take one letter suffix (T-02b);
+  zero padding doesn't matter (`T-2` finds `T-02.md`).
 - The `ci` gate still waits for every job, so a green `docs` job does not
   make the whole PR green sooner; it only makes a docs failure visible early.
 
