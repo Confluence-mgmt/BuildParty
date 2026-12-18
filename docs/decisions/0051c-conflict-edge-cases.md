@@ -49,6 +49,11 @@ parked file, and could offer two reworks for a late "keep live" decision.
   makes a new party on the same folder while the closed one's case still
   runs; a per-folder registry keeps the new party from reopening it, and
   the late decision is handed over. Parked ids are never reused across lots.
+- **A closed party keeps its open questions** (T-51b cleared them) and,
+  while a newer open party runs its folder, speaks through it: that room
+  shows the card, takes the answers and departures, and gets the notice,
+  the rework offer and Undo (spot-check of PR 89, gap C). With no newer
+  room the case ends on its timeout; close still never decides for anyone.
 - **Corrupt files are moved aside, not deleted.** Justification: a torn
   file may still hold a friend's work worth recovering by hand; deleting
   loses it and throwing takes the party's resolver down.

@@ -2132,7 +2132,7 @@ file is moved aside and logged; closing a party leaves no timer of its own holdi
 1-3, 6, 7 closed. Gap 4 (timers) verified with a test.
 
 Tests: `server/mergequeue/tests/edge-cases.test.ts` (14),
-`server/app/tests/conflicts-restart.test.ts` (14). Reviewer round 1 fixes:
+`server/app/tests/conflicts-restart.test.ts` (15). Reviewer round 1 fixes:
 closing unrefs every case and vote timer (child-process test; the queue's
 own wait stays ref'd until `games.close`); a restarted kept change waits for the game's lazily
 made queue; any non-live outcome after a restart parks the change for its

@@ -422,3 +422,24 @@ test("gap B: with two open clashes, a chat answer goes to the newest question", 
   await Promise.all([first, second]);
   r.pc.close();
 });
+
+test("gap C: a vote the closed room starts through the recreated room does not hold the process once both rooms close", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-t51c-recreate-vote-"));
+  const hold = setInterval(() => undefined, 1000);
+  try {
+    const old = room(dir, 5000, [...board().members, { id: "c", name: "Cy" }]);
+    void old.pc.director.resolve(kase(75));
+    await until(() => old.pc.session().some((c) => c.stage === "asking-owners" && c.waitingFor.length === 2), "open");
+    const cardId = old.pc.session()[0]!.id;
+    old.pc.close();
+    const fresh = room(dir, 5000, [...board().members, { id: "c", name: "Cy" }]);
+    fresh.pc.pick("a", cardId, "live");
+    fresh.pc.pick("b", cardId, "change");
+    await until(() => fresh.pc.session().some((c) => c.id === cardId && c.stage === "vote"), "the vote opens in the new room");
+    fresh.pc.close();
+    assert.equal(old.pc.refTimers(), 0);
+    assert.equal(fresh.pc.refTimers(), 0);
+  } finally {
+    clearInterval(hold);
+  }
+});

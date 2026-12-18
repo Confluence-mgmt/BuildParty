@@ -427,10 +427,12 @@ export class PartyConflicts {
   }
 
   /**
-   * The party's agents closed: nobody is asked any more, but nothing is
-   * decided for them either. Open questions are dropped unanswered, so an
-   * open case ends on the timeout (the Director's pick, undoable), never as
-   * a made-up owner answer or vote.
+   * The party's agents closed: nothing is decided for the friends. Open
+   * questions stay open, never answered for anyone. If the room is
+   * recreated in this process, the new party takes them over (its friends
+   * see the card and answer it; T-51c). With no new room, the case ends on
+   * its timeout (the Director's pick, undoable), never as a made-up owner
+   * answer or vote.
    */
   close(): void {
     this.closed = true;
@@ -745,6 +747,8 @@ export class PartyConflicts {
       };
       w.vote = { voters: voters.filter((m) => this.isMember(m)), picks, done };
       timer = setTimeout(done, ms);
+      // A closed party's vote (asked through the recreated room) never holds the process either.
+      if (this.closed) timer.unref();
       this.voteTimers.add(timer);
       signal?.addEventListener("abort", done, { once: true });
       if (w.vote.voters.length === 0) return done();
