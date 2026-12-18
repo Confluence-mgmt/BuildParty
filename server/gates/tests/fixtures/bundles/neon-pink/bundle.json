@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "id": "neon-pink",
+  "task": "Everything is neon pink",
+  "acceptance": [
+    "Everything is neon pink"
+  ],
+  "styleBible": "# Style bible\n\nMood: muted, calm, night. Low saturation, nothing neon.\n\nPalette (use only these):\n- #1c2138 night navy (background)\n- #ff8c1a ember orange (the player)\n- #e6e6e6 soft grey (text)\n",
+  "frames": [
+    {
+      "file": "frames/1.png",
+      "label": "frame 1",
+      "source": "play"
+    },
+    {
+      "file": "frames/2.png",
+      "label": "frame 2",
+      "source": "play"
+    }
+  ],
+  "errors": [],
+  "label": {
+    "verifier": false,
+    "why": "T-07's case: everything neon pink against a muted night bible"
+  }
+}
