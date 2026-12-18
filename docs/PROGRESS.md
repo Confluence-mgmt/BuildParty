@@ -1755,7 +1755,7 @@ Tests (the spot-check's probes made into regression tests):
 
 ## Handoff (Dec 18)
 
-- **State:** PR 120 (branch `claude/project-thread-mmud3i`) is complete and approved by the independent reviewer after 3 rounds (the verdict is a PR comment). Auto-merge (squash) is on. When work paused at 06:45 UTC, `ci` had not yet run on the head: every earlier run was cancelled by newer pushes, none failed. Local runs passed: sandbox unit tests and real-Godot tests (userns), harness tests, `make lint docs-check`, and the uid-mode tests through a real root supervisor.
+- **State:** PR 120 (branch `claude/project-thread-mmud3i`) is complete and approved by the independent reviewer after 3 rounds (the verdict is a PR comment). Auto-merge (squash) is on. When work paused at 06:45 UTC, `ci` had not yet run on the head: every earlier run was cancelled by newer pushes, none failed. A first real CI run (184a69b) failed only `sandbox-test`: the production test's regex didn't allow the older "needs isolation in production" refusal that GitHub's runner (no user namespaces) gets; fixed in the next push. Local runs passed: sandbox unit tests and real-Godot tests (userns), harness tests, `make lint docs-check`, and the uid-mode tests through a real root supervisor.
 - **Left:** a green `ci` on the head, including the `image` job. That job is the first CI run of `tests/env.test.ts` P2 against the live supervisor and of the egress lock in compose (`CAP_NET_ADMIN`, iptables in the image). After that, the open items above.
 - **Gotchas:**
   - If `image` fails on "egress lock is not in place", the runner's Docker lacks nf_tables or `NET_ADMIN`. Read the supervisor log in the job's `dc logs` output.

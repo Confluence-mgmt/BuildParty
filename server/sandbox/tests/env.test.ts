@@ -77,7 +77,8 @@ test("production: a run with the host network (a game server) is refused outside
     const out = r.stdout + r.stderr;
     // userns may be missing here (then BP_SANDBOX=userns throws its own error, also a refusal).
     assert.ok(!/STARTED/.test(out), `${JSON.stringify(env)}: a game server started without the egress lock: ${out}`);
-    if (env.BP_SANDBOX !== "userns" || !/not available/.test(out)) assert.match(out, /REFUSED .*needs the image's supervisor/, out);
+    // Without user namespaces (GitHub's runner) auto-detect lands on "off", which production already refuses for every kind.
+    if (env.BP_SANDBOX !== "userns" || !/not available/.test(out)) assert.match(out, /REFUSED .*(needs the image's supervisor|needs isolation in production)/, out);
     // Editor runs have no network: production still starts them in off mode (this check refuses only game servers).
     if (env.BP_SANDBOX === "off") assert.match(out, /IMPORT-OK/, out);
   }
