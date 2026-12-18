@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -13,6 +14,7 @@ FEATURES = [
     "party", "board", "buddies", "director", "realize", "harness", "gates",
     "live-world", "hot-reload", "call-outs", "persistence", "accounts",
     "gallery", "remix", "safety", "usage", "assets", "observability", "backups",
+    "docs-process",
 ]
 SECTIONS = ["What it does", "How it works", "How to test it", "Limits", "Borrowed from"]
 
@@ -41,6 +43,10 @@ class DocsIndexTest(unittest.TestCase):
                 continue
             if r in subs.get(r.parent, set()):
                 continue
+            # T-49b: docs/progress/*.md are indexed by the generated PROGRESS.md
+            # (linked above); scripts/docs/docs.mjs check enforces that.
+            if r.parent == (DOCS / "progress").resolve():
+                continue
             missing.append(md.relative_to(ROOT).as_posix())
         self.assertEqual(
             missing, [],
@@ -56,6 +62,15 @@ class DocsIndexTest(unittest.TestCase):
                 if not p.exists():
                     broken.append(f"{md.relative_to(ROOT)} -> {p}")
         self.assertEqual(broken, [])
+
+
+class DocsCheckTest(unittest.TestCase):
+    def test_docs_check_passes(self) -> None:
+        # T-49b: indexes sorted and complete, PROGRESS.md generated from
+        # docs/progress/ (scripts/docs/docs.mjs check; fix: make docs-fix).
+        r = subprocess.run(["node", str(ROOT / "scripts/docs/docs.mjs"), "check"],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
 class FeaturePagesTest(unittest.TestCase):

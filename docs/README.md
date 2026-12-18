@@ -9,7 +9,7 @@ documentation.
 ## Start here
 
 - [spec.md](spec.md): the product spec, source of truth
-- [PROGRESS.md](PROGRESS.md): what is done, in progress and next
+- [PROGRESS.md](PROGRESS.md): what is done, in progress and next (generated from [progress/](progress/), one file per task)
 - [architecture.md](architecture.md): one-page system map, netcode decision, lane disagreements
 - [launch.md](launch.md): launch plan; "Needs Mike" lists every Mike-only item
 - [spend-log.md](spend-log.md): every paid live run, against the $200 line
@@ -25,12 +25,14 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [Buddies](features/buddies.md)
 - [Call-outs](features/call-outs.md)
 - [Director](features/director.md)
+- [Docs process](features/docs-process.md)
 - [Engines](features/engines.md)
 - [Gallery](features/gallery.md)
 - [Gates](features/gates.md)
 - [Harness](features/harness.md)
 - [Hot reload](features/hot-reload.md)
 - [Kits](features/kits.md)
+- [Merge queue and lane disagreements](features/merge-queue.md)
 - [Live world](features/live-world.md)
 - [Observability](features/observability.md)
 - [Party](features/party.md)

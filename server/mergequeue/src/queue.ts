@@ -25,7 +25,7 @@ import { createWorkerCopy, listFiles, treeHash } from "../../harness/src/workspa
 import type { GateName, GateReport } from "../../harness/src/types.ts";
 import { classify } from "../../livereload/src/classify.ts";
 import { diffGames } from "../../livereload/src/diff.ts";
-import type { Change, ConflictCase, FileMap, ItemState, MergeQueueOptions, Outcome, QueueItemView, QueueView } from "./types.ts";
+import type { Change, ConflictCase, FileMap, ItemState, MergeQueueOptions, Outcome, Parked, QueueItemView, QueueView } from "./types.ts";
 
 interface Item {
   change: Change;
@@ -40,6 +40,8 @@ interface Item {
   replaced?: boolean;
   /** A Director case in progress (the item is not a head meanwhile). */
   deciding?: Promise<void>;
+  /** The files of its open Director case: other changes touching them wait too (T-51). */
+  caseFiles?: string[];
   /** The Director's decision, valid while the moved files still have the bytes it saw. */
   resolved?: { files: FileMap; seen: FileMap };
   resolve: (o: Outcome) => void;
@@ -193,6 +195,35 @@ export class MergeQueue {
     return p;
   }
 
+  /**
+   * T-51: brings a parked version back (one-tap undo, or a recovered loser)
+   * as a new change. It goes through the rebase and the gates like any
+   * change; a file someone changed after the decision is merged or decided
+   * again, never overwritten.
+   */
+  restore(p: Parked, opts: { id?: string; title?: string; kind?: Change["kind"] } = {}): Promise<Outcome> {
+    // Its own base (the winner's bytes at decision time): a file that moved
+    // since rebases like any change, so a later friend's edit is never overwritten.
+    const base: FileMap = new Map([...p.files.keys()].map((f) => [f, p.base?.has(f) ? p.base.get(f)! : readOrNull(join(this.o.liveDir, f))]));
+    // Nothing to bring back (e.g. the decision's winner is not live yet): refuse, so an undo stays undoable.
+    if ([...p.files].every(([f, want]) => eq(readOrNull(join(this.o.liveDir, f)), want))) {
+      const outcome: Outcome = { status: "rejected", reason: "nothing to bring back yet: the game already has this version (is the decision live?)" };
+      return Promise.resolve(outcome);
+    }
+    return this.enqueue({
+      id: opts.id ?? `${p.taskId}-restore-${p.id}`,
+      laneId: p.laneId,
+      ...(p.ownerId ? { ownerId: p.ownerId } : {}),
+      title: opts.title ?? `bring back "${p.title}"`,
+      kind: opts.kind ?? "feature",
+      acceptance: [],
+      baseVersion: this.version,
+      files: new Map(p.files),
+      base,
+      resolvedBy: `restored from ${p.id} (decision ${p.decisionId})`,
+    });
+  }
+
   /** Resolves when nothing is queued or merging. */
   idle(): Promise<void> {
     if (!this.running && this.items.length === 0) return Promise.resolve();
@@ -263,14 +294,17 @@ export class MergeQueue {
 
   /** One round; false when it only waited (not counted in the ETA average). */
   private async round(): Promise<boolean> {
-    // Items in a Director case wait aside; the rest of the queue goes on.
-    const order = this.ordered().filter((i) => !i.deciding);
+    // Items in a Director case wait aside, and so does any change touching the
+    // files of an open case (both sides pause until it is decided); the rest goes on.
+    const open = this.items.flatMap((i) => (i.deciding ? (i.caseFiles ?? []) : []));
+    const order = this.ordered().filter((i) => !i.deciding && ![...i.change.files.keys()].some((f) => open.some((g) => pathsOverlap(f, g))));
     const head = order[0];
     if (!head) {
       // Everything waits on the Director: sleep until a case ends or a new change arrives.
       await new Promise<void>((r) => {
         this.wake = r;
-        void Promise.race(this.items.map((i) => i.deciding)).then(() => r());
+        // Only open cases (an item paused behind a case has no promise of its own).
+        void Promise.race(this.items.flatMap((i) => (i.deciding ? [i.deciding] : []))).then(() => r());
       });
       this.wake = undefined;
       return false;
@@ -515,9 +549,15 @@ export class MergeQueue {
       change: { id: c.id, laneId: c.laneId, ownerId: c.ownerId, title: c.title },
       live: { id: other!.id, laneId: other!.laneId, ownerId: other!.ownerId, title: other!.title },
       files: moved.map((f) => ({ path: f, base: c.base.get(f) ?? null, live: seen.get(f) ?? null, change: c.files.get(f) ?? null })),
+      changeFiles: new Map(c.files),
+      changeBase: new Map(c.base),
+      liveVersion: this.version,
     };
     it.state = "director";
-    const timeoutMs = this.o.directorTimeoutMs ?? 15 * 60_000;
+    it.caseFiles = moved;
+    // Never give up before the resolver's own (host) timeout has run out.
+    const most = this.o.director.maxDecisionMs?.();
+    const timeoutMs = Math.max(this.o.directorTimeoutMs ?? 15 * 60_000, most === undefined ? 0 : most + 60_000);
     let timer: NodeJS.Timeout | undefined;
     const timedOut = new Promise<"timeout">((r) => {
       // Not unref'd: a pending Director case is real work the process waits for.
@@ -534,7 +574,11 @@ export class MergeQueue {
           it.resolved = { files, seen };
           this.log(`director merged ${c.id} with ${other!.id}: ${res.reason}`);
         } else if (res.winner === "live") {
-          this.settle([it], { status: "conflict-lost", winner: other!.id, reason: res.reason });
+          // T-51: a change only leaves the queue as lost with a decision record and a parked copy.
+          const d = res.decision;
+          const parkedId = d?.parked.find((id) => id === d.undo) ?? d?.parked[0];
+          if (!d || !parkedId) return void rework(`the Director kept "${other!.title}" without recording a decision; redo the change on ${this.version}`);
+          this.settle([it], { status: "conflict-lost", winner: other!.id, reason: res.reason, decisionId: d.id, parkedId });
         } else {
           c.resolvedBy = res.reason;
           // Only the files of this case are taken over; any other file applies cleanly.
@@ -548,6 +592,7 @@ export class MergeQueue {
       .finally(() => {
         clearTimeout(timer);
         delete it.deciding;
+        delete it.caseFiles;
         if (it.state === "director") it.state = "waiting";
         this.emit();
         void this.kick();

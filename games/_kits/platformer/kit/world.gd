@@ -35,7 +35,7 @@ func _ready() -> void:
 	_setup_camera()
 	Net.spawn_players(PLAYER, players, _setup_player)
 	Net.connected.connect(func(id: int) -> void: note = "connected as %d" % id)
-	Net.connection_failed.connect(func(reason: String) -> void: note = "could not join: " + reason)
+	Net.connection_failed.connect(func(reason: String) -> void: note = Net.failure_text(reason))
 	Net.disconnected.connect(func() -> void: note = "server gone")
 	# T-21: point at a thing and say what's wrong (C, or a long-press on a phone).
 	if not Net.wants_server():

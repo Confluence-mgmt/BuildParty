@@ -16,13 +16,11 @@ export function viewFor(board: BoardState, me: string, extra: Partial<PartyView>
 export function renderParty(opts: { board?: BoardState; me?: string; layout?: "phone" | "desktop"; view?: Partial<PartyView> } = {}) {
   const board = opts.board ?? demoBoard();
   const send = vi.fn<(msg: ClientMessage) => void>();
-  const utils = render(
-    <PartyScreen
-      view={viewFor(board, opts.me ?? "m1", opts.view)}
-      send={send}
-      layout={opts.layout ?? "desktop"}
-      inviteUrl="http://localhost/join/tok1"
-    />,
+  const screenFor = (view?: Partial<PartyView>) => (
+    <PartyScreen view={viewFor(board, opts.me ?? "m1", view)} send={send} layout={opts.layout ?? "desktop"} inviteUrl="http://localhost/join/tok1" />
   );
-  return { ...utils, send, board };
+  const utils = render(screenFor(opts.view));
+  /** Renders again with a new view (same board, me and layout). */
+  const update = (next: { view?: Partial<PartyView> }) => utils.rerender(screenFor(next.view));
+  return { ...utils, send, board, update };
 }

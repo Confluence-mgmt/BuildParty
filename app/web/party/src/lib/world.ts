@@ -20,6 +20,9 @@ export function worldLink(
 ): string {
   const q = new URLSearchParams({ server: worldSocketUrl(game, page), token: game.token });
   if (who?.name) q.set("name", who.name);
+  // T-24e: the game asks this party page for a fresh world ticket before every join and retry
+  // (serveWorldTickets); the one in `server` only stands in when the page does not answer.
+  if (game.url.startsWith("/play/")) q.set("fresh", "1");
   // T-26: the party's own game, built for the web at the base the world runs; the Reload
   // addon reads `base` to catch up on live patches and to move to the next base on a restart.
   if (game.web?.startsWith("/party-worlds/")) {
@@ -27,4 +30,28 @@ export function worldLink(
     return `${game.web}?${q.toString()}`;
   }
   return `/worlds/${encodeURIComponent(game.gameSlug)}/index.html?${q.toString()}`;
+}
+
+/** T-24e: a URL without its `ticket` query parameter (world tickets change every minute; the world does not). */
+export function withoutTicket(url: string): string {
+  const q = url.indexOf("?");
+  if (q < 0) return url;
+  const hash = url.indexOf("#", q);
+  const query = url.slice(q + 1, hash < 0 ? undefined : hash);
+  const kept = query.split("&").filter((p) => p && p.split("=")[0] !== "ticket");
+  return url.slice(0, q) + (kept.length ? `?${kept.join("&")}` : "") + (hash < 0 ? "" : url.slice(hash));
+}
+
+/** T-24e: the same world link, whatever ticket each one carries (also inside its encoded `server`). */
+export function sameWorldLink(a: string, b: string): boolean {
+  const norm = (u: string) => {
+    const base = withoutTicket(u);
+    const q = base.indexOf("?");
+    if (q < 0) return base;
+    const params = new URLSearchParams(base.slice(q + 1));
+    const server = params.get("server");
+    if (server !== null) params.set("server", withoutTicket(server));
+    return `${base.slice(0, q)}?${params.toString()}`;
+  };
+  return norm(a) === norm(b);
 }

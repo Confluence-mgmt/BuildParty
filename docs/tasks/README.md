@@ -1,7 +1,7 @@
 # Task files
 
 One file per task. A worker reads `docs/PROGRESS.md`, then its task file,
-and does nothing outside it. Template:
+and does nothing outside it. Progress notes go in `docs/progress/T-xx.md`. Template:
 
 ```markdown
 # T-xx: title
@@ -19,7 +19,8 @@ The `Allowed protected paths:` line is read by `.claude/hooks/guard.py`.
 
 ## Index
 
-Every new task file adds a line here, or `ci` fails (`tests/test_docs.py`).
+Every new task file adds a line here in sorted position (never at the end),
+or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 
 - [T-01-scaffold.md](T-01-scaffold.md): T-01: Scaffold the repo
 - [T-02-godot-ci.md](T-02-godot-ci.md): T-02: Godot headless CI
@@ -55,6 +56,7 @@ Every new task file adds a line here, or `ci` fails (`tests/test_docs.py`).
 - [T-24b-kit-worlds.md](T-24b-kit-worlds.md): T-24b: persistent worlds on the multiplayer kits
 - [T-24c-arena-flake.md](T-24c-arena-flake.md): T-24c: fix the flaky arena save test, and harden call-out tests
 - [T-24d-ticket-identity.md](T-24d-ticket-identity.md): T-24d: game servers derive member identity from the world ticket, never from the client
+- [T-24e-join-reliability.md](T-24e-join-reliability.md): T-24e: join reliability, short-lived world tickets, limiter gaps
 - [T-25-assets.md](T-25-assets.md): T-25: asset router (2D first) and real style frames
 - [T-26-world-e2e.md](T-26-world-e2e.md): T-26: M3 integration: three friends build live, end to end
 - [T-26b-secrets.md](T-26b-secrets.md): T-26b: game processes never see app secrets, plus four small fixes
@@ -77,4 +79,6 @@ Every new task file adds a line here, or `ci` fails (`tests/test_docs.py`).
 - [T-43-onboarding.md](T-43-onboarding.md): T-43: onboarding and first-run polish
 - [T-48-usage-not-budget.md](T-48-usage-not-budget.md): T-48: show usage, not budget (no money talk to players)
 - [T-49-docs-rule.md](T-49-docs-rule.md): T-49: make "document everything" a repo rule
+- [T-49b-docs-indexes.md](T-49b-docs-indexes.md): T-49b: conflict-free docs indexes and a fast docs check
+- [T-51-lane-disagreements.md](T-51-lane-disagreements.md): T-51: lane disagreements follow the spec (owners, then leader or vote)
 - [T-52-asset-catalog.md](T-52-asset-catalog.md): T-52: free asset catalog + search and import tools (library first, no keys)
