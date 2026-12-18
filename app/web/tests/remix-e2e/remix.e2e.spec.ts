@@ -31,6 +31,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test, type Browser, type BrowserContext, type CDPSession, type Frame, type Page } from "@playwright/test";
 
+/** Realize votes: most questions are the "Group vote"; the art style is UI-3's hidden style vote ("Pick a look"). */
+const REALIZE_VOTE = /^(Group vote|Pick a look)$/;
+const REALIZE_PICK_A = /^(Vote a|Pick style a): /;
+
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
 const OUT = resolve("test-results/remix-e2e");
@@ -251,19 +255,19 @@ async function realizeAndApprove(people: Person[]) {
   for (const p of people) await expect(p.page.getByTestId("phase-banner")).toContainText("Realize together", { timeout: 60_000 });
   for (let i = 0; i < 12; i++) {
     await tab(host, "Board");
-    const vote = host.page.getByRole("region", { name: "Group vote" });
+    const vote = host.page.getByRole("region", { name: REALIZE_VOTE });
     const approve = host.page.getByRole("region", { name: /Approve the plan/ });
     await expect(vote.or(approve)).toBeVisible({ timeout: 60_000 });
     if (await approve.isVisible()) break;
     const question = (await vote.locator(".question").innerText()).trim();
     for (const p of people) {
       await tab(p, "Board");
-      const v = p.page.getByRole("region", { name: "Group vote" });
+      const v = p.page.getByRole("region", { name: REALIZE_VOTE });
       if (!(await v.isVisible())) continue;
       if ((await v.locator(".question").innerText()).trim() !== question) continue;
-      await v.getByRole("button", { name: /^Vote a: / }).click();
+      await v.getByRole("button", { name: REALIZE_PICK_A }).click();
     }
-    await expect(host.page.getByRole("region", { name: "Group vote" }).locator(".question").filter({ hasText: question })).toHaveCount(0, { timeout: 30_000 });
+    await expect(host.page.getByRole("region", { name: REALIZE_VOTE }).locator(".question").filter({ hasText: question })).toHaveCount(0, { timeout: 30_000 });
   }
   await shot(host, "plan");
   for (const p of people) {
