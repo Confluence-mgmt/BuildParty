@@ -69,5 +69,5 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0054c-code-first-reviewer.md](0054c-code-first-reviewer.md): 0054c: code decides first, the reviewer judges per criterion
 - [0061-ui-design-system.md](0061-ui-design-system.md): 0061: design system and the Party Room shell
 - [0061b-room-codes-and-quick-replies.md](0061b-room-codes-and-quick-replies.md): 0061b: room codes and buddy quick replies
-- [0065-play-stage-save-points.md](0065-play-stage-save-points.md): 0065: play-first stage, save points and world toasts (UI-5)
 - [0061f-landing-gallery.md](0061f-landing-gallery.md): 0061f: landing, gallery shelves, "% loved" and "friends played"
+- [0065-play-stage-save-points.md](0065-play-stage-save-points.md): 0065: play-first stage, save points and world toasts (UI-5)
