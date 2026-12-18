@@ -327,6 +327,17 @@ test("review round 2: only a .bin never used as a picture skips the check; .tga,
     assert.equal(r.pass, false, what);
     assert.ok(r.issues.some((i) => i.field === field), `${what}: ${JSON.stringify(r.issues)}`);
   }
+  // A .bin another model loads as a picture (same folder, another folder, other case) is not a part either.
+  const k = { "m/a.gltf": gl({ buffers: [{ uri: "t.bin" }] }), "m/t.bin": ktx2 };
+  for (const [what, extra] of [
+    ["same folder", { "m/b.gltf": gl({ images: [{ uri: "t.bin" }] }) }],
+    ["other folder", { "n/b.gltf": gl({ images: [{ uri: "../m/t.bin" }] }) }],
+    ["other case", { "m/b.gltf": gl({ images: [{ uri: "T.BIN" }] }) }],
+  ] as const) {
+    const r = await checks(new FakeSafetyClassifier([])).run(game({ ...k, ...extra }));
+    assert.equal(r.pass, false, what);
+    assert.ok(r.issues.some((i) => i.field === "m/t.bin"), `${what}: ${JSON.stringify(r.issues)}`);
+  }
   // A real mesh buffer still passes.
   const ok = await checks(new FakeSafetyClassifier([])).run(game({ "m/a.gltf": gl({ buffers: [{ uri: "a.bin" }] }), "m/a.bin": Buffer.from([0, 1, 2, 3]) }));
   assert.equal(ok.pass, true, JSON.stringify(ok.issues));

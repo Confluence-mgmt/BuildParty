@@ -104,7 +104,8 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   picture files it loads by uri are checked as ordinary files; its title,
   author and licence words go to the text check. A file it loads is
   skipped only when it is a `.bin` loaded as a buffer (never as a
-  picture) and its bytes are neither a picture nor text; anything else a
+  picture by any model in the game, any case) and its bytes are neither a
+  picture nor text; anything else a
   uri names (a script, a `.tga`, a `.res`, a KTX2 picture) is read as an
   ordinary file, so unreadable ones are still refused. Decision
   [0052c](../decisions/0052c-models-and-hash-bound-licences.md).

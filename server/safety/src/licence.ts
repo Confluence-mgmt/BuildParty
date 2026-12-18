@@ -265,6 +265,20 @@ export function licenceReport(files: string[], read: (path: string) => Buffer | 
     }
   }
 
+  // Files any model in the game loads as a picture (lower case: case-insensitive file systems).
+  const pictures = new Set<string>();
+  for (const f of files) {
+    if (!MODEL_EXT.test(f)) continue;
+    const b = read(f);
+    const m = b ? readModel(b) : undefined;
+    if (!m?.ok) continue;
+    const dir = f.includes("/") ? f.slice(0, f.lastIndexOf("/") + 1) : "";
+    for (const u of m.imageUris) {
+      const p = normal(dir + u);
+      if (p) pictures.add(p.toLowerCase());
+    }
+  }
+
   // 3. Every 3D model: sidecar, then a manifest line by hash, then its own metadata, else unknown.
   for (const f of files) {
     // Uploads are class C whatever they hold (raised below).
@@ -278,11 +292,10 @@ export function licenceReport(files: string[], read: (path: string) => Buffer | 
     }
     const dir = f.includes("/") ? f.slice(0, f.lastIndexOf("/") + 1) : "";
     // Only buffers (a .gltf's .bin) go with the model; pictures it loads are files the content check reads.
-    // Only .bin files the model loads as buffers and never as a picture (an image uri is checked as a file).
-    const pics = new Set(m.imageUris.map((u) => normal(dir + u)));
+    // Only .bin files the model loads as buffers and no model in the game loads as a picture (an image uri is checked as a file).
     const own = m.bufferUris
       .map((u) => normal(dir + u))
-      .filter((p): p is string => !!p && fileSet.has(p) && /\.bin$/i.test(p) && !pics.has(p));
+      .filter((p): p is string => !!p && fileSet.has(p) && /\.bin$/i.test(p) && !pictures.has(p.toLowerCase()));
     const sc = sidecars.get(f);
     const line = lineBySha.get(hashOf(f)!);
     if (sc) {
