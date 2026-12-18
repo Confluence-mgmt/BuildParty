@@ -1,0 +1,12 @@
+{
+  "id": "plat-fix-stomp",
+  "base": "platformer",
+  "kind": "bugfix",
+  "mechanic": true,
+  "request": "jumping on the little critters doesn't squish them anymore, I just bounce off and get hurt",
+  "acceptance": [
+    { "text": "Landing on a critter from above kills it", "evidence": "demo" },
+    { "text": "The stomp does not cost the hero a heart", "evidence": "demo" }
+  ],
+  "origin": "T-08c fixture P-03 (critter stomp), as a bug fix"
+}

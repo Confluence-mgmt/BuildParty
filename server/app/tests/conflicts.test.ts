@@ -361,17 +361,23 @@ test("closing the party's agents mid-case decides nothing for the friends: the c
     live: { id: `l${i}`, laneId: "y", ownerId: "a", title: "Faster" },
     files: [{ path: "p.gd", base: b("1"), live: b("2"), change: b("3") }],
   });
-  const open = pc.director.resolve(kase(1));
-  await until(() => pc.session().some((c) => c.stage === "asking-owners" && c.waitingFor.length === 2), "both owners asked");
-  pc.close();
-  // A case that opens after close is not decided for anyone either.
-  const late = pc.director.resolve(kase(2));
-  const [r1, r2] = await Promise.all([open, late]);
-  for (const r of [r1, r2]) {
-    assert.equal(r.decision?.by, "timeout", JSON.stringify(r.decision?.by));
-    assert.equal(r.decision?.undoable, true);
+  // T-51c: close unrefs the case timers (a stopping server never waits on them); this test keeps its own loop alive.
+  const hold = setInterval(() => undefined, 1000);
+  try {
+    const open = pc.director.resolve(kase(1));
+    await until(() => pc.session().some((c) => c.stage === "asking-owners" && c.waitingFor.length === 2), "both owners asked");
+    pc.close();
+    // A case that opens after close is not decided for anyone either.
+    const late = pc.director.resolve(kase(2));
+    const [r1, r2] = await Promise.all([open, late]);
+    for (const r of [r1, r2]) {
+      assert.equal(r.decision?.by, "timeout", JSON.stringify(r.decision?.by));
+      assert.equal(r.decision?.undoable, true);
+    }
+    assert.ok(!pc.decisions().some((d) => d.by === "owners" || d.by === "vote"));
+  } finally {
+    clearInterval(hold);
   }
-  assert.ok(!pc.decisions().some((d) => d.by === "owners" || d.by === "vote"));
 });
 
 test("a vote whose case already closed ends at once with no votes", async () => {

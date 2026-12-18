@@ -1,0 +1,13 @@
+diff --git a/kit/drone.gd b/kit/drone.gd
+index 4aafa56..6c2a597 100644
+--- a/kit/drone.gd
++++ b/kit/drone.gd
+@@ -5,7 +5,7 @@ extends Node3D
+ 
+ const KitUtil := preload("res://addons/bp_kit/kit_util.gd")
+ const CHASE_RANGE := 22.0
+-const SPEED := 6.0
++const SPEED := 3.0  # half the old 6.0: friends can get away
+ const HOVER := 2.2
+ const HIT_RANGE := 1.6
+ const HIT_COOLDOWN := 1.0

@@ -1,0 +1,56 @@
+diff --git a/scripts/game_manager.gd b/scripts/game_manager.gd
+index 2f312cf..19afb60 100644
+--- a/scripts/game_manager.gd
++++ b/scripts/game_manager.gd
+@@ -49,6 +49,8 @@ func _unhandled_input(event: InputEvent) -> void:
+ 		return
+ 	if event.is_action_pressed("ui_cancel"):
+ 		_open_pause()
++	elif event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Z:
++		level.undo()
+ 	elif event.is_action_pressed("restart"):
+ 		GameFlow.goto("game")   # reload the current level
+ 	elif event.is_action_pressed("camera_toggle"):
+diff --git a/scripts/level.gd b/scripts/level.gd
+index d59b8e4..614cd81 100644
+--- a/scripts/level.gd
++++ b/scripts/level.gd
+@@ -64,6 +64,8 @@ var _stars := {}           # Vector2i -> star vis (uncollected)
+ var _star_total := 0       # stars the level started with
+ var _stars_collected := 0
+ var _won := false
++## Undo (Z): one snapshot of every grid entity's cell per player step.
++var _history: Array = []
+ var _lost := false
+ 
+ func build(map_lines: Array, grid_ref: Grid, tick_manager: TickManager) -> void:
+@@ -159,6 +161,29 @@ func _set_plate_texture(p: Dictionary) -> void:
+ ## Try to move `entity` one cell in `dir`. Handles walls, bounds, and pushing.
+ ## Returns true if the entity actually moved.
+ func try_move(entity: GridEntity, dir: Vector2i) -> bool:
++	if entity == player:
++		var snap := {}
++		for cell in _entities:
++			snap[_entities[cell]] = cell
++		var moved := _try_move(entity, dir)
++		if moved:
++			_history.append(snap)
++		return moved
++	return _try_move(entity, dir)
++
++## Take back the player's last step (and any crate it pushed).
++func undo() -> bool:
++	if _history.is_empty():
++		return false
++	var snap: Dictionary = _history.pop_back()
++	_entities.clear()
++	for e in snap:
++		if is_instance_valid(e):
++			e.set_cell(snap[e])
++			_entities[snap[e]] = e
++	return true
++
++func _try_move(entity: GridEntity, dir: Vector2i) -> bool:
+ 	var target: Vector2i = entity.grid_pos + dir
+ 	if not grid.in_bounds(target) or _walls.has(target):
+ 		return false

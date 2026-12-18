@@ -1,0 +1,11 @@
+{
+  "id": "grid-enemy-slower",
+  "base": "grid-puzzle",
+  "kind": "tuning",
+  "mechanic": true,
+  "request": "The Chase is too hard, the red guy should only step every third move instead of every other one",
+  "acceptance": [
+    { "text": "In The Chase the enemy steps once for every three player moves", "evidence": "demo" }
+  ],
+  "origin": "batch 6 crate-doors style (tuning)"
+}
