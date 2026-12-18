@@ -261,6 +261,14 @@ export class LiveReload {
         }
         return args;
       },
+      // T-26c: the sandboxed server sees only its own party's packs, patch list and snapshot folder.
+      dirs: (partyId) => {
+        const work = join(this.o.workDir, partyId);
+        const packs = join(this.o.patchDir, partyId);
+        const snaps = join(work, "snapshots");
+        for (const d of [work, packs, snaps]) mkdirSync(d, { recursive: true });
+        return { read: [work, packs], write: [snaps] };
+      },
     };
   }
 

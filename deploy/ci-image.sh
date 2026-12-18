@@ -24,10 +24,12 @@ echo "== smoke"
 BP_PARTY_FILE=$party deploy/smoke.sh "$BASE"
 
 echo "== runs as non-root"
-# Only the init process (docker-init, from compose `init: true`) may be root.
+# Only the init process (docker-init, from compose `init: true`) and the T-26c
+# sandbox supervisor (and the unshare it waits on for each party game run) may be root.
 dc top app
 root_procs=$(dc top app | awk 'NR==1 { for (i = 1; i <= NF; i++) if ($i == "UID") c = i; next }
-  c && ($c == "root" || $c == "0")' | grep -v docker-init || true)
+  c && ($c == "root" || $c == "0")' | grep -v -e docker-init -e 'sandbox/src/supervisor.ts' -e 'unshare --mount --pid' || true)
+[ "$(dc top app | grep -c 'sandbox/src/supervisor.ts')" -ge 1 ] || { echo "FAIL: the sandbox supervisor is not running" >&2; dc logs --no-color app | grep -i sandbox >&2 || true; exit 1; }
 [ -n "$(dc top app | head -1 | grep -w UID)" ] || { echo "FAIL: no UID column in compose top" >&2; exit 1; }
 if [ -n "$root_procs" ]; then echo "FAIL: processes running as root:" >&2; echo "$root_procs" >&2; exit 1; fi
 dc top app | awk 'NR>1' | grep -q node || { echo "FAIL: no node process found" >&2; exit 1; }
@@ -40,6 +42,9 @@ dc exec -T -u node app sh -c 'BP_CI_OUT=/tmp/roblox-smoke /app/tools/roblox/chec
 
 echo "== game worlds: 2 parties, 2 separate worlds (T-22)"
 deploy/worlds-check.sh
+
+echo "== party game code is isolated from the app (T-26c)"
+deploy/isolation-check.sh
 
 echo "== restart keeps the data volume"
 dc restart app

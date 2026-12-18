@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
 import type { AuditEntry, ContentLevel, PartyLevelApi, Policy, QueueGame, SafetyApi } from "../net/safety";
 import { HttpError } from "../net/safety";
+import "./home/home.css";
 
 const LEVELS: { id: ContentLevel; label: string }[] = [
   { id: "everyone", label: "Everyone" },
@@ -12,13 +13,18 @@ function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** /admin (T-31): reported and hidden games, with hide, restore, unpublish and ban; the audit log below. Admin accounts only. */
+/**
+ * /admin (T-31, restyled by UI-6, spec 4.12): the queue on the left, the open case on the
+ * right with one action row (restore, hide, unpublish, ban), the audit log below. Admin accounts only.
+ */
 export function AdminPage({ api }: { api: SafetyApi }) {
   const [queue, setQueue] = useState<{ threshold: number; games: QueueGame[] }>();
   const [audit, setAudit] = useState<{ entries: AuditEntry[]; intact: boolean }>();
   const [denied, setDenied] = useState<string>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  // UI-6: the case open on the right (the first in the queue until you pick one).
+  const [picked, setPicked] = useState<string>();
 
   const load = useCallback(async () => {
     try {
@@ -57,10 +63,15 @@ export function AdminPage({ api }: { api: SafetyApi }) {
     );
   if (!queue) return <div className="page narrow">{error ? <p role="alert" className="notice notice-error">{error}</p> : <p>Loading…</p>}</div>;
 
+  const stateLabel = (g: QueueGame) => (g.state === "hidden" && g.autoHidden ? "hidden by reports" : g.state);
+  const current = queue.games.find((g) => g.gameId === picked) ?? queue.games[0];
+
   return (
-    <div className="page narrow admin">
+    <div className="page admin admin-v2">
       <h1>Moderation</h1>
-      <p className="hint">Games that people reported, or that are hidden. {queue.threshold} different reporters hide a game until you look at it.</p>
+      <p className="hint">
+        Games that people reported, or that are hidden. {queue.threshold} different reporters hide a game until you look at it. · <a href="/admin/health">Server health</a>
+      </p>
       {error && (
         <p role="alert" className="notice notice-error">
           {error}
@@ -69,20 +80,33 @@ export function AdminPage({ api }: { api: SafetyApi }) {
       {queue.games.length === 0 ? (
         <p className="notice">Nothing to review.</p>
       ) : (
-        <ul className="admin-queue">
-          {queue.games.map((g) => (
-            <li key={g.gameId} className="card admin-game" aria-label={g.title}>
+        <div className="admin-split">
+          <ul className="admin-queue" aria-label="Queue" data-testid="admin-queue">
+            {queue.games.map((g) => (
+              <li key={g.gameId} aria-label={g.title} className={g.gameId === current?.gameId ? "picked" : undefined}>
+                <button type="button" className="admin-pick" aria-pressed={g.gameId === current?.gameId} onClick={() => setPicked(g.gameId)}>
+                  <strong>{g.title}</strong>
+                  <span className={`badge state-${g.state}`}>{stateLabel(g)}</span>
+                  <span className="hint">
+                    {g.reporters} reporter{g.reporters === 1 ? "" : "s"}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {current && (
+            <section className="card admin-case" aria-label={`Case: ${current.title}`} data-testid="admin-case">
               <div className="row">
-                <strong>{g.title}</strong>
-                <span className={`badge state-${g.state}`}>{g.state === "hidden" && g.autoHidden ? "hidden by reports" : g.state}</span>
+                <h2>{current.title}</h2>
+                <span className={`badge state-${current.state}`}>{stateLabel(current)}</span>
               </div>
-              <div className="hint">
-                {g.reporters} reporter{g.reporters === 1 ? "" : "s"}
-                {Object.entries(g.reasons).length > 0 && ` · ${Object.entries(g.reasons).map(([r, n]) => `${r} ×${n}`).join(", ")}`}
-              </div>
-              {g.reports.length > 0 && (
-                <ul className="admin-reports">
-                  {g.reports.map((r, i) => (
+              <p className="hint">
+                {current.gameId} · {current.reporters} reporter{current.reporters === 1 ? "" : "s"}
+                {Object.entries(current.reasons).length > 0 && ` · ${Object.entries(current.reasons).map(([r, n]) => `${r} ×${n}`).join(", ")}`}
+              </p>
+              {current.reports.length > 0 && (
+                <ul className="admin-reports" aria-label="Reports">
+                  {current.reports.map((r, i) => (
                     <li key={i}>
                       <em>{r.reason}</em>
                       {r.text && `: ${r.text}`}
@@ -90,36 +114,39 @@ export function AdminPage({ api }: { api: SafetyApi }) {
                   ))}
                 </ul>
               )}
-              <div className="actions">
-                {g.state !== "hidden" && (
-                  <button type="button" className="secondary" disabled={busy} onClick={() => run(() => api.act(g.gameId, "hide"))}>
-                    Hide
-                  </button>
-                )}
-                {g.state !== "visible" && (
-                  <button type="button" className="secondary" disabled={busy} onClick={() => run(() => api.act(g.gameId, "restore"))}>
+              <p className="hint">
+                <a href={`/gallery/${encodeURIComponent(current.gameId)}`}>Open the game page</a>
+              </p>
+              <div className="actions admin-actions" role="group" aria-label="Actions">
+                {current.state !== "visible" && (
+                  <button type="button" disabled={busy} onClick={() => run(() => api.act(current.gameId, "restore"))}>
                     Restore
                   </button>
                 )}
-                {g.state !== "unpublished" && (
-                  <button type="button" className="danger" disabled={busy} onClick={() => run(() => api.act(g.gameId, "unpublish"))}>
+                {current.state !== "hidden" && (
+                  <button type="button" className="secondary" disabled={busy} onClick={() => run(() => api.act(current.gameId, "hide"))}>
+                    Hide
+                  </button>
+                )}
+                {current.state !== "unpublished" && (
+                  <button type="button" className="danger" disabled={busy} onClick={() => run(() => api.act(current.gameId, "unpublish"))}>
                     Unpublish
                   </button>
                 )}
-                {g.ownerAccountIds
-                  .filter((id) => !g.ownersBanned.includes(id))
+                {current.ownerAccountIds
+                  .filter((id) => !current.ownersBanned.includes(id))
                   .map((id) => (
-                    <button key={id} type="button" className="danger" disabled={busy} onClick={() => run(() => api.ban(id, `from the queue: ${g.title}`))}>
+                    <button key={id} type="button" className="danger" disabled={busy} onClick={() => run(() => api.ban(id, `from the queue: ${current.title}`))}>
                       Ban {id} from publishing
                     </button>
                   ))}
               </div>
-            </li>
-          ))}
-        </ul>
+            </section>
+          )}
+        </div>
       )}
       {audit && (
-        <section className="section" aria-label="Audit log">
+        <section className="section admin-audit" aria-label="Audit log">
           <h2>Audit log</h2>
           {!audit.intact && (
             <p role="alert" className="notice notice-error">

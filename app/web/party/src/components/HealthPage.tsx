@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Health, HealthApi } from "../net/health";
 import { HttpError } from "../net/safety";
+import "./home/home.css";
 
 /** 1.5 GB, 820 MB, 12 KB. */
 export function bytes(n: number): string {

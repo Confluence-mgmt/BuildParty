@@ -24,6 +24,12 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	# T-15f: where the critters are, every frame (the e2e reads and clicks in one step from this,
+	# so a walking critter is at most a frame or two from where the click lands).
+	if OS.has_feature("web"):
+		var w := DisplayServer.window_get_size()
+		var aim := {"window": [w.x, w.y], "critters_at": _critters_at()}
+		JavaScriptBridge.eval("window.__bpCritters = %s;" % JSON.stringify(JSON.stringify(aim)))
 	_since += delta
 	if _since < 0.2:
 		return
@@ -60,7 +66,6 @@ func _snapshot() -> Dictionary:
 		instances["player_speed"].append(c.get("SPEED"))
 		instances["jump_velocity"].append(c.get("JUMP_VELOCITY"))
 	var critters := 0
-	var on_screen: Variant = null
 	var picker := get_tree().root.find_child("Callout", true, false)
 	if picker != null and picker.has_signal(&"picked") and not picker.is_connected(&"picked", _on_picked):
 		picker.connect(&"picked", _on_picked)
@@ -69,14 +74,6 @@ func _snapshot() -> Dictionary:
 		if s != null and _extends(s, "critter.gd"):
 			critters += 1
 			instances["critter_speed"].append(_constants(s).get("SPEED"))
-			# Where a live critter is on this player's screen, in window pixels (to click it for a call-out).
-			if on_screen == null and picker != null and not n.get("dead") and picker.has_method("screen_pos_of"):
-				# Its sprite's centre, inside its body (its origin is at its feet, on the block below).
-				var body: Variant = n.get("sprite")
-				var at: Variant = picker.screen_pos_of(body if body is CanvasItem else n)
-				if at is Vector2:
-					var w: Vector2 = get_viewport().get_screen_transform() * (at as Vector2)
-					on_screen = [snappedf(w.x, 0.1), snappedf(w.y, 0.1), str(n.get_meta(&"bp_id", ""))]
 	var tuning := {}
 	for k in instances:
 		if not instances[k].is_empty():
@@ -85,11 +82,29 @@ func _snapshot() -> Dictionary:
 	return {
 		"t": Time.get_ticks_msec(), "mode": Net.mode(), "me": Net.my_id(),
 		"version": v, "overlay": Reload.overlay_text() if has_node("/root/Reload") else "",
-		"players": players, "tuning": tuning, "instances": instances, "critters": critters, "critter_on_screen": on_screen,
+		"players": players, "tuning": tuning, "instances": instances, "critters": critters, "critters_at": _critters_at(),
 		# The call-out picker's state: in call-out mode, and how many picks it sent (to tell a missed click from a lost message).
 		"callout": {"active": bool(picker.get("active")), "sent": _picks} if picker != null else {},
 		"window": [DisplayServer.window_get_size().x, DisplayServer.window_get_size().y],
 	}
+
+
+## Every live critter's click point in window pixels, on or off screen: [x, y, bp_id].
+## T-15f: not the picker's screen_pos_of, which counts points up to its pick radius past the
+## edge as on screen; the e2e decides what a click can reach (probe-check.ts critterTarget).
+## The centre of its body (its collision shape): the node's and the sprite's origin is at its
+## feet, on the block or spike below, where a click picks that instead.
+func _critters_at() -> Array:
+	var out := []
+	for n in get_tree().get_nodes_in_group(&"kit_freezable"):
+		var s: Script = n.get_script()
+		if s == null or not _extends(s, "critter.gd") or n.get("dead") or not (n as CanvasItem).is_visible_in_tree():
+			continue
+		var shape: Variant = n.get_node_or_null("CollisionShape2D")
+		var item: CanvasItem = shape if shape is CanvasItem else n
+		var w: Vector2 = get_viewport().get_screen_transform() * item.get_global_transform_with_canvas().origin
+		out.append([snappedf(w.x, 0.1), snappedf(w.y, 0.1), str(n.get_meta(&"bp_id", ""))])
+	return out
 
 
 ## The one value every instance has, or null when any differs.

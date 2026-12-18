@@ -1,8 +1,11 @@
 /**
  * T-26b lint: every place the server code starts Godot must give it the
- * allowlisted env from godotEnv() (server/gamehost/src/godot-env.ts). Node's
+ * allowlisted env from godotEnv() (server/sandbox/src/godot-env.ts). Node's
  * spawn and execFile pass the whole process.env when no env is given, so both
  * a missing env and one built from process.env fail.
+ * T-26c: and no server code starts Godot itself any more: every run of party
+ * code goes through runGodot() (server/sandbox), its own uid and namespaces.
+ * A spawn of Godot anywhere but server/sandbox/src is a finding, whatever its env.
  *
  * A Godot spawn is a spawn/execFile call (sync or not) whose command mentions
  * godot (a variable, `this.o.godot`, ...) or is a launch spec's `spec.cmd`,
@@ -98,12 +101,23 @@ export function lintSource(file: string, text: string): SpawnFinding[] {
     if (KNOWN[file] && cmd === KNOWN[file]!.cmd) continue;
     const line = src.slice(0, m.index!).split("\n").length;
     const call = `${m[1]}(${cmd}, ...)`;
-    if (/process\.env/.test(args)) out.push({ file, line, call, problem: "passes process.env to Godot (use godotEnv())" });
-    else if (!/\benv\s*:/.test(args)) out.push({ file, line, call, problem: "starts Godot without an env, so it inherits process.env (use godotEnv())" });
-    else if (!/godotEnv|genv|godotEnvFor|\benv\.env\b/.test(args)) out.push({ file, line, call, problem: "starts Godot with an env that is not from godotEnv()" });
+    // T-26c: the launcher itself is the one place that may start Godot.
+    if (LAUNCHER.test(file)) continue;
+    if (/process\.env/.test(args)) out.push({ file, line, call, problem: "passes process.env to Godot (use runGodot() from server/sandbox with godotEnv())" });
+    else out.push({ file, line, call, problem: "starts Godot directly, outside the sandbox (use runGodot() from server/sandbox)" });
+  }
+  // T-26c: runGodot gets its env from godotEnv(), never the app's.
+  for (const m of LAUNCHER.test(file) ? [] : src.matchAll(/\brunGodot\s*\(/g)) {
+    const args = argsAt(src, m.index! + m[0].length - 1);
+    const line = src.slice(0, m.index!).split("\n").length;
+    if (/process\.env/.test(args)) out.push({ file, line, call: "runGodot(...)", problem: "passes process.env to party code (use godotEnv())" });
+    else if (!/\benv\b/.test(args)) out.push({ file, line, call: "runGodot(...)", problem: "runGodot without an env from godotEnv()" });
   }
   return out;
 }
+
+/** server/sandbox/src: the launcher (run.ts, the supervisor) starts the jail, and so Godot. */
+const LAUNCHER = /^server\/sandbox\/src\//;
 
 function tsFiles(dir: string, out: string[] = []): string[] {
   for (const ent of readdirSync(dir, { withFileTypes: true })) {
