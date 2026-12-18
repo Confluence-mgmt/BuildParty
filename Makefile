@@ -88,8 +88,8 @@ engines-test:
 # on every place under games/_roblox/, then the Roblox adapter's conformance
 # runtime checks and its own tests on the real tools. The CI `roblox` job.
 roblox-test:
-	test -d server/harness/node_modules || (cd server/harness && npm ci --no-audit --no-fund --loglevel=error)
-	test -d server/engines/node_modules || (cd server/engines && npm ci --no-audit --no-fund --loglevel=error)
+	for d in server/harness server/gates server/flow server/gamehost server/livereload server/mergequeue server/engines; do \
+	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
 	export BP_ROBLOX_BIN=$$(tools/roblox/install.sh) && \
 	  for g in games/_roblox/*/; do test -f $$g/default.project.json || continue; tools/roblox/check.sh $$g || exit 1; done && \
 	  cd server/engines && npm run test:roblox
