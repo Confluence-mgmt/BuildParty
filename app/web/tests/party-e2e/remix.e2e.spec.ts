@@ -36,14 +36,14 @@ test("remix a published game: gallery, Remix, lobby with the original's pitch, t
   await page.screenshot({ path: `${SHOTS}/31-remix-lobby-gus-phone.png`, fullPage: true });
 
   // Ideate: the Director opens with the original as the base pitch and asks what to change.
-  await page.getByRole("tab", { name: "Party" }).click();
+  await page.getByTestId("tab-party").click();
   await page.getByRole("button", { name: "Start ideate" }).click();
-  await page.getByRole("tab", { name: "Board" }).click();
+  await page.getByTestId("tab-stage").click();
   await expect(page.getByRole("article", { name: "Remix: Crate Quest" })).toContainText(PITCH, { timeout: 30_000 });
-  await expect(page.getByRole("banner", { name: "Phase" })).toContainText("Remix: tell your buddy what to change");
+  await expect(page.getByTestId("phase-banner")).toContainText("Remix: tell your buddy what to change");
   await page.screenshot({ path: `${SHOTS}/32-remix-ideate-gus-phone.png`, fullPage: true });
   // The Director's own line, in the Party tab's status list.
-  await page.getByRole("tab", { name: "Party" }).click();
+  await page.getByTestId("tab-party").click();
   await expect(page.getByText(/Here's what this game is: "Crate Quest".*What do you want to change\?/)).toBeVisible();
 
   // The original now counts one remix.
