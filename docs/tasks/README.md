@@ -90,3 +90,4 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-52b-licence-enforcement.md](T-52b-licence-enforcement.md): T-52b: licence enforcement at publish and remix + bring your own assets
 - [T-54c.md](T-54c.md): T-54c: "code decides" reviewer, calibrated on eval data
 - [UI-1-design-system.md](UI-1-design-system.md): UI-1: design system + Party Room shell
+- [UI-3-board-style-vote.md](UI-3-board-style-vote.md): UI-3: Board + style vote (hidden, timed votes)
