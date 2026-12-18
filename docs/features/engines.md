@@ -32,9 +32,10 @@ file, with no Roblox account or Studio.
   harness sandbox (no network). A `project` step first refuses symlinks and
   any `$path` or built file outside the game folder, so a place never
   carries another folder's files. The build keeps the `.rbxl` only if every
-  script in it is exactly a checked `.lua`/`.luau` file
-  (`verify-place.luau` reopens the place with Lune), so no code ships
-  without lint, types and tests. Tools, pins and the mock layer:
+  script in it is exactly a `.lua`/`.luau` file in the game, the files the
+  lint, analyze and test steps check (`verify-place.luau` reopens the place
+  with Lune; unknown classes fail closed). Export runs every step, and lint
+  always uses BuildParty's Selene config. Tools, pins and the mock layer:
   [tools/roblox/README.md](../../tools/roblox/README.md).
 - Decisions: [0034](../decisions/0034-m5-engines-prelaunch.md),
   [0035](../decisions/0035-roblox-toolchain.md). Tasks:

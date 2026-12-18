@@ -35,6 +35,7 @@ end
 walkMap(serde.decode("json", fs.readFile(sourcemapFile)), "")
 
 local place = roblox.deserializePlace(fs.readFile(placeFile))
+local db = roblox.getReflectionDatabase()
 local actual = {}
 local problems = {}
 local function pathOf(inst): string
@@ -47,7 +48,13 @@ local function pathOf(inst): string
 	return "/" .. table.concat(parts, "/")
 end
 for _, inst in place:GetDescendants() do
-	if inst:IsA("LuaSourceContainer") then
+	-- Fail closed: a class this Lune does not know could be a newer script class.
+	if db:GetClass(inst.ClassName) == nil then
+		table.insert(
+			problems,
+			string.format("%s is a %s, a class the pinned Lune does not know", pathOf(inst), inst.ClassName)
+		)
+	elseif inst:IsA("LuaSourceContainer") then
 		local path = pathOf(inst)
 		if not ALLOWED[inst.ClassName] then
 			table.insert(
@@ -78,7 +85,10 @@ end
 
 for path, sources in actual do
 	if not same(sources, expected[path]) then
-		table.insert(problems, string.format("%s: its Source is not the checked .lua/.luau file", path))
+		table.insert(
+			problems,
+			string.format("%s: its Source is not the checked .lua/.luau file (or the file has CRLF line endings)", path)
+		)
 	end
 end
 for path, sources in expected do

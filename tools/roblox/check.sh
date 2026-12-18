@@ -45,7 +45,9 @@ pick() { # first existing file in the game, else the default
   for f in "$@"; do [ -f "$GAME/$f" ] && { echo "$GAME/$f"; return; }; done
   return 1
 }
-SELENE_CFG=$(pick selene.toml) || SELENE_CFG=$HERE/config/selene.toml
+# Always BuildParty's lint config: a game's own selene.toml could switch lint
+# off. A game's stylua.toml / .stylua.toml may set its own style.
+SELENE_CFG=$HERE/config/selene.toml
 STYLUA_CFG=$(pick stylua.toml .stylua.toml) || STYLUA_CFG=$HERE/config/stylua.toml
 
 # Luau sources: every .lua/.luau file anywhere in the game, hidden and

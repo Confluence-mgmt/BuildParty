@@ -34,8 +34,11 @@ flow) build on these choices.
   (`tools/roblox/verify-place.luau`) and keeps it only if every
   `LuaSourceContainer` is a Script, LocalScript or ModuleScript and, at each
   instance path, the Sources are exactly the `.lua`/`.luau` files the
-  sourcemap lists there. So no code reaches a place without lint, types and
-  tests. (The project step also refuses scripts with no `.lua`/`.luau` file
+  sourcemap lists there, and every class is one the pinned Lune knows
+  (fail closed on newer classes). So every script is exactly a game file
+  that the lint, analyze and test steps check; export runs all steps, and
+  lint always uses BuildParty's Selene config (a game's own could turn it
+  off). (The project step also refuses scripts with no `.lua`/`.luau` file
   early, for a clearer message.)
 - **Every Luau file is checked,** hidden files and `build/` folders
   included, because Rojo builds those in too.

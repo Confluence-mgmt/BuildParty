@@ -112,7 +112,8 @@ export class RobloxAdapter implements EngineAdapter {
     const stage = join(dirname(outDir), `.${basename(outDir)}.tmp-${process.pid}-${Date.now()}`);
     rmSync(stage, { recursive: true, force: true });
     try {
-      const r = await runRobloxCheck(gameDir, join(stage, ".work"), ["build"], { ...this.runOpts(), timeoutMs: opts.timeoutMs });
+      // Every step, not just build: an exported place has passed lint, types and tests.
+      const r = await runRobloxCheck(gameDir, join(stage, ".work"), ROBLOX_STEPS, { ...this.runOpts(), timeoutMs: opts.timeoutMs });
       opts.log?.(r.logTail);
       const place = join(stage, ".work", `${basename(gameDir)}.rbxl`);
       if (!r.ok || !existsSync(place)) return { ok: false, detail: `rojo build failed: ${r.logTail.trim().split("\n").slice(-3).join(" | ")}` };

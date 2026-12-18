@@ -12,7 +12,8 @@ make roblox-test                             # every place + the adapter's tests
 - `tools.lock`: name, version, SHA-256 and URL of each tool and of the
   Roblox type definitions. Bump a line, run `install.sh`, update
   `tools/licenses/tools.json`.
-- `check.sh`: the one script CI, workers and the engine adapter run. It
+- `check.sh`: the one script CI, workers and the engine adapter run. Lint
+  always uses `config/selene.toml` (a game cannot switch it off). It
   always runs a `project` step first (no symlinks; every `$path` and every
   file Rojo builds in stays inside the game) and stops if that fails. The
   build step keeps the `.rbxl` only if `verify-place.luau` finds every
@@ -20,8 +21,7 @@ make roblox-test                             # every place + the adapter's tests
   meta files, `$properties`, models or sync rules; only Script, LocalScript
   and ModuleScript). Step
   results also go to `$BP_CI_OUT/steps.txt`, which the adapter reads. A
-  game's own `selene.toml` and `stylua.toml` (or `.stylua.toml`) win over
-  `config/`. Output (`<name>.rbxl`, `sourcemap.json`) goes to `$BP_CI_OUT`,
+  game's own `stylua.toml` (or `.stylua.toml`) wins over `config/`. Output (`<name>.rbxl`, `sourcemap.json`) goes to `$BP_CI_OUT`,
   default `build/ci/<name>/`.
 - `project-paths.luau`: lists a project's `$path`s and Rojo's file list for
   the project step.
