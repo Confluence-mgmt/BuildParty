@@ -10,7 +10,7 @@ import { httpWorldsApi } from "../net/worlds";
 import { httpPartyLevelApi } from "../net/safety";
 import { httpCalloutsApi } from "../net/callouts";
 import { httpWorldTicket } from "../net/tickets";
-import { serveWorldTickets } from "../lib/worldTickets";
+import { serveWorldTickets, useWorldBackHint } from "../lib/worldTickets";
 import { httpRemixApi } from "../net/remix";
 import { httpBudgetApi } from "../lib/budget";
 import { httpAccountApi } from "../net/account";
@@ -113,6 +113,8 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
     () => (worldsToken ? serveWorldTickets({ partyId, memberId: () => me.current, fetchTicket: httpWorldTicket(partyId, worldsToken) }) : undefined),
     [partyId, worldsToken],
   );
+  // T-20d: when the world comes back (crash restart, rolled-back reload), its game reconnects now.
+  useWorldBackHint(partyId, view.game);
   // T-21: call-outs post with the same token.
   const callouts = useMemo(() => (worldsToken ? httpCalloutsApi(partyId, worldsToken) : undefined), [partyId, worldsToken]);
   // T-31: the host picks the party's content level (host token).

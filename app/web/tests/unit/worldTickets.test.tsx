@@ -1,11 +1,11 @@
 // T-24e: the party page hands its game world a fresh world ticket before
 // every join and retry; the world's link and an open frame keep their URL
 // while only the ticket changes; call-outs match their world whatever ticket.
-import { act, screen, within } from "@testing-library/react";
+import { act, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PartyGame } from "@buildparty/protocol";
-import { readTicketRequest, serveWorldTickets, TICKET_CHANNEL } from "../../party/src/lib/worldTickets";
+import { announceWorldBack, readTicketRequest, serveWorldTickets, TICKET_CHANNEL, useWorldBackHint, worldIsBack } from "../../party/src/lib/worldTickets";
 import { httpWorldTicket } from "../../party/src/net/tickets";
 import { sameWorldLink, withoutTicket, worldLink } from "../../party/src/lib/world";
 import { calloutIsOurs } from "../../party/src/lib/callout";
@@ -138,5 +138,58 @@ describe("T-24e fresh world tickets", () => {
     act(() => r.update({ view: { game: { ...running, url: "/play/p1?ticket=bpt1.three", version: "v2", web: "/party-worlds/p1/0123abcd/v2/index.html" } } }));
     expect(src()).not.toBe(first);
     expect(src()).toContain("ticket%3Dbpt1.three");
+  });
+});
+
+// T-20d: when the party page sees its world come back (after a crash restart
+// or a rolled-back reload), it tells its game to reconnect now instead of
+// waiting out the backoff.
+describe("T-20d world back hint", () => {
+  const game = (o: Partial<PartyGame> = {}): PartyGame => ({ status: "running", url: "/play/p1", version: "v3", gameSlug: "jumpy", token: "t", players: 2, restarts: 0, ...o });
+
+  it("the world is back when it runs again, or runs another version or restart", () => {
+    expect(worldIsBack(game({ status: "crashed" }), game())).toBe(true);
+    expect(worldIsBack(game({ status: "starting" }), game())).toBe(true);
+    expect(worldIsBack(undefined, game())).toBe(true);
+    expect(worldIsBack(game({ version: "v5b" }), game({ version: "v3" })), "a rollback").toBe(true);
+    expect(worldIsBack(game(), game({ restarts: 1 })), "a crash restart seen only as a count").toBe(true);
+    expect(worldIsBack(game(), game({ players: 1 })), "only the player count changed").toBe(false);
+    expect(worldIsBack(game(), game({ status: "crashed" }))).toBe(false);
+    expect(worldIsBack(game(), undefined)).toBe(false);
+  });
+
+  it("tells game tabs (BroadcastChannel) and this page's frames, same origin only, with the party id and nothing else", () => {
+    const tab = new FakeChannel(TICKET_CHANNEL);
+    const heard: unknown[] = [];
+    tab.onmessage = (e) => heard.push(e.data);
+    const frame = { postMessage: vi.fn() };
+    const win = { location: { origin: "http://localhost" }, frames: { length: 1, 0: frame } } as unknown as Window;
+    announceWorldBack("p1", { win, Channel: FakeChannel as unknown as typeof BroadcastChannel });
+    const msg = { type: "bp-world-back", v: 1, party: "p1" };
+    expect(heard).toEqual([msg]);
+    expect(frame.postMessage).toHaveBeenCalledWith(msg, "http://localhost");
+    expect(FakeChannel.all.filter((c) => c !== tab).every((c) => c.closed), "the page's channel is closed after").toBe(true);
+  });
+
+  it("the page announces once per comeback, not on every game update", () => {
+    const announce = vi.fn();
+    const { rerender } = renderHook(({ g }) => useWorldBackHint("p1", g, announce), { initialProps: { g: game({ status: "crashed" }) as PartyGame | undefined } });
+    expect(announce).not.toHaveBeenCalled();
+    rerender({ g: game() });
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledWith("p1");
+    rerender({ g: game({ players: 1 }) });
+    rerender({ g: game({ players: 2 }) });
+    expect(announce).toHaveBeenCalledTimes(1);
+    rerender({ g: game({ version: "v3", restarts: 1 }) });
+    expect(announce).toHaveBeenCalledTimes(2);
+    rerender({ g: undefined });
+    expect(announce).toHaveBeenCalledTimes(2);
+  });
+
+  it("the first game message of a page is not a comeback (the game joins on its own)", () => {
+    const announce = vi.fn();
+    renderHook(() => useWorldBackHint("p1", game(), announce));
+    expect(announce).not.toHaveBeenCalled();
   });
 });

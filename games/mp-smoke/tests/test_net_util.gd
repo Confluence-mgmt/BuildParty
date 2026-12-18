@@ -202,3 +202,61 @@ func test_is_play_url_on() -> void:
 	assert_false(U.is_play_url_on("wss://party.example/other/p1", "party.example", true))
 	assert_false(U.is_play_url_on("wss://party.example/play/", "party.example", true))
 	assert_false(U.is_play_url_on("wss://party.example", "party.example", true))
+
+
+# --- T-20d: reconnect backoff ------------------------------------------------
+
+func test_reconnect_step_doubles_from_half_a_second_to_an_eight_second_cap() -> void:
+	var steps: Array = []
+	for attempt in 7:
+		steps.append(U.reconnect_step(attempt))
+	assert_eq(steps, [0.5, 1.0, 2.0, 4.0, 8.0, 8.0, 8.0])
+
+
+func test_reconnect_delay_is_equal_jitter_within_half_to_full_step() -> void:
+	for attempt in 6:
+		var step := U.reconnect_step(attempt)
+		assert_almost_eq(U.reconnect_delay(attempt, 0.0), step / 2.0, 0.0001)
+		assert_almost_eq(U.reconnect_delay(attempt, 1.0), step, 0.0001)
+		var mid := U.reconnect_delay(attempt, 0.5)
+		assert_true(mid > step / 2.0 and mid < step, "attempt %d: %f" % [attempt, mid])
+
+
+func test_reconnect_delay_after_an_announced_restart_stays_on_the_first_step() -> void:
+	for attempt in [0, 3, 10]:
+		var d := U.reconnect_delay(attempt, 1.0, true)
+		assert_true(d <= U.RECONNECT_FIRST_S and d >= U.RECONNECT_FIRST_S / 2.0, str(d))
+
+
+func test_reconnect_delay_clamps_a_bad_random() -> void:
+	assert_almost_eq(U.reconnect_delay(1, -3.0), 0.5, 0.0001)
+	assert_almost_eq(U.reconnect_delay(1, 7.0), 1.0, 0.0001)
+
+
+func test_reconnect_schedule_fits_the_limit() -> void:
+	# The worst case (every wait the full step) still gets several tries in 60 s.
+	var t := 0.0
+	var tries := 0
+	while true:
+		t += U.reconnect_delay(tries, 1.0)
+		if t > U.RECONNECT_LIMIT_S:
+			break
+		tries += 1
+	assert_true(tries >= 8, "only %d tries in %d s" % [tries, U.RECONNECT_LIMIT_S])
+
+
+func test_reconnect_limit_from_the_command_line_tests_only() -> void:
+	assert_eq(U.reconnect_limit({}), U.RECONNECT_LIMIT_S)
+	assert_eq(U.reconnect_limit({"reconnect-limit": "6"}), 6.0)
+	assert_eq(U.reconnect_limit({"reconnect-limit": "0"}), 1.0)
+	assert_eq(U.reconnect_limit({"reconnect-limit": "9999"}), 600.0)
+	assert_eq(U.reconnect_limit({"reconnect-limit": "soon"}), U.RECONNECT_LIMIT_S)
+
+
+func test_a_goodbye_reason_says_whether_to_reconnect() -> void:
+	# The server says goodbye before it closes on purpose: never reconnect then.
+	assert_false(U.reconnects_after_bye("replaced by a new connection"))
+	assert_false(U.reconnects_after_bye("world closed"))
+	assert_false(U.reconnects_after_bye("kicked"))
+	# No goodbye: the world went away (a crash, a restart, a dead network).
+	assert_true(U.reconnects_after_bye(""))

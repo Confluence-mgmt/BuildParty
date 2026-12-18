@@ -1,3 +1,6 @@
+import { useEffect, useRef } from "react";
+import type { PartyGame } from "@buildparty/protocol";
+
 /**
  * T-24e: the party page hands its game world a fresh world ticket right before
  * every join and every retry. World tickets last two minutes, so the one in
@@ -79,4 +82,61 @@ export function serveWorldTickets(o: ServeOptions): () => void {
     win.removeEventListener("message", onMessage);
     channel?.close();
   };
+}
+
+/**
+ * T-20d: "the world is back, reconnect now" (after a crash restart or a
+ * rolled-back reload). The game's Net otherwise waits out its backoff (up to
+ * 8 s between tries); this hint makes it try at once. Discord's gateway sends
+ * the same kind of hint (op 7 Reconnect). The message is
+ * {type: "bp-world-back", v: 1, party}: the party id only, nothing secret.
+ * It goes the ways the game asks for tickets: the BroadcastChannel (game tabs
+ * of this site) and this page's own frames ("Play here"), same origin only.
+ */
+export interface WorldBack {
+  type: "bp-world-back";
+  v: 1;
+  party: string;
+}
+
+/** True when `next` is the world running again after `prev`: from not running, or on another version or restart count. */
+export function worldIsBack(prev: PartyGame | undefined, next: PartyGame | undefined): boolean {
+  if (!next || next.status !== "running") return false;
+  if (!prev || prev.status !== "running") return true;
+  return prev.version !== next.version || prev.restarts !== next.restarts;
+}
+
+export function announceWorldBack(partyId: string, o: { win?: Window; Channel?: typeof BroadcastChannel } = {}): void {
+  const win = o.win ?? window;
+  const msg: WorldBack = { type: "bp-world-back", v: 1, party: partyId };
+  const Channel = o.Channel ?? (typeof BroadcastChannel !== "undefined" ? BroadcastChannel : undefined);
+  if (Channel) {
+    const ch = new Channel(TICKET_CHANNEL);
+    ch.postMessage(msg);
+    ch.close();
+  }
+  // window.frames: this page's iframes; the target origin keeps it to same-origin ones.
+  for (let i = 0; i < win.frames.length; i++) {
+    try {
+      win.frames[i]?.postMessage(msg, win.location.origin);
+    } catch {
+      /* a frame that went away */
+    }
+  }
+}
+
+/**
+ * Announces the world back once per comeback, as the party's `game` message
+ * changes. The page's first game message is not a comeback: a game that
+ * opens then joins on its own.
+ */
+export function useWorldBackHint(partyId: string, game: PartyGame | undefined, announce: (partyId: string) => void = (p) => announceWorldBack(p)): void {
+  const prev = useRef<{ game: PartyGame | undefined } | undefined>(undefined);
+  useEffect(() => {
+    const before = prev.current;
+    prev.current = { game };
+    if (before && worldIsBack(before.game, game)) announce(partyId);
+    // announce is a stable default in the page; tests pass their own.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [partyId, game]);
 }
