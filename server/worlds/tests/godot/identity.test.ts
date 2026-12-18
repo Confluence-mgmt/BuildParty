@@ -157,7 +157,8 @@ for (const g of GAMES) {
           const st = top(s1);
           const ea = st && g.saved(st, "m-sam-a");
           const eb = st && g.saved(st, "m-sam-b");
-          return !!ea && !!eb && dist(g.pos(ea), g.pos(eb)) > g.apart;
+          // T-15d: clear by more than the drift a rejoin may add, so the check after it is sound.
+          return !!ea && !!eb && dist(g.pos(ea), g.pos(eb)) > g.apart + g.drift;
         }, 60000);
         await killAll(a.c, b.c);
         await new Promise((r) => setTimeout(r, 2500)); // two more autosaves with both gone
