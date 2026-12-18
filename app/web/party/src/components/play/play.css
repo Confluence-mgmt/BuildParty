@@ -67,6 +67,7 @@
 
 /* Save points (SavePointTimeline is UI-1's; this is its section). */
 .save-points-section .hint { margin-top: var(--s2); }
+.save-point-play { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--s2); color: var(--brand-text); font-weight: 600; font-size: var(--fs-15); }
 .rewind { display: grid; gap: var(--s3); }
 .rewind p { margin: 0; }
 .rewind-changes { display: grid; gap: 4px; padding-left: var(--s4); list-style: disc; }

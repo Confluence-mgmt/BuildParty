@@ -8,6 +8,8 @@ export interface SavePoint {
   seatIndex?: number;
   /** "8 min ago". */
   ago: string;
+  /** UI-5: this save point's own play link (T-16's frozen build). */
+  href?: string;
 }
 
 export interface SavePointTimelineProps {
@@ -29,6 +31,11 @@ export function SavePointTimeline({ points, current, onRewind }: SavePointTimeli
           <span className="save-point-text">
             v{p.version} · {p.label} · {p.by} · {p.ago}
           </span>
+          {p.href && (
+            <a className="save-point-play" href={p.href} target="_blank" rel="noopener" data-testid={`save-play-${p.version}`}>
+              Play v{p.version}
+            </a>
+          )}
           {p.version === current ? (
             <span className="save-point-now">Now</span>
           ) : (

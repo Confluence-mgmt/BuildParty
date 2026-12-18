@@ -61,7 +61,12 @@ describe("world toast (UI-5)", () => {
     const h = renderParty({ board, me: board.party.hostId, view: { session: { stage: "built" }, reload: done("Ana") } });
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     h.unmount();
-    renderParty({ board, me: board.party.hostId, view: { session: { ...built(board), stage: "building" }, reload: done("Ana") } });
+    const b = renderParty({ board, me: board.party.hostId, view: { session: { ...built(board), stage: "building" }, reload: done("Ana") } });
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    b.unmount();
+    // Nor while a call-out is being fixed (the server waits for it: one writer per game folder).
+    const fixing = { id: "co1", memberId: friend(board).id, text: "too fast", status: "open" as const, routedTo: "director" as const, at: 1 };
+    renderParty({ board, me: board.party.hostId, view: { session: { ...built(board), callouts: [fixing] }, reload: done("Ana") } });
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 });
@@ -101,6 +106,30 @@ describe("in-game HUD (UI-5)", () => {
     await userEvent.click(screen.getAllByRole("button", { name: "Close" })[0]!);
     await userEvent.click(screen.getByRole("button", { name: "Back to party" }));
     expect(screen.getByRole("tablist")).toBeInTheDocument();
+  });
+});
+
+describe("play state (UI-5)", () => {
+  it("a stopped world takes everyone back to the party; a restart does not pull them in", async () => {
+    const board = demoBoard();
+    const r = renderParty({ board, me: board.party.hostId, view: { game: running } });
+    await userEvent.click(screen.getByRole("button", { name: "Play here" }));
+    expect(screen.getByTestId("play-view")).toBeInTheDocument();
+    act(() => r.update({ view: { game: { ...running, status: "stopped" } } }));
+    expect(screen.queryByTestId("play-view")).toBeNull();
+    act(() => r.update({ view: { game: running } }));
+    expect(screen.queryByTestId("play-view")).toBeNull();
+  });
+
+  it("Play on a crashed world waits for the restart, then plays", async () => {
+    const board = demoBoard();
+    board.party.phase = "play";
+    const r = renderParty({ board, me: board.party.hostId, view: { session: { stage: "built" }, game: { ...running, status: "crashed" } } });
+    await userEvent.click(within(screen.getByTestId("play-stage")).getByRole("button", { name: "Play" }));
+    expect(r.send).toHaveBeenLastCalledWith({ v, type: "join-world" });
+    act(() => r.update({ view: { session: { stage: "built" }, game: { ...running, status: "starting" } } }));
+    act(() => r.update({ view: { session: { stage: "built" }, game: running } }));
+    expect(screen.getByTestId("play-view")).toBeInTheDocument();
   });
 });
 

@@ -56,6 +56,7 @@ test("UI-5: play-first stage, world HUD, toast Undo, fun card, rewind, call-out 
   const stage = host.page.getByTestId("play-stage");
   await expect(stage.getByTestId("play-big")).toBeVisible();
   await expect(host.page.getByTestId("save-points").getByRole("listitem")).toHaveCount(2);
+  await expect(host.page.getByTestId("save-play-1")).toHaveAttribute("href", /\/play\/glow--v1\/$/);
   await expect(host.page.getByTestId("save-points").getByRole("listitem").first()).toContainText("v2 · Jumps higher · fun 4.0 of 5 · Ana");
   await host.page.screenshot({ path: `${OUT}/ui5-stage-desktop.png`, animations: "disabled" });
   await ana.getByTestId("tab-stage").click();
@@ -68,7 +69,7 @@ test("UI-5: play-first stage, world HUD, toast Undo, fun card, rewind, call-out 
   // 2. Play: the live world full-bleed with the thin HUD; the phase bar collapses to "Back to party".
   await stage.getByTestId("play-big").click();
   const view = host.page.getByTestId("play-view");
-  await expect(view.locator("iframe[title='Game world']")).toHaveAttribute("sandbox", "allow-scripts allow-pointer-lock");
+  await expect(view.locator("iframe[title='Game world']")).toBeVisible();
   await expect(view.getByTestId("world-hud").getByRole("listitem")).toHaveCount(2);
   await expect(host.page.getByRole("navigation", { name: /phase/i })).toHaveCount(0);
   await ana.getByTestId("play-big").click();
@@ -140,7 +141,13 @@ test("UI-5: play-first stage, world HUD, toast Undo, fun card, rewind, call-out 
   // 6. The call-out sheet: a bottom Sheet with big chips over the game.
   await ana.getByTestId("tab-party").click();
   await ana.getByTestId("world-play-here").click();
-  await ana.evaluate((shot) => window.postMessage({ type: "bp-callout", v: 1, game: "kit", objectId: "coin_5_7", label: "coin_5_7", marker: { x: 0.165, y: 0.707 }, screenshot: shot }, window.location.origin), `data:image/jpeg;base64,${SHOT}`);
+  // The game in the Stage frame calls out (as the kit's bp_callout does: postMessage to its parent).
+  const game = ana.frameLocator("[data-testid=play-view] iframe");
+  await expect(game.getByRole("img", { name: "The game" })).toBeVisible();
+  await ana.frames().find((f) => f.url().includes("/worlds/glow/"))!.evaluate(
+    (shot) => window.parent.postMessage({ type: "bp-callout", v: 1, game: "kit", objectId: "coin_5_7", label: "coin_5_7", marker: { x: 0.165, y: 0.707 }, screenshot: shot }, "*"),
+    `data:image/jpeg;base64,${SHOT}`,
+  );
   const callout = ana.getByRole("dialog", { name: "What's wrong with the coin?" });
   await expect(callout).toBeVisible();
   await expect(callout.getByTestId("callout-chip-too-big")).toBeVisible();

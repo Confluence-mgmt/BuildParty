@@ -458,7 +458,7 @@ describe("UI-5: the fun card and save points", () => {
     const r = await pt.submit("m1", 3, "", ["too-easy"], true);
     assert.ok(r.ok, r.note);
     assert.equal(party.last("m1"), CHANGE_QUESTION, "the buddy asks the next question in chat");
-    assert.equal(pt.history().versions[0].notes.length, 0, "nothing recorded yet");
+    assert.deepEqual(pt.history().versions[0].notes.map((n) => [n.fun, n.tags, n.text]), [[3, ["too-easy"], ""]], "score and tags kept; the words come from chat");
     await pt.hear("m1", "add a second level");
     await pt.hear("m1", "yes");
     const n = pt.history().versions[0].notes[0];
@@ -504,5 +504,40 @@ describe("UI-5: the fun card and save points", () => {
     assert.ok(pt.rollback("m1", 1).ok);
     assert.equal(JSON.stringify(pt.history().versions.map((v) => v.notes)), before, "notes untouched");
     assert.equal(model.calls.length, calls, "no model call");
+  });
+
+  it("'Say more' keeps the score and tags when time runs out before the chat answer", async () => {
+    const { pt, party, tick } = setup();
+    await pt.start("m1");
+    await pt.end("m1");
+    await pt.submit("m1", 2, "", ["too-hard"], true);
+    for (const m of ["m2", "m3"]) await pt.submit(m, 4, "");
+    tick(61_000);
+    await pt.tick();
+    const n = pt.history().versions[0].notes.find((x) => x.memberId === "m1");
+    assert.deepEqual([n?.fun, n?.tags, n?.text], [2, ["too-hard"], ""]);
+    assert.equal(party.said.filter((x) => x.memberId === "m1" && x.text === CHANGE_QUESTION).length, 1);
+  });
+
+  it("'Say more' during play is refused without changing anything; tags picked early survive into the questions", async () => {
+    const { pt } = setup();
+    await pt.start("m1");
+    const r = await pt.submit("m2", 3, "", ["confusing"], true);
+    assert.equal(r.ok, false);
+    await pt.end("m1");
+    await pt.hear("m2", "3");
+    await pt.hear("m2", "skip");
+    assert.equal(pt.history().versions[0].notes.find((x) => x.memberId === "m2")?.tags, undefined, "the refused more left no tags");
+  });
+
+  it("'Say more' while the buddy waits for the OK to share is refused (the typed note is kept)", async () => {
+    const { pt } = setup();
+    await pt.start("m1");
+    await pt.end("m1");
+    await pt.hear("m1", "4");
+    await pt.hear("m1", "more coins");
+    const r = await pt.submit("m1", 4, "", [], true);
+    assert.equal(r.ok, false);
+    assert.match(r.note!, /OK to share/);
   });
 });

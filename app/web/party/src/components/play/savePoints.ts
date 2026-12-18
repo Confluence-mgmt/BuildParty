@@ -2,6 +2,7 @@
 import type { BoardState, Session } from "@buildparty/protocol";
 import type { SavePoint } from "../ui";
 import { seatIndexOf } from "../../lib/seatColour";
+import { partyServerUrl } from "../../net/config";
 
 export type Version = NonNullable<Session["versions"]>[number];
 
@@ -36,6 +37,8 @@ export function savePoints(board: BoardState, versions: Version[], now = Date.no
     by: byName(board, v),
     seatIndex: seatIndexOf(board, v.by),
     ago: ago(v.at, now),
+    // T-16: every version keeps its own play link (a path on the party server).
+    href: new URL(v.playUrl, `${partyServerUrl()}/`).href,
   }));
 }
 
@@ -60,6 +63,8 @@ export function rewindChanges(versions: Version[], target: number): { direction:
 export function canRewind(board: BoardState, me: string | undefined, session: Session | undefined): boolean {
   if (!me || me !== board.party.hostId || !session?.versions?.length) return false;
   if (["approved", "building", "revising"].includes(session.stage) || session.build?.status === "running") return false;
+  // The server also waits while a call-out is being fixed (one writer per game folder).
+  if (session.callouts?.some((c) => c.status === "open")) return false;
   return !["playing", "feedback", "proposing"].includes(session.playtest?.stage ?? "");
 }
 

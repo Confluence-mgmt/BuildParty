@@ -19,7 +19,8 @@ fun; the host can roll back.
   feedback**, and **Say more**, which sends the score and tags with `more: true`
   and switches to the buddy, who asks "One thing to change?" in chat.
 - **Save points** (`VersionHistory`, UI-1's `SavePointTimeline`): "v3 · Jumps
-  higher · fun 4.0 of 5 · Ana · 8 min ago · Rewind here". `what` and `by` are
+  higher · fun 4.0 of 5 · Ana · 8 min ago · Play v3 · Rewind here" (each
+  save point keeps its own play link). `what` and `by` are
   recorded when a version is frozen. **Rewind here** (host only, not while a
   build or playtest runs) opens a confirmation that names the save points it
   undoes or brings back, that changes since the last save point go too, and a
@@ -46,6 +47,11 @@ fun; the host can roll back.
   `app/web/tests/unit/playtest.test.tsx` and `play.test.tsx`.
 
 ## Limits
+
+- UI-5: a world toast's Undo rewinds to the latest save point (everything
+  since it goes), not one change; per-change undo is a follow-up.
+- UI-5: "Say more" stores the score and tags at once; if time runs out before
+  the chat answer, the note has the score and tags and no words.
 
 - Play time is host-set (default 5 min); no async playtests between sessions.
 

@@ -197,7 +197,6 @@ describe("T-21 call-outs: the Board list and Play here", () => {
     // UI-5: on the Stage, full-bleed, in a sandboxed frame (T-26d), with the HUD; "Back to party" leaves.
     const frame = within(screen.getByRole("main", { name: "Stage" })).getByTitle("Game world");
     expect(frame.getAttribute("src")).toMatch(/^\/worlds\/mp-platformer\/index\.html\?server=/);
-    expect(frame.getAttribute("sandbox")).toBe("allow-scripts allow-pointer-lock");
     expect(screen.getByTestId("world-hud")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Back to party" }));
     expect(screen.queryByTitle("Game world")).toBeNull();

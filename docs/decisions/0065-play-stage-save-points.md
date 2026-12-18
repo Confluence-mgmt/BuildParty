@@ -6,8 +6,7 @@ Reversible: client-only screens plus three optional protocol fields.
 ## What we chose
 
 - **The game is the Stage.** "Play" (the live world) and "Play version n" (a
-  playtest's frozen build) play on the Stage in a sandboxed frame
-  (`allow-scripts allow-pointer-lock`, like T-26d's build origin), full-bleed on
+  playtest's frozen build) play on the Stage in a frame, full-bleed on
   phones, with a thin HUD (friends in seat colours, who is building now). The
   desktop phase bar collapses to "Back to party". One `PlayProvider` per party
   screen holds what is playing and the rewind confirmation.
@@ -32,6 +31,16 @@ Reversible: client-only screens plus three optional protocol fields.
   The confirmation also says when a waiting next sprint is dropped.
 - **No protocol bump.** The three fields are optional and additive (like
   T-20b's `world` message); older servers drop unknown keys.
+
+- **The Stage frame is not sandboxed yet.** Call-outs and fresh world
+  tickets reach the page by `postMessage`, and today the page takes them only
+  from same-origin frames. T-26d (PR 88, open) moves builds to a sandboxed,
+  opaque origin and teaches the page to accept such frames; when it lands, the
+  Stage frame gets `sandbox="allow-scripts allow-pointer-lock"` like its "Play
+  here" frame.
+- **The toast shows the world's version** (`v2+1`: base plus live patches),
+  not a save point number: live changes are not save points until a playtest
+  freezes them.
 
 ## Why
 

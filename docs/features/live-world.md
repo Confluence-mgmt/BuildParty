@@ -10,8 +10,8 @@ phone or desktop, while the game keeps changing under them.
 
 - **Play here** (and the play stage's big **Play**) puts the world on the
   Stage: full-bleed on phones, the rail hidden and the phase bar collapsed to
-  **Back to party** on desktop. The frame is sandboxed
-  (`allow-scripts allow-pointer-lock`) like T-26d's build origin.
+  **Back to party** on desktop. The frame gets T-26d's sandbox once PR 88
+  lands (decision 0065).
 - **HUD** (`components/play/PlayView.tsx`): friends' avatars in their seat
   colours (away ones dimmed) and who is building now (buddies on a `doing`
   task, by lane owner).
@@ -67,3 +67,8 @@ phone or desktop, while the game keeps changing under them.
 
 Godot's high-level multiplayer API. Genex's Colyseus route was considered and
 not taken for games (web export risk).
+
+UI-5 (spec row 9): building inside the world while friends play (Spawn,
+[spawn.co](https://www.spawn.co/)); UEFN live edit; one colour per friend on
+avatars and toasts (Roblox Team Create,
+[collaboration docs](https://create.roblox.com/docs/projects/collaboration)).

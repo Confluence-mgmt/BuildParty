@@ -48,27 +48,33 @@ export function PlayProvider({ board, me, session, game, send, onChat, children 
   const [playing, setPlaying] = useState<PlayTarget>();
   // "Play" on an asleep world: join-world first, then play once it runs.
   const [waiting, setWaiting] = useState(false);
+  // The world's status when Play was pressed: only a change into "crashed" gives up the wait.
+  const [waitFrom, setWaitFrom] = useState<PartyGame["status"]>();
   const [rewind, setRewind] = useState<{ n: number; why?: "undo" }>();
   const running = game?.status === "running";
   if (waiting && running) {
     setWaiting(false);
     setPlaying({ kind: "world" });
   }
-  if (waiting && game?.status === "crashed") setWaiting(false);
+  if (waiting && game?.status === "crashed" && waitFrom !== "crashed") setWaiting(false);
+  if (waiting && waitFrom === "crashed" && game?.status !== "crashed") setWaitFrom(game?.status);
   // A playtest's play time is over: back to the party, where the fun card waits.
   const pt = session?.playtest;
   const versionDone = playing?.kind === "version" && (pt?.version !== playing.version || pt.stage !== "playing");
+  // The world stopped: back to the party, so a later restart never pulls anyone into play unasked.
+  const worldGone = playing?.kind === "world" && !running;
   useEffect(() => {
-    if (versionDone) setPlaying(undefined);
-  }, [versionDone]);
+    if (versionDone || worldGone) setPlaying(undefined);
+  }, [versionDone, worldGone]);
 
   const playWorld = useCallback(() => {
     if (running) setPlaying({ kind: "world" });
     else {
       setWaiting(true);
+      setWaitFrom(game?.status);
       send({ v, type: "join-world" });
     }
-  }, [running, send]);
+  }, [running, send, game?.status]);
   const api = useMemo<PlayApi>(
     () => ({
       playing: playing?.kind === "world" && !running ? undefined : playing,

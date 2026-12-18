@@ -77,11 +77,7 @@ const clock = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-/**
- * The Stage while playing. T-26d: builds run on a sandboxed origin, so the
- * frame is sandboxed the same way (scripts, pointer lock, no same origin) and
- * the world's settings ride in its link (the fragment once T-26d lands).
- */
+/** The Stage while playing: the world (its link keeps the first ticket, T-24e) or a frozen version. */
 export function PlayView({ board, me, session, game, target }: { board: BoardState; me?: string; session?: Session; game?: PartyGame; target: PlayTarget }) {
   const now = useNow();
   // T-24e: keep the first link while only its ticket changes, so the frame is not reloaded every minute.
@@ -95,7 +91,10 @@ export function PlayView({ board, me, session, game, target }: { board: BoardSta
   return (
     <div className="play-view" data-testid="play-view">
       {src ? (
-        <iframe className="play-frame" src={src} title={title} allow="fullscreen; gamepad" sandbox="allow-scripts allow-pointer-lock" />
+        // Not sandboxed yet: call-outs and fresh world tickets come from this frame by postMessage, and only
+        // T-26d (PR 88) teaches the page to take them from a sandboxed, opaque-origin frame. When it lands,
+        // this frame gets its sandbox="allow-scripts allow-pointer-lock" (decision 0065).
+        <iframe className="play-frame" src={src} title={title} allow="fullscreen; gamepad" />
       ) : (
         <p className="play-wait">The world is starting…</p>
       )}

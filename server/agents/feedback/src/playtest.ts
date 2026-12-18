@@ -181,7 +181,7 @@ export class Playtest {
       if (!m.connected) continue;
       const a = this.answers.get(m.id);
       if (a?.step === "done") continue;
-      this.answers.set(m.id, { step: "fun", simpler: false, ...(a?.fun ? { fun: a.fun } : {}) });
+      this.answers.set(m.id, { step: "fun", simpler: false, ...(a?.fun ? { fun: a.fun } : {}), ...(a?.tags ? { tags: a.tags } : {}) });
       void this.d.say(m.id, `Time's up! Quick feedback for version ${this.version}. ${FUN_QUESTION}`);
     }
     this.changed();
@@ -259,19 +259,34 @@ export class Playtest {
     if (!this.d.board().members.some((m) => m.id === memberId)) return { ok: false, note: "Only party members give feedback." };
     const a = this.answers.get(memberId) ?? { step: "fun" as Step, simpler: false };
     if (a.step === "done") return { ok: false, note: "Your feedback for this version is already in." };
+    // Checked before anything changes, so a refusal leaves the answer as it was.
+    if (more && this.stage !== "feedback") return { ok: false, note: "Play first; your buddy asks once play time is up." };
+    if (more && a.step === "share") return { ok: false, note: "Your buddy is waiting for your OK to share your note: answer in chat." };
     if (fun !== undefined) a.fun = fun;
     if (tags?.length) a.tags = [...new Set(tags)].slice(0, 4);
     this.answers.set(memberId, a);
     if (more) {
-      if (this.stage !== "feedback") return { ok: false, note: "Play first; your buddy asks once play time is up." };
       a.step = "note";
       a.simpler = false;
+      // Kept now, so the score and tags count even if time runs out before the chat answer (the note replaces it).
+      this.provisional(memberId, a);
       await this.d.say(memberId, CHANGE_QUESTION);
       this.changed();
       return { ok: true };
     }
     await this.record(memberId, a, (note ?? "").trim().slice(0, 500), "Thanks! Your feedback is in.");
     return { ok: true };
+  }
+
+  /** UI-5 "Say more": the score and tags as a note with no words yet; record() replaces it. */
+  private provisional(memberId: string, a: Answer): void {
+    const n = this.version!;
+    const h = this.d.store.load();
+    const v = h.versions.find((x) => x.n === n);
+    if (!v) return;
+    const note: Note = { id: `v${n}-${memberId}`, version: n, memberId, text: "", at: this.now(), ...(a.fun ? { fun: a.fun } : {}), ...(a.tags?.length ? { tags: a.tags } : {}) };
+    v.notes = [...v.notes.filter((x) => x.memberId !== memberId), note];
+    this.d.store.save(h);
   }
 
   private async record(memberId: string, a: Answer, text: string, thanks: string): Promise<void> {

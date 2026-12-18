@@ -50,7 +50,6 @@ describe("playtest", () => {
     await userEvent.click(within(panel).getByRole("button", { name: "Play version 1" }));
     const frame = screen.getByTitle("Version 1");
     expect(frame.getAttribute("src")).toMatch(/\/play\/glow--v1\/$/);
-    expect(frame.getAttribute("sandbox")).toBe("allow-scripts allow-pointer-lock");
     expect(screen.getByTestId("hud-timer")).toHaveTextContent(/v1 · 1:(30|29) left/);
   });
 
@@ -127,6 +126,9 @@ describe("save points and rewind (UI-5)", () => {
     expect(rows[1]).toHaveTextContent(`v1 · Glowing caves · fun 3.7 of 5 · ${nameOf(board, board.party.hostId)} · 20 min ago`);
     expect(rows[1]!.getAttribute("style")).toContain("--seat: var(--p1)");
     expect(within(panel).getByText("Rewinding is free and keeps everyone's notes.")).toBeInTheDocument();
+    // T-16: each save point keeps its own play link.
+    expect(within(panel).getByRole("link", { name: "Play v1" }).getAttribute("href")).toMatch(/\/play\/glow--v1\/$/);
+    expect(within(panel).getByRole("link", { name: "Play v2" }).getAttribute("href")).toMatch(/\/play\/glow--v2\/$/);
   });
 
   it("the host rewinds only after a confirmation that names what changes", async () => {
