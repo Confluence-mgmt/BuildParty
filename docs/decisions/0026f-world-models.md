@@ -67,7 +67,11 @@ an editor run, and a renamed class C upload could reach a world.
    licensed, maybe private-only texture that no licence record knows. It is
    replaced, not patched, because the config reader accepts quoted,
    repeated and misplaced keys. Game import options for models (root
-   scale, LODs) are therefore not kept.
+   scale, LODs) are therefore not kept. Config keys split over several
+   lines are refused in `.import` files and project.godot (Godot's reader
+   joins them; Godot never writes them), and project.godot may not set
+   `use_hidden_project_data_directory` (it moves the data folder, with
+   `extension_list.cfg`, out of `.godot/`).
 
 ## Why, where nothing is borrowed
 

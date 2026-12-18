@@ -1734,6 +1734,7 @@ T-26f: M3: library 3D models run in live party worlds, checked before Godot sees
 - Review round 1 (independent reviewer): `.bin` and pictures bound by hash in public worlds (a swapped `.bin` behind a library `.gltf` was "verified"); pictures checked against the ledger; accessor decode cap, data-less accessors, sparse views, morph targets, animation and skin references, a 64-megapixel picture total (a 300M-item TANGENT had sent Godot's importer into a 120 s hang); the import check uses the game's own `.import`; the folder is checked again right before the world's import.
 - Review round 2: pictures go through the licence report (C/upload manifest lines no longer bind); accessors counted once per use (a 3M-item index reused by 200 primitives had pushed Godot to 5 GB), primitive and animation caps; the check copy gets the pictures' `.import`.
 - Review round 3: every model's `.import` is replaced whole with `MODEL_IMPORT` before any import (pictures embedded, no material extraction; patching was bypassed by repeated, quoted or misplaced keys, and Godot's defaults wrote loose PNG and `.tres` copies of textures); `.import` files with quoted or repeated keys or `materials/extract` refused (multi-line values understood); `[importer_defaults]` in project.godot refused.
+- Review round 4: config keys split over lines are refused (Godot's reader joins them) in `.import` files and project.godot; `save_to_file` refused on any `.import` line; project.godot may not set `use_hidden_project_data_directory` (it moved imports and `extension_list.cfg` to `godot/`, which let native code load in an import); `extension_list.cfg` refused anywhere.
 - `.import` rule: Godot's own empty `import_script/path=""` and `nodes/root_script=null` allowed; non-empty `_subresources` and material extract paths refused.
 - `server/safety/src/ledger.ts`: one parameter property made a plain field (strip-only loading).
 - Screenshot: `docs/screenshots/T-26f/models-in-world.png`.
@@ -1746,6 +1747,14 @@ T-26f: M3: library 3D models run in live party worlds, checked before Godot sees
 - The importer-crash check uses a stand-in importer (no real GLB is known to crash Godot 4.6's importer).
 - `webexport.ts` and `filecheck.ts` (engine adapters, T-34's files) admit models through `checkPartyProject` but skip the separate model import check; webexport runs in kind `export` (1.5 GB cap).
 - Fonts imported by the library write `script_support={}` in their `.import`, which the party-game check still refuses (T-26b rule): needs its own small fix.
+
+## Handoff (Dec 18)
+
+- **State:** PR 118 (branch `claude/project-thread-2i8zc2`). All local suites green at the last push: sandbox 42/42 + real-Godot 9/9, livereload 23/23 + real-Godot model tests 2/2, gamehost 82/82, engines 38/38, lint and docs check. **Auto-merge is OFF**: it was paused when review round 1 asked for changes and stays off until a reviewer approves.
+- **Review:** four independent reviewer rounds, each found real bypasses; all fixed and tested. Round 4's fixes (split config keys, data-folder setting, extension list) are not re-reviewed yet.
+- **First step on resume:** run review round 5 on `server/sandbox/src/godot-env.ts` (`splitConfigKeys`, `importRunsCode`, the project.godot checks); if it approves and `ci` is green, turn auto-merge on (squash).
+- **Left:** the follow-ups above (gallery "unverified" policy, engine adapters without the import check, compose-stack model case, font `.import` `script_support`), plus round-4 nits: Godot writes `.translation` files next to a translation `.csv` on import, which `ALLOWED_EXT` refuses on the next check; `.godot/` is checked for `.gd/.tscn/.tres/.escn` only, not `.scn/.res`.
+- **Gotchas:** the licence report is loaded with a computed `import()` path (top-level await) so launcher packages don't type-check the safety SDKs; `server/safety/src/ledger.ts` must stay loadable under node's strip-only mode (no parameter properties). Model `.import` files are replaced whole by `pinModelImports` before every import, so a model's own import options are not kept. The container's commit-signing helper disappeared mid-session: the commits after the task-file commit are unsigned.
 
 <!-- docs/progress/T-27.md -->
 

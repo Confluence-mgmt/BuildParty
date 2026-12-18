@@ -267,6 +267,10 @@ describe("T-26f: malformed models stop at the pre-check and never reach Godot", 
     // Godot's own values over several lines are not keys; code-ish words inside them still refuse.
     assert.equal(importRunsCode('[remap]\nimporter="texture"\nmetadata={\n"vram_texture": false\n}\n[params]\ncompress/mode=0\n'), false);
     assert.equal(importRunsCode('[remap]\nmetadata={\n"save_to_file/path": "res://x.res"\n}\n'), true);
+    // Round 4: keys split over lines (Godot's reader joins them) and save_to_file on one line.
+    for (const bad of ["materials/ext\nract=1", '_sub\nresources={"meshes":{}}', "gltf/embedded_\nimage_handling=1", '_subresources={}\nnodes/x={"save_to_file/path": "res://m.res"}']) {
+      assert.equal(importRunsCode(`${base}${bad}\n`), true, bad);
+    }
     // The same key in two sections is two keys.
     assert.equal(importRunsCode('[remap]\npath="res://a"\n[deps]\npath="res://a"\n'), false);
     // And a project may not set import defaults at all.
@@ -275,6 +279,23 @@ describe("T-26f: malformed models stop at the pre-check and never reach Godot", 
     const r = checkPartyProject(d);
     assert.equal(r.ok, false);
     assert.match((r as { reason: string }).reason, /importer_defaults/);
+  });
+
+  test("review round 4: project.godot may not move the data folder or split keys; no extension list anywhere", () => {
+    const head = 'config_version=5\n\n[application]\n\nconfig/name="x"\n';
+    for (const [what, project, extra] of [
+      ["data folder moved", `${head}config/use_hidden_project_data_directory=false\n`, {}],
+      ["data folder moved, key split", `${head}config/use_hidden_project_\ndata_directory=false\n`, {}],
+      ["extension list outside .godot", head, { "godot/extension_list.cfg": "res://ext.cfg\n" }],
+    ] as [string, string, Record<string, string>][]) {
+      const d = game(extra);
+      writeFileSync(join(d, "project.godot"), project);
+      assert.equal(checkPartyProject(d).ok, false, what);
+    }
+    // Godot's own multi-line values (input maps) still pass.
+    const ok = game();
+    writeFileSync(join(ok, "project.godot"), `${head}\n[input]\n\njump={\n"deadzone": 0.5,\n"events": [Object(InputEventKey,"keycode":32)]\n}\n`);
+    assert.deepEqual(checkPartyProject(ok), { ok: true });
   });
 
   test("picture headers", () => {

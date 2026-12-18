@@ -146,6 +146,32 @@ export const ALLOWED_EXT = new Set([
 /** The project.godot settings that may name a resource: anything else could be loaded (and its script run) at editor start. */
 const RESOURCE_KEYS = /^\s*(run\/main_scene|config\/icon)\s*=/;
 /**
+ * T-26f: Godot's config reader skips whitespace, newlines included, while it
+ * reads a key, so `materials/ext` + newline + `ract=1` is one key. Godot
+ * itself always writes `key=value` on one line; a value may go on over
+ * several lines (`metadata={` ... `}`). True when a config file has a line,
+ * outside such a value, that is not blank, a comment, a section or
+ * `key=value`.
+ */
+export function splitConfigKeys(text: string): boolean {
+  let depth = 0;
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (depth > 0) {
+      depth = Math.max(0, depth + configNesting(line));
+      continue;
+    }
+    if (!line || line.startsWith(";") || line.startsWith("[")) continue;
+    if (!/^"?[^"=\s][^=]*"?\s*=/.test(line)) return true;
+    depth = Math.max(0, configNesting(line));
+  }
+  return false;
+}
+
+/** Open { [ ( minus closed ones in a config line, strings left out. */
+const configNesting = (l: string) => l.replace(/"(?:[^"\\]|\\.)*"/g, "").split("").reduce((n, c) => n + ("{[(".includes(c) ? 1 : "}])".includes(c) ? -1 : 0), 0);
+
+/**
  * An .import file that can run a script or write files at import time: any
  * mention of "script" except Godot's own empty defaults for a scene import
  * (T-26f: every glTF .import has them), non-empty `_subresources` (per-mesh
@@ -157,7 +183,8 @@ export function importRunsCode(text: string): boolean {
   let section = "";
   /** Open { and [ of a value that goes on over several lines (Godot writes `metadata={` ... `}`). */
   let depth = 0;
-  const nesting = (l: string) => l.replace(/"(?:[^"\\]|\\.)*"/g, "").split("").reduce((n, c) => n + (c === "{" || c === "[" ? 1 : c === "}" || c === "]" ? -1 : 0), 0);
+  const nesting = configNesting;
+  if (splitConfigKeys(text)) return true;
   for (const raw of text.split("\n")) {
     const line = raw.trim();
     if (depth > 0) {
@@ -174,6 +201,7 @@ export function importRunsCode(text: string): boolean {
     // Godot never writes a quoted key or the same key twice; its reader takes both (the last value wins).
     if (line.startsWith('"')) return true;
     const key = `${section}${line.split("=")[0]!.trim()}`;
+    if (/save_to_file/i.test(line)) return true;
     if (seen.has(key)) return true;
     seen.add(key);
     depth = Math.max(0, nesting(line));
@@ -291,8 +319,14 @@ export function checkPartyProject(dir: string, opts: PartyProjectOptions = {}): 
   if (existsSync(join(dir, ".git")) && lstatSync(join(dir, ".git")).isDirectory()) {
     for (const { rel } of walk(join(dir, ".git"))) if (/\.(gd|tscn|tres|escn)$/i.test(rel)) banned.push(`.git/${rel}`);
   }
+  // T-26f: project.godot keys as Godot reads them (no key split over lines); the project data folder stays .godot/
+  // (use_hidden_project_data_directory=false moves imports and extension_list.cfg to godot/).
+  const projectText = readFileSync(join(dir, "project.godot"), "utf8");
+  if (splitConfigKeys(projectText)) problems.push("project.godot has a setting split over several lines; write each setting as key=value on one line");
+  if (/use_hidden_project_data_directory/i.test(projectText.replace(/\s+/g, ""))) problems.push("project.godot moves Godot's project data folder (use_hidden_project_data_directory); remove that setting");
+  if (problems.length) files.push("project.godot");
   // Resource paths in project.godot: only the main scene, the icon and autoloads, all res:// inside the game.
-  const project = readFileSync(join(dir, "project.godot"), "utf8").split("\n");
+  const project = projectText.split("\n");
   let section = "";
   for (const line of project) {
     if (/^\s*;/.test(line)) continue;
@@ -321,7 +355,8 @@ export function checkPartyProject(dir: string, opts: PartyProjectOptions = {}): 
     const lower = f.toLowerCase();
     const base = lower.split("/").pop()!;
     const ext = base.startsWith(".") && !base.slice(1).includes(".") ? base : extname(lower);
-    if (MODEL_FILE.test(f) || MODEL_PART.test(f)) {
+    if (base === "extension_list.cfg") natives.push(f);
+    else if (MODEL_FILE.test(f) || MODEL_PART.test(f)) {
       if (binaryResource(join(dir, f))) banned.push(f);
       else modelFiles.push(f);
     } else if (ext === ".gdextension") natives.push(f);
