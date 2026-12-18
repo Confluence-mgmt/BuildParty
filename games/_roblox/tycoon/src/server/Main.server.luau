@@ -1,0 +1,91 @@
+--!strict
+-- Server entry for the tycoon kit (T-36): builds the plots, then wires
+-- Game to Players, the buy and rebirth buttons' Touched events, the
+-- DataStore and an income loop (with an autosave every minute).
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local MemoryStore = require(Shared:WaitForChild("MemoryStore"))
+local Plot = require(Shared:WaitForChild("Plot"))
+local Save = require(Shared:WaitForChild("Save"))
+local Game = require(script.Parent:WaitForChild("Game"))
+
+local ok, store = pcall(function()
+	return DataStoreService:GetDataStore(Config.SAVE_NAME)
+end)
+local folder = Plot.buildAll(workspace)
+local tycoon = Game.new({
+	save = Save.new(if ok then store :: any else MemoryStore.new(), Game.saveOptions()),
+	clock = os.clock,
+	plots = folder,
+})
+
+local function playerFrom(hit: BasePart): Player?
+	local model = hit:FindFirstAncestorOfClass("Model")
+	return if model then Players:GetPlayerFromCharacter(model) else nil
+end
+
+for _, part in folder:GetDescendants() do
+	if not part:IsA("BasePart") then
+		continue
+	end
+	local plot = part:GetAttribute("Plot")
+	local itemId = part:GetAttribute("ItemId")
+	if typeof(plot) ~= "number" then
+		continue
+	end
+	local isRebirth = part.Name == "Rebirth"
+	if typeof(itemId) == "string" or isRebirth then
+		part.Touched:Connect(function(hit: BasePart)
+			local player = playerFrom(hit)
+			-- Only the plot's owner can press its buttons.
+			if not player or tycoon.plotOf(player) ~= plot then
+				return
+			end
+			if isRebirth then
+				tycoon.rebirth(player)
+			elseif typeof(itemId) == "string" then
+				tycoon.buy(player, itemId)
+			end
+		end)
+	end
+end
+
+local function onPlayer(player: Player)
+	tycoon.join(player)
+	player.CharacterAdded:Connect(function(character: Model)
+		local index = tycoon.plotOf(player)
+		if index then
+			task.defer(function()
+				character:PivotTo(CFrame.new(Plot.origin(index) + Vector3.new(0, 5, 0)))
+			end)
+		end
+	end)
+end
+
+Players.PlayerAdded:Connect(onPlayer)
+for _, player in Players:GetPlayers() do
+	onPlayer(player)
+end
+Players.PlayerRemoving:Connect(function(player: Player)
+	tycoon.leave(player)
+end)
+game:BindToClose(function()
+	tycoon.saveAll()
+end)
+
+task.spawn(function()
+	local sinceSave = 0
+	while true do
+		task.wait(Config.TICK)
+		tycoon.step()
+		sinceSave += Config.TICK
+		if sinceSave >= 60 then
+			sinceSave = 0
+			tycoon.saveAll()
+		end
+	end
+end)

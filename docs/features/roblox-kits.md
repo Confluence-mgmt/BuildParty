@@ -1,0 +1,96 @@
+# Roblox starter kits
+
+## What it does
+
+A group that builds for Roblox starts from one of three original,
+multiplayer starter places instead of an empty project (T-36):
+
+| Kit | Folder | Loop |
+|---|---|---|
+| Obby | `games/_roblox/obby/` | Checkpoints in order, a timer from start pad to finish, best times, respawn at the last checkpoint |
+| Arena | `games/_roblox/arena/` | Rounds (waiting, countdown, fighting, results), a starter melee weapon, kills and assists, a round winner |
+| Tycoon | `games/_roblox/tycoon/` | A plot per player, income per tick, items bought in order, rebirths |
+
+Each kit is a Rojo project that passes the whole Roblox toolchain (Selene,
+StyLua, luau-lsp, Lune specs, `rojo build` to `.rbxl`) in the `roblox` CI
+job. `RobloxAdapter.kits()` lists them (labelled, `multiplayer: true`) next
+to the smoke place, and `newGame("obby", dir)` copies one into a game.
+Each folder has a `KIT.md`: what is in it, stable ids, where agents add
+features, limits.
+
+## How it works
+
+- **Logic in ModuleScripts, pure where possible.** The rules
+  (`Progress`, `Times`; `Round`, `Score`, `Combat`; `Economy`, `Plots`)
+  use no Roblox API, so specs call them directly.
+- **Server logic with its services passed in.** Each kit's
+  `src/server/Game.luau` takes `save`, `clock` and what it touches
+  (`arena` folder and `teleport`, `plots` folder). Specs drive it with a
+  fake clock, mock `Player` instances and the in-memory store;
+  `Main.server.luau` only wires the real services (Players, Touched,
+  DataStoreService, loops). The T-35 mock layer did not need to grow.
+- **Saving behind one module.** `src/shared/Save.luau` is the same file in
+  every kit (a test in `server/engines/roblox/adapter.test.ts` fails if they
+  drift). Records are `{ v = version, data }`. Load retries with back-off;
+  if it still fails, the player plays on defaults and their save is refused
+  for the session, so a failed load never overwrites stored data. A record
+  from a newer version, or one that is not a record, is never written over.
+  Older records go through `migrate` (the tycoon's v1 `money` to v2 `cash`
+  is the worked example) and missing fields come from the defaults. Saves
+  use `UpdateAsync` and cancel when a newer version is already stored.
+  `MemoryStore.luau` is the fake store for specs (with `failNext(n)`) and
+  the fallback in Studio when API access is off.
+- **Stable ids for call-outs.** Every key instance has a stable name and a
+  `BPId` attribute (`obby.checkpoint.3`, `arena.spawn.2`,
+  `tycoon.plot.1.button.dropper1`, the HUD labels). Specs check the ids
+  are unique. The lists are in each `KIT.md`; the call-out picker can map
+  them later (T-38).
+- **Clients read attributes.** HUD LocalScripts read player attributes
+  (obby, tycoon) or the `Arena` folder's attributes; specs run them on the
+  mock DataModel and change the attributes.
+- Decision: [0036](../decisions/0036-roblox-kits.md).
+
+## How to test it
+
+```sh
+tools/roblox/check.sh games/_roblox/obby      # one kit: project, lint, format, analyze, test, build
+make roblox-test                              # every place + adapter tests (CI job `roblox`)
+```
+
+Specs per kit: obby 30 (checkpoint order, timer, best times, leaderboard,
+course ids, game and save flow, HUD), arena 36 (round state machine, score
+and ranking, combat rules, layout, game flow with kills, assists, winner,
+saves, HUD), tycoon 26 (economy, plots, plot instances, game flow with
+saves, migration, rebirth, full server, HUD); each count includes the 9
+shared `Save` specs.
+
+## Limits
+
+- No headless Roblox: the `Main.server.luau` wiring (Touched, tools,
+  characters, loops) is type-checked and built, not run in specs.
+- Hits in the arena are distance checks on the server; no teams yet.
+- Obby and arena leaderboards cover one server (no OrderedDataStore).
+- Tycoon income is per tick, not physical ore drops; a 7th player gets no
+  plot.
+- No session locking across servers (ProfileStore-style): two servers
+  holding the same player at once can each save. Roblox moves a player
+  between servers rarely; a lock is a follow-up if games need it.
+- Picking a kit in the group flow is T-38; agent prompts and publishing
+  are T-37.
+
+## Borrowed from
+
+- Saving: the Roblox Creator docs on data stores
+  ([Roblox data stores](https://create.roblox.com/docs/cloud-services/data-stores): `UpdateAsync`
+  over `SetAsync`, retries, versioned data) and the "never save over data
+  you failed to load" rule of ProfileStore (MIT,
+  [ProfileStore on GitHub](https://github.com/MadStudioRoblox/ProfileStore)) and DataStore2.
+  Written fresh, no code copied.
+- `leaderstats` folders with `IntValue`/`StringValue` children: the
+  standard Roblox in-experience leaderboard
+  ([Roblox leaderboards](https://create.roblox.com/docs/players/leaderboards)).
+- The genres (obby, round-based arena, tycoon) are Roblox's most common
+  starter loops; the layouts, numbers and code are original.
+- Services passed into server modules so they test without the engine:
+  the same split as the Godot kits' `WorldState` (T-19) and the T-35 smoke
+  place.

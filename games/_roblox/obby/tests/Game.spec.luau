@@ -1,0 +1,124 @@
+-- The obby server logic with a fake clock and the fake store.
+local function setup()
+	local place = rbx.place()
+	local Game = place.require("src/server/Game.luau")
+	local Save = place.require("src/shared/Save.luau")
+	local MemoryStore = place.require("src/shared/MemoryStore.luau")
+	local Config = place.require("src/shared/Config.luau")
+	local store = MemoryStore.new()
+	local now = { t = 0 }
+	local opts = Game.saveOptions()
+	opts.wait = function() end
+	local obby = Game.new({
+		save = Save.new(store, opts),
+		clock = function()
+			return now.t
+		end,
+	})
+	return { obby = obby, store = store, now = now, n = #Config.STAGES, Game = Game, Save = Save, opts = opts }
+end
+
+local function player(name, id)
+	local p = Instance.new("Player")
+	p.Name = name
+	p.UserId = id
+	return p
+end
+
+local function run(t, p, times)
+	for i = 1, t.n do
+		t.now.t = times[i] or t.now.t
+		t.obby.touch(p, i)
+	end
+end
+
+describe("obby game", function()
+	it("gives a joining player leaderstats and HUD attributes", function()
+		local t = setup()
+		local ana = player("ana", 1)
+		t.obby.join(ana)
+		expect(ana.leaderstats.Stage.Value).toBe(0)
+		expect(ana.leaderstats.Best.Value).toBe("--:--.--")
+		expect(ana:GetAttribute("StageCount")).toBe(t.n)
+		expect(ana:GetAttribute("SaveOk")).toBe(true)
+	end)
+
+	it("times a full run, keeps the best and saves it on leave", function()
+		local t = setup()
+		local ana = player("ana", 1)
+		t.obby.join(ana)
+		local times = {}
+		for i = 1, t.n do
+			times[i] = 10 + i * 2
+		end
+		run(t, ana, times)
+		local first = (10 + t.n * 2) - 12
+		expect(ana:GetAttribute("LastTime")).toBe(first)
+		expect(ana:GetAttribute("BestTime")).toBe(first)
+		expect(ana.leaderstats.Stage.Value).toBe(t.n)
+		-- A slower second run keeps the best.
+		for i = 1, t.n do
+			times[i] = 100 + i * 5
+		end
+		run(t, ana, times)
+		expect(ana:GetAttribute("LastTime")).toBe((t.n - 1) * 5)
+		expect(ana:GetAttribute("BestTime")).toBe(first)
+		expect(t.obby.leave(ana)).toBe(true)
+		expect(t.store.data["player_1"].data).toEqual({ bestTime = first, finishes = 2 })
+	end)
+
+	it("loads the saved best on the next visit", function()
+		local t = setup()
+		t.store.data["player_2"] = { v = 1, data = { bestTime = 33.5, finishes = 4 } }
+		local ben = player("ben", 2)
+		t.obby.join(ben)
+		expect(ben:GetAttribute("BestTime")).toBe(33.5)
+		expect(ben.leaderstats.Best.Value).toBe("0:33.50")
+	end)
+
+	it("plays on defaults after a failed load and does not overwrite the save", function()
+		local t = setup()
+		t.store.data["player_3"] = { v = 1, data = { bestTime = 20, finishes = 9 } }
+		t.store:failNext(10)
+		local cy = player("cy", 3)
+		t.obby.join(cy)
+		expect(cy:GetAttribute("SaveOk")).toBe(false)
+		run(t, cy, {})
+		expect(t.obby.leave(cy)).toBe(false)
+		expect(t.store.data["player_3"].data).toEqual({ bestTime = 20, finishes = 9 })
+	end)
+
+	it("respawns each player at their own last checkpoint", function()
+		local t = setup()
+		local ana, ben = player("ana", 1), player("ben", 2)
+		t.obby.join(ana)
+		t.obby.join(ben)
+		t.obby.touch(ana, 1)
+		t.obby.touch(ana, 2)
+		t.obby.touch(ana, 3)
+		t.obby.touch(ben, 1)
+		expect(t.obby.respawnStage(ana)).toBe(3)
+		expect(t.obby.respawnStage(ben)).toBe(1)
+		expect(t.obby.touch(ben, 3)).toBe("ignored")
+	end)
+
+	it("ranks the players in the server by best time", function()
+		local t = setup()
+		t.store.data["player_1"] = { v = 1, data = { bestTime = 50, finishes = 1 } }
+		t.store.data["player_2"] = { v = 1, data = { bestTime = 40, finishes = 1 } }
+		t.obby.join(player("ana", 1))
+		t.obby.join(player("ben", 2))
+		t.obby.join(player("cy", 3))
+		local names = {}
+		for _, e in t.obby.leaderboard() do
+			table.insert(names, e.name)
+		end
+		expect(names).toEqual({ "ben", "ana", "cy" })
+	end)
+
+	it("ignores touches from a player who has not joined", function()
+		local t = setup()
+		expect(t.obby.touch(player("x", 9), 1)).toBe("ignored")
+		expect(t.obby.leave(player("x", 9))).toBe(false)
+	end)
+end)
