@@ -331,21 +331,16 @@ describe("Roblox toolchain on real tools", { skip: !runtime && "runtime checks o
 
   // T-35b (spot-check of PR 92) ------------------------------------------------
 
-  const resultOf = (out: string) => JSON.parse(readFileSync(join(out, "lune-result.json"), "utf8")) as { done: boolean; passed: number; failed: number };
-
   it("a spec that yields cannot end the run early: the yielded test fails, and so does a failing one (H1)", async () => {
     const dir = copy("yield");
     writeFileSync(join(dir, "tests/AAA.spec.luau"), 'it("real failure", function()\n\texpect(1).toBe(2)\nend)\n');
     writeFileSync(join(dir, "tests/ZZZ.spec.luau"), 'it("yield", function()\n\tcoroutine.yield()\nend)\nit("after the yield", function() end)\n');
-    const out = join(tmp, "out-yield");
-    const r = await e.test(dir, out);
+    const r = await e.test(dir, join(tmp, "out-yield"));
     assert.equal(r.ok, false, r.logTail);
     assert.deepEqual(failedSteps(r), ["roblox-test"]);
     assert.match(r.logTail, /FAIL tests\/ZZZ\.spec\.luau > yield: .*yielded/);
     assert.match(r.logTail, /PASS tests\/ZZZ\.spec\.luau > after the yield/);
-    const res = resultOf(out);
-    assert.equal(res.done, true);
-    assert.equal(res.failed, 2);
+    assert.match(r.logTail, /lune: \d+ passed, 2 failed/);
     const built = await e.build(dir, join(tmp, "out-yield-build"));
     assert.equal(built.ok, false, "a place with failing specs built");
     const x = await e.export(dir, "rbxl", join(tmp, "export-yield"));
@@ -366,18 +361,28 @@ describe("Roblox toolchain on real tools", { skip: !runtime && "runtime checks o
     }
   });
 
-  it("the test step needs the runner's result file, done with 0 failed (H1)", async () => {
-    const out = join(tmp, "out-result");
-    const r = await e.test(copy("result"), out);
-    assert.equal(r.ok, true, r.logTail);
-    const res = resultOf(out);
-    assert.equal(res.done, true);
-    assert.equal(res.failed, 0);
-    assert.ok(res.passed > 0);
-    // check.sh reads the file the runner wrote; a run whose runner never got
-    // to write it (killed, or ended early) fails.
-    const check = readFileSync(join(REPO_ROOT, "tools/roblox/check.sh"), "utf8");
-    assert.match(check, /lune-result\.json/);
+  it("the test step fails when the runner exits 0 without a clean done file (H1)", async () => {
+    // A stand-in lune: every call goes to the real one, except the spec run,
+    // which exits 0 after writing <body> (or nothing) to the done file.
+    const realBin = e.bin!;
+    const cases: [string, string | null][] = [
+      ["missing", null],
+      ["failures", "done 1 3\n"],
+      ["two-lines", "junk\ndone 1 0\ndone 1 3\n"],
+    ];
+    for (const [name, body] of cases) {
+      const bin = join(tmp, `stub-bin-${name}`);
+      mkdirSync(bin, { recursive: true });
+      for (const tool of ["rojo", "selene", "stylua", "luau-lsp", "roblox.d.luau"]) symlinkSync(join(realBin, tool), join(bin, tool));
+      if (body !== null) writeFileSync(join(bin, "done-body"), body);
+      const write = body === null ? "" : `cp "${join(bin, "done-body")}" "$4"; `;
+      writeFileSync(join(bin, "lune"), `#!/bin/sh\ncase "$2" in\n  */test.luau) ${write}exit 0 ;;\nesac\nexec "${join(realBin, "lune")}" "$@"\n`);
+      chmodSync(join(bin, "lune"), 0o755);
+      const stub = robloxEngine({ allowUnisolated: true, bin });
+      const r = await stub.test(copy(`done-${name}`), join(tmp, `out-done-${name}`));
+      assert.equal(r.ok, false, `${name}: ${r.logTail}`);
+      assert.deepEqual(failedSteps(r), ["roblox-test"], `${name}: ${r.logTail}`);
+    }
   });
 
   it("type checks every game file: no --!strict header, --!nocheck or a .luaurc fails (M1)", async () => {
