@@ -1,0 +1,29 @@
+diff --git a/scripts/game_manager.gd b/scripts/game_manager.gd
+index 1639985..99014f3 100644
+--- a/scripts/game_manager.gd
++++ b/scripts/game_manager.gd
+@@ -5,7 +5,7 @@ extends Node
+ signal lives_changed(lives: int)
+ signal coins_changed(coins: int)
+ 
+-const MAX_LIVES := 3
++const MAX_LIVES := 5
+ const GAME_OVER_DELAY := 1.7   # let the death play out before the Game Over screen
+ 
+ var level_files := [
+diff --git a/scripts/hud.gd b/scripts/hud.gd
+index a51098e..9118c41 100644
+--- a/scripts/hud.gd
++++ b/scripts/hud.gd
+@@ -5,6 +5,11 @@ extends CanvasLayer
+ @onready var coin_count: Label = $Margin/Rows/Coins/CoinCount
+ 
+ func _ready() -> void:
++	# One heart per life: copy the first heart until there are MAX_LIVES.
++	while hearts.get_child_count() < GameManager.MAX_LIVES:
++		var h := hearts.get_child(0).duplicate()
++		h.name = "Heart%d" % (hearts.get_child_count() + 1)
++		hearts.add_child(h)
+ 	GameManager.lives_changed.connect(_update_lives)
+ 	GameManager.coins_changed.connect(_update_coins)
+ 	# Hearts use the real heart sprite (cropped real PNG if present, else solid red).

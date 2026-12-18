@@ -46,6 +46,8 @@ interface Item {
   resolved?: { files: FileMap; seen: FileMap };
   /** T-51b: the decision that keeps this change; told how it ended (`ConflictResolver.settled`). */
   decisionId?: string;
+  /** T-51c: aborted when the queue stops waiting for its open case (the resolver then decides nothing). */
+  abort?: AbortController;
   resolve: (o: Outcome) => void;
 }
 
@@ -179,6 +181,7 @@ export class MergeQueue {
       if (old.state === "waiting" || old.state === "director") {
         // A pending Director case ignores items that left the queue.
         this.items = this.items.filter((i) => i !== old);
+        old.abort?.abort();
         this.decided(old, "withdrawn", "a newer change for the same task replaced it");
         old.resolve({ status: "superseded", reason: "a newer change for the same task replaced it" });
       } else {
@@ -568,7 +571,9 @@ export class MergeQueue {
       // Not unref'd: a pending Director case is real work the process waits for.
       timer = setTimeout(() => r("timeout"), timeoutMs);
     });
-    const decision = this.o.director.resolve(kase);
+    // T-51c: the resolver hears when the queue stops waiting (timeout, replaced), so a late decision offers nothing.
+    const abort = (it.abort = new AbortController());
+    const decision = this.o.director.resolve(kase, abort.signal);
     // T-51b: a decision that arrives for a change no longer waiting for it never becomes final.
     const orphan = (why: string) =>
       void decision.then(
@@ -579,6 +584,7 @@ export class MergeQueue {
       .then((res) => {
         if (!this.items.includes(it)) return orphan("the change left the queue while it was being decided");
         if (res === "timeout") {
+          abort.abort();
           orphan("the queue stopped waiting for the decision");
           return void rework(`the Director had no answer in ${Math.round(timeoutMs / 60_000)} min about ${moved.join(", ")}; redo the change on ${this.version}`);
         }
@@ -610,6 +616,7 @@ export class MergeQueue {
       })
       .finally(() => {
         clearTimeout(timer);
+        if (it.abort === abort) delete it.abort;
         delete it.deciding;
         delete it.caseFiles;
         if (it.state === "director") it.state = "waiting";
@@ -655,6 +662,7 @@ export class MergeQueue {
     for (const it of items) {
       if (!this.items.includes(it)) continue;
       this.items = this.items.filter((x) => x !== it);
+      it.abort?.abort();
       // Fairness: a merge overtakes every change that arrived earlier and is still waiting.
       if (outcome.status === "merged") for (const w of this.items) if (w.seq < it.seq) w.overtaken++;
       if (outcome.status === "merged") this.stats.merged++;

@@ -1,0 +1,15 @@
+diff --git a/kit/critter.gd b/kit/critter.gd
+index 22d270c..f5732d9 100644
+--- a/kit/critter.gd
++++ b/kit/critter.gd
+@@ -34,9 +34,7 @@ func _physics_process(delta: float) -> void:
+ func on_stomped() -> float:
+ 	if not Net.is_server() or dead or not STOMPABLE:
+ 		return 0.0
+-	dead = true
+-	_show_dead()
+-	return STOMP_BOUNCE
++	return 0.0
+ 
+ 
+ func _show_dead() -> void:
