@@ -19,10 +19,9 @@
  * call-out router (T-21) learns which lane owns which file from the work
  * itself and routes a call-out on that thing to that lane.
  */
-import { execFile } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { checkPartyProject, godotEnv, type GodotEnv } from "../../gamehost/src/index.ts";
+import { godotEngine } from "../../engines/godot/adapter.ts";
 import type { HarnessCall, HarnessOutcome, HarnessRunner } from "../../agents/producer/src/adapter.ts";
 import type { GateReport, GateRunner } from "../../harness/src/types.ts";
 import { createWorkerCopy } from "../../harness/src/workspace.ts";
@@ -227,102 +226,30 @@ function diff(base: FileMap, work: FileMap): { files: FileMap; before: FileMap }
   return { files, before };
 }
 
-/** Runs Godot without blocking the party server's event loop; never rejects. */
-function godotRun(godot: string, args: string[], timeoutMs: number, env: GodotEnv): Promise<string> {
-  return new Promise((res) => {
-    // T-26b: party code runs in this editor run: allowlisted env only (no app secrets).
-    execFile(godot, args, { encoding: "utf8", timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, env: env.env }, (err, stdout, stderr) => {
-      res(`${stdout ?? ""}${stderr ?? ""}${err && (err as { killed?: boolean }).killed ? "\nParse Error: the Godot check timed out" : ""}`);
-    });
-  });
-}
-
-const CLASS_LINE = /^\s*class_name\s+\w+/m;
-const classNameOf = (d: Buffer | null | undefined) => (d ? (d.toString("utf8").match(CLASS_LINE)?.[0].trim() ?? "") : "");
-
 /**
  * The queue's re-check of a rebased tree. The harness already ran the full
  * gates (build, playtest, reviewer) on the change against its own base; what
- * can break on top of other lanes' merges is the code, so this parses every
- * script that differs from the live game with Godot (`--check-only`). Without
- * Godot it accepts (the world's own load is the last check: a patch that
- * fails there is undone).
- *
- * `--check-only` needs Godot's global class cache (`class_name` lookups), which
- * a fresh copy lacks: it comes from the live world's imported build
- * (`classCache`) when no changed script adds, drops or renames a class_name
- * (a class_name change takes the restart path anyway); otherwise the copy is
- * imported first (about 5 s). Godot runs async, so the server keeps serving.
+ * can break on top of other lanes' merges is the code, so the engine checks
+ * only what changed on top of the live game (T-34: the engine adapter's
+ * checkChanged; Godot parses each changed script, server/engines/godot/filecheck.ts).
  */
 export function rebaseGate(godot: string | undefined, liveDir: string, classCache?: () => string | undefined): GateRunner {
+  const engine = godotEngine({ godot: godot ?? "", optional: true });
   return {
     async run(input): Promise<GateReport> {
       mkdirSync(input.outDir, { recursive: true });
       input.onGate?.("build");
-      const live = readTree(liveDir);
-      const copy = readTree(input.copyDir);
-      const scripts = [...copy].filter(([f, d]) => f.endsWith(".gd") && !(live.get(f)?.equals(d!) ?? false)).map(([f]) => f);
-      const errors: string[] = [];
-      // T-26b: refuse editor code (plugins, @tool, GDExtension) before Godot opens the copy.
-      const safe = checkPartyProject(input.copyDir);
-      if (!safe.ok) {
-        writeFileSync(join(input.outDir, "rebase-gate.log"), `${safe.reason}\n`);
-        return refused(safe.reason);
-      }
-      const genv = godot && scripts.length ? godotEnv() : undefined;
-      try {
-      if (godot && genv && scripts.length) {
-        const classesMoved =
-          scripts.some((f) => classNameOf(copy.get(f)) !== classNameOf(live.get(f))) ||
-          [...live.keys()].some((f) => f.endsWith(".gd") && !copy.has(f) && classNameOf(live.get(f)) !== "");
-        const cache = classCache?.();
-        // The world's build can be older than the folder (a class_name merged, restart not run yet): every
-        // class the folder declares must be in the cache, else import the copy.
-        const declared = [...live]
-          .filter(([f]) => f.endsWith(".gd"))
-          .map(([, d]) => classNameOf(d).replace(/^class_name\s+/, ""))
-          .filter(Boolean);
-        const cached = cache !== undefined && existsSync(cache) ? readFileSync(cache, "utf8") : undefined;
-        if (!classesMoved && cached !== undefined && declared.every((c) => cached.includes(`&"${c}"`))) {
-          mkdirSync(join(input.copyDir, ".godot"), { recursive: true });
-          copyFileSync(cache!, join(input.copyDir, ".godot", "global_script_class_cache.cfg"));
-        } else {
-          await godotRun(godot, ["--headless", "--path", input.copyDir, "--import"], 180_000, genv);
-        }
-        // At most 4 Godots at once (each is 100-200 MB).
-        const outs: string[] = new Array(scripts.length);
-        let next = 0;
-        await Promise.all(
-          Array.from({ length: Math.min(4, scripts.length) }, async () => {
-            for (let i = next++; i < scripts.length; i = next++)
-              outs[i] = await godotRun(godot, ["--headless", "--path", input.copyDir, "--check-only", "--script", `res://${scripts[i]}`], 60_000, genv);
-          }),
-        );
-        // --script mode loads no autoloads, so "Identifier not found: <Autoload>" (a Compile Error) is noise; a parse error is not.
-        outs.forEach((out, i) =>
-          errors.push(
-            ...out
-              .split("\n")
-              .filter((l) => /Parse Error/.test(l))
-              .map((l) => `${scripts[i]}: ${l.trim()}`),
-          ),
-        );
-      }
-      } finally {
-        genv?.dispose();
-      }
-      const ok = errors.length === 0;
-      const reason = ok ? `${scripts.length} changed script(s) parse on top of the live game${godot ? "" : " (no Godot: not checked)"}` : errors.slice(0, 5).join("\n");
+      const r = await engine.checkChanged!(input.copyDir, liveDir, { classCache });
+      const reason = r.reason;
       writeFileSync(join(input.outDir, "rebase-gate.log"), `${reason}\n`);
+      if (!r.ok) return refused(reason);
       const skip = (g: "playtest" | "reviewer") => ({ gate: g, ok: true, reason: "Ran in the lane's harness run on this change." });
-      return ok
-        ? {
-            accepted: true,
-            gates: [{ gate: "build", ok: true, reason }, skip("playtest"), skip("reviewer"), { gate: "merge", ok: true, reason: "All gates passed; the change may merge." }],
-            screenshots: [],
-            usage: { costUsd: 0, turns: 0 },
-          }
-        : refused(reason);
+      return {
+        accepted: true,
+        gates: [{ gate: "build", ok: true, reason }, skip("playtest"), skip("reviewer"), { gate: "merge", ok: true, reason: "All gates passed; the change may merge." }],
+        screenshots: [],
+        usage: { costUsd: 0, turns: 0 },
+      };
     },
   };
 }

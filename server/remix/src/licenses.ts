@@ -7,10 +7,14 @@
  * derivatives", "all rights reserved", "proprietary".
  */
 
+import { licenceIssues } from "../../safety/src/licence.ts";
+
 export interface Blocker {
   file: string;
   license: string;
   reason: string;
+  /** T-52b: the licence check's own sentence and fix, for library and uploaded assets. */
+  detail?: string;
 }
 
 const CC_ND = "a Creative Commons NoDerivatives (ND) license";
@@ -37,7 +41,17 @@ export function forbidsDerivatives(license: string): string | undefined {
  * Assets that stop a remix. No manifest = nothing generated = no block. A
  * manifest that can't be read blocks: we can't check it.
  */
-export function remixBlockers(manifest: string | undefined): Blocker[] {
+export function remixBlockers(manifest: string | undefined, game?: { files: string[]; read: (path: string) => Buffer | undefined }): Blocker[] {
+  // T-52b: library and uploaded assets by licence class (C private only, X refused, unlisted library files).
+  const lic: Blocker[] = game
+    ? licenceIssues(game.files, game.read)
+        .filter((i) => i.kind !== "B")
+        .map((i) => ({ file: i.field, license: "", reason: i.kind === "C" ? "a private-only asset (Fab, Mixamo, paid or uploaded)" : i.kind === "check" ? "an asset list that can't be read" : "an asset whose licence can't be shared", detail: `${i.message} ${i.fix}` }))
+    : [];
+  return [...lic, ...generatedBlockers(manifest)];
+}
+
+function generatedBlockers(manifest: string | undefined): Blocker[] {
   if (manifest === undefined) return [];
   let assets: unknown;
   try {
@@ -63,6 +77,7 @@ export function blockMessage(blockers: Blocker[]): string {
   if (!blockers.length) return "";
   const first = blockers[0];
   const more = blockers.length > 1 ? ` (and ${blockers.length - 1} more)` : "";
+  if (first.detail) return `This game can't be remixed: ${first.detail}${more ? ` (${blockers.length - 1} more like it)` : ""}`;
   const why = first.license ? `uses ${first.reason}, which doesn't allow changed copies` : "has no license, so we can't tell it allows changed copies";
   return `This game can't be remixed: ${first.file}${more} ${why}.`;
 }

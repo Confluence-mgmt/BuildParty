@@ -5,13 +5,14 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { GodotChecks, REPO_ROOT } from "../../harness/src/checks.ts";
+import { REPO_ROOT } from "../../harness/src/checks.ts";
+import { engineFor } from "../../engines/registry.ts";
+import type { EngineChecks } from "../../engines/types.ts";
 import { ClaudeJudge, ClaudeLead, ClaudeWorker } from "../../harness/src/claude.ts";
 import { FakeChecks, FakeJudge, FakeLead, FakeWorker } from "../../harness/src/fake.ts";
 import { runHarness, type HarnessDeps } from "../../harness/src/harness.ts";
 import { createWorkerCopy } from "../../harness/src/workspace.ts";
 import { FakePlaytester, FakeReviewer, PaletteReviewer } from "./fake.ts";
-import { GodotPlaytester } from "./playtest.ts";
 import { GatePipeline } from "./pipeline.ts";
 import { ClaudeReviewer } from "./reviewer.ts";
 
@@ -79,7 +80,7 @@ export async function main(argv: string[]): Promise<number> {
   }
 
   let gates: GatePipeline;
-  let checks: GodotChecks | undefined;
+  let checks: EngineChecks | undefined;
   if (fakeAll) {
     const fc = new FakeChecks();
     gates = new GatePipeline({
@@ -91,12 +92,15 @@ export async function main(argv: string[]): Promise<number> {
       reviewer: new FakeReviewer(),
     });
   } else {
-    checks = new GodotChecks({ allowUnisolated: values["allow-unisolated"], mode: values.quick ? "import" : "check" });
-    checks.prepare(game, { templates: !values.quick });
+    // T-34: the game's engine adapter supplies the build check and the playtester.
+    const engine = engineFor(game);
+    checks = engine.checks({ allowUnisolated: values["allow-unisolated"], quick: values.quick });
+    checks.prepare?.(game, { templates: !values.quick });
+    if (!engine.playtester) throw new Error(`${engine.label} has no headless playtest`);
     gates = new GatePipeline(
       {
         build: checks,
-        playtest: new GodotPlaytester(checks, { seconds: num(values.seconds) }),
+        playtest: engine.playtester(checks, { seconds: num(values.seconds) }),
         reviewer: values.fake ? new PaletteReviewer() : new ClaudeReviewer(),
       },
       { recordFixes: values["record-fixes"] },
