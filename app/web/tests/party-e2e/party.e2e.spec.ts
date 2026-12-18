@@ -36,8 +36,11 @@ async function shot(p: Person, step: string) {
   await p.page.screenshot({ path: `${SHOTS}/${step}-${p.name.toLowerCase()}-${p.phone ? "phone" : "desktop"}.png`, fullPage: p.phone });
 }
 
+// UI-1: phone tabs are Buddy, Stage and Party, found by test id.
+const SHELL_TAB = { "Buddy chat": "tab-buddy", Board: "tab-stage", Party: "tab-party" } as const;
+
 async function tab(p: Person, name: "Buddy chat" | "Board" | "Party") {
-  if (p.phone) await p.page.getByRole("tab", { name }).click();
+  if (p.phone) await p.page.getByTestId(SHELL_TAB[name]).click();
 }
 
 function chatLog(p: Person) {
@@ -95,14 +98,14 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
 
   // --- ideate: the host starts it; everyone pitches through their buddy
   await ana.page.getByRole("button", { name: "Start ideate" }).click();
-  for (const p of all) await expect(p.page.getByRole("banner", { name: "Phase" })).toContainText("Ideate together");
+  for (const p of all) await expect(p.page.getByTestId("phase-banner")).toContainText("Ideate together");
   await pitch(ana, "A cozy co-op game where we grow glowing mushrooms in a cave");
   await pitch(ben, "A top-down arena where we hold off a swarm of tiny robots");
   await shot(ben, "03-buddy-chat");
   await pitch(cy, "A puzzle game where we push crates onto plates to open doors");
 
   // --- the Director merges; everyone votes for the first merged card
-  await expect(ana.page.getByRole("banner", { name: "Phase" })).toContainText("Vote for the game", { timeout: 30_000 });
+  await expect(ana.page.getByTestId("phase-banner")).toContainText("Vote for the game", { timeout: 30_000 });
   // The fake Director titles every merge alike, so pick the first merged card by its id.
   const mergedId = await ana.page.locator("article.card-merged").first().getAttribute("data-card-id");
   await shot(ana, "04-merged-vote");
@@ -113,7 +116,7 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   await shot(cy, "04-merged-vote");
 
   // --- GameSoul written, realize: every question is a quick group vote
-  for (const p of all) await expect(p.page.getByRole("banner", { name: "Phase" })).toContainText("Realize together", { timeout: 30_000 });
+  for (const p of all) await expect(p.page.getByTestId("phase-banner")).toContainText("Realize together", { timeout: 30_000 });
   let sawStyles = false;
   for (let i = 0; i < 10; i++) {
     const vote = ana.page.getByRole("region", { name: "Group vote" });
@@ -211,7 +214,7 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
     await tab(p, "Board");
     await p.page.getByRole("region", { name: /Approve the plan/ }).getByRole("button", { name: "Approve plan" }).click();
   }
-  await expect(ana.page.getByRole("banner", { name: "Phase" })).toContainText("Your game is built", { timeout: 180_000 });
+  await expect(ana.page.getByTestId("phase-banner")).toContainText("Your game is built", { timeout: 180_000 });
 
   // Version history with average fun; the host rolls back after confirming.
   const versions = ana.page.getByRole("region", { name: "Versions" });

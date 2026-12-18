@@ -13,6 +13,7 @@ here (keys, accounts, domain, purchases, legal review) and carry on.
 | `ADMIN_ACCOUNT_IDS` (his admin account id) | the `/admin` moderation queue | waits for "go hosted" |
 | `FLY_API_TOKEN` | hosted party server ([deploy.md](deploy.md)) | parked |
 | `EDGEGAP_TOKEN` | game servers at scale | parked |
+| `ROBLOX_API_KEY`, a Roblox universe id and place id (a Roblox account) | Open Cloud publish and in-place Luau test runs for Roblox games (T-37); until then groups download the `.rbxl` | parked |
 | `OPENAI_API_KEY` or `FAL_KEY` | real image assets | not now (free asset libraries first, T-52) |
 | R2 keys | game builds and backups off the data volume | parked |
 | `SENTRY_DSN`, `METRICS_TOKEN` | error reports, a metrics scraper | optional |

@@ -1,0 +1,9 @@
+# Default StyLua config for BuildParty Roblox places (T-35). A game's own
+# stylua.toml or .stylua.toml wins.
+syntax = "Luau"
+column_width = 120
+line_endings = "Unix"
+indent_type = "Tabs"
+indent_width = 4
+quote_style = "AutoPreferDouble"
+call_parentheses = "Always"
