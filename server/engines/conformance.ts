@@ -41,7 +41,7 @@ export function conformance(make: () => EngineAdapter, fx: ConformanceFixture): 
   const engine = make();
   const can = (c: Capability) => engine.supports[c];
   // Asked for but no tools: fail, never skip (a broken install must not turn the job green).
-  const runtimeSkip = fx.runtime ? false : "runtime checks off (npm run test:godot runs them)";
+  const runtimeSkip = fx.runtime ? false : `runtime checks off (npm run test:${engine.id} runs them)`;
   let tmp = "";
   const copy = (name: string) => {
     const dir = join(tmp, name);
