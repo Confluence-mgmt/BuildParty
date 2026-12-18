@@ -54,7 +54,9 @@ def gate(needs: dict, flags: dict[str, str]) -> subprocess.CompletedProcess:
         capture_output=True, text=True)
 
 
-ALL_JOBS = ("docs", "lint", "test", "games", "roblox") + GAME_JOBS + HEAVY_JOBS
+# Always run (never skippable), but still wait for the cheap jobs.
+OTHER_JOBS = ("test", "roblox", "worker-eval")
+ALL_JOBS = ("docs", "lint", "games") + OTHER_JOBS + GAME_JOBS + HEAVY_JOBS
 
 
 class ConcurrencyTest(unittest.TestCase):
@@ -86,7 +88,7 @@ class JobGraphTest(unittest.TestCase):
         self.assertEqual(needs_of(block), set(ALL_JOBS))
 
     def test_expensive_jobs_wait_for_the_cheap_ones(self) -> None:
-        for job in ("test", "roblox") + GAME_JOBS + HEAVY_JOBS:
+        for job in OTHER_JOBS + GAME_JOBS + HEAVY_JOBS:
             with self.subTest(job=job):
                 self.assertTrue({"docs", "lint", "games"} <= needs_of(job_block(self.text, job)),
                                 f"{job} must need docs, lint and games (the change filter)")
@@ -229,6 +231,10 @@ class ChangesTest(unittest.TestCase):
                         hits.append(f"{f.relative_to(ROOT)}: {path}")
         self.assertEqual(hits, [], "code reads a docs-only path: drop it from changes.py's allowlist")
 
+    def test_spend_log_is_not_docs_only(self) -> None:
+        # T-15g: tools/worker-eval reads docs/spend-log.md.
+        self.assertEqual(changes(["docs/spend-log.md"])["heavy"], "true")
+
     def test_top_level_md_is_docs_only(self) -> None:
         # The python tests that read CLAUDE.md still run, in shard py.
         c = changes(["CLAUDE.md"])
@@ -262,7 +268,7 @@ class GateTest(unittest.TestCase):
         self.assertEqual(gate(n, {"godot": "false", "heavy": "true"}).returncode, 1)
 
     def test_always_needed_jobs_cannot_skip(self) -> None:
-        for j in ("docs", "lint", "test", "games", "roblox"):
+        for j in ("docs", "lint", "games") + OTHER_JOBS:
             with self.subTest(job=j):
                 n = self.all_ok()
                 n[j] = "skipped"

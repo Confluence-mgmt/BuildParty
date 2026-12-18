@@ -653,6 +653,7 @@ jobs:
   # pass on its task's reference solution and fail on the base game.
   worker-eval:
     name: worker-eval
+    needs: [docs, lint, games]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
