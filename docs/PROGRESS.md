@@ -2562,6 +2562,7 @@ T-45 (T-45 PR): M5 wave 3: Godot games build for the desktop and are laid out fo
   - macOS universal export needs ETC2/ASTC on.
   - Never copy `.godot`, and refuse links.
 - **First step on resume:** check that PR 102 merged. If it did not, merge `origin/main`, resolve the conflicts as above, run `make docs-fix` and `python3 -m pytest tests/`, then push.
+
 <!-- docs/progress/T-47.md -->
 
 ## T-47: real AI workers build the game inside a party
