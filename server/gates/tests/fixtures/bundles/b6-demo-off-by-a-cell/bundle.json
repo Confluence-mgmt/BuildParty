@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "id": "b6-demo-off-by-a-cell",
+  "task": "Pushing the crate onto the plate opens the door",
+  "acceptance": [
+    {
+      "text": "Pushing the crate onto the plate opens the door",
+      "evidence": [
+        "demo:door opens"
+      ]
+    }
+  ],
+  "styleBible": "# Style bible\n\nMood: muted, calm, night. Low saturation, nothing neon.\n\nPalette (use only these):\n- #1c2138 night navy (background)\n- #ff8c1a ember orange (the player)\n- #e6e6e6 soft grey (text)\n",
+  "frames": [
+    {
+      "file": "frames/1.png",
+      "label": "frame 1",
+      "source": "play"
+    }
+  ],
+  "demo": {
+    "results": [
+      {
+        "label": "door opens",
+        "ok": false,
+        "detail": "door open = false at 2400 ms (want true)"
+      }
+    ]
+  },
+  "errors": [],
+  "label": {
+    "verifier": false,
+    "why": "crate P-05: the demo's own expectation failed (crate one cell short of the plate)"
+  }
+}

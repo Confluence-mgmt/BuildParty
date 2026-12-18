@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "id": "palette-drift-good-play",
+  "task": "The fox runs faster while holding sprint",
+  "acceptance": [
+    "The fox runs faster while holding sprint"
+  ],
+  "styleBible": "# Style bible: Lantern Fox\n\n**Look in one phrase:** Chunky pixel art, 16x16 tiles, small bright palette. Pixel font for all text.\n\n## Palette\n\n- `#1B1B2F` Night sky background and outlines\n- `#F2F2F2` Text and highlights\n- `#4CB944` Rooftops, ground and safe things\n- `#FFC93C` The fox and the lanterns\n- `#E84855` Danger and enemies only\n",
+  "frames": [
+    {
+      "file": "frames/1.png",
+      "label": "frame 1",
+      "source": "play"
+    },
+    {
+      "file": "frames/2.png",
+      "label": "frame 2",
+      "source": "play"
+    }
+  ],
+  "errors": [],
+  "label": {
+    "verifier": true,
+    "why": "colours drift from the bible (lighter navy, softer green) but the task is shown: a note, not a reject"
+  }
+}

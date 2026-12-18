@@ -2104,6 +2104,33 @@ T-52b ([PR 85](https://github.com/Confluence-mgmt/BuildParty/pull/85)): M7: lice
 - Upload caps are guesses (GLB 20 MB, PNG 8 MB, OGG 10 MB; 40 files, 100 MB
   per game); tune with real Mixamo and Fab files.
 
+<!-- docs/progress/T-54c.md -->
+
+## T-54c: "code decides" reviewer, calibrated on eval data
+
+### In progress (part 1: modules, not wired)
+
+[Task](tasks/T-54c.md), decision [0054c](decisions/0054c-code-first-reviewer.md), feature page [gates](features/gates.md).
+
+- `server/gates/src/{color,rubric,verdict,rejudge}.ts` and the prompt
+  `server/gates/agents/judge/AGENT.md`: hard facts are decided in code first
+  (errors, blank or unreadable frames, demo expectations, mutant and
+  hands-off when T-47 passes them, missing mapped evidence, palette by
+  CIEDE2000 with a gross floor). Must/should tiers, fonts judged by class,
+  per-criterion verdicts tied to evidence ids, and the look as a 0 to 1 score.
+- 12 stored fixture bundles with labels give their expected verdicts
+  (mocked reviewer). This is a plumbing check, not calibration.
+
+### Next (part 2)
+
+- After T-34 merges, swap the `this.gates.reviewer.review` call in
+  `server/gates/src/pipeline.ts` for `decide()`. Pass demo results, frames
+  with sources, errors, and T-47's mutant result.
+- Calibrate with T-54's `make reviewer-rejudge` until precision and recall
+  are at least 0.85 (under about $15), recorded in
+  `docs/worker-eval-results.md`. Replace the batch 6 table in the feature
+  page with the per-task list from the bundles.
+
 <!-- docs/progress/open-items.md -->
 
 ## M4: what needs Mike
