@@ -22,12 +22,16 @@ const game = (name: string, files: Record<string, string>) => {
 describe("engine registry", () => {
   it("defaults to Godot and has a Godot adapter", () => {
     assert.equal(DEFAULT_ENGINE, "godot");
-    assert.deepEqual(registeredEngines(), ["godot"]);
     assert.equal(getEngine().id, "godot");
   });
 
-  it("refuses an engine with no adapter yet, by name", () => {
-    assert.throws(() => getEngine("roblox"), /no engine adapter for roblox/);
+  it("has an adapter for every engine id (T-35 added Roblox)", () => {
+    assert.deepEqual(registeredEngines(), ["godot", "roblox"]);
+    assert.equal(getEngine("roblox").id, "roblox");
+  });
+
+  it("refuses an engine id with no adapter, by name", () => {
+    assert.throws(() => getEngine("unity9" as never), /no engine adapter for unity9/);
   });
 
   it("reads the engine field, and treats a missing one as Godot", () => {
@@ -43,6 +47,7 @@ describe("engine registry", () => {
     assert.equal(gameEngine(game("old-plan", { ".buildparty/plan.json": JSON.stringify({ version: 1 }), ".buildparty/GameSoul.md": "- **Engine:** roblox\n" })), "roblox");
     assert.equal(gameEngine(game("soul", { ".buildparty/GameSoul.md": "# X\n\n## Build\n\n- **Genre:** platformer\n" })), "godot");
     assert.equal(engineFor(game("godot", { "project.godot": "" })).id, "godot");
+    assert.equal(engineFor(game("roblox", { "default.project.json": "{}", ".buildparty/plan.json": JSON.stringify({ version: 1, engine: "roblox" }) })).id, "roblox");
     assert.throws(() => gameEngine(game("unknown", { ".buildparty/plan.json": JSON.stringify({ version: 1, engine: "unity" }) })), /unknown engine/);
     assert.throws(() => gameEngine(game("unknown-soul", { ".buildparty/GameSoul.md": "- **Engine:** unity\n" })), /unknown engine/);
   });
