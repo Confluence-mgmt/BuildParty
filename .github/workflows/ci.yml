@@ -127,6 +127,7 @@ jobs:
   # with real Chromium and mocked models. Its own job so `test` stays short.
   persona:
     name: persona
+    needs: [docs, lint, games]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
