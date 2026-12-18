@@ -123,13 +123,18 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   private world (party worlds are members only, so they are private);
   class X, a CC-BY model missing its credit, and unknown models never.
   A renamed, moved upload with its sidecar deleted is still caught by its
-  hash in the ledger.
+  hash in the ledger. In a public world the `.bin` and picture files a
+  model loads must be bound by hash too (its sidecar's dependencies, their
+  own sidecar, a manifest line), so a swapped `.bin` behind a library
+  `.gltf` makes it private only.
 - **Checked before Godot opens it** (`server/sandbox/src/world-models.ts`,
   called by `checkPartyProject` before every import, export and patch):
   GLB header and chunks, JSON, buffers, views and accessors inside their
   data, node tree without loops, and the limits below. A `.gltf` may load
   only `data:` uris or its own files in its own folder: `http(s)`, other
-  schemes, `res://` and `../` are refused.
+  schemes, `res://` and `../` are refused. Accessors decode to at most
+  256 MB in all (data or not), sparse views and animation and skin
+  references must exist.
 - **Imported alone in the sandbox first.** The allowed models are imported
   in a scratch project through T-26c's launcher (kind `import`: no network,
   memory cap, timeout). An importer crash or hang is killed in there and
@@ -142,8 +147,10 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   or "swap it for a smaller model".
 - **Limits** (env, defaults): `BP_MODEL_MAX_MB` 25 per model with its
   files, `BP_WORLD_MODELS_MAX_MB` 150 per world, `BP_MODEL_MAX_NODES` 5000,
-  `BP_MODEL_MAX_MESHES` 5000, `BP_MODEL_MAX_VERTICES` 2,000,000,
-  `BP_MODEL_MAX_TEXTURE` 4096 (longest side), `BP_MODEL_MAX_IMAGES` 64,
+  `BP_MODEL_MAX_MESHES` 5000, `BP_MODEL_MAX_VERTICES` 2,000,000 (morph
+  targets count), `BP_MODEL_MAX_TEXTURE` 4096 (longest side),
+  `BP_MODEL_MAX_IMAGES` 64, `BP_MODEL_MAX_MEGAPIXELS` 64 (all pictures),
+  `BP_MODEL_MAX_DECODED_MB` 256 (all accessors),
   `BP_MODEL_IMPORT_TIMEOUT_S` 120, `BP_MODEL_IMPORT_MEMORY_MB` 1024.
 - Screenshot (library fixtures imported and rendered in a world):
   `docs/screenshots/T-26f/models-in-world.png`. Decision

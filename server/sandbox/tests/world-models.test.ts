@@ -194,6 +194,47 @@ describe("T-26f: malformed models stop at the pre-check and never reach Godot", 
     assert.match(r.issues[0]!.message, /past 0\.0 MB|past/);
   });
 
+  test("review round 1: accessors with no data, sparse views, morph targets and picture totals are capped before Godot", async () => {
+    const slime = () => JSON.parse(readFileSync(join(SLIME, "Slime.gltf"), "utf8")) as Record<string, any>;
+    const variants: [string, (j: Record<string, any>) => void, RegExp][] = [
+      ["a 300M-item TANGENT with no data", (j) => {
+        j.accessors.push({ componentType: 5126, count: 300_000_000, type: "VEC4" });
+        j.meshes[0].primitives[0].attributes.TANGENT = j.accessors.length - 1;
+      }, /decode to more than|no data/],
+      ["sparse indices in a missing view", (j) => {
+        j.accessors.push({ componentType: 5126, count: 8, type: "VEC3", sparse: { count: 1, indices: { bufferView: 99999, componentType: 5123 }, values: { bufferView: 99999 } } });
+      }, /bad sparse/],
+      ["morph targets past the vertex limit", (j) => {
+        j.meshes[0].primitives[0].targets = [{ POSITION: 0 }, { POSITION: 0 }];
+      }, /vertices/],
+      ["an animation with a missing accessor", (j) => {
+        j.animations = [{ samplers: [{ input: 999, output: 0 }], channels: [] }];
+      }, /missing accessor/],
+    ];
+    for (const [what, edit, why] of variants) {
+      const d = game();
+      const j = slime();
+      edit(j);
+      put(d, "assets/library/q/Slime.gltf", JSON.stringify(j));
+      put(d, "assets/library/q/Slime.bin", readFileSync(join(SLIME, "Slime.bin")));
+      sidecar(d, "assets/library/q/Slime.gltf");
+      const lim = what.startsWith("morph") ? { ...worldModelLimits(), vertices: 20 } : worldModelLimits();
+      const r = precheckModel(d, "assets/library/q/Slime.gltf", new Set(["assets/library/q/Slime.gltf", "assets/library/q/Slime.bin"]), lim);
+      assert.equal(r.ok, false, what);
+      assert.match((r as { message: string }).message, why, what);
+      assert.deepEqual((await importCheckModels("/nonexistent/godot", d, { limits: lim })).checked, [], what);
+    }
+    // 5 pictures of 4096x4096 are 80 megapixels, over the 64 default.
+    const d = game();
+    const pics = Array.from({ length: 5 }, () => png(4096, 4096));
+    const bin = Buffer.concat(pics);
+    let off = 0;
+    const bufferViews = pics.map((p) => ({ buffer: 0, byteOffset: (off += p.length) - p.length, byteLength: p.length }));
+    put(d, "assets/library/k/pics.glb", glb({ asset: { version: "2.0" }, buffers: [{ byteLength: bin.length }], bufferViews, images: pics.map((_, i) => ({ bufferView: i, mimeType: "image/png" })) }, bin));
+    sidecar(d, "assets/library/k/pics.glb");
+    assert.match(refusedFor(d, "assets/library/k/pics.glb").reason, /megapixels/);
+  });
+
   test("picture headers", () => {
     assert.deepEqual(pictureSize(png(64, 32)), { w: 64, h: 32 });
     assert.equal(pictureSize(Buffer.from("not a picture")), undefined);
@@ -214,6 +255,32 @@ describe("T-26f: licences decide, by the exact bytes", () => {
     // A CC0 sidecar copied next to it changes nothing (its hash doesn't match).
     put(d, "props/deco/barrel_old.glb.licence.json", sidecarJson({ version: 1, file: "props/deco/barrel_old.glb", sha256: sha(readFileSync(BARREL)), class: "A", spdx: "CC0-1.0", id: "kenney/x/y", source: "kenney", sourceUrl: "https://kenney.nl", author: "Kenney", credit: "" }));
     refusedFor(d, "props/deco/barrel_old.glb", { world: "public" });
+  });
+
+  test("review round 1: a .bin or picture swapped behind a library .gltf is not covered by the model's sidecar", () => {
+    const dir = "assets/library/q/";
+    const make = (binBytes: Buffer, withPic = false) => {
+      const d = game();
+      const j = JSON.parse(readFileSync(join(SLIME, "Slime.gltf"), "utf8")) as Record<string, any>;
+      if (withPic) j.images = [{ uri: "skin.png" }];
+      put(d, `${dir}Slime.gltf`, JSON.stringify(j));
+      put(d, `${dir}Slime.bin`, binBytes);
+      if (withPic) put(d, `${dir}skin.png`, png(16, 16));
+      const real = readFileSync(join(SLIME, "Slime.bin"));
+      sidecar(d, `${dir}Slime.gltf`, { dependencies: [{ file: `${dir}Slime.bin`, sha256: sha(real) }] });
+      return d;
+    };
+    const real = readFileSync(join(SLIME, "Slime.bin"));
+    assert.deepEqual(checkPartyProject(make(real), { world: "public" }), { ok: true });
+    const swapped = make(Buffer.alloc(real.length + 1000, 7));
+    assert.match(refusedFor(swapped, `${dir}Slime.gltf`, { world: "public" }).reason, /no licence record binds by hash/);
+    assert.deepEqual(checkPartyProject(swapped), { ok: true }, "private worlds may use it");
+    // A picture the sidecar doesn't list: unbound in public. A picture with an upload's hash: private only, named.
+    const pic = make(real, true);
+    assert.match(refusedFor(pic, `${dir}Slime.gltf`, { world: "public" }).reason, /skin\.png/);
+    defaultLedger().record({ sha256: sha(png(16, 16)), class: "C", why: "an asset a friend uploaded", name: "assets/uploads/skin.png", at: new Date().toISOString() });
+    assert.match(refusedFor(pic, `${dir}Slime.gltf`, { world: "public" }).reason, /a friend uploaded/);
+    assert.deepEqual(checkPartyProject(pic), { ok: true });
   });
 
   test("unknown and class X models are refused everywhere", () => {

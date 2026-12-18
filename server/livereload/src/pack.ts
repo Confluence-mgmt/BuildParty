@@ -80,6 +80,12 @@ async function run(godot: string, args: string[], logFile: string, timeoutMs: nu
     writeFileSync(logFile, `${reason}\n`);
     throw new Error(reason);
   }
+  // The model check can take a while: check the folder again right before Godot opens it.
+  const again = checkPartyProject(gameDir);
+  if (!again.ok) {
+    writeFileSync(logFile, `${again.reason}\n`);
+    throw new Error(again.reason);
+  }
   const genv = godotEnv();
   return new Promise<number>((resolve) => {
     const out: Buffer[] = [];

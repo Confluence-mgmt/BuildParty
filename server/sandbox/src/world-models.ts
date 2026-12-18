@@ -34,7 +34,9 @@ import { createHash } from "node:crypto";
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
+import { parseSidecar, SIDECAR_SUFFIX } from "../../assets/catalog/sidecar.ts";
 import { modelImages, readModel, type ReadModel } from "../../safety/src/gltf-meta.ts";
+import { defaultLedger, type LicenceLedger } from "../../safety/src/ledger.ts";
 import { godotEnv } from "./godot-env.ts";
 import { runGodot } from "./run.ts";
 
@@ -58,6 +60,10 @@ export interface WorldModelLimits {
   textureSize: number;
   /** Pictures per model. */
   images: number;
+  /** Pixels over all of a model's pictures (4096x4096 is 16.8M). */
+  texels: number;
+  /** Bytes all accessors of a model decode to (count x element size). */
+  decodedBytes: number;
   /** The sandboxed import check. */
   importTimeoutMs: number;
   importMemoryMb: number;
@@ -76,6 +82,8 @@ export function worldModelLimits(env: NodeJS.ProcessEnv = process.env): WorldMod
     vertices: num(env.BP_MODEL_MAX_VERTICES, 2_000_000),
     textureSize: num(env.BP_MODEL_MAX_TEXTURE, 4096),
     images: num(env.BP_MODEL_MAX_IMAGES, 64),
+    texels: num(env.BP_MODEL_MAX_MEGAPIXELS, 64) * 1024 * 1024,
+    decodedBytes: num(env.BP_MODEL_MAX_DECODED_MB, 256) * MB,
     importTimeoutMs: num(env.BP_MODEL_IMPORT_TIMEOUT_S, 120) * 1000,
     // T-26c's cap for import runs (DEFAULT_LIMITS.import.memoryMb).
     importMemoryMb: num(env.BP_MODEL_IMPORT_MEMORY_MB, 1024),
@@ -214,7 +222,7 @@ export function pictureSize(b: Buffer): { w: number; h: number } | undefined {
 }
 
 /** The first bytes of a file (enough for a picture header). */
-function head(file: string, n = 64 * 1024): Buffer {
+function head(file: string, n = 1024 * 1024): Buffer {
   const fd = openSync(file, "r");
   try {
     const b = Buffer.alloc(n);
@@ -338,23 +346,41 @@ export function precheckModel(dir: string, file: string, files: Set<string>, lim
       if (v.byteStride !== undefined && (int(v.byteStride) === undefined || (v.byteStride as number) < 4 || (v.byteStride as number) > 252)) return damaged(`buffer view ${i} has a bad stride`);
     }
     const accessors = arr(j.accessors).map(obj);
+    /** Does `count` items of `size` bytes from byteOffset `off` (stride `stride`) fit in view `vi`? */
+    const fits = (vi: unknown, off: unknown, count: number, size: number, strided: boolean): boolean => {
+      const k = int(vi);
+      const v = k === undefined ? undefined : views[k];
+      const o = int(off ?? 0);
+      if (!v || o === undefined) return false;
+      const stride = strided ? (int(v.byteStride) ?? size) : size;
+      return o + stride * (count - 1) + size <= (v.byteLength as number);
+    };
+    let decoded = 0;
     for (const [i, a] of accessors.entries()) {
       const comp = COMPONENT_BYTES[a.componentType as number];
       const n = TYPE_COMPONENTS[a.type as string];
       const count = int(a.count);
       if (!comp || !n || count === undefined || count < 1) return damaged(`accessor ${i} has a bad type or count`);
+      const elem = comp * n;
+      // Every accessor decodes to count x element bytes, with or without data behind it (an accessor with no
+      // buffer view is zeros, or sparse values): the total is capped, so a few bytes of JSON can't ask for gigabytes.
+      decoded += count * elem;
+      if (decoded > limits.decodedBytes) return big(`its accessors decode to more than ${mb(limits.decodedBytes)}`);
       if (a.bufferView !== undefined) {
-        const vi = int(a.bufferView);
-        const v = vi === undefined ? undefined : views[vi];
-        const off = int(a.byteOffset ?? 0);
-        if (!v || off === undefined) return damaged(`accessor ${i} points at a missing buffer view`);
-        const elem = comp * n;
-        const stride = int(v.byteStride) ?? elem;
-        if (off + stride * (count - 1) + elem > (v.byteLength as number)) return damaged(`accessor ${i} reads past the end of its buffer view`);
+        if (!fits(a.bufferView, a.byteOffset, count, elem, true)) return damaged(`accessor ${i} reads past the end of its buffer view`);
+      } else if (a.sparse === undefined && count > limits.vertices) return damaged(`accessor ${i} has ${count} items and no data`);
+      if (a.sparse !== undefined) {
+        const sp = obj(a.sparse);
+        const sc = int(sp.count);
+        if (sc === undefined || sc < 1 || sc > count) return damaged(`accessor ${i} has a bad sparse count`);
+        const ix = obj(sp.indices);
+        const ixBytes = COMPONENT_BYTES[ix.componentType as number];
+        if (![5121, 5123, 5125].includes(ix.componentType as number) || !ixBytes || !fits(ix.bufferView, ix.byteOffset, sc, ixBytes, false)) return damaged(`accessor ${i} has bad sparse indices`);
+        const vals = obj(sp.values);
+        if (!fits(vals.bufferView, vals.byteOffset, sc, elem, false)) return damaged(`accessor ${i} has bad sparse values`);
       }
-      const sparse = obj(a.sparse);
-      if (a.sparse !== undefined && (int(sparse.count) === undefined || (sparse.count as number) > count)) return damaged(`accessor ${i} has a bad sparse count`);
     }
+    const accessorOk = (ix: unknown) => int(ix) !== undefined && (ix as number) < accessors.length;
 
     // Meshes: accessors exist; vertices counted.
     let vertices = 0;
@@ -367,7 +393,12 @@ export function precheckModel(dir: string, file: string, files: Set<string>, lim
           const k = int(ix);
           if (k === undefined || k >= accessors.length) return damaged(`mesh ${i} uses a missing accessor`);
         }
-        for (const t of arr(p.targets)) for (const ix of Object.values(obj(t))) if (int(ix) === undefined || (ix as number) >= accessors.length) return damaged(`mesh ${i} uses a missing accessor`);
+        for (const t of arr(p.targets)) {
+          for (const ix of Object.values(obj(t))) if (!accessorOk(ix)) return damaged(`mesh ${i} uses a missing accessor`);
+          // Morph targets are vertices too.
+          const tp = int(obj(t).POSITION);
+          if (tp !== undefined) vertices += accessors[tp]!.count as number;
+        }
         const pos = int(attrs.POSITION);
         if (pos !== undefined) vertices += accessors[pos]!.count as number;
       }
@@ -392,6 +423,20 @@ export function precheckModel(dir: string, file: string, files: Set<string>, lim
       while (at !== undefined && steps++ <= nodes.length) at = parent.get(at);
       if (at !== undefined) return damaged("its node tree loops back on itself");
     }
+    for (const [i, raw] of arr(j.animations).entries()) {
+      const an = obj(raw);
+      const samplers = arr(an.samplers).map(obj);
+      for (const sm of samplers) if (!accessorOk(sm.input) || !accessorOk(sm.output)) return damaged(`animation ${i} uses a missing accessor`);
+      for (const ch of arr(an.channels).map(obj)) {
+        const t = obj(ch.target);
+        if (int(ch.sampler) === undefined || (ch.sampler as number) >= samplers.length || (t.node !== undefined && (int(t.node) === undefined || (t.node as number) >= nodes.length))) return damaged(`animation ${i} has a bad channel`);
+      }
+    }
+    for (const [i, raw] of arr(j.skins).entries()) {
+      const sk = obj(raw);
+      if (sk.inverseBindMatrices !== undefined && !accessorOk(sk.inverseBindMatrices)) return damaged(`skin ${i} uses a missing accessor`);
+      for (const jn of arr(sk.joints)) if (int(jn) === undefined || (jn as number) >= nodes.length) return damaged(`skin ${i} uses a missing node`);
+    }
     for (const [i, raw] of arr(j.scenes).entries()) for (const r of arr(obj(raw).nodes)) if (int(r) === undefined || (r as number) >= nodes.length) return damaged(`scene ${i} uses a missing node`);
 
     // Pictures: uris checked, every picture a PNG, JPEG or WebP no bigger than the limit.
@@ -411,10 +456,13 @@ export function precheckModel(dir: string, file: string, files: Set<string>, lim
       return p && files.has(p) ? readFileSync(join(dir, p)) : undefined;
     };
     const sized: { name: string; b: Buffer }[] = [...modelImages(m as ReadModel, readUri).map((e) => ({ name: e.name, b: e.bytes })), ...pictures.map((p) => ({ name: p, b: head(join(dir, p)) }))];
+    let texels = 0;
     for (const { name, b: pb } of sized) {
       const s = pictureSize(pb);
       if (!s) return damaged(`its picture "${name}" is not a PNG, JPEG or WebP we can read`);
       if (s.w > limits.textureSize || s.h > limits.textureSize) return big(`its picture "${name}" is ${s.w}x${s.h} (the most is ${limits.textureSize}x${limits.textureSize})`);
+      texels += s.w * s.h;
+      if (texels > limits.texels) return big(`its pictures add up to more than ${Math.round(limits.texels / 1024 / 1024)} megapixels`);
     }
     return { ok: true, parts, images: pictures, bytes, vertices, nodes: nodes.length };
   } catch (e) {
@@ -431,7 +479,7 @@ export interface WorldModelOptions {
   world?: WorldVisibility;
   limits?: WorldModelLimits;
   /** The licence ledger (tests); default the process's (T-52c). */
-  ledger?: unknown;
+  ledger?: LicenceLedger;
 }
 
 /**
@@ -456,6 +504,28 @@ export function worldModels(dir: string, files: string[] = gameFiles(dir), o: Wo
   let kits: Set<string> | undefined;
   const isKit = (f: string) => (kits ??= licenceApi.kitHashes()).has(sha(readFileSync(join(dir, f))));
 
+  // Hashes that bind a part or picture to a licence: manifest lines, and valid sidecars (their own file, or a dependency).
+  const manifestSha = new Set<string>();
+  try {
+    const m = JSON.parse(read(".buildparty/assets.json")?.toString("utf8") ?? "{}") as { library?: { sha256?: unknown }[] };
+    for (const l of Array.isArray(m.library) ? m.library : []) if (typeof l?.sha256 === "string") manifestSha.add(l.sha256.toLowerCase());
+  } catch {
+    // An unreadable asset list binds nothing (the licence report raises it).
+  }
+  const shaOf = (p: string) => sha(readFileSync(join(dir, p)));
+  const sidecarOf = (p: string) => {
+    const sc = fileSet.has(`${p}${SIDECAR_SUFFIX}`) ? parseSidecar(read(`${p}${SIDECAR_SUFFIX}`)?.toString("utf8")) : undefined;
+    return sc && sc.sha256 === shaOf(p) ? sc : undefined;
+  };
+  function bound(p: string, model: string, from: string | undefined): boolean {
+    const h = shaOf(p);
+    if (from === "sidecar" && sidecarOf(model)?.dependencies?.some((d) => d.file === p && d.sha256 === h)) return true;
+    const own = sidecarOf(p);
+    if (own && own.class !== "C") return true;
+    if (manifestSha.has(h)) return true;
+    return (kits ??= licenceApi.kitHashes()).has(h);
+  }
+
   let total = 0;
   for (const f of modelFiles) {
     const pre = precheckModel(dir, f, fileSet, limits);
@@ -469,25 +539,42 @@ export function worldModels(dir: string, files: string[] = gameFiles(dir), o: Wo
     const accepted = report.models.find((x) => x.file === f);
     let licence: WorldModel["licence"] | undefined;
     const refuse = (message: string, fix: string) => issues.push({ file: f, message, fix });
+    // Pictures it loads by uri: refused or private only by the ledger, like the model and its parts.
+    const ledger = o.ledger ?? defaultLedger();
+    const picRec = pre.images.map((p) => ({ p, rec: ledger.lookup(sha(readFileSync(join(dir, p)))) })).filter((x) => x.rec);
+    const picX = picRec.find((x) => x.rec!.class === "X");
+    if (picX) {
+      refuse(`"${f}" loads "${picX.p}", the same file as ${picX.rec!.why} ("${picX.rec!.name}"), which has a licence we can't share, so it can't go into the world.`, FIX.swap);
+      continue;
+    }
     const hard = blocking.find((i) => i.kind !== "C");
     if (hard) {
       refuse(`${hard.message.replace(/\s*\.?$/, "")}, so it can't go into the world.`, hard.kind === "check" ? FIX.damaged : hard.fix || FIX.swap);
       continue;
     }
-    if (blocking.length) {
+    // The model's licence covers its .bin and picture files only when they are bound by hash too:
+    // listed in its sidecar's dependencies, their own sidecar, a manifest line, or our kits.
+    const unbound = [...pre.parts, ...pre.images].filter((p) => !bound(p, f, accepted?.from));
+    if (blocking.length || picRec.length) {
       if (world === "public") {
-        refuse(`${blocking[0]!.message.replace(/\s*\.?$/, "")}. This world is public, so it can't use it.`, FIX.private);
+        const why = blocking[0]?.message ?? `"${f}" loads "${picRec[0]!.p}", the same file as ${picRec[0]!.rec!.why} ("${picRec[0]!.rec!.name}"), so it is private only`;
+        refuse(`${why.replace(/\s*\.?$/, "")}. This world is public, so it can't use it.`, FIX.private);
         continue;
       }
       licence = "private";
     } else if (accepted) {
-      if (!accepted.verified && world === "public") {
-        refuse(`"${f}" is ${accepted.class === "A" ? "CC0" : "credited"} only by its own file metadata (unverified: no library record or licence file vouches for it), and this world is public.`, FIX.private);
+      if ((!accepted.verified || unbound.length) && world === "public") {
+        const what = !accepted.verified
+          ? `is ${accepted.class === "A" ? "CC0" : "credited"} only by its own file metadata (unverified: no library record or licence file vouches for it)`
+          : `loads ${unbound.map((p) => `"${p}"`).join(", ")}, which no licence record binds by hash (changed since import, or not from the library)`;
+        refuse(`"${f}" ${what}, and this world is public.`, FIX.private);
         continue;
       }
       licence = accepted.from;
-    } else if (isKit(f)) {
+    } else if (isKit(f) && unbound.length === 0) {
       licence = "kit";
+    } else if (isKit(f) && world === "private") {
+      licence = "private";
     } else {
       refuse(`"${f}" is a 3D model with no licence we can find (no library record, no licence file), so it can't go into the world.`, FIX.swap);
       continue;
@@ -517,7 +604,7 @@ const imported = new Map<string, true>();
 /** Key of one model's bytes (with its parts and pictures), for the import check cache. */
 function modelKey(dir: string, m: WorldModel): string {
   const h = createHash("sha256");
-  for (const f of [m.file, ...m.parts, ...m.images]) h.update(f).update("\0").update(readFileSync(join(dir, f))).update("\0");
+  for (const f of [m.file, ...m.parts, ...m.images, ...importOf(dir, m.file)]) h.update(f).update("\0").update(readFileSync(join(dir, f))).update("\0");
   return h.digest("hex");
 }
 
@@ -556,7 +643,8 @@ export async function importCheckModels(godot: string | undefined, dir: string, 
     try {
       writeFileSync(join(scratch, "project.godot"), 'config_version=5\n\n[application]\n\nconfig/name="bp-model-check"\n');
       for (const { m } of batch) {
-        for (const f of [m.file, ...m.parts, ...m.images]) {
+        // With the game's own .import (it passed importRunsCode): Godot imports the check copy with the same options.
+        for (const f of [m.file, ...m.parts, ...m.images, ...importOf(dir, m.file)]) {
           mkdirSync(dirname(join(scratch, f)), { recursive: true });
           copyFileSync(join(dir, f), join(scratch, f));
         }
@@ -606,6 +694,9 @@ export async function importCheckModels(godot: string | undefined, dir: string, 
   }
   return { ok: !issues.length, issues, checked };
 }
+
+/** The model's own .import file, when the game has one. */
+const importOf = (dir: string, file: string) => (existsSync(join(dir, `${file}.import`)) ? [`${file}.import`] : []);
 
 /** Tests: forget which models were imported. */
 export function resetImportCache(): void {
