@@ -321,3 +321,38 @@ test("a long party: old decisions leave memory (history keeps them); a failed ca
   pc.resolver.resolve = real;
   pc.close();
 });
+
+test("closing the party's agents mid-case decides nothing for the friends: the case ends on the timeout, undoable", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-conflicts-close-"));
+  const board = { party: { id: "p", mode: "everyone", hostId: "a" }, members: [{ id: "a", name: "Ana" }, { id: "b", name: "Ben" }], lanes: [], tasks: [], cards: [], claims: [], status: [] };
+  const pc = new PartyConflicts({ board: () => board as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir, timeoutMs: 600 });
+  const b = (x: string) => Buffer.from(`extends Node\nconst S := ${x}\n`);
+  const kase = (i: number) => ({
+    change: { id: `c${i}`, laneId: "x", ownerId: "b", title: "Slower" },
+    live: { id: `l${i}`, laneId: "y", ownerId: "a", title: "Faster" },
+    files: [{ path: "p.gd", base: b("1"), live: b("2"), change: b("3") }],
+  });
+  const open = pc.director.resolve(kase(1));
+  await until(() => pc.session().some((c) => c.stage === "asking-owners" && c.waitingFor.length === 2), "both owners asked");
+  pc.close();
+  // A case that opens after close is not decided for anyone either.
+  const late = pc.director.resolve(kase(2));
+  const [r1, r2] = await Promise.all([open, late]);
+  for (const r of [r1, r2]) {
+    assert.equal(r.decision?.by, "timeout", JSON.stringify(r.decision?.by));
+    assert.equal(r.decision?.undoable, true);
+  }
+  assert.ok(!pc.decisions().some((d) => d.by === "owners" || d.by === "vote"));
+});
+
+test("a vote whose case already closed ends at once with no votes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-conflicts-vote-"));
+  const board = { party: { id: "p", mode: "everyone", hostId: "a" }, members: [{ id: "a", name: "Ana" }], lanes: [], tasks: [], cards: [], claims: [], status: [] };
+  const pc = new PartyConflicts({ board: () => board as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir, voteMs: 60_000 });
+  const ac = new AbortController();
+  ac.abort();
+  const t0 = Date.now();
+  const votes = await (pc as unknown as { vote: (q: unknown, v: string[], s: AbortSignal) => Promise<Record<string, string>> }).vote({ cardId: "x", text: "t", options: [], recommended: "live" }, ["a"], ac.signal);
+  assert.deepEqual(votes, {});
+  assert.ok(Date.now() - t0 < 1000);
+});

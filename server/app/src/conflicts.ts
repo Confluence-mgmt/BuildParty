@@ -80,6 +80,8 @@ export class PartyConflicts {
   readonly director: ConflictResolver;
   /** decision id -> the two owners (Undo rights outlive the card on screen). */
   private readonly owners = new Map<string, string[]>();
+  /** Decisions being undone right now (never forgotten mid-undo). */
+  private readonly undoing = new Set<string>();
   private closed = false;
   readonly parking: ParkingLot;
   private readonly cards = new Map<string, ConflictCardView>();
@@ -159,10 +161,23 @@ export class PartyConflicts {
     this.waits.delete(cardId);
   }
 
-  /** The party's agents closed: open questions end now (the timeout still applies the Director's pick). */
+  /**
+   * The party's agents closed: nobody is asked any more, but nothing is
+   * decided for them either. Open questions are dropped unanswered, so an
+   * open case ends on the timeout (the Director's pick, undoable), never as
+   * a made-up owner answer or vote.
+   */
   close(): void {
     this.closed = true;
-    for (const id of [...this.waits.keys()]) this.release(id);
+    this.waits.clear();
+  }
+
+  /** A promise that only ends when the case closes (the timeout path decides). */
+  private unanswered<T>(signal: AbortSignal | undefined, value: T): Promise<T> {
+    return new Promise<T>((resolve) => {
+      if (signal?.aborted) return resolve(value);
+      signal?.addEventListener("abort", () => resolve(value), { once: true });
+    });
   }
 
   // ---------------------------------------------------------------- session
@@ -296,17 +311,20 @@ export class PartyConflicts {
     if (!r) return { ok: false, note: "That decision is too old to undo (or the server restarted). Ask your buddy for the change instead." };
     const st = this.o.board();
     const owners = this.owners.get(decisionId) ?? [];
-    if (!(owners.includes(memberId) || st.party.hostId === memberId || st.party.leaderId === memberId)) {
+    if (!(owners.includes(memberId) || st.party.hostId === memberId || (st.party.mode === "leader" && st.party.leaderId === memberId))) {
       return { ok: false, note: "Only the two owners, the host or the leader can undo this." };
     }
     if (!r.undoable) return { ok: false, note: "This was decided by the friends, so it has no undo. Ask your buddy for a change instead." };
     const queue = this.o.queue();
     if (!queue) return { ok: false, note: "The game is not taking changes right now; try again in a moment." };
     let out: Outcome;
+    this.undoing.add(decisionId);
     try {
       out = await this.resolver.undo(decisionId, (p) => queue.restore(p));
     } catch (e) {
       return { ok: false, note: `Couldn't undo: ${(e as Error).message}` };
+    } finally {
+      this.undoing.delete(decisionId);
     }
     this.o.changed();
     return out.status === "merged" ? { ok: true } : { ok: false, note: `Couldn't undo yet: ${(out as { reason?: string }).reason ?? out.status}` };
@@ -366,7 +384,8 @@ export class PartyConflicts {
 
   private askOwner(ownerId: string, q: OwnerQuestion, signal?: AbortSignal): Promise<OwnerAnswer> {
     // Someone who left (or never joined) can't answer: they don't mind.
-    if (!q.cardId || this.closed || !this.isMember(ownerId)) return Promise.resolve("either");
+    if (this.closed) return this.unanswered<OwnerAnswer>(signal, "either");
+    if (!q.cardId || !this.isMember(ownerId)) return Promise.resolve("either");
     const card = this.cards.get(q.cardId);
     const side = card?.sides.find((s) => s.taskId === q.mine.taskId && s.ownerId === ownerId)?.pick ?? (card?.sides[0]?.taskId === q.mine.taskId ? "change" : "live");
     const w = this.waitsFor(q.cardId);
@@ -383,7 +402,8 @@ export class PartyConflicts {
   }
 
   private askLeader(leaderId: string, q: ConflictQuestion, signal?: AbortSignal): Promise<ConflictPick | undefined> {
-    if (this.closed || !this.isMember(leaderId)) return Promise.resolve(undefined);
+    if (this.closed) return this.unanswered<ConflictPick | undefined>(signal, undefined);
+    if (!this.isMember(leaderId)) return Promise.resolve(undefined);
     const w = this.waitsFor(q.cardId);
     return new Promise<ConflictPick | undefined>((resolve, reject) => {
       if (signal?.aborted) return reject(new Error("closed"));
@@ -398,7 +418,8 @@ export class PartyConflicts {
   }
 
   private vote(q: ConflictQuestion, voters: string[], signal?: AbortSignal): Promise<Record<string, ConflictPick>> {
-    if (signal?.aborted || this.closed) return Promise.resolve({});
+    if (signal?.aborted) return Promise.resolve({});
+    if (this.closed) return this.unanswered<Record<string, ConflictPick>>(signal, {});
     const card = this.cards.get(q.cardId);
     const w = this.waitsFor(q.cardId);
     const left = card ? card.deadlineAt - this.now() - 1000 : 0;
@@ -432,8 +453,11 @@ export class PartyConflicts {
     // Old decisions leave memory (the history file keeps them); they can't be undone after that.
     const ds = this.resolver.decisions;
     for (const d of ds.slice(0, Math.max(0, ds.length - MAX_DECISIONS))) {
+      if (this.undoing.has(d.id)) continue;
       this.resolver.forget(d.id);
       this.owners.delete(d.id);
+      // A card still on screen loses its Undo with the decision.
+      for (const c of this.cards.values()) if (c.decided?.decisionId === d.id && c.decided.undoable) c.decided = { ...c.decided, undoable: false };
     }
   }
 

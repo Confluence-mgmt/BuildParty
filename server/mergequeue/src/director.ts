@@ -227,8 +227,9 @@ export class DirectorResolver implements ConflictResolver {
 
   /**
    * T-51b: drops a decision from memory (its record, case and card). A live
-   * party calls it for old decisions, so a long party does not keep every
-   * case's file bytes; the forgotten decision can no longer be undone.
+   * party calls it for old decisions so it does not keep every case's file
+   * bytes (the parking lot still keeps its parked versions in memory); the
+   * forgotten decision can no longer be undone.
    */
   forget(decisionId: string): void {
     const i = this.decisions.findIndex((d) => d.id === decisionId);

@@ -183,6 +183,12 @@ All mocked. No live model run.
 - Undo does not survive a server restart: the decisions live in memory
   (parked versions and `decisions.jsonl` are on disk). A party keeps its last
   20 decisions in memory; older ones can't be undone.
+- The parking lot keeps every parked version's files in memory for the
+  life of the party (and on disk); a very long party grows by one or two
+  parked versions per real clash.
+- When the party's agents close (server shutdown), open cases are not
+  decided for anyone: questions are dropped and the case ends on its
+  timeout (the Director's pick, undoable) or with the shutdown.
 - Chat answers are short whole replies only ("mine", "keep theirs", "either
   is fine", "the mix", "Ana's"); a question or a longer line goes to the
   buddy, and votes are card-only, so ordinary chat never decides a clash.
