@@ -18,7 +18,6 @@ here (keys, accounts, domain, purchases, legal review) and carry on.
 | `OPENAI_API_KEY` or `FAL_KEY` | real image assets | not now (free asset libraries first, T-52) |
 | R2 keys | game builds and backups off the data volume | parked |
 | Faster or more CI runners (larger GitHub runners or a self-hosted VM): options, prices and monthly estimates in [features/ci.md](features/ci.md#runner-cost-options-needs-mike) | shorter PR queues when 10+ PRs are open | optional; standard runners stay free (public repo) |
-| Turn on GitHub merge queue for `main` (Settings, Rules, "Protect main" ruleset, Require merge queue; repo admin only) | green PRs stop going stale or conflicted while 10+ PRs merge; each PR is tested against the main it lands on (PR 76 lost three green runs to this race) | optional, recommended |
 | Branch cleanup: delete `claude/t15e-docs-only-proof` (scratch branch of closed PR 96; agent tokens cannot delete branches) | a tidy branch list | optional, one click on the branches page |
 | `SENTRY_DSN`, `METRICS_TOKEN` | error reports, a metrics scraper | optional |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | Discord sign-in | optional, parked |
