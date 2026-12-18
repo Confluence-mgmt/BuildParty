@@ -42,7 +42,7 @@ class DesktopExportJobTest(unittest.TestCase):
 
     def test_make_targets(self) -> None:
         mk = (ROOT / "Makefile").read_text()
-        self.assertRegex(mk, r"(?m)^test:.*\bsteam-test\b")
+        self.assertRegex(mk, r"(?m)^TEST_SUITES \+= steam-test$")  # T-15h: suites register themselves
         self.assertRegex(mk, r"(?m)^check:.*\bdesktop-test\b")
         self.assertIn("scripts/ci/export-desktop.sh games/_kits/platformer", mk)
 

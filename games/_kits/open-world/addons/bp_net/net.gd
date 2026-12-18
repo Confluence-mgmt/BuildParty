@@ -94,6 +94,8 @@ var _ticket := ""
 ## Server: the party server's verifying key (from BP_WORLD_KEY: this party's world key, never the ticket key) and the party
 ## this world belongs to (--party). With a key, tickets are required.
 var _ticket_key := PackedByteArray()
+## T-26c: the longest life a world ticket may claim (host env BP_WORLD_TICKET_MAX_S, else two minutes plus slack).
+var _ticket_max_life := NetUtil.WORLD_TICKET_MAX_LIFE_S
 var _party_id := ""
 ## Server and offline: peer id -> member id (verified ticket, else "peer-<id>"
 ## on a keyless local server, "local" offline). Never from the client.
@@ -230,8 +232,11 @@ func start_server(port: int = NetUtil.DEFAULT_PORT, token: String = "",
 		_ticket_key = NetUtil.ticket_key_from_env(OS.get_environment(NetUtil.TICKET_KEY_ENV))
 		if _ticket_key.is_empty():
 			push_error("Net: %s is set but is not a usable key: nobody can join" % NetUtil.TICKET_KEY_ENV)
-			_ticket_key = PackedByteArray([0])  # fail closed: verify_ticket refuses short keys
+			_ticket_key = PackedByteArray([0])  # fail closed: verify_ticket refuses anything but a public key
 		OS.unset_environment(NetUtil.TICKET_KEY_ENV)
+	if OS.has_environment(NetUtil.TICKET_MAX_LIFE_ENV):
+		_ticket_max_life = NetUtil.max_life_from_env(OS.get_environment(NetUtil.TICKET_MAX_LIFE_ENV))
+		OS.unset_environment(NetUtil.TICKET_MAX_LIFE_ENV)
 	var party := String(cli.get("party", ""))
 	if _party_id.is_empty() or _ticket_key.is_empty():
 		_party_id = party
@@ -631,7 +636,7 @@ func sync(node: Node, props: Array, on_change: bool = false) -> MultiplayerSynch
 func _server_auth(peer_id: int, data: PackedByteArray) -> void:
 	if _approved.has(peer_id) or _refused.has(peer_id):
 		return  # one auth message per peer
-	var result := NetUtil.check_join(_expected_token, data, _ticket_key, _party_id)
+	var result := NetUtil.check_join(_expected_token, data, _ticket_key, _party_id, -1, _ticket_max_life)
 	if not result.ok:  # fail closed
 		_refuse(peer_id, result.reason)
 		return

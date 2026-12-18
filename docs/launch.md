@@ -2,6 +2,9 @@
 
 T-44 owns this page except the "Needs Mike" section.
 
+Paused Dec 18 (Mike's plan usage); resume from
+[handoff/2026-12-18-resume.md](handoff/2026-12-18-resume.md).
+
 ## Needs Mike
 
 Mike is always away: work never waits on these. Park new Mike-only items

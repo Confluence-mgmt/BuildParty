@@ -74,11 +74,12 @@ export interface GameHost {
   /** Local adapter: the port the proxy forwards to while running. */
   target?(partyId: string): ProxyTarget | undefined;
   /**
-   * T-24d: the party server's ticket key. Game servers started from now on
-   * get it (local adapter: env BP_TICKET_KEY plus --party=<id>) and then take
-   * signed world tickets only, deriving each player's member id from them.
+   * T-24d / T-26c: the world-ticket public key (PEM, Tickets.worldVerifyKey).
+   * Game servers started from now on get it (local adapter: env BP_WORLD_KEY
+   * plus --party=<id>) and then take signed world tickets only, deriving each
+   * player's member id from them. It verifies only: a world cannot mint.
    */
-  setTicketKey?(key: Buffer): void;
+  setWorldVerifyKey?(pem: string): void;
   /** Stops every game server. */
   close(): Promise<void>;
 }
