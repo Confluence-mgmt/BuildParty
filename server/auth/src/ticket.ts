@@ -17,16 +17,19 @@
  * Signed links (`signPath`): `?exp=<epoch s>&sig=<mac>` for a path, so an
  * <img> can load a members-only file (call-out screenshots) without a header.
  *
- * T-26b: "world" tickets are signed with the party's world key
- * (worldTicketKey: HMAC of this key and the party id), which is all a party's
- * game server is given; "build" tickets and links use this key itself.
+ * T-26c: "world" tickets are signed with the server's RSA key (PKCS#1 v1.5,
+ * SHA-256) and game servers get only its public key (worldVerifyKey), so
+ * party code can check seats but never make one. A world ticket lives at most
+ * WORLD_TICKET_TTL_SECONDS (+60 s of clock skew): one claiming longer is
+ * refused. "build" tickets and links use the HMAC ticket key. (T-26b signed
+ * world tickets with a per-party HMAC key the world held, so a world could
+ * mint its own party's seats.)
  *
  * The key: TICKET_SECRET when set (32+ characters), else 32 random bytes kept
  * in the server's SQLite (table server_secrets), so tickets survive restarts.
  */
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHmac, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, timingSafeEqual, verify, type KeyObject } from "node:crypto";
 import type Database from "better-sqlite3";
-import { worldTicketKey } from "./worldkey.ts";
 
 export const TICKET_PREFIX = "bpt1.";
 /** Default ticket life: a play session (play links; tests). */
@@ -52,7 +55,10 @@ export interface Ticket {
 
 export type TicketUse = "world" | "build";
 
-export type TicketCheck = { ok: true; ticket: Ticket } | { ok: false; reason: "malformed" | "bad-signature" | "expired" | "wrong-party" };
+export type TicketCheck = { ok: true; ticket: Ticket } | { ok: false; reason: "malformed" | "bad-signature" | "expired" | "wrong-party" | "too-long" };
+
+/** T-26c: slack for clocks when checking that a world ticket claims no more than its life. */
+export const WORLD_TICKET_SKEW_SECONDS = 60;
 
 const b64 = (b: Buffer | string) => Buffer.from(b).toString("base64url");
 
@@ -86,31 +92,56 @@ export function ticketKey(sqlite: Database.Database | undefined, env: { TICKET_S
   return Buffer.from(row.value, "base64url");
 }
 
+/** T-26c: a new RSA-2048 private key for world tickets, PEM (PKCS#8). */
+export function newWorldSigningKey(): string {
+  return generateKeyPairSync("rsa", { modulusLength: 2048 }).privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+}
+
+/** T-26c: the world-ticket signing key kept in the server's SQLite (made once), or a fresh one without a database. */
+export function worldSigningKey(sqlite: Database.Database | undefined): string {
+  if (!sqlite) return newWorldSigningKey();
+  sqlite.exec("CREATE TABLE IF NOT EXISTS server_secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL)");
+  const get = () => sqlite.prepare("SELECT value FROM server_secrets WHERE name = 'world-rsa'").get() as { value: string } | undefined;
+  const have = get();
+  if (have) return have.value;
+  sqlite.prepare("INSERT OR IGNORE INTO server_secrets (name, value) VALUES ('world-rsa', ?)").run(newWorldSigningKey());
+  return get()!.value;
+}
+
+const worldData = (payload: string) => Buffer.from(`ticket\0${payload}`, "utf8");
+
 export class Tickets {
+  private readonly worldPrivate: KeyObject;
+  private readonly worldPublic: KeyObject;
+
+  /** worldKeyPem: the RSA private key world tickets are signed with (worldSigningKey); a fresh one when omitted. */
   constructor(
     private readonly key: Buffer,
     private readonly now: () => number = () => Date.now(),
+    worldKeyPem: string = newWorldSigningKey(),
   ) {
     if (key.length < 16) throw new Error("ticket key too short");
+    this.worldPrivate = createPrivateKey(worldKeyPem);
+    if (this.worldPrivate.asymmetricKeyType !== "rsa") throw new Error("world ticket key must be RSA");
+    this.worldPublic = createPublicKey(this.worldPrivate);
   }
 
-  /** T-26b: the key one party's game server checks that party's world tickets with (never the ticket key). */
-  worldKey(partyId: string): Buffer {
-    return worldTicketKey(this.key, partyId);
-  }
-
-  private signingKey(partyId: string, use: TicketUse): Buffer {
-    return use === "world" ? this.worldKey(partyId) : this.key;
+  /** T-26c: what every game server checks world tickets with (PEM, SPKI): public, it signs nothing. */
+  worldVerifyKey(): string {
+    return this.worldPublic.export({ type: "spki", format: "pem" }).toString();
   }
 
   private nowSeconds(): number {
     return Math.floor(this.now() / 1000);
   }
 
+  /** A world ticket lives at most WORLD_TICKET_TTL_SECONDS (a longer ttl is cut to it). */
   issue(partyId: string, memberId: string, ttlSeconds = TICKET_TTL_SECONDS, source = "", use: TicketUse = "world"): { ticket: string; expiresAt: number } {
-    const expiresAt = this.nowSeconds() + Math.max(1, Math.floor(ttlSeconds));
+    const ttl = Math.max(1, Math.floor(use === "world" ? Math.min(ttlSeconds, WORLD_TICKET_TTL_SECONDS) : ttlSeconds));
+    const expiresAt = this.nowSeconds() + ttl;
     const payload = b64(JSON.stringify({ p: partyId, m: memberId, e: expiresAt, s: source, u: use }));
-    return { ticket: `${TICKET_PREFIX}${payload}.${b64(mac(this.signingKey(partyId, use), "ticket", payload))}`, expiresAt };
+    const sig = use === "world" ? sign("sha256", worldData(payload), this.worldPrivate) : mac(this.key, "ticket", payload);
+    return { ticket: `${TICKET_PREFIX}${payload}.${b64(sig)}`, expiresAt };
   }
 
   /**
@@ -134,10 +165,24 @@ export class Tickets {
     if (typeof body.p !== "string" || typeof body.m !== "string" || typeof body.e !== "number" || (body.u !== "world" && body.u !== "build")) {
       return sameMac(mac(this.key, "ticket", payload), sig) ? { ok: false, reason: "malformed" } : { ok: false, reason: "bad-signature" };
     }
-    if (!sameMac(mac(this.signingKey(body.p, body.u), "ticket", payload), sig)) return { ok: false, reason: "bad-signature" };
+    if (!(body.u === "world" ? this.worldSigned(payload, sig) : sameMac(mac(this.key, "ticket", payload), sig))) return { ok: false, reason: "bad-signature" };
+    // T-26c: a world ticket claiming a longer life than the server ever gives is not one of ours.
+    if (body.u === "world" && body.e > this.nowSeconds() + WORLD_TICKET_TTL_SECONDS + WORLD_TICKET_SKEW_SECONDS) return { ok: false, reason: "too-long" };
     if (!opts.ignoreExpiry && body.e <= this.nowSeconds()) return { ok: false, reason: "expired" };
     if (partyId !== undefined && body.p !== partyId) return { ok: false, reason: "wrong-party" };
     return { ok: true, ticket: { partyId: body.p, memberId: body.m, expiresAt: body.e, source: typeof body.s === "string" ? body.s : "", use: body.u } };
+  }
+
+  private worldSigned(payload: string, sig: string): boolean {
+    if (!/^[A-Za-z0-9_-]+$/.test(sig)) return false;
+    const raw = Buffer.from(sig, "base64url");
+    // Only the exact spelling (callers count tickets by their text).
+    if (raw.toString("base64url") !== sig) return false;
+    try {
+      return verify("sha256", worldData(payload), this.worldPublic, raw);
+    } catch {
+      return false;
+    }
   }
 
   /**

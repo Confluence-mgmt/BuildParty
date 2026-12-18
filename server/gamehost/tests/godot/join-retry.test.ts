@@ -24,7 +24,6 @@ import { fileURLToPath } from "node:url";
 import { attachPlayProxy, GameManager, godotLaunch, LocalGameHost, PortPool, type PlayClose } from "../../src/index.ts";
 import { Tickets } from "../../../auth/src/ticket.ts";
 import { freeRange, until } from "../helpers.ts";
-import { worldTicket } from "../world-ticket.ts";
 
 const ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../../..");
 const godot = process.env.GODOT || execFileSync(join(ROOT, "scripts/ci/install-godot.sh"), { encoding: "utf8" }).trim();
@@ -93,7 +92,7 @@ before(async () => {
     readyTimeoutMs: 60_000,
   });
   manager = new GameManager(host, { idleMs: 0 });
-  assert.equal(manager.setTicketKey(key), true);
+  assert.equal(manager.setWorldVerifyKey(tickets.worldVerifyKey()), true);
   attachPlayProxy(http, {
     target: (id) => manager.target(id),
     opened: (id) => manager.playerOpened(id),
@@ -120,7 +119,7 @@ after(async () => {
 
 function client(member: string, out: string, mode: "--ci-hold" | "--ci-expect-reject", bearer = `tok-${member}`): { proc: ChildProcess; log: () => string } {
   // The link's own ticket: what the party page put in the URL (a retry must never reuse it).
-  const linkTicket = worldTicket(key, "pk", member, 120);
+  const linkTicket = tickets.issue("pk", member, 120, "test", "world").ticket;
   const url = `ws://127.0.0.1:${shimPort}/play/pk?ticket=${encodeURIComponent(linkTicket)}`;
   let log = "";
   const proc = spawn(

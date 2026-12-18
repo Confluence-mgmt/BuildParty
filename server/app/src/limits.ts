@@ -238,6 +238,8 @@ export const WS_MESSAGES: Record<string, string> = {
   vote: "room limit",
   "claim-lane": "room limit",
   "approve-plan": "room limit",
+  ready: "room limit (UI-4)",
+  "lock-plan": "room limit (UI-4)",
   "set-mode": "room limit",
   "start-phase": "room limit",
   playtest: "room limit",

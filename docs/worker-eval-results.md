@@ -12,10 +12,31 @@ by PR when the run happened in Actions.
 - Re-judge runs (`make reviewer-rejudge`) are listed under the table.
 
 The **baseline** is the first row: T-54b (worker eyes) and T-54c (code-first
-reviewer) must beat it. It is pending until the first sweep on main.
+reviewer) must beat it.
 
 | Date | Run | Label | Worker model / effort | Commit | Tasks | pass@1 | Solved (verifier, any gate verdict) | Gates precision / recall | Reviewer precision / recall | Cost |
 |---|---|---|---|---|---|---|---|---|---|---|
+| 2026-12-18 | [50216997114](https://github.com/Confluence-mgmt/BuildParty/actions/runs/50216997114) | baseline | default / default | 887c7af | 26 | **50%** | 100% | 100% / 21% | 100% / 68% | $10.95 |
+
+## What the baseline says (2026-12-18)
+
+- **The worker is not the problem.** Every one of the 26 workers' last
+  attempts passes the hidden verifier (Solved 100%), mostly on the first
+  try. Only 13 were accepted (pass@1 50%).
+- **The gates reject correct work.** Gates precision 100% (nothing wrong got
+  through) but recall 21%: 48 of 61 correct attempts were rejected. 10 of
+  the 13 failed tasks stopped at the **playtest gate**, mostly on the
+  worker's own input demo, not the game: demo checks naming nodes that
+  don't exist at that moment (`Players/1 not found` at 0 ms), comparing a
+  bool with a number, or the 3D kits' movement probe ("the player can't
+  move", open world). 3 stopped at the **reviewer** (scores 3 to 6 out of
+  10) on work the verifier passes.
+- By kind: UI 80%, tuning 56%, asset 50%, bug fix 40%, mechanic 20% (the
+  kinds that need a demo do worst).
+- Cost $10.95 for 26 tasks (about $0.42 a task), 1,179 turns, 76 minutes.
+- Next: T-54b (worker sees and runs its own demo) and T-54c (code-first
+  reviewer) should mostly raise gate recall; a fix to the demo checker
+  (wait for nodes, number vs bool) and the 3D movement probe would too.
 
 ## Re-judge runs
 

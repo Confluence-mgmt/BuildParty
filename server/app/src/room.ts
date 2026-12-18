@@ -373,6 +373,7 @@ export class PartyRoom extends Room {
       case "reject-plan":
       case "skip-wait":
       case "approve-plan":
+      case "lock-plan":
       case "claim-lane":
       case "playtest-start":
       case "playtest-end":
@@ -386,7 +387,7 @@ export class PartyRoom extends Room {
           });
           return;
         }
-        if (msg.type === "approve-plan" || msg.type === "claim-lane") return this.boardMessage(client, memberId, msg);
+        if (msg.type === "approve-plan" || msg.type === "lock-plan" || msg.type === "claim-lane") return this.boardMessage(client, memberId, msg);
         return this.notice(client, "warn", `${msg.type}: nothing is waiting for that right now`, "not-allowed");
       case "playtest": {
         // T-16: the agents own playtests; without them the note is only logged.

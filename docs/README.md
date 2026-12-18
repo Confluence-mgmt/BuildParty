@@ -42,6 +42,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [Observability](features/observability.md)
 - [Party](features/party.md)
 - [Persistence](features/persistence.md)
+- [Plan approval and build lanes](features/plan-and-build.md)
 - [Playtest](features/playtest.md)
 - [Realize](features/realize.md)
 - [Remix](features/remix.md)
