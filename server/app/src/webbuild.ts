@@ -38,9 +38,9 @@ export interface WebPlayBuilderOptions {
   log?: (line: string) => void;
 }
 
-/** One export at a time per server (each is a full Godot editor process). */
+/** One export at a time per server (each is a full Godot editor process): party builds and live-world builds share it. */
 let queue: Promise<unknown> = Promise.resolve();
-function oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
+export function oneAtATime<T>(fn: () => Promise<T>): Promise<T> {
   const run = queue.then(fn, fn);
   queue = run.catch(() => undefined);
   return run;

@@ -1,7 +1,7 @@
 /**
  * Accounts over HTTP (T-27). Mounted by the party server at `/auth`.
  *
- * Sessions: an httpOnly, Secure, SameSite=Lax cookie (`bp_session`) holding a
+ * Sessions: an httpOnly, Secure, SameSite=Strict cookie (`bp_session`, T-26d) holding a
  * random id that is made fresh on every sign-in (no session fixation); only
  * its SHA-256 is stored. CSRF: every POST, PATCH and DELETE must be JSON, come
  * from an allowed Origin, not be cross-site (Sec-Fetch-Site), and, when it
@@ -99,6 +99,8 @@ export interface PartyDirectory {
 }
 
 export interface AuthOptions {
+  /** T-26d: OAuth flows started by a signed-in session held at once (default 10,000; tests set it low). */
+  oauthLinksMax?: number;
   /** The party server's SQLite connection (better-sqlite3). */
   sqlite: Database.Database;
   parties: PartyDirectory;
@@ -227,11 +229,14 @@ export function createAuth(o: AuthOptions): Auth {
   const originsFor = (req: Request): string[] => o.origins ?? (publicUrl ? [publicUrl] : [requestOrigin(req, o.trustedProxy)]);
   const rpIdFor = (origins: string[]): string => o.rpID ?? new URL(origins[0]!).hostname;
 
+  // T-26d: the session cookie is SameSite=Strict, so no request a page of another site (or a sandboxed,
+  // opaque-origin game build) starts carries it, top-level navigations included. The OAuth state cookie
+  // stays Lax (the provider's redirect back is a cross-site navigation) and so does the device id.
   const cookie = (name: string, value: string, maxAgeS: number, path = "/") =>
-    `${name}=${encodeURIComponent(value)}; Path=${path}; Max-Age=${maxAgeS}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
+    `${name}=${encodeURIComponent(value)}; Path=${path}; Max-Age=${maxAgeS}; HttpOnly; SameSite=${name === SESSION_COOKIE ? "Strict" : "Lax"}${secure ? "; Secure" : ""}`;
 
-  const sessionOf = (req: Request) => {
-    const token = parseCookies(req.headers.cookie)[SESSION_COOKIE] ?? "";
+  const sessionOf = (req: Request) => sessionByToken(parseCookies(req.headers.cookie)[SESSION_COOKIE] ?? "");
+  const sessionByToken = (token: string) => {
     const s = store.session(token);
     if (!s) return undefined;
     const account = store.account(s.accountId);
@@ -239,9 +244,10 @@ export function createAuth(o: AuthOptions): Auth {
   };
 
   /** Ends any old session and starts a brand-new one (new random id): no fixation. */
-  const signIn = (req: Request, res: Response, accountId: string) => {
+  const signIn = (req: Request, res: Response, accountId: string, also?: string) => {
     const old = parseCookies(req.headers.cookie)[SESSION_COOKIE];
     if (old) store.deleteSession(old);
+    if (also && also !== old) store.deleteSession(also);
     const s = store.createSession(accountId, ttl);
     res.append("set-cookie", cookie(SESSION_COOKIE, s.token, Math.floor(ttl / 1000)));
     return s;
@@ -592,10 +598,29 @@ export function createAuth(o: AuthOptions): Auth {
   };
   const callbackUrl = (req: Request, p: AuthProvider) => `${originsFor(req)[0]}/auth/oauth/${p.id}/callback`;
 
+  /**
+   * T-26d: bp_session is SameSite=Strict, so the provider's redirect back (a cross-site navigation)
+   * arrives without it. The session that started the flow (start is a same-site navigation and
+   * carries it) is remembered by its state for 10 minutes, so linking adds to that account and
+   * signing in ends that session, as before.
+   */
+  const linking = new Map<string, { token: string; until: number }>();
+  const LINK_MS = 600_000;
+  const LINK_MAX = o.oauthLinksMax ?? 10_000;
+
   router.get("/oauth/:provider/start", (req, res) => {
     const p = provider(req, res);
     if (!p) return;
     const state = newSecret();
+    const now = Date.now();
+    const current = sessionOf(req);
+    // Expired entries go, and so does this session's older flow (one per session: no account can fill the map).
+    for (const [k, v] of linking) if (v.until <= now || v.token === current?.token) linking.delete(k);
+    if (current) {
+      // Full: refuse rather than carry on unlinked (that would sign the person into a new account).
+      if (linking.size >= LINK_MAX) return void res.status(503).json({ error: "too many sign-ins in progress, try again in a few minutes" });
+      linking.set(state, { token: current.token, until: now + LINK_MS });
+    }
     res.append("set-cookie", cookie(OAUTH_COOKIE, state, 600, `/auth/oauth/${p.id}`));
     res.redirect(302, p.authorizeUrl(state, callbackUrl(req, p)));
   });
@@ -608,6 +633,9 @@ export function createAuth(o: AuthOptions): Auth {
     const state = typeof req.query.state === "string" ? req.query.state : "";
     const code = typeof req.query.code === "string" ? req.query.code : "";
     if (!expected || !safeEqual(state, expected)) return void res.status(400).json({ error: "sign-in link expired or was not started here" });
+    const started = linking.get(state);
+    linking.delete(state);
+    const startedToken = started && started.until > Date.now() ? started.token : undefined;
     if (!code) return void res.status(400).json({ error: "the provider sent no code" });
     let profile;
     try {
@@ -616,7 +644,7 @@ export function createAuth(o: AuthOptions): Auth {
       return void res.status(502).json({ error: `${p.label} sign-in failed: ${e instanceof Error ? e.message : String(e)}` });
     }
     let accountId = store.identity(p.id, profile.providerUserId);
-    const current = sessionOf(req);
+    const current = sessionOf(req) ?? (startedToken ? sessionByToken(startedToken) : undefined);
     if (!accountId) {
       const target = current ? current.account.id : newAccountId();
       // Create (when needed) and link in one transaction, so a lost race leaves no orphan account.
@@ -635,7 +663,7 @@ export function createAuth(o: AuthOptions): Auth {
       }
       accountId = target;
     }
-    signIn(req, res, accountId);
+    signIn(req, res, accountId, startedToken);
     res.redirect(302, "/me/games");
   });
 

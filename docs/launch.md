@@ -13,6 +13,7 @@ here (keys, accounts, domain, purchases, legal review) and carry on.
 | `ADMIN_ACCOUNT_IDS` (his admin account id) | the `/admin` moderation queue | waits for "go hosted" |
 | `FLY_API_TOKEN` | hosted party server ([deploy.md](deploy.md)) | parked |
 | `EDGEGAP_TOKEN` | game servers at scale | parked |
+| A separate domain for game builds (e.g. `buildparty-games.<tld>`, T-26d) | party and gallery builds on their own origin, not only an opaque CSP sandbox on the app's | waits for "go hosted" |
 | Optional from Mike: `ROBLOX_API_KEY` plus universe and place ids to publish (`ROBLOX_UNIVERSE_ID`, `ROBLOX_PLACE_ID`; and `ROBLOX_TEST_PLACE_ID`, a private test place, for in-place Luau test runs). Key scopes: `universe:publish`, `universe-places:write`, `universe.place.luau-execution-session:write` ([roblox-agents.md](features/roblox-agents.md)) | Open Cloud publish and in-place Luau test runs for Roblox games: both built and tested against mocks (T-37), off until the keys exist; until then groups download the `.rbxl` | parked |
 | `OPENAI_API_KEY` or `FAL_KEY` | real image assets | not now (free asset libraries first, T-52) |
 | R2 keys | game builds and backups off the data volume | parked |

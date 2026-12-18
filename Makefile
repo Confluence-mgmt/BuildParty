@@ -163,7 +163,7 @@ livereload-test:
 live-world-test: app-test-deps
 	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
 	  scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt; fi
-	cd server/app && GODOT=$$(../../scripts/ci/install-godot.sh) ../../scripts/ci/with-display.sh node --import tsx --test --test-concurrency=1 tests/godot/*.test.ts
+	cd server/app && GODOT=$$(../../scripts/ci/install-godot.sh --templates) ../../scripts/ci/with-display.sh node --import tsx --test --test-concurrency=1 tests/godot/*.test.ts
 	@if [ "$$CI" = "true" ]; then for f in build/live-world/shots/*.png; do \
 	  if [ -f "$$f" ]; then echo "::group::$$f base64"; base64 -w0 "$$f"; echo; echo "::endgroup::"; fi; done; fi
 

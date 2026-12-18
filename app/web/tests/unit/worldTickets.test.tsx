@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PartyGame } from "@buildparty/protocol";
 import { readTicketRequest, serveWorldTickets, TICKET_CHANNEL } from "../../party/src/lib/worldTickets";
 import { httpWorldTicket } from "../../party/src/net/tickets";
-import { sameWorldLink, withoutTicket, worldLink } from "../../party/src/lib/world";
+import { openWorld, sameWorldLink, withoutTicket, worldLink } from "../../party/src/lib/world";
 import { calloutIsOurs } from "../../party/src/lib/callout";
 import { renderParty } from "./fixtures";
 
@@ -98,6 +98,25 @@ describe("T-24e fresh world tickets", () => {
     stop();
   });
 
+  it("T-26d: a sandboxed world (origin null) is answered only when it is a tab this page opened or its own frame, to targetOrigin *", async () => {
+    const fetchTicket = vi.fn(async () => "bpt1.fresh");
+    const stop = serveWorldTickets({ partyId: "p1", memberId: () => "m1", fetchTicket, Channel: FakeChannel as unknown as typeof BroadcastChannel });
+    const stranger = { postMessage: vi.fn(), closed: false };
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "bp-ticket-request", nonce: "n1", party: "p1", member: "m1" }, origin: "null", source: stranger as unknown as Window }));
+    await flush();
+    expect(fetchTicket, "a null-origin window we never opened gets nothing").not.toHaveBeenCalled();
+    const tab = { postMessage: vi.fn(), closed: false };
+    const open = vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+    expect(openWorld("/party-worlds/p1/k/v1/index.html#fresh=1")).toBe(true);
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "bp-ticket-request", nonce: "n2", party: "p1", member: "m1" }, origin: "null", source: tab as unknown as Window }));
+    await flush();
+    await flush();
+    expect(tab.postMessage).toHaveBeenCalledWith({ type: "bp-ticket", nonce: "n2", ticket: "bpt1.fresh" }, "*");
+    open.mockRestore();
+    tab.closed = true;
+    stop();
+  });
+
   it("mints through POST /parties/:id/ticket with the seat's token", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ ticket: "bpt1.a.b" }), { status: 201 }));
     expect(await httpWorldTicket("p 1", "tok", "http://srv")()).toBe("bpt1.a.b");
@@ -111,8 +130,10 @@ describe("T-24e fresh world tickets", () => {
   it("the world link asks for fresh tickets on the party's own server; links compare without tickets", () => {
     const g = { url: "/play/p1?ticket=bpt1.old", gameSlug: "mp-smoke", token: "tok" };
     const link = worldLink(g, { protocol: "https:", host: "h" });
-    expect(new URL(link, "http://x").searchParams.get("fresh")).toBe("1");
-    expect(new URL(worldLink({ ...g, url: "wss://x.edgegap.net:3" }, { protocol: "https:", host: "h" }), "http://x").searchParams.get("fresh")).toBeNull();
+    // T-26d: the settings are in the fragment.
+    const frag = (u: string) => new URLSearchParams(new URL(u, "http://x").hash.slice(1));
+    expect(frag(link).get("fresh")).toBe("1");
+    expect(frag(worldLink({ ...g, url: "wss://x.edgegap.net:3" }, { protocol: "https:", host: "h" })).get("fresh")).toBeNull();
     expect(withoutTicket("/play/p1?ticket=a&x=1#f")).toBe("/play/p1?x=1#f");
     expect(withoutTicket("/play/p1?ticket=a")).toBe("/play/p1");
     const newer = worldLink({ ...g, url: "/play/p1?ticket=bpt1.new" }, { protocol: "https:", host: "h" });
@@ -138,5 +159,14 @@ describe("T-24e fresh world tickets", () => {
     act(() => r.update({ view: { game: { ...running, url: "/play/p1?ticket=bpt1.three", version: "v2", web: "/party-worlds/p1/0123abcd/v2/index.html" } } }));
     expect(src()).not.toBe(first);
     expect(src()).toContain("ticket%3Dbpt1.three");
+  });
+
+  it("T-26d: the Join world link always carries the current ticket (a tab opened without the script cannot ask for one)", () => {
+    const running: PartyGame = { status: "running", url: "/play/p1?ticket=bpt1.one", version: "main", gameSlug: "mp-smoke", token: "tok", players: 1, restarts: 0 };
+    const r = renderParty({ view: { game: running } });
+    const href = () => within(screen.getByRole("region", { name: "Game world" })).getByRole("link", { name: "Join world" }).getAttribute("href")!;
+    expect(href()).toContain("ticket%3Dbpt1.one");
+    act(() => r.update({ view: { game: { ...running, url: "/play/p1?ticket=bpt1.two", players: 2 } } }));
+    expect(href()).toContain("ticket%3Dbpt1.two");
   });
 });
