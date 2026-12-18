@@ -17,7 +17,7 @@ test("two browsers join; both see a new card and the votes update live", async (
   await expect(hostCard).toBeVisible();
   await expect(hostCard.getByText("Ana")).toBeVisible();
 
-  await ana.getByRole("tab", { name: "Board" }).click();
+  await ana.getByTestId("tab-stage").click();
   const anaCard = ana.getByRole("article", { name: "Glow garden" });
   await expect(anaCard).toBeVisible();
 
@@ -39,12 +39,12 @@ test("two browsers join; both see a new card and the votes update live", async (
 
   // The host moves the phase; Ana sees it.
   await host.page.getByRole("button", { name: "Start ideate" }).click();
-  await ana.getByRole("tab", { name: "Party" }).click();
+  await ana.getByTestId("tab-party").click();
   await expect(ana.getByText("Phase:")).toContainText("ideate");
 
   // A reload keeps Ana as the same member (member token in localStorage).
   await ana.reload();
-  await ana.getByRole("tab", { name: "Party" }).click();
+  await ana.getByTestId("tab-party").click();
   await expect(ana.getByRole("region", { name: "Members" }).getByRole("listitem", { name: /^Ana \(you\)/ })).toBeVisible();
   await expect(members.getByRole("listitem")).toHaveCount(2);
 });
@@ -53,17 +53,17 @@ test("works at 360 px wide: no sideways scroll on any tab, keyboard reaches the 
   const host = await hostStarts(browser);
   await host.page.request.post(`http://localhost:${process.env.BP_MOCK_PORT ?? 2567}/mock/parties/${host.partyId}/seed`);
   const raj = await friendJoins(browser, host.invite, "Raj");
-  for (const tab of ["Buddy chat", "Board", "Party"]) {
-    await raj.getByRole("tab", { name: tab }).click();
-    await expect(raj.getByRole("tab", { name: tab })).toHaveAttribute("aria-selected", "true");
+  for (const tab of ["tab-buddy", "tab-stage", "tab-party"]) {
+    await raj.getByTestId(tab).click();
+    await expect(raj.getByTestId(tab)).toHaveAttribute("aria-selected", "true");
     await noHorizontalScroll(raj);
   }
-  await raj.getByRole("tab", { name: "Party" }).focus();
+  await raj.getByTestId("tab-party").focus();
   await raj.keyboard.press("ArrowLeft");
-  await expect(raj.getByRole("tab", { name: "Board" })).toBeFocused();
+  await expect(raj.getByTestId("tab-stage")).toBeFocused();
   await expect(raj.getByRole("region", { name: "Lanes" })).toBeVisible();
   await expect(raj.getByRole("button", { name: /talk to/i })).toHaveCount(0);
-  await raj.getByRole("tab", { name: "Buddy chat" }).click();
+  await raj.getByTestId("tab-buddy").click();
   await expect(raj.getByRole("button", { name: /talk to/i })).toBeVisible();
 });
 

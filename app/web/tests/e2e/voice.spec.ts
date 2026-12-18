@@ -160,7 +160,7 @@ test("T-50: push-to-talk on a phone, the buddy answers in its own voice, barge-i
   await page.getByLabel("Your name").fill("Mike");
   await page.getByRole("button", { name: "Open my lobby" }).click();
   await expect(page).toHaveURL(/\/party\/p[0-9a-f]+$/);
-  await expect(page.getByRole("tab", { name: "Buddy chat" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("tab-buddy")).toHaveAttribute("aria-selected", "true");
 
   // The voice slot sits in the composer, 44 px targets, nothing scrolls sideways.
   const mic = page.getByRole("button", { name: /^Hold to talk to / });

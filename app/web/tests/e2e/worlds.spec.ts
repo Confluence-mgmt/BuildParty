@@ -68,7 +68,7 @@ test("continue a world: list, continue, host backups and restore", async ({ brow
   await section.screenshot({ path: `${OUT}/worlds-desktop.png` });
 
   await page.setViewportSize(PHONE);
-  await page.getByRole("tab", { name: "Party" }).click();
+  await page.getByTestId("tab-party").click();
   await expect(section).toBeVisible();
   await noHorizontalScroll(page);
   await page.screenshot({ path: `${OUT}/worlds-phone.png`, fullPage: true });

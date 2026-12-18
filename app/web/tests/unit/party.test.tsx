@@ -110,15 +110,18 @@ describe("Buddy chat", () => {
 });
 
 describe("Layout", () => {
-  it("phone: three tabs, one panel at a time, chat first", async () => {
-    renderParty({ layout: "phone" });
+  it("phone: three tabs, one panel at a time, chat first while ideating", async () => {
+    // UI-1: the buddy tab is first while the group ideates; past that the Stage is (tests/unit/shell.test.tsx).
+    const board = demoBoard();
+    board.party.phase = "ideate";
+    renderParty({ layout: "phone", board });
     const tabs = screen.getByRole("tablist");
     const names = within(tabs).getAllByRole("tab").map((t) => t.textContent);
-    expect(names).toEqual(["Buddy chat", "Board", "Party"]);
+    expect(names).toEqual(["Buddy", "Stage", "Party"]);
     expect(screen.getByLabelText("Message your buddy")).toBeVisible();
     expect(screen.queryByRole("region", { name: "Lanes" })).toBeNull();
-    await userEvent.click(screen.getByRole("tab", { name: "Board" }));
-    expect(screen.getByRole("tab", { name: "Board" })).toHaveAttribute("aria-selected", "true");
+    await userEvent.click(screen.getByTestId("tab-stage"));
+    expect(screen.getByTestId("tab-stage")).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("region", { name: "Lanes" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Message your buddy")).toBeNull();
   });
@@ -127,7 +130,7 @@ describe("Layout", () => {
     renderParty({ layout: "desktop" });
     expect(screen.queryByRole("tablist")).toBeNull();
     expect(screen.getByRole("complementary", { name: "Party" })).toBeInTheDocument();
-    expect(screen.getByRole("main", { name: "Board" })).toBeInTheDocument();
+    expect(screen.getByRole("main", { name: "Stage" })).toBeInTheDocument();
     expect(screen.getByRole("complementary", { name: "Buddy chat" })).toBeInTheDocument();
   });
 

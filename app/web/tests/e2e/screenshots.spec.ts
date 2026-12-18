@@ -21,11 +21,11 @@ test("phone and desktop screenshots", async ({ browser }) => {
 
   await host.page.screenshot({ path: `${OUT}/desktop.png` });
   await ana.screenshot({ path: `${OUT}/phone-chat.png` });
-  await ana.getByRole("tab", { name: "Board" }).click();
+  await ana.getByTestId("tab-stage").click();
   await expect(ana.getByRole("article", { name: "Glow bots" })).toBeVisible();
   await ana.screenshot({ path: `${OUT}/phone-board.png` });
   await ana.screenshot({ path: `${OUT}/phone-board-full.png`, fullPage: true });
-  await ana.getByRole("tab", { name: "Party" }).click();
+  await ana.getByTestId("tab-party").click();
   await ana.screenshot({ path: `${OUT}/phone-party.png`, fullPage: true });
   expect(ana.viewportSize()).toEqual(PHONE);
 });
