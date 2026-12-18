@@ -254,7 +254,7 @@ describe("the live world's builds", () => {
     server.close();
   });
 
-  test("the export is webbuild's exportWeb (one hardened path), on the world's build folder", async () => {
+  test("the export is the Godot adapter's hardened web export (one path), on the world's build folder", async () => {
     const r = await fetch(`${base}/party-worlds/p_a/${"a".repeat(32)}/v1/index.html`);
     assert.equal(r.status, 200);
     assert.equal(calls.length, 1);

@@ -29,7 +29,13 @@ import { BUILD_HEADERS } from "../../gallery/src/build-headers.ts";
 import { type GameManager, type ReloadHook, type StartRequest } from "../../gamehost/src/index.ts";
 import { LiveReload, type ReloadRequest, type ReloadResult } from "../../livereload/src/index.ts";
 import { GameQueues, liveReloadTarget, type LiveTarget } from "../../mergequeue/src/index.ts";
-import { exportWeb, oneAtATime } from "./webbuild.ts";
+import { godotEngine } from "../../engines/godot/adapter.ts";
+import { oneAtATime } from "./webbuild.ts";
+
+/** A Web export: Godot binary, game folder, output folder, timeout, log file, log line sink (T-26d). */
+export type WebExport = (godot: string, src: string, out: string, timeoutMs: number, logFile: string, log?: (l: string) => void) => Promise<{ ok: boolean; detail: string }>;
+/** The engine adapter's hardened Web export (server/engines/godot/webexport.ts). */
+const adapterExport: WebExport = (godot, src, out, timeoutMs, logFile, log) => godotEngine({ godot }).export(src, "web", out, { timeoutMs, logFile, log });
 
 export type LiveEvent =
   | { kind: "reload"; reload: WorldReload }
@@ -78,8 +84,8 @@ export interface LiveWorldsOptions {
   webBuilds?: boolean;
   /** Longest a web export may take (ms). Default 5 min. */
   webExportTimeoutMs?: number;
-  /** T-26d: the export (default webbuild's `exportWeb`; tests pass a spy). */
-  exportWeb?: typeof exportWeb;
+  /** T-26d: the export (default the Godot adapter's web export; tests pass a spy). */
+  exportWeb?: WebExport;
   log?: (line: string) => void;
 }
 
@@ -410,16 +416,16 @@ export class LiveWorlds {
 
   /**
    * T-26d: the live world's build goes through the one hardened export path
-   * (`exportWeb` in webbuild.ts: a copy without .git, build/ or .godot/, the
+   * (the Godot adapter's `export("web")`, server/engines/godot/webexport.ts: a copy without .git, build/ or .godot/, the
    * editor-code check, the server's own Web preset, a scrubbed environment in
    * its own namespaces, prlimit, the whole process group killed on timeout),
-   * one export at a time with party builds. `exportWeb` swaps the result into
+   * one export at a time with party builds. The export swaps the result into
    * `out` only when every file is there.
    */
   private async exportWeb(src: string, out: string): Promise<boolean> {
     const t0 = Date.now();
     const log = `${out}.export.log`;
-    const run = this.o.exportWeb ?? exportWeb;
+    const run = this.o.exportWeb ?? adapterExport;
     const r = await oneAtATime(() => run(this.o.godot, src, out, this.o.webExportTimeoutMs ?? 300_000, log, (l) => this.log(l)));
     this.log(`web export ${out}: ${r.ok ? "ok" : `failed (${r.detail}, see ${log})`} in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
     return r.ok;

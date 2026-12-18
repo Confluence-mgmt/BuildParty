@@ -46,6 +46,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0032b-budget-meter.md](0032b-budget-meter.md): 0032b: budget meter and session edge cases
 - [0032c-budget-gaps.md](0032c-budget-gaps.md): 0032c: closing the budget accounting gaps
 - [0033-party-web-builds.md](0033-party-web-builds.md): 0033: party builds are the real web export; freezes rebuild first
+- [0034-m5-engines-prelaunch.md](0034-m5-engines-prelaunch.md): 0034: M5 engines and pre-launch (engine adapter interface, Roblox toolchain, Steam, pre-launch)
 - [0039-observability.md](0039-observability.md): 0039: observability
 - [0040-backups.md](0040-backups.md): 0040: backups and the restore drill
 - [0041-rate-limits.md](0041-rate-limits.md): 0041: one limiter in front of every route (T-41)
@@ -53,5 +54,9 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0048-usage-not-budget.md](0048-usage-not-budget.md): 0048: usage, not budget (T-48)
 - [0049-docs-rule.md](0049-docs-rule.md): 0049: Documentation is a repo rule
 - [0049b-docs-indexes.md](0049b-docs-indexes.md): 0049b: progress files per task, sorted indexes, a generated PROGRESS.md
+- [0049c-progress-note-gate.md](0049c-progress-note-gate.md): 0049c: CI requires each PR's own progress note
 - [0051-lane-disagreements.md](0051-lane-disagreements.md): 0051: lane disagreements: owners, then leader or vote
+- [0051b-live-conflicts.md](0051b-live-conflicts.md): 0051b: lane conflicts in the live party (T-51b)
 - [0052-asset-licences.md](0052-asset-licences.md): 0052: asset licence classes and the library-first catalog
+- [0052b-licence-enforcement.md](0052b-licence-enforcement.md): 0052b: licence classes enforced at publish and remix; bring your own is private only
+- [0054c-code-first-reviewer.md](0054c-code-first-reviewer.md): 0054c: code decides first, the reviewer judges per criterion

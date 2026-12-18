@@ -1,0 +1,26 @@
+{
+  "criteria": [
+    {
+      "id": "C1",
+      "met": true,
+      "evidence": [
+        "F1",
+        "F2"
+      ],
+      "reason": "two frames show the wall jump"
+    },
+    {
+      "id": "C2",
+      "met": false,
+      "evidence": [
+        "F2"
+      ],
+      "reason": "no dust visible"
+    }
+  ],
+  "look": {
+    "score": 0.8,
+    "gross": false,
+    "reason": "fine"
+  }
+}

@@ -30,7 +30,7 @@
   always excluded. A party preset that sets any of those options (in any
   preset, quoted or escaped keys, repeated keys) is refused with a reason, so
   the buddy can explain it.
-- **One export path.** `exportWeb()` (webbuild.ts) is the only Web export:
+- **One export path.** `exportWeb()` (server/engines/godot/webexport.ts since T-34, reached through the Godot adapter) is the only Web export:
   copy without `.git`, `build/` and `.godot/`, editor-code check, server preset,
   scrubbed env in its own user and PID namespace, prlimit, process-group kill,
   one at a time. The live world calls it. T-26c's sandbox goes inside it.

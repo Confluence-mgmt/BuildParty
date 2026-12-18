@@ -28,7 +28,7 @@ phone or desktop, while the game keeps changing under them.
   `/party-worlds/<party>/<key>/...` (`server/app/src/live.ts`).
 - T-26d, builds are hostile input:
   - Every web export (party builds and live-world builds) goes through
-    `exportWeb()` in `server/app/src/webbuild.ts`: a copy without `.git`,
+    `exportWeb()` in `server/engines/godot/webexport.ts` (the Godot adapter's `export("web")`): a copy without `.git`,
     `build/` and `.godot/` (the running world's caches never reach the
     editor), the editor-code check, then the **server's own Web preset**
     (`server/engines/godot/presets/web.ts`) in place of the party's

@@ -47,6 +47,7 @@ import { PartyCreateLimiter, RequestGuard, WS_LIMITS, type ClassLimit, type Rout
 import { attachPlayProxy, createGameManagerFromEnv, defaultWorldsDir, publicGame, type GameManager } from "./game.ts";
 import { createAccounts } from "./accounts.ts";
 import { mountCallouts } from "./callouts.ts";
+import { mountUploads } from "./uploads.ts";
 import { mountPublishFreeze, mountRemix } from "./remix.ts";
 import { linkLive, type PublishedLookup, type WorldsLike } from "../../remix/src/index.ts";
 import type { LiveWorlds } from "./live.ts";
@@ -401,6 +402,17 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       refused = (cls, status) => refusals.inc({ class: cls, status: String(status) });
       // T-21: call-outs carry a screenshot, so they have their own body limit (before the 16 KB parser).
       mountCallouts(app, { store, gamesDir: config.gamesDir, ensureRoom, rate: opts.calloutRate, shots });
+      // T-52b: bring your own assets (raw bytes, own body limit, before the 16 KB parser).
+      mountUploads(app, {
+        store,
+        gamesDir: config.gamesDir,
+        gameStore: opts.gameStore,
+        board: (partyId) => {
+          const b = store.hasParty(partyId) ? boardOf(partyId) : undefined;
+          if (!b) return undefined;
+          return { gameSlug: b.party.gameSlug, name: (id) => b.members.find((m) => m.id === (id === "host" ? b.party.hostId : id))?.name };
+        },
+      });
       if (opts.gameStore) {
         const g = opts.gameStore;
         mountExport(app, {

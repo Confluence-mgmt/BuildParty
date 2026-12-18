@@ -39,6 +39,8 @@ import { canView, levelFits, PLAY_TICKET_SEGMENT, sameKey, splitPlayTicket, type
 import { injectMeta } from "./meta.ts";
 import { BUILD_HEADERS } from "./build-headers.ts";
 export { BUILD_CSP, BUILD_HEADERS } from "./build-headers.ts";
+import { licenceIssues } from "../../safety/src/licence.ts";
+import { creditsFromManifest, type CreditsData } from "../../assets/tools/credit-lines.ts";
 
 export interface GalleryAccount {
   id: string;
@@ -340,6 +342,16 @@ export function createGallery(d: GalleryDeps): Gallery {
     return out;
   };
 
+  const assetCreditsAt = (id: string, version: string): CreditsData => {
+    let manifest: string | undefined;
+    try {
+      manifest = d.games.read(id, ".buildparty/assets.json", version).toString("utf8");
+    } catch {
+      manifest = undefined;
+    }
+    return creditsFromManifest(manifest, meta(id)?.remixOf?.assetCredits ?? []);
+  };
+
   const page = (p: Published, role: Role | undefined) => {
     const owner = role === "owner";
     const k = p.visibility === "link" ? `&k=${enc(p.linkKey)}` : "";
@@ -349,6 +361,8 @@ export function createGallery(d: GalleryDeps): Gallery {
       versions: p.versions.map((v) => ({ version: v.version, at: v.at, playUrl: playUrl(p, v.version), current: v.version === p.version })).reverse(),
       playUrl: playUrl(p),
       credits: creditChain(p.slug),
+      // T-52b: asset credits of the published version (class B lines required, plus what a remix inherited).
+      assetCredits: assetCreditsAt(p.slug, p.version),
       // Private games are downloaded from the party (party tokens), not from the gallery.
       downloadUrl: p.visibility === "private" ? undefined : `/games/${enc(p.slug)}/export?version=${enc(p.version)}${k}`,
       // T-30: only public, live, shown games can be remixed (link and private ids can be guessed; decision 0030).
@@ -618,6 +632,9 @@ export function createGallery(d: GalleryDeps): Gallery {
       if (keyIssues.length >= 10) break;
     }
     if (keyIssues.length) return void res.status(422).json({ error: "the game's files contain secret keys", issues: keyIssues });
+    // T-52b: asset licences, whatever checks are wired (the stub too): private-only (class C) and refused assets never go out.
+    const licence = licenceIssues(files, read).map((i) => ({ field: i.field, category: "licence", fix: i.fix, message: `${i.message} ${i.fix}` }));
+    if (licence.length) return void res.status(422).json({ error: "the publish checks found something to change", issues: licence });
     // The cover: the newest screenshot by default, a new one through T-25, or the one already published.
     const old = store.get(slug);
     let cover: Buffer | undefined;
