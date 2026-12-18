@@ -24,3 +24,4 @@ games/_kits/*/addons/buildparty_ci/
 # T-52 asset catalog mirror (npm run catalog -- build)
 /data/asset-catalog/
 /data/asset-cache/
+games/**/.buildparty/attempts/

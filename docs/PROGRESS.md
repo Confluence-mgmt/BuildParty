@@ -1972,6 +1972,54 @@ T-52 (T-52 PR): M7: free asset catalog, library first, no keys ([task](tasks/T-5
   sha256 pin limits the harm); follow redirects by hand if a source starts
   redirecting through http.
 
+<!-- docs/progress/T-54b.md -->
+
+## T-54b: give the worker eyes, repair instead of restart, kit cards
+
+### Done
+
+T-54b (T-54b PR): M7: the worker runs, plays and looks at its own change
+before it may finish ([task](tasks/T-54b-worker-eyes.md), decision 0054b,
+[feature page](features/harness.md)). `server/harness/src/selfcheck.ts`:
+`check()`, `run_demo(on?)` and `screenshot(t_ms, inputs?)` through the engine
+adapter (so the sandbox: T-26c launcher, T-26e worker jail), 12 calls per
+attempt, a ledger of what each tool saw on which tree; `workertools.ts`: the
+tools as an in-process Agent SDK MCP server and a Stop hook that refuses a
+finish (3 times) until `check` is clean and the demo passes on the current
+files, then the harness records `self_check_failed`. `harness.ts`: 5 rounds
+(at most 3 from the base), demo/playtest/reviewer/self-check failures
+repaired from the failed copy with structured feedback (failing gate,
+measured against expected, reviewer criteria) and up to 4 frames the worker
+may read. Kit cards `games/_kits/{platformer,arena,open-world}/KIT-CARD.md`
+and `games/_shared/kit-cards/{2d-brario-platformer,2d-grid-puzzle}.md`
+(`kitcards.ts`, picked by `template.json`, read from the repo) in the lead's
+and the worker's prompts. Failure memory `.buildparty/attempts/<task>.json`
+(`attempts.ts`; labels `build_fail`, `demo_fail`, `review_fail`, ...) in
+every later prompt and sprint, never part of a change. Debug-log entries
+ranked by shared words fed before attempt 1 (`prefeed.ts`); `gates run`
+records fixes by default (`--no-record-fixes`), the studio's live pipeline
+too. `workerTurns` 60, `taskTurns` 300. Worker prompt (`AGENT.md`) rewritten
+around the tools. Tests: `tests/selfcheck.test.ts` (13 dry) and
+`tests/godot/selfcheck.test.ts` (real Godot through the sandbox on the
+platformer kit). The T-05 stuck-rule test now expects 5 rounds (1 start, 4
+repairs) instead of 3 restarts, as the brief asks.
+
+### Measurement
+
+Pending: T-54 sweep (`worker-eval.yml`) on main and on this branch, results
+in `docs/worker-eval-results.md`, spend in `docs/spend-log.md`. The change
+stays only if pass@1 improves.
+
+### Notes for the next worker
+
+- T-47: call `runHarness` with `attemptsDir` (a folder outside the live game)
+  when using `submit`; the gate-side mutant check is yours. The worker's
+  `run_demo(on: "base")` already tells it when a demo proves nothing.
+- T-53 / T-52 follow-up: `ASSET_TOOL_SPECS` (server/assets/tools) can join the
+  same `bp` MCP server in `workertools.ts`; not done here (out of scope).
+- Tool outputs go under the run's `workRoot` (a temp folder), which the
+  image's sandbox supervisor allows; keep them there.
+
 <!-- docs/progress/open-items.md -->
 
 ## M4: what needs Mike

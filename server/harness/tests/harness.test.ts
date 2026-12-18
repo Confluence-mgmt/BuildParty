@@ -99,16 +99,19 @@ test("judge is code-blind and returns a score and reasons from screenshot plus G
   assert.deepEqual(r.verdict!.reasons, ["Sprite is red.", "Speed test passes."]);
 });
 
-test("stuck rule: an impossible task fails cleanly after 3 attempts with a report", async () => {
+// T-54b changed the stuck rule: judge rejections are repaired (rounds 2 to 5
+// continue round 1's copy) instead of 3 restarts from the base; still a hard cap.
+test("stuck rule: an impossible task fails cleanly after 5 rounds (1 start, 4 repairs) with a report", async () => {
   const g = scratchGame();
   let n = 0;
   const worker = new FakeWorker([(t) => t.write(`try-${++n}.txt`, "x")]);
   const judge = new FakeJudge(() => false);
-  const r = await runHarness(opts(g, { task: "make it a AAA MMO", maxAttempts: 5 }), { lead: new FakeLead(), worker, judge, checks: new FakeChecks() });
+  const r = await runHarness(opts(g, { task: "make it a AAA MMO", maxAttempts: 9 }), { lead: new FakeLead(), worker, judge, checks: new FakeChecks() });
   assert.equal(r.status, "failed");
-  assert.equal(r.attempts.length, 3, "never more than 3 attempts");
+  assert.equal(r.attempts.length, 5, "never more than 5 rounds");
   assert.ok(r.attempts.every((a) => a.outcome === "judge_failed"));
-  assert.match(r.failureReport!, /after 3 attempt/);
+  assert.deepEqual(r.attempts.map((a) => a.repairOf), [undefined, 1, 2, 3, 4]);
+  assert.match(r.failureReport!, /after 5 attempt/);
   assert.match(worker.calls[2].feedback!, /judge rejected/);
   assert.equal(r.merged, false);
   assert.equal(existsSync(join(g.game, "try-1.txt")), false);

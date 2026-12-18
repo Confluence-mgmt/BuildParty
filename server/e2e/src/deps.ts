@@ -37,7 +37,8 @@ export function liveDeps(opts: { quick?: boolean; allowUnisolated?: boolean } = 
     baseline: liveBaseline(opts),
     harness: async (c: HarnessCall) => {
       const checks = ready(c.gameDir);
-      const gates = new GatePipeline({ build: checks, playtest: playtesterOf(engine, checks), reviewer: new ClaudeReviewer() });
+      // T-54b: live runs record verified fixes in docs/debug-log.md.
+      const gates = new GatePipeline({ build: checks, playtest: playtesterOf(engine, checks), reviewer: new ClaudeReviewer() }, { recordFixes: true });
       return runHarness(
         { gameDir: c.gameDir, task: c.task, taskId: c.taskId, mechanic: c.mechanic, acceptance: c.acceptance, maxAttempts: c.attempts, caps: c.caps, artifactsDir: c.artifactsDir },
         { lead: new ClaudeLead(), worker: new ClaudeWorker(), judge: new ClaudeJudge(), checks, gates },
