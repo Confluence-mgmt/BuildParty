@@ -784,6 +784,17 @@ asks for both names. Proven with repeated local runs under CPU load (see the PR)
   reproduce locally; the likely cause and fix are in the task file's
   Out of scope.
 
+<!-- docs/progress/T-15e.md -->
+
+## T-15e: make CI fast and stop wasted runs
+
+### In progress
+
+- Stopgap (separate small PR): the `test` job's timeout goes from 20 to 35
+  minutes. Green `make test` runs took 17.5 to 19.5 minutes after T-34 and
+  PR 94's run was cancelled in its last step. The main T-15e PR (95) splits
+  `make test` into shards, so the job gets short again.
+
 <!-- docs/progress/T-16.md -->
 
 ## T-16: playtest feedback loop and version rollback

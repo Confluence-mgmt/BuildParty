@@ -68,7 +68,8 @@ jobs:
   test:
     name: test
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # T-15e: green runs take 17.5-19.5 min since T-34; PR 95 shards this job.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
