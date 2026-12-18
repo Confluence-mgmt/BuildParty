@@ -27,14 +27,14 @@ import { fileURLToPath } from "node:url";
 import { attachPlayProxy, GameManager, godotLaunch, LocalGameHost, PortPool, type PlayClose } from "../../src/index.ts";
 import { Tickets } from "../../../auth/src/ticket.ts";
 import { freeRange, until } from "../helpers.ts";
-import { worldTicket } from "../world-ticket.ts";
+import { TEST_WORLD_SIGNING_KEY, worldTicket } from "../world-ticket.ts";
 
 const ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../../..");
 const godot = process.env.GODOT || execFileSync(join(ROOT, "scripts/ci/install-godot.sh"), { encoding: "utf8" }).trim();
 const worlds = mkdtempSync(join(tmpdir(), "bp-reconnect-worlds-"));
 const procs: ChildProcess[] = [];
 const key = randomBytes(32);
-const tickets = new Tickets(key);
+const tickets = new Tickets(key, undefined, TEST_WORLD_SIGNING_KEY);
 const PARTY = "pr";
 let host: LocalGameHost;
 let manager: GameManager;
@@ -73,7 +73,7 @@ before(async () => {
     restartDelayMs: 1500,
   });
   manager = new GameManager(host, { idleMs: 0 });
-  assert.equal(manager.setTicketKey(key), true);
+  assert.equal(manager.setWorldVerifyKey(tickets.worldVerifyKey()), true);
   attachPlayProxy(http, {
     target: (id) => manager.target(id),
     opened: (id) => manager.playerOpened(id),

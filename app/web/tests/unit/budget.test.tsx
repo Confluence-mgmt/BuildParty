@@ -155,7 +155,7 @@ describe("Plan approval says what, how long, and a light usage note (T-48)", () 
     const b = realize();
     const todo = b.tasks.filter((t) => t.status === "todo").length;
     render(<PartyScreen view={{ ...viewFor(b, "m1"), session }} send={vi.fn()} layout="desktop" budget={fakeApi(meter({ taskUsd: 1, budgetUsd: 20 }))} />);
-    const panel = screen.getByRole("region", { name: /Approve the plan/ });
+    const panel = screen.getByRole("region", { name: /Lock in the plan/ });
     expect(within(panel).getByRole("list", { name: "What gets built" })).toBeInTheDocument();
     const pct = Math.round((100 * todo) / 20);
     expect(await within(panel).findByText(new RegExp(`^Should take about \\d+ minutes\\. Uses about ${pct}% of this month's building\\.$`))).toBeInTheDocument();

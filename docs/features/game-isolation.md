@@ -45,6 +45,10 @@ bomb or a memory hog is killed without touching the app.
   real templates folder.
 - **Real workers (T-26g):** `runSandboxed` refuses an unjailed filesystem run
   whenever `realWorkers()` is true, whatever the caller's flags.
+- World tickets are RSA-signed by the party server; a world gets only the
+  public key (`BP_WORLD_KEY`), so game code can check seats but never make
+  one. A world ticket claiming more than two minutes (plus 60 s) is refused,
+  and a ticket made from the host token seats the host only.
 
 Decision: [0026c](../decisions/0026c-game-isolation.md).
 
@@ -75,8 +79,8 @@ Decision: [0026c](../decisions/0026c-game-isolation.md).
   counted against the memory cap (T-26g open items).
 - The studio harness's worker tool processes run in the same jail as kind
   `worker` (T-26e, [harness sandbox](harness-sandbox.md)).
-- Game servers still hold their party's HMAC world key: public-key tickets
-  are the second T-26c PR.
+- Worlds check tickets with a public key and cannot mint them; a world
+  ticket lives two minutes. Build tickets and links stay HMAC (app-only).
 - Caps are rlimits plus a watchdog, not cgroups.
 
 ## Borrowed from

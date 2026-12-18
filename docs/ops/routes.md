@@ -138,6 +138,8 @@ Every message counts against the room limit (per connection and per member). Ext
 | `vote` | room limit |
 | `claim-lane` | room limit |
 | `approve-plan` | room limit |
+| `ready` | room limit (UI-4) |
+| `lock-plan` | room limit (UI-4) |
 | `set-mode` | room limit |
 | `start-phase` | room limit |
 | `playtest` | room limit |

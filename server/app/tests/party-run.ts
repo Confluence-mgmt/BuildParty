@@ -207,10 +207,17 @@ export async function runThreeFriends(o: PartyRun): Promise<void> {
       await until(() => ben.buddy.some((b) => /already owns/.test(b.text)), "Ben hears the lane is taken");
     }
 
-    // --- approval: a majority approves (everyone mode)
-    ana.send({ type: "approve-plan" });
-    ben.send({ type: "approve-plan" });
-    await until(() => ana.board!.party.planApproved, "plan approved", 15_000 * k);
+    // --- UI-4 ready-check (everyone mode): the host locks it in once everyone is in
+    ana.send({ type: "lock-plan" });
+    assert.match((await ana.lastNotice("not-ready")).text, /Waiting for Ben and Cy/);
+    ben.send({ type: "lock-plan" });
+    await ben.lastNotice("not-allowed");
+    for (const f of [ben, cy]) f.send({ type: "ready", ready: true });
+    await until(() => ana.board!.party.ready?.length === 2, "Ben and Cy are in");
+    assert.equal(ana.board!.party.planApproved, false, "everyone in is not a lock by itself");
+    ana.send({ type: "lock-plan" });
+    await until(() => ana.board!.party.planApproved, "plan locked in", 15_000 * k);
+    assert.deepEqual(new Set(ana.board!.party.ready), new Set(friends.map((f) => f.welcome!.memberId)));
 
     // --- dry build: the harness runs each task; everyone gets the play link
     const build = await until(() => (["built", "failed"].includes(ana.session?.stage ?? "") ? ana.session!.build : undefined), "the build", 180_000 * k);

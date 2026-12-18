@@ -231,8 +231,8 @@ for (const g of GAMES) {
         const cases: [string, string, string][] = [
           ["forged", `?ticket=${encodeURIComponent(t.forged(party, "m-ana"))}`, "bad-signature"],
           ["expired", `?ticket=${encodeURIComponent(t.ticket(party, "m-ana", -5))}`, "expired"],
-          // T-26b: another party's ticket is signed with that party's world key, not this one's.
-          ["other party", `?ticket=${encodeURIComponent(t.ticket("p-someone-else", "m-ana"))}`, "bad-signature"],
+          // T-26c: one server key for every party: the party check refuses another party's ticket.
+          ["other party", `?ticket=${encodeURIComponent(t.ticket("p-someone-else", "m-ana"))}`, "wrong-party"],
           ["other party, this world's key", `?ticket=${encodeURIComponent(t.signedBy(party, "p-someone-else", "m-ana"))}`, "wrong-party"],
           // T-26b: a play-link ticket is signed with the ticket key, which a world never has.
           ["play link", `?ticket=${encodeURIComponent(t.ticket(party, "m-ana", 3600, "build"))}`, "bad-signature"],

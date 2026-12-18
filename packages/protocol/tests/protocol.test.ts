@@ -87,6 +87,9 @@ test("every client message type parses", () => {
     { type: "claim-lane", laneId: "l1" },
     { type: "claim-lane", laneId: "l1", release: true },
     { type: "approve-plan" },
+    { type: "ready", ready: true },
+    { type: "ready", ready: false },
+    { type: "lock-plan" },
     { type: "set-mode", mode: "leader", leaderId: "m2" },
     { type: "start-phase", phase: "ideate" },
     { type: "playtest", fun: 4, note: "more goo" },
@@ -104,7 +107,7 @@ test("every client message type parses", () => {
     const r = parseClientMessage({ v: PROTOCOL_VERSION, ...m });
     assert.ok(r.success, `${m.type}: ${r.error?.message}`);
   }
-  assert.equal(ClientMessage.options.length, 17);
+  assert.equal(ClientMessage.options.length, 19);
 });
 
 test("client messages need the current version and a known type", () => {
@@ -259,4 +262,15 @@ test("UI-2: buddy-say may carry 2 to 4 quick-reply choices (additive, optional)"
   assert.equal(parseServerMessage({ ...base, choices: ["a", "b", "c", "d", "e"] }).success, false, "at most 4");
   assert.equal(parseServerMessage({ ...base, choices: ["ok", "x".repeat(61)] }).success, false, "a chip is short");
   assert.equal(parseServerMessage({ ...base, choices: ["ok", " "] }).success, false, "no empty chip");
+});
+
+test("UI-4: ready-check and live lane fields are optional and bounded", () => {
+  const base = { id: "t1", laneId: "l1", title: "Jump", acceptance: ["jumps"], status: "doing", agent: "worker" };
+  assert.ok(Task.safeParse(base).success, "old tasks still parse");
+  const live = { ...base, progress: { pct: 40, line: "Writing the jump code" }, changes: ["Jumps go higher"], etaMin: 6 };
+  assert.ok(Task.safeParse(live).success);
+  assert.equal(Task.safeParse({ ...base, progress: { pct: 140, line: "x" } }).success, false);
+  assert.equal(Task.safeParse({ ...base, changes: Array.from({ length: 9 }, () => "x") }).success, false);
+  assert.equal(Task.safeParse({ ...base, changes: ["x".repeat(141)] }).success, false);
+  assert.equal(parseClientMessage({ v: PROTOCOL_VERSION, type: "ready" }).success, false, "ready needs true or false");
 });

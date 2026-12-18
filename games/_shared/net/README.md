@@ -48,13 +48,16 @@ in `Net.cli.extra`. A `dedicated_server` export also counts as `--server`.
 ### Who a player is (T-24d)
 
 A party's world is started by the game host with `--party=<id>` and the env
-var `BP_WORLD_KEY` (this party's world key: an HMAC of the party server's
-ticket key and the party id, T-26b; base64url; never an argument, never in
-an export; Net reads it once and removes it from the environment). Such a server takes **signed world tickets only** (T-32a's
+var `BP_WORLD_KEY` (T-26c: the party server's RSA public key, base64url of
+its PEM; it verifies only, so game code cannot mint tickets; never an
+argument, never in an export; Net reads it once and removes it from the
+environment). A world ticket claiming more than two minutes plus 60 s is
+refused as `too-long` (host-only `BP_WORLD_TICKET_MAX_S` raises that for
+tests). Such a server takes **signed world tickets only** (T-32a's
 `bpt1.` format, kind `world`): the client's `/play` URL carries
 `?ticket=...`, `Net.join` sends it in the auth message, and the server checks
 signature, kind, expiry and party before anyone spawns (`no ticket`,
-`bad-signature`, `not-a-world-ticket`, `expired`, `wrong-party` in the log).
+`bad-signature`, `not-a-world-ticket`, `expired`, `too-long`, `wrong-party` in the log).
 The player's member id comes from the ticket: `Net.member_of(peer_id)`. A
 client never says who it is; key saves and per-player state by
 `member_of`, never by an RPC argument or a display name. One connection per
