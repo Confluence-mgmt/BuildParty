@@ -846,6 +846,14 @@ licence check pulls `server/safety` into the producer's typecheck, and
 failed with "Cannot find module '@anthropic-ai/sdk'". The target now
 installs it (the same line T-37's PR 101 carries, so the two merge cleanly).
 
+<!-- docs/progress/T-15i.md -->
+
+## T-15i: guard main and give urgent CI runs every runner
+
+### In progress
+
+Task file committed; main-guard, priority switch and restart in this PR.
+
 <!-- docs/progress/T-16.md -->
 
 ## T-16: playtest feedback loop and version rollback
