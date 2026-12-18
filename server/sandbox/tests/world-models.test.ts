@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 import { defaultLedger } from "../../safety/src/ledger.ts";
 import { sidecarJson, type LicenceSidecar } from "../../assets/catalog/sidecar.ts";
 import { checkPartyProject, importRunsCode } from "../src/godot-env.ts";
-import { importCheckModels, pictureSize, precheckModel, worldModelLimits, worldModels } from "../src/world-models.ts";
+import { embedModelTextures, importCheckModels, pictureSize, precheckModel, worldModelLimits, worldModels } from "../src/world-models.ts";
 
 const PACKS = fileURLToPath(new URL("../../assets/catalog/fixtures/packs/", import.meta.url));
 const BARREL = join(PACKS, "kenney/mini-dungeon/Models/GLB format/barrel.glb");
@@ -224,6 +224,15 @@ describe("T-26f: malformed models stop at the pre-check and never reach Godot", 
       assert.match((r as { message: string }).message, why, what);
       assert.deepEqual((await importCheckModels("/nonexistent/godot", d, { limits: lim })).checked, [], what);
     }
+    // Round 2: one 3M-item index accessor used by 200 primitives decodes 200 times.
+    {
+      const d = game();
+      const bin = Buffer.alloc(48);
+      const prims = Array.from({ length: 200 }, () => ({ attributes: { POSITION: 0 }, indices: 1 }));
+      put(d, "assets/library/k/reuse.glb", glb({ asset: { version: "2.0" }, buffers: [{ byteLength: 48 }], bufferViews: [{ buffer: 0, byteLength: 36 }, { buffer: 0, byteOffset: 36, byteLength: 12 }], accessors: [{ bufferView: 0, componentType: 5126, count: 3, type: "VEC3" }, { componentType: 5125, count: 3_000_000, type: "SCALAR", sparse: { count: 3, indices: { bufferView: 1, componentType: 5125 }, values: { bufferView: 1 } } }], meshes: [{ primitives: prims }] }, bin));
+      sidecar(d, "assets/library/k/reuse.glb");
+      assert.match(refusedFor(d, "assets/library/k/reuse.glb").reason, /once per use/);
+    }
     // 5 pictures of 4096x4096 are 80 megapixels, over the 64 default.
     const d = game();
     const pics = Array.from({ length: 5 }, () => png(4096, 4096));
@@ -233,6 +242,18 @@ describe("T-26f: malformed models stop at the pre-check and never reach Godot", 
     put(d, "assets/library/k/pics.glb", glb({ asset: { version: "2.0" }, buffers: [{ byteLength: bin.length }], bufferViews, images: pics.map((_, i) => ({ bufferView: i, mimeType: "image/png" })) }, bin));
     sidecar(d, "assets/library/k/pics.glb");
     assert.match(refusedFor(d, "assets/library/k/pics.glb").reason, /megapixels/);
+  });
+
+  test("review round 2: every model's .import keeps embedded pictures inside the scene", () => {
+    const d = libraryGame({ "assets/library/kenney/mini-dungeon/barrel.glb.import": '[remap]\n\nimporter="scene"\n\n[params]\n\nimport_script/path=""\ngltf/embedded_image_handling=1\n' });
+    put(d, "models/b.glb", readFileSync(BARREL));
+    const wrote = embedModelTextures(d).sort();
+    assert.deepEqual(wrote, ["assets/library/kenney/mini-dungeon/barrel.glb.import", "models/b.glb.import"]);
+    assert.match(readFileSync(join(d, "assets/library/kenney/mini-dungeon/barrel.glb.import"), "utf8"), /^gltf\/embedded_image_handling=3$/m);
+    assert.doesNotMatch(readFileSync(join(d, "assets/library/kenney/mini-dungeon/barrel.glb.import"), "utf8"), /handling=1/);
+    assert.match(readFileSync(join(d, "models/b.glb.import"), "utf8"), /handling=3/);
+    assert.deepEqual(embedModelTextures(d), [], "idempotent");
+    assert.equal(importRunsCode(readFileSync(join(d, "models/b.glb.import"), "utf8")), false);
   });
 
   test("picture headers", () => {
@@ -281,6 +302,28 @@ describe("T-26f: licences decide, by the exact bytes", () => {
     defaultLedger().record({ sha256: sha(png(16, 16)), class: "C", why: "an asset a friend uploaded", name: "assets/uploads/skin.png", at: new Date().toISOString() });
     assert.match(refusedFor(pic, `${dir}Slime.gltf`, { world: "public" }).reason, /a friend uploaded/);
     assert.deepEqual(checkPartyProject(pic), { ok: true });
+  });
+
+  test("review round 2: a picture bound only by a class C or upload manifest line is not shareable", () => {
+    const j = JSON.parse(readFileSync(join(SLIME, "Slime.gltf"), "utf8")) as Record<string, any>;
+    const bin = readFileSync(join(SLIME, "Slime.bin"));
+    const tex = png(32, 32);
+    // A: a CC0 library .gltf whose texture's only record is a Fab (class C) manifest line.
+    const a = game();
+    put(a, "m/Slime.gltf", JSON.stringify({ ...j, images: [{ uri: "tex.png" }] }));
+    put(a, "m/Slime.bin", bin);
+    put(a, "m/tex.png", tex);
+    sidecar(a, "m/Slime.gltf", { dependencies: [{ file: "m/Slime.bin", sha256: sha(bin) }] });
+    put(a, ".buildparty/assets.json", JSON.stringify({ version: 1, library: [{ id: "fab/x/tex", file: "m/tex.png", licenceClass: "C", spdx: "LicenseRef-Fab-Standard", source: "fab", sha256: sha(tex) }] }));
+    assert.match(refusedFor(a, "m/Slime.gltf", { world: "public" }).reason, /private only|Fab/);
+    // B: a model that loads a friend's upload as its skin.
+    const b = game();
+    put(b, "assets/Slime.gltf", JSON.stringify({ ...j, images: [{ uri: "uploads/skin.png" }] }));
+    put(b, "assets/Slime.bin", bin);
+    put(b, "assets/uploads/skin.png", png(24, 24));
+    sidecar(b, "assets/Slime.gltf", { dependencies: [{ file: "assets/Slime.bin", sha256: sha(bin) }] });
+    assert.match(refusedFor(b, "assets/Slime.gltf", { world: "public" }).reason, /uploaded|private only/);
+    assert.deepEqual(checkPartyProject(b), { ok: true });
   });
 
   test("unknown and class X models are refused everywhere", () => {

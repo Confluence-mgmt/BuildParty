@@ -62,8 +62,11 @@ export interface WorldModelLimits {
   images: number;
   /** Pixels over all of a model's pictures (4096x4096 is 16.8M). */
   texels: number;
-  /** Bytes all accessors of a model decode to (count x element size). */
+  /** Bytes a model's accessors decode to, counted once per use (count x element size). */
   decodedBytes: number;
+  /** Mesh primitives, and animation samplers plus channels, per model. */
+  primitives: number;
+  animationParts: number;
   /** The sandboxed import check. */
   importTimeoutMs: number;
   importMemoryMb: number;
@@ -84,6 +87,8 @@ export function worldModelLimits(env: NodeJS.ProcessEnv = process.env): WorldMod
     images: num(env.BP_MODEL_MAX_IMAGES, 64),
     texels: num(env.BP_MODEL_MAX_MEGAPIXELS, 64) * 1024 * 1024,
     decodedBytes: num(env.BP_MODEL_MAX_DECODED_MB, 256) * MB,
+    primitives: num(env.BP_MODEL_MAX_PRIMITIVES, 10_000),
+    animationParts: num(env.BP_MODEL_MAX_ANIMATION_PARTS, 20_000),
     importTimeoutMs: num(env.BP_MODEL_IMPORT_TIMEOUT_S, 120) * 1000,
     // T-26c's cap for import runs (DEFAULT_LIMITS.import.memoryMb).
     importMemoryMb: num(env.BP_MODEL_IMPORT_MEMORY_MB, 1024),
@@ -381,20 +386,38 @@ export function precheckModel(dir: string, file: string, files: Set<string>, lim
       }
     }
     const accessorOk = (ix: unknown) => int(ix) !== undefined && (ix as number) < accessors.length;
+    // Godot decodes an accessor once per use (each primitive, target, sampler, skin), so uses count again.
+    const accBytes = (ix: unknown) => {
+      const a = accessors[ix as number]!;
+      return (a.count as number) * COMPONENT_BYTES[a.componentType as number]! * TYPE_COMPONENTS[a.type as string]!;
+    };
+    let used = 0;
+    const use = (ix: unknown): boolean => {
+      used += accBytes(ix);
+      return used <= limits.decodedBytes;
+    };
+    const tooMuch = () => big(`its accessors decode to more than ${mb(limits.decodedBytes)} (counted once per use)`);
 
     // Meshes: accessors exist; vertices counted.
     let vertices = 0;
+    let primitives = 0;
     for (const [i, raw] of meshes.entries()) {
       const prims = arr(obj(raw).primitives);
       if (!prims.length) return damaged(`mesh ${i} has no primitives`);
+      primitives += prims.length;
+      if (primitives > limits.primitives) return big(`more than ${limits.primitives.toLocaleString("en")} mesh primitives`);
       for (const p of prims.map(obj)) {
         const attrs = obj(p.attributes);
         for (const ix of [...Object.values(attrs), ...(p.indices === undefined ? [] : [p.indices])]) {
           const k = int(ix);
           if (k === undefined || k >= accessors.length) return damaged(`mesh ${i} uses a missing accessor`);
+          if (!use(k)) return tooMuch();
         }
         for (const t of arr(p.targets)) {
-          for (const ix of Object.values(obj(t))) if (!accessorOk(ix)) return damaged(`mesh ${i} uses a missing accessor`);
+          for (const ix of Object.values(obj(t))) {
+            if (!accessorOk(ix)) return damaged(`mesh ${i} uses a missing accessor`);
+            if (!use(ix)) return tooMuch();
+          }
           // Morph targets are vertices too.
           const tp = int(obj(t).POSITION);
           if (tp !== undefined) vertices += accessors[tp]!.count as number;
@@ -423,10 +446,16 @@ export function precheckModel(dir: string, file: string, files: Set<string>, lim
       while (at !== undefined && steps++ <= nodes.length) at = parent.get(at);
       if (at !== undefined) return damaged("its node tree loops back on itself");
     }
+    let animationParts = 0;
     for (const [i, raw] of arr(j.animations).entries()) {
       const an = obj(raw);
       const samplers = arr(an.samplers).map(obj);
-      for (const sm of samplers) if (!accessorOk(sm.input) || !accessorOk(sm.output)) return damaged(`animation ${i} uses a missing accessor`);
+      animationParts += samplers.length + arr(an.channels).length;
+      if (animationParts > limits.animationParts) return big(`more than ${limits.animationParts.toLocaleString("en")} animation samplers and channels`);
+      for (const sm of samplers) {
+        if (!accessorOk(sm.input) || !accessorOk(sm.output)) return damaged(`animation ${i} uses a missing accessor`);
+        if (!use(sm.input) || !use(sm.output)) return tooMuch();
+      }
       for (const ch of arr(an.channels).map(obj)) {
         const t = obj(ch.target);
         if (int(ch.sampler) === undefined || (ch.sampler as number) >= samplers.length || (t.node !== undefined && (int(t.node) === undefined || (t.node as number) >= nodes.length))) return damaged(`animation ${i} has a bad channel`);
@@ -435,6 +464,7 @@ export function precheckModel(dir: string, file: string, files: Set<string>, lim
     for (const [i, raw] of arr(j.skins).entries()) {
       const sk = obj(raw);
       if (sk.inverseBindMatrices !== undefined && !accessorOk(sk.inverseBindMatrices)) return damaged(`skin ${i} uses a missing accessor`);
+      if (sk.inverseBindMatrices !== undefined && !use(sk.inverseBindMatrices)) return tooMuch();
       for (const jn of arr(sk.joints)) if (int(jn) === undefined || (jn as number) >= nodes.length) return damaged(`skin ${i} uses a missing node`);
     }
     for (const [i, raw] of arr(j.scenes).entries()) for (const r of arr(obj(raw).nodes)) if (int(r) === undefined || (r as number) >= nodes.length) return damaged(`scene ${i} uses a missing node`);
@@ -498,7 +528,8 @@ export function worldModels(dir: string, files: string[] = gameFiles(dir), o: Wo
   const fileSet = new Set(files);
 
   // The T-52c licence report over the model files, their parts, the sidecars and the asset list.
-  const subset = files.filter((f) => MODEL_FILE.test(f) || MODEL_PART.test(f) || f.endsWith(".licence.json") || f === ".buildparty/assets.json");
+  // Pictures too: a picture a model loads is judged like its .bin (ledger, upload lines, assets/uploads/).
+  const subset = files.filter((f) => MODEL_FILE.test(f) || MODEL_PART.test(f) || PICTURE.test(f) || f.endsWith(".licence.json") || f === ".buildparty/assets.json");
   const read = (p: string) => (fileSet.has(p) ? readFileSync(join(dir, p)) : undefined);
   const report = licenceApi.licenceReport(subset, read, o.ledger ? { ledger: o.ledger } : {});
   let kits: Set<string> | undefined;
@@ -507,8 +538,13 @@ export function worldModels(dir: string, files: string[] = gameFiles(dir), o: Wo
   // Hashes that bind a part or picture to a licence: manifest lines, and valid sidecars (their own file, or a dependency).
   const manifestSha = new Set<string>();
   try {
-    const m = JSON.parse(read(".buildparty/assets.json")?.toString("utf8") ?? "{}") as { library?: { sha256?: unknown }[] };
-    for (const l of Array.isArray(m.library) ? m.library : []) if (typeof l?.sha256 === "string") manifestSha.add(l.sha256.toLowerCase());
+    type L = { sha256?: unknown; licenceClass?: unknown; source?: unknown; file?: unknown; files?: unknown };
+    const m = JSON.parse(read(".buildparty/assets.json")?.toString("utf8") ?? "{}") as { library?: L[] };
+    const upload = (l: L) => [l.file, ...(Array.isArray(l.files) ? l.files : [])].some((x) => typeof x === "string" && x.toLowerCase().startsWith("assets/uploads/"));
+    // Only lines of shareable classes bind (A or B; never C, an upload, or a line in assets/uploads/).
+    for (const l of Array.isArray(m.library) ? m.library : []) {
+      if (typeof l?.sha256 === "string" && (l.licenceClass === "A" || l.licenceClass === "B") && l.source !== "upload" && !upload(l)) manifestSha.add(l.sha256.toLowerCase());
+    }
   } catch {
     // An unreadable asset list binds nothing (the licence report raises it).
   }
@@ -535,7 +571,7 @@ export function worldModels(dir: string, files: string[] = gameFiles(dir), o: Wo
     }
     // Licence of the model and of each .bin it loads (a part can be an upload's bytes too).
     const own = [f, ...pre.parts];
-    const blocking = report.issues.filter((i) => own.includes(i.field));
+    const blocking = report.issues.filter((i) => [...own, ...pre.images].includes(i.field));
     const accepted = report.models.find((x) => x.file === f);
     let licence: WorldModel["licence"] | undefined;
     const refuse = (message: string, fix: string) => issues.push({ file: f, message, fix });
@@ -604,6 +640,7 @@ const imported = new Map<string, true>();
 /** Key of one model's bytes (with its parts and pictures), for the import check cache. */
 function modelKey(dir: string, m: WorldModel): string {
   const h = createHash("sha256");
+  h.update(importerDefaults(dir));
   for (const f of [m.file, ...m.parts, ...m.images, ...importOf(dir, m.file)]) h.update(f).update("\0").update(readFileSync(join(dir, f))).update("\0");
   return h.digest("hex");
 }
@@ -641,14 +678,15 @@ export async function importCheckModels(godot: string | undefined, dir: string, 
     const scratch = mkdtempSync(join(o.tmpRoot ?? tmpdir(), "bp-model-check-"));
     const genv = godotEnv({}, { templates: false, tmpRoot: o.tmpRoot });
     try {
-      writeFileSync(join(scratch, "project.godot"), 'config_version=5\n\n[application]\n\nconfig/name="bp-model-check"\n');
+      writeFileSync(join(scratch, "project.godot"), `config_version=5\n\n[application]\n\nconfig/name="bp-model-check"\n${importerDefaults(dir)}`);
       for (const { m } of batch) {
         // With the game's own .import (it passed importRunsCode): Godot imports the check copy with the same options.
-        for (const f of [m.file, ...m.parts, ...m.images, ...importOf(dir, m.file)]) {
+        for (const f of [m.file, ...m.parts, ...m.images, ...importOf(dir, m.file), ...m.images.flatMap((p) => importOf(dir, p))]) {
           mkdirSync(dirname(join(scratch, f)), { recursive: true });
           copyFileSync(join(dir, f), join(scratch, f));
         }
       }
+      embedModelTextures(scratch, batch.map((x) => x.m.file));
       const child = runGodot("import", godot, ["--headless", "--path", scratch, "--import"], {
         env: genv.env,
         limits: { timeoutMs: limits.importTimeoutMs, memoryMb: limits.importMemoryMb },
@@ -693,6 +731,39 @@ export async function importCheckModels(godot: string | undefined, dir: string, 
     }
   }
   return { ok: !issues.length, issues, checked };
+}
+
+/** The game's [importer_defaults] section (import options without a .import file), for the check copy. */
+function importerDefaults(dir: string): string {
+  const text = existsSync(join(dir, "project.godot")) ? readFileSync(join(dir, "project.godot"), "utf8") : "";
+  const m = /^\[importer_defaults\][^\n]*\n([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text);
+  return m ? `\n[importer_defaults]\n\n${m[1]!.trimEnd()}\n` : "";
+}
+
+/**
+ * Godot's default for glTF pictures (gltf/embedded_image_handling=1)
+ * writes each embedded picture next to the model as a loose PNG: a copy of
+ * a licensed (maybe private-only) texture that no licence record knows.
+ * Before any import of a party game, every model's .import says 3 (keep
+ * the pictures inside the imported scene, uncompressed). Returns the
+ * .import files it wrote.
+ */
+export function embedModelTextures(dir: string, models: string[] = gameFiles(dir).filter((f) => MODEL_FILE.test(f))): string[] {
+  const out: string[] = [];
+  for (const f of models) {
+    const p = join(dir, `${f}.import`);
+    const old = existsSync(p) ? readFileSync(p, "utf8") : undefined;
+    let next: string;
+    if (old === undefined) next = '[remap]\n\nimporter="scene"\n\n[params]\n\ngltf/embedded_image_handling=3\n';
+    else if (/^[ \t]*gltf\/embedded_image_handling[ \t]*=.*$/m.test(old)) next = old.replace(/^[ \t]*gltf\/embedded_image_handling[ \t]*=.*$/m, "gltf/embedded_image_handling=3");
+    else if (/^\[params\]\s*$/m.test(old)) next = old.replace(/^\[params\]\s*$/m, "[params]\n\ngltf/embedded_image_handling=3");
+    else next = `${old.trimEnd()}\n\n[params]\n\ngltf/embedded_image_handling=3\n`;
+    if (next !== old) {
+      writeFileSync(p, next);
+      out.push(`${f}.import`);
+    }
+  }
+  return out;
 }
 
 /** The model's own .import file, when the game has one. */
