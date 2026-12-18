@@ -8,7 +8,9 @@ import { tmpdir } from "node:os";
 import { Budget, overCaps } from "./budget.ts";
 import { readGameSoul, REPO_ROOT, tail } from "./checks.ts";
 import { log as logLine } from "./sandbox.ts";
-import { allChanged, assertInside, changedFiles, changedSymlinks, createWorkerCopy, diffText, isGameDir, mergeBack, snapshot, treeHash, type Changes, type Snapshot } from "./workspace.ts";
+import { allChanged, assertInside, changedFiles, changedSymlinks, createWorkerCopy, diffText, mergeBack, snapshot, treeHash, type Changes, type Snapshot } from "./workspace.ts";
+import { engineFor } from "../../engines/registry.ts";
+import type { EngineAdapter } from "../../engines/types.ts";
 import type {
   AttemptRecord, BudgetCaps, CheckRunner, GateName, GateReport, GateRunner, HarnessResult, JudgeAgent, LeadAgent, Plan, Verdict, WorkerAgent,
 } from "./types.ts";
@@ -89,6 +91,8 @@ export interface HarnessDeps {
    * When set it replaces `checks` and `judge`, and only an accepted change merges.
    */
   gates?: GateRunner;
+  /** T-34: the game's engine (default: the one its plan.json or GameSoul names, Godot for older games). */
+  engine?: EngineAdapter;
 }
 
 export const MAX_ATTEMPTS = 3;
@@ -139,7 +143,8 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
   };
 
   try {
-    if (!isGameDir(gameDir)) throw new Error(`${gameDir} is not a Godot game folder (no project.godot)`);
+    const engine = deps.engine ?? engineFor(gameDir);
+    if (!engine.isGameDir(gameDir)) throw new Error(engine.notGameReason(gameDir));
     if (opts.submit && !deps.gates) throw new Error("the merge queue (submit) needs the gate pipeline (deps.gates)");
     log(`[harness] run ${runId} game=${gameDir} task=${JSON.stringify(opts.task)}`);
 
