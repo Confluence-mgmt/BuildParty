@@ -61,6 +61,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-26-world-e2e.md](T-26-world-e2e.md): T-26: M3 integration: three friends build live, end to end
 - [T-26b-secrets.md](T-26b-secrets.md): T-26b: game processes never see app secrets, plus four small fixes
 - [T-27-accounts.md](T-27-accounts.md): T-27: accounts (passkeys) + claiming guest identities
+- [T-27b-deploy-safe-origin.md](T-27b-deploy-safe-origin.md): T-27b: deploy-safe origin for accounts
 - [T-28-game-store.md](T-28-game-store.md): T-28: game store (one git repo per game) + export
 - [T-29-gallery.md](T-29-gallery.md): T-29: gallery and recipe pages
 - [T-30-remix.md](T-30-remix.md): T-30: remix a public game as your base
@@ -80,6 +81,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-48-usage-not-budget.md](T-48-usage-not-budget.md): T-48: show usage, not budget (no money talk to players)
 - [T-49-docs-rule.md](T-49-docs-rule.md): T-49: make "document everything" a repo rule
 - [T-49b-docs-indexes.md](T-49b-docs-indexes.md): T-49b: conflict-free docs indexes and a fast docs check
+- [T-49c-progress-note-gate.md](T-49c-progress-note-gate.md): T-49c: CI requires each PR's own progress note; safe link rewrite
 - [T-51-lane-disagreements.md](T-51-lane-disagreements.md): T-51: lane disagreements follow the spec (owners, then leader or vote)
 - [T-52-asset-catalog.md](T-52-asset-catalog.md): T-52: free asset catalog + search and import tools (library first, no keys)
 - [T-52b-licence-enforcement.md](T-52b-licence-enforcement.md): T-52b: licence enforcement at publish and remix + bring your own assets
