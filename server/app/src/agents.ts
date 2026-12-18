@@ -64,6 +64,10 @@ import { queuedRunner } from "./queue.ts";
 import { partyConflicts, type PartyConflicts } from "./conflicts.ts";
 import type { Config } from "./config.ts";
 import type { Store } from "./db.ts";
+import { admitted } from "../../budget/src/registry.ts";
+import type { HarnessOutcome, TaskRecord } from "../../agents/producer/src/adapter.ts";
+import { copyFrames } from "./workers.ts";
+import { PAUSED_CODE, PAUSED_TEXT, pausedRunner, realHarnessRunner, workersMode, type WorkersSetting } from "./workers.ts";
 
 /** Repo root (for the stand-in kit and the harness CLI). */
 export const REPO_ROOT = resolve(import.meta.dirname, "../../..");
@@ -184,6 +188,13 @@ export interface AgentDeps {
   mergeQueue?: boolean;
   /** Godot for the merge queue's parse check (default GODOT or BP_GODOT). */
   godot?: string;
+  /**
+   * T-47: which workers build (default: workersMode(process.env), BP_WORKERS).
+   * Ignored when `harness` is given (tests and e2e lane agents).
+   */
+  workers?: WorkersSetting;
+  /** T-47: the real runner's work and failure-memory roots (defaults: BP_WORK_ROOT or /tmp, and <data>/attempts). */
+  realWorkers?: { workRoot?: string; attemptsRoot?: string; exec?: Parameters<typeof realHarnessRunner>[0]["exec"] };
   /** T-51b: lane disagreements: host timeout (default BP_CONFLICT_TIMEOUT_MS, else 3 min) and the quick vote's length. */
   conflicts?: { timeoutMs?: number; voteMs?: number };
   log?: (line: string) => void;
@@ -265,6 +276,9 @@ export class PartyAgents implements BuddyGateway {
   private closed = false;
   private offLive?: () => void;
   private readonly harness: HarnessRunner;
+  /** T-47: which workers this party's builds use ("custom": a runner the caller passed in). */
+  readonly workers: WorkersSetting | { mode: "custom"; paused: false; reason: string };
+  private pausedSaid = false;
   private readonly builder: PlayBuilder;
   private readonly safety: SafetyStore;
 
@@ -273,7 +287,11 @@ export class PartyAgents implements BuddyGateway {
     private deps: AgentDeps,
   ) {
     const { config } = deps;
-    const inner = deps.harness ?? cliHarnessRunner({ fake: true });
+    // T-47: real Claude workers, the paused stand-in (no key in production), or T-15's dry stand-ins.
+    const setting = deps.workers ?? workersMode(process.env);
+    this.workers = deps.harness ? { mode: "custom", paused: false, reason: "a runner passed in by the caller" } : setting;
+    const inner = deps.harness ?? this.defaultRunner(setting);
+    this.log(`workers: ${this.workers.mode}${this.workers.paused ? " (paused)" : ""}: ${this.workers.reason}`);
     this.conflicts = partyConflicts({
       partyId, models: config.models, board: () => this.link?.board(), say: (m, t) => this.hub.say(m, t),
       notice: (m, level, text, code) => this.link?.notice?.(m, level, text, code), changed: () => this.changed(),
@@ -292,6 +310,55 @@ export class PartyAgents implements BuddyGateway {
       modelFor:
         config.models === "none" ? undefined : (_id, meter) => (config.models === "fake" ? new FakeBuddyModel(meter) : new ClaudeBuddyModel(meter, undefined, { contentLevel })),
     });
+  }
+
+  /** T-47: the runner for a workers setting (no runner passed in). */
+  private defaultRunner(setting: WorkersSetting): HarnessRunner {
+    const log = (l: string) => this.log(l);
+    if (setting.mode === "real" && setting.paused) return pausedRunner(log);
+    if (setting.mode === "real") {
+      const { config } = this.deps;
+      const rw = this.deps.realWorkers ?? {};
+      return realHarnessRunner({
+        partyId: this.partyId,
+        attemptsRoot: rw.attemptsRoot ?? join(config.gamesDir, "..", "attempts"),
+        ...(rw.workRoot ? { workRoot: rw.workRoot } : {}),
+        ...(rw.exec ? { exec: rw.exec } : {}),
+        log,
+      });
+    }
+    // Dry: T-15's stand-ins, labelled dry in the log and on every task's evidence.
+    const dry = cliHarnessRunner({ fake: true });
+    return async (call) => {
+      log(`[workers] dry ${call.taskId} (${call.laneId}): stand-in workers, $0`);
+      const r = await dry(call);
+      return Object.assign(r, { workers: "dry" as const, record: { evidence: { mode: "dry" as const, frames: [] } } });
+    };
+  }
+
+  /** T-47 item 6: a finished run's Board record; real demo frames are copied under /play/<slug>/evidence/<task>/. */
+  private boardRecord(taskId: string, r: HarnessOutcome): TaskRecord | undefined {
+    const rec = r.record;
+    if (!rec?.evidence) return rec;
+    const slug = this.link?.board().party.gameSlug;
+    if (!rec.evidence.frames.length || !slug) return rec;
+    try {
+      const rel = join(slug, "evidence", taskId);
+      const names = copyFrames(rec.evidence.frames, join(this.deps.config.playDir, rel));
+      return { ...rec, evidence: { ...rec.evidence, frames: names.map((n) => `/play/${rel.split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(n)}`) } };
+    } catch (e) {
+      this.log(`evidence frames for ${taskId} not copied: ${(e as Error).message}`);
+      return { ...rec, evidence: { ...rec.evidence, frames: [] } };
+    }
+  }
+
+  /** T-47 item 5: the host hears once per party that AI building is paused; every lane's line says so. */
+  private sayPaused(): void {
+    if (this.pausedSaid || !this.link) return;
+    this.pausedSaid = true;
+    const host = this.link.board().party.hostId;
+    this.link.notice?.(host, "warn", PAUSED_TEXT, PAUSED_CODE);
+    this.log("AI building is paused: no ANTHROPIC_API_KEY (the admin health page flags it)");
   }
 
   /**
@@ -500,13 +567,19 @@ export class PartyAgents implements BuddyGateway {
     mkdirSync(out, { recursive: true });
     // The router checked ready() in this same tick, so no build is running; a build that starts
     // later waits for these runs (calloutRuns) before it touches the game folder.
-    const run = this.harness({ gameDir: join(this.deps.config.gamesDir, slug), task: job.task, acceptance: job.acceptance, out, taskId: job.taskId, laneId: job.laneId });
+    // T-47: real call-out fixes go through the party's usage guard like plan tasks (at 100% they wait, never fail).
+    const harness = this.workers.mode === "real" && !this.workers.paused ? admitted(this.harness, this.partyId) : this.harness;
+    const run = harness({ gameDir: join(this.deps.config.gamesDir, slug), task: job.task, acceptance: job.acceptance, out, taskId: job.taskId, laneId: job.laneId });
     this.calloutRuns.add(run);
     let r: Awaited<typeof run>;
     try {
       r = await run;
     } finally {
       this.calloutRuns.delete(run);
+    }
+    if (r.paused) {
+      this.sayPaused();
+      return { ok: false, detail: PAUSED_TEXT };
     }
     const live = (r as { live?: MergedOutcome }).live;
     // Nothing a player runs changed: there is no new version to wait for.
@@ -786,7 +859,10 @@ export class PartyAgents implements BuddyGateway {
       producer: models.producer,
       frames,
       timeoutMs: config.waits.questionMs,
-      harness: { runner: this.harness, outDir: join(config.gamesDir, "..", "builds", result.slug) },
+      harness: {
+        runner: this.harness, outDir: join(config.gamesDir, "..", "builds", result.slug),
+        record: (taskId, r) => this.boardRecord(taskId, r), onPaused: () => this.sayPaused(),
+      },
       onEvent: (e) => {
         if (round === this.round && !this.closed) this.onRealizeEvent(e);
       },

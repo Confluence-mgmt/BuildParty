@@ -40,6 +40,8 @@ const GODOT = process.env.GODOT;
  * scripted lane agent's exact numbers.
  */
 const LIVE = process.env.BP_WORLD_LIVE === "1";
+/** Real worker progress and outcome lines from the party server (src/workers.ts, tests/world-e2e/server.ts). */
+const WORKER_LINE = /^\[workers\]|^\[world-e2e harness\]/;
 type Tuning = { jump_velocity?: number; player_speed?: number; critter_speed?: number };
 let critterAfterFirst = 27.5;
 const want = {
@@ -94,7 +96,12 @@ async function startServer(): Promise<void> {
     detached: true,
   });
   const keep = (d: Buffer) => {
-    for (const line of d.toString().split("\n")) if (line.trim()) log.push(line);
+    for (const line of d.toString().split("\n")) {
+      if (!line.trim()) continue;
+      log.push(line);
+      // T-47: the live variant's worker lines go straight to the job log.
+      if (LIVE && WORKER_LINE.test(line)) console.log(line);
+    }
   };
   child.stdout!.on("data", keep);
   child.stderr!.on("data", keep);
@@ -266,7 +273,7 @@ async function everyone(people: Person[], what: string, ok: (p: Probe) => boolea
   );
   const sp = serverProbe();
   const spOff = sp ? disagreeing(sp) : [];
-  throw new Error(`timed out waiting for ${what}\nserver: ${JSON.stringify(sp)}${spOff.length ? `\n  instances that differ: ${spOff.join("; ")}` : ""}\n${views.join("\n")}\n${log.slice(-30).join("\n")}`);
+  throw new Error(`timed out waiting for ${what}\nserver: ${JSON.stringify(sp)}${spOff.length ? `\n  instances that differ: ${spOff.join("; ")}` : ""}\n${views.join("\n")}\n${log.filter((l) => WORKER_LINE.test(l)).slice(-10).join("\n")}\n${log.filter((l) => !/"route":"\/parties\/:id\/budget"/.test(l)).slice(-30).join("\n")}`);
 }
 
 /** Opens "Join world" (a new tab with the party's own web build) and waits for this friend's hero in it. */

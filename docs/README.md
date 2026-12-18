@@ -21,6 +21,7 @@ documentation.
 One page per shipped area: what it does, how it works, how to test it, limits, borrowed from.
 
 - [Accounts](features/accounts.md)
+- [AI workers in the party](features/ai-workers.md)
 - [Assets](features/assets.md)
 - [Backups](features/backups.md)
 - [Board](features/board.md)

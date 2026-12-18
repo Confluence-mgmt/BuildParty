@@ -67,6 +67,8 @@ export interface ObsDeps {
   /** The signed-in account (T-27), for the admin check. */
   accountFor?: (req: never) => { isAdmin: boolean } | undefined;
   env?: NodeJS.ProcessEnv;
+  /** T-47: which workers build parties (server/app workersMode); the health page flags "paused". */
+  workers?: () => { mode: string; paused: boolean; reason: string };
   logger?: Logger;
   reporter?: ErrorReporter;
   registry?: Registry;
@@ -104,6 +106,8 @@ export interface Health {
   };
   recentErrors: RecentError[];
   disk: DiskReport;
+  /** T-47: real or dry workers; paused when production has no model key (AI building is paused). */
+  workers?: { mode: string; paused: boolean; reason: string };
 }
 
 const REQ_ID = /^[A-Za-z0-9._:-]{8,64}$/;
@@ -297,6 +301,7 @@ export function mountObs(app: AppLike, deps: ObsDeps): Obs {
       },
       recentErrors: reporter.recent(20),
       disk: await disk.report(),
+      ...(deps.workers ? { workers: deps.workers() } : {}),
     };
   };
 

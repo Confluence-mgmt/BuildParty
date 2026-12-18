@@ -14,6 +14,7 @@ here (keys, accounts, domain, purchases, legal review) and carry on.
 |---|---|---|
 | Domain on Cloudflare plus a "go hosted" session | hosting, passkey accounts on a real origin (`PUBLIC_URL`) | parked until the roadmap is done |
 | `ADMIN_ACCOUNT_IDS` (his admin account id) | the `/admin` moderation queue | waits for "go hosted" |
+| `ANTHROPIC_API_KEY` on the hosted party server (with a spend cap on the key) | real AI workers in hosted parties (T-47); without it production shows "AI building is paused" | waits for "go hosted" |
 | `FLY_API_TOKEN` | hosted party server ([deploy.md](deploy.md)) | parked |
 | `EDGEGAP_TOKEN` | game servers at scale | parked |
 | A separate domain for game builds (e.g. `buildparty-games.<tld>`, T-26d) | party and gallery builds on their own origin, not only an opaque CSP sandbox on the app's | waits for "go hosted" |

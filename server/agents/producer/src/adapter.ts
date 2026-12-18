@@ -10,6 +10,7 @@ import { REPO_ROOT } from "./model.ts";
 import type { PartyPlan, PartyTask } from "./producer.ts";
 import type { RealizeEvent, RealizeLink } from "./types.ts";
 import { meteredRunner } from "../../../budget/src/registry.ts";
+import { harnessAcceptance } from "./planlint.ts";
 
 export const HARNESS_BIN = join(REPO_ROOT, "server/harness/bin/harness.mjs");
 
@@ -21,19 +22,33 @@ export interface HarnessCall {
   out: string;
   taskId: string;
   laneId: string;
+  /** T-47 (PR 70's party gap): the plan says the task adds or changes a mechanic, so the gates require its input demo. */
+  mechanic?: boolean;
 }
 
 /** The parts of T-05's HarnessResult the adapter reads. */
 export interface HarnessOutcome {
   status: "passed" | "failed" | "budget_exceeded" | "error";
   failedGate?: "build" | "playtest" | "reviewer" | "merge";
-  attempts?: { gates?: { gate: string; ok: boolean; skipped?: boolean }[] }[];
+  attempts?: { gates?: { gate: string; ok: boolean; skipped?: boolean }[]; changedFiles?: string[]; worker?: { summary?: string } }[];
   cost?: { usd: number };
   failureReport?: string;
   error?: string;
+  /** T-47: nothing ran because AI building is paused (no key in production); the task waits, it did not fail. */
+  paused?: boolean;
+  /** T-47: which workers ran it (dry: T-15's stand-ins). */
+  workers?: "real" | "dry";
+  /** T-47 item 6: the run's Board record (real runs: the worker's summary, demo frames as file paths). */
+  record?: TaskRecord;
 }
 
 export type HarnessRunner = (call: HarnessCall) => Promise<HarnessOutcome>;
+
+/** T-47 item 6: what a finished task shows on the Board (Task.changes, Task.evidence). */
+export interface TaskRecord {
+  changes?: string[];
+  evidence?: { mode: "real" | "dry"; frames: string[]; demo?: { passed: number; failed: number }; files?: number };
+}
 
 /** Board task id for a plan task: `P-01` in revision 1, `r2-P-01` after a revision. */
 export function boardTaskId(revision: number, planId: string): string {
@@ -114,6 +129,10 @@ export class HarnessAdapter {
       emit?: (e: RealizeEvent) => void;
       /** T-32b: a lane whose tasks wait (its friend left and the host has not decided yet, or kept it for later). */
       paused?: (laneId: string) => boolean;
+      /** T-47 item 6: the Board record of a finished run (diff summary, demo frames). Default: none. */
+      record?: (taskId: string, r: HarnessOutcome) => TaskRecord | undefined;
+      /** T-47 item 5: AI building is paused (no key in production): told once per paused run. */
+      onPaused?: (r: HarnessOutcome) => void;
     },
   ) {}
 
@@ -201,29 +220,44 @@ export class HarnessAdapter {
         this.opts.emit?.({ type: "run", taskId: id, status: "skipped", detail: `${blocker} failed` });
         continue;
       }
-      this.act("setTaskStatus", { taskId: id, status: "doing" });
+      this.act("setTaskStatus", { taskId: id, status: "doing", progress: { pct: 0, line: `Building ${t.title}`.slice(0, 140) } });
       this.status(t.laneId, `${lane.name}: building ${t.title}`, pct(finished, total));
       this.opts.emit?.({ type: "run", taskId: id, status: "doing" });
       const out = join(this.opts.outDir, id);
       mkdirSync(out, { recursive: true });
       let r: HarnessOutcome;
       try {
-        r = await this.opts.runner({ gameDir: this.opts.gameDir, task: harnessTask(t), acceptance: t.acceptance, out, taskId: id, laneId: t.laneId });
+        // T-47: every check names its evidence ("demo: ..."), and the plan's mechanic flag reaches the gates (PR 70's party gaps).
+        r = await this.opts.runner({
+          gameDir: this.opts.gameDir, task: harnessTask(t), acceptance: harnessAcceptance(t.acceptance, t.evidence), out, taskId: id, laneId: t.laneId,
+          ...(typeof t.mechanic === "boolean" ? { mechanic: t.mechanic } : {}),
+        });
       } catch (e) {
         r = { status: "error", error: (e as Error).message };
+      }
+      if (r.paused) {
+        // T-47 item 5: AI building is paused. The task waits (todo), it never fails; the host was told.
+        this.parkedTasks.push(t);
+        this.act("setTaskStatus", { taskId: id, status: "todo" });
+        this.status(t.laneId, `${lane.name}: ${t.title} waits, AI building is paused`, pct(finished, total));
+        this.opts.emit?.({ type: "run", taskId: id, status: "parked", detail: r.error });
+        this.opts.onPaused?.(r);
+        continue;
       }
       this.results.set(id, r);
       finished++;
       const gate = gateOf(r);
+      const rec = this.opts.record?.(id, r);
+      const extra = rec ? { ...(rec.changes?.length ? { changes: rec.changes } : {}), ...(rec.evidence ? { evidence: rec.evidence } : {}) } : {};
       if (r.status === "passed") {
         this.act("setTaskStatus", { taskId: id, status: "review", gate });
-        this.act("setTaskStatus", { taskId: id, status: "done", gate });
+        this.act("setTaskStatus", { taskId: id, status: "done", gate, ...extra, progress: { pct: 100, line: "Done: passed build, playtest and review" } });
         this.status(t.laneId, `${lane.name}: ${t.title} done`, pct(finished, total));
         this.opts.emit?.({ type: "run", taskId: id, status: "done" });
       } else {
         failed.add(t.id);
-        this.act("setTaskStatus", { taskId: id, status: "failed", gate });
         const why = r.failedGate ? `${r.failedGate} gate failed` : r.status.replace("_", " ");
+        this.act("setTaskStatus", { taskId: id, status: "failed", gate, ...extra, progress: { pct: 100, line: `Not done: ${why}`.slice(0, 140) } });
         this.status(t.laneId, `${lane.name}: ${t.title} failed (${why})`, pct(finished, total));
         this.opts.emit?.({ type: "run", taskId: id, status: "failed", detail: r.failureReport ?? r.error ?? why });
       }

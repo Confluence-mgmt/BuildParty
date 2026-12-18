@@ -146,6 +146,17 @@ export const Gate = z
   .describe("Gate results (T-07): build check, headless playtest, Reviewer judge");
 export type Gate = z.infer<typeof Gate>;
 
+/** T-47 item 6: what a task's result rests on: which workers ran it, the demo's frames and counts. */
+export const TaskEvidence = z
+  .object({
+    mode: z.enum(["real", "dry"]).describe("real: Claude workers and the gates; dry: T-15's $0 stand-ins"),
+    frames: z.array(z.string().trim().min(1).max(500)).max(6).describe("Demo frames (T-08c), absolute or /play/ URLs"),
+    demo: z.object({ passed: z.number().int().min(0), failed: z.number().int().min(0) }).optional().describe("The input demo's expectations"),
+    files: z.number().int().min(0).max(10_000).optional().describe("How many files the merged change touched"),
+  })
+  .describe("Evidence behind a task's result (T-47)");
+export type TaskEvidence = z.infer<typeof TaskEvidence>;
+
 export const Task = z
   .object({
     id: Id,
@@ -159,6 +170,7 @@ export const Task = z
     progress: z.object({ pct: z.number().int().min(0).max(100), line: z.string().trim().min(1).max(140) }).optional().describe("One-line plain status and progress from the harness"),
     changes: z.array(z.string().trim().min(1).max(140)).max(8).optional().describe("Plain-language list of what changed (from the worker's diff summary), never code"),
     etaMin: z.number().min(0).max(600).optional().describe("Harness estimate in minutes"),
+    evidence: TaskEvidence.optional(),
   })
   .describe("One unit of work in a lane, built by the studio harness");
 export type Task = z.infer<typeof Task>;
@@ -660,6 +672,7 @@ export const SCHEMAS = {
   CardLink,
   Lane,
   Task,
+  TaskEvidence,
   Gate,
   Claim,
   StatusLine,

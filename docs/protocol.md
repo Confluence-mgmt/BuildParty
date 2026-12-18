@@ -17,6 +17,7 @@ receive `ServerMessage`s. Board actions are pure functions in `packages/board`.
 - [CardLink](#cardlink)
 - [Lane](#lane)
 - [Task](#task)
+- [TaskEvidence](#taskevidence)
 - [Gate](#gate)
 - [Claim](#claim)
 - [StatusLine](#statusline)
@@ -570,6 +571,62 @@ One unit of work in a lane, built by the studio harness
       "type": "number",
       "minimum": 0,
       "maximum": 600
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "real",
+            "dry"
+          ],
+          "description": "real: Claude workers and the gates; dry: T-15's $0 stand-ins"
+        },
+        "frames": {
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "description": "Demo frames (T-08c), absolute or /play/ URLs"
+        },
+        "demo": {
+          "description": "The input demo's expectations",
+          "type": "object",
+          "properties": {
+            "passed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "failed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "passed",
+            "failed"
+          ],
+          "additionalProperties": false
+        },
+        "files": {
+          "description": "How many files the merged change touched",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        }
+      },
+      "required": [
+        "mode",
+        "frames"
+      ],
+      "additionalProperties": false,
+      "description": "Evidence behind a task's result (T-47)"
     }
   },
   "required": [
@@ -582,6 +639,69 @@ One unit of work in a lane, built by the studio harness
   ],
   "additionalProperties": false,
   "description": "One unit of work in a lane, built by the studio harness"
+}
+```
+
+## TaskEvidence
+
+Evidence behind a task's result (T-47)
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": [
+        "real",
+        "dry"
+      ],
+      "description": "real: Claude workers and the gates; dry: T-15's $0 stand-ins"
+    },
+    "frames": {
+      "maxItems": 6,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      },
+      "description": "Demo frames (T-08c), absolute or /play/ URLs"
+    },
+    "demo": {
+      "description": "The input demo's expectations",
+      "type": "object",
+      "properties": {
+        "passed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "passed",
+        "failed"
+      ],
+      "additionalProperties": false
+    },
+    "files": {
+      "description": "How many files the merged change touched",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000
+    }
+  },
+  "required": [
+    "mode",
+    "frames"
+  ],
+  "additionalProperties": false,
+  "description": "Evidence behind a task's result (T-47)"
 }
 ```
 
@@ -1675,6 +1795,62 @@ Everything on the shared Board; the party server holds one per party
             "type": "number",
             "minimum": 0,
             "maximum": 600
+          },
+          "evidence": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "real",
+                  "dry"
+                ],
+                "description": "real: Claude workers and the gates; dry: T-15's $0 stand-ins"
+              },
+              "frames": {
+                "maxItems": 6,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "description": "Demo frames (T-08c), absolute or /play/ URLs"
+              },
+              "demo": {
+                "description": "The input demo's expectations",
+                "type": "object",
+                "properties": {
+                  "passed": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "failed": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "passed",
+                  "failed"
+                ],
+                "additionalProperties": false
+              },
+              "files": {
+                "description": "How many files the merged change touched",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              }
+            },
+            "required": [
+              "mode",
+              "frames"
+            ],
+            "additionalProperties": false,
+            "description": "Evidence behind a task's result (T-47)"
           }
         },
         "required": [
@@ -4335,6 +4511,62 @@ Server to client
                     "type": "number",
                     "minimum": 0,
                     "maximum": 600
+                  },
+                  "evidence": {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "real",
+                          "dry"
+                        ],
+                        "description": "real: Claude workers and the gates; dry: T-15's $0 stand-ins"
+                      },
+                      "frames": {
+                        "maxItems": 6,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "description": "Demo frames (T-08c), absolute or /play/ URLs"
+                      },
+                      "demo": {
+                        "description": "The input demo's expectations",
+                        "type": "object",
+                        "properties": {
+                          "passed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "failed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "passed",
+                          "failed"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "files": {
+                        "description": "How many files the merged change touched",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 10000
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "frames"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Evidence behind a task's result (T-47)"
                   }
                 },
                 "required": [
