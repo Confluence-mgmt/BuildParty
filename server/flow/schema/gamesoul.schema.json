@@ -12,6 +12,7 @@
   "if": { "type": "object", "properties": { "kit": { "type": "object", "properties": { "slug": { "type": "string", "pattern": "^mp-" } } } } },
   "else": { "type": "object", "properties": { "playerCount": { "type": "object", "properties": { "max": { "const": 1 } } } } },
   "properties": {
+    "engine": { "enum": ["godot", "roblox"], "description": "T-34: the engine adapter for this game. Missing (files from before T-34) means godot." },
     "name": { "type": "string", "minLength": 1, "maxLength": 80 },
     "pitch": { "type": "string", "minLength": 8, "maxLength": 300 },
     "genre": { "type": "string", "minLength": 2, "maxLength": 60 },
