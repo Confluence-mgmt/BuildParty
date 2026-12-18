@@ -77,6 +77,20 @@ The output is a harness `Verdict` with one criterion per acceptance item, so
   [0007](../decisions/0007-gates.md), [0008c](../decisions/0008c-input-demos.md).
 - T-54c: `src/verdict.ts` (`decide`), `src/rubric.ts`, `src/color.ts`, `src/rejudge.ts`, prompt `server/gates/agents/judge/AGENT.md`; decision [0054c](../decisions/0054c-code-first-reviewer.md).
 
+### Late players and containers (T-54d)
+
+`playtest.gd` sets up at frame 2 only if a sure player is already there: a
+2D or 3D node in the `player` group, or a node whose name or script says
+player and that is a physics body or already has a 2D/3D child. Otherwise
+it keeps pressing start buttons (if any) and waits, up to `PLAYER_WAIT` (4
+game seconds), then sets up with whatever it finds; the probe plan starts
+from that moment. The name and script fallback never returns a container:
+a node named `Players`, or one with a player-ish child (a spawned player, a
+`PlayerSpawner`, a group member). Before this, the open-world kit (terrain
+first, hero spawned into `Players` after) had its empty `Players` Node3D
+probed, and every open-world task failed "player can't move". Test:
+`server/gates/tests/godot/late-player.test.ts` (real Godot).
+
 ### Using the code-first verdict
 
 In the gates (part 2): `GatePipeline` takes an optional `judge`. With one,
@@ -226,3 +240,8 @@ Code-first verdict (T-54c):
 - No cited source: tiers, font classes, the look floor, fail-closed rules,
   colour buckets and the blank threshold. One-line justifications are in
   decision 0054c.
+
+Late players (T-54d): no borrowed mechanism. Waiting for the game's own
+"player" group before probing follows the agent-playtesting skill's rule
+(`.claude/skills/agent-playtesting`: probe a measured subject, not a guess);
+the container rule is our own fix for the T-54 sweep failure.

@@ -2500,6 +2500,25 @@ after this PR merges, then its row in `docs/worker-eval-results.md`.
   default. Replace the batch 6 table in the feature page with the per-task
   list from the bundles. T-47 passes its mutant result into the input.
 
+<!-- docs/progress/T-54d.md -->
+
+## T-54d: the playtest gate finds a late-spawning player, never its container
+
+### Done
+
+[Task](tasks/T-54d-playtest-player-lookup.md), feature page [gates](features/gates.md#late-players-and-containers-t-54d).
+
+- `server/gates/godot/playtest.gd` waits up to 4 game seconds for a sure
+  player (the `player` group, or a body by name) before it sets up, and its
+  name fallback skips containers (`Players`, or a node holding player-ish
+  children). Fixes the open-world baseline failures `ow-drone-slower` and
+  `ow-sprint` (T-54 run 50216997114), where the gate probed
+  `/root/World/Players`.
+- `server/gates/tests/godot/late-player.test.ts`: open-world kit with the
+  hero spawning 1.5 s late passes and probes `Players/1`; a hero that never
+  spawns is skipped, never the container. Both failed on the old code.
+- Dry, $0. The next T-54 sweep should show both tasks judged on the worker's change.
+
 <!-- docs/progress/UI-1.md -->
 
 ## UI-1: design system + Party Room shell

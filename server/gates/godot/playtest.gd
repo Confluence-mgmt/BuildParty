@@ -34,6 +34,12 @@ const MOVE_WORDS := ["move", "walk", "run", "left", "right", "up", "down", "forw
 const MENU_MAX := 4
 const MENU_EVERY := 0.5
 const MENU_DEADLINE := 3.0  # seconds of game time spent on menus at most
+## A game with no start menu may still spawn its player late: the open-world
+## kit builds its terrain for 1 to 2 s, then spawns the hero into its empty
+## "Players" container (T-54d). Until a sure player exists (see _find_player),
+## wait for one, up to PLAYER_WAIT seconds of game time, then set up with
+## whatever is found (maybe nothing: movement is then skipped, not failed).
+const PLAYER_WAIT := 4.0
 const MENU_GO := ["play", "start", "new game", "begin", "continue", "go", "ok", "confirm", "select", "ready", "next", "enter"]
 const MENU_AVOID := ["quit", "exit", "option", "setting", "back", "credit", "menu", "fullscreen", "volume", "mute"]
 
@@ -152,7 +158,7 @@ func _process(delta: float) -> bool:
 ## Get past title menus, then set up. A game that starts with its player set
 ## up at frame 2 exactly as before (no offset).
 func _enter_game() -> void:
-	if _find_player() != null or _t >= MENU_DEADLINE:
+	if _find_player(false) != null or _t >= PLAYER_WAIT or (_menu_presses > 0 and _t >= MENU_DEADLINE):
 		_begin()
 		return
 	if _t < _menu_next:
@@ -165,9 +171,9 @@ func _enter_game() -> void:
 	_menu_next = _t + MENU_EVERY
 	var b := _start_button()
 	if b == null:
-		if _menu_presses == 0:
-			_begin()  # no start menu: set up as before
-		return  # a scene change may still be under way: look again next time
+		# No start menu (or a scene change still under way): look again next
+		# time. A game whose player is there at frame 2 never gets here.
+		return
 	if _menu_presses == 0:
 		_first_screen()
 	_menu_presses += 1
@@ -187,7 +193,9 @@ func _first_screen() -> void:
 
 
 func _begin() -> void:
-	_offset = 0.0 if _menu_presses == 0 else _t
+	# Set up at frame 2 (player already there): probe times as before. Later
+	# (after menus, or a late spawn): the probe plan starts from now.
+	_offset = 0.0 if _frame <= 2 else _t
 	_setup()
 
 
@@ -310,29 +318,59 @@ func _demo_setup() -> void:
 	})
 
 
-func _find_player() -> Node:
+## The player: a 2D or 3D node in the "player" group first, else a search by
+## name, then by script file name. With weak false, only a sure player: one in
+## the group, or a name/script match that is a physics body or already has
+## something to show (a 2D or 3D child). A bare node that only looks like a
+## player by name may be a container still waiting for its spawn (T-54d).
+func _find_player(weak := true) -> Node:
 	for n in get_nodes_in_group("player"):
 		if n is Node2D or n is Node3D:
 			return n
-	return _search(root)
+	return _search(root, weak)
 
 
 ## By name first over the whole tree, then by script file name, so a manager
 ## or spawner with a player_*.gd script never wins over the node named Player.
-func _search(n: Node) -> Node:
-	var found := _search_by(n, false)
-	return found if found != null else _search_by(n, true)
+func _search(n: Node, weak: bool) -> Node:
+	var found := _search_by(n, false, weak)
+	return found if found != null else _search_by(n, true, weak)
 
 
-func _search_by(n: Node, by_script: bool) -> Node:
-	if n is Node2D or n is Node3D:
-		if _player_script(n) if by_script else String(n.name).to_lower().begins_with("player"):
+func _search_by(n: Node, by_script: bool, weak: bool) -> Node:
+	if (n is Node2D or n is Node3D) and _player_ish(n, by_script) and not _container(n):
+		if weak or n is CollisionObject2D or n is CollisionObject3D or _has_body(n):
 			return n
 	for c in n.get_children():
-		var found := _search_by(c, by_script)
+		var found := _search_by(c, by_script, weak)
 		if found != null:
 			return found
 	return null
+
+
+func _player_ish(n: Node, by_script: bool) -> bool:
+	return _player_script(n) if by_script else String(n.name).to_lower().begins_with("player")
+
+
+## A node that holds players rather than being one: named "Players", or with a
+## child that is player-ish (a spawned player, a "PlayerSpawner", a node in the
+## "player" group). The probe would measure a container that never moves, so
+## the search looks inside it instead.
+func _container(n: Node) -> bool:
+	var name := String(n.name).to_lower()
+	if name == "players":
+		return true
+	for c in n.get_children():
+		if c.is_in_group("player") or _player_ish(c, false) or _player_ish(c, true):
+			return true
+	return false
+
+
+func _has_body(n: Node) -> bool:
+	for c in n.get_children():
+		if c is CanvasItem or c is Node3D:
+			return true
+	return false
 
 
 ## Spawned players often get an engine name ("@CharacterBody3D@12"); their
