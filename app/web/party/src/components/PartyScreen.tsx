@@ -1,3 +1,4 @@
+import type { RoomCodeControl } from "./ShareSheet";
 import { useEffect, useRef, useState } from "react";
 import type { ClientMessage } from "@buildparty/protocol";
 import type { PartyView } from "../lib/partyState";
@@ -50,10 +51,14 @@ export interface PartyScreenProps {
   budget?: BudgetApi;
   /** T-48: an admin account also sees dollars. */
   admin?: boolean;
+  /** UI-2: the party's room code (shown on the invite card). */
+  roomCode?: string;
+  /** UI-2: the host's off/on switch for the room code. */
+  roomCodeControl?: RoomCodeControl;
 }
 
 /** The lobby: Board, buddy chat and party panel; pure over the view. */
-export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds, callouts, remix, level, budget, admin }: PartyScreenProps) {
+export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds, callouts, remix, level, budget, admin, roomCode, roomCodeControl }: PartyScreenProps) {
   // UI-1: a phone opens on the buddy while the group is still at the start, on the Stage after.
   // Picked once, when the Board first arrives, so a phase change never moves a friend mid-sentence.
   const [picked, setTab] = useState<ShellTab>();
@@ -149,7 +154,8 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
         </>
       }
       notices={<Notices view={view} onDismiss={onDismissNotice} onRetry={onRetry} />}
-      seats={seats(false)}
+      // UI-2: in the lobby the seat circles on the invite card are the member list; the rail list returns once ideating.
+      seats={board.party.phase === "lobby" ? null : seats(false)}
       compactSeats={seats(true)}
       party={
         <PartyPanel
@@ -163,6 +169,8 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
           budget={budget}
           admin={admin}
           onChat={onChat}
+          roomCode={roomCode}
+          roomCodeControl={roomCodeControl}
         />
       }
       pinned={
@@ -189,7 +197,21 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
         )
       }
       buddyTitle={`Chat with ${buddyName}`}
-      buddy={<ChatPanel buddyName={buddyName} chat={view.chat} typing={view.buddyTyping} send={send} greet={early} />}
+      buddy={
+        <ChatPanel
+          buddyName={buddyName}
+          chat={view.chat}
+          typing={view.buddyTyping}
+          send={send}
+          greet={early}
+          seatIndex={seatIndexOf(board, me)}
+          onOpenBoard={(cardId) => {
+            // UI-2: "Posted to Board": the Stage on a phone, then the card itself.
+            if (layout !== "desktop") setTab("stage");
+            setTimeout(() => document.querySelector(`[data-card-id="${CSS.escape(cardId)}"]`)?.scrollIntoView?.({ block: "center" }), 50);
+          }}
+        />
+      }
       primaryAction={early ? { label: `Talk to ${buddyName}`, onClick: () => setTab("buddy") } : undefined}
     />
       )}

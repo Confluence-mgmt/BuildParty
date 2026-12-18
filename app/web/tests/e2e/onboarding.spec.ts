@@ -44,8 +44,8 @@ for (const [label, viewport] of [
     if (phone) await page.getByTestId("tab-party").click();
     await expect(page.getByLabel("Invite link")).toHaveValue(/\/join\/[\w-]+$/);
     await expect(page.getByRole("heading", { name: "Just you so far" })).toBeVisible();
-    await page.getByRole("button", { name: "QR code" }).click();
-    await expect(page.getByRole("img", { name: "QR code for the invite link" })).toBeVisible();
+    // UI-2: the QR code sits beside the room code, no tap needed.
+    await expect(page.getByRole("img", { name: "QR code to join this party" })).toBeVisible();
     await page.getByText("Message preview").click();
     await expect(page.getByLabel("Invite message")).toContainText("/join/");
     await noHorizontalScroll(page);

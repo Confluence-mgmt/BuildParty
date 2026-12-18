@@ -14,6 +14,7 @@ import { writeCredits } from "../tools/credits.ts";
 import { libraryImport } from "../tools/godot-import.ts";
 import type { LibraryRecord } from "../tools/types.ts";
 import type { CatalogKind } from "../catalog/types.ts";
+import { defaultLedger } from "../../safety/src/ledger.ts";
 
 export const UPLOADS_DIR = "assets/uploads";
 export const UPLOAD_SPDX = "LicenseRef-User-Upload";
@@ -169,6 +170,8 @@ export function storeUpload(i: UploadInput): UploadResult {
   for (let n = 2; existsSync(join(i.gameDir, UPLOADS_DIR, name)) || lib.some((l) => l.id === `upload/${name}`); n++) name = `${base}-${n}.${type}`;
   const file = `${UPLOADS_DIR}/${name}`;
   const dir = insideGame(i.gameDir);
+  // T-52c: recorded first (a failed write leaves no file), so the bytes are private only wherever they end up.
+  defaultLedger().record({ sha256, class: "C", why: "an asset a friend uploaded", name, at: (i.now?.() ?? new Date()).toISOString() });
   atomicWrite(join(dir, name), i.bytes);
   const imp = libraryImport(`res://${file}`, KIND[type]);
   if (imp) atomicWrite(join(dir, `${name}.import`), imp);

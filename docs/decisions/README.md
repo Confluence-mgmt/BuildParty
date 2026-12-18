@@ -25,6 +25,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0019-kit-contract.md](0019-kit-contract.md): 0019: Multiplayer game kits and their contract
 - [0020-hot-reload.md](0020-hot-reload.md): 0020: Hot reload into the live world
 - [0020b-live-wiring.md](0020b-live-wiring.md): 0020b: Hot reload wired into the party server
+- [0020c-restart-readiness.md](0020c-restart-readiness.md): 0020c: A restart counts only when the world is truly back
 - [0021-callouts.md](0021-callouts.md): 0021: Call-outs from the live world (T-21)
 - [0022-game-hosting.md](0022-game-hosting.md): 0022: Game world hosting (one game server per party)
 - [0023-merge-queue.md](0023-merge-queue.md): 0023: Live merge queue for many lanes
@@ -63,7 +64,9 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0051c-conflict-edge-cases.md](0051c-conflict-edge-cases.md): 0051c: conflict edge cases: undoable default picks, ownerless sides, restart (T-51c)
 - [0052-asset-licences.md](0052-asset-licences.md): 0052: asset licence classes and the library-first catalog
 - [0052b-licence-enforcement.md](0052b-licence-enforcement.md): 0052b: licence classes enforced at publish and remix; bring your own is private only
+- [0052c-models-and-hash-bound-licences.md](0052c-models-and-hash-bound-licences.md): 0052c: 3D models get a licence by hash; uploads are refused by hash anywhere
 - [0054-worker-eval.md](0054-worker-eval.md): 0054: measure workers with hidden verifiers before fixing them
 - [0054c-code-first-reviewer.md](0054c-code-first-reviewer.md): 0054c: code decides first, the reviewer judges per criterion
 - [0061-ui-design-system.md](0061-ui-design-system.md): 0061: design system and the Party Room shell
+- [0061b-room-codes-and-quick-replies.md](0061b-room-codes-and-quick-replies.md): 0061b: room codes and buddy quick replies
 - [0065-play-stage-save-points.md](0065-play-stage-save-points.md): 0065: play-first stage, save points and world toasts (UI-5)

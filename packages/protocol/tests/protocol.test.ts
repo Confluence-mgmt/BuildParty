@@ -263,3 +263,15 @@ test("UI-5: session versions carry optional by and what", () => {
   assert.ok(Session.safeParse({ stage: "built", versions: [base] }).success);
   assert.ok(Session.safeParse({ stage: "built", versions: [{ ...base, by: "m1", what: "Jumps higher" }] }).success);
 });
+
+test("UI-2: buddy-say may carry 2 to 4 quick-reply choices (additive, optional)", () => {
+  const base = { v: PROTOCOL_VERSION, type: "buddy-say", memberId: "m1", buddyName: "Pip", text: "May I post this to the Board?" };
+  assert.ok(parseServerMessage(base).success, "no choices is still fine");
+  const ok = parseServerMessage({ ...base, choices: ["Yes, post it", "Change something", "Drop it"] });
+  assert.ok(ok.success);
+  assert.deepEqual(ok.data.type === "buddy-say" && ok.data.choices, ["Yes, post it", "Change something", "Drop it"]);
+  assert.equal(parseServerMessage({ ...base, choices: ["Only one"] }).success, false, "at least 2");
+  assert.equal(parseServerMessage({ ...base, choices: ["a", "b", "c", "d", "e"] }).success, false, "at most 4");
+  assert.equal(parseServerMessage({ ...base, choices: ["ok", "x".repeat(61)] }).success, false, "a chip is short");
+  assert.equal(parseServerMessage({ ...base, choices: ["ok", " "] }).success, false, "no empty chip");
+});
