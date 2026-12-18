@@ -16,6 +16,8 @@ here (keys, accounts, domain, purchases, legal review) and carry on.
 | `ROBLOX_API_KEY`, a Roblox universe id and place id (a Roblox account) | Open Cloud publish and in-place Luau test runs for Roblox games (T-37); until then groups download the `.rbxl` | parked |
 | `OPENAI_API_KEY` or `FAL_KEY` | real image assets | not now (free asset libraries first, T-52) |
 | R2 keys | game builds and backups off the data volume | parked |
+| Faster or more CI runners (larger GitHub runners or a self-hosted VM): options, prices and monthly estimates in [features/ci.md](features/ci.md#runner-cost-options-needs-mike) | shorter PR queues when 10+ PRs are open | optional; standard runners stay free (public repo) |
+| Branch cleanup: delete `claude/t15e-docs-only-proof` (scratch branch of closed PR 96; agent tokens cannot delete branches) | a tidy branch list | optional, one click on the branches page |
 | `SENTRY_DSN`, `METRICS_TOKEN` | error reports, a metrics scraper | optional |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | Discord sign-in | optional, parked |
 | `DEEPGRAM_API_KEY` and/or `ELEVENLABS_API_KEY` (paid plan for commercial use) | hosted buddy voices and speech-to-text ([voice](features/voice.md)); the free browser voice works without them | optional, waits for "go hosted" |

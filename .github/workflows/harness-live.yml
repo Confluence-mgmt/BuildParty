@@ -32,9 +32,13 @@ on:
 permissions:
   contents: read
 
+# T-15e: a paid run is never cancelled mid-way. One group for the whole
+# workflow, so live runs never overlap; a second dispatch waits. GitHub keeps
+# one pending run per group, so a third dispatch replaces the waiting second
+# one before it starts (nothing is spent on it).
 concurrency:
-  group: harness-live-${{ github.ref }}
-  cancel-in-progress: true
+  group: harness-live
+  cancel-in-progress: false
 
 jobs:
   live:
