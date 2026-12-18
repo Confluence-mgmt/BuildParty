@@ -29,11 +29,20 @@ export interface CreditLink {
   url?: string;
 }
 
+/** T-52b: asset credits of the published version, from its asset manifest (class B lines must be shown). */
+export interface AssetCredits {
+  required: { id: string; line: string }[];
+  thanks: { id: string; line: string }[];
+  sources: string[];
+}
+
 export interface GamePage extends GameCard {
   version: string;
   versions: { version: string; at: number; playUrl: string; current: boolean }[];
   playUrl: string;
   credits: CreditLink[];
+  /** Older servers send none. */
+  assetCredits?: AssetCredits;
   /** Not for private games (their party downloads them with party tokens). */
   downloadUrl?: string;
   remixUrl?: string;

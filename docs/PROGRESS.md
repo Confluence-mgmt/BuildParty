@@ -1694,6 +1694,40 @@ restore work. Models are mocked: CI spends $0. Local run Dec 17 2026: 2.9 min.
 - Gallery builds cannot keep Godot `user://` saves (sandboxed frame, no
   storage): known since T-29, the kits still start and play alone.
 
+<!-- docs/progress/T-34.md -->
+
+## T-34: engine adapter interface (Godot first, no behaviour change)
+
+### Done
+
+T-34 (T-34 PR): M5 wave 1: the engine adapter interface, Godot first, no behaviour change ([task](tasks/T-34-engine-adapter.md), decision 0034). `server/engines/` (own package, no runtime deps): `EngineAdapter` (`types.ts`) with `supports` for newGame, check, test, build, runHeadless, screenshot, export, kits and liveReload (optional members exist exactly when supported; callers skip the rest), plus optional `checkChanged` (the merge queue's changed-file check); `registry.ts` (`getEngine`, `engineFor(gameDir)`, `engineOf(plan)`: no engine field means Godot); `godot/adapter.ts` hands off to the existing launchers (harness sandbox `GodotChecks` with a new `test` mode, gates `GodotPlaytester`, live reload's `.pck` exporter) and never spawns; the gallery web export (`godot/webexport.ts`, from `app/src/webbuild.ts`) and the queue's parse check (`godot/filecheck.ts`, from `app/src/queue.ts`) moved verbatim. Callers now use only the interface: harness (game folder check, CLI), gates CLI, studio (`e2e/src/deps.ts`, kit check), live reload (`engine` option), the party server's web build, dry kit copy and rebase gate. `plan.json` gets `"engine": "godot"` and GameSoul.md a `- **Engine:** godot` line (optional in both schemas; enum godot, roblox). Tests: `server/engines/conformance.ts` (the suite every adapter passes, capability-aware skips; contract 10 checks anywhere, runtime 9 on real Godot: check, broken check, GUT, full build with screenshot, headless play, screenshots, Web export, .pck patch, changed-script check), `tests/registry.test.ts`, `tests/lint.test.ts` (no direct Godot entry points outside the adapter; adapter code starts no process); `make engines-test` in `make test`
+
+### Notes for the next worker
+
+- New engine (T-35 Roblox): add `server/engines/roblox/adapter.ts`, register
+  it in `registry.ts`, add one `conformance(...)` call with a fixture in
+  `server/engines/conformance.test.ts`. Unsupported steps: set `supports.x =
+  false` and leave the member out (the suite checks both). The Roblox
+  adapter can skip `runHeadless`, `screenshot` and `liveReload` in M5.
+- Reach Godot only through the adapter (`getEngine("godot")`,
+  `engineFor(gameDir)`, `godotEngine({ godot })`); `tests/lint.test.ts`
+  fails on a direct `new GodotChecks`, `new GodotPlaytester`, `exportWeb`,
+  `buildPack` or `importGame` call elsewhere.
+- T-26c: the gallery web export is now `server/engines/godot/webexport.ts`
+  and the merge queue's parse check `server/engines/godot/filecheck.ts`
+  (same code, moved). Their spawns are the lines to turn into
+  `sandbox.runGodot(...)`. Allowed process starters in `server/engines/` are
+  listed in `LAUNCHERS` in `tests/lint.test.ts`.
+- Not moved on purpose: the live world runtime (`server/gamehost` game
+  servers, `LiveWorlds.exportWeb` in `server/app/src/live.ts`), and the
+  studio's plan-driven `kit.setup` copy. `GodotChecks` and `GodotPlaytester`
+  still live in harness and gates (the adapter wraps them); move them into
+  `server/engines/godot/` after T-26c lands.
+- Local runs: the conformance runtime checks need GUT for games/smoke's
+  tests; the GUT download is blocked in worker sandboxes (403), so locally
+  check, test and build fail there while CI passes. Run `npm run test:godot`
+  without `with-display.sh` (the harness sandbox starts its own Xvfb).
+
 <!-- docs/progress/T-39.md -->
 
 ## T-39: observability
@@ -1925,9 +1959,7 @@ T-52 (T-52 PR): M7: free asset catalog, library first, no keys ([task](tasks/T-5
   build`), commit nothing from `data/`, and check `npm run catalog -- stats`.
   Quaternius packs without a zip link on their page need a checked
   `download` URL in `server/assets/catalog/sources.json`.
-- T-52b: enforce classes at publish and remix (class C blocks publish; class
-  B credit lines into the recipe and the remix chain from
-  `.buildparty/credits.json`), bring-your-own uploads as class C.
+- T-52b done: see [T-52b](progress/T-52b.md).
 - T-54b / T-53: register `ASSET_TOOL_SPECS` with the worker and the Asset
   Scout; the functions are in `server/assets/tools/index.ts`.
 - UI-8: asset browser in the Party Room on top of `search` and previews.
@@ -1964,6 +1996,33 @@ T-52 (T-52 PR): M7: free asset catalog, library first, no keys ([task](tasks/T-5
   are at least 0.85 (under about $15), recorded in
   `docs/worker-eval-results.md`. Replace the batch 6 table in the feature
   page with the per-task list from the bundles.
+<!-- docs/progress/T-52b.md -->
+
+## T-52b: licence enforcement at publish and remix + bring your own assets
+
+### Done
+
+T-52b ([PR 85](https://github.com/Confluence-mgmt/BuildParty/pull/85)): M7: licence enforcement at publish and remix + bring your own assets ([task](tasks/T-52b-licence-enforcement.md), decision 0052b, [feature page](features/assets.md)). `server/safety/src/licence.ts` inside PublishChecks (before any model call) and again in the gallery publish route (holds with stub checks): class C (Fab, Mixamo, paid, uploads) refused at every gallery visibility, class X or unclassified lines, a licence that no longer matches its class, class B without a credit, any `assets/uploads/` file, unlisted `assets/library/` files; each issue names the asset and the fix. Credits: one pure `creditsFromManifest` (`server/assets/tools/credit-lines.ts`) feeds the game page (`assetCredits`, web Credits section, screenshot `docs/screenshots/T-52b/credits.png`), the export README ("Asset credits") and the remix. Remix: original's required CC-BY lines frozen in `remixOf.assetCredits` (own + inherited); class C and uploads block remix with the check's reason. Bring your own: `server/assets/uploads/` (GLB 2.0, PNG, Ogg by bytes; 20/8/10 MB; 40 files, 100 MB per game; owned=yes required; class C `LicenseRef-User-Upload` line + `.import`), routes `POST/GET /parties/:id/assets/uploads` (`server/app/src/uploads.ts`, T-41 `upload` class, 21 MB cap, 1 per 5 s per member). Classifier now reads `LicenseRef-User-Upload` as class C. Tests: safety licence, uploads, remix asset credits, app assets-uploads, web Credits
+
+### Licence enforcement follow-ups
+
+- UI-8: an upload button in the asset browser (`POST /parties/:id/assets/uploads`,
+  raw bytes, `owned=yes` after a tick box) and the private-only notice from
+  `GET .../assets/uploads` on the party page; today the notice shows only in
+  the API answer and as the publish refusal.
+- T-31's content check blocks every `.glb` it can't read, even CC0 catalog
+  models: give it known-safe hashes from the catalog index (files whose
+  sha256 matches a catalog card) so library models can be published.
+- Uploads write into the party's game folder directly, not through the merge
+  queue; a worker's change to `.buildparty/assets.json` landing at the same
+  moment can drop a line (same race as `recordAsset`). The licence check
+  still sees the file under `assets/uploads/`.
+- Reviewer round 1 should-fixes left as follow-ups: refuse upload blobs by
+  sha256 anywhere in the game (kept outside the repo), check library lines
+  against the catalog pins, carry `remixOf.assetCredits` into `fromTag`
+  copies of a remix.
+- Upload caps are guesses (GLB 20 MB, PNG 8 MB, OGG 10 MB; 40 files, 100 MB
+  per game); tune with real Mixamo and Fab files.
 
 <!-- docs/progress/open-items.md -->
 

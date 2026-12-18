@@ -13,6 +13,7 @@ import { NotFoundError, publicSnapshot, type CreditLink, type GameMeta, type Gam
 import { scrubRecipe } from "./snapshot.ts";
 import { blockMessage, remixBlockers, type Blocker } from "./licenses.ts";
 import { readSoul } from "./soul.ts";
+import { creditsFromManifest, type CreditLine } from "../../assets/tools/credit-lines.ts";
 
 export type Visibility = "private" | "link" | "public";
 
@@ -163,7 +164,7 @@ export function remixInfo(store: GameStore, gameId: string, published: Published
   if (!store.exists(gameId) || !remixable(pub)) throw new RemixError("not-published", "this game isn't published");
   const meta = store.meta(gameId);
   const soul = readSoul(readText(store, gameId, SOUL, pub.version));
-  const blockers = remixBlockers(readText(store, gameId, ASSETS, pub.version));
+  const blockers = remixBlockers(readText(store, gameId, ASSETS, pub.version), gameFiles(store, gameId, pub.version));
   const r = remixesOf(store, gameId, published);
   return {
     gameId,
@@ -203,9 +204,12 @@ export function createRemix(store: GameStore, published: PublishedLookup, input:
   if (!store.exists(input.gameId)) throw new RemixError("not-found", "no such game");
   if (!remixable(pub)) throw new RemixError("not-published", "this game isn't published");
   if (input.version && input.version !== pub.version) throw new RemixError("bad-version", `only the published version (${pub.version}) can be remixed`);
-  const blockers = remixBlockers(readText(store, input.gameId, ASSETS, pub.version));
+  const manifest = readText(store, input.gameId, ASSETS, pub.version);
+  const blockers = remixBlockers(manifest, gameFiles(store, input.gameId, pub.version));
   if (blockers.length) throw new RemixError("license", blockMessage(blockers), blockers);
   const meta = store.meta(input.gameId);
+  // T-52b: the original's required (CC-BY) asset credits, its own and inherited, frozen into the remix.
+  const assetCredits = assetCreditsOf(manifest, meta);
   const soul = readSoul(readText(store, input.gameId, SOUL, pub.version));
   const remixOf: RemixOf = {
     gameId: input.gameId,
@@ -215,11 +219,36 @@ export function createRemix(store: GameStore, published: PublishedLookup, input:
     createdAt: meta.createdAt,
     chain: chainOf(meta).slice(0, 50),
     base: { pitch: (pub.pitch ?? soul.pitch ?? pub.title).slice(0, 300), ...(soul.genre ? { genre: soul.genre } : {}), mechanics: soul.mechanics },
+    ...(assetCredits.length ? { assetCredits } : {}),
   };
   const src = { fromSnapshot: { gameId: input.gameId, version: pub.version, ...publicSnapshot(scrubRecipe), message: `Remix of "${remixOf.title}" ${pub.version}` } };
   // T-32a: an id picked here can be taken by a remix made at the same moment; createUnique claims a free one atomically.
   const made = input.newId ? store.create(input.newId, src, { remixOf }) : store.createUnique(remixId(store, pub.title), src, { remixOf });
   return { gameId: made.id, meta: made };
+}
+
+/** Every file of a version and a reader, for the licence check (T-52b). */
+function gameFiles(store: GameStore, id: string, version: string): { files: string[]; read: (path: string) => Buffer | undefined } {
+  return {
+    files: store.files(id, version),
+    read: (path) => {
+      try {
+        return store.read(id, path, version);
+      } catch (e) {
+        if (e instanceof NotFoundError) return undefined;
+        throw e;
+      }
+    },
+  };
+}
+
+/**
+ * The class B credit lines a game must show: its manifest's own plus those it
+ * inherited as a remix (T-52b). Used for the remix record, the gallery
+ * credits page and the export README.
+ */
+export function assetCreditsOf(manifest: string | undefined, meta: Pick<GameMeta, "remixOf">): CreditLine[] {
+  return creditsFromManifest(manifest, meta.remixOf?.assetCredits ?? []).required.slice(0, 200);
 }
 
 /** What the Director opens a remix with (from the frozen record, so a later edit of the original changes nothing). */
