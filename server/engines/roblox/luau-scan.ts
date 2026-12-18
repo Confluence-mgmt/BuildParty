@@ -165,6 +165,10 @@ const EXPR_IF_ON_LINE = /(?:[=(,{[+\-*/%^<>~.#]|\b(?:return|and|or|not|in|until|
 
 /** Is the `if` at index i of blanked code an if-expression (no `end`)? A heuristic over the text before it. */
 export function exprIf(code: string, i: number): boolean {
+  const prior = code.slice(0, i);
+  const prev = prior.trimEnd();
+  // A line ending in `>` is usually a generic type (`type B = A<number>`): an `if` on the next line is a statement.
+  if (prev.endsWith(">") && prior.slice(prev.length).includes("\n")) return false;
   const before = code.slice(code.lastIndexOf("\n", i - 1) + 1, i);
   return EXPR_BEFORE.test(code.slice(Math.max(0, i - 40), i)) || EXPR_IF_ON_LINE.test(before);
 }

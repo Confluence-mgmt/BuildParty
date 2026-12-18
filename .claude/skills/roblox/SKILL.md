@@ -178,4 +178,5 @@ shown to others goes through `TextService` filtering.
 - Write a remote handler inline in `Connect(function(player, ...) ... end)`,
   or as a top-level `local function` used only by its hookups: the
   reviewer can't read globals, handlers from other modules, or names that
-  are reused, and treats them as unchecked.
+  are reused, and treats them as unchecked. Never use `getfenv`/`setfenv`
+  or `-- stylua: ignore` in server code.

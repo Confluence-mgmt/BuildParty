@@ -13,7 +13,7 @@ import { FakeJudge, FakeLead, FakeWorker } from "../../harness/src/fake.ts";
 import { runHarness } from "../../harness/src/harness.ts";
 import type { CheckResult, CheckRunner } from "../../harness/src/types.ts";
 import {
-  blankStringsAndComments, buildEvidenceRequest, ClaudeEvidenceReviewer, collectEvidence, describeEvidence, findRemoteHandlers,
+  blankStringsAndComments, blockEnd, buildEvidenceRequest, ClaudeEvidenceReviewer, collectEvidence, describeEvidence, findRemoteHandlers,
   logSections, nonVisualGates, testNames, UNREAD, NonVisualGatePipeline, parseTests, placeTree, projectMapping, RemoteTrustReviewer, validates,
   type EvidenceReviewInput, type EvidenceReviewer,
 } from "../src/nonvisual.ts";
@@ -283,6 +283,12 @@ end
     const generic = `type A<T> = { T }\ndo\n\ttype B = A<number>\n\tif remote.Name == "" then\n\t\tremote.Name = "R"\n\tend\n\tlocal h = function(_player: Player, amount: unknown)\n\t\tif typeof(amount) ~= "number" then\n\t\t\treturn\n\t\tend\n\tend\nend\ngetfenv().h = function(_player: Player, amount: unknown)\n\tprint(amount)\nend\nremote.OnServerEvent:Connect(h)\n`;
     assert.deepEqual(findRemoteHandlers(generic, "s.server.luau")[0].unchecked, [UNREAD]);
     assert.deepEqual(findRemoteHandlers(generic.replace(/\ngetfenv\(\)\.h = function[\s\S]*?\nend\n/, "\n"), "s.server.luau")[0].unchecked, [UNREAD], "indented: not top level");
+    // Eleventh review: a StyLua ignore region lets block contents start at column 0.
+    const ignored = `-- stylua: ignore start\ndo\nlocal h = function(_player: Player, amount: unknown)\n\tif typeof(amount) ~= "number" then\n\t\treturn\n\tend\nend\nend\n-- stylua: ignore end\nremote.OnServerEvent:Connect(h)\nremote2.OnServerEvent:Connect(function(player, x)\n\tif typeof(x) ~= "number" then\n\t\treturn\n\tend\nend)\n`;
+    assert.deepEqual(findRemoteHandlers(ignored, "s.server.luau").map((h) => h.unchecked), [[UNREAD], [UNREAD]]);
+    // And an \`if\` after a generic type's \`>\` is a statement, so the block is counted.
+    const gen = `type A<T> = { T }\ndo\n\ttype B = A<number>\n\tif x then\n\t\ty()\n\tend\n\tlocal h = 1\nend\n`;
+    assert.equal(blockEnd(blankStringsAndComments(gen), gen.indexOf("do")), gen.lastIndexOf("end") + 3);
     const plain = `local onBuy = function(player, item)\n\tif typeof(item) ~= "number" then\n\t\treturn\n\tend\nend\nRemote.OnServerEvent:Connect(onBuy)\n`;
     assert.deepEqual(findRemoteHandlers(plain, "s.server.luau")[0].unchecked, []);
     // One handler hooked to two remotes is still read.
