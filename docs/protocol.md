@@ -3587,9 +3587,13 @@ Client to server
             {
               "type": "number",
               "const": 3
+            },
+            {
+              "type": "number",
+              "const": 4
             }
           ],
-          "description": "Protocol version (1, 2 or 3)"
+          "description": "Protocol version (1 to 4)"
         },
         "type": {
           "type": "string",
@@ -3638,9 +3642,13 @@ Client to server
             {
               "type": "number",
               "const": 3
+            },
+            {
+              "type": "number",
+              "const": 4
             }
           ],
-          "description": "Protocol version (1, 2 or 3)"
+          "description": "Protocol version (1 to 4)"
         },
         "type": {
           "type": "string",
