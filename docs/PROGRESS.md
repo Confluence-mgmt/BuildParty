@@ -837,6 +837,12 @@ gate needs and never lets skip. `docs/spend-log.md` left the change filter's
 docs-only list because `tools/worker-eval/src/paths.ts` reads it; a new test
 checks that a PR changing it runs every suite.
 
+A second red-main cause is fixed here too: since T-52c (#94) the remix
+licence check pulls `server/safety` into the producer's typecheck, and
+`make producer-test` never installed its node_modules, so a clean runner
+failed with "Cannot find module '@anthropic-ai/sdk'". The target now
+installs it (the same line T-37's PR 101 carries, so the two merge cleanly).
+
 <!-- docs/progress/T-16.md -->
 
 ## T-16: playtest feedback loop and version rollback
