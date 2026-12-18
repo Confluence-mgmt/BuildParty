@@ -27,7 +27,7 @@ const NAMES: Record<string, string> = { ana: "Ana", ben: "Ben", cy: "Cy", dee: "
 
 type Lost = Extract<Outcome, { status: "conflict-lost" }>;
 
-function rig(o: Partial<DirectorResolverOptions> & { answers?: Record<string, OwnerAnswer> } = {}) {
+function rig(o: Partial<DirectorResolverOptions> & { answers?: Record<string, OwnerAnswer>; directorTimeoutMs?: number; noMaxDecision?: boolean } = {}) {
   const root = tmp("bp-t51-");
   const live = writeTree(join(root, "live"), GAME);
   const v0 = join(root, "v0");
@@ -51,11 +51,14 @@ function rig(o: Partial<DirectorResolverOptions> & { answers?: Record<string, Ow
     offerRework: (owner, parked) => offers.push({ owner, parked }),
     ...o,
   });
-  const q = new MergeQueue({ game: "g", liveDir: live, liveVersion: "v0", workDir: join(root, "work"), gates: new FakeGates(2), live: world, director, patchSafe: () => true });
+  const gates = new FakeGates(2);
+  // noMaxDecision: the queue's own timeout is not stretched to the resolver's host timeout.
+  const resolver = o.noMaxDecision ? { resolve: (c: Parameters<DirectorResolver["resolve"]>[0]) => director.resolve(c), settled: director.settled.bind(director) } : director;
+  const q = new MergeQueue({ game: "g", liveDir: live, liveVersion: "v0", workDir: join(root, "work"), gates, live: world, director: resolver, patchSafe: () => true, ...(o.directorTimeoutMs ? { directorTimeoutMs: o.directorTimeoutMs } : {}) });
   // Ana's faster hero is live; Ben (another lane, same base) wants a slower one on the same line.
   const first = () => q.enqueue(change(v0, "v0", "ana-faster", "movement", { "scripts/player.gd": speed(260) }, { ownerId: "ana", title: "Faster hero" }));
   const ben = () => q.enqueue(change(v0, "v0", "ben-slower", "enemies", { "scripts/player.gd": speed(150), "scripts/coin.gd": "extends Node\nconst VALUE := 9\n" }, { ownerId: "ben", title: "Slower hero" }));
-  return { root, live, v0, world, q, director, asked, cards, notices, history, offers, first, ben, done: () => rmSync(root, { recursive: true, force: true }) };
+  return { root, live, v0, world, gates, q, director, asked, cards, notices, history, offers, first, ben, done: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 const leader = (leaderId: string, members = ["ana", "ben", "cy"]): (() => PartyRules) => () => ({ mode: "leader", leaderId, members });
@@ -520,6 +523,103 @@ test("untilLive with the real queue: a kept change replaced by a newer one for t
     assert.ok(d.failed, "withdrawn, not final");
     assert.deepEqual(r.offers, [], "nobody is offered a rework");
     assert.ok(!r.notices.some((n) => /kept "Slower hero"/.test(n)), r.notices.join("\n"));
+  } finally {
+    r.done();
+  }
+});
+
+const until = async (f: () => boolean, what: string) => {
+  for (let i = 0; i < 300 && !f(); i++) await sleep(10);
+  assert.ok(f(), what);
+};
+
+test("untilLive with the real queue: the kept change goes live, then the decision is announced and the loser's owner is offered a rework", async () => {
+  const r = rig({ untilLive: true, answers: { ana: "theirs", ben: "mine" }, recommender: { recommend: async () => ({ pick: "change", why: "it fixes a report" }) } });
+  try {
+    assert.equal((await r.first()).status, "merged");
+    assert.equal((await r.ben()).status, "merged");
+    await r.q.idle();
+    await until(() => r.history.length > 0, "the decision is recorded once live");
+    assert.match(read(r.live, "scripts/player.gd"), /150/, "Ben's version is live");
+    const d = r.director.decisions[0]!;
+    assert.ok(!r.director.isPending(d.id));
+    assert.ok(!d.failed);
+    assert.deepEqual(r.offers.map((x) => `${x.owner}:${x.parked.title}`), ["ana:Faster hero"]);
+    assert.ok(r.notices.some((n) => /Slower hero/.test(n)), r.notices.join("\n"));
+  } finally {
+    r.done();
+  }
+});
+
+test("untilLive with the real queue: the world refuses the kept change, so it is recorded as failed and its own owner gets the rework", async () => {
+  const r = rig({ untilLive: true, answers: { ana: "theirs", ben: "mine" }, recommender: { recommend: async () => ({ pick: "change", why: "it fixes a report" }) } });
+  try {
+    assert.equal((await r.first()).status, "merged");
+    r.world.failNext = 1;
+    assert.equal((await r.ben()).status, "rejected");
+    await r.q.idle();
+    await until(() => r.history.length > 0, "the failure is recorded");
+    assert.match(read(r.live, "scripts/player.gd"), /260/, "Ana's version is still live");
+    const d = r.director.decisions[0]!;
+    assert.ok(!r.director.isPending(d.id));
+    assert.ok(d.failed);
+    assert.deepEqual(r.offers.map((x) => `${x.owner}:${x.parked.title}`), ["ben:Slower hero"]);
+    assert.equal(r.notices.filter((n) => /didn't pass its checks/.test(n)).length, 1);
+  } finally {
+    r.done();
+  }
+});
+
+test("untilLive with the real queue: a kept change replaced while it is gating is withdrawn, with no notice and no rework offer", async () => {
+  const r = rig({ untilLive: true, answers: { ana: "theirs", ben: "mine" }, recommender: { recommend: async () => ({ pick: "change", why: "it fixes a report" }) } });
+  try {
+    assert.equal((await r.first()).status, "merged");
+    let release!: () => void;
+    r.gates.hold = new Promise<void>((res) => (release = res));
+    const ben = r.ben();
+    await until(() => r.director.decisions.length > 0, "the case is decided");
+    await sleep(30);
+    const newer = r.q.enqueue(change(r.live, r.q.liveVersion, "ben-slower", "enemies", { "scripts/coin.gd": "extends Node\nconst VALUE := 3\n" }, { ownerId: "ben", title: "Slower hero" }));
+    r.gates.hold = undefined;
+    release();
+    assert.equal((await ben).status, "superseded");
+    assert.equal((await newer).status, "merged");
+    await r.q.idle();
+    await sleep(50);
+    const d = r.director.decisions[0]!;
+    assert.ok(!r.director.isPending(d.id), "settled");
+    assert.ok(d.failed, "withdrawn, not final");
+    assert.match(d.why, /set aside before going live/);
+    assert.deepEqual(r.offers, []);
+    assert.ok(!r.notices.some((n) => /didn't pass its checks|kept "Slower hero"/.test(n)), r.notices.join("\n"));
+  } finally {
+    r.done();
+  }
+});
+
+test("untilLive with the real queue: a decision that comes after the queue stopped waiting is withdrawn", async () => {
+  let release!: () => void;
+  const hold = new Promise<void>((res) => (release = res));
+  const r = rig({
+    untilLive: true,
+    noMaxDecision: true,
+    directorTimeoutMs: 80,
+    ask: async () => {
+      await hold;
+      return "either";
+    },
+    recommender: { recommend: async () => ({ pick: "change", why: "it fixes a report" }) },
+    timeoutMs: 5000,
+  });
+  try {
+    assert.equal((await r.first()).status, "merged");
+    assert.equal((await r.ben()).status, "rework");
+    release();
+    await until(() => r.director.decisions.length > 0 && !r.director.isPending(r.director.decisions[0]!.id), "the late decision settles");
+    const d = r.director.decisions[0]!;
+    assert.ok(d.failed, "withdrawn");
+    assert.match(read(r.live, "scripts/player.gd"), /260/, "Ana's version is still live");
+    assert.deepEqual(r.offers, [], "the queue already sent the change back; no second offer");
   } finally {
     r.done();
   }

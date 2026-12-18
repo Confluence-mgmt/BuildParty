@@ -582,7 +582,7 @@ export class MergeQueue {
           orphan("the queue stopped waiting for the decision");
           return void rework(`the Director had no answer in ${Math.round(timeoutMs / 60_000)} min about ${moved.join(", ")}; redo the change on ${this.version}`);
         }
-        // A new decision replaces any earlier one for this change.
+        // Guard: rebase already clears an earlier decision before a case reopens, so this is normally a no-op.
         this.decided(it, "withdrawn", "it was decided again");
         if ("merged" in res) {
           const files = new Map(c.files);

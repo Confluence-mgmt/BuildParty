@@ -46,6 +46,13 @@ record of each decision.
   `failed`, the live version stays, and the change's own owner gets the
   rework offer (`DirectorResolver` option `untilLive`, off for T-51's
   direct users).
+- **Withdrawn, not failed:** a kept change that leaves the queue another way
+  (replaced by a newer change for the same task, sent back for rework, its
+  files changed again, or decided after the queue stopped waiting) settles
+  as `withdrawn`: recorded, live version recovered, no notice and no rework
+  offer (its worker already redoes it). The queue settles each decision by
+  its id with the Director that made it, even after a new party took the
+  game over (`directorFor` in `server/app/src/queue.ts`).
 - **Timeout:** `BP_CONFLICT_TIMEOUT_MS` (default 3 min); a host control in
   the app is a follow-up.
 

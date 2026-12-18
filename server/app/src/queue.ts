@@ -186,10 +186,9 @@ function queueFor(o: QueuedRunnerOptions, gameDir: string, log: (l: string) => v
       }),
       live: { apply: (req) => named(cur().live.liveTarget(cur().partyId), cur().who).apply(req) },
       claims: () => cur().claims(),
-      // T-51b: the newest owner party's Director decides (the queue outlives a party's agents).
-      ...(o.director
-        ? { director: { resolve: (c) => (cur().director ?? o.director!).resolve(c), maxDecisionMs: () => (cur().director ?? o.director!).maxDecisionMs?.() ?? 0, settled: (id, how, why) => (cur().director ?? o.director!).settled?.(id, how, why) } satisfies ConflictResolver }
-        : {}),
+      // T-51b: the newest owner party's Director decides (the queue outlives a party's agents),
+      // and each decision settles with the Director that made it, even after the owner changed.
+      ...(o.director ? { director: directorFor(() => cur().director ?? o.director!) } : {}),
       laneOwner: (laneId) => cur().owner(laneId),
       onView: (v: QueueView) => {
         for (const l of boardLines(v)) cur().status(l.agent, l.text, l.pct);
@@ -207,6 +206,30 @@ function queueFor(o: QueuedRunnerOptions, gameDir: string, log: (l: string) => v
     };
   });
   return { queue };
+}
+
+/**
+ * The queue's Director: asks the newest owner's resolver and remembers which resolver made
+ * each decision, so `settled` reaches it (a room can be recreated while a kept change is in
+ * the queue; the new party's resolver has no pending entry for an old decision).
+ */
+export function directorFor(current: () => ConflictResolver): ConflictResolver {
+  const by = new Map<string, ConflictResolver>();
+  return {
+    resolve: (c) => {
+      const d = current();
+      return d.resolve(c).then((r) => {
+        if (r.decision) by.set(r.decision.id, d);
+        return r;
+      });
+    },
+    maxDecisionMs: () => current().maxDecisionMs?.() ?? 0,
+    settled: (id, how, why) => {
+      const d = by.get(id) ?? current();
+      by.delete(id);
+      d.settled?.(id, how, why);
+    },
+  };
 }
 
 /** The queue names a version's askers by owner id; the world's notices say their names. */

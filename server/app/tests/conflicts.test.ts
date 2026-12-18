@@ -18,6 +18,7 @@ import type { HarnessCall, HarnessOutcome, HarnessRunner } from "../../agents/pr
 import { partyAgents, PartyAgents } from "../src/agents.ts";
 import { answerOf, excerpts, PartyConflicts } from "../src/conflicts.ts";
 import { LiveWorlds } from "../src/live.ts";
+import { directorFor } from "../src/queue.ts";
 import { createPartyServer, type PartyServer } from "../src/server.ts";
 import { Friend, postJson, sleep, testConfig, until } from "./helpers.ts";
 
@@ -437,22 +438,52 @@ test("undo rights and the 20-decision window: a shown card loses Undo, a decisio
   const card = pc.session().find((c) => c.decided?.decisionId === shownId);
   assert.ok(card, "its card is still shown");
   assert.equal(card.decided!.undoable, false);
-  // A kept change waiting to go live: Undo says so (not "decided by the friends"), and works once it is live.
-  const keep = { ...kase(70), files: [{ path: "p.gd", base: b("1"), live: b("2"), change: b("73") }] };
-  const pend = pc.resolver;
-  const rec = (pend as unknown as { o: { recommender?: unknown } }).o;
-  rec.recommender = { recommend: async () => ({ pick: "change", why: "it fixes a report" }) };
-  const kept = (await pc.director.resolve(keep)).decision!;
-  assert.equal(kept.pick, "change");
-  assert.match((await pc.undo("h", kept.id)).note ?? "", /once the kept version is live/);
-  assert.equal(pc.session().find((c) => c.decided?.decisionId === kept.id)?.decided?.undoable, false);
-  pc.director.settled!(kept.id, "live", "m70");
-  assert.equal(pc.session().find((c) => c.decided?.decisionId === kept.id)?.decided?.undoable, true);
-  delete rec.recommender;
   // Leader mode: the leader may undo.
   (board.party as { mode: string }).mode = "leader";
   const last = (await pc.director.resolve(kase(60))).decision!;
   const leaderTap = pc.undo("z", last.id);
   release!();
   assert.deepEqual(await leaderTap, { ok: true });
+});
+
+test("a kept change waiting to go live: Undo says so, and works once the queue reports it live", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-conflicts-pending-"));
+  const board = { party: { id: "p", mode: "everyone", hostId: "h", leaderId: "l" }, members: [{ id: "h", name: "Hal" }, { id: "l", name: "Lu" }], lanes: [], tasks: [], cards: [], claims: [], status: [] };
+  const recommender = { recommend: async () => ({ pick: "change" as const, why: "it fixes a report" }) };
+  const pc = new PartyConflicts({ board: () => board as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir, timeoutMs: 30, recommender });
+  const b = (x: string) => Buffer.from(`extends Node\nconst S := ${x}\n`);
+  const keep = { change: { id: "c70", laneId: "x", ownerId: "l", title: "C70" }, live: { id: "l70", laneId: "y", ownerId: "h", title: "L70" }, files: [{ path: "p.gd", base: b("1"), live: b("2"), change: b("73") }] };
+  const kept = (await pc.director.resolve(keep)).decision!;
+  assert.equal(kept.pick, "change");
+  assert.match((await pc.undo("h", kept.id)).note ?? "", /once the kept version is live/);
+  assert.equal(pc.session().find((c) => c.decided?.decisionId === kept.id)?.decided?.undoable, false);
+  pc.director.settled!(kept.id, "live", "m70");
+  assert.equal(pc.session().find((c) => c.decided?.decisionId === kept.id)?.decided?.undoable, true);
+  pc.close();
+});
+
+test("the game's queue settles each decision with the Director that made it, even after a new party took the game over", async () => {
+  const board = { party: { id: "p", mode: "everyone", hostId: "h", leaderId: "l" }, members: [{ id: "h", name: "Hal" }, { id: "l", name: "Lu" }], lanes: [], tasks: [], cards: [], claims: [], status: [] };
+  const recommender = { recommend: async () => ({ pick: "change" as const, why: "it fixes a report" }) };
+  const mk = (tag: string) => new PartyConflicts({ board: () => board as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir: mkdtempSync(join(tmpdir(), `bp-conflicts-${tag}-`)), timeoutMs: 30, recommender });
+  const old = mk("old");
+  const fresh = mk("new");
+  let current = old.director;
+  // The wrapper queueFor gives the game's one queue.
+  const queueDirector = directorFor(() => current);
+  const b = (x: string) => Buffer.from(`extends Node\nconst S := ${x}\n`);
+  const kase = { change: { id: "c1", laneId: "x", ownerId: "l", title: "C1" }, live: { id: "l1", laneId: "y", ownerId: "h", title: "L1" }, files: [{ path: "p.gd", base: b("1"), live: b("2"), change: b("3") }] };
+  const d = (await queueDirector.resolve(kase)).decision!;
+  assert.ok(old.resolver.isPending(d.id));
+  // The room is disposed and recreated while the kept change is still in the queue.
+  current = fresh.director;
+  queueDirector.settled!(d.id, "live", "m2");
+  assert.ok(!old.resolver.isPending(d.id), "the old Director settled it");
+  assert.equal(old.decisions().at(-1)?.id, d.id, "recorded in the old party's history");
+  assert.equal(fresh.decisions().length, 0);
+  // Settling again goes nowhere (forgotten by the wrapper, ignored by the resolver).
+  queueDirector.settled!(d.id, "failed", "late");
+  assert.ok(!old.decisions().at(-1)?.failed);
+  old.close();
+  fresh.close();
 });
