@@ -1837,7 +1837,7 @@ T-26f: M3: library 3D models run in live party worlds, checked before Godot sees
 - `webexport.ts` and `filecheck.ts` (engine adapters, T-34's files) admit models through `checkPartyProject` but skip the separate model import check; webexport runs in kind `export` (1.5 GB cap).
 - Fonts imported by the library write `script_support={}` in their `.import`, which the party-game check still refuses (T-26b rule): needs its own small fix.
 
-## Handoff (Dec 18)
+### Handoff (Dec 18)
 
 - **State:** PR 118 (branch `claude/project-thread-2i8zc2`). All local suites green at the last push: sandbox 42/42 + real-Godot 9/9, livereload 23/23 + real-Godot model tests 2/2, gamehost 82/82, engines 38/38, lint and docs check. **Auto-merge is OFF**: it was paused when review round 1 asked for changes and stays off until a reviewer approves.
 - **Review:** four independent reviewer rounds, each found real bypasses; all fixed and tested. Round 4's fixes (split config keys, data-folder setting, extension list) are not re-reviewed yet.
