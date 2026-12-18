@@ -1,6 +1,18 @@
-.PHONY: check lint strings-check test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test world-e2e live-world-live licenses-test obs-test backup-test remix-e2e remix-live persona-test persona-playtest
+.PHONY: check docs-check docs-fix lint strings-check test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test world-e2e live-world-live licenses-test obs-test backup-test remix-e2e remix-live persona-test persona-playtest
 
-check: lint test
+check: docs-check lint test
+
+# T-49b docs indexes (docs/features/docs-process.md): docs-check fails on an
+# unsorted or incomplete docs/tasks or docs/decisions index, or a
+# docs/PROGRESS.md that is not generated from docs/progress/; it is also the
+# fast `docs` CI job and runs inside make test (tests/test_docs.py).
+# docs-fix sorts the indexes, adds missing lines and regenerates PROGRESS.md:
+# run it before pushing and after every merge of main.
+docs-check:
+	node scripts/docs/docs.mjs check
+
+docs-fix:
+	node scripts/docs/docs.mjs fix
 
 lint: strings-check
 	npx --yes markdownlint-cli2@0.17.2
