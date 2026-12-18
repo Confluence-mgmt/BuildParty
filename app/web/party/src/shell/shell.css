@@ -1,0 +1,49 @@
+/* UI-1: Party Room shell (spec section 3). */
+.shell-top {
+  display: flex; align-items: center; gap: var(--s3); min-width: 0;
+  padding: var(--s2) var(--s4); background: var(--surface); border-bottom: 1px solid var(--line);
+}
+.shell-logo {
+  display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: var(--r-sm);
+  background: var(--brand-fill); color: var(--brand-ink); font-size: var(--fs-15);
+}
+.shell-title { display: grid; min-width: 0; line-height: 1.15; }
+.shell-brand { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
+.shell-party { font-size: var(--fs-17); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shell-top .phase-bar { margin-left: auto; margin-right: auto; }
+.shell-extras { display: flex; gap: var(--s2); align-items: center; margin-left: auto; }
+.shell-top .phase-bar + .shell-extras { margin-left: 0; }
+.shell-extras:empty { display: none; }
+.shell-extras button { min-height: var(--tap); }
+
+/* Desktop: rail 240 | stage | buddy dock 360. */
+.shell-desktop { display: flex; flex-direction: column; height: 100dvh; }
+.shell-desktop .shell-body { flex: 1; display: grid; grid-template-columns: 240px minmax(0, 1fr) 360px; min-height: 0; }
+.shell-desktop.playing .shell-body { grid-template-columns: minmax(0, 1fr) 360px; }
+.shell-rail .seat-list { margin-bottom: var(--s5); padding-bottom: var(--s4); border-bottom: 1px solid var(--line); }
+.shell-stage { min-width: 0; }
+.back-pill { margin-bottom: var(--s3); border-radius: var(--r-pill); }
+
+/* Tablet: 64 px avatar rail | stage; party and buddy open as drawers. */
+.shell-tablet { display: flex; flex-direction: column; height: 100dvh; }
+.shell-tablet .shell-body { flex: 1; display: grid; grid-template-columns: 64px minmax(0, 1fr); min-height: 0; }
+.shell-rail.compact { background: var(--surface); border-right: 1px solid var(--line); padding: var(--s3) 0; overflow-y: auto; }
+.shell-rail.compact .seat-list { justify-items: center; }
+.sheet-chat { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.sheet .seat-list { margin-bottom: var(--s4); }
+
+/* Phone: top bar + stepper, one panel, sticky primary action, bottom tabs. */
+.shell-phone { --tabbar-h: 57px; display: flex; flex-direction: column; min-height: 100dvh; }
+.shell-phone .shell-top { flex-wrap: wrap; row-gap: 4px; padding: var(--s2) var(--s3); }
+.shell-phone .shell-top .phase-stepper { flex-basis: 100%; }
+.shell-phone .shell-logo { width: 32px; height: 32px; }
+.shell-phone .shell-panel { flex: 1; padding: var(--s3); min-width: 0; }
+.shell-phone .shell-panel .seat-list { margin-bottom: var(--s4); }
+.shell-primary { position: sticky; bottom: var(--tabbar-h); z-index: 2; padding: var(--s2) var(--s3); background: linear-gradient(transparent, var(--bg) 30%); }
+.shell-phone .bottom-tabs { position: sticky; bottom: 0; z-index: 3; }
+
+/* Play (phone and tablet): the game full-bleed, a thin HUD, the buddy in a bottom sheet. */
+.shell-play { position: relative; min-height: 100dvh; background: #000; }
+.shell-play .shell-stage { min-height: 100dvh; }
+.play-hud { position: fixed; top: calc(var(--s2) + env(safe-area-inset-top, 0)); left: var(--s2); right: var(--s2); z-index: 20; display: flex; justify-content: space-between; pointer-events: none; }
+.play-hud button { pointer-events: auto; border-radius: var(--r-pill); min-height: var(--tap); }

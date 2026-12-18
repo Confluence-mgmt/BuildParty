@@ -22,6 +22,14 @@ ENV HOME=/home/node
 RUN /pins/install-godot.sh --templates \
  && "$HOME/.cache/buildparty/godot/$(cat /pins/godot-version)/Godot_v$(cat /pins/godot-version)-stable_linux.x86_64" --headless --version
 
+# --- Roblox toolchain (T-35): the same pins and SHA-256 checks as CI
+# (tools/roblox/tools.lock). The Roblox engine adapter finds the cache by the
+# lock's hash under the node user's HOME, so it never downloads at run time.
+FROM ${BUILD_IMAGE} AS roblox
+COPY tools/roblox/install.sh tools/roblox/tools.lock /pins/roblox/
+ENV HOME=/home/node
+RUN bin=$(/pins/roblox/install.sh) && "$bin/rojo" --version && "$bin/lune" --version
+
 # --- Worlds (T-22): every multiplayer game (games/*/addons/bp_net), imported
 # for `godot --headless --path ... -- --server`, plus its Web export for the
 # "Join world" button. Served from /app/worlds/<slug>/{project,web}.
@@ -50,6 +58,7 @@ RUN if ! command -v git >/dev/null; then \
  && mkdir -p /data && chown node:node /data
 COPY --from=godot --chown=node:node /home/node/.cache /home/node/.cache
 COPY --from=godot --chown=node:node /home/node/.local /home/node/.local
+COPY --from=roblox --chown=node:node /home/node/.cache/buildparty/roblox /home/node/.cache/buildparty/roblox
 COPY --from=build /app /app
 # Game worlds (T-22), owned by the node user that runs the game servers.
 COPY --from=worlds --chown=node:node /worlds /app/worlds

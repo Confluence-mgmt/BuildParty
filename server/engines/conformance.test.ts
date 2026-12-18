@@ -1,13 +1,18 @@
 // T-34: every registered engine adapter passes the conformance suite.
 // `npm test` runs the contract (no engine tools needed); `npm run test:godot`
-// (BP_ENGINE_RUNTIME=1, GODOT set) also runs the runtime checks on real Godot.
+// (BP_ENGINE_RUNTIME=godot, GODOT set) also runs the runtime checks on real
+// Godot, and `npm run test:roblox` (BP_ENGINE_RUNTIME=roblox, the tools from
+// tools/roblox/install.sh) on the real Roblox toolchain (T-35).
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { REPO_ROOT } from "../harness/src/checks.ts";
 import { conformance } from "./conformance.ts";
 import { godotEngine } from "./godot/adapter.ts";
+import { robloxEngine } from "./roblox/adapter.ts";
 
-const runtime = process.env.BP_ENGINE_RUNTIME === "1";
+// "1" (T-34's spelling) means Godot; otherwise a comma list of engine ids.
+const asked = (process.env.BP_ENGINE_RUNTIME ?? "").split(",").map((s) => (s.trim() === "1" ? "godot" : s.trim()));
+const runtime = (id: string) => asked.includes(id);
 
 // Like the harness's and gates' real-Godot tests: GitHub runners have no unprivileged namespaces.
 conformance(() => godotEngine({ allowUnisolated: true }), {
@@ -18,5 +23,17 @@ conformance(() => godotEngine({ allowUnisolated: true }), {
     writeFileSync(f, readFileSync(f, "utf8").replace("const IDLE_SPEED := 60.0", "const IDLE_SPEED := 75.0"));
     return "player.gd";
   },
-  runtime,
+  runtime: runtime("godot"),
+});
+
+// T-35: the Roblox smoke place (Rojo project, Luau specs).
+conformance(() => robloxEngine({ allowUnisolated: true }), {
+  goodGame: join(REPO_ROOT, "games/_roblox/smoke"),
+  breakGame: (dir) => writeFileSync(join(dir, "src/shared/Broken.luau"), "local x = (\nreturn x\n"),
+  touchGame: (dir) => {
+    const f = join(dir, "src/shared/Score.luau");
+    writeFileSync(f, readFileSync(f, "utf8").replace("-- The label the client shows.", "-- The label the client shows (touched)."));
+    return "src/shared/Score.luau";
+  },
+  runtime: runtime("roblox"),
 });
