@@ -1405,7 +1405,11 @@ T-26c (T-26c PR): Party game code is isolated from the app ([task](tasks/T-26c-g
    ticket).
 4. Caps are rlimits plus a /proc watchdog, not cgroups. A fork bomb as root
    (dev machines running as root only: RLIMIT_NPROC does not bind root) grows
-   until the watchdog's next look, a few seconds.
+   until the watchdog's next look, a few seconds. A storm of short-lived
+   processes can also die out under RLIMIT_NPROC between two looks (contained,
+   never counted) and makes listing /proc slow, so the watchdog lags it. The
+   isolation test therefore holds 40 lasting processes, not a `b | b &` bomb.
+   cgroups `pids.max` would close this.
 5. `server/e2e/src/studio.ts` (T-26b follow-up 5) still runs its export
    outside the launcher (CI only, the lint's listed exception).
 6. Notes for the next worker: a sandboxed run sees only its folders, so a
