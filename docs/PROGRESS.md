@@ -1094,6 +1094,7 @@ does not reconnect by itself after a world crash". Task
 | gamehost reconnect (5 tests) | 2 | 5/5 in the second (first run found the lost goodbye, fixed by the 0.3 s close) | crash to both back 3.4 s; give-up at 8.2 s for an 8 s limit |
 | gamehost other real-Godot (7 tests) | 1 | 7/7 | |
 | web unit worldTickets | 1 | 10/10 | |
+| mp_check.py (mp-smoke, 1 server + 2 clients) | 2 | PASS | the first run showed a server `leave()` goodbye lost in the same read as the close; the server now parks its peer 0.3 s (polled), and both clients log the goodbye |
 
 Closing-peer lines in the livereload suite: 0 for 12 to 14 ended connections.
 
@@ -1101,12 +1102,10 @@ Closing-peer lines in the livereload suite: 0 for 12 to 14 ended connections.
 
 1. Desktop clients get no "reconnect now" hint (no party page): they wait
    out the backoff, 8 s at most between tries.
-2. A server `leave()` with players in it closes in the same frame as its
-   goodbye, so a client can miss it and reconnect until the limit.
-3. With many friends behind one address, each reconnecting tab fetches a
+2. With many friends behind one address, each reconnecting tab fetches a
    ticket per try (about 12 a minute at most): watch T-24e follow-up 1
    (shared-address lockout) if worlds crash-loop.
-4. The kits' own HUD notes ("server gone") now show only on a goodbye; the
+3. The kits' own HUD notes ("server gone") now show only on a goodbye; the
    reconnect words are Net's banner. A kit-styled banner is UI work.
 
 <!-- docs/progress/T-21.md -->
