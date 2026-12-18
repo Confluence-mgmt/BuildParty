@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useParams } from "react-router";
-import type { ClientMessage } from "@buildparty/protocol";
+import { PROTOCOL_VERSION, type ClientMessage } from "@buildparty/protocol";
 import type { Connect, PartyLink } from "../net/connection";
 import { initialView, reducePartyView } from "../lib/partyState";
 import { loadSeat, saveSeat, type Seat } from "../lib/seat";
@@ -10,7 +10,7 @@ import { httpWorldsApi } from "../net/worlds";
 import { httpPartyLevelApi } from "../net/safety";
 import { httpCalloutsApi } from "../net/callouts";
 import { httpWorldTicket } from "../net/tickets";
-import { serveWorldTickets } from "../lib/worldTickets";
+import { serveWorldTickets, useWorldBackHint } from "../lib/worldTickets";
 import { httpRemixApi } from "../net/remix";
 import { httpBudgetApi } from "../lib/budget";
 import { httpAccountApi } from "../net/account";
@@ -75,6 +75,16 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
           saveSeat(partyId, { ...latest, name: seat.name, reconnectionToken: l.reconnectionToken });
           // A reconnect keeps the session and may send no welcome: we are still the member we were.
           if (latest?.memberId) dispatch({ type: "connected", me: latest.memberId });
+          // UI-6: the landing prompt's pitch is the host's first message to their buddy (once).
+          const pitch = latest?.pitch?.trim();
+          if (pitch) {
+            const { pitch: _sent, ...rest } = loadSeat(partyId) ?? latest!;
+            saveSeat(partyId, rest);
+            l.send({ v: PROTOCOL_VERSION, type: "chat-to-buddy", text: pitch.slice(0, 4000) });
+            dispatch({ type: "chat-sent", text: pitch });
+            clearTimeout(typingTimer.current);
+            typingTimer.current = setTimeout(() => dispatch({ type: "typing-timeout" }), TYPING_TIMEOUT_MS);
+          }
         },
         live((e: unknown) => dispatch({ type: "disconnected", reason: e instanceof Error ? e.message : String(e) })),
       );
@@ -114,6 +124,8 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
     () => (worldsToken ? serveWorldTickets({ partyId, memberId: () => me.current, fetchTicket: httpWorldTicket(partyId, worldsToken) }) : undefined),
     [partyId, worldsToken],
   );
+  // T-20d: when the world comes back (crash restart, rolled-back reload), its game reconnects now.
+  useWorldBackHint(partyId, view.game);
   // T-21: call-outs post with the same token.
   const callouts = useMemo(() => (worldsToken ? httpCalloutsApi(partyId, worldsToken) : undefined), [partyId, worldsToken]);
   // T-31: the host picks the party's content level (host token).

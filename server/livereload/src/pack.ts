@@ -6,11 +6,11 @@
  * works in the web build and in a `--path` game server. The game's own
  * export_presets.cfg is never touched.
  */
-import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { checkPartyProject, godotEnv } from "../../gamehost/src/godot-env.ts";
+import { runGodot } from "../../sandbox/src/run.ts";
 import { hash } from "./diff.ts";
 
 export const PATCH_PRESET = "bp-patch";
@@ -73,7 +73,7 @@ function run(godot: string, args: string[], logFile: string, timeoutMs: number, 
   const genv = godotEnv();
   return new Promise<number>((resolve) => {
     const out: Buffer[] = [];
-    const child = spawn(godot, args, { stdio: ["ignore", "pipe", "pipe"], env: genv.env });
+    const child = runGodot(args.includes("--import") ? "import" : "export", godot, args, { env: genv.env });
     child.stdout.on("data", (b: Buffer) => out.push(b));
     child.stderr.on("data", (b: Buffer) => out.push(b));
     const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);

@@ -12,6 +12,7 @@ local Combat = require(Shared:WaitForChild("Combat"))
 local Config = require(Shared:WaitForChild("Config"))
 local Round = require(Shared:WaitForChild("Round"))
 local Save = require(Shared:WaitForChild("Save"))
+local Sessions = require(Shared:WaitForChild("Sessions"))
 local Score = require(Shared:WaitForChild("Score"))
 
 local Game = {}
@@ -66,21 +67,9 @@ function Game.new(deps: Deps): ArenaGame
 	-- Players whose save is still loading. leave() during the load removes
 	-- them, and join() then drops the player instead of adding a ghost.
 	local joining: { [Player]: boolean } = {}
-	-- True when another Player object with this UserId is in the game or
-	-- joining (a quick rejoin): its session still owns the save permission.
-	local function sharedUser(player: Player): boolean
-		for other in players do
-			if other ~= player and other.UserId == player.UserId then
-				return true
-			end
-		end
-		for other in joining do
-			if other ~= player and other.UserId == player.UserId then
-				return true
-			end
-		end
-		return false
-	end
+	-- One live session per user (T-35b): a quick rejoin waits until the old
+	-- session's leave has saved, so it never loads a stale save.
+	local sessions = Sessions.new()
 	local count = 0
 	local g = {} :: ArenaGame
 
@@ -117,16 +106,14 @@ function Game.new(deps: Deps): ArenaGame
 		return list
 	end
 
-	function g.join(player: Player)
-		if players[player] or joining[player] then
-			return
-		end
+	-- The user's live session starts: load the save, add the player.
+	local function start(player: Player)
 		joining[player] = true
 		local _, data = deps.save.load(player.UserId)
 		if not joining[player] then
-			if not sharedUser(player) then
-				deps.save.release(player.UserId)
-			end
+			-- Left during the load: drop the player, let a waiting rejoin start.
+			deps.save.release(player.UserId)
+			sessions.finish(player.UserId, player)
 			return
 		end
 		joining[player] = nil
@@ -147,10 +134,32 @@ function Game.new(deps: Deps): ArenaGame
 		showPlayer(p)
 	end
 
+	function g.join(player: Player)
+		if players[player] or joining[player] then
+			return
+		end
+		sessions.enter(player.UserId, player, function()
+			local ok, err = pcall(start, player)
+			if not ok then
+				-- A join that broke before the player was added must not hold
+				-- the user's session, or every later rejoin would wait forever.
+				warn("join failed for " .. player.Name .. ": " .. tostring(err))
+				joining[player] = nil
+				if not players[player] then
+					deps.save.release(player.UserId)
+					sessions.finish(player.UserId, player)
+				end
+			end
+		end)
+	end
+
 	function g.leave(player: Player): boolean
+		if sessions.cancel(player.UserId, player) then
+			return false -- a rejoin that never started
+		end
 		local p = players[player]
 		if not p then
-			joining[player] = nil
+			joining[player] = nil -- start() drops it when the load returns
 			return false
 		end
 		players[player] = nil
@@ -160,9 +169,8 @@ function Game.new(deps: Deps): ArenaGame
 			other.hitsOn[idOf(player)] = nil
 		end
 		local saved = deps.save.save(player.UserId, p.data)
-		if not sharedUser(player) then
-			deps.save.release(player.UserId)
-		end
+		deps.save.release(player.UserId)
+		sessions.finish(player.UserId, player)
 		return saved
 	end
 

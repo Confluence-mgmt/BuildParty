@@ -430,3 +430,53 @@ static func free_slot(used: Array) -> int:
 	while used.has(slot):
 		slot += 1
 	return slot
+
+
+# --- T-20d: reconnect after a lost world -------------------------------------
+# Exponential backoff with "equal jitter" (AWS Architecture Blog, "Exponential
+# Backoff and Jitter"): the step doubles from RECONNECT_FIRST_S up to
+# RECONNECT_CAP_S; each wait is half the step plus a random part of the other
+# half, so a world that comes back is not hit by every friend in the same
+# frame, and no wait is ever near zero.
+
+## The first step (and every step after a restart the world announced).
+const RECONNECT_FIRST_S := 0.5
+## The longest wait between two tries.
+const RECONNECT_CAP_S := 8.0
+## How long a client keeps trying before it shows "the world is down".
+const RECONNECT_LIMIT_S := 60.0
+
+
+## The backoff step for try number `attempt` (0 = the first): 0.5, 1, 2, 4, 8, 8...
+static func reconnect_step(attempt: int) -> float:
+	return minf(RECONNECT_CAP_S, RECONNECT_FIRST_S * pow(2.0, clampi(attempt, 0, 16)))
+
+
+## After a restart the world announced, this many tries stay on the first
+## step (about 2 to 4 s: a healthy restart is back by then), then the normal
+## doubling starts, so a restart that never comes back does not hammer the
+## ticket route and the /play limits.
+const ANNOUNCED_FAST_TRIES := 8
+
+
+## The wait before try `attempt`: half the step plus `random01` (0..1) of the
+## other half. `announced`: the world said it restarts (Reload's _restarting),
+## so the first ANNOUNCED_FAST_TRIES stay on the first step.
+static func reconnect_delay(attempt: int, random01: float, announced := false) -> float:
+	var step := reconnect_step(attempt)
+	if announced:
+		step = RECONNECT_FIRST_S if attempt < ANNOUNCED_FAST_TRIES else reconnect_step(attempt - ANNOUNCED_FAST_TRIES)
+	return step / 2.0 + step / 2.0 * clampf(random01, 0.0, 1.0)
+
+
+## The time limit: --reconnect-limit=S (tests only), else RECONNECT_LIMIT_S.
+static func reconnect_limit(extra: Dictionary) -> float:
+	var v := String(extra.get("reconnect-limit", ""))
+	return clampf(float(v), 1.0, 600.0) if v.is_valid_float() else RECONNECT_LIMIT_S
+
+
+## A connection the server ended with a goodbye (a kick, a replacement, the
+## world closing on purpose) is never reconnected; one that just went away
+## (no goodbye: a crash, a restart, a dead network) is.
+static func reconnects_after_bye(reason: String) -> bool:
+	return reason.is_empty()

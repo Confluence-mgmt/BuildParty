@@ -5,14 +5,23 @@
 // - network "none": own empty network namespace (unshare -n);
 // - network "allowlist": HTTP(S) through a local proxy that only forwards
 //   listed hosts (cooperative: it relies on proxy variables);
-// - filesystem: own mount namespace (unshare -m) where every mount is
-//   read-only except the listed writable dirs, with a private /tmp
-//   (src/confine.sh).
+// - filesystem (T-26e, decision 0026e): a run with a filesystem policy is a
+//   worker tool process and goes through T-26c's launcher (server/sandbox,
+//   kind "worker"): its own uid (the image's supervisor) or user namespace
+//   (CI, dev), new PID, mount, IPC, UTS and network namespaces, and a nearly
+//   empty root holding only the system read-only, the toolchain read-only
+//   (Godot and its templates, scripts/ci, the Genex check script), the
+//   workspace and output folders read-write and a private /tmp. No /data,
+//   no database, no game store, no app source, no home, no env files, no
+//   app /proc. Where that cannot be had, a run that requires isolation is
+//   refused; others fall back to src/confine.sh (everything read-only) or
+//   no confinement, said in the log.
 // Every run is appended to a log file.
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runJailed, workerIsolation } from "./jail.ts";
 import { startAllowlistProxy } from "./netproxy.ts";
 
 export type NetworkPolicy = { mode: "none" } | { mode: "allowlist"; hosts: string[] } | { mode: "open" };
@@ -27,6 +36,8 @@ export interface FilesystemPolicy {
   writable: string[];
   /** Host dir mounted as the process's private /tmp. */
   tmpDir: string;
+  /** More folders it may read (the toolchain below is always added). */
+  readOnly?: string[];
 }
 
 export interface SandboxOptions {
@@ -60,6 +71,10 @@ export interface SandboxResult {
   network: "namespace" | "proxy" | "open" | "unisolated";
   /** How the filesystem policy was applied. */
   filesystem: "confined" | "unconfined" | "none";
+  /** T-26e: how a confined run was isolated: T-26c's launcher in "uid" or "userns" mode, the older read-only remount ("readonly"), or not at all. */
+  isolation?: "uid" | "userns" | "readonly" | "none";
+  /** Why the sandbox killed it (a process or memory cap, the timeout), if it did. */
+  killedBy?: string;
 }
 
 let netnsProbe: boolean | undefined;
@@ -83,7 +98,15 @@ export function prlimitAvailable(): boolean {
 /** Output kept per stream; anything past it is dropped. */
 export const OUTPUT_CAP = 4 * 1024 * 1024;
 
+export { realWorkers, SANDBOX_SETUP_EXIT, SECRETISH, toolchain, workerIsolation, type WorkerIsolation } from "./jail.ts";
+
 export async function runSandboxed(cmd: string, args: string[], opts: SandboxOptions): Promise<SandboxResult> {
+  if (opts.filesystem) {
+    const iso = workerIsolation();
+    if (iso.ok) return runJailed(cmd, args, opts, iso.mode as "uid" | "userns");
+    if (opts.requireIsolation) throw new Error(`sandbox: isolation required but worker tool processes cannot be isolated here: ${iso.why}`);
+    log(opts.logFile, `[sandbox] WARNING worker tool process not jailed (${iso.why}); falling back`);
+  }
   const env: Record<string, string> = {};
   for (const k of ENV_ALLOW) if (process.env[k] !== undefined) env[k] = process.env[k]!;
   for (const [k, v] of Object.entries(opts.env ?? {})) if (v !== undefined) env[k] = v;
@@ -169,7 +192,7 @@ export async function runSandboxed(cmd: string, args: string[], opts: SandboxOpt
           `[sandbox] exit code=${code} signal=${signal} timedOut=${timedOut} ${durationMs}ms\n` +
             `--- stdout ---\n${stdout}\n--- stderr ---\n${stderr}\n--- end ---`,
         );
-        resolve({ code, signal, timedOut, stdout, stderr, durationMs, network, filesystem });
+        resolve({ code, signal, timedOut, stdout, stderr, durationMs, network, filesystem, isolation: filesystem === "confined" ? "readonly" : "none" });
       });
     });
   } finally {

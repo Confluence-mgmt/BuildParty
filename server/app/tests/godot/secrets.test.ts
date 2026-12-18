@@ -66,8 +66,11 @@ function wrapper(name: string): { bin: string; dumps: () => Record<string, strin
   const dumpDir = join(root, `${name}-dumps`);
   mkdirSync(dumpDir, { recursive: true });
   const bin = join(root, `${name}-godot-wrap`);
-  writeFileSync(bin, `#!/bin/sh\nenv > "${dumpDir}/$$.env"\nexec "${GODOT}" "$@"\n`);
+  writeFileSync(bin, `#!/bin/sh\nenv > "${dumpDir}/$$-$(od -An -N4 -tx4 /dev/urandom | tr -d ' ').env"\nexec "${GODOT}" "$@"\n`);
   chmodSync(bin, 0o755);
+  // T-26c: Godot runs in a sandbox that sees only its own folders; let the wrapper record and reach the real Godot.
+  const extra = [`rw:${dumpDir}`, `ro:${dirname(resolve(GODOT!))}`];
+  process.env.BP_SANDBOX_TEST_BINDS = [...(process.env.BP_SANDBOX_TEST_BINDS ?? "").split(",").filter(Boolean), ...extra].join(",");
   return {
     bin,
     dumps: () =>

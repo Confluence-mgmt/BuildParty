@@ -1,0 +1,9 @@
+; T-26c isolation probe: a party game that tries to reach the app's secrets.
+config_version=5
+
+[application]
+config/name="probe"
+run/main_scene="res://main.tscn"
+
+[autoload]
+Probe="*res://probe.gd"

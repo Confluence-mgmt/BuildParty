@@ -18,8 +18,16 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
       - data:/data
+    # T-26c (decision 0026c): the sandbox supervisor (root, inside the
+    # container) makes a mount and PID namespace per party game run and
+    # switches it to its own uid. That needs CAP_SYS_ADMIN for the container
+    # and no AppArmor profile (docker-default forbids mount). The app itself
+    # runs as node with every capability dropped and no-new-privileges.
+    cap_add:
+      - SYS_ADMIN
     security_opt:
       - no-new-privileges:true
+      - apparmor=unconfined
     init: true
     restart: unless-stopped
 

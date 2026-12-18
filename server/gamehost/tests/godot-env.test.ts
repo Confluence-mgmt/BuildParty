@@ -272,11 +272,26 @@ describe("godot spawn lint", () => {
     assert.equal(lintSource("y.ts", "spawn(cmd, argv, { env: { ...process.env } });\n").length, 0, "files with no Godot are left alone");
   });
 
-  test("passes godotEnv spawns and ignores non-Godot commands", () => {
-    const good = [
+  test("T-26c: a direct Godot spawn fails even with godotEnv: party code runs only through runGodot", () => {
+    const direct = [
       `spawn(this.o.godot, ["--headless"], { stdio: "pipe", env: genv.env });`,
       `execFile(godot, args, { timeout: 1, env: env.env }, cb);`,
       `spawn(spec.cmd, args, { env: godotEnv(spec.env, { home }).env });`,
+    ];
+    for (const src of direct) {
+      const found = lintSource("server/app/src/x.ts", src);
+      assert.equal(found.length, 1, src);
+      assert.match(found[0]!.problem, /runGodot/);
+    }
+    assert.deepEqual(lintSource("server/sandbox/src/run.ts", direct[0]!), [], "the launcher itself may");
+    assert.equal(lintSource("x.ts", `runGodot("export", godot, args, { env: process.env });`).length, 1, "runGodot with the app's env");
+    assert.equal(lintSource("x.ts", `runGodot("export", godot, args, {});`).length, 1, "runGodot with no env");
+  });
+
+  test("passes runGodot calls and ignores non-Godot commands", () => {
+    const good = [
+      `runGodot("export", this.o.godot, ["--headless"], { env: genv.env });`,
+      `const child = runGodot("server", spec.cmd, args, { cwd: spec.cwd, env, write });`,
       `spawnSync("git", ["status"], { env: { ...process.env } });`,
       `spawnSync(join(ci, "install-godot.sh"), [], { encoding: "utf8" });`,
       `const m = /godot/.exec(text);`,
@@ -284,7 +299,7 @@ describe("godot spawn lint", () => {
     for (const src of good) assert.deepEqual(lintSource("x.ts", src), [], src);
   });
 
-  test("no server source starts Godot with the app's env", () => {
+  test("no server source starts Godot outside the sandbox or with the app's env", () => {
     const findings = lintServer(REPO);
     assert.deepEqual(findings.map((f) => `${f.file}:${f.line} ${f.call}: ${f.problem}`), []);
   });

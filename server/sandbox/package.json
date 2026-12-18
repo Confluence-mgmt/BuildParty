@@ -1,0 +1,21 @@
+{
+  "name": "@buildparty/sandbox",
+  "version": "0.1.0",
+  "description": "BuildParty launcher for party game code (T-26c): every Godot run in its own uid and namespaces",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test --test-concurrency=1 tests/*.test.ts",
+    "test:godot": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test --test-concurrency=1 tests/godot/*.test.ts",
+    "supervisor": "node --experimental-strip-types --no-warnings=ExperimentalWarning src/supervisor.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
+}

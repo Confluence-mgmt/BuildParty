@@ -201,26 +201,28 @@ test("the parse gate runs at most 4 Godots at once, and imports when the class c
   const copyDir = join(dir, "copy");
   cpSync(liveDir, copyDir, { recursive: true });
   for (let i = 0; i < 10; i++) writeFileSync(join(copyDir, `scripts/s${i}.gd`), "extends Node\n# changed\n");
-  // A stand-in Godot that counts how many checks run at once and logs imports.
+  // A stand-in Godot that counts how many checks run at once and logs imports. T-26c: each run is sandboxed and may
+  // write only its project copy, so its notes go there (in a folder no check reads).
   const fake = join(dir, "godot.sh");
-  const runs = join(dir, "runs");
+  const notes = join(copyDir, "gate-notes");
+  const runs = join(notes, "runs");
   mk(runs, { recursive: true });
-  writeFileSync(fake, `#!/bin/sh\ncase "$*" in *--import*) echo import >> ${dir}/imports;; *) f=${runs}/$$; touch $f; ls ${runs} | wc -l >> ${dir}/counts; sleep 0.2; rm -f $f;; esac\n`);
+  writeFileSync(fake, `#!/bin/sh\ncase "$*" in *--import*) echo import >> ${notes}/imports;; *) f=${runs}/$$-$(od -An -N4 -tu4 /dev/urandom | tr -d ' '); touch $f; ls ${runs} | wc -l >> ${notes}/counts; sleep 0.2; rm -f $f;; esac\n`);
   chmodSync(fake, 0o755);
   const cache = join(dir, "cache.cfg");
   writeFileSync(cache, 'list=[{ "class": &"Other", "path": "res://other.gd" }]\n');
   const r = await rebaseGate(fake, liveDir, () => cache).run({ copyDir, outDir: join(dir, "out") } as Parameters<ReturnType<typeof rebaseGate>["run"]>[0]);
   assert.equal(r.accepted, true);
-  const counts = readFileSync(join(dir, "counts"), "utf8").trim().split("\n").map(Number);
+  const counts = readFileSync(join(notes, "counts"), "utf8").trim().split("\n").map(Number);
   assert.equal(counts.length, 10, "every changed script checked");
   assert.ok(Math.max(...counts) <= 4, `at most 4 at once: ${counts}`);
-  assert.equal(readFileSync(join(dir, "imports"), "utf8").trim(), "import", "the cache lacks Util: the copy is imported once");
+  assert.equal(readFileSync(join(notes, "imports"), "utf8").trim(), "import", "the cache lacks Util: the copy is imported once");
   // With a cache that knows every class, no import.
   writeFileSync(cache, 'list=[{ "class": &"Util", "path": "res://scripts/util.gd" }]\n');
-  rmSync(join(dir, "imports"));
+  rmSync(join(notes, "imports"));
   rmSync(join(copyDir, ".godot"), { recursive: true, force: true });
   await rebaseGate(fake, liveDir, () => cache).run({ copyDir, outDir: join(dir, "out2") } as Parameters<ReturnType<typeof rebaseGate>["run"]>[0]);
-  assert.equal(existsSyncLocal(join(dir, "imports")), false, "a complete cache is copied, nothing imported");
+  assert.equal(existsSyncLocal(join(notes, "imports")), false, "a complete cache is copied, nothing imported");
 });
 
 function existsSyncLocal(p: string): boolean {

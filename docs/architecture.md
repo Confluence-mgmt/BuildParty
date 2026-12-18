@@ -22,7 +22,9 @@ One page. Details live in [features/](README.md#features) and
 - **Party room:** Colyseus, one room per party, in `server/app/src/room.ts`.
   It carries the Board, chat, votes and status. Protocol: [protocol.md](protocol.md).
 - **Games:** a headless Godot 4.6.3 server per party plus the same game's web
-  or desktop export as clients.
+  or desktop export as clients. Every Godot run on party code (server,
+  export, import) goes through one launcher and runs in its own uid and
+  namespaces, out of reach of the app ([game isolation](features/game-isolation.md)).
 - **Change path:** a task (plan, call-out or buddy request) runs in the
   [harness](features/harness.md), passes the [gates](features/gates.md), goes
   through the per-game merge queue, then [hot reload](features/hot-reload.md)

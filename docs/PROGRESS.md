@@ -107,7 +107,10 @@ T-05 (T-05 harness PR): Studio harness: `harness run` CLI, lead and workers on t
   like T-03's template test). Roles take fakes from `src/fake.ts`; T-06 and
   T-07 call `runHarness()` from `src/harness.ts`.
 
-- **Tracked security gap: host sockets in the worker sandbox (from T-05,
+- **Closed for confined harness runs in T-26e** (decision 0026e: the jail's
+  root is an allowlist of binds and worker runs have an empty network
+  namespace, so neither path nor abstract sockets reach the host). Was:
+  **Tracked security gap: host sockets in the worker sandbox (from T-05,
   open).** Host Unix sockets (Docker, D-Bus, systemd) are cut off by a
   start-up scan, not by the kernel. Gaps: a socket in a folder the harness
   user cannot list (only when the harness runs as non-root), a socket created
@@ -823,6 +826,37 @@ while this PR waited for CI.
   shows `cancelled` with "Canceling since a higher priority waiting request
   for ci-pr-<n> exists".
 
+<!-- docs/progress/T-15f.md -->
+
+## T-15f: fix the call-out sheet flake in the world e2e
+
+### Done
+
+T-15f (T-15f PR): the world e2e's "Cy's call-out opened the sheet within
+6 tries" failed 4 of about 60 CI runs on Dec 18, in PRs that do not touch
+the web client. Cause: the test clicked a critter its probe called on
+screen but that stood up to 112 px past the window edge (the picker's pick
+tolerance), so the click missed the game canvas and blurred it, and the
+retry's Escape was lost too. Reproduced exactly by forcing such a click.
+The test now aims only inside the window (`critterTarget`, unit-tested),
+walks toward the critter otherwise, and waits on the picker's state (mode
+on, click taken, call-out sent) before it expects the sheet; a missed click
+fails at once with the probe instead of retrying. Not a product bug.
+The game publishes critter click points every frame and the test reads and
+clicks in one step inside the page: under CPU load the round trips alone
+took over a second, long enough for the walking critter to leave the point,
+so the click picked the block beside it (3 to 4 wrong picks per call-out
+beside 6 busy loops before; none after).
+
+Local `make world-e2e` runs (4-core sandbox): before the fix 9 of 9 passed
+(2 beside 6 and 10 busy loops), and a forced click 40 px past the edge gave
+the CI failure line for line. With the final fix: 3 of 3 passed (1 beside
+6 busy loops), every call-out on the first click.
+
+### Open
+
+- None from this task.
+
 <!-- docs/progress/T-15g.md -->
 
 ## T-15g: fix main's red CI graph test
@@ -1094,6 +1128,96 @@ connections each run. The restart test's other paths kept their times
 - A build that dies after the restart counted as back (settled, and every
   player back or the timeout over) is the game host's crash restart, not a
   failed reload; a "reverted" settle that reopens a decision is not built.
+
+<!-- docs/progress/T-20d.md -->
+
+## T-20d: players auto-reconnect after a rollback or world crash
+
+### Done
+
+T-20d (T-20d PR) closes the open item in [T-20c](progress/T-20c.md) ("clients that
+followed the dying build are stranded"; T-20c, PR 103, also reported it to
+the planner as "friends stuck after a rollback until they rejoin": this is
+that fix) and the T-32b gap "the game client
+does not reconnect by itself after a world crash". Task
+[T-20d](tasks/T-20d-auto-reconnect.md), decision
+[0020d](decisions/0020d-auto-reconnect.md), page
+[hot-reload](features/hot-reload.md) ("Reconnect").
+
+- `Net` (games/_shared/net, synced to mp-smoke and the three kits) reconnects
+  a lost world: a close with no goodbye, or 5 missed 2 s heartbeats. Equal
+  jitter backoff 0.5, 1, 2, 4, 8 s (cap) for 60 s, first step only after an
+  announced restart; a fresh ticket before every try (T-24e sources, else the
+  last ticket that got in); the old peer dropped and the old world's spawned
+  nodes freed before each try. Gives up on "The world is down. Rejoin from
+  the party" with a Rejoin button. A deliberate `leave()` and a server
+  goodbye (`kick()`, a replacement by a second connection, a server
+  `leave()`) never reconnect: the server sends `_bye` and closes 0.3 s later.
+- The party page posts a "world back" hint (`bp-world-back`) when its `game`
+  message shows the world running again; the game tries at once.
+- Reload hands its lost-world loop to Net; a client with no copy of the
+  world's new build keeps reconnecting and follows a rollback back; a client
+  that moved to a new build joins in keep-trying mode. T-20c's restart and
+  rollback code is unchanged.
+- Tests first:
+  - `server/livereload/tests/godot/reload.test.ts`: the T-20c "listens, then
+    dies" test no longer kills and restarts the clients: all three friends
+    are back on v3 by themselves within 15 s of the rollback (same
+    processes, same member ids, places and coins).
+  - `server/gamehost/tests/godot/reconnect.test.ts` (new, real Godot): a
+    killed world, an expired ticket on the retry, a kick, a deliberate leave,
+    a world that stays down.
+  - GUT `games/mp-smoke/tests/test_net_util.gd` (the backoff schedule) and
+    `app/web/tests/unit/worldTickets.test.tsx` (the hint).
+
+Screenshot (a rendered mp-smoke client, Xvfb, Godot movie frames): Net's
+banner while it reconnects, and after the limit with the Rejoin button:
+[reconnect-banner.png](screenshots/T-20d/reconnect-banner.png).
+
+### Runs (4-core box, Godot 4.6.3, Xvfb)
+
+| Suite | Runs | Result | Timing |
+|---|---|---|---|
+| livereload real Godot (11 tests) | 5 | 11/11 in the last 2 (the first failed one assertion of the new test on display names; switched to member ids) | rollback to every friend back: 302 to 605 ms; all three reached the dying build first, then came back |
+| gamehost reconnect (5, then 6 tests) | 3 | 5/5 in the second, 6/6 after review (new: a client paused 12 s keeps its world) (first run found the lost goodbye, fixed by the 0.3 s close) | crash to both back 3.4 s; give-up at 8.2 s for an 8 s limit |
+| gamehost other real-Godot (7 tests) | 1 | 7/7 | |
+| server/worlds real Godot (identity, kits, worlds) | 1 | 23/23 | |
+| kit_check.py (platformer, arena, open-world) | 1 | PASS | |
+| web unit worldTickets | 1 | 10/10 | |
+| mp_check.py (mp-smoke, 1 server + 2 clients) | 2 | PASS | the first run showed a server `leave()` goodbye lost in the same read as the close; the server now parks its peer 0.3 s (polled), and both clients log the goodbye |
+
+Closing-peer lines in the livereload suite: 0 for 12 to 14 ended connections.
+
+Independent review (reviewer subagent, round 1) found, all fixed with tests:
+a heartbeat false positive for a client whose frames stopped (a background
+tab lost a healthy world; now unanswered pings are counted, and a new test
+pauses a client 12 s); an announced restart retried every 0.5 s for the
+whole minute (now 8 fast tries, then the doubling; GUT checks the ticket
+rate); ticket reuse where a fresh-ticket source exists (now skipped, per
+0024e); the T-20c test only logging who reached the dying build (now
+asserted); heartbeat loss ignoring `auto_reconnect`; `start_server` after a
+populated `leave()` (parked port); a loss just past the limit giving up with
+no try; the world-back hint after an empty first render; a replaced window
+left with no words (now "You are playing in another window", Play here).
+
+Round 2 (reviewer subagent): APPROVE. Its non-blocking notes, also fixed:
+time a client's frames were stopped no longer counts toward the 60 s limit;
+a heartbeat loss with reconnecting off ends the episode; a restart
+announcement counts only for a loss within a minute of it.
+
+### Follow-ups
+
+1. Desktop clients get no "reconnect now" hint (no party page): they wait
+   out the backoff, 8 s at most between tries.
+2. With many friends behind one address, each reconnecting tab fetches a
+   ticket per try (about 12 a minute at most): watch T-24e follow-up 1
+   (shared-address lockout) if worlds crash-loop.
+3. A replaced window whose own frames were stopped can read the goodbye
+   and the close in one poll, miss the goodbye and take the seat back once
+   (bounded by the 60 s limit). A per-window session id in the auth payload
+   would let the server refuse replaced sessions outright.
+4. The kits' own HUD notes ("server gone") now show only on a goodbye; the
+   reconnect words are Net's banner. A kit-styled banner is UI work.
 
 <!-- docs/progress/T-21.md -->
 
@@ -1470,7 +1594,7 @@ user and PID namespace stays. The spawn lint counts any non-literal spawn in
 a file that runs Godot (a `[cmd, ...argv]` wrapper hid it). The game repo's
 root `.git` (worktree pointer) is allowed by the check; nothing can load from it.
 
-0. **HIGH, proposed T-26c (needs planning): isolate game processes.** Game
+0. **Done in T-26c** (decision 0026c): every run is its own uid and namespaces. Was: **HIGH, isolate game processes.** Game
    code can still read the app's secrets without its env: a script can
    `OS.execute` a shell that reads `/proc/<party server pid>/environ` or the
    SQLite file with the ticket key, because worlds and editor runs are the
@@ -1486,8 +1610,8 @@ root `.git` (worktree pointer) is allowed by the check; nothing can load from it
 2. The parse gate checks only changed `.gd` files; a broken `.tscn` passes
    and fails at live apply (then reverts). Fine for now (spot-check PR 54
    gap 8).
-3. Game servers still run as the app's OS user, with network access:
-   `godotEnv()` removes the secrets, not the process's other powers.
+3. **Done in T-26c** for the OS user and the file system; game servers keep
+   the host network (bound to 127.0.0.1), see T-26c follow-ups.
 4. The editor-code check is a file scan (decision 0026b); a `@tool`
    mention in a comment or string also refuses a game. The refusal says how
    to fix it.
@@ -1495,6 +1619,46 @@ root `.git` (worktree pointer) is allowed by the check; nothing can load from it
    runs `scripts/ci/export-web.sh` on worker-written games with the full
    env and no editor-code check: route it through `godotEnv()` and
    `checkPartyProject()`.
+
+<!-- docs/progress/T-26c.md -->
+
+## T-26c: party game code runs isolated from the app
+
+### Done
+
+T-26c (T-26c PR): Party game code is isolated from the app ([task](tasks/T-26c-game-isolation.md), decision 0026c; closes T-26b follow-ups 0 and 3). One launcher, `runGodot(kind, cmd, args, opts)` in `server/sandbox`, starts every Godot run of party code (game server, per-party and gallery web exports, hot reload's import and `.pck` export, the merge queue's parse gate); the spawn lint fails on any other Godot spawn. Each run: fresh mount, PID, IPC, UTS namespaces (and an empty network namespace for export and import) built by `jail.sh` (tmpfs root, system read-only, only the run's folders at their real paths, private `/tmp`, fresh `/proc`, `pivot_root`, every capability dropped, no-new-privs, a small init that forwards TERM to the command), rlimits, a per-kind timeout, and a watchdog that kills the whole namespace past 16 processes or its memory cap; links and special files it leaves are swept before the app reads them. In the image a root supervisor (`server/sandbox/src/supervisor.ts`, started by `deploy/entrypoint.sh`) runs each one as its own uid (61001+, group `bpgame`); the app (node) keeps no capability; `/data` is 0700; compose adds `CAP_SYS_ADMIN` and `apparmor=unconfined`; Fly needs nothing. Outside the image the same jail runs in a user namespace; production refuses unisolated runs. Tests: `make sandbox-test` (real Godot: a probe autoload inside an import, an export and a game server reaches no app `/proc` entry, database, data folder, store or screenshots, writes nothing outside its folders, dials nothing from editor runs; links swept; fork bomb and memory hog killed), `deploy/isolation-check.sh` in the CI `image` job (the same through the supervisor, plus the run's uid and the real party server's /proc and database)
+
+### Follow-ups
+
+1. **HIGH, proposed T-26e: the harness's ProcessSandbox leaves the file
+   system readable.** `server/harness/src/confine.sh` makes every mount
+   read-only, not invisible, and runs as the app's uid: when the studio runs
+   inside the party server (T-47's real workers), a worker's game code in a
+   gate or playtest can read `/data` (the database). Route its Godot runs
+   through `runGodot` (or give confine.sh the jail's allowlist root).
+2. Game servers keep the host network (they serve players, on 127.0.0.1):
+   one can still reach the app's own port and the internet. A network
+   namespace with a relay for the /play proxy would close it (T-24e limits
+   loopback meanwhile).
+3. Same-party ticket minting (T-26c item 4): game servers still hold their
+   party's HMAC world key; verify-only public keys come as the second T-26c PR,
+   with the spot-check of PRs 67/68 finding 4: refuse world tickets whose
+   expiry is past now + TTL + 60 s, and bind a host-token ticket's member id
+   to the host member in `playTicket` (tests: an expired and a forged-member
+   ticket).
+4. Caps are rlimits plus a /proc watchdog, not cgroups. A fork bomb as root
+   (dev machines running as root only: RLIMIT_NPROC does not bind root) grows
+   until the watchdog's next look, a few seconds. A storm of short-lived
+   processes can also die out under RLIMIT_NPROC between two looks (contained,
+   never counted) and makes listing /proc slow, so the watchdog lags it. The
+   isolation test therefore holds 40 lasting processes, not a `b | b &` bomb.
+   cgroups `pids.max` would close this.
+5. `server/e2e/src/studio.ts` (T-26b follow-up 5) still runs its export
+   outside the launcher (CI only, the lint's listed exception).
+6. Notes for the next worker: a sandboxed run sees only its folders, so a
+   fake Godot in a test must write its notes inside the project copy or the
+   env's HOME, not next to itself; `$$` is a PID in the run's own namespace
+   (small and the same across runs). `BP_SANDBOX=off|userns|uid` forces a mode.
 
 <!-- docs/progress/T-26d.md -->
 
@@ -1543,6 +1707,48 @@ Fixes the 3 HIGH findings of the PR 67/68 spot-check
   app's origin by name (they use `location.origin` today).
 - OAuth linking entries are keyed by session only (Discord is the only
   provider). A second provider must key them by session and provider.
+
+<!-- docs/progress/T-26e.md -->
+
+## T-26e: the studio harness sandbox sees only its workspace
+
+### Done
+
+T-26e (PR 87): the studio harness's worker tool processes see only their workspace ([task](tasks/T-26e-harness-sandbox.md), decision 0026e, [feature page](features/harness-sandbox.md)). It closes T-26c follow-up 1 and, for confined runs, T-05's host-socket gap.
+
+- **What runs in the jail:** `runSandboxed` with a filesystem policy (health checks, the Genex check, the playtest gate) now goes through T-26c's launcher as kind `worker`.
+- **Isolation:** its own uid in the image (the supervisor allows bash and python3 for this kind, with the toolchain roots read-only), or a user namespace on CI and dev.
+- **What the run sees:** a tmpfs root holding only the workspace and output folders (read-write); the toolchain (`scripts/ci`, the Genex check, Godot's own folder, templates; read-only); the system (read-only); and the caller's tmp folder as `/tmp`.
+- **Never available:** any network. The env comes from an allowlist, and secret-looking names in any case are refused.
+- **After the run:** every link and special file is swept, and unreadable folders are opened first. A sweep that fails makes the run exit 70.
+- **Caps:** a 64-process watchdog plus the caller's own caps. `/proc/sys` is read-only in every jail.
+- **Refusal without isolation:** `workerIsolation()`. `harness run` with real models exits 3 when isolation is missing, and `--allow-unisolated` is ignored under `BP_WORKERS=real` or in production.
+- **Image:** installs `libfontconfig1`.
+
+Tests:
+
+- `tests/sandbox-jail.test.ts`, `tests/isolation-cli.test.ts` and `tests/godot/worker-jail.test.ts` in the harness.
+- `tests/worker-plan.test.ts` in the sandbox.
+- The image's `deploy/isolation-check.sh`, through the supervisor in uid mode. GitHub's `test` runner has no user namespaces, so the jail tests skip there; the `image` job is where CI proves them.
+
+### Notes for the next worker
+
+1. Anything a worker attempt runs goes through `runSandboxed` with a
+   `filesystem` policy and lands in the jail. If a new check needs another
+   read-only folder, add it to `toolchain()` in `server/harness/src/sandbox.ts`
+   (and, for the image, to `BP_SANDBOX_TOOL_ROOTS`); never make it writable.
+2. T-47: call `workerIsolation()` before starting real workers in a party and
+   refuse with its `why`; put worker copies and harness `--out` under the
+   supervisor's roots (`/tmp` or `/data/...`), not `/app/build`.
+3. Worker runs have no network. A tool that needs a download (assets, GUT)
+   fetches it in the harness first, as `provideGut` does.
+4. Tests that spawn many processes in the jail must stay bounded: in userns
+   mode the run shares the test runner's uid and the suite runs files in
+   parallel (see the fork-bomb test).
+5. Follow-ups from review (not blocking): a failed sweep is reported only as
+   exit 70 and leaves the unreached links on disk (quarantine or re-sweep if a
+   later reader ignores the exit code); `chownTree`'s chmod in the
+   supervisor's `finish` is unguarded.
 
 <!-- docs/progress/T-27.md -->
 
@@ -1989,6 +2195,32 @@ T-35 (T-35 PR): M5 wave 2: the Roblox toolchain and the second engine adapter ([
   runs every step, lint ignores a game's own selene.toml.
 - Selene uses a `roblox-lite` std (globals as `any`), not
   `generate-roblox-std`, which downloads an unpinned API dump.
+
+<!-- docs/progress/T-35b.md -->
+
+## T-35b: Close the Roblox test-gate hole and the kits' rejoin bugs
+
+### Done
+
+T-35b (T-35b PR): fixes from the read-only spot-check of PR 92 and PR 100 ([task](tasks/T-35b-roblox-gate-fixes.md), [decision 0036b](decisions/0036b-one-session-per-user.md), feature pages [engines](features/engines.md) and [Roblox kits](features/roblox-kits.md)). H1: a spec that yields no longer ends Lune with exit 0; each test runs in its own coroutine (unfinished = failed) and the test step needs `lune-result.json` saying done with 0 failed. M1: analyze requires `--!strict` on every non-spec file, refuses `--!nocheck`/`--!nonstrict` and any `.luaurc`/`.robloxrc`/`.config.luau`; the project step refuses specs built into the place. M2 + M3: one live session per user in every kit (`Sessions.luau`): a quick rejoin waits for the old session's leave to save, so it loads the final save and never shares a plot or board entry. LOW: export names the failed steps (L1), finds the place through a symlinked folder (L2), a fresh mock layer per spec file (L3), `newGame` skips `build/` only at the top level (L4), the obby autosaves every 60 s (L5), a freed tycoon plot goes to the longest-waiting player (L7). Regression tests for each in the kit specs and `server/engines/roblox/adapter.test.ts`; the spot-check's probes now fail as they should (P1) or pass (P4, P5)
+
+### Open
+
+- L6: `tools/roblox/install.sh` trusts a cached `bin/.complete` without
+  re-hashing the binaries (CI cache and workers share `~/.cache`). Fix:
+  keep the zip SHA-256 values in `.complete` and re-check the binaries in
+  the adapter's `prepare()`.
+- No cross-server session lock in `Save.luau` (two servers holding one
+  player can both save). Follow-up if games need it.
+
+### Notes for the next worker
+
+- New kit files that must stay identical in every kit:
+  `src/shared/Sessions.luau` and `tests/Sessions.spec.luau` (the adapter
+  test checks them with `Save.luau`).
+- Every non-spec `.luau` file in a Roblox game must start with
+  `--!strict`; agents writing Roblox code (T-37) should be told so.
+- Specs must not yield; the runner fails a yielded test by name.
 
 <!-- docs/progress/T-36.md -->
 
@@ -2454,17 +2686,19 @@ T-52c (T-52c PR): M7: library 3D models publish, licences bound to bytes ([task]
 
 ## T-54: worker eval suite (measure before spending)
 
-### In progress
+### Done
 
 T-54 (worker eval suite, [task](tasks/T-54-worker-eval.md), decision
-[0054](decisions/0054-worker-eval.md), [feature page](features/worker-eval.md)).
-Part 1 done (dry, $0): 26 hidden-verifier tasks on 5 bases in
-`evals/worker/`, each fails on the base and passes on its reference
-(CI job `worker-eval` in `ci`); `make worker-eval` sweep with pass@1,
-Solved, gates and reviewer precision / recall, cost, turns, time and the
-failing gate; evidence bundles and `make reviewer-rejudge`; manual
-workflow `worker-eval.yml`. Part 2: the one baseline sweep (about $10)
-after this PR merges, then its row in `docs/worker-eval-results.md`.
+[0054](decisions/0054-worker-eval.md), [feature page](features/worker-eval.md)),
+PR #83: 26 hidden-verifier tasks on 5 bases in `evals/worker/`, each fails
+on the base and passes on its reference (CI job `worker-eval` in `ci`);
+`make worker-eval` sweep with pass@1, Solved, gates and reviewer precision /
+recall, cost, turns, time and the failing gate; evidence bundles and
+`make reviewer-rejudge`; manual workflow `worker-eval.yml`. **Baseline**
+(main 887c7af, run 50216997114, $10.95): pass@1 50%, Solved 100%, gates
+recall 21% (10 of 13 failures at the playtest gate on the worker's own
+demo), reviewer recall 68%. Details in
+[worker-eval-results.md](worker-eval-results.md).
 
 ### Notes for the next worker
 
@@ -2498,7 +2732,7 @@ after this PR merges, then its row in `docs/worker-eval-results.md`.
 - 12 stored fixture bundles with labels give their expected verdicts
   (mocked reviewer). This is a plumbing check, not calibration.
 
-### In progress (part 2: wired, opt-in)
+### Done (part 2, PR 97: wired, opt-in)
 
 - `GatePipeline` takes an optional `judge`; with one the reviewer gate is
   `decide()`. The studio CLI and live e2e studio pass it when
@@ -2508,13 +2742,44 @@ after this PR merges, then its row in `docs/worker-eval-results.md`.
   that reaches the reviewer stores an unlabelled `bundle.json` next to `gates.json` for re-judging.
 - Dry tests: `tests/pipeline-codefirst.test.ts` (7, recorded judge, $0).
 
+### In progress (calibration)
+
+- `make reviewer-rejudge` (tools/worker-eval) also scores the code-first
+  verdict on each attempt's `gates/bundle.json` and reports its precision
+  and recall next to the classic reviewer's. Dry test:
+  `tools/worker-eval/tests/rejudge-codefirst.test.ts`.
+- The baseline sweep (Actions run 50216997114, main 887c7af) predates
+  PR 97, so it has no gates bundles: one more sweep on main after this PR
+  (about $10, logged in docs/spend-log.md), then re-judge.
+
 ### Next
 
-- Calibrate with T-54's `make reviewer-rejudge` once its sweep has
-  bundles, until precision and recall are at least 0.85 (under about $15),
-  recorded in `docs/worker-eval-results.md`; then make code-first the
+- Tune thresholds until precision and recall are at least 0.85 (under about
+  $15), recorded in `docs/worker-eval-results.md`; then make code-first the
   default. Replace the batch 6 table in the feature page with the per-task
   list from the bundles. T-47 passes its mutant result into the input.
+
+<!-- docs/progress/T-54d.md -->
+
+## T-54d: the playtest gate finds a late-spawning player, never its container
+
+### Done
+
+[Task](tasks/T-54d-playtest-player-lookup.md), feature page [gates](features/gates.md#late-players-and-containers-t-54d).
+
+- `server/gates/godot/playtest.gd` waits up to 4 game seconds for a sure
+  player (the `player` group, or a body by name) before it sets up, and its
+  name fallback skips containers (`Players`, or a node holding player-ish
+  children). Fixes the open-world baseline failures `ow-drone-slower` and
+  `ow-sprint` (T-54 run 50216997114), where the gate probed
+  `/root/World/Players`.
+- `server/gates/tests/godot/late-player.test.ts`: open-world kit with the
+  hero spawning 1.5 s late passes and probes `Players/1`; a hero that never
+  spawns is skipped, never the container. Both failed on the old code. A
+  third case (from review): a `Player` body with `PlayerSprite` and
+  `PlayerInput` children is still the player at frame 2.
+- A late setup pulls its offset back so every probe window ends in the run.
+- Dry, $0. The next T-54 sweep should show both tasks judged on the worker's change.
 
 <!-- docs/progress/UI-1.md -->
 
@@ -2576,6 +2841,22 @@ puts list items in a `role=log` (axe now covers the chat). Feature page
 - In the lobby the rail's seat list is hidden: the seat circles are the member
   list there.
 - Follow-up: chips for interview questions (needs option ids in the flow).
+
+<!-- docs/progress/UI-6.md -->
+
+## UI-6: landing, gallery, remix pages, admin restyle
+
+### Done
+
+UI-6: Landing, gallery, game and remix pages and admin restyled on UI-1's components (M6 wave 2, hybrid UI spec v1 rows 1, 10, 11, 12): landing hero with the world-e2e clip (68 KB, muted, poster; still under reduced motion), "What should we make tonight?" pitch sent once as the host's first buddy message (`Seat.pitch`, 2-tap start kept), 6 kit chips with thumbnails, "Played by friends" strip of `GameTile`s, Ideate/Realize/Implement picture strip, join-by-code slot for UI-2; gallery shelves (Friends played, New, Multiplayer, Remix-friendly) over an "All games" grid, search plus kit chips; server cards gain `loved` (from 5 fun ratings), `ratings`, `kit`, `multiplayer`, `friendsPlayed` (signed in, accounts sharing a party; read-only query) and `?kit=`; game page big Play, "Remix with friends", tabs About, Recipe, Credits (chain as chips); admin queue left, case right, one action row, audit below; health tiles restyled; e2e selectors moved to `data-testid`; `tests/e2e/ui6.spec.ts` (axe, 48 px, 360 px, reduced motion). Decision [0061f](decisions/0061f-landing-gallery.md) ([task](tasks/UI-6-landing-gallery.md), feature pages [gallery.md](features/gallery.md), [party.md](features/party.md), [ui.md](features/ui.md)).
+
+### Notes for later tasks
+
+- Kit thumbnails for puzzle, racing and adventure are drawn SVGs in
+  `app/web/party/public/landing/`; swap in screenshots when T-36 gives those
+  kits shared worlds.
+- UI-7 can re-record the landing and gallery from `tests/e2e/ui6.spec.ts`
+  fixtures (`BP_SCREENSHOTS=1`).
 
 <!-- docs/progress/open-items.md -->
 
