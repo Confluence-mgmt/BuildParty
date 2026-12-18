@@ -1939,6 +1939,16 @@ T-43 (T-43 PR): M5 wave 2: onboarding and first-run polish in `app/web` ([task](
 5. No share-text endpoint was needed: the Discord text is built in the client
    from the Board's best pitch.
 
+<!-- docs/progress/T-45.md -->
+
+## T-45: Steam-ready desktop exports (upload off until Mike's keys)
+
+### In progress
+
+T-45 (M5 wave 3, [task](tasks/T-45-steam-desktop.md)): desktop exports
+for Godot games (Windows, Linux, macOS unsigned), SteamPipe layout (dry),
+gallery "Desktop download". Task file committed first; tests next.
+
 <!-- docs/progress/T-48.md -->
 
 ## T-48: show usage, not budget (no money talk to players)
