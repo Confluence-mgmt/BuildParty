@@ -1753,6 +1753,17 @@ Tests (the spot-check's probes made into regression tests):
 7. **New, egress lock gaps:** userns mode (CI, dev) has no lock, because it needs root (production refuses game servers there). Abstract Unix sockets are per network namespace, so a game server could still reach a host process listening on one. A netns per world, with only its port forwarded, closes both.
 8. **New, check the egress lock on the first Fly deploy.** iptables-nft and ip6tables are proven in compose (the CI `image` job) only. If the lock fails on Fly, every world is refused: safe, but an outage. Look for "egress locked" in the supervisor's log after the first deploy.
 
+## Handoff (Dec 18)
+
+- **State:** PR 120 (branch `claude/project-thread-mmud3i`) is complete and approved by the independent reviewer after 3 rounds (the verdict is a PR comment). Auto-merge (squash) is on. When work paused at 06:45 UTC, `ci` had not yet run on the head: every earlier run was cancelled by newer pushes, none failed. Local runs passed: sandbox unit tests and real-Godot tests (userns), harness tests, `make lint docs-check`, and the uid-mode tests through a real root supervisor.
+- **Left:** a green `ci` on the head, including the `image` job. That job is the first CI run of `tests/env.test.ts` P2 against the live supervisor and of the egress lock in compose (`CAP_NET_ADMIN`, iptables in the image). After that, the open items above.
+- **Gotchas:**
+  - If `image` fails on "egress lock is not in place", the runner's Docker lacks nf_tables or `NET_ADMIN`. Read the supervisor log in the job's `dc logs` output.
+  - If `worlds-check.sh` fails, check whether a world tried an outbound connection. None should: patch downloads and tickets happen on the client side.
+  - PR 101 (T-37) also edits `server/sandbox/src/run.ts` (tools/roblox binds). If GitHub reports a conflict, merge main and keep both changes.
+  - Local uid-mode tests modify iptables. Delete the OUTPUT rule afterwards.
+- **First step on resume:** check `ci` on PR 120. If it is red, read the failing job's log (`gh api repos/Confluence-mgmt/BuildParty/actions/jobs/<id>/logs`), fix it on the branch, and push. If GitHub says the PR is `dirty`, merge main, run `make docs-fix`, and push.
+
 <!-- docs/progress/T-27.md -->
 
 ## T-27: accounts (passkeys) + claiming guest identities
