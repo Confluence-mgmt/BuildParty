@@ -523,54 +523,58 @@ test("T-20c: restart to a build that listens, then dies: not ok, rolled back, th
     if (info.version === "v5b" && info.status === "running") v5bRunning.push(info.status);
   });
   for (const n of ["ana", "ben", "cy", "dee"]) dyingWindow[n] = [logSize(n), Infinity];
-  let r: ReloadResult;
+  // Closed again in the finally at the end, so a failure here never leaves the allowance open.
   try {
-    r = await lr.apply({ partyId: PARTY, gameDir: v5b, version: "v5b", who: "Ben", task: "a build that listens, then dies" });
-  } finally {
-    stopWatching();
-  }
-  assert.ok(v5bRunning.length > 0, "the build listened: the host called it running (the case T-20 used to commit)");
-  assert.equal(r.ok, false, "a build that dies after it listens is not live");
-  assert.equal(r.path, "restart");
-  assert.equal(r.rolledBack, true, r.error);
-  assert.match(r.error ?? "", /crashed|stopped|did not come back/);
-  timings.restart_listens_then_dies_ms = r.ms;
-  console.log(`TIMING restart to a build that listens then dies, then back on the old one: ${r.ms} ms`);
-  assert.deepEqual(lr.version(PARTY), { base: "v3", patches: [] }, "v5b was never committed");
-  assert.equal(updated.length, updatedBefore, "no onUpdated: nothing announces it live");
-  assert.equal(failed.length, failedBefore + 1, "reported as failed once");
-  await until("v3 running again", () => host.status(PARTY)?.status === "running" && host.status(PARTY)?.version === "v3", 60_000);
-  assert.equal(host.status(PARTY)!.token, token, "the fallback keeps the party's token");
-  // The world is back on v3 with the snapshot's state (the server's own view).
-  await until("the server's world restored on v3", () => seen("server")?.version.base === "v3" && seen("server")!.pid !== 0, 60_000);
-  // Friends who reached v5b while it ran were told to move to it and are left
-  // waiting for a version that never came (games/_shared/reload: follow-up in
-  // docs/progress/T-20c.md). They join again from the party, as a friend would.
-  for (const n of ["ana", "ben", "cy"]) {
-    const pid = seen(n)?.pid;
-    if (pid) {
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {
-        /* gone */
-      }
+    let r: ReloadResult;
+    try {
+      r = await lr.apply({ partyId: PARTY, gameDir: v5b, version: "v5b", who: "Ben", task: "a build that listens, then dies" });
+    } finally {
+      stopWatching();
     }
-    rmSync(join(root, `out-${n}.json`), { force: true });
+    assert.ok(v5bRunning.length > 0, "the build listened: the host called it running (the case T-20 used to commit)");
+    assert.equal(r.ok, false, "a build that dies after it listens is not live");
+    assert.equal(r.path, "restart");
+    assert.equal(r.rolledBack, true, r.error);
+    assert.match(r.error ?? "", /crashed|stopped|did not come back/);
+    timings.restart_listens_then_dies_ms = r.ms;
+    console.log(`TIMING restart to a build that listens then dies, then back on the old one: ${r.ms} ms (${r.error})`);
+    assert.deepEqual(lr.version(PARTY), { base: "v3", patches: [] }, "v5b was never committed");
+    assert.equal(updated.length, updatedBefore, "no onUpdated: nothing announces it live");
+    assert.equal(failed.length, failedBefore + 1, "reported as failed once");
+    await until("v3 running again", () => host.status(PARTY)?.status === "running" && host.status(PARTY)?.version === "v3", 60_000);
+    assert.equal(host.status(PARTY)!.token, token, "the fallback keeps the party's token");
+    // The world is back on v3 with the snapshot's state (the server's own view).
+    await until("the server's world restored on v3", () => seen("server")?.version.base === "v3" && seen("server")!.pid !== 0, 60_000);
+    // Friends who reached v5b while it ran were told to move to it and are left
+    // waiting for a version that never came (games/_shared/reload: follow-up in
+    // docs/progress/T-20c.md). They join again from the party, as a friend would.
+    for (const n of ["ana", "ben", "cy"]) {
+      const pid = seen(n)?.pid;
+      if (pid) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          /* gone */
+        }
+      }
+      rmSync(join(root, `out-${n}.json`), { force: true });
+    }
+    for (const name of ["Ana", "Ben", "Cy"]) startClient(name, "v3");
+    await until("everyone back on v3 with places and coins", () =>
+      allOn({ base: "v3", patches: 0 }) &&
+      ["server", "ana", "ben"].every((n) => {
+        const p = seen(n)!.players;
+        return ["Ana", "Ben"].every((who) => near(p[who]!.pos, before[who]!.pos, 2) && p[who]!.coins === before[who]!.coins);
+      }),
+    60_000);
+    assert.match(notices.at(-1) ?? "", /could not go live: .*The world went back to the version before it/);
+    // Stays rolled back: the host is not left crash-restarting v5b.
+    await sleep(2000);
+    assert.equal(host.status(PARTY)?.version, "v3");
+    assert.equal(host.status(PARTY)?.status, "running");
+  } finally {
+    for (const n of ["ana", "ben", "cy", "dee"]) dyingWindow[n]![1] = logSize(n);
   }
-  for (const name of ["Ana", "Ben", "Cy"]) startClient(name, "v3");
-  await until("everyone back on v3 with places and coins", () =>
-    allOn({ base: "v3", patches: 0 }) &&
-    ["server", "ana", "ben"].every((n) => {
-      const p = seen(n)!.players;
-      return ["Ana", "Ben"].every((who) => near(p[who]!.pos, before[who]!.pos, 2) && p[who]!.coins === before[who]!.coins);
-    }),
-  60_000);
-  for (const n of ["ana", "ben", "cy", "dee"]) dyingWindow[n]![1] = logSize(n);
-  assert.match(notices.at(-1) ?? "", /could not go live: .*The world went back to the version before it/);
-  // Stays rolled back: the host is not left crash-restarting v5b.
-  await sleep(2000);
-  assert.equal(host.status(PARTY)?.version, "v3");
-  assert.equal(host.status(PARTY)?.status, "running");
 });
 
 test("a friend who joins on the current version while a patch is prepared still gets it", { skip: !GODOT, timeout: 180_000 }, async () => {

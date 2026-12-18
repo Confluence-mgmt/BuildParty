@@ -46,7 +46,7 @@ snapshot for engine-level changes. A broken patch is rolled back.
   never comes back (lagging, still ok), and the real merge queue plus
   Director with LiveReload as its live target (a kept change whose restart
   dies settles `failed`, never `live`).
-- The "listens, then dies" build is `tests/godot/fixtures/listens_then_dies.gd`,
+- The "listens, then dies" build is `server/livereload/tests/godot/fixtures/listens_then_dies.gd`,
   registered as an autoload: the world server quits about 1 s after it
   listens (the old `quit(3)` style). The test asserts the host saw it
   running, the restart is not ok and the world is back on the previous base.
@@ -69,8 +69,10 @@ snapshot for engine-level changes. A broken patch is rolled back.
 
 - One reload at a time per party; a restart drops clients for a few seconds.
 - Every restart takes the settle window (3 s) longer before it is announced.
-- A build that dies after the settle window is the game host's crash restart
-  (`maxRestarts`, then "crashed"), not a failed reload: the change stays live.
+- A build that dies after the restart counted as back (settled, and every
+  player who was in is back or `restartTimeoutMs` ended) is the game host's
+  crash restart (`maxRestarts`, then "crashed"), not a failed reload: the
+  change stays live.
 - Clients that reached the dying build while it ran follow it to its base and
   are stranded after the rollback (the "new version, restart it" overlay, or
   no reconnect): a `games/_shared/reload` follow-up (docs/progress/T-20c.md).

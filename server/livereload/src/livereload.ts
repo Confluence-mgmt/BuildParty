@@ -427,6 +427,9 @@ export class LiveReload {
   }
 
   private async restart(p: Party, req: ReloadRequest, c: Classification, t0: number): Promise<ReloadResult> {
+    // T-20c review: the host would keep the running launch and its old control
+    // files (restored.json) could pass the readiness check.
+    if (req.version === p.base) throw new Error(`the world already runs ${req.version}: a restart needs a new version label`);
     const prev = { base: p.base, patches: p.patches };
     const vdir = await this.installBuild(req.partyId, req.gameDir, req.version);
     p.dirs.set(req.version, vdir);
