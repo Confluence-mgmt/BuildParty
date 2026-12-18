@@ -107,7 +107,10 @@ T-05 (T-05 harness PR): Studio harness: `harness run` CLI, lead and workers on t
   like T-03's template test). Roles take fakes from `src/fake.ts`; T-06 and
   T-07 call `runHarness()` from `src/harness.ts`.
 
-- **Tracked security gap: host sockets in the worker sandbox (from T-05,
+- **Closed for confined harness runs in T-26e** (decision 0026e: the jail's
+  root is an allowlist of binds and worker runs have an empty network
+  namespace, so neither path nor abstract sockets reach the host). Was:
+  **Tracked security gap: host sockets in the worker sandbox (from T-05,
   open).** Host Unix sockets (Docker, D-Bus, systemd) are cut off by a
   start-up scan, not by the kernel. Gaps: a socket in a folder the harness
   user cannot list (only when the harness runs as non-root), a socket created
@@ -1470,7 +1473,7 @@ user and PID namespace stays. The spawn lint counts any non-literal spawn in
 a file that runs Godot (a `[cmd, ...argv]` wrapper hid it). The game repo's
 root `.git` (worktree pointer) is allowed by the check; nothing can load from it.
 
-0. **HIGH, proposed T-26c (needs planning): isolate game processes.** Game
+0. **Done in T-26c** (decision 0026c): every run is its own uid and namespaces. Was: **HIGH, isolate game processes.** Game
    code can still read the app's secrets without its env: a script can
    `OS.execute` a shell that reads `/proc/<party server pid>/environ` or the
    SQLite file with the ticket key, because worlds and editor runs are the
@@ -1486,8 +1489,8 @@ root `.git` (worktree pointer) is allowed by the check; nothing can load from it
 2. The parse gate checks only changed `.gd` files; a broken `.tscn` passes
    and fails at live apply (then reverts). Fine for now (spot-check PR 54
    gap 8).
-3. Game servers still run as the app's OS user, with network access:
-   `godotEnv()` removes the secrets, not the process's other powers.
+3. **Done in T-26c** for the OS user and the file system; game servers keep
+   the host network (bound to 127.0.0.1), see T-26c follow-ups.
 4. The editor-code check is a file scan (decision 0026b); a `@tool`
    mention in a comment or string also refuses a game. The refusal says how
    to fix it.
@@ -1495,6 +1498,46 @@ root `.git` (worktree pointer) is allowed by the check; nothing can load from it
    runs `scripts/ci/export-web.sh` on worker-written games with the full
    env and no editor-code check: route it through `godotEnv()` and
    `checkPartyProject()`.
+
+<!-- docs/progress/T-26c.md -->
+
+## T-26c: party game code runs isolated from the app
+
+### Done
+
+T-26c (T-26c PR): Party game code is isolated from the app ([task](tasks/T-26c-game-isolation.md), decision 0026c; closes T-26b follow-ups 0 and 3). One launcher, `runGodot(kind, cmd, args, opts)` in `server/sandbox`, starts every Godot run of party code (game server, per-party and gallery web exports, hot reload's import and `.pck` export, the merge queue's parse gate); the spawn lint fails on any other Godot spawn. Each run: fresh mount, PID, IPC, UTS namespaces (and an empty network namespace for export and import) built by `jail.sh` (tmpfs root, system read-only, only the run's folders at their real paths, private `/tmp`, fresh `/proc`, `pivot_root`, every capability dropped, no-new-privs, a small init that forwards TERM to the command), rlimits, a per-kind timeout, and a watchdog that kills the whole namespace past 16 processes or its memory cap; links and special files it leaves are swept before the app reads them. In the image a root supervisor (`server/sandbox/src/supervisor.ts`, started by `deploy/entrypoint.sh`) runs each one as its own uid (61001+, group `bpgame`); the app (node) keeps no capability; `/data` is 0700; compose adds `CAP_SYS_ADMIN` and `apparmor=unconfined`; Fly needs nothing. Outside the image the same jail runs in a user namespace; production refuses unisolated runs. Tests: `make sandbox-test` (real Godot: a probe autoload inside an import, an export and a game server reaches no app `/proc` entry, database, data folder, store or screenshots, writes nothing outside its folders, dials nothing from editor runs; links swept; fork bomb and memory hog killed), `deploy/isolation-check.sh` in the CI `image` job (the same through the supervisor, plus the run's uid and the real party server's /proc and database)
+
+### Follow-ups
+
+1. **HIGH, proposed T-26e: the harness's ProcessSandbox leaves the file
+   system readable.** `server/harness/src/confine.sh` makes every mount
+   read-only, not invisible, and runs as the app's uid: when the studio runs
+   inside the party server (T-47's real workers), a worker's game code in a
+   gate or playtest can read `/data` (the database). Route its Godot runs
+   through `runGodot` (or give confine.sh the jail's allowlist root).
+2. Game servers keep the host network (they serve players, on 127.0.0.1):
+   one can still reach the app's own port and the internet. A network
+   namespace with a relay for the /play proxy would close it (T-24e limits
+   loopback meanwhile).
+3. Same-party ticket minting (T-26c item 4): game servers still hold their
+   party's HMAC world key; verify-only public keys come as the second T-26c PR,
+   with the spot-check of PRs 67/68 finding 4: refuse world tickets whose
+   expiry is past now + TTL + 60 s, and bind a host-token ticket's member id
+   to the host member in `playTicket` (tests: an expired and a forged-member
+   ticket).
+4. Caps are rlimits plus a /proc watchdog, not cgroups. A fork bomb as root
+   (dev machines running as root only: RLIMIT_NPROC does not bind root) grows
+   until the watchdog's next look, a few seconds. A storm of short-lived
+   processes can also die out under RLIMIT_NPROC between two looks (contained,
+   never counted) and makes listing /proc slow, so the watchdog lags it. The
+   isolation test therefore holds 40 lasting processes, not a `b | b &` bomb.
+   cgroups `pids.max` would close this.
+5. `server/e2e/src/studio.ts` (T-26b follow-up 5) still runs its export
+   outside the launcher (CI only, the lint's listed exception).
+6. Notes for the next worker: a sandboxed run sees only its folders, so a
+   fake Godot in a test must write its notes inside the project copy or the
+   env's HOME, not next to itself; `$$` is a PID in the run's own namespace
+   (small and the same across runs). `BP_SANDBOX=off|userns|uid` forces a mode.
 
 <!-- docs/progress/T-26d.md -->
 
@@ -1543,6 +1586,48 @@ Fixes the 3 HIGH findings of the PR 67/68 spot-check
   app's origin by name (they use `location.origin` today).
 - OAuth linking entries are keyed by session only (Discord is the only
   provider). A second provider must key them by session and provider.
+
+<!-- docs/progress/T-26e.md -->
+
+## T-26e: the studio harness sandbox sees only its workspace
+
+### Done
+
+T-26e (PR 87): the studio harness's worker tool processes see only their workspace ([task](tasks/T-26e-harness-sandbox.md), decision 0026e, [feature page](features/harness-sandbox.md)). It closes T-26c follow-up 1 and, for confined runs, T-05's host-socket gap.
+
+- **What runs in the jail:** `runSandboxed` with a filesystem policy (health checks, the Genex check, the playtest gate) now goes through T-26c's launcher as kind `worker`.
+- **Isolation:** its own uid in the image (the supervisor allows bash and python3 for this kind, with the toolchain roots read-only), or a user namespace on CI and dev.
+- **What the run sees:** a tmpfs root holding only the workspace and output folders (read-write); the toolchain (`scripts/ci`, the Genex check, Godot's own folder, templates; read-only); the system (read-only); and the caller's tmp folder as `/tmp`.
+- **Never available:** any network. The env comes from an allowlist, and secret-looking names in any case are refused.
+- **After the run:** every link and special file is swept, and unreadable folders are opened first. A sweep that fails makes the run exit 70.
+- **Caps:** a 64-process watchdog plus the caller's own caps. `/proc/sys` is read-only in every jail.
+- **Refusal without isolation:** `workerIsolation()`. `harness run` with real models exits 3 when isolation is missing, and `--allow-unisolated` is ignored under `BP_WORKERS=real` or in production.
+- **Image:** installs `libfontconfig1`.
+
+Tests:
+
+- `tests/sandbox-jail.test.ts`, `tests/isolation-cli.test.ts` and `tests/godot/worker-jail.test.ts` in the harness.
+- `tests/worker-plan.test.ts` in the sandbox.
+- The image's `deploy/isolation-check.sh`, through the supervisor in uid mode. GitHub's `test` runner has no user namespaces, so the jail tests skip there; the `image` job is where CI proves them.
+
+### Notes for the next worker
+
+1. Anything a worker attempt runs goes through `runSandboxed` with a
+   `filesystem` policy and lands in the jail. If a new check needs another
+   read-only folder, add it to `toolchain()` in `server/harness/src/sandbox.ts`
+   (and, for the image, to `BP_SANDBOX_TOOL_ROOTS`); never make it writable.
+2. T-47: call `workerIsolation()` before starting real workers in a party and
+   refuse with its `why`; put worker copies and harness `--out` under the
+   supervisor's roots (`/tmp` or `/data/...`), not `/app/build`.
+3. Worker runs have no network. A tool that needs a download (assets, GUT)
+   fetches it in the harness first, as `provideGut` does.
+4. Tests that spawn many processes in the jail must stay bounded: in userns
+   mode the run shares the test runner's uid and the suite runs files in
+   parallel (see the fork-bomb test).
+5. Follow-ups from review (not blocking): a failed sweep is reported only as
+   exit 70 and leaves the unreached links on disk (quarantine or re-sweep if a
+   later reader ignores the exit code); `chownTree`'s chmod in the
+   supervisor's `finish` is unguarded.
 
 <!-- docs/progress/T-27.md -->
 
