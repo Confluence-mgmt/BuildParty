@@ -1298,7 +1298,7 @@ user and PID namespace stays. The spawn lint counts any non-literal spawn in
 a file that runs Godot (a `[cmd, ...argv]` wrapper hid it). The game repo's
 root `.git` (worktree pointer) is allowed by the check; nothing can load from it.
 
-0. **HIGH, proposed T-26c (needs planning): isolate game processes.** Game
+0. **Done in T-26c** (decision 0026c): every run is its own uid and namespaces. Was: **HIGH, isolate game processes.** Game
    code can still read the app's secrets without its env: a script can
    `OS.execute` a shell that reads `/proc/<party server pid>/environ` or the
    SQLite file with the ticket key, because worlds and editor runs are the
@@ -1314,8 +1314,8 @@ root `.git` (worktree pointer) is allowed by the check; nothing can load from it
 2. The parse gate checks only changed `.gd` files; a broken `.tscn` passes
    and fails at live apply (then reverts). Fine for now (spot-check PR 54
    gap 8).
-3. Game servers still run as the app's OS user, with network access:
-   `godotEnv()` removes the secrets, not the process's other powers.
+3. **Done in T-26c** for the OS user and the file system; game servers keep
+   the host network (bound to 127.0.0.1), see T-26c follow-ups.
 4. The editor-code check is a file scan (decision 0026b); a `@tool`
    mention in a comment or string also refuses a game. The refusal says how
    to fix it.
@@ -1323,6 +1323,42 @@ root `.git` (worktree pointer) is allowed by the check; nothing can load from it
    runs `scripts/ci/export-web.sh` on worker-written games with the full
    env and no editor-code check: route it through `godotEnv()` and
    `checkPartyProject()`.
+
+<!-- docs/progress/T-26c.md -->
+
+## T-26c: party game code runs isolated from the app
+
+### Done
+
+T-26c (T-26c PR): Party game code is isolated from the app ([task](tasks/T-26c-game-isolation.md), decision 0026c; closes T-26b follow-ups 0 and 3). One launcher, `runGodot(kind, cmd, args, opts)` in `server/sandbox`, starts every Godot run of party code (game server, per-party and gallery web exports, hot reload's import and `.pck` export, the merge queue's parse gate); the spawn lint fails on any other Godot spawn. Each run: fresh mount, PID, IPC, UTS namespaces (and an empty network namespace for export and import) built by `jail.sh` (tmpfs root, system read-only, only the run's folders at their real paths, private `/tmp`, fresh `/proc`, `pivot_root`, every capability dropped, no-new-privs, a small init that forwards TERM to the command), rlimits, a per-kind timeout, and a watchdog that kills the whole namespace past 16 processes or its memory cap; links and special files it leaves are swept before the app reads them. In the image a root supervisor (`server/sandbox/src/supervisor.ts`, started by `deploy/entrypoint.sh`) runs each one as its own uid (61001+, group `bpgame`); the app (node) keeps no capability; `/data` is 0700; compose adds `CAP_SYS_ADMIN` and `apparmor=unconfined`; Fly needs nothing. Outside the image the same jail runs in a user namespace; production refuses unisolated runs. Tests: `make sandbox-test` (real Godot: a probe autoload inside an import, an export and a game server reaches no app `/proc` entry, database, data folder, store or screenshots, writes nothing outside its folders, dials nothing from editor runs; links swept; fork bomb and memory hog killed), `deploy/isolation-check.sh` in the CI `image` job (the same through the supervisor, plus the run's uid and the real party server's /proc and database)
+
+### Follow-ups
+
+1. **HIGH, proposed T-26e: the harness's ProcessSandbox leaves the file
+   system readable.** `server/harness/src/confine.sh` makes every mount
+   read-only, not invisible, and runs as the app's uid: when the studio runs
+   inside the party server (T-47's real workers), a worker's game code in a
+   gate or playtest can read `/data` (the database). Route its Godot runs
+   through `runGodot` (or give confine.sh the jail's allowlist root).
+2. Game servers keep the host network (they serve players, on 127.0.0.1):
+   one can still reach the app's own port and the internet. A network
+   namespace with a relay for the /play proxy would close it (T-24e limits
+   loopback meanwhile).
+3. Same-party ticket minting (T-26c item 4): game servers still hold their
+   party's HMAC world key; verify-only public keys come as the second T-26c PR,
+   with the spot-check of PRs 67/68 finding 4: refuse world tickets whose
+   expiry is past now + TTL + 60 s, and bind a host-token ticket's member id
+   to the host member in `playTicket` (tests: an expired and a forged-member
+   ticket).
+4. Caps are rlimits plus a /proc watchdog, not cgroups. A fork bomb as root
+   (dev machines running as root only: RLIMIT_NPROC does not bind root) grows
+   until the watchdog's next look, a few seconds.
+5. `server/e2e/src/studio.ts` (T-26b follow-up 5) still runs its export
+   outside the launcher (CI only, the lint's listed exception).
+6. Notes for the next worker: a sandboxed run sees only its folders, so a
+   fake Godot in a test must write its notes inside the project copy or the
+   env's HOME, not next to itself; `$$` is a PID in the run's own namespace
+   (small and the same across runs). `BP_SANDBOX=off|userns|uid` forces a mode.
 
 <!-- docs/progress/T-26e.md -->
 
@@ -1365,41 +1401,6 @@ Tests:
    exit 70 and leaves the unreached links on disk (quarantine or re-sweep if a
    later reader ignores the exit code); `chownTree`'s chmod in the
    supervisor's `finish` is unguarded.
-<!-- docs/progress/T-26c.md -->
-
-## T-26c: party game code runs isolated from the app
-
-### Done
-
-T-26c (T-26c PR): Party game code is isolated from the app ([task](tasks/T-26c-game-isolation.md), decision 0026c; closes T-26b follow-ups 0 and 3). One launcher, `runGodot(kind, cmd, args, opts)` in `server/sandbox`, starts every Godot run of party code (game server, per-party and gallery web exports, hot reload's import and `.pck` export, the merge queue's parse gate); the spawn lint fails on any other Godot spawn. Each run: fresh mount, PID, IPC, UTS namespaces (and an empty network namespace for export and import) built by `jail.sh` (tmpfs root, system read-only, only the run's folders at their real paths, private `/tmp`, fresh `/proc`, `pivot_root`, every capability dropped, no-new-privs, a small init that forwards TERM to the command), rlimits, a per-kind timeout, and a watchdog that kills the whole namespace past 16 processes or its memory cap; links and special files it leaves are swept before the app reads them. In the image a root supervisor (`server/sandbox/src/supervisor.ts`, started by `deploy/entrypoint.sh`) runs each one as its own uid (61001+, group `bpgame`); the app (node) keeps no capability; `/data` is 0700; compose adds `CAP_SYS_ADMIN` and `apparmor=unconfined`; Fly needs nothing. Outside the image the same jail runs in a user namespace; production refuses unisolated runs. Tests: `make sandbox-test` (real Godot: a probe autoload inside an import, an export and a game server reaches no app `/proc` entry, database, data folder, store or screenshots, writes nothing outside its folders, dials nothing from editor runs; links swept; fork bomb and memory hog killed), `deploy/isolation-check.sh` in the CI `image` job (the same through the supervisor, plus the run's uid and the real party server's /proc and database)
-
-### Follow-ups
-
-1. **HIGH, proposed T-26e: the harness's ProcessSandbox leaves the file
-   system readable.** `server/harness/src/confine.sh` makes every mount
-   read-only, not invisible, and runs as the app's uid: when the studio runs
-   inside the party server (T-47's real workers), a worker's game code in a
-   gate or playtest can read `/data` (the database). Route its Godot runs
-   through `runGodot` (or give confine.sh the jail's allowlist root).
-2. Game servers keep the host network (they serve players, on 127.0.0.1):
-   one can still reach the app's own port and the internet. A network
-   namespace with a relay for the /play proxy would close it (T-24e limits
-   loopback meanwhile).
-3. Same-party ticket minting (T-26c item 4): game servers still hold their
-   party's HMAC world key; verify-only public keys come as the second T-26c PR,
-   with the spot-check of PRs 67/68 finding 4: refuse world tickets whose
-   expiry is past now + TTL + 60 s, and bind a host-token ticket's member id
-   to the host member in `playTicket` (tests: an expired and a forged-member
-   ticket).
-4. Caps are rlimits plus a /proc watchdog, not cgroups. A fork bomb as root
-   (dev machines running as root only: RLIMIT_NPROC does not bind root) grows
-   until the watchdog's next look, a few seconds.
-5. `server/e2e/src/studio.ts` (T-26b follow-up 5) still runs its export
-   outside the launcher (CI only, the lint's listed exception).
-6. Notes for the next worker: a sandboxed run sees only its folders, so a
-   fake Godot in a test must write its notes inside the project copy or the
-   env's HOME, not next to itself; `$$` is a PID in the run's own namespace
-   (small and the same across runs). `BP_SANDBOX=off|userns|uid` forces a mode.
 
 <!-- docs/progress/T-27.md -->
 
