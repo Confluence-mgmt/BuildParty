@@ -42,7 +42,8 @@ export interface RealTaskDeps {
 /** The real roles and gates (T-34: the engine adapter supplies checks and playtester). */
 export function realHarnessDeps(gameDir: string): HarnessDeps {
   const engine = engineFor(gameDir);
-  const checks = engine.checks({});
+  // Quick import mode, as the studio's task gates (server/e2e liveDeps): the web export runs once per build, not per attempt.
+  const checks = engine.checks({ quick: true });
   checks.prepare?.(gameDir);
   if (!engine.playtester) throw new Error(`${engine.label} has no headless playtest, so its tasks can't pass the gates`);
   const gates = new GatePipeline(
