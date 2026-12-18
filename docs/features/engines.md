@@ -31,8 +31,10 @@ file, with no Roblox account or Studio.
   `tools/roblox/check.sh`, started only by `roblox/run.ts` inside the
   harness sandbox (no network). A `project` step first refuses symlinks and
   any `$path` or built file outside the game folder, so a place never
-  carries another folder's files, and any script that is not from a
-  checked `.lua`/`.luau` file (model files, sync rules, JSON `Source`). Tools, pins and the mock layer:
+  carries another folder's files. The build keeps the `.rbxl` only if every
+  script in it is exactly a checked `.lua`/`.luau` file
+  (`verify-place.luau` reopens the place with Lune), so no code ships
+  without lint, types and tests. Tools, pins and the mock layer:
   [tools/roblox/README.md](../../tools/roblox/README.md).
 - Decisions: [0034](../decisions/0034-m5-engines-prelaunch.md),
   [0035](../decisions/0035-roblox-toolchain.md). Tasks:
@@ -49,8 +51,10 @@ file, with no Roblox account or Studio.
   `roblox/adapter.test.ts` (a syntax error fails lint and analyze, a type
   error analyze, an unformatted file format, a failing spec test and is
   named; broken hidden or `build/` files fail too; a project mounting files
-  from outside the game, holding a symlink, or adding script code through a
-  model file, `.rbxmx`, sync rule or `$properties`, fails the project step;
+  from outside the game or holding a symlink fails the project step; script
+  code from a model file, `.rbxmx`, sync rule, meta file (`.json`, `.jsonc`,
+  escaped keys), `$properties` or a non-standard script class leaves no
+  place;
   printed step lines from a spec change nothing; specs cannot reach Lune's
   libraries; the export is a real `.rbxl`).
 - `BP_ENGINE_RUNTIME` picks which engines' runtime checks run (`godot`,

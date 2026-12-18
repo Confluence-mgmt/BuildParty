@@ -1791,7 +1791,10 @@ T-35 (T-35 PR): M5 wave 2: the Roblox toolchain and the second engine adapter ([
   parses instead of the output. Round 2: scripts must come from
   `.lua`/`.luau` files (no model, rbxmx, sync-rule or JSON `Source` code),
   real paths (`pwd -P`, `realpathSync`), optional `$path` in the runner,
-  specs found in every folder, `flock` around `install.sh`.
+  specs found in every folder, `flock` around `install.sh`. Round 3: the
+  build reopens the `.rbxl` (`verify-place.luau`) and keeps it only if
+  every script is exactly a checked `.lua`/`.luau` file; the JSON `Source`
+  grep is gone.
 - Selene uses a `roblox-lite` std (globals as `any`), not
   `generate-roblox-std`, which downloads an unpinned API dump.
 

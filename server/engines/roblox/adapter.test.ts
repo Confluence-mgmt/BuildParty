@@ -211,7 +211,48 @@ describe("Roblox toolchain on real tools", { skip: !runtime && "runtime checks o
       make(dir);
       const r = await e.build(dir, join(tmp, `out-script-${name}`));
       assert.deepEqual(r.steps, [{ name: "roblox-project", ok: false }], `${name}: ${r.logTail}`);
-      assert.match(r.logTail, /script source outside the checked files|script Source set in a JSON file/, name);
+      assert.match(r.logTail, /script source outside the checked files/, name);
+    }
+  });
+
+  it("keeps no place whose scripts differ from the checked .luau files", async () => {
+    const project = (dir: string, edit: (p: any) => void) => {
+      const f = join(dir, "default.project.json");
+      const p = JSON.parse(readFileSync(f, "utf8"));
+      edit(p);
+      writeFileSync(f, JSON.stringify(p, null, 2));
+    };
+    const cases: [string, (dir: string) => void][] = [
+      // A meta file overriding a checked script's Source, with the key split over two lines.
+      ["meta-split-key", (dir) => writeFileSync(join(dir, "src/server/Main.meta.json"), '{"properties": {"Source"\n: "print(\'EVIL meta\')"}}')],
+      // $properties with an escaped key on a node mounted from a .luau file.
+      ["escaped-properties", (dir) => {
+        writeFileSync(join(dir, "src/Extra.server.luau"), 'print("ok")\n');
+        project(dir, (p) => {
+          p.tree.ServerScriptService.Extra = { $path: "src/Extra.server.luau", $properties: { ["\u0053ource"]: "print('EVIL props')" } };
+        });
+      }],
+      // A .jsonc meta file.
+      ["meta-jsonc", (dir) => writeFileSync(join(dir, "src/server/Main.meta.jsonc"), '{"properties": {"Source": "print(\'EVIL jsonc\')"}}')],
+      // init.meta.json over an init script.
+      ["init-meta", (dir) => {
+        mkdirSync(join(dir, "src/server/Boot"), { recursive: true });
+        writeFileSync(join(dir, "src/server/Boot/init.server.luau"), 'print("ok")\n');
+        writeFileSync(join(dir, "src/server/Boot/init.meta.json"), '{"properties": {"\\u0053ource": "print(\'EVIL init\')"}}');
+      }],
+      // Another LuaSourceContainer class from a model file.
+      ["aurora-script", (dir) => writeFileSync(join(dir, "src/server/Evil.model.json"), '{"className": "AuroraScript", "properties": {"\\u0053ource": "print(\'EVIL aurora\')"}}')],
+    ];
+    for (const [name, make] of cases) {
+      const dir = copy(`override-${name}`);
+      make(dir);
+      const out = join(tmp, `out-override-${name}`);
+      const r = await e.build(dir, out);
+      assert.equal(r.ok, false, `${name} built: ${r.logTail}`);
+      assert.match(r.logTail, /script source outside the checked files/, name);
+      assert.equal(existsSync(join(out, `override-${name}.rbxl`)), false, `${name}: the place was kept`);
+      const x = await e.export(dir, "rbxl", join(tmp, `export-override-${name}`));
+      assert.equal(x.ok, false, name);
     }
   });
 

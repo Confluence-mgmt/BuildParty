@@ -7,7 +7,8 @@
 # Steps, in order (default: all): lint (Selene), format (stylua --check),
 # analyze (luau-lsp analyze with the pinned Roblox definitions and the Rojo
 # sourcemap), test (Lune specs, tools/roblox/test.luau), build (rojo build
-# -> <out>/<name>.rbxl). The project step always runs first: no symlinks in
+# -> <out>/<name>.rbxl, kept only when every script in it is exactly a
+# checked .lua/.luau file). The project step always runs first: no symlinks in
 # the game, and every $path and every file Rojo would build in stays inside
 # the game folder; when it fails, no other step runs. The other steps all run
 # even after a failure, so the log shows them all. Each step prints
@@ -82,11 +83,6 @@ step_project() {
     done <<< "$1"
     return $ok
   }
-  # Script source may only come from .lua/.luau files (checked below); a
-  # "Source" set in any JSON file (meta, model or project) would skip the checks.
-  local src
-  src=$(grep -rlE '"Source"[[:space:]]*:' --include='*.json' . || true)
-  if [ -n "$src" ]; then echo "script Source set in a JSON file (put the code in a .luau file):"; echo "$src"; return 1; fi
   local paths
   # First the project's own $paths (before Rojo reads anything), then every file Rojo would build in.
   paths=$("$BIN/lune" run "$HERE/project-paths.luau" "$GAME") || return 1
@@ -112,7 +108,16 @@ step_test() { "$BIN/lune" run "$HERE/test.luau" "$GAME"; }
 step_build() {
   local tmp="$OUT/.tmp-$NAME.rbxl"
   rm -f "$tmp"
-  "$BIN/rojo" build default.project.json --output "$tmp" && [ -s "$tmp" ] && mv -f "$tmp" "$OUT/$NAME.rbxl" && echo "built $OUT/$NAME.rbxl"
+  # Keep the place only if every script in it is exactly a checked .lua/.luau
+  # file (verify-place.luau): whatever Rojo read (meta files, $properties,
+  # models, sync rules), no unchecked code ships.
+  if "$BIN/rojo" build default.project.json --output "$tmp" && [ -s "$tmp" ] \
+    && "$BIN/lune" run "$HERE/verify-place.luau" "$GAME" "$tmp" "$OUT/sourcemap.json"; then
+    mv -f "$tmp" "$OUT/$NAME.rbxl" && echo "built $OUT/$NAME.rbxl"
+  else
+    rm -f "$tmp" "$OUT/$NAME.rbxl"
+    return 1
+  fi
 }
 
 run_step project step_project

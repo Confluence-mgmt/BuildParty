@@ -14,15 +14,19 @@ make roblox-test                             # every place + the adapter's tests
   `tools/licenses/tools.json`.
 - `check.sh`: the one script CI, workers and the engine adapter run. It
   always runs a `project` step first (no symlinks; every `$path` and every
-  file Rojo builds in stays inside the game; every script comes from a
-  `.lua`/`.luau` file, never from `.model.json`, `.rbxm(x)`, sync rules or a
-  JSON `"Source"`) and stops if that fails. Step
+  file Rojo builds in stays inside the game) and stops if that fails. The
+  build step keeps the `.rbxl` only if `verify-place.luau` finds every
+  script in it is exactly a checked `.lua`/`.luau` file (no Source from
+  meta files, `$properties`, models or sync rules; only Script, LocalScript
+  and ModuleScript). Step
   results also go to `$BP_CI_OUT/steps.txt`, which the adapter reads. A
   game's own `selene.toml` and `stylua.toml` (or `.stylua.toml`) win over
   `config/`. Output (`<name>.rbxl`, `sourcemap.json`) goes to `$BP_CI_OUT`,
   default `build/ci/<name>/`.
 - `project-paths.luau`: lists a project's `$path`s and Rojo's file list for
   the project step.
+- `verify-place.luau`: checks the built place's scripts against the checked
+  files.
 - `test.luau`: the Lune spec runner. `config/testing.d.luau` gives luau-lsp
   its globals.
 - `mock/roblox.luau`: the mock layer.

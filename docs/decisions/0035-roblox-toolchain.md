@@ -26,11 +26,17 @@ flow) build on these choices.
   (nested `*.project.json` included) and every file in
   `rojo sourcemap --include-non-scripts` must resolve inside the game
   folder. Without it a project could mount `/data` or `/app` files into its
-  `.rbxl` and carry them out in an export or a publish. The same step
-  requires every Script, LocalScript and ModuleScript to come from a
-  `.lua`/`.luau` file (not a `.model.json`, `.rbxm(x)`, sync rule or
-  `$properties`), and refuses a `"Source"` key in any JSON file, so no code
-  reaches the place without lint, types and tests.
+  `.rbxl` and carry them out in an export or a publish.
+- **The built place is verified, not the inputs.** Rojo can set a script's
+  Source from many places (meta files, `$properties`, model files, `.jsonc`,
+  sync rules, JSON escapes), so checking input files can always be bypassed.
+  The build step reopens the `.rbxl` with Lune's `@lune/roblox`
+  (`tools/roblox/verify-place.luau`) and keeps it only if every
+  `LuaSourceContainer` is a Script, LocalScript or ModuleScript and, at each
+  instance path, the Sources are exactly the `.lua`/`.luau` files the
+  sourcemap lists there. So no code reaches a place without lint, types and
+  tests. (The project step also refuses scripts with no `.lua`/`.luau` file
+  early, for a clearer message.)
 - **Every Luau file is checked,** hidden files and `build/` folders
   included, because Rojo builds those in too.
 - **Selene without Roblox's network std:** `selene generate-roblox-std`
