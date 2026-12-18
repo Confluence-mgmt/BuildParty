@@ -1,0 +1,27 @@
+{
+  "name": "@buildparty/worker-eval",
+  "version": "0.1.0",
+  "description": "BuildParty worker eval suite (T-54): hidden verifiers, pass@1, reviewer agreement, evidence bundles",
+  "scripts": {
+    "eval": "tsx src/cli.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "tsx": "^4.23.16",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  },
+  "private": true,
+  "type": "module",
+  "bin": {
+    "worker-eval": "./bin/worker-eval.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

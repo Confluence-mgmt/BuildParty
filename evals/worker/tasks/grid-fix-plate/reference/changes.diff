@@ -1,0 +1,13 @@
+diff --git a/scripts/level.gd b/scripts/level.gd
+index 7aa2ba3..d59b8e4 100644
+--- a/scripts/level.gd
++++ b/scripts/level.gd
+@@ -131,7 +131,7 @@ func _update_channels() -> void:
+ 	# 3. Which channels are pressed right now? (any mover sitting on a plate of that channel)
+ 	var pressed := {}
+ 	for p in _plates:
+-		var down: bool = occupied.has(p.cell) and p.channel == 0
++		var down: bool = occupied.has(p.cell)
+ 		if down:
+ 			pressed[p.channel] = true
+ 		if down != p.pressed:
