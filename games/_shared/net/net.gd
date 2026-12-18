@@ -15,6 +15,13 @@ extends Node
 ## Who a player is: member_of(peer_id), from the verified ticket on the server
 ## (T-24d). A client never says who it is; key saves by member_of, never by
 ## an RPC argument or a display name.
+## T-20d: a client that loses the world (the connection closes, or the server
+## misses HEARTBEAT_MISSES heartbeats) reconnects on its own: exponential
+## backoff with jitter (NetUtil.reconnect_delay), a fresh world ticket before
+## every try, "reconnect now" when the party page says the world is back, and
+## after NetUtil.RECONNECT_LIMIT_S it stops on "The world is down. Rejoin from
+## the party". A deliberate leave() or a server goodbye (a kick, a
+## replacement, the world closing) is never reconnected.
 ## API docs: README.md next to this file.
 
 const NetUtil := preload("net_util.gd")
@@ -28,6 +35,30 @@ const TICKET_WAIT_S := 5.0
 ## T-24e: the web page asks the party page that opened it over this channel
 ## (and window.parent.postMessage when it is a frame). Same origin only.
 const TICKET_CHANNEL := "bp-ticket"
+## T-20d: a client asks the server for a heartbeat this often once connected...
+const HEARTBEAT_S := 2.0
+## ...and calls the world lost after this many unanswered ones (a hung server
+## or a dead network that never closed the socket).
+const HEARTBEAT_MISSES := 5
+## T-20d: a reconnect counts as done (the backoff starts over next time) once
+## the client stayed connected this long; a world that dies again sooner
+## (T-20c's "listens, then dies") keeps the same tries and time limit.
+const STABLE_S := 10.0
+## T-20d: how long "Back in the world" stays up.
+const BACK_SHOW_S := 3.0
+## T-20d: a peer the server says goodbye to is closed this much later.
+const BYE_CLOSE_S := 0.3
+## T-20d: Net's banner sits above Reload's overlay (layer 128).
+const BANNER_LAYER := 129
+const TEXT_RECONNECTING := "Reconnecting…"
+const TEXT_BACK := "Back in the world"
+const TEXT_DOWN := "The world is down. Rejoin from the party"
+const TEXT_REPLACED := "You are playing in another window"
+## The goodbye reason when a newer connection of the same member takes the seat.
+const REPLACED := "replaced by a new connection"
+## T-20d: the sessionStorage key a page sets before it moves to another build
+## (Reload's restart path), so the new page's first join keeps trying.
+const RECONNECT_FLAG := "bp-reconnect"
 
 ## A player is in the game (server: authenticated peer; offline: you, id 1).
 ## Emitted on the server and in offline mode, where spawning happens.
@@ -38,8 +69,15 @@ signal player_left(peer_id: int)
 signal connected(my_peer_id: int)
 ## This client could not connect or was refused (reason: "refused", "lost", ...).
 signal connection_failed(reason: String)
-## This client lost the server after being connected.
+## This client lost the server for good: the server said goodbye (a kick, a
+## replacement, the world closed), or reconnecting is off (auto_reconnect).
+## T-20d: a lost world that is being reconnected fires `reconnecting` instead,
+## and a reconnect that gives up fires connection_failed("world down").
 signal disconnected
+## T-20d: the world was lost; the next try comes in wait_s (attempt counts from 1).
+signal reconnecting(attempt: int, wait_s: float)
+## T-20d: back in the world after a reconnect (connected fires too).
+signal reconnected(my_peer_id: int)
 ## T-24e (internal): a fresh ticket arrived from the party page: {"nonce", "ticket"}.
 signal _web_ticket_came(answer: Dictionary)
 
@@ -56,6 +94,8 @@ var _ticket := ""
 ## Server: the party server's verifying key (from BP_WORLD_KEY: this party's world key, never the ticket key) and the party
 ## this world belongs to (--party). With a key, tickets are required.
 var _ticket_key := PackedByteArray()
+## T-26c: the longest life a world ticket may claim (host env BP_WORLD_TICKET_MAX_S, else two minutes plus slack).
+var _ticket_max_life := NetUtil.WORLD_TICKET_MAX_LIFE_S
 var _party_id := ""
 ## Server and offline: peer id -> member id (verified ticket, else "peer-<id>"
 ## on a keyless local server, "local" offline). Never from the client.
@@ -91,6 +131,55 @@ var _retry_pending := false
 var _js_answer_cb: JavaScriptObject
 var _web_nonce := ""
 
+## T-20d: reconnect a lost world on its own (off: the old behaviour, disconnected fires).
+var auto_reconnect := true
+## T-20d: show Net's small banner (Reconnecting…, Back in the world, the world is down).
+var show_banner := true
+## The current reconnect episode: when it started (ticks ms), -1 when none.
+var _episode_ms := -1
+var _tries := 0
+## When the next try is due (ticks ms), -1 when none is waiting.
+var _try_at := -1
+## A try is dialing: its failure schedules the next one (once).
+var _attempt_open := false
+## The world announced a restart (expect_restart): stay on the first backoff step.
+var _restart_expected := false
+var _announced := false
+var _restart_expected_ms := -1
+var _connected_ms := -1
+var _ping_at := -1
+var _heard_ms := -1
+## Heartbeats sent and not answered yet (a pong resets it).
+var _unanswered := 0
+## The last frame's time: a client whose frames stopped (a background tab, a
+## locked phone) restarts its heartbeat count instead of calling the world lost.
+var _last_frame_ms := -1
+## Tries since the last loss: past the limit, a fresh loss still gets one.
+var _tries_since_loss := 0
+## The server answered a heartbeat on this connection (only then are misses counted).
+var _heartbeat_ok := false
+## Why the server said goodbye ("" = it did not).
+var _bye_reason := ""
+## none, connecting, connected, reconnecting, down, left
+var _phase := "none"
+var _down_reason := ""
+var _down_text := TEXT_DOWN
+## The ticket of the last connection that got in (no ticket source: retries use it).
+var _last_ticket := ""
+## Client: nodes the server spawned here (MultiplayerSpawner.spawned): freed when the world is lost.
+var _spawned: Array = []
+var _js_back_cb: JavaScriptObject
+var _back_party := ""
+var _first_join := true
+var _banner: CanvasLayer
+var _banner_label: Label
+var _banner_button: Button
+var _banner_text := ""
+var _banner_hide_at := -1
+## A server peer that said goodbye to everyone: polled, then closed at _parked_until.
+var _parked_peer: MultiplayerPeer
+var _parked_until := -1
+
 
 func _ready() -> void:
 	cli = NetUtil.parse_args(OS.get_cmdline_user_args())
@@ -103,6 +192,10 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 	multiplayer.peer_authenticating.connect(_on_peer_authenticating)
 	multiplayer.peer_authentication_failed.connect(_on_peer_authentication_failed)
+	# T-20d: heartbeats and reconnect timers run while the game is paused too.
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().node_added.connect(_on_node_added)
+	_watch_spawners.call_deferred(get_tree().root)
 
 
 ## True when this process should be the server (--server flag or a
@@ -121,6 +214,7 @@ func wants_server() -> bool:
 func start_server(port: int = NetUtil.DEFAULT_PORT, token: String = "",
 		max_players: int = NetUtil.DEFAULT_MAX_PLAYERS, bind_address: String = "") -> Error:
 	leave()
+	_close_parked_peer()  # its port must be free again
 	var bind := bind_address
 	if bind.is_empty():
 		bind = String(cli.get("bind", NetUtil.DEFAULT_BIND))
@@ -138,8 +232,11 @@ func start_server(port: int = NetUtil.DEFAULT_PORT, token: String = "",
 		_ticket_key = NetUtil.ticket_key_from_env(OS.get_environment(NetUtil.TICKET_KEY_ENV))
 		if _ticket_key.is_empty():
 			push_error("Net: %s is set but is not a usable key: nobody can join" % NetUtil.TICKET_KEY_ENV)
-			_ticket_key = PackedByteArray([0])  # fail closed: verify_ticket refuses short keys
+			_ticket_key = PackedByteArray([0])  # fail closed: verify_ticket refuses anything but a public key
 		OS.unset_environment(NetUtil.TICKET_KEY_ENV)
+	if OS.has_environment(NetUtil.TICKET_MAX_LIFE_ENV):
+		_ticket_max_life = NetUtil.max_life_from_env(OS.get_environment(NetUtil.TICKET_MAX_LIFE_ENV))
+		OS.unset_environment(NetUtil.TICKET_MAX_LIFE_ENV)
 	var party := String(cli.get("party", ""))
 	if _party_id.is_empty() or _ticket_key.is_empty():
 		_party_id = party
@@ -182,6 +279,21 @@ func join(url: String, token: String = "") -> Error:
 	_token = token if not token.is_empty() else NetUtil.token_from_url(url)
 	_join_url = url
 	_join_tries_left = JOIN_TRIES - 1
+	_phase = "connecting"
+	_last_ticket = NetUtil.ticket_from_url(url)
+	_listen_for_world_back()
+	# T-20d: a client that just moved to another build for a world restart
+	# (Reload: --reconnect, or the page's sessionStorage flag) keeps trying
+	# with backoff until the world is there, not just twice.
+	if _first_join and _wants_reconnect_join():
+		_first_join = false
+		print("Net: joining after a world restart: reconnecting until it is back")
+		_mode = "client"
+		_was_connected = false
+		_start_episode()
+		_try_reconnect()
+		return OK
+	_first_join = false
 	if not _has_ticket_source():
 		return _dial(url)
 	_mode = "client"
@@ -197,6 +309,8 @@ func failure_text(reason: String) -> String:
 			return "could not get a new ticket: open the world again from the party page"
 		"bad url":
 			return "could not join: bad world link"
+		"world down":
+			return TEXT_DOWN
 	if JOIN_TRIES > 1:
 		return "could not join (%s, tried twice): open the world again from the party page" % reason
 	return "could not join: " + reason
@@ -354,11 +468,23 @@ func start_offline() -> void:
 
 ## Close the connection or stop the server.
 func leave() -> void:
+	_close_parked_peer()
+	var old := multiplayer.multiplayer_peer
+	var park := false
+	if _mode == "server" and old != null and not (old is OfflineMultiplayerPeer) and not _players.is_empty():
+		# T-20d: the world closes on purpose: say goodbye, so clients do not
+		# reconnect, and close BYE_CLOSE_S later (polled meanwhile), so the
+		# goodbye arrives on its own and not in the same read as the close.
+		for peer_id in _players:
+			_say_bye(peer_id, "world closed")
+		park = true
 	if is_server():
 		for peer_id in _players.duplicate():
 			_remove_player(peer_id)
-	var old := multiplayer.multiplayer_peer
-	if old != null and not (old is OfflineMultiplayerPeer):
+	if park:
+		_parked_peer = old
+		_parked_until = Time.get_ticks_msec() + int(BYE_CLOSE_S * 1000.0)
+	elif old != null and not (old is OfflineMultiplayerPeer):
 		old.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	multiplayer.auth_callback = Callable()
@@ -372,6 +498,13 @@ func leave() -> void:
 	_was_connected = false
 	_join_seq += 1
 	_retry_pending = false
+	_end_episode()
+	_attempt_open = false
+	_restart_expected = false
+	_bye_reason = ""
+	_phase = "none"
+	_spawned.clear()
+	_set_banner("")
 
 
 ## "none", "server", "client" or "offline".
@@ -503,7 +636,7 @@ func sync(node: Node, props: Array, on_change: bool = false) -> MultiplayerSynch
 func _server_auth(peer_id: int, data: PackedByteArray) -> void:
 	if _approved.has(peer_id) or _refused.has(peer_id):
 		return  # one auth message per peer
-	var result := NetUtil.check_join(_expected_token, data, _ticket_key, _party_id)
+	var result := NetUtil.check_join(_expected_token, data, _ticket_key, _party_id, -1, _ticket_max_life)
 	if not result.ok:  # fail closed
 		_refuse(peer_id, result.reason)
 		return
@@ -525,21 +658,35 @@ func _server_auth(peer_id: int, data: PackedByteArray) -> void:
 func _replace(old: int, by: int, member: String) -> void:
 	print("Net: member %s joined again as peer %d; peer %d dropped" % [member, by, old])
 	if _players.has(old):
+		# T-20d: a goodbye first, so the old window does not reconnect and kick this one back.
+		_say_bye(old, REPLACED)
 		_remove_player(old)
-	_refuse(old, "replaced by a new connection")
+		_refuse(old, REPLACED, true)
+		return
+	_refuse(old, REPLACED)
 
 
 func _seats_taken() -> int:
 	return _players.size() + _approved.size()
 
 
-func _refuse(peer_id: int, reason: String) -> void:
+## later: close after BYE_CLOSE_S, so the goodbye sent just before arrives on
+## its own (a client that reads it in the same poll as the close drops it).
+func _refuse(peer_id: int, reason: String, later := false) -> void:
 	print("Net: refused peer %d: %s" % [peer_id, reason])
 	_approved.erase(peer_id)
 	_members.erase(peer_id)
 	_refused[peer_id] = true
-	if multiplayer.multiplayer_peer != null:
-		multiplayer.multiplayer_peer.disconnect_peer(peer_id)
+	var peer := multiplayer.multiplayer_peer
+	if peer == null:
+		return
+	if not later:
+		peer.disconnect_peer(peer_id)
+		return
+	get_tree().create_timer(BYE_CLOSE_S, true, false, true).timeout.connect(func() -> void:
+		# Only on the same server peer, and only if the peer is still there.
+		if multiplayer.multiplayer_peer == peer and _refused.has(peer_id) and multiplayer.get_peers().has(peer_id):
+			peer.disconnect_peer(peer_id))
 
 
 func _client_auth(_peer_id: int, _data: PackedByteArray) -> void:
@@ -607,6 +754,22 @@ func _add_player(peer_id: int) -> void:
 
 func _on_connected_to_server() -> void:
 	_was_connected = true
+	var now := Time.get_ticks_msec()
+	_connected_ms = now
+	_heard_ms = now
+	_ping_at = now
+	_unanswered = 0
+	_heartbeat_ok = false
+	_attempt_open = false
+	_try_at = -1
+	_last_ticket = _ticket
+	_phase = "connected"
+	if _episode_ms >= 0:
+		print("Net: back in the world after %d %s (%.1f s)" % [_tries, "try" if _tries == 1 else "tries", (now - _episode_ms) / 1000.0])
+		_set_banner(TEXT_BACK, BACK_SHOW_S)
+		reconnected.emit(my_id())
+	else:
+		_set_banner("")
 	connected.emit(my_id())
 
 
@@ -617,14 +780,35 @@ func _on_connection_failed() -> void:
 func _on_server_disconnected() -> void:
 	if _was_connected:
 		_was_connected = false
+		if auto_reconnect and NetUtil.reconnects_after_bye(_bye_reason):
+			_lost.call_deferred("closed")
+			return
+		if not _bye_reason.is_empty():
+			print("Net: the world closed this connection: %s" % _bye_reason)
 		_mode = "none"
+		_phase = "left" if not _bye_reason.is_empty() else "none"
+		_end_episode()
+		# A newer window of this member took the seat: say so, with a way back here.
+		if _bye_reason == REPLACED:
+			_set_banner(TEXT_REPLACED, -1.0, true, "Play here")
+		else:
+			_set_banner("")
 		disconnected.emit()
 	else:
 		_fail("refused")
 
 
 func _fail(reason: String) -> void:
-	if _mode != "client" or _retry_pending:
+	if _mode != "client":
+		return
+	if _episode_ms >= 0:
+		# T-20d: a reconnect try failed (unreachable, refused, an auth timeout): wait, then the next.
+		if _attempt_open:
+			_attempt_open = false
+			print("Net: reconnect try %d failed (%s)" % [_tries, reason])
+			_schedule_next()
+		return
+	if _retry_pending:
 		return
 	# T-24e: not in yet (an auth timeout, a refusal, unreachable): once more, on a fresh ticket.
 	# Never on the same ticket: without a ticket source only a ticketless join is retried.
@@ -654,3 +838,380 @@ func _retry(seq: int) -> void:
 		_dial_fresh(false)
 	else:
 		_dial(_join_url)
+
+
+# --- T-20d: reconnect after a lost world ------------------------------------------
+# Borrowed: exponential backoff with jitter (AWS Architecture Blog), the
+# reconnect loop of Colyseus' client reconnect() and Socket.IO's Manager
+# (retry with backoff, give up after a limit, a deliberate leave never
+# retries), and Discord's gateway op 7 "Reconnect" for the server's hint.
+# docs/features/hot-reload.md "Reconnect", decision 0020d.
+
+## What the reconnect is doing: {phase, text, tries, reason}. phase: none,
+## connecting, connected, reconnecting, down (gave up), left (the server said
+## goodbye). text: what Net's banner shows ("" when nothing).
+func status() -> Dictionary:
+	return {"phase": _phase, "text": _banner_text, "tries": _tries, "reason": _down_reason if _phase == "down" else _bye_reason}
+
+
+## True while a lost world is being reconnected (or a reconnect join is trying).
+func is_reconnecting() -> bool:
+	return _mode == "client" and _episode_ms >= 0 and not _was_connected
+
+
+## Server: drop a player on purpose. The client gets a goodbye first, so it
+## does not reconnect.
+func kick(peer_id: int, reason: String = "kicked") -> void:
+	if _mode != "server":
+		return
+	if _players.has(peer_id):
+		_say_bye(peer_id, reason if not reason.is_empty() else "kicked")
+		_remove_player(peer_id)
+		_refuse(peer_id, reason, true)
+		return
+	_refuse(peer_id, reason)
+
+
+func _say_bye(peer_id: int, reason: String) -> void:
+	_bye.rpc_id(peer_id, reason)
+
+
+## Client: the world announced a restart (Reload's _restarting). When the
+## connection goes, retry at the first backoff step: it is expected back soon.
+func expect_restart() -> void:
+	_restart_expected = true
+	_restart_expected_ms = Time.get_ticks_msec()
+	if _episode_ms >= 0:
+		_announced = true
+
+
+## Client: drop this connection and reconnect as if the world was lost (Reload,
+## when the world runs a build this client has no copy of: a failed restart
+## rolls the world back to this client's build). Keeps the current episode's
+## tries and time limit when it began less than STABLE_S ago. down_text: what
+## the banner says if it gives up. Returns false when not connected.
+func reconnect(why: String, down_text: String = "") -> bool:
+	if _mode != "client" or not _was_connected:
+		return false
+	_was_connected = false
+	_lost.call_deferred(why, down_text)
+	return true
+
+
+## Client: start over after "the world is down" (the banner's Rejoin button).
+func rejoin() -> void:
+	if _join_url.is_empty() or (_mode != "none" and _mode != "client"):
+		return
+	print("Net: rejoining")
+	_drop_peer()
+	_mode = "client"
+	_was_connected = false
+	_start_episode()
+	_try_reconnect()
+
+
+func _lost(why: String, down_text: String = "") -> void:
+	if _mode != "client" or _was_connected:
+		return  # left, or joined again, in the meantime
+	print("Net: lost the world (%s); reconnecting" % why)
+	_tries_since_loss = 0
+	_drop_peer()
+	_free_spawned()
+	if _episode_ms < 0 or Time.get_ticks_msec() - _connected_ms >= int(STABLE_S * 1000.0):
+		_start_episode()
+	_down_text = down_text if not down_text.is_empty() else TEXT_DOWN
+	# An announcement counts for a loss within a minute of it, not a crash much later.
+	if _restart_expected and Time.get_ticks_msec() - _restart_expected_ms <= int(NetUtil.RECONNECT_LIMIT_S * 1000.0):
+		_announced = true
+	_restart_expected = false
+	_schedule_next()
+
+
+func _start_episode() -> void:
+	_episode_ms = Time.get_ticks_msec()
+	_tries = 0
+	_tries_since_loss = 0
+	_announced = _restart_expected and Time.get_ticks_msec() - _restart_expected_ms <= int(NetUtil.RECONNECT_LIMIT_S * 1000.0)
+	_restart_expected = false
+	_down_text = TEXT_DOWN
+	_down_reason = ""
+	_bye_reason = ""
+
+
+func _end_episode() -> void:
+	_episode_ms = -1
+	_try_at = -1
+	_announced = false
+
+
+## Waits (backoff with jitter), then tries again; past the limit: gives up.
+func _schedule_next() -> void:
+	var now := Time.get_ticks_msec()
+	var limit_ms := int(NetUtil.reconnect_limit(cli.get("extra", {})) * 1000.0)
+	var left_ms := limit_ms - (now - _episode_ms)
+	var wait_ms := int(NetUtil.reconnect_delay(_tries, randf(), _announced) * 1000.0)
+	if left_ms <= 0:
+		if _tries_since_loss > 0:
+			_give_up()
+			return
+		# Lost again just past the limit (it had come back meanwhile): one more try.
+	else:
+		wait_ms = mini(wait_ms, left_ms)
+	_try_at = now + wait_ms
+	_phase = "reconnecting"
+	_set_banner(TEXT_RECONNECTING)
+	reconnecting.emit(_tries + 1, wait_ms / 1000.0)
+
+
+func _try_reconnect() -> void:
+	_try_at = -1
+	_tries += 1
+	_tries_since_loss += 1
+	print("Net: reconnect try %d" % _tries)
+	_phase = "reconnecting"
+	_set_banner(TEXT_RECONNECTING)
+	var seq := _join_seq
+	var fresh := ""
+	if _has_ticket_source():
+		fresh = await _fresh_ticket()
+	if seq != _join_seq or _mode != "client" or _episode_ms < 0:
+		return  # left, or joined again, while waiting for the ticket
+	var url := _join_url
+	if not fresh.is_empty():
+		url = NetUtil.url_with_ticket(url, fresh)
+	elif _has_ticket_source():
+		# A ticket source that gave nothing (the party page closed, or busy):
+		# never reuse an old ticket where fresh ones are the rule (0024e). Wait for the next try.
+		print("Net: no fresh ticket for try %d" % _tries)
+		_schedule_next()
+		return
+	elif not _last_ticket.is_empty():
+		# No ticket source at all (a native client with only its link): the
+		# ticket of the last connection that got in (0020d).
+		url = NetUtil.url_with_ticket(url, _last_ticket)
+	# The old peer is fully gone before the new one dials (T-20c's closing-peer budget).
+	_drop_peer()
+	_attempt_open = true
+	_dial(url)
+
+
+func _give_up() -> void:
+	var secs := (Time.get_ticks_msec() - _episode_ms) / 1000.0
+	print("Net: the world is down; stopped after %d %s in %.0f s" % [_tries, "try" if _tries == 1 else "tries", secs])
+	_drop_peer()
+	_end_episode()
+	_attempt_open = false
+	_mode = "none"
+	_phase = "down"
+	_down_reason = "world down"
+	_set_banner(_down_text, -1.0, true)
+	connection_failed.emit("world down")
+
+
+## Swaps the peer out first (its late events no longer reach us), then closes it.
+func _drop_peer() -> void:
+	var old := multiplayer.multiplayer_peer
+	if old == null or old is OfflineMultiplayerPeer:
+		return
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+	old.close()
+
+
+func _wants_reconnect_join() -> bool:
+	if String(cli.get("extra", {}).get("reconnect", "x")) != "x":
+		return true
+	if not OS.has_feature("web"):
+		return false
+	var v: Variant = JavaScriptBridge.eval("(function(){try{var v=sessionStorage.getItem('%s');sessionStorage.removeItem('%s');return v||'';}catch(e){return '';}})()" % [RECONNECT_FLAG, RECONNECT_FLAG])
+	return v != null and String(v) == "1"
+
+
+func _close_parked_peer() -> void:
+	if _parked_peer != null:
+		_parked_peer.close()
+		_parked_peer = null
+		_parked_until = -1
+
+
+func _process(_delta: float) -> void:
+	var now := Time.get_ticks_msec()
+	var paused := _last_frame_ms >= 0 and now - _last_frame_ms > int(HEARTBEAT_S * 1000.0)
+	if paused and _episode_ms >= 0:
+		# Time this client's frames were stopped does not count toward the limit:
+		# a tab that comes back after a minute still tries before giving up.
+		_episode_ms += now - _last_frame_ms
+	_last_frame_ms = now
+	if _parked_peer != null:
+		if now >= _parked_until:
+			_close_parked_peer()
+		else:
+			_parked_peer.poll()
+	if _banner_hide_at >= 0 and now >= _banner_hide_at:
+		_set_banner("")
+	if _mode != "client":
+		return
+	if _try_at >= 0 and now >= _try_at:
+		if now - _episode_ms >= int(NetUtil.reconnect_limit(cli.get("extra", {})) * 1000.0) and _tries_since_loss > 0:
+			_give_up()
+		else:
+			_try_reconnect()
+		return
+	if not _was_connected:
+		return
+	if _episode_ms >= 0 and now - _connected_ms >= int(STABLE_S * 1000.0):
+		_end_episode()  # stayed back: the next loss starts over
+		_tries = 0
+	if paused:
+		# This client's own frames stopped (a background tab, a locked phone):
+		# its pings were never sent, so nothing was missed. Count afresh.
+		_unanswered = 0
+		_ping_at = now
+	if now >= _ping_at:
+		_ping_at = now + int(HEARTBEAT_S * 1000.0)
+		# Missed heartbeats are pings sent and never answered, not wall time.
+		if _heartbeat_ok and _unanswered >= HEARTBEAT_MISSES:
+			_heartbeat_lost()
+			return
+		_unanswered += 1
+		_ping.rpc_id(1)
+
+
+func _heartbeat_lost() -> void:
+	var why := "no heartbeat answered for %d s" % int(HEARTBEAT_S * HEARTBEAT_MISSES)
+	_was_connected = false
+	if auto_reconnect:
+		_lost.call_deferred(why)
+		return
+	print("Net: lost the world (%s)" % why)
+	_drop_peer()
+	_end_episode()
+	_mode = "none"
+	_phase = "none"
+	disconnected.emit()
+
+
+@rpc("any_peer", "call_remote", "unreliable")
+func _ping() -> void:
+	if _mode == "server" and _players.has(sender()):
+		_pong.rpc_id(sender())
+
+
+@rpc("authority", "call_remote", "unreliable")
+func _pong() -> void:
+	if _mode == "client":
+		_heard_ms = Time.get_ticks_msec()
+		_unanswered = 0
+		_heartbeat_ok = true
+
+
+## The server ends this connection on purpose: do not reconnect.
+@rpc("authority", "call_remote", "reliable")
+func _bye(reason: String) -> void:
+	if _mode == "client":
+		_bye_reason = reason.left(200) if not reason.is_empty() else "left"
+
+
+# Nodes the server spawned on this client: freed when the world is lost, so
+# the next world's spawns (new peer ids, maybe the same node names) start clean.
+func _on_node_added(node: Node) -> void:
+	if node is MultiplayerSpawner:
+		_watch_spawner(node)
+
+
+func _watch_spawners(root: Node) -> void:
+	for n in root.find_children("*", "MultiplayerSpawner", true, false):
+		_watch_spawner(n)
+
+
+func _watch_spawner(spawner: MultiplayerSpawner) -> void:
+	if not spawner.spawned.is_connected(_on_spawned):
+		spawner.spawned.connect(_on_spawned)
+
+
+func _on_spawned(node: Node) -> void:
+	if _mode != "client":
+		return
+	if _spawned.size() > 512:
+		_spawned = _spawned.filter(func(n: Variant) -> bool: return is_instance_valid(n))
+	_spawned.append(node)
+
+
+func _free_spawned() -> void:
+	for n in _spawned:
+		if is_instance_valid(n) and (n as Node).is_inside_tree():
+			(n as Node).queue_free()
+	_spawned.clear()
+
+
+## Web: the party page says the world is back (it saw the party's game go to
+## running, or its version or restarts change): try now instead of waiting.
+func _listen_for_world_back() -> void:
+	if not OS.has_feature("web"):
+		return
+	var party := NetUtil.play_party(_join_url)
+	if party.is_empty() or not _is_own_play_url(_join_url) or party == _back_party:
+		return
+	_back_party = party
+	if _js_back_cb == null:
+		_js_back_cb = JavaScriptBridge.create_callback(_on_world_back)
+		JavaScriptBridge.get_interface("window").__bpWorldBack = _js_back_cb
+	JavaScriptBridge.eval(("(function(p){if(window.__bpWorldBackOff)window.__bpWorldBackOff();var ch=null;"
+		+ "function take(d){if(d&&d.type==='bp-world-back'&&d.party===p)window.__bpWorldBack(p);}"
+		+ "function on(e){if(e.origin===window.location.origin)take(e.data);}"
+		+ "window.addEventListener('message',on);"
+		+ "if(window.BroadcastChannel){ch=new BroadcastChannel('%s');ch.onmessage=function(e){take(e.data);};}"
+		+ "window.__bpWorldBackOff=function(){window.removeEventListener('message',on);if(ch)ch.close();};})(%s)") % [TICKET_CHANNEL, JSON.stringify(party)])
+
+
+func _on_world_back(args: Array) -> void:
+	if args.is_empty() or String(args[0]) != _back_party:
+		return
+	if _mode == "client" and _try_at >= 0:
+		print("Net: the party says the world is back; trying now")
+		_try_at = Time.get_ticks_msec()
+
+
+# --- banner -------------------------------------------------------------------------
+
+func _set_banner(text: String, hide_after_s: float = -1.0, with_button := false, button_text := "Rejoin") -> void:
+	_banner_text = text
+	_banner_hide_at = Time.get_ticks_msec() + int(hide_after_s * 1000.0) if hide_after_s > 0.0 else -1
+	if not show_banner or _mode == "server" or DisplayServer.get_name() == "headless":
+		if _banner != null:
+			_banner.visible = false
+		return
+	if text.is_empty():
+		if _banner != null:
+			_banner.visible = false
+		return
+	if _banner == null:
+		_banner = CanvasLayer.new()
+		_banner.layer = BANNER_LAYER
+		_banner.process_mode = Node.PROCESS_MODE_ALWAYS
+		# Under the games' top HUD line, on a solid card so it reads over any world.
+		var box := PanelContainer.new()
+		box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+		box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		box.offset_top = 56.0
+		var card := StyleBoxFlat.new()
+		card.bg_color = Color(0.07, 0.08, 0.12, 0.94)
+		card.border_color = Color(1, 1, 1, 0.18)
+		card.set_border_width_all(1)
+		card.set_corner_radius_all(8)
+		card.set_content_margin_all(12)
+		box.add_theme_stylebox_override("panel", card)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		_banner_label = Label.new()
+		_banner_button = Button.new()
+		_banner_button.text = "Rejoin"
+		_banner_button.pressed.connect(rejoin)
+		row.add_child(_banner_label)
+		row.add_child(_banner_button)
+		box.add_child(row)
+		_banner.add_child(box)
+		add_child(_banner)
+	_banner_label.text = text
+	_banner_button.text = button_text
+	_banner_button.visible = with_button
+	_banner.visible = true

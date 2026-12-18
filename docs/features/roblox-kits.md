@@ -42,10 +42,25 @@ features, limits.
   the fallback in Studio when API access is off.
 - **Joining waits on the save load.** A player who leaves during the load
   is dropped when it returns (no ghost player, plot or round count); each
-  `Game.spec` drives this with a store whose `GetAsync` calls `leave`. A
-  quick rejoin (a new Player with the same UserId) keeps its save
-  permission when the old session's load or final save finishes later
-  (specced both ways in every kit).
+  `Game.spec` drives this with a store whose `GetAsync` calls `leave`.
+- **One live session per user (T-35b).** Roblox can hand a server a new
+  `Player` for a user whose old one has not finished leaving (a quick
+  rejoin). Every kit's `join` goes through `src/shared/Sessions.luau` (the
+  same file in every kit, like `Save`): the user's first session starts at
+  once; a later one waits, with no data, plot or board entry, until the old
+  session's `leave` has saved and released, then loads that final save. A
+  waiting rejoin that leaves first is dropped and never loads. So a rejoin
+  never reads a stale record or writes over the final save, and the tycoon
+  plot and arena board entry (keyed by UserId) are never shared. Specs:
+  overlap and late-final-save rejoins in every kit check the stored values
+  (cash 500, wins, best time), plus `tests/Sessions.spec.luau`. The tycoon
+  calls an optional `joined(player)` when a held join completes, so
+  `Main.server.luau` still moves the character onto the plot.
+- **Tycoon plots free up (T-35b).** A player who joins when every plot is
+  taken waits in line; when a plot frees up, the player who has waited
+  longest gets it (and `joined` moves their character there).
+- **Autosaves.** The tycoon saves every 60 s, the arena after every round,
+  the obby every 60 s (T-35b), and all three on leave and `BindToClose`.
 - **Respawns.** `Main.server.luau` connects `CharacterAdded` and handles
   an existing character before the (yielding) join, so each character is
   wired exactly once, and moves a character only once it has a
@@ -68,12 +83,12 @@ tools/roblox/check.sh games/_roblox/obby      # one kit: project, lint, format, 
 make roblox-test                              # every place + adapter tests (CI job `roblox`)
 ```
 
-Specs per kit: obby 35 (checkpoint order, timer, best times, leaderboard,
-course ids, jump reach, game and save flow, HUD), arena 40 (round state machine, score
+Specs per kit: obby 44 (checkpoint order, timer, best times, leaderboard,
+course ids, jump reach, game and save flow, rejoins, HUD), arena 50 (round state machine, score
 and ranking, combat rules, layout and tool ids, game flow with kills, assists, winner,
-saves, HUD), tycoon 29 (economy, plots, plot instances, game flow with
-saves, migration, rebirth, full server, HUD); each count includes the 9
-shared `Save` specs.
+saves, rejoins, HUD), tycoon 42 (economy, plots, plot instances, game flow with
+saves, migration, rebirth, rejoins, plot hand-over, a broken join, full server, HUD); each count includes the 9
+shared `Save` specs and the 7 shared `Sessions` specs.
 
 ## Limits
 
@@ -87,15 +102,12 @@ shared `Save` specs.
   edge) and `Config.MAX_RISE` (2 studs) for default Roblox movement; a
   spec checks every pair of stages.
 - Obby and arena leaderboards cover one server (no OrderedDataStore).
-- Tycoon income is per tick, not physical ore drops; a 7th player gets no
-  plot.
-- No session locking (ProfileStore-style): two servers holding the same
-  player at once can each save, and a rejoin can load before the old
-  session's final save lands, then later save over it with older data.
-  `Save` keeps one "may write" flag per UserId, not per session: if an old
-  session's late load succeeds after a rejoin's load failed, the rejoin
-  may save. A per-load token in `Save` closes both; follow-up. Roblox moves a player
-  between servers rarely; a lock is a follow-up if games need it.
+- Tycoon income is per tick, not physical ore drops; a 7th player waits
+  for a free plot (earning nothing until then).
+- One session per user holds within one server only. There is no
+  cross-server session lock (ProfileStore-style): two servers holding the
+  same player at once can each save. Roblox moves a player between servers
+  rarely; a lock in `Save` is a follow-up if games need it.
 - Picking a kit in the group flow is T-38; agent prompts and publishing
   are T-37.
 
@@ -112,6 +124,9 @@ shared `Save` specs.
   ([Roblox leaderboards](https://create.roblox.com/docs/players/leaderboards)).
 - The genres (obby, round-based arena, tycoon) are Roblox's most common
   starter loops; the layouts, numbers and code are original.
+- One live session per user: the session-lock idea of ProfileStore (MIT,
+  link above), reduced to one server: a new session waits for the old
+  one's release instead of stealing its lock. Written fresh.
 - Services passed into server modules so they test without the engine:
   the same split as the Godot kits' `WorldState` (T-19) and the T-35 smoke
   place.

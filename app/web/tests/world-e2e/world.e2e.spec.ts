@@ -24,7 +24,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { disagreeing, everyInstanceAgrees } from "./probe-check";
+import { CLICK_MARGIN_PX, critterTarget, disagreeing, everyInstanceAgrees, type ProbeCritters } from "./probe-check";
 
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
@@ -221,7 +221,9 @@ interface Probe {
   tuning: { player_speed?: number; jump_velocity?: number; critter_speed?: number };
   /** T-26b: each hero's and critter's own tuning; `tuning` is set only where they all agree. */
   instances?: { player_speed?: number[]; jump_velocity?: number[]; critter_speed?: number[] };
-  critter_on_screen: [number, number, string] | null;
+  /** T-15f: every live critter's click point in window pixels, on or off screen. */
+  critters_at?: [number, number, string][];
+  window?: [number, number];
   callout?: { active?: boolean; sent?: number };
 }
 
@@ -313,50 +315,51 @@ function harnessRuns(): { taskId: string; laneId: string; task: string; files?: 
  * Cy points at a critter in the world: C, then a click on it; the party tab's
  * sheet opens. Critters walk, so like a person Cy tries again (Cancel) when
  * the click lands on the spike or block next to it.
+ *
+ * T-15f: every step waits on the game's own state, never on a retry. Cy
+ * clicks only a critter inside the game window (critterTarget; a click
+ * outside it never reaches the picker and blurs the canvas, which lost the
+ * retry's Escape too: the CI flake), the picker must enter call-out mode
+ * before the click and take the click after it, and only then does the
+ * party tab have to open the sheet. A click the picker did not take, or a
+ * call-out it sent that opened no sheet, fails at once with what it saw.
  */
 async function calloutCritter(p: Person, chip: string) {
   const sheet = p.page.getByRole("dialog").filter({ hasText: /What's wrong with the/ });
+  const picker = async () => (await probe(p))?.callout ?? {};
   for (let attempt = 1; ; attempt++) {
-    let at: [number, number, string] | null = null;
-    // Walk right until a live critter is on screen.
-    for (let i = 0; i < 40 && !at; i++) {
-      at = (await probe(p))?.critter_on_screen ?? null;
-      if (!at) {
-        await hold(p, [1, 0]);
-        await p.game!.waitForTimeout(250);
-      }
-    }
-    await hold(p, null);
     await p.game!.bringToFront();
     await p.game!.locator("canvas").first().focus();
     await p.game!.keyboard.press("c");
-    await p.game!.waitForTimeout(200);
-    const armed = await probe(p);
-    const sentBefore = armed?.callout?.sent ?? 0;
-    at = armed?.critter_on_screen ?? at;
-    expect(at, "a critter on Cy's screen").not.toBeNull();
-    await p.game!.mouse.click(at![0], at![1]);
+    await expect.poll(async () => (await picker()).active, { message: `${p.name}'s game entered call-out mode (C)`, timeout: 10_000 }).toBe(true);
+    const sentBefore = (await picker()).sent ?? 0;
+    let at: [number, number, string] | null = null;
+    for (let i = 0; i < 10 && !at; i++) at = await clickCritter(p, (await aimAtCritter(p))[2]);
+    expect(at, `${p.name} clicked a critter inside the game window`).not.toBeNull();
+    const box = await p.game!.locator("canvas").first().boundingBox();
+    expect(box, "the game canvas").not.toBeNull();
+    const inCanvas = at![0] > box!.x && at![0] < box!.x + box!.width && at![1] > box!.y && at![1] < box!.y + box!.height;
+    expect(inCanvas, `the click (${at![0]}, ${at![1]}) is on the game canvas ${JSON.stringify(box)}`).toBe(true);
+    // The picker took the click: it left call-out mode and sent one call-out.
+    const took = await expect
+      .poll(async () => {
+        const c = await picker();
+        return !c.active && (c.sent ?? 0) > sentBefore;
+      }, { timeout: 10_000 })
+      .toBe(true)
+      .then(() => true, () => false);
+    if (!took) {
+      throw new Error(`${p.name}'s click at (${at![0]}, ${at![1]}) on ${at![2]} never reached the game's picker\nprobe: ${JSON.stringify(await probe(p))}\ncanvas: ${JSON.stringify(box)}\n${log.slice(-30).join("\n")}`);
+    }
     await p.page.bringToFront();
-    // Like a person, Cy tries again when nothing opens; the log says why (still in call-out mode = the click
-    // never reached the picker, e.g. an overlay; sent but no sheet = the party tab dropped the message).
+    // T-26b: the picker sent it and no sheet opened = the product lost a friend's call-out: a failure, not a retry.
     const opened = await sheet.waitFor({ state: "visible", timeout: 10_000 }).then(() => true, () => false);
     if (!opened) {
-      const s = await probe(p);
       const drops = await calloutDrops(p);
-      console.log(`[world-e2e] call-out try ${attempt}: no sheet (call-out ${JSON.stringify(s?.callout)}, overlay ${JSON.stringify(s?.overlay)}, drops ${JSON.stringify(drops)})`);
-      // T-26b: retry only a click that never reached the picker. The picker sent it and no sheet
-      // opened = the product lost a friend's call-out: that is a failure, not something to retry.
-      if ((s?.callout?.sent ?? 0) > sentBefore) {
-        throw new Error(`${p.name}'s call-out was sent by the game but the party tab opened no sheet (lost)\nprobe: ${JSON.stringify(s)}\ndrops: ${JSON.stringify(drops)}\n${log.slice(-30).join("\n")}`);
-      }
-      expect(attempt, "Cy's call-out opened the sheet within 6 tries").toBeLessThan(6);
-      if (s?.callout?.active) {
-        await p.game!.bringToFront();
-        await p.game!.keyboard.press("Escape");
-      }
-      continue;
+      throw new Error(`${p.name}'s call-out was sent by the game but the party tab opened no sheet (lost)\nprobe: ${JSON.stringify(await probe(p))}\ndrops: ${JSON.stringify(drops)}\n${log.slice(-30).join("\n")}`);
     }
     if (/critter/i.test(await sheet.getByRole("heading").innerText())) break;
+    console.log(`[world-e2e] call-out try ${attempt}: the click on ${at![2]} picked "${await sheet.getByRole("heading").innerText()}"`);
     expect(attempt, "Cy picked a critter within 6 tries").toBeLessThan(6);
     await sheet.getByRole("button", { name: "Cancel" }).click();
     await expect(sheet).toHaveCount(0);
@@ -366,6 +369,70 @@ async function calloutCritter(p: Person, chip: string) {
   await sheet.getByRole("button", { name: "Send call-out" }).click();
   await expect(sheet).toHaveCount(0);
   await expectNoCalloutDrops([p]);
+}
+
+/** T-15f: where the critters are on this friend's screen, as of the game's last frame. */
+async function critters(p: Person): Promise<ProbeCritters> {
+  const raw = await p.game!.evaluate(() => (window as unknown as { __bpCritters?: string }).__bpCritters).catch(() => undefined);
+  return raw ? (JSON.parse(raw) as ProbeCritters) : {};
+}
+
+/**
+ * T-15f: clicks critter `id` where the game's last frame drew it, in one step
+ * inside the page (read and click with no round trip between them: a
+ * critter walks about 66 window px a second, and under CPU load the round
+ * trips alone took over a second, so the click picked the block beside it).
+ * Mouse down on the canvas and up on the window, as Godot's web input
+ * listens. Returns the page point it clicked, or null when the critter is no
+ * longer well inside the window (aim again).
+ */
+async function clickCritter(p: Person, id: string): Promise<[number, number, string] | null> {
+  return p.game!.evaluate(
+    ([id, margin]) => {
+      const raw = (window as unknown as { __bpCritters?: string }).__bpCritters;
+      const aim = raw ? (JSON.parse(raw) as { window?: [number, number]; critters_at?: [number, number, string][] }) : {};
+      const [w, h] = aim.window ?? [0, 0];
+      const c = (aim.critters_at ?? []).find((a) => a[2] === id);
+      const canvas = document.querySelector("canvas");
+      if (!c || !canvas || c[0] < margin || c[0] > w - margin || c[1] < margin || c[1] > h - margin) return null;
+      const r = canvas.getBoundingClientRect();
+      const x = r.left + (c[0] * r.width) / canvas.width;
+      const y = r.top + (c[1] * r.height) / canvas.height;
+      const init = { clientX: x, clientY: y, screenX: x, screenY: y, button: 0, bubbles: true, cancelable: true, view: window };
+      canvas.dispatchEvent(new MouseEvent("mousedown", { ...init, buttons: 1 }));
+      window.dispatchEvent(new MouseEvent("mouseup", { ...init, buttons: 0 }));
+      return [x, y, id] as [number, number, string];
+    },
+    [id, CLICK_MARGIN_PX] as [string, number],
+  );
+}
+
+/**
+ * T-15f: walks this friend's hero toward the nearest live critter until one
+ * is well inside the game window, stops, and returns where to click it
+ * (window pixels = page pixels: the canvas fills the page), read from the
+ * game's last frame.
+ */
+async function aimAtCritter(p: Person): Promise<[number, number, string]> {
+  let last: ProbeCritters = {};
+  let walked = false;
+  for (let i = 0; i < 80; i++) {
+    last = await critters(p);
+    const t = critterTarget(last);
+    if ("at" in t && !walked) return t.at;
+    if ("at" in t) {
+      // Stand still before aiming: the camera follows the hero.
+      await hold(p, null);
+      await p.game!.waitForTimeout(400);
+      walked = false;
+      continue;
+    }
+    walked = t.walk !== 0;
+    await hold(p, t.walk === 0 ? null : [t.walk, 0]);
+    await p.game!.waitForTimeout(250);
+  }
+  await hold(p, null);
+  throw new Error(`no live critter came well inside ${p.name}'s game window in 20 s\nlast: ${JSON.stringify(last)}`);
 }
 
 /** T-26b: call-outs the party tab dropped as "another world's" (src/lib/callout.ts noteCalloutDrop). */
@@ -435,7 +502,7 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
 
     for (let i = 0; i < 12; i++) {
       const vote = ana.page.getByRole("region", { name: "Group vote" });
-      const approve = ana.page.getByRole("region", { name: /Approve the plan/ });
+      const approve = ana.page.getByRole("region", { name: /Lock in the plan/ });
       await expect(vote.or(approve)).toBeVisible({ timeout: 60_000 });
       if (await approve.isVisible()) break;
       const question = (await vote.locator(".question").innerText()).trim();
@@ -460,10 +527,14 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
     await expect(cy.page.locator(`li[data-lane-id="${laneId}"]`).getByRole("button", { name: /^Release / })).toBeVisible();
     await shot(ana, "01-plan");
 
-    for (const p of [ana, ben]) {
+    // UI-4 ready-check: Ben and Cy are in, Ana locks it in.
+    for (const p of [ben, cy]) {
       await tab(p, "Board");
-      await p.page.getByRole("region", { name: /Approve the plan/ }).getByRole("button", { name: "Approve plan" }).click();
+      await p.page.getByTestId("plan-view").getByTestId("im-in").click();
     }
+    await tab(ana, "Board");
+    await expect(ana.page.getByTestId("lock-in")).toBeEnabled({ timeout: 15_000 });
+    await ana.page.getByTestId("lock-in").click();
     for (const p of all) await expect(p.page.getByRole("link", { name: "Play the game" })).toBeVisible({ timeout: 300_000 });
     expect(readFileSync(join(e2eDir, "kit.txt"), "utf8").trim(), "the party's game starts from the multiplayer platformer kit").toBe("mp-platformer");
     const critterRun = harnessRuns().find((r) => r.laneId === laneId && r.files?.includes("kit/critter.gd"));

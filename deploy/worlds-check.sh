@@ -98,8 +98,8 @@ logs "$A" "$AH" > "$tmp/la"; logs "$B" "$BH" > "$tmp/lb"
 ja=$(grep -c 'joined' "$tmp/la" || true); jb=$(grep -c 'joined' "$tmp/lb" || true)
 [ "$ja" = 1 ] || { cat "$tmp/la"; fail "party A's world logged $ja joins, want 1"; }
 [ "$jb" = 1 ] || { cat "$tmp/lb"; fail "party B's world logged $jb joins, want 1"; }
-# T-26b: A's ticket is signed with A's world key, which B's world does not have.
-grep -qE 'refused peer [0-9]+: bad-signature' "$tmp/lb" || { cat "$tmp/lb"; fail "party B's world has no bad-signature refusal line for A's ticket"; }
+# T-26c: every world checks tickets with the one public key, so A's ticket is genuine but names party A.
+grep -qE 'refused peer [0-9]+: wrong-party' "$tmp/lb" || { cat "$tmp/lb"; fail "party B's world has no wrong-party refusal line for A's ticket"; }
 grep -q 'refused peer' "$tmp/la" && fail "the intruder reached party A's world"
 grep -q 'world tickets for party' "$tmp/lb" || { cat "$tmp/lb"; fail "party B's world does not require tickets"; }
 [ "$pa" != "$pb" ] || fail "both worlds on the same $pa"
@@ -113,7 +113,7 @@ c=$(curl -sS -o /dev/null -w '%{http_code}' "$BASE/worlds/mp-smoke/index.html")
 [ "$c" = 200 ] || fail "GET /worlds/mp-smoke/index.html returned $c"
 echo "ok   web build at /worlds/mp-smoke/"
 
-root=$(dc top app | awk 'NR==1 { for (i = 1; i <= NF; i++) if ($i == "UID") c = i; next } c && ($c == "root" || $c == "0")' | grep -v docker-init || true)
+root=$(dc top app | awk 'NR==1 { for (i = 1; i <= NF; i++) if ($i == "UID") c = i; next } c && ($c == "root" || $c == "0")' | grep -v -e docker-init -e 'sandbox/src/supervisor.ts' -e 'unshare --mount --pid' || true)
 [ -z "$root" ] || fail "processes running as root: $root"
 # Read the whole list first: `dc top | grep -q` under pipefail fails when grep
 # exits on the first match and docker compose gets SIGPIPE writing the rest.

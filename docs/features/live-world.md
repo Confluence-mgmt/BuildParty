@@ -96,6 +96,14 @@ phone or desktop, while the game keeps changing under them.
   credentials or navigate its opener; runs in `make remix-e2e`), and
   `make world-e2e` (assets through CORS, settings in the fragment, call-outs
   via the opener).
+- T-15f: the world e2e's call-out step clicks only a critter well inside the
+  game window (`critterTarget` in `app/web/tests/world-e2e/probe-check.ts`,
+  unit test `app/web/tests/unit/callout-target.test.ts`), reads and clicks
+  it in one step inside the page (the probe publishes it every frame), and
+  waits on the
+  picker's own state (mode on, click taken, call-out sent) before it expects
+  the sheet. A click the picker did not take fails at once with the probe;
+  only a click that picked the wrong thing is retried (Cancel).
 
 ## Limits
 
@@ -117,6 +125,11 @@ phone or desktop, while the game keeps changing under them.
   minutes needs "Join world" again).
 
 ## Borrowed from
+
+- T-15f: Playwright's guidance to wait on the app's state with web-first
+  assertions and `expect.poll`, not timeouts or retries
+  (<https://playwright.dev/docs/best-practices>, "Use web first
+  assertions"; <https://playwright.dev/docs/test-assertions#expectpoll>).
 
 - T-26d: OWASP HTML5 Security Cheat Sheet (sandboxed iframes: never combine
   `allow-scripts` with `allow-same-origin`) and MDN's CSP `sandbox` directive

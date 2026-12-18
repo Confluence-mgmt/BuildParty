@@ -50,6 +50,11 @@ interface Seen {
 }
 
 const root = mkdtempSync(join(tmpdir(), "bp-live-world-"));
+// T-26c: the game server is sandboxed and may write only folders it is given: its test control files live here.
+const ctl = join(root, "ctl");
+mkdirSync(ctl, { recursive: true });
+/** Where a driver's control files are: the server's in ctl (given to it as writable), the clients' (not sandboxed) in root. */
+const ctlDir = (name: string) => (name === "server" ? ctl : root);
 const out = join(REPO, "build/live-world");
 const gamesDir = join(root, "games");
 const gameDir = join(gamesDir, SLUG);
@@ -117,14 +122,14 @@ function snapshotBase(): string {
 
 function seen(name: string): Seen | undefined {
   try {
-    return JSON.parse(readFileSync(join(root, `out-${name}.json`), "utf8")) as Seen;
+    return JSON.parse(readFileSync(join(ctlDir(name), `out-${name}.json`), "utf8")) as Seen;
   } catch {
     return undefined;
   }
 }
 
 function command(name: string, cmd: Record<string, unknown>): void {
-  const file = join(root, `cmd-${name}.json`);
+  const file = join(ctlDir(name), `cmd-${name}.json`);
   writeFileSync(`${file}.tmp`, JSON.stringify({ ...cmd, seq: ++cmdSeq }));
   renameSync(`${file}.tmp`, file);
 }
@@ -234,7 +239,8 @@ before(async () => {
         ? {
             cmd: GODOT,
             args: ["--headless", "--path", i.projectDir, "--", "--server", `--port=${i.port}`, `--token=${i.token}`, `--max-players=${i.maxPlayers}`,
-              `--test-cmd=${join(root, "cmd-server.json")}`, `--test-out=${join(root, "out-server.json")}`],
+              `--test-cmd=${join(ctl, "cmd-server.json")}`, `--test-out=${join(ctl, "out-server.json")}`],
+            write: [ctl],
           }
         : undefined,
   });

@@ -100,7 +100,7 @@ describe("playtest", () => {
     renderParty({ board, me: host, view: { session: s } });
     const because = screen.getByRole("list", { name: "Because" });
     expect(within(because).getByText(/fun 4.*the jump feels too short/)).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: /Approve the plan \(revision 2\)/ })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: /Lock in the plan \(revision 2\)/ })).toBeInTheDocument();
     expect(phaseLine(board, s)).toMatch(/next sprint/);
   });
 });

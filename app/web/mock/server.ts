@@ -9,7 +9,8 @@
  *
  * Test-only routes (not in T-10): POST /mock/parties/:id/cards adds a card,
  * POST /mock/parties/:id/seed fills the Board with demo content; POST
- * /mock/parties/:id/approval puts the plan up for approval (T-48).
+ * /mock/parties/:id/approval puts the plan up for approval (T-48); POST
+ * /mock/parties/:id/build-step moves a locked-in plan's lanes one step (UI-4).
  * UI-2: POST /parties/:id/code (the host makes it, a member reads it; DELETE
  * turns it off) gives the party a room code, GET /code/:code opens its invite; the mock buddy offers quick-reply
  * chips ("Yes, make it a card") that post an idea as a pitch.
@@ -189,6 +190,32 @@ export class MockPartyRoom extends Room {
     if (msg.type === "conflict-pick" || msg.type === "conflict-undo") return this.answerConflict(client, memberId, msg);
     const r = this.commit(applyClientMessage(this.board, memberId, msg));
     if (!r.ok) client.send("notice", { v, type: "notice", level: "warn", code: r.error.code, text: r.error.message });
+    // UI-4: Lock it in starts the (mock) build; POST /mock/parties/:id/build-step moves the lanes.
+    if (r.ok && msg.type === "lock-plan" && r.events.some((e) => e.type === "plan-approved")) {
+      this.approval = false;
+      this.stage = "building";
+      this.sendSession();
+    }
+  }
+
+  /** UI-4 test hook: one step of a mock build. Lane i starts i steps late; each step moves its tasks todo, doing, review, done. */
+  buildSteps = 0;
+  buildStep(): void {
+    this.buildSteps += 1;
+    const next = structuredClone(this.board);
+    const order = ["todo", "doing", "review", "done"] as const;
+    next.lanes.forEach((lane, i) => {
+      const at = order[Math.max(0, Math.min(3, this.buildSteps - i))]!;
+      for (const t of next.tasks.filter((x) => x.laneId === lane.id && x.status !== "failed")) {
+        t.status = at;
+        if (at === "doing") t.progress = { pct: 40, line: `Working on ${t.title.toLowerCase()}` };
+        if (at === "review" || at === "done") t.gate = { build: "pass", playtest: "pass", reviewer: at === "done" ? "pass" : "pending" };
+        if (at === "done") t.changes = [`${t.title} is in the game`, `Checked by the playtest bot`];
+      }
+    });
+    this.commit({ ok: true, state: next, events: [] });
+    if (next.tasks.every((t) => t.status === "done" || t.status === "failed")) this.stage = "built";
+    this.sendSession();
   }
 
   /** Stand-in buddy (T-12 owns the real one): "pitch: Title - one line" posts a card. */
@@ -269,8 +296,11 @@ export class MockPartyRoom extends Room {
   /** Test hook (T-48): the plan is waiting for approval (after a seed, so the Board has lanes and tasks). */
   approval = false;
 
+  /** UI-4: the mock build's stage once the plan is locked in. */
+  stage: "idle" | "building" | "built" = "idle";
+
   sendSession() {
-    const stage = this.approval ? "approval" : this.play ? "built" : "idle";
+    const stage = this.approval ? "approval" : this.play ? "built" : this.stage;
     const plan = this.approval ? { plan: { revision: 1, approvals: [], rejections: [], rule: "majority" as const } } : {};
     const play = this.play ? { build: { status: "done" as const, playUrl: "/play/glow/" }, versions: this.play.versions, ...(this.play.playtest ? { playtest: this.play.playtest } : {}) } : {};
     this.broadcast("session", { v, type: "session", session: { stage, ...plan, ...play, callouts: this.callouts, ...(this.conflicts.length ? { conflicts: this.conflicts } : {}) } });
@@ -563,8 +593,19 @@ export async function startMockServer(port = 2567): Promise<MockServer> {
         const party = parties.get(req.params.id!);
         if (!party) return void res.status(404).json({ error: "unknown party" });
         party.room.approval = true;
+        // UI-4: the plan waits for the ready-check again (the demo seed approved it).
+        // Every task is back to todo: a fresh plan to build.
+        const b = party.room.board;
+        const tasks = b.tasks.map(({ gate: _gate, ...t }) => ({ ...t, status: "todo" as const }));
+        party.room.commit({ ok: true, state: { ...b, tasks, party: { ...b.party, planApproved: false, ready: [] } }, events: [] });
         party.room.sendSession();
         res.json({ ok: true });
+      });
+      app.post("/mock/parties/:id/build-step", (req, res) => {
+        const party = parties.get(req.params.id!);
+        if (!party) return void res.status(404).json({ error: "unknown party" });
+        party.room.buildStep();
+        res.json({ ok: true, step: party.room.buildSteps });
       });
       app.post("/mock/parties/:id/conflict", (req, res) => {
         const party = parties.get(req.params.id!);

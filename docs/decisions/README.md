@@ -26,6 +26,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0020-hot-reload.md](0020-hot-reload.md): 0020: Hot reload into the live world
 - [0020b-live-wiring.md](0020b-live-wiring.md): 0020b: Hot reload wired into the party server
 - [0020c-restart-readiness.md](0020c-restart-readiness.md): 0020c: A restart counts only when the world is truly back
+- [0020d-auto-reconnect.md](0020d-auto-reconnect.md): 0020d: Game clients reconnect a lost world on their own
 - [0021-callouts.md](0021-callouts.md): 0021: Call-outs from the live world (T-21)
 - [0022-game-hosting.md](0022-game-hosting.md): 0022: Game world hosting (one game server per party)
 - [0023-merge-queue.md](0023-merge-queue.md): 0023: Live merge queue for many lanes
@@ -36,7 +37,9 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0025-asset-router.md](0025-asset-router.md): 0025: Asset router for 2D images (T-25)
 - [0026-live-world-e2e.md](0026-live-world-e2e.md): 0026: Three friends build live (M3 integration)
 - [0026b-game-secrets.md](0026b-game-secrets.md): 0026b: party game code never sees the app's secrets
+- [0026c-game-isolation.md](0026c-game-isolation.md): 0026c: party game code runs in its own uid and namespaces
 - [0026d-build-origin.md](0026d-build-origin.md): 0026d: the server owns the export preset; party builds never run on the app origin
+- [0026e-harness-sandbox.md](0026e-harness-sandbox.md): 0026e: the studio harness's worker tool processes see only their workspace
 - [0027-m4-keep-share-remix.md](0027-m4-keep-share-remix.md): Decision: M4 identity, game storage and sharing (made by orchestrator, reversible)
 - [0028-game-store.md](0028-game-store.md): 0028: game store, builds and export (T-28)
 - [0029-gallery.md](0029-gallery.md): 0029: gallery, publishing and recipes (T-29)
@@ -51,6 +54,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0034-m5-engines-prelaunch.md](0034-m5-engines-prelaunch.md): 0034: M5 engines and pre-launch (engine adapter interface, Roblox toolchain, Steam, pre-launch)
 - [0035-roblox-toolchain.md](0035-roblox-toolchain.md): 0035: Roblox toolchain, mock layer and adapter (T-35)
 - [0036-roblox-kits.md](0036-roblox-kits.md): 0036: Roblox starter kits (T-36)
+- [0036b-one-session-per-user.md](0036b-one-session-per-user.md): 0036b: one live session per user in the Roblox kits; a test gate that needs a result file (T-35b)
 - [0039-observability.md](0039-observability.md): 0039: observability
 - [0040-backups.md](0040-backups.md): 0040: backups and the restore drill
 - [0041-rate-limits.md](0041-rate-limits.md): 0041: one limiter in front of every route (T-41)
@@ -69,5 +73,6 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0054c-code-first-reviewer.md](0054c-code-first-reviewer.md): 0054c: code decides first, the reviewer judges per criterion
 - [0061-ui-design-system.md](0061-ui-design-system.md): 0061: design system and the Party Room shell
 - [0061b-room-codes-and-quick-replies.md](0061b-room-codes-and-quick-replies.md): 0061b: room codes and buddy quick replies
+- [0061d-ready-check.md](0061d-ready-check.md): 0061d: the plan ready-check (I'm in, Lock it in)
 - [0061f-landing-gallery.md](0061f-landing-gallery.md): 0061f: landing, gallery shelves, "% loved" and "friends played"
 - [0065-play-stage-save-points.md](0065-play-stage-save-points.md): 0065: play-first stage, save points and world toasts (UI-5)

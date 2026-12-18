@@ -10,7 +10,7 @@ UI-5: play-first stage and live world (M6 wave 2, hybrid UI spec rows 8 and 9): 
 - `styles.css` still holds the old `.world-toast*`, `.world-frame` and `.callout-backdrop`/`.callout-sheet` rules, now unused: drop them in UI-7's sweep.
 - The phase banner's "Play the game" link duplicates the big Play on the stage once built: UI-4 (NowPanel) can drop it.
 
-## Handoff (Dec 18)
+### Handoff (Dec 18)
 
 - **State:** PR 106 (branch `claude/project-thread-6ds240`) has every UI-5 feature, two independent reviewer rounds addressed, auto-merge (squash) on. Main merged in at 06:00 UTC (after T-26d #88, T-15g #111, UI-2, UI-6, T-54c #109). The last full CI run (27d3fe8) was all green; the run after that failed only on the call-out e2e marker check, which is now fixed in the head.
 - **Left:** nothing in scope. Wait for green CI; re-merge main if a conflict appears. The follow-ups above (per-change Undo, etc.) are new tasks.
