@@ -43,8 +43,8 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-15-integration.md](T-15-integration.md): T-15: wire M2 together, with a three-friend end-to-end test
 - [T-15b-director-handoff.md](T-15b-director-handoff.md): T-15b: Director hand-off fixes
 - [T-15c-apt-flake.md](T-15c-apt-flake.md): T-15c: fix the CI apt 403 flake
-- [T-15e-ci-speed.md](T-15e-ci-speed.md): T-15e: make CI fast and stop wasted runs
 - [T-15d-reload-ci-flake.md](T-15d-reload-ci-flake.md): T-15d: fix the flaky real-Godot checks blocking main
+- [T-15e-ci-speed.md](T-15e-ci-speed.md): T-15e: make CI fast and stop wasted runs
 - [T-16-feedback.md](T-16-feedback.md): T-16: playtest feedback loop and version rollback
 - [T-17-deploy-readiness.md](T-17-deploy-readiness.md): T-17: Deploy readiness (Docker image, compose, deploy workflow)
 - [T-18-netcode.md](T-18-netcode.md): T-18: game netcode foundation (Net autoload + multiplayer smoke)
