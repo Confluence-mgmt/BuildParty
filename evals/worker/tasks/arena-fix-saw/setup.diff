@@ -1,0 +1,13 @@
+diff --git a/kit/enemy.gd b/kit/enemy.gd
+index 4c2ad5b..0cecc32 100644
+--- a/kit/enemy.gd
++++ b/kit/enemy.gd
+@@ -52,7 +52,7 @@ func _nearest_hero() -> Node2D:
+ func take_damage(amount: float, from_pos: Vector2 = Vector2.INF) -> void:
+ 	if not Net.is_server() or health <= 0.0 or frozen:
+ 		return
+-	health -= amount
++	health -= 0.0
+ 	_flash()
+ 	if from_pos != Vector2.INF:
+ 		var away := global_position - from_pos

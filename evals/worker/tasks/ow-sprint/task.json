@@ -1,0 +1,12 @@
+{
+  "id": "ow-sprint",
+  "base": "open-world",
+  "kind": "mechanic",
+  "mechanic": true,
+  "request": "the world is big, let us sprint while holding Shift",
+  "acceptance": [
+    { "text": "Holding Shift while moving makes the explorer clearly faster than walking", "evidence": "demo" },
+    { "text": "Letting go of Shift goes back to walking speed", "evidence": "demo" }
+  ],
+  "origin": "new (mechanic, open-world kit)"
+}

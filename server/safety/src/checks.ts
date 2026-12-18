@@ -9,7 +9,8 @@ import { ClassifierError, type ImageItem, type SafetyClassifier, type TextItem, 
 import { extract, imageMime, kitHashes } from "./extract.ts";
 import { fits, LEVEL_LABEL, maxLevel, type ContentLevel } from "./levels.ts";
 import { CATEGORY_FIX, CATEGORY_LABEL, type Category } from "./policy.ts";
-import { licenceIssues } from "./licence.ts";
+import { licenceReport, type ModelLicence } from "./licence.ts";
+import type { LicenceLedger } from "./ledger.ts";
 
 /** The version T-29 wants to publish (shape agreed with T-29). */
 export interface PublishCheckInput {
@@ -49,6 +50,10 @@ export interface PublishResult {
   level: ContentLevel;
   checked: { texts: number; images: number; kitFiles: number };
   spentUsd: number;
+  /** T-52c: the 3D models that passed the licence check and where each licence came from. */
+  models?: ModelLicence[];
+  /** T-52c: things to tell the publisher that don't block (unverified licences, ignored licence files). */
+  notes?: string[];
 }
 
 export interface PublishChecks {
@@ -62,6 +67,8 @@ export interface PublishChecksOptions {
   isBanned?: (accountId: string) => boolean;
   /** Hashes of known-safe kit files; default: every file under games/_kits and games/_shared. */
   known?: Set<string>;
+  /** T-52c: upload records by sha256 (default: the process ledger). */
+  ledger?: LicenceLedger;
   /** Most images one publish may hold that are not kit files. */
   maxImages?: number;
   /** Most characters of text one publish checks. */
@@ -147,12 +154,16 @@ export function createPublishChecks(o: PublishChecksOptions): PublishChecks {
       };
       const spent0 = classifier.spentUsd;
       let level: ContentLevel = "everyone";
+      let models: ModelLicence[] = [];
+      let notes: string[] = [];
       const done = (): PublishResult => ({
         pass: issues.length === 0,
         issues,
         level,
         checked: { texts: textCount, images: imageCount, kitFiles },
         spentUsd: classifier.spentUsd - spent0,
+        ...(models.length ? { models } : {}),
+        ...(notes.length ? { notes } : {}),
       });
       let textCount = 0;
       let imageCount = 0;
@@ -168,11 +179,14 @@ export function createPublishChecks(o: PublishChecksOptions): PublishChecks {
       }
 
       // 0. T-52b asset licences: instant, no model. A refused licence stops here (no model spend on a game that can't go out).
-      const lic = licenceIssues(input.files, input.read);
-      for (const i of lic) add(i.field, "licence", i.message, i.fix);
-      if (lic.length) return done();
+      const known = o.known ?? kitHashes();
+      const rep = licenceReport(input.files, input.read, { known, ...(o.ledger ? { ledger: o.ledger } : {}) });
+      models = rep.models;
+      notes = rep.notes;
+      for (const i of rep.issues) add(i.field, "licence", i.message, i.fix);
+      if (rep.issues.length) return done();
 
-      const ex = extract({ files: input.files, read: input.read }, o.known ?? kitHashes());
+      const ex = extract({ files: input.files, read: input.read }, known, { models: new Set(models.map((m) => m.file)), parts: new Set(models.flatMap((m) => m.parts)) });
       kitFiles = ex.kitFiles;
       const texts: { where: string; text: string }[] = [
         { where: "title", text: input.title },
@@ -260,7 +274,13 @@ export function createPublishChecks(o: PublishChecksOptions): PublishChecks {
 
 /** What the buddy says about a result, in plain words. */
 export function relay(r: PublishResult, max = 5): string {
-  if (r.pass) return "All clear: the safety check passed, so it can go out.";
+  if (r.pass) {
+    const extra = [
+      ...(r.models ?? []).filter((m) => m.class === "B").map((m) => `Credit shown with the game: ${m.credit}`),
+      ...(r.notes ?? []).map((n) => `Note: ${n}`),
+    ];
+    return ["All clear: the safety check passed, so it can go out.", ...extra.slice(0, max)].join("\n");
+  }
   const lines = r.issues.slice(0, max).map((i, n) => `${n + 1}. ${i.message}`);
   const more = r.issues.length > max ? `\n…and ${r.issues.length - max} more like these.` : "";
   return `Not published yet. A few things to change first:\n${lines.join("\n")}${more}`;

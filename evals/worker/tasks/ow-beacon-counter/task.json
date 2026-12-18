@@ -1,0 +1,12 @@
+{
+  "id": "ow-beacon-counter",
+  "base": "open-world",
+  "kind": "ui",
+  "mechanic": false,
+  "request": "show how many beacons I've got out of the total, like 'Beacons 3/8'",
+  "acceptance": [
+    { "text": "The HUD shows beacons taken out of the total, starting at 0/8", "evidence": "shot" },
+    { "text": "Touching a beacon raises the count by one", "evidence": "demo" }
+  ],
+  "origin": "new (UI, open-world kit)"
+}

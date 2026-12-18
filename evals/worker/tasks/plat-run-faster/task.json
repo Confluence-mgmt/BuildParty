@@ -1,0 +1,12 @@
+{
+  "id": "plat-run-faster",
+  "base": "platformer",
+  "kind": "tuning",
+  "mechanic": true,
+  "request": "the hero runs too slow, make running about 1.5x faster",
+  "acceptance": [
+    { "text": "Holding right for under a second carries the hero about 1.5 times as far as before", "evidence": "demo" },
+    { "text": "Jumping still works the same", "evidence": "demo" }
+  ],
+  "origin": "new (tuning, batch 6 fox rooftops style)"
+}

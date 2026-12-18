@@ -1,0 +1,12 @@
+{
+  "id": "brario-brick-ground",
+  "base": "brario",
+  "kind": "asset",
+  "mechanic": false,
+  "request": "the ground should look like rooftops, use the brick art (assets/sprites/brick.jpg) for the ground blocks",
+  "acceptance": [
+    { "text": "Every ground block shows the brick art; none show the old ground art", "evidence": "shot" },
+    { "text": "Coins, critters and the hero keep their own art", "evidence": "shot" }
+  ],
+  "origin": "batch 6 fox rooftops style (asset swap)"
+}

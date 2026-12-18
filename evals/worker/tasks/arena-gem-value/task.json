@@ -1,0 +1,12 @@
+{
+  "id": "arena-gem-value",
+  "base": "arena",
+  "kind": "tuning",
+  "mechanic": true,
+  "request": "leveling is way too slow, make each XP gem worth 3 XP",
+  "acceptance": [
+    { "text": "Picking up the gem a killed enemy drops raises the hero's XP by 3", "evidence": "demo" },
+    { "text": "The HUD's XP number shows the new total", "evidence": "shot" }
+  ],
+  "origin": "new (tuning, batch 6 robot swarm style)"
+}

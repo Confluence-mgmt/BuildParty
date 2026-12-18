@@ -37,7 +37,7 @@ test("remix a published game: gallery, Remix, lobby with the original's pitch, t
 
   // Ideate: the Director opens with the original as the base pitch and asks what to change.
   await page.getByTestId("tab-party").click();
-  await page.getByRole("button", { name: "Start ideate" }).click();
+  await page.getByTestId("start-phase").click();
   await page.getByTestId("tab-stage").click();
   await expect(page.getByRole("article", { name: "Remix: Crate Quest" })).toContainText(PITCH, { timeout: 30_000 });
   await expect(page.getByTestId("phase-banner")).toContainText("Remix: tell your buddy what to change");

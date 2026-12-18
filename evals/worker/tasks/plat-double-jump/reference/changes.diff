@@ -1,0 +1,34 @@
+diff --git a/kit/player.gd b/kit/player.gd
+index 1ef88eb..7e9db5e 100644
+--- a/kit/player.gd
++++ b/kit/player.gd
+@@ -40,6 +40,9 @@ var _jump_held := false
+ var _jump_buffer := 0.0
+ var _sent := Vector2(INF, INF)
+ var _blink_time := 0.0
++## Jumps left in the air (double jump).
++var _air_jumps := 0
++const AIR_JUMPS := 1
+ 
+ 
+ func _ready() -> void:
+@@ -82,6 +85,7 @@ func server_step(delta: float) -> void:
+ 		coyote = maxf(0.0, coyote - delta)
+ 	else:
+ 		coyote = COYOTE_TIME
++		_air_jumps = AIR_JUMPS
+ 	_jump_buffer = maxf(0.0, _jump_buffer - delta)
+ 	if knockback_time > 0.0:
+ 		knockback_time -= delta
+@@ -91,6 +95,11 @@ func server_step(delta: float) -> void:
+ 			coyote = 0.0
+ 			_jump_buffer = 0.0
+ 			Sfx.play("jump")
++		elif _jump_buffer > 0.0 and _air_jumps > 0:
++			velocity.y = JUMP_VELOCITY
++			_air_jumps -= 1
++			_jump_buffer = 0.0
++			Sfx.play("jump")
+ 		velocity.x = _input_x * SPEED
+ 		if _input_x != 0.0:
+ 			facing = signf(_input_x)

@@ -8,6 +8,7 @@ import { saveSeat } from "../lib/seat";
 import { lastName, rememberName, suggestName } from "../lib/firstRun";
 import { isBusy } from "../lib/errors";
 import { ModePicker, NameForm } from "./JoinPage";
+import { JoinByCode } from "./lobby/JoinByCode";
 import { ErrorPage } from "./ErrorPage";
 import { GameTile } from "./ui";
 import { HeroClip } from "./home/HeroClip";
@@ -162,8 +163,10 @@ export function HomePage({ api, gallery }: { api: PartyApi; gallery?: Pick<Galle
               )}
             </div>
           )}
-          {/* UI-2 puts the join-by-code field here. */}
-          <div className="join-slot" data-testid="join-slot" />
+          {/* UI-2: friends who were told a room code join from here. */}
+          <div className="join-slot" data-testid="join-slot">
+            <JoinByCode api={api} compact />
+          </div>
         </div>
       </section>
       <div className="landing-body">

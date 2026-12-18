@@ -1,0 +1,12 @@
+{
+  "id": "ow-jump-higher",
+  "base": "open-world",
+  "kind": "tuning",
+  "mechanic": true,
+  "request": "jumping feels tiny, can explorers jump about twice as high?",
+  "acceptance": [
+    { "text": "A jump rises about twice as high as before (around 3 m instead of 1.5 m)", "evidence": "demo" },
+    { "text": "The explorer lands again after the jump", "evidence": "demo" }
+  ],
+  "origin": "new (tuning, open-world kit)"
+}

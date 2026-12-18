@@ -1,0 +1,22 @@
+diff --git a/kit/spawner.gd b/kit/spawner.gd
+index cc0e131..5c0a5eb 100644
+--- a/kit/spawner.gd
++++ b/kit/spawner.gd
+@@ -10,6 +10,8 @@ const SCENES := {
+ 	"giant": preload("res://kit/scenes/EnemyGiant.tscn"),
+ }
+ const GEM := preload("res://kit/scenes/XPGem.tscn")
++## XP in the gem a killed enemy drops.
++const GEM_XP := 3
+ 
+ @export var interval := 1.2
+ @export var max_alive := 20
+@@ -96,7 +98,7 @@ func spawn_enemy(kind: String, pos: Vector2, health := -1.0, id := "") -> Node:
+ 	e.name = id if not id.is_empty() else "enemy_%d" % _take_id()
+ 	e.kind = kind if SCENES.has(kind) else "enemy"
+ 	e.position = pos
+-	e.died.connect(func(dead: Node) -> void: drop_gem(dead.global_position))
++	e.died.connect(func(dead: Node) -> void: drop_gem(dead.global_position, GEM_XP))
+ 	enemies.add_child(e, true)
+ 	if health > 0.0:
+ 		e.health = minf(health, e.max_health)

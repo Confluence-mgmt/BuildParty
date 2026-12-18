@@ -1,0 +1,40 @@
+local Config = rbx.require("src/shared/Config.luau")
+
+describe("tycoon plot instances", function()
+	it("builds every plot with stable names and unique BPIds", function()
+		local place = rbx.place()
+		local Plot = place.require("src/shared/Plot.luau")
+		local folder = Plot.buildAll(place.game.Workspace)
+		expect(#folder:GetChildren()).toBe(Config.PLOTS)
+		local seen = {}
+		for _, inst in folder:GetDescendants() do
+			local id = inst:GetAttribute("BPId")
+			expect(type(id)).toBe("string")
+			expect(seen[id]).toBeNil()
+			seen[id] = true
+		end
+		local plot = folder:FindFirstChild("Plot2")
+		expect(plot:GetAttribute("BPId")).toBe("tycoon.plot.2")
+		local button = plot:FindFirstChild("Buy_" .. Config.ITEMS[1].id)
+		expect(button:GetAttribute("BPId")).toBe("tycoon.plot.2.button." .. Config.ITEMS[1].id)
+		expect(button:GetAttribute("Cost")).toBe(Config.ITEMS[1].cost)
+		expect(plot:FindFirstChild("Rebirth"):GetAttribute("BPId")).toBe("tycoon.plot.2.rebirth")
+	end)
+
+	it("shows owned items and only the available buttons", function()
+		local place = rbx.place()
+		local Plot = place.require("src/shared/Plot.luau")
+		local plot = Plot.buildAll(place.game.Workspace):FindFirstChild("Plot1")
+		local first, second = Config.ITEMS[1].id, Config.ITEMS[2].id
+		Plot.show(plot, "ana", { [first] = true }, { second })
+		expect(plot:GetAttribute("Owner")).toBe("ana")
+		expect(plot:FindFirstChild("Item_" .. first):GetAttribute("BPId")).toBe("tycoon.plot.1.item." .. first)
+		expect(plot:FindFirstChild("Buy_" .. first).Transparency).toBe(1)
+		expect(plot:FindFirstChild("Buy_" .. second).Transparency).toBe(0)
+		expect(plot:FindFirstChild("Buy_" .. second).CanTouch).toBe(true)
+		Plot.show(plot, nil, nil, nil)
+		expect(plot:GetAttribute("Owner")).toBeNil()
+		expect(plot:FindFirstChild("Item_" .. first)).toBeNil()
+		expect(plot:FindFirstChild("Buy_" .. second).CanTouch).toBe(false)
+	end)
+end)
