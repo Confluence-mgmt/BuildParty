@@ -195,9 +195,9 @@ export function extract(src: Source, known: Set<string>, allowed: ModelFiles = {
       if (words.trim()) out.texts.push({ where: f, text: words });
       continue;
     }
-    // A model's buffer file (.bin) is skipped only when its bytes are neither a picture nor text:
-    // a buffer uri pointing at a script or a picture is still read as one.
-    if (allowed.parts.has(f) && !imageMime(b) && utf8(b) === undefined) continue;
+    // A model's buffer file is skipped only when it is a .bin, never loaded as a picture, and its bytes are
+    // neither a picture nor text: a buffer uri pointing at a script, a .tga, a .res or a KTX2 is read as usual.
+    if (allowed.parts.has(f) && /\.bin$/i.test(f) && !imageMime(b) && utf8(b) === undefined) continue;
     // Pictures by their bytes, whatever the extension (a PNG renamed .dat is still a picture).
     if (imageMime(b)) {
       embedded.add(sha256(b));

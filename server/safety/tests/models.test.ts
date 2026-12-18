@@ -311,3 +311,23 @@ test("review round 1: an upload renamed to a metadata name is still refused by h
     assert.equal((await checks(new FakeSafetyClassifier([]), ledger).run(g)).pass, false, f);
   }
 });
+
+test("review round 2: only a .bin never used as a picture skips the check; .tga, .res and KTX2 parts stay unreadable", async () => {
+  const gl = (o: Record<string, unknown>) => JSON.stringify({ asset: { version: "2.0", copyright: "CC0 1.0 Universal" }, ...o });
+  const tga = Buffer.concat([Buffer.from([0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 0]), Buffer.from([0, 0, 255])]);
+  const res = Buffer.concat([Buffer.from("RSRC"), Buffer.alloc(8), Buffer.from("Label bad text"), Buffer.alloc(4)]);
+  const ktx2 = Buffer.concat([Buffer.from([0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(16)]);
+  const cases: [string, Record<string, string | Buffer>, string][] = [
+    ["TGA as a buffer", { "m/a.gltf": gl({ buffers: [{ uri: "evil.tga" }] }), "m/evil.tga": tga }, "m/evil.tga"],
+    ["binary resource as a buffer", { "m/a.gltf": gl({ buffers: [{ uri: "evil.res" }] }), "m/evil.res": res }, "m/evil.res"],
+    ["KTX2 .bin loaded as a picture", { "m/a.gltf": gl({ buffers: [{ uri: "t.bin" }], images: [{ uri: "t.bin", mimeType: "image/ktx2" }] }), "m/t.bin": ktx2 }, "m/t.bin"],
+  ];
+  for (const [what, files, field] of cases) {
+    const r = await checks(new FakeSafetyClassifier([])).run(game(files));
+    assert.equal(r.pass, false, what);
+    assert.ok(r.issues.some((i) => i.field === field), `${what}: ${JSON.stringify(r.issues)}`);
+  }
+  // A real mesh buffer still passes.
+  const ok = await checks(new FakeSafetyClassifier([])).run(game({ "m/a.gltf": gl({ buffers: [{ uri: "a.bin" }] }), "m/a.bin": Buffer.from([0, 1, 2, 3]) }));
+  assert.equal(ok.pass, true, JSON.stringify(ok.issues));
+});

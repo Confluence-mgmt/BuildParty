@@ -278,7 +278,11 @@ export function licenceReport(files: string[], read: (path: string) => Buffer | 
     }
     const dir = f.includes("/") ? f.slice(0, f.lastIndexOf("/") + 1) : "";
     // Only buffers (a .gltf's .bin) go with the model; pictures it loads are files the content check reads.
-    const own = m.bufferUris.map((u) => normal(dir + u)).filter((p): p is string => !!p && fileSet.has(p));
+    // Only .bin files the model loads as buffers and never as a picture (an image uri is checked as a file).
+    const pics = new Set(m.imageUris.map((u) => normal(dir + u)));
+    const own = m.bufferUris
+      .map((u) => normal(dir + u))
+      .filter((p): p is string => !!p && fileSet.has(p) && /\.bin$/i.test(p) && !pics.has(p));
     const sc = sidecars.get(f);
     const line = lineBySha.get(hashOf(f)!);
     if (sc) {

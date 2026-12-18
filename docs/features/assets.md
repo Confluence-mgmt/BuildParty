@@ -102,9 +102,11 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   carries (GLB binary chunk, `data:` uris, bufferViews of a `data:` buffer
   or of its `.bin`) goes to the vision check (a shared texture once), and
   picture files it loads by uri are checked as ordinary files; its title,
-  author and licence words go to the text check. A `.bin` it loads is
-  skipped only when its bytes are neither a picture nor text, so a buffer
-  uri can't hide a script or a picture. Decision
+  author and licence words go to the text check. A file it loads is
+  skipped only when it is a `.bin` loaded as a buffer (never as a
+  picture) and its bytes are neither a picture nor text; anything else a
+  uri names (a script, a `.tga`, a `.res`, a KTX2 picture) is read as an
+  ordinary file, so unreadable ones are still refused. Decision
   [0052c](../decisions/0052c-models-and-hash-bound-licences.md).
 
 ## How it works
@@ -216,9 +218,10 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   passes marked "unverified". The ledger is per server (a wiped or new
   ledger forgets old uploads; the `assets/uploads/` folder rule still
   holds). The mesh itself can't be content-checked, only its pictures and
-  words. Pictures in formats the vision check can't read (KTX2/Basis
-  textures, `KHR_texture_basisu`) are refused as unreadable, as is a
-  picture the model points at that can't be found. FBX, OBJ, DAE and
+  words, and a mesh `.bin` is bytes a script could decode at runtime.
+  Pictures in formats the vision check can't read (KTX2/Basis textures,
+  embedded or as files) are refused as unreadable, as is a picture the
+  model points at that can't be found. FBX, OBJ, DAE and
   BLEND stay refused as unreadable.
 - Party worlds refuse `.glb` files outright (T-26b's allowlist in
   `server/gamehost/src/godot-env.ts`), so a library model can publish but
