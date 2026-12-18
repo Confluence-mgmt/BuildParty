@@ -169,8 +169,11 @@ async function person(browser: Browser, name: string, phone: boolean): Promise<P
 const shot = (p: Person, step: string, page: Page = p.page) =>
   page.screenshot({ path: join(SHOTS, `${step}-${p.name.toLowerCase()}-${p.phone ? "phone" : "desktop"}.png`) });
 
+// UI-1: phone tabs are Buddy, Stage and Party, found by test id.
+const SHELL_TAB = { "Buddy chat": "tab-buddy", Board: "tab-stage", Party: "tab-party" } as const;
+
 async function tab(p: Person, name: "Buddy chat" | "Board" | "Party") {
-  if (p.phone) await p.page.getByRole("tab", { name }).click();
+  if (p.phone) await p.page.getByTestId(SHELL_TAB[name]).click();
 }
 
 const chatLog = (p: Person) => p.page.getByRole("log", { name: /Chat with/ });
@@ -422,13 +425,13 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
     await pitch(ben, "A platformer race where we jump over spikes and collect coins together");
     await pitch(cy, "A side-scrolling platformer where friends stomp little critters and grab coins");
 
-    await expect(ana.page.getByRole("banner", { name: "Phase" })).toContainText("Vote for the game", { timeout: 60_000 });
+    await expect(ana.page.getByTestId("phase-banner")).toContainText("Vote for the game", { timeout: 60_000 });
     const mergedId = await ana.page.locator("article.card-merged").first().getAttribute("data-card-id");
     for (const p of all) {
       await tab(p, "Board");
       await p.page.locator(`article[data-card-id="${mergedId}"]`).getByRole("button", { name: /^Vote up / }).click();
     }
-    for (const p of all) await expect(p.page.getByRole("banner", { name: "Phase" })).toContainText("Realize together", { timeout: 60_000 });
+    for (const p of all) await expect(p.page.getByTestId("phase-banner")).toContainText("Realize together", { timeout: 60_000 });
 
     for (let i = 0; i < 12; i++) {
       const vote = ana.page.getByRole("region", { name: "Group vote" });

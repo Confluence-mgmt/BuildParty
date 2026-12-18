@@ -58,7 +58,7 @@ test("call-out sheet: screenshot and marker, chips and words, confirm in chat, o
   expect(posted[0]).toMatchObject({ text: "it hides the ledge", chips: ["too-big"], objectId: "coin_5_7", scene: "kit/scenes/Coin.tscn", marker: CALLOUT.marker });
 
   // The buddy asks to confirm in chat (the sheet switched Ana to the chat tab).
-  await expect(ana.getByRole("tab", { name: "Buddy chat" })).toHaveAttribute("aria-selected", "true");
+  await expect(ana.getByTestId("tab-buddy")).toHaveAttribute("aria-selected", "true");
   await expect(ana.getByText("Make the coin smaller?")).toBeVisible();
   await ana.getByLabel("Message your buddy").fill("yes");
   await ana.getByRole("button", { name: "Send", exact: true }).click();

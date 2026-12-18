@@ -229,10 +229,10 @@ describe("lobby first run", () => {
 
   it("an empty Board points at the buddy", async () => {
     renderParty({ board: hostOnly(), layout: "phone" });
-    await userEvent.click(screen.getByRole("tab", { name: "Board" }));
+    await userEvent.click(screen.getByTestId("tab-stage"));
     expect(screen.getByText(/No pitches yet/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Tell my buddy an idea" }));
-    expect(screen.getByRole("tab", { name: "Buddy chat" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("tab-buddy")).toHaveAttribute("aria-selected", "true");
   });
 });
 
