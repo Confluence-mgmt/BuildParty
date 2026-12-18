@@ -14,8 +14,8 @@ export interface PartyLink {
   readonly partyId: string;
   /** The current Board (a fresh copy each call). */
   board(): BoardState;
-  /** Sends `buddy-say` from `memberId`'s buddy to that member. */
-  say(memberId: string, text: string): void;
+  /** Sends `buddy-say` from `memberId`'s buddy to that member; `choices` (UI-2, 2 to 4) become quick-reply chips. */
+  say(memberId: string, text: string, choices?: string[]): void;
   /** Runs a Board action as an agent (e.g. addCard for a pitch); accepted ones are saved and broadcast. */
   act(action: ServerActionName, input: unknown): ActionResult;
   /** T-15: a protocol notice to one member's connections, or everyone's (null). */

@@ -99,3 +99,4 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-54-worker-eval.md](T-54-worker-eval.md): T-54: worker eval suite (measure before spending)
 - [T-54c.md](T-54c.md): T-54c: "code decides" reviewer, calibrated on eval data
 - [UI-1-design-system.md](UI-1-design-system.md): UI-1: design system + Party Room shell
+- [UI-2-lobby-chat.md](UI-2-lobby-chat.md): UI-2: invite, lobby, buddy chat
