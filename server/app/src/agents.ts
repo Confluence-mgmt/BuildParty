@@ -555,6 +555,9 @@ export class PartyAgents implements BuddyGateway {
       case "conflict-pick":
       case "conflict-undo":
         return true;
+      case "vote-reveal":
+        // UI-3: the hidden style question (a Board vote session is revealed by the room first).
+        return !!this.realize?.current();
       case "playtest":
         // Without a built game the room keeps the protocol 1/2 behaviour (a logged Board note).
         return !!this.playtest;
@@ -644,6 +647,12 @@ export class PartyAgents implements BuddyGateway {
         if (!r.ok) tell("warn", r.note ?? "That pick did not count.", "not-allowed");
         break;
       }
+      case "vote-reveal": {
+        if (!this.realize) return tell("warn", "There is no vote open right now.", "not-allowed");
+        const r = await this.realize.reveal(memberId);
+        if (!r.ok) tell("warn", r.note ?? "That did not work.", "not-allowed");
+        break;
+      }
       case "conflict-undo": {
         const r = await this.conflicts.undo(memberId, msg.decisionId);
         if (!r.ok) tell("warn", r.note ?? "That did not undo.", "not-allowed");
@@ -673,6 +682,8 @@ export class PartyAgents implements BuddyGateway {
         recommended: open.question.recommended.slice(0, 64),
         deadline: Math.max(0, Math.round(open.deadline)),
         votes,
+        // UI-3: the style vote is hidden until it settles (the room shows each member only their own vote).
+        ...(open.question.step === "artStyle" ? { hidden: true, voted: Object.keys(votes) } : {}),
       };
     }
     if (this.styleOptions) s.styleOptions = this.styleOptions.slice(0, 6);
@@ -823,7 +834,7 @@ export class PartyAgents implements BuddyGateway {
   private onRealizeEvent(e: RealizeEvent): void {
     switch (e.type) {
       case "answer":
-        this.answers.push({ step: e.step, label: e.label.slice(0, 280), how: e.how });
+        this.answers.push({ step: e.step, label: e.label.slice(0, 280), how: e.how, value: e.value.slice(0, 200), counts: Object.fromEntries(Object.entries(e.counts).filter(([k]) => k.length <= 200).slice(0, 12)) });
         if (e.step === "artStyle") this.style = e.label;
         break;
       case "style-options":

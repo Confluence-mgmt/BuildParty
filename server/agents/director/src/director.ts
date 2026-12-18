@@ -5,7 +5,7 @@
 //
 // Everything is re-derived from the Board on each event, so a mode switch,
 // a restart (T-15) or a member leaving just re-runs the same checks.
-import { candidates, linkValues, score } from "@buildparty/board";
+import { candidates, linkValues, openVote, score } from "@buildparty/board";
 import { DIRECTOR, type BoardState, type Card, type CardLink, type PartyMode } from "@buildparty/protocol";
 import { withCost } from "../../../budget/src/registry.ts";
 import {
@@ -117,6 +117,11 @@ export class Director {
     });
   }
 
+  /** UI-3: the Board vote session the Director opened for the current vote (votes stay hidden until it is revealed). */
+  voteSessionId?: string;
+  /** UI-3: the next timed-out wait was the host's skip, not the timer. */
+  private skipped = false;
+
   /** The host (or the leader, in leader mode) ends the current wait now. False if not allowed or nothing to skip. */
   skip(actorId: string): Promise<boolean> {
     // The skip is for the wait the host sees now, not a later one (a model call may be in flight).
@@ -132,6 +137,7 @@ export class Director {
         await this.finish(id);
         return true;
       }
+      this.skipped = true;
       return this.expire(epoch);
     });
   }
@@ -177,12 +183,14 @@ export class Director {
   private lastStatus?: string;
 
   /** The Director's status line on the Board. Only posted when it changes (a status event wakes us again). */
-  private status(text: string, pct?: number): void {
+  private status(text: string, pct?: number, cardIds?: string[]): void {
     const line = clip(text, 280);
-    if (line === this.lastStatus) return;
-    this.lastStatus = line;
+    const key = `${line}\u0000${(cardIds ?? []).join(",")}`;
+    if (key === this.lastStatus) return;
+    this.lastStatus = key;
     const p = pct ?? ({ idle: 0, collect: 10, review: 40, vibes: 30, vote: 60, failed: 90, done: 100 } as Record<Stage, number>)[this.stage];
-    this.act("pushStatus", { agent: DIRECTOR, text: line, pct: p });
+    // UI-3: the cards the Director is working on show its avatar and this line.
+    this.act("pushStatus", { agent: DIRECTOR, text: line, pct: p, ...(cardIds?.length ? { cardIds: cardIds.slice(0, 12) } : {}) });
   }
 
   private addCard(kind: "pitch" | "idea", title: string, oneLine: string, links: CardLink[]): string | undefined {
@@ -253,6 +261,7 @@ export class Director {
     this.timedOut = false;
     this.mode = s.party.mode;
     this.voteIds = [];
+    this.voteSessionId = undefined;
     this.round = 1;
     this.baseId = undefined;
     this.remixing = this.o.remix?.();
@@ -326,6 +335,7 @@ export class Director {
     if (pitches.length === 1) return this.finish(pitches[0].id);
 
     const ins = pitches.map((c) => this.pitchIn(c));
+    this.status(`Merging ${pitches.length} pitches…`, 30, pitches.map((c) => c.id));
     let plan = null;
     if (this.o.model) {
       try {
@@ -388,8 +398,46 @@ export class Director {
     this.voteIds = ids;
     this.round = round;
     this.arm(this.timeouts.voteMs);
+    this.startSession("pitches", ids);
     const titles = ids.map((id) => this.card(id)?.title ?? id);
-    this.status(`${round > 1 ? "Runoff! " : ""}Vote: +1 the game you want (${titles.join(" / ")}).`);
+    this.status(`${round > 1 ? "Runoff! " : ""}Vote: pick the game you want (${titles.join(" / ")}). Votes show at the reveal.`, undefined, ids);
+  }
+
+  /**
+   * UI-3: a hidden, timed vote session on the Board over these cards (one
+   * pick each). It ends on the Director's own wait (timer), when everyone is
+   * done, or when the host reveals; then the same tally runs. A session the
+   * Board already has open over the same cards (a restart) is reused.
+   */
+  private startSession(kind: "pitches" | "vibes", ids: string[]): void {
+    const open = openVote(this.board());
+    if (open && open.options.length === ids.length && ids.every((id) => open.options.includes(id))) {
+      this.voteSessionId = open.id;
+      return;
+    }
+    if (open) this.act("endVote", { endedBy: "host" });
+    const seconds = Math.max(5, Math.min(3600, Math.round(this.timeouts.voteMs / 1000)));
+    const r = this.act("startVote", { kind, options: ids, perPersonVotes: 1, seconds, now: Date.now() });
+    const e = r.ok ? r.events.find((x) => x.type === "vote-started") : undefined;
+    this.voteSessionId = e && e.type === "vote-started" ? e.sessionId : undefined;
+  }
+
+  /**
+   * UI-3: is the vote over? With a session: once it is revealed (a timeout
+   * or the host's skip reveals it first). Without one (older saved parties):
+   * once everyone connected voted, as before.
+   */
+  private voteOver(ids: string[], s = this.board()): boolean {
+    const vs = s.vote;
+    if (this.voteSessionId && vs && vs.id === this.voteSessionId) {
+      if (vs.status === "open" && this.timedOut) {
+        this.act("endVote", { endedBy: this.skipped ? "host" : "timer" });
+        this.skipped = false;
+        return true;
+      }
+      return vs.status === "revealed";
+    }
+    return this.votedAll(ids, this.connectedIds(s), s) || this.timedOut;
   }
 
   private votedAll(ids: string[], voters: string[], s = this.board()): boolean {
@@ -398,9 +446,9 @@ export class Director {
   }
 
   private async groupVote(): Promise<void> {
-    const s = this.board();
-    if (!this.votedAll(this.voteIds, this.connectedIds(s), s) && !this.timedOut) return;
+    if (!this.voteOver(this.voteIds)) return;
     this.timedOut = false;
+    this.skipped = false;
     const r = this.act("tally", { cardIds: this.voteIds, round: this.round });
     if (!r.ok) return this.finish(this.voteIds[0]);
     const e = r.events.find((x) => x.type === "tally");
@@ -426,10 +474,14 @@ export class Director {
   // ------------------------------------------------------------ inspire us
 
   private async vibesVote(): Promise<void> {
-    const s = this.board();
-    const vibes = s.cards.filter(isVibe);
-    if (!this.votedAll(vibes.map((c) => c.id), this.connectedIds(s), s) && !this.timedOut) return;
+    let s = this.board();
+    const vibeIds = s.cards.filter(isVibe).map((c) => c.id);
+    if (!this.voteSessionId && vibeIds.length) this.startSession("vibes", vibeIds);
+    if (!this.voteOver(vibeIds)) return;
     this.timedOut = false;
+    this.skipped = false;
+    s = this.board();
+    const vibes = s.cards.filter(isVibe);
     // Same rules as the Board's tally for a round-2 tie: most votes, then the host's +1, then board order.
     const best = Math.max(...vibes.map(score));
     const tied = vibes.filter((c) => score(c) === best);

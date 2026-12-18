@@ -1,5 +1,5 @@
 // Shapes the buddy shares with the party server (T-10) and the wiring (T-15).
-import type { ActionResult, BoardEvent } from "@buildparty/board";
+import { boardView, type ActionResult, type BoardEvent } from "@buildparty/board";
 import type { BoardState, CardLink } from "@buildparty/protocol";
 
 export type { ActionResult, BoardEvent, BoardState };
@@ -71,7 +71,8 @@ export interface BuddyGateway {
 /** A BoardPort over T-10's PartyLink. */
 export function portFromLink(link: PartyLink): BoardPort {
   return {
-    state: () => link.board(),
+    // UI-3: while a vote is open, buddies see no one's picks (not even their own friend's), so no narration leaks them.
+    state: () => boardView(link.board()),
     apply: (a) => link.act(a.type, a.input),
     say: (memberId, _buddyName, text) => link.say(memberId, text),
   };

@@ -25,6 +25,8 @@ const ACTIONS: Record<string, (s: BoardState, input: any) => ActionResult> = {
   startPhase: board.startPhase,
   setConnected: board.setConnected,
   pushStatus: board.pushStatus,
+  startVote: board.startVote,
+  endVote: board.endVote,
 };
 
 /** Timers that only fire when the test says so. */
