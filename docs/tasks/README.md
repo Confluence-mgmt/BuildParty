@@ -44,6 +44,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-15b-director-handoff.md](T-15b-director-handoff.md): T-15b: Director hand-off fixes
 - [T-15c-apt-flake.md](T-15c-apt-flake.md): T-15c: fix the CI apt 403 flake
 - [T-15d-reload-ci-flake.md](T-15d-reload-ci-flake.md): T-15d: fix the flaky real-Godot checks blocking main
+- [T-15e-ci-speed.md](T-15e-ci-speed.md): T-15e: make CI fast and stop wasted runs
 - [T-16-feedback.md](T-16-feedback.md): T-16: playtest feedback loop and version rollback
 - [T-17-deploy-readiness.md](T-17-deploy-readiness.md): T-17: Deploy readiness (Docker image, compose, deploy workflow)
 - [T-18-netcode.md](T-18-netcode.md): T-18: game netcode foundation (Net autoload + multiplayer smoke)
@@ -74,6 +75,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-32c-budget-gaps.md](T-32c-budget-gaps.md): T-32c: budget accounting gaps (follow-up to T-32b)
 - [T-33-m4-e2e.md](T-33-m4-e2e.md): T-33: M4 integration: publish, discover, remix, republish
 - [T-34-engine-adapter.md](T-34-engine-adapter.md): T-34: engine adapter interface (Godot first, no behaviour change)
+- [T-35-roblox-toolchain.md](T-35-roblox-toolchain.md): T-35: Roblox toolchain, smoke place and RobloxAdapter
 - [T-39-observability.md](T-39-observability.md): T-39: observability
 - [T-40-backups.md](T-40-backups.md): T-40: backups + restore drill
 - [T-41-rate-limits.md](T-41-rate-limits.md): T-41: rate-limit and abuse audit across all routes
@@ -89,3 +91,4 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-52b-licence-enforcement.md](T-52b-licence-enforcement.md): T-52b: licence enforcement at publish and remix + bring your own assets
 - [T-54-worker-eval.md](T-54-worker-eval.md): T-54: worker eval suite (measure before spending)
 - [T-54c.md](T-54c.md): T-54c: "code decides" reviewer, calibrated on eval data
+- [UI-1-design-system.md](UI-1-design-system.md): UI-1: design system + Party Room shell
