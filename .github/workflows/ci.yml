@@ -16,6 +16,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # T-49b: the docs check on its own (index links, order, generated
+  # PROGRESS.md), no Godot or Docker, so a docs conflict or a missing index
+  # line shows red in about a minute instead of after the full ci run. It
+  # feeds the `ci` gate (every job does), and make test runs it too.
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: make docs-check
+      - run: python3 -m unittest tests.test_docs tests.test_docs_process -v
+
   lint:
     name: lint
     runs-on: ubuntu-latest
@@ -506,7 +525,7 @@ jobs:
     name: ci
     if: always()
     # yamllint disable-line rule:line-length
-    needs: [lint, test, games, godot-import, godot-test, web-export, screenshot, check-local, image, party-e2e, world-e2e, remix-e2e]
+    needs: [docs, lint, test, games, godot-import, godot-test, web-export, screenshot, check-local, image, party-e2e, world-e2e, remix-e2e]
     runs-on: ubuntu-latest
     steps:
       - name: All gates passed
