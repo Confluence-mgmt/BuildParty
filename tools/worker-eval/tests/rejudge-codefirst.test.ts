@@ -47,3 +47,18 @@ test("rejudge finds the gates' bundles and scores the code-first verdict against
   const a = codeFirstAgreement(rows);
   assert.deepEqual([a.tp, a.fp, a.fn, a.tn, a.precision, a.recall], [1, 0, 0, 1, 1, 1]);
 });
+
+test("a bundle that will not load or a judge without a verdict is reported and left out of the agreement", async () => {
+  const run = mkdtempSync(join(tmpdir(), "bp-eval-cf-bad-"));
+  attempt(run, "broken", 1, { colours: [["#1c2138", 1]], verifier: true });
+  writeFileSync(join(run, "broken", "harness", "attempt-1", "gates", "bundle.json"), JSON.stringify({ version: 1 }));
+  attempt(run, "nojudge", 1, { colours: [["#1c2138", 0.8], ["#ff8c1a", 0.2]], verifier: true });
+  const judge = new RecordedJudge(() => {
+    throw new Error("refused");
+  });
+  const rows = await codeFirstRows(findBundles(run), judge, { decide, loadBundle });
+  assert.deepEqual(rows.map((r) => `${r.task}:${!!r.error}`), ["broken:true", "nojudge:true"]);
+  assert.match(rows[0].error!, /bundle did not load/);
+  assert.match(rows[1].error!, /^The reviewer gave no verdict/);
+  assert.equal(codeFirstAgreement(rows).n, 0);
+});
