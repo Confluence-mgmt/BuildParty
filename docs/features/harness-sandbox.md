@@ -46,7 +46,13 @@ Where this box cannot be built, real workers refuse to start.
   `harness run` with real models exits 3 when not (also with
   `--allow-unisolated` under `BP_WORKERS=real` or `NODE_ENV=production`).
   `--fake` runs need nothing.
-- Without isolation and without `requireIsolation` (dev only), it falls back
+- Since T-26g ([0026g](../decisions/0026g-sandbox-env-network.md)),
+  `runSandboxed` itself throws for a filesystem run it cannot jail whenever
+  `realWorkers()` is true, so the gates and e2e CLIs' `--allow-unisolated`
+  and T-47's party wiring cannot bypass the refusal. The env a worker run
+  gets is applied only after the jail's uid drop, and `BASH_ENV`, `LD_*`,
+  `ENV`, `GCONV_PATH` and other shell or loader hooks are refused.
+- Without isolation and without `requireIsolation` (dev only, never with real workers), it falls back
   to `confine.sh` (read-only mounts) or no confinement, with a WARNING line
   in the run log. Every run's log line says `isolation=uid|userns|readonly|none`.
 
