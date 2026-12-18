@@ -1,4 +1,4 @@
-.PHONY: check docs-check docs-fix lint strings-check test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test world-e2e live-world-live licenses-test obs-test backup-test remix-e2e remix-live engines-test roblox-test worker-eval-test worker-eval reviewer-rejudge
+.PHONY: check docs-check docs-fix lint strings-check test sandbox-test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test world-e2e live-world-live licenses-test obs-test backup-test remix-e2e remix-live engines-test roblox-test worker-eval-test worker-eval reviewer-rejudge
 
 check: docs-check lint test roblox-test
 
@@ -25,7 +25,7 @@ lint: strings-check
 strings-check:
 	python3 tools/strings/check.py
 
-test: licenses-test packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test gallery-test safety-test remix-test budget-test obs-test backup-test engines-test
+test: licenses-test packages-test web-test auth-test sandbox-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test gallery-test safety-test remix-test budget-test obs-test backup-test engines-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
@@ -43,6 +43,14 @@ mp-test:
 	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd tests/mp && npx playwright install --with-deps chromium >/dev/null; fi
 	GODOT=$$(scripts/ci/install-godot.sh) node tests/mp/web_check.mjs build/ci/mp-smoke/web games/mp-smoke build/ci/mp-smoke/web-check
 	@if [ "$$CI" = "true" ]; then scripts/ci/mp-shots.sh build/ci/mp-smoke; fi
+
+# T-26c launcher for party code (server/sandbox): typecheck, unit tests, then
+# real Godot: from inside an import, an export and a game server, a probe
+# script reaches none of the app's secrets; a fork bomb and a memory hog die.
+sandbox-test:
+	cd server/sandbox && npm ci --no-audit --no-fund --loglevel=error
+	cd server/sandbox && npm run typecheck && npm test
+	cd server/sandbox && GODOT=$$(../../scripts/ci/install-godot.sh --templates) npm run test:godot
 
 # T-22 game server manager (server/gamehost): typecheck, tests with a fake game
 # server (start, connect, idle stop, crash and restart, caps, two parties

@@ -104,11 +104,12 @@ func _write() -> void:
 	for p in _players():
 		players[p.display_name] = {
 			"peer": String(p.name), "pos": [p.position.x, p.position.y], "vel": [p.velocity.x, p.velocity.y],
-			"coins": p.coins, "hearts": p.hearts,
+			"coins": p.coins, "hearts": p.hearts, "member": p.member_id,
 		}
 	var data := {
 		"t": Time.get_ticks_msec(), "pid": OS.get_process_id(), "mode": Net.mode(), "me": Net.my_id(),
 		"version": Reload.version(), "overlay": Reload.overlay_text(), "players": players,
+		"net": Net.status() if Net.has_method("status") else {},
 	}
 	var f := FileAccess.open(_out + ".tmp", FileAccess.WRITE)
 	if f == null:

@@ -97,6 +97,8 @@ CREATE TABLE IF NOT EXISTS gallery_plays (
   viewer TEXT NOT NULL,
   PRIMARY KEY (slug, day, viewer)
 );
+-- UI-6: "friends played" looks plays up by viewer.
+CREATE INDEX IF NOT EXISTS gallery_plays_viewer ON gallery_plays (viewer);
 `;
 
 interface Row {
@@ -327,6 +329,32 @@ export class GalleryStore {
     const order = q.sort === "plays" ? "plays DESC, published_at DESC" : "published_at DESC";
     const rows = this.sqlite.prepare(`SELECT * FROM gallery_games WHERE ${where.join(" AND ")} ORDER BY ${order}`).all(...args) as Row[];
     return rows.map(fromRow);
+  }
+
+  /**
+   * UI-6: how many of this account's friends played each game (distinct accounts, any day).
+   * Friends = other accounts linked to a seat in any party this account has a seat in
+   * (T-27's account_members, on the same database). Read-only; an empty map when the
+   * accounts table is not there (a gallery without accounts).
+   */
+  friendsPlayed(accountId: string): Map<string, number> {
+    const out = new Map<string, number>();
+    try {
+      const rows = this.sqlite
+        .prepare(
+          `SELECT p.slug AS slug, COUNT(DISTINCT p.viewer) AS n FROM gallery_plays p
+           WHERE p.viewer IN (
+             SELECT 'a:' || f.account_id FROM account_members f
+             WHERE f.party_id IN (SELECT m.party_id FROM account_members m WHERE m.account_id = ?) AND f.account_id <> ?
+           )
+           GROUP BY p.slug`,
+        )
+        .all(accountId, accountId) as { slug: string; n: number }[];
+      for (const r of rows) out.set(r.slug, r.n);
+    } catch (e) {
+      if (!/no such table/i.test(String(e))) throw e;
+    }
+    return out;
   }
 
   /** Genres of public games, for the filter chips. */
