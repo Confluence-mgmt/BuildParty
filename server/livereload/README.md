@@ -49,8 +49,11 @@ one. Live patch (speed 200 to 400, places and coins kept), a late joiner and
 a failed download (both catch up), a crash restart (live patches loaded
 again, once), restart path (an autoload change: new process, state
 restored, clients back on the new build), a broken patch (rolled back, world
-untouched, failure logged) and a restart to a build that crashes (the old
-build comes back from the snapshot with the same token). Outputs in
+untouched, failure logged), a restart to a build that never listens and
+one to a build that listens then dies (T-20c: both not ok, the old build
+comes back from the snapshot with the same token). `tests/restart.test.ts`
+(no Godot) checks when a restart counts as back: readiness plus a settle
+window (decision 0020c), with a mocked host and the real merge queue. Outputs in
 `build/livereload/`: `timings.json`, `shots/` (the late friend renders under
 Xvfb), logs, notices.
 

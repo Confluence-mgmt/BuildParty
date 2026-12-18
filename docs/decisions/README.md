@@ -25,6 +25,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0019-kit-contract.md](0019-kit-contract.md): 0019: Multiplayer game kits and their contract
 - [0020-hot-reload.md](0020-hot-reload.md): 0020: Hot reload into the live world
 - [0020b-live-wiring.md](0020b-live-wiring.md): 0020b: Hot reload wired into the party server
+- [0020c-restart-readiness.md](0020c-restart-readiness.md): 0020c: A restart counts only when the world is truly back
 - [0021-callouts.md](0021-callouts.md): 0021: Call-outs from the live world (T-21)
 - [0022-game-hosting.md](0022-game-hosting.md): 0022: Game world hosting (one game server per party)
 - [0023-merge-queue.md](0023-merge-queue.md): 0023: Live merge queue for many lanes
@@ -35,6 +36,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0025-asset-router.md](0025-asset-router.md): 0025: Asset router for 2D images (T-25)
 - [0026-live-world-e2e.md](0026-live-world-e2e.md): 0026: Three friends build live (M3 integration)
 - [0026b-game-secrets.md](0026b-game-secrets.md): 0026b: party game code never sees the app's secrets
+- [0026d-build-origin.md](0026d-build-origin.md): 0026d: the server owns the export preset; party builds never run on the app origin
 - [0027-m4-keep-share-remix.md](0027-m4-keep-share-remix.md): Decision: M4 identity, game storage and sharing (made by orchestrator, reversible)
 - [0028-game-store.md](0028-game-store.md): 0028: game store, builds and export (T-28)
 - [0029-gallery.md](0029-gallery.md): 0029: gallery, publishing and recipes (T-29)

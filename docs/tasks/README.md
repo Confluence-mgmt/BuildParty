@@ -51,6 +51,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-19-kits.md](T-19-kits.md): T-19: multiplayer genre kits
 - [T-20-hot-reload.md](T-20-hot-reload.md): T-20: hot reload into the live world
 - [T-20b-live-wiring.md](T-20b-live-wiring.md): T-20b: wire hot reload into the party server and players' worlds
+- [T-20c-restart-readiness.md](T-20c-restart-readiness.md): T-20c: a build that starts and then crashes is never announced live
 - [T-21-callouts.md](T-21-callouts.md): T-21: call-outs ("that's not how I imagined it")
 - [T-22-gamehost.md](T-22-gamehost.md): T-22: game server manager + hosting adapters
 - [T-23-merge-queue.md](T-23-merge-queue.md): T-23: live merge queue for many lanes at once
@@ -62,6 +63,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-25-assets.md](T-25-assets.md): T-25: asset router (2D first) and real style frames
 - [T-26-world-e2e.md](T-26-world-e2e.md): T-26: M3 integration: three friends build live, end to end
 - [T-26b-secrets.md](T-26b-secrets.md): T-26b: game processes never see app secrets, plus four small fixes
+- [T-26d-export-presets.md](T-26d-export-presets.md): T-26d: server-owned export presets and a sandboxed build origin
 - [T-27-accounts.md](T-27-accounts.md): T-27: accounts (passkeys) + claiming guest identities
 - [T-27b-deploy-safe-origin.md](T-27b-deploy-safe-origin.md): T-27b: deploy-safe origin for accounts
 - [T-28-game-store.md](T-28-game-store.md): T-28: game store (one git repo per game) + export

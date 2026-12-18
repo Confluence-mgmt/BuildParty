@@ -1015,6 +1015,66 @@ T-20b (T-20b PR): M3 wave 4b: hot reload wired into the party server ([task](tas
   live patches in `Reload._init`, not `_ready` (Godot loads the main scene
   before any autoload's `_ready`).
 
+<!-- docs/progress/T-20c.md -->
+
+## T-20c: a build that starts and then crashes is never announced live
+
+### Done
+
+T-20c (T-20c PR) closes Gap D and Gap E of the PR 89 / PR 91 spot-check. A
+hot-reload restart is ok, and its new base committed, only when the new build
+is ready (host running with no crash restart, its Reload status on the new
+base, snapshot restored) and stays healthy for a settle window
+(`restartSettleMs`, 3 s). A host that merely says "running" is a failed
+restart: `ok: false` with the reason, the old base comes back from the same
+snapshot, nothing is committed, and the merge queue settles the change
+`failed` (no live announcement, no rework offer to the losing lane).
+Decision [0020c](decisions/0020c-restart-readiness.md), page
+[hot-reload](features/hot-reload.md).
+
+- Tests first: `server/livereload/tests/restart.test.ts` (no Godot) was red on
+  the old code in all 6 cases (mocked host "running" with no readiness answer,
+  death and hang inside the settle window, healthy, a player who never comes
+  back, the real merge queue plus Director with LiveReload as its live target).
+- New real-Godot test with the fixture `server/livereload/tests/godot/fixtures/listens_then_dies.gd`
+  (the world server quits about 1 s after it listens). T-15d's never-listens
+  build stays.
+- The fixed `closes <= 3` log check is now a budget of 10 closing-peer lines
+  per ended connection (`dropped`, `refused peer` or `player N left`, within
+  40 log lines). This closes T-15d's open item "more than 3 sends to closing
+  peers". In 19 runs the suite never logged a `dropped` or `refused peer`
+  line: every closing-peer line came from a client leaving (the first version
+  of the check, counting only those two, failed 2 of 13 runs on exactly that).
+
+### Runs (4-core box, Godot 4.6.3 under Xvfb, whole real-Godot suite each time)
+
+| Set | Runs | Whole suite | New "listens, then dies" test | Its time (restart to rolled back) |
+|---|---|---|---|---|
+| Idle, first check | 10 | 9 of 10 green (1 red: closing-peer check, see Done) | 10 of 10 | 1.4 to 1.7 s |
+| 6 busy loops, first check | 3 | 2 of 3 green (same) | 3 of 3 | 5.0 to 7.8 s |
+| Idle, final check | 3 | 3 of 3 green | 3 of 3 | 1.6 s |
+| 6 busy loops, final check | 3 | 3 of 3 green | 3 of 3 | 2.8 to 6.3 s |
+
+Closing-peer lines with the final check: 0 to 3 per suite, for 11 ended
+connections each run. The restart test's other paths kept their times
+(restart about 4 s plus the 3 s settle window).
+
+### Open
+
+- **Clients that followed the dying build are stranded (games/_shared/reload).**
+  A restart tells clients to move to the new base before it is known to stay
+  up. Clients that reach the dying build while it runs are then left on its
+  base: with that base's client build they wait on a world that went back
+  (no reconnect, because they never saw its version); without it they show
+  "a new version of this game is out: restart it". The test re-joins them, as
+  a friend would. Fix idea: a client that moved for a restart keeps trying to
+  reconnect, and follows the server's base back (`_version` with an older
+  base), or the server tells clients about the new base only after the
+  settle window. Not in this task's files (net.gd and reload.gd were off limits).
+- A build that dies after the restart counted as back (settled, and every
+  player back or the timeout over) is the game host's crash restart, not a
+  failed reload; a "reverted" settle that reopens a decision is not built.
+
 <!-- docs/progress/T-21.md -->
 
 ## T-21: call-outs ("that's not how I imagined it")
@@ -1415,6 +1475,54 @@ root `.git` (worktree pointer) is allowed by the check; nothing can load from it
    runs `scripts/ci/export-web.sh` on worker-written games with the full
    env and no editor-code check: route it through `godotEnv()` and
    `checkPartyProject()`.
+
+<!-- docs/progress/T-26d.md -->
+
+## T-26d: server-owned export presets and a sandboxed build origin
+
+### Done
+
+Fixes the 3 HIGH findings of the PR 67/68 spot-check
+(`/mnt/project-files/build-process/spot-checks/pr67-pr68.md`, findings 1, 2,
+3, 5a, 6; [task](tasks/T-26d-export-presets.md),
+[decision 0026d](decisions/0026d-build-origin.md),
+[feature page](features/live-world.md)).
+
+- Every web export uses the server's own Web preset
+  (`server/engines/godot/presets/web.ts`); party presets naming templates,
+  shells, head includes or PWA files are refused. The zip-slip and HTML-shell
+  attacks are reproduced in a control run and shown gone
+  (`server/app/tests/godot/export-presets.test.ts`, real Godot; `make live-world-test`
+  now installs the Web templates).
+- The live world exports through `exportWeb()` (one hardened path, one at a time);
+  `.godot/` never reaches an export, so a symlink a running world plants in its cache is never copied, and the
+  editor-code check refuses any other symlink (test for the gap T-45 found in desktop exports).
+- `/party-worlds/*`, `/play/*` (gallery or not) and `/worlds/*` carry the
+  sandbox CSP + CORS (`BUILD_HEADERS`, now `server/gallery/src/build-headers.ts`).
+  World settings ride in the URL fragment (kits read `#`, then `?`); call-outs go
+  to the opener. `bp_session` is SameSite=Strict.
+- Found while testing: Colyseus answered every app response with the caller's
+  Origin plus `Allow-Credentials: true`; now `*` without credentials (server.ts).
+
+### Follow-ups
+
+- T-26c: put `sandbox.runGodot` inside `exportWeb()` (server/engines/godot/webexport.ts); both export
+  paths then get it. Findings 4 and 5b are yours.
+- `livereload/src/pack.ts` still exports patches with the party's file plus the
+  `bp-patch` preset. A pack export reads no template or shell, but replacing the
+  file with only `bp-patch` would be tidier (livereload owner).
+- Old party games keep their old kit addons (query-string readers): the server
+  link is now a fragment, so a party game made before this PR needs its
+  `addons/bp_kit`, `bp_reload`, `bp_callout` refreshed from `games/_kits`. None
+  exist outside tests (not hosted yet).
+- Builds on an opaque origin have no persistent `user://`.
+- Parked in launch.md: a separate domain for builds.
+- `bp_session` is Strict: OAuth linking keeps the session that started the flow
+  by its state (one flow per session, 503 when 10,000 are in progress).
+- When builds move to their own domain, callout.gd and net.gd must post to the
+  app's origin by name (they use `location.origin` today).
+- OAuth linking entries are keyed by session only (Discord is the only
+  provider). A second provider must key them by session and provider.
 
 <!-- docs/progress/T-27.md -->
 
@@ -2344,7 +2452,7 @@ after this PR merges, then its row in `docs/worker-eval-results.md`.
 
 ## T-54c: "code decides" reviewer, calibrated on eval data
 
-### In progress (part 1: modules, not wired)
+### Done (part 1, PR 78)
 
 [Task](tasks/T-54c.md), decision [0054c](decisions/0054c-code-first-reviewer.md), feature page [gates](features/gates.md).
 
@@ -2357,15 +2465,23 @@ after this PR merges, then its row in `docs/worker-eval-results.md`.
 - 12 stored fixture bundles with labels give their expected verdicts
   (mocked reviewer). This is a plumbing check, not calibration.
 
-### Next (part 2)
+### In progress (part 2: wired, opt-in)
 
-- After T-34 merges, swap the `this.gates.reviewer.review` call in
-  `server/gates/src/pipeline.ts` for `decide()`. Pass demo results, frames
-  with sources, errors, and T-47's mutant result.
-- Calibrate with T-54's `make reviewer-rejudge` until precision and recall
-  are at least 0.85 (under about $15), recorded in
-  `docs/worker-eval-results.md`. Replace the batch 6 table in the feature
-  page with the per-task list from the bundles.
+- `GatePipeline` takes an optional `judge`; with one the reviewer gate is
+  `decide()`. The studio CLI and live e2e studio pass it when
+  `BP_REVIEWER=code-first` (default: classic reviewer until calibrated).
+- `src/evidence.ts` builds the verdict input from the gates (frames with
+  sources, demo results, probes, findings, errors) and every gate run
+  that reaches the reviewer stores an unlabelled `bundle.json` next to `gates.json` for re-judging.
+- Dry tests: `tests/pipeline-codefirst.test.ts` (7, recorded judge, $0).
+
+### Next
+
+- Calibrate with T-54's `make reviewer-rejudge` once its sweep has
+  bundles, until precision and recall are at least 0.85 (under about $15),
+  recorded in `docs/worker-eval-results.md`; then make code-first the
+  default. Replace the batch 6 table in the feature page with the per-task
+  list from the bundles. T-47 passes its mutant result into the input.
 
 <!-- docs/progress/UI-1.md -->
 
