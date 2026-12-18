@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { useParams } from "react-router";
 import type { ClientMessage } from "@buildparty/protocol";
 import type { Connect, PartyLink } from "../net/connection";
 import { initialView, reducePartyView } from "../lib/partyState";
 import { loadSeat, saveSeat, type Seat } from "../lib/seat";
-import { PartyScreen, type Layout } from "./PartyScreen";
+import { PartyScreen } from "./PartyScreen";
+import { useLayout, type Layout } from "../shell/useLayout";
 import { httpWorldsApi } from "../net/worlds";
 import { httpPartyLevelApi } from "../net/safety";
 import { httpCalloutsApi } from "../net/callouts";
@@ -16,20 +17,7 @@ import { httpAccountApi } from "../net/account";
 
 const remixApi = httpRemixApi();
 
-const DESKTOP = "(min-width: 900px)";
 const TYPING_TIMEOUT_MS = 20_000;
-
-function useLayout(): Layout {
-  const desktop = useSyncExternalStore(
-    (cb) => {
-      const mq = window.matchMedia?.(DESKTOP);
-      mq?.addEventListener("change", cb);
-      return () => mq?.removeEventListener("change", cb);
-    },
-    () => window.matchMedia?.(DESKTOP).matches ?? false,
-  );
-  return desktop ? "desktop" : "phone";
-}
 
 /** /party/:id: connects with this tab's seat and renders the lobby. */
 export function PartyPage({ connect }: { connect: Connect }) {
