@@ -45,5 +45,5 @@ export function keysFor(placeVar: typeof PLACE_ID | typeof TEST_PLACE_ID, env: E
 /** Plain words for a feature that is off. */
 export function offReason(feature: string, r: Extract<KeysResult, { on: false }>): string {
   const parts = [r.missing.length ? `missing ${r.missing.join(", ")}` : "", r.invalid.length ? `${r.invalid.join(", ")} ${r.invalid.length > 1 ? "are" : "is"} not valid (ids: whole numbers; key: printable characters, no spaces)` : ""].filter(Boolean);
-  return `${feature} is off: ${parts.join("; ")} (docs/launch.md, Needs Mike).`;
+  return `${feature} is off: ${parts.join("; ")} (the launch checklist, Needs Mike).`;
 }
