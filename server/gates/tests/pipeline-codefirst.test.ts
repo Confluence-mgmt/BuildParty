@@ -108,6 +108,17 @@ test("an evidence bundle is stored next to the gate report and re-loads (classic
   assert.match(readFileSync(join(g.out, "bundle.json"), "utf8"), /"version": 1/);
 });
 
+test("a frame outside the gate folder is copied into the bundle, order kept", async () => {
+  const { writeBundle } = await import("../src/evidence.ts");
+  const g = baseGame();
+  mkdirSync(g.out, { recursive: true });
+  const inside = writeFrame(join(g.out, "a.png"), bands(ON_PALETTE));
+  const outside = writeFrame(join(g.root, "elsewhere.png"), bands(ON_PALETTE));
+  writeBundle(g.out, "x", { task: "t", acceptance: ["a"], errors: [], frames: [{ path: outside, label: "o", source: "play" }, { path: inside, label: "i", source: "play" }] });
+  const b = loadBundle(g.out);
+  assert.deepEqual(b.bundle.frames.map((f) => f.file), ["bundle-frames/1-elsewhere.png", "a.png"]);
+});
+
 test("framesOf labels demo shots, sheets and play shots", () => {
   const play = report(join(baseGame().out, "p"));
   const demo = { ...play, demo: { ok: true, file: "x", passed: 1, failed: 0, results: [{ index: 0, label: "jumps", ok: true, detail: "-120" }], durationMs: 1000, frames: 30, screenshots: ["/d/a.png", "/d/sheet.png"], sequence: "/d/sheet.png", inputs: "" } };

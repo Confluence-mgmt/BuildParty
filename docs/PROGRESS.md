@@ -2128,7 +2128,7 @@ T-52b ([PR 85](https://github.com/Confluence-mgmt/BuildParty/pull/85)): M7: lice
   `BP_REVIEWER=code-first` (default: classic reviewer until calibrated).
 - `src/evidence.ts` builds the verdict input from the gates (frames with
   sources, demo results, probes, findings, errors) and every gate run
-  stores an unlabelled `bundle.json` next to `gates.json` for re-judging.
+  that reaches the reviewer stores an unlabelled `bundle.json` next to `gates.json` for re-judging.
 - Dry tests: `tests/pipeline-codefirst.test.ts` (7, recorded judge, $0).
 
 ### Next

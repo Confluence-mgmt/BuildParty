@@ -1,8 +1,8 @@
 // T-54c part 2: turn what the gates measured into the code-first verdict's
 // input (src/verdict.ts), and store it as an evidence bundle next to the gate
 // report so a sweep can re-judge it later (src/rejudge.ts, `make reviewer-rejudge`).
-import { writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { basename, isAbsolute, join, relative, sep } from "node:path";
 import type { GateInput } from "../../harness/src/types.ts";
 import type { Bundle } from "./rejudge.ts";
 import type { DemoReport, PlaytestReport } from "./types.ts";
@@ -60,12 +60,20 @@ export function verdictInputFor(s: EvidenceSources): VerdictInput {
 /**
  * Write `bundle.json` (format: docs/features/gates.md "Evidence bundles") into
  * the gate's out folder, frames relative to it. No label: the sweep adds the
- * hidden verifier's result before re-judging. Frames outside the folder are left out.
+ * hidden verifier's result before re-judging. Frames outside the folder are copied in.
  */
 export function writeBundle(outDir: string, id: string, v: VerdictInput): string {
-  const frames = v.frames
-    .map((f) => ({ file: relative(outDir, f.path), label: f.label, source: f.source }))
-    .filter((f) => f.file && !f.file.startsWith("..") && !f.file.startsWith("/"));
+  // Keep every frame, in order (evidence ids F1..Fn follow it): one outside the folder is copied in.
+  const frames = v.frames.map((f, i) => {
+    let file = relative(outDir, f.path);
+    if (!file || isAbsolute(file) || file.split(sep)[0] === "..") {
+      const dir = join(outDir, "bundle-frames");
+      mkdirSync(dir, { recursive: true });
+      file = join("bundle-frames", `${i + 1}-${basename(f.path)}`);
+      if (existsSync(f.path)) copyFileSync(f.path, join(outDir, file));
+    }
+    return { file, label: f.label, source: f.source };
+  });
   const { frames: _f, ...rest } = v;
   const bundle: Bundle = { version: 1, id, ...rest, acceptance: v.acceptance, frames };
   const file = join(outDir, "bundle.json");

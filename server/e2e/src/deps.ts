@@ -33,13 +33,15 @@ export function liveDeps(opts: { quick?: boolean; allowUnisolated?: boolean } = 
     }
     return checks;
   };
+  // T-54c: resolved once, so a bad BP_REVIEWER fails before any paid step.
+  const judge = codeFirstJudge();
   return {
     model: new ClaudeModel(),
     baseline: liveBaseline(opts),
     harness: async (c: HarnessCall) => {
       const checks = ready(c.gameDir);
       // T-54c: BP_REVIEWER=code-first swaps the classic reviewer for the code-first verdict.
-      const gates = new GatePipeline({ build: checks, playtest: playtesterOf(engine, checks), reviewer: new ClaudeReviewer(), judge: codeFirstJudge() });
+      const gates = new GatePipeline({ build: checks, playtest: playtesterOf(engine, checks), reviewer: new ClaudeReviewer(), judge });
       return runHarness(
         { gameDir: c.gameDir, task: c.task, taskId: c.taskId, mechanic: c.mechanic, acceptance: c.acceptance, maxAttempts: c.attempts, caps: c.caps, artifactsDir: c.artifactsDir },
         { lead: new ClaudeLead(), worker: new ClaudeWorker(), judge: new ClaudeJudge(), checks, gates },
