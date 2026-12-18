@@ -20,7 +20,9 @@ import { ACCEPTANCE, CHANGES, obbyGame, TASK } from "../roblox-changes.ts";
 const GATES = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const CLI = join(GATES, "src/cli.ts");
 const runtime = (process.env.BP_ENGINE_RUNTIME ?? "").split(",").includes("roblox");
-const allowUnisolated = process.env.BP_ALLOW_UNISOLATED === "1";
+// Like the engines' Roblox toolchain tests: the CI runner has no unprivileged namespaces, and the
+// sandbox itself is tested in server/harness and server/engines; these tests are about the gates.
+const allowUnisolated = true;
 
 describe("Roblox gates on the real tools", { skip: !runtime && "set BP_ENGINE_RUNTIME=roblox (make roblox-test)" }, () => {
   const engine = () => getEngine("roblox");
