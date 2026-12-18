@@ -101,3 +101,6 @@ function onServer(view: PartyView, msg: ServerMessage): PartyView {
       return view;
   }
 }
+
+// UI-1: seat colours come from the party state (a member's seat is their place in the party).
+export { SEAT_COLOURS, SEAT_COLOUR_NAMES, seatColour, seatColourOf, seatIndexOf } from "./seatColour";

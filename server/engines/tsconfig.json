@@ -10,5 +10,5 @@
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["*.ts", "godot", "tests"]
+  "include": ["*.ts", "godot", "roblox", "tests"]
 }

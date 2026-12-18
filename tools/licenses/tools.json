@@ -30,35 +30,40 @@
       "license": "MPL-2.0",
       "url": "https://github.com/rojo-rbx/rojo",
       "use": "Builds Roblox places (.rbxl) from files. Build tool only, run unmodified.",
-      "status": "planned (T-35)"
+      "status": "in use",
+      "version": "7.8.0"
     },
     {
       "name": "Lune",
       "license": "MPL-2.0",
       "url": "https://github.com/lune-org/lune",
       "use": "Runs Luau tests outside Roblox. Build tool only.",
-      "status": "planned (T-35)"
+      "status": "in use",
+      "version": "0.11.2"
     },
     {
       "name": "Selene",
       "license": "MPL-2.0",
       "url": "https://github.com/Kampfkarren/selene",
       "use": "Luau linter. Build tool only.",
-      "status": "planned (T-35)"
+      "status": "in use",
+      "version": "0.33.0"
     },
     {
       "name": "StyLua",
       "license": "MPL-2.0",
       "url": "https://github.com/JohnnyMorganz/StyLua",
       "use": "Luau formatter. Build tool only.",
-      "status": "planned (T-35)"
+      "status": "in use",
+      "version": "2.7.0"
     },
     {
       "name": "luau-lsp",
       "license": "MIT",
       "url": "https://github.com/JohnnyMorganz/luau-lsp",
-      "use": "Luau type analysis. Build tool only.",
-      "status": "planned (T-35)"
+      "use": "Luau type analysis, with the Roblox API definitions (globalTypes.d.luau) from the same release. Build tool only.",
+      "status": "in use",
+      "version": "1.71.0"
     },
     {
       "name": "Roblox platform and Roblox Studio",
@@ -67,6 +72,22 @@
       "use": "Roblox games run on Roblox under Roblox's own terms; groups publish with their own Roblox account. Not a licence we grant or redistribute.",
       "status": "planned (T-37)",
       "platform": true
+    },
+    {
+      "name": "Fredoka (font)",
+      "license": "OFL-1.1",
+      "url": "https://github.com/hafontia/Fredoka-One",
+      "use": "UI-1: self-hosted web font in app/web/party/public/fonts (latin woff2 files, unmodified), served with the app. The OFL text ships beside the files.",
+      "version": "5.3.1 (Fontsource build)",
+      "status": "in use"
+    },
+    {
+      "name": "Inter (font)",
+      "license": "OFL-1.1",
+      "url": "https://github.com/rsms/inter",
+      "use": "UI-1: self-hosted web font in app/web/party/public/fonts (latin woff2 files, unmodified), served with the app. The OFL text ships beside the files.",
+      "version": "5.3.2 (Fontsource build)",
+      "status": "in use"
     }
   ]
 }

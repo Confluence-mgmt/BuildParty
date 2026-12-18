@@ -43,6 +43,14 @@
       ],
       "shownAs": "Anthropic Commercial Terms of Service",
       "why": "The Claude Agent SDK is used under Anthropic's commercial terms (server/harness only, not shipped to players)."
+    },
+    {
+      "packages": "^(Fredoka|Inter) \\(font\\)$",
+      "licenses": [
+        "OFL-1.1"
+      ],
+      "shownAs": "SIL Open Font License 1.1",
+      "why": "UI-1: the app's two web fonts, self-hosted unmodified with the OFL text beside them (app/web/party/public/fonts). The OFL allows bundling and redistribution with software; only selling the fonts on their own or renaming modified versions is restricted, and we do neither."
     }
   ],
   "skipPackages": "^@buildparty/",

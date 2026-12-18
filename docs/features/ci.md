@@ -34,6 +34,7 @@ T-15e ([decision 0015e](../decisions/0015e-ci-speed.md)):
   (a move lists both paths) into
   `scripts/ci/changes.py --event <event>`, which prints `godot`, `heavy`
   and `shards` outputs. An empty diff or a failed diff runs everything.
+- **roblox** (T-35) needs `docs`, `lint` and `games` like every expensive job and always runs (not skippable).
 - **Skips:** per-game jobs have `if: needs.games.outputs.godot == 'true'`;
   image and the e2e suites `if: needs.games.outputs.heavy == 'true'`.
 - **Gate:** `ci` (`if: always()`, same `needs` as before) runs

@@ -54,7 +54,7 @@ def gate(needs: dict, flags: dict[str, str]) -> subprocess.CompletedProcess:
         capture_output=True, text=True)
 
 
-ALL_JOBS = ("docs", "lint", "test", "games") + GAME_JOBS + HEAVY_JOBS
+ALL_JOBS = ("docs", "lint", "test", "games", "roblox") + GAME_JOBS + HEAVY_JOBS
 
 
 class ConcurrencyTest(unittest.TestCase):
@@ -86,7 +86,7 @@ class JobGraphTest(unittest.TestCase):
         self.assertEqual(needs_of(block), set(ALL_JOBS))
 
     def test_expensive_jobs_wait_for_the_cheap_ones(self) -> None:
-        for job in ("test",) + GAME_JOBS + HEAVY_JOBS:
+        for job in ("test", "roblox") + GAME_JOBS + HEAVY_JOBS:
             with self.subTest(job=job):
                 self.assertTrue({"docs", "lint", "games"} <= needs_of(job_block(self.text, job)),
                                 f"{job} must need docs, lint and games (the change filter)")
@@ -262,7 +262,7 @@ class GateTest(unittest.TestCase):
         self.assertEqual(gate(n, {"godot": "false", "heavy": "true"}).returncode, 1)
 
     def test_always_needed_jobs_cannot_skip(self) -> None:
-        for j in ("docs", "lint", "test", "games"):
+        for j in ("docs", "lint", "test", "games", "roblox"):
             with self.subTest(job=j):
                 n = self.all_ok()
                 n[j] = "skipped"
