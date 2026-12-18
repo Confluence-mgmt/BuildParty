@@ -823,6 +823,20 @@ while this PR waited for CI.
   shows `cancelled` with "Canceling since a higher priority waiting request
   for ci-pr-<n> exists".
 
+<!-- docs/progress/T-15g.md -->
+
+## T-15g: fix main's red CI graph test
+
+### Done
+
+T-15g (T-15g PR): main was red in `make test` shard 1 since T-15e (PR 95)
+and T-54 (PR 83) merged side by side. The `worker-eval` job now waits for
+`docs`, `lint` and the change filter like every other expensive job, and
+`tests/test_ci_speed.py` lists it among the always-run jobs that the `ci`
+gate needs and never lets skip. `docs/spend-log.md` left the change filter's
+docs-only list because `tools/worker-eval/src/paths.ts` reads it; a new test
+checks that a PR changing it runs every suite.
+
 <!-- docs/progress/T-16.md -->
 
 ## T-16: playtest feedback loop and version rollback
