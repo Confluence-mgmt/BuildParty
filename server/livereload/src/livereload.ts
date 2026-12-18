@@ -16,8 +16,9 @@
  *   client to do the same. A patch the server cannot load is undone there.
  * - restart: copy and import the new build, snapshot the world, start the new
  *   build with the snapshot; clients show "world updating..." and come back.
- *   If the new build does not come up, the old one starts again from the same
- *   snapshot.
+ *   If the new build does not come up, or does not stay up for the settle
+ *   window (T-20c, decision 0020c), the old one starts again from the same
+ *   snapshot and nothing is committed.
  * Every reload ends with a Board notice and a status line (what changed, who
  * asked, how long); a failed one also with a line in the failure log for the
  * debugger (docs/debug-log.md rows are added once a fix is verified).
@@ -160,7 +161,20 @@ export interface LiveReloadOptions {
   applyTimeoutMs?: number;
   /** How long a restart may take until clients are back. Default 30 s. */
   restartTimeoutMs?: number;
+  /**
+   * T-20c: how long a restarted build must stay healthy (host running, no
+   * crash restart, its status still fresh and on the new base) after it
+   * first answers the readiness probe, before the restart counts as ok and
+   * the new base is committed. Kubernetes' minReadySeconds. Default 3 s.
+   */
+  restartSettleMs?: number;
 }
+
+/** T-20c: a restarted build whose status file has not changed for this long has stopped answering (it writes every 0.25 s). */
+const STATUS_STALE_MS = 2_000;
+
+/** What waitBack() found: back (maybe with players still on their way) or not, and why. */
+type Back = { ok: true; lagging?: number } | { ok: false; why: string };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -217,12 +231,14 @@ export class LiveReload {
   private parties = new Map<string, Party>();
   private readonly applyTimeoutMs: number;
   private readonly restartTimeoutMs: number;
+  private readonly restartSettleMs: number;
   private readonly engine: LiveReloadHooks;
 
   constructor(private readonly o: LiveReloadOptions) {
     this.engine = o.engine ?? godotEngine({ godot: o.godot }).liveReload;
     this.applyTimeoutMs = o.applyTimeoutMs ?? 45_000;
     this.restartTimeoutMs = o.restartTimeoutMs ?? 30_000;
+    this.restartSettleMs = o.restartSettleMs ?? 3_000;
     mkdirSync(o.workDir, { recursive: true });
     mkdirSync(o.patchDir, { recursive: true });
   }
@@ -411,6 +427,9 @@ export class LiveReload {
   }
 
   private async restart(p: Party, req: ReloadRequest, c: Classification, t0: number): Promise<ReloadResult> {
+    // T-20c review: the host would keep the running launch and its old control
+    // files (restored.json) could pass the readiness check.
+    if (req.version === p.base) throw new Error(`the world already runs ${req.version}: a restart needs a new version label`);
     const prev = { base: p.base, patches: p.patches };
     const vdir = await this.installBuild(req.partyId, req.gameDir, req.version);
     p.dirs.set(req.version, vdir);
@@ -443,39 +462,83 @@ export class LiveReload {
     p.restore = { version: req.version, file: snap };
     // Each launch has its own control folder (see hook()): look there.
     const restoredFile = () => (p.control ? join(p.control.dir, "restored.json") : "");
-    const started = Date.now();
-    let up = false;
+    const deadline = Date.now() + this.restartTimeoutMs;
+    let back: Back;
     try {
       await this.o.host.start({ partyId: req.partyId, gameSlug: p.gameSlug, version: req.version, keepToken: true });
-      up = await this.waitBack(req.partyId, p, req.version, players, this.restartTimeoutMs - (Date.now() - started), restoredFile);
-    } catch {
-      up = false;
+      back = await this.waitBack(req.partyId, p, req.version, players, deadline, restoredFile);
+    } catch (e) {
+      back = { ok: false, why: `the new build did not start: ${(e as Error).message}` };
     }
-    if (up || this.o.host.status(req.partyId)?.status === "running") {
-      if (!up) out.lagging = players;
+    // T-20c: only a build that is truly back is committed. A host that merely
+    // says "running" (its port answered once) is not enough: a build that
+    // listens and dies a second later would be announced live on a broken base.
+    if (back.ok) {
+      if (back.lagging) out.lagging = back.lagging;
       const restored = restoredFile() ? readJson<{ ok: boolean }>(restoredFile()) : undefined;
       // No answer counts as lost: the new build never restored the snapshot.
       if (restored?.ok !== true) out.stateLost = true;
       commit();
       return { ...out, ms: Date.now() - t0 };
     }
-    // The new build did not come up: the previous one again, from the same snapshot.
-    const error = this.o.host.status(req.partyId)?.error ?? "the new build did not start";
+    // The new build did not come up, or did not stay up: the previous one again, from the same snapshot.
+    const error = back.why;
     p.restore = { version: prev.base, file: snap };
     await this.o.host.start({ partyId: req.partyId, gameSlug: p.gameSlug, version: prev.base, keepToken: true }).catch(() => undefined);
     return { ...out, ok: false, ms: Date.now() - t0, error, rolledBack: true };
   }
 
-  /** Until the new server runs `version`, has restored the snapshot and every player who was in is back on it. */
-  private async waitBack(partyId: string, p: Party, version: string, players: number, ms: number, restoredFile: () => string): Promise<boolean> {
-    const end = Date.now() + Math.max(ms, 1000);
-    while (Date.now() < end) {
-      const s = p.control?.status();
-      if (s && s.version?.base === version && (s.current ?? 0) >= players && existsSync(restoredFile()) && this.o.host.status(partyId)?.status === "running") return true;
-      if (this.o.host.status(partyId)?.status === "crashed") return false;
+  /**
+   * T-20c: whether a restarted build is back, in two steps.
+   * 1. Ready (by `deadline`): the host says running with no crash restart
+   *    since our start, and the build's own Reload status reports `version`
+   *    and the snapshot was restored (restored.json). That is the readiness
+   *    probe; the host's port check alone is not.
+   * 2. Settled: it stays that way for restartSettleMs (status still fresh,
+   *    same base, no exit, no crash restart). Meanwhile, and until the
+   *    deadline, the players who were in come back; any still missing then
+   *    are `lagging` (they reconnect on their own) and never fail a healthy build.
+   * Any exit, crash restart or stale status before that is a failed restart.
+   */
+  private async waitBack(partyId: string, p: Party, version: string, players: number, deadline: number, restoredFile: () => string): Promise<Back> {
+    const host = () => this.o.host.status(partyId);
+    const crashed = (h: GameInfo | undefined) => h !== undefined && (h.status === "crashed" || h.restarts > 0);
+    const why = (h: GameInfo | undefined, when: string) => `the new build ${when}${h?.error ? ` (${h.error})` : ""}`;
+    let s = p.control?.status();
+    for (;;) {
+      const h = host();
+      if (crashed(h)) return { ok: false, why: why(h, "crashed while starting") };
+      s = p.control?.status();
+      if (h?.status === "running" && h.version === version && s?.version?.base === version && existsSync(restoredFile())) break;
+      if (Date.now() >= deadline) {
+        const said = h?.status === "running" ? "the host says running, but it never answered the readiness check" : `the host says ${h?.status ?? "nothing"}`;
+        return { ok: false, why: `the new build did not come back within ${secs(this.restartTimeoutMs)} (${said})` };
+      }
       await sleep(50);
     }
-    return false;
+    const readyAt = Date.now();
+    let lastT = s.t;
+    let lastTAt = readyAt;
+    for (;;) {
+      await sleep(50);
+      const now = Date.now();
+      const h = host();
+      const up = secs(now - readyAt);
+      if (crashed(h)) return { ok: false, why: why(h, `crashed ${up} after it came up`) };
+      if (h?.status !== "running" || h.version !== version) return { ok: false, why: why(h, `stopped ${up} after it came up (the host says ${h?.status ?? "nothing"})`) };
+      s = p.control?.status();
+      if (!s || s.version?.base !== version) return { ok: false, why: `the new build stopped reporting ${version} ${up} after it came up` };
+      if (s.t !== lastT) {
+        lastT = s.t;
+        lastTAt = now;
+      } else if (now - lastTAt > STATUS_STALE_MS) {
+        return { ok: false, why: `the new build stopped answering ${up} after it came up (no status for ${secs(now - lastTAt)})` };
+      }
+      if (now - readyAt < this.restartSettleMs) continue;
+      const missing = Math.max(0, players - (s.current ?? 0));
+      if (missing === 0) return { ok: true };
+      if (now >= deadline) return { ok: true, lagging: missing };
+    }
   }
 
   private running(partyId: string, p: Party): boolean {

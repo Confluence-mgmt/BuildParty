@@ -168,7 +168,7 @@ export function godotVersion(): string {
 export function godotSteamSetting(env: NodeJS.ProcessEnv = process.env): { on: false } | { on: true; dir: string } | { on: true; problem: string } {
   if (env.BP_GODOTSTEAM !== "1") return { on: false };
   const dir = env.BP_GODOTSTEAM_DIR ?? "";
-  if (!dir || !existsSync(join(dir, "godotsteam.gdextension"))) return { on: true, problem: "BP_GODOTSTEAM=1 but BP_GODOTSTEAM_DIR has no godotsteam.gdextension (see docs/decisions/0045-steam-desktop-exports.md)" };
+  if (!dir || !existsSync(join(dir, "godotsteam.gdextension"))) return { on: true, problem: "BP_GODOTSTEAM=1 but BP_GODOTSTEAM_DIR has no godotsteam.gdextension (see decision 0045, Steam desktop exports)" };
   return { on: true, dir };
 }
 

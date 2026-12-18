@@ -1,0 +1,145 @@
+# CI
+
+## What it does
+
+`ci.yml` runs on every pull request, every push to `main` and every studio
+dispatch. Its `ci` job is the one required check of the branch ruleset. Since
+T-15e ([decision 0015e](../decisions/0015e-ci-speed.md)):
+
+- A new push to a PR cancels that PR's older run within seconds. Pushes to
+  `main` and dispatches are never cancelled or replaced.
+- `docs`, `lint` and `find games` (which also runs the change filter) start
+  first. Every expensive job waits for them, so a broken docs link or lint
+  error fails the run in about 2 minutes without starting Godot.
+- A PR runs only the suites its files can affect (table below). A push to
+  `main` always runs every suite.
+- `make test` runs as 3 parallel shards instead of one 16-minute job.
+
+| PR changes only | Skipped | Still runs |
+|---|---|---|
+| `docs/tasks/`, `docs/progress/`, `docs/decisions/`, `docs/features/`, `docs/README.md`, `docs/PROGRESS.md`, `docs/launch.md`, top-level `*.md` | per-game Godot jobs, image, party/world/remix e2e, `make test` shards 1-3 | docs, lint, test shard `py` (packages build + python tests) |
+| `app/`, `server/`, `packages/`, `tests/`, `tools/`, `deploy/`, `.claude/`, Docker and root npm files, any other `docs/` file (code reads `docs/ops/`, `docs/policy/`, `docs/legal/`, `docs/debug-log.md`, `docs/protocol.md`) | per-game Godot jobs | everything else |
+| anything else (`games/`, `scripts/`, `vendor/`, `Makefile`, `.github/`, ...) | nothing | everything |
+
+## How it works
+
+- **Concurrency:** group `ci-pr-<n>` with `cancel-in-progress` for
+  `pull_request`; any other event is its own group (`run_id`).
+  `harness-live.yml` has one group, `cancel-in-progress: false`: a running
+  paid run is never cancelled and a second dispatch waits; a third replaces
+  the waiting second one before it spends anything (GitHub keeps one
+  pending run per group).
+- **Change filter:** the `games` job checks out the PR's merge commit with
+  `fetch-depth: 2` and pipes `git diff --name-only --no-renames HEAD^1 HEAD`
+  (a move lists both paths) into
+  `scripts/ci/changes.py --event <event>`, which prints `godot`, `heavy`
+  and `shards` outputs. An empty diff or a failed diff runs everything.
+- **roblox** (T-35) needs `docs`, `lint` and `games` like every expensive job and always runs (not skippable).
+- **worker-eval** (T-54, wired by T-15g) is the same: it needs `docs`, `lint` and `games` and always runs. It reads `docs/spend-log.md`, so that file is not docs-only: a PR changing it runs every suite.
+- **Skips:** per-game jobs have `if: needs.games.outputs.godot == 'true'`;
+  image and the e2e suites `if: needs.games.outputs.heavy == 'true'`.
+- **Gate:** `ci` (`if: always()`, same `needs` as before) runs
+  `scripts/ci/gate.py` on `toJSON(needs)`. A job passes if it succeeded, or
+  if it was skipped and it is in `SKIPPABLE` with its flag `false`. A
+  failure, a cancel, or a skip of `docs`, `lint`, `test` or `games` fails.
+- **Shards:** `scripts/ci/test_shard.py <1|2|3|py>`. Shard 2: mp, worlds,
+  gamehost, livereload, app. Shard 3: callout, mergequeue, live-world,
+  engines, gates. Shard 1: every other `make test` target, read from the
+  Makefile, then the python suite. Locally `make test` is unchanged. Shards
+  1-3 first install the Web export templates, and shards 2-3 run
+  `make app-test-deps`: in one serial `make test` earlier targets had done
+  both, and live-world's secrets test and gamehost's typecheck rely on it
+  (found on the first sharded run).
+- **Caches:** Godot editor and web export templates (keyed on
+  `scripts/ci/godot-version` + `checksums.sha256`), Docker layers
+  (buildx `type=gha`, `mode=min`), apt `.deb`s (T-15c), `~/.npm` (keyed on
+  every `package-lock.json`), Playwright browsers (`~/.cache/ms-playwright`,
+  keyed on the `app/web` and `tests/mp` lockfiles).
+
+## Timings
+
+Measured from the GitHub API (jobs of each run: first job created to last
+job completed; runner-minutes = sum of job run times; queue = longest wait
+from job created to job started).
+
+| | Jobs per run | Median wall | Median runner-min | Median queue | Slowest job |
+|---|---|---|---|---|---|
+| Before (30 green runs, Dec 17-18) | 33 | 20.6 min | 48.6 | 10.2 min | `test` 15.9 min |
+| After, full PR (run [50204611353](https://github.com/Confluence-mgmt/BuildParty/actions/runs/50204611353), 15+ PRs queued) | 36 | 40.6 min (22 min of it queue) | 54.1 | 22 min | world-e2e 8.8 min; shards 6.2 / 8.0 / 7.1 |
+| After, docs-only PR (run [50201307123](https://github.com/Confluence-mgmt/BuildParty/actions/runs/50201307123)) | 14 (9 skipped) | 8.5 min (mostly queue) | 1.6 | 2.3 min | test (py) 0.9 min |
+
+Wall time with a saturated queue is mostly waiting, so compare run time on
+the critical path: before, `test` alone ran 15.9 min; after, the cheap
+jobs take about 1 min and the slowest heavy job 8.8 min, so about 10 min.
+Runner-minutes per full PR rose 11% (48.6 to 54.1: shard setup and the
+duplicated `make app-test-deps`), inside the brief's 20% bound; a docs-only
+PR now costs 1.6 runner-minutes instead of 48.6, and a server- or web-only
+PR skips the 25 per-game jobs (about 12 runner-minutes).
+
+Before, per job (median minutes): test 15.9, world-e2e 7.5, remix-e2e 4.9,
+image 4.2, party-e2e 2.8, check-local 0.8, screenshot 0.5, godot-test 0.5,
+web-export 0.4, godot-import 0.3, lint 0.2, docs 0.2. Of the last 200 `ci`
+runs, 97 were cancelled (85 PR, 12 main pushes).
+
+## Runner cost options (Needs Mike)
+
+No purchase and no settings change were made. Read on 2026-12-18 from
+[GitHub's runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing),
+[billing](https://docs.github.com/en/billing/managing-billing-for-github-actions/about-billing-for-github-actions)
+and [limits](https://docs.github.com/en/actions/reference/limits) pages, and
+[Hetzner's price list](https://www.hetzner.com/cloud/general-purpose) and [GitHub plans](https://github.com/pricing).
+
+- **Today:** the repo is public, so standard 2-core runners cost $0. The
+  limit is concurrency: 20 jobs at once on the Free plan (40 Pro, 60 Team,
+  500 Enterprise); the org's plan is not visible from here, and the measured
+  ~10-minute queue fits the Free limit.
+- **Load:** 88 PRs on Dec 17 (the first full day) and 391 `ci` runs, about
+  4.4 runs per PR. PR rate this week: 88 + 6 by 01:00 Dec 18.
+- **Larger runners** (Team or Enterprise plan; billed even on public repos):
+  Linux 4-core $0.012/min, 8-core $0.022/min, 16-core $0.042/min. At
+  54 runner-minutes per full run and ~200 full-run equivalents a day
+  (391 runs, about half cancelled early), moving only `test` and the e2e
+  suites (about 41 min per run) to 4-core is about
+  41 x 200 x 30 x $0.012 = $2,950 a month; 8-core about $5,400. Godot's software renderer
+  is mostly single-threaded, so expect well under 2x per job.
+- **Self-hosted VM:** free in Actions minutes. A Hetzner CCX33 (8 dedicated
+  vCPU, 32 GB) is EUR 118-141 a month and runs about 4 jobs at once; it
+  needs Docker-in-Docker care and a public-repo safety rule (never run
+  fork PRs on it).
+- **Cheapest step first:** upgrading the org to Team ($4 per user a month)
+  triples the concurrent job limit to 60 on the free standard runners.
+
+## How to test it
+
+- `python3 -m unittest tests.test_ci_speed` (graph, concurrency, caches,
+  filter rules, gate verdicts, shard coverage), plus the existing workflow
+  tests in `tests/test_godot_ci.py`, `tests/test_ci_followups.py`,
+  `tests/test_docs_process.py`.
+- `printf 'docs/a.md\n' | scripts/ci/changes.py --event pull_request`
+- `scripts/ci/test_shard.py --list 1`
+
+## Limits
+
+- The 5 per-game jobs (25 jobs for 5 games) stay separate because tests pin
+  their names; folding them into one would cut 20 jobs per run.
+- A docs-only PR still takes one runner for about 2 minutes (shard `py`).
+- The filter trusts the path rules; a new top-level folder runs everything
+  until it is added to `changes.py`.
+
+## Borrowed from
+
+- GitHub Actions docs: [concurrency](https://docs.github.com/en/actions/using-jobs/using-concurrency)
+  (per-PR group, `cancel-in-progress` expression),
+  [`needs` and job outputs](https://docs.github.com/en/actions/using-jobs/using-jobs-in-a-workflow),
+  [matrix](https://docs.github.com/en/actions/using-jobs/using-a-matrix-for-your-jobs)
+  (shards from a job output) and
+  [actions/cache](https://github.com/actions/cache) (npm, Playwright, Godot).
+- [docker/build-push-action](https://docs.docker.com/build/ci/github-actions/cache/)
+  `type=gha` layer cache.
+- [dorny/paths-filter](https://github.com/dorny/paths-filter): the method
+  (glob rules over the PR's changed files, outputs per suite), reimplemented
+  as `scripts/ci/changes.py` (see decision 0015e).
+- The single required "gate" job that checks `needs.*.result`, from large
+  monorepos (rust-lang/rust and Bevy's CI), and
+  [re-actors/alls-green](https://github.com/re-actors/alls-green) (allowed
+  skips by name), reimplemented as `scripts/ci/gate.py`.

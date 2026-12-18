@@ -8,6 +8,7 @@ import { saveSeat } from "../lib/seat";
 import { lastName, rememberName, suggestName } from "../lib/firstRun";
 import { isBusy } from "../lib/errors";
 import { ModePicker, NameForm } from "./JoinPage";
+import { JoinByCode } from "./lobby/JoinByCode";
 import { ErrorPage } from "./ErrorPage";
 
 const MODE_NAME: Record<PartyMode, string> = { everyone: "Everyone pitches", leader: "One leader", inspire: "Inspire us" };
@@ -95,6 +96,8 @@ export function HomePage({ api, gallery }: { api: PartyApi; gallery?: Pick<Galle
             </p>
           </div>
         )}
+        {/* UI-2: friends who were told a room code join from here. */}
+        <JoinByCode api={api} compact />
       </section>
       <Steps />
       <Examples gallery={gallery} />

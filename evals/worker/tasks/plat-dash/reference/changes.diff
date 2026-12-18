@@ -1,0 +1,50 @@
+diff --git a/kit/player.gd b/kit/player.gd
+index 1ef88eb..c5c8154 100644
+--- a/kit/player.gd
++++ b/kit/player.gd
+@@ -40,6 +40,11 @@ var _jump_held := false
+ var _jump_buffer := 0.0
+ var _sent := Vector2(INF, INF)
+ var _blink_time := 0.0
++## Dash (Shift): a short burst in the facing direction.
++const DASH_SPEED := 700.0
++const DASH_TIME := 0.18
++var _dash_time := 0.0
++var _shift_was_down := false
+ 
+ 
+ func _ready() -> void:
+@@ -60,6 +65,10 @@ func is_mine() -> bool:
+ 
+ func _physics_process(delta: float) -> void:
+ 	if is_mine():
++		var shift := Input.is_key_pressed(KEY_SHIFT)
++		if shift and not _shift_was_down:
++			Net.send_to_server(self, &"dash", [])
++		_shift_was_down = shift
+ 		var dir: Vector2 = input_override if input_override != null else _read_input()
+ 		if dir != _sent:
+ 			_sent = dir
+@@ -92,6 +101,9 @@ func server_step(delta: float) -> void:
+ 			_jump_buffer = 0.0
+ 			Sfx.play("jump")
+ 		velocity.x = _input_x * SPEED
++		if _dash_time > 0.0:
++			_dash_time -= delta
++			velocity.x = facing * DASH_SPEED
+ 		if _input_x != 0.0:
+ 			facing = signf(_input_x)
+ 	move_and_slide()
+@@ -113,6 +125,12 @@ func set_input(x: float, jump: bool) -> void:
+ 	_input_x = clampf(x, -1.0, 1.0)
+ 
+ 
++@rpc("any_peer", "call_remote", "reliable")
++func dash() -> void:
++	if Net.is_server() and Net.sender_owns(self) and _dash_time <= 0.0:
++		_dash_time = DASH_TIME
++
++
+ @rpc("any_peer", "call_remote", "reliable")
+ func set_display_name(wanted: String) -> void:
+ 	if Net.is_server() and Net.sender_owns(self):

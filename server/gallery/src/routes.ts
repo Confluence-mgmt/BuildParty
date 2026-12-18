@@ -37,6 +37,8 @@ import { buildRecipe, findKey, funScore, genreOf, isText, nameOf, pitchOf, type 
 import { CONTENT_LEVELS, GalleryStore, newKey, SORTS, TakenDownError, VISIBILITIES, type BuildManifest, type ContentLevel, type Published, type Visibility } from "./store.ts";
 import { canView, levelFits, PLAY_TICKET_SEGMENT, sameKey, splitPlayTicket, type Access, type Role } from "./access.ts";
 import { injectMeta } from "./meta.ts";
+import { BUILD_HEADERS } from "./build-headers.ts";
+export { BUILD_CSP, BUILD_HEADERS } from "./build-headers.ts";
 import { licenceIssues } from "../../safety/src/licence.ts";
 import { creditsFromManifest, type CreditsData } from "../../assets/tools/credit-lines.ts";
 
@@ -184,23 +186,6 @@ const TYPES: Record<string, string> = {
   ogg: "audio/ogg",
   mp3: "audio/mpeg",
 };
-/**
- * Builds are made by users' agents, so they never run with the site's origin:
- * the iframe is sandboxed and every build response carries the same sandbox as
- * a CSP (also when someone opens the file directly). Their own fetches (.wasm,
- * .pck) then come from an opaque origin, hence the CORS header.
- */
-const BUILD_CSP = "sandbox allow-scripts allow-pointer-lock allow-popups; frame-ancestors 'self'";
-/**
- * Headers for any user-made build: sandboxed (opaque origin), so its own fetches of
- * .wasm and .pck are cross-origin and need CORS and CORP to load.
- */
-export const BUILD_HEADERS: Readonly<Record<string, string>> = {
-  "content-security-policy": BUILD_CSP,
-  "access-control-allow-origin": "*",
-  "cross-origin-resource-policy": "cross-origin",
-};
-
 const sha256 = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
 
 /** T-31b: the content hash of a build: every file's SHA-256, in path order. */
@@ -527,12 +512,13 @@ export function createGallery(d: GalleryDeps): Gallery {
     };
     const m = /^(.*?)(?:--v(\d+))?$/.exec(folder)!;
     const p = store.get(m[1]!);
+    // T-26d: every /play response is a sandboxed build (opaque origin), the party's own unpublished ones too.
+    res.set(BUILD_HEADERS);
     // Not a gallery game: the party's own build, as before (T-15).
     if (!p) return serveParty();
     // "" = the party's current, unversioned build.
     const version = m[2] ? `bp-v${Number(m[2])}` : "";
     const a = access(req, p, version, ticket);
-    res.set(BUILD_HEADERS);
     if (!a.access.ok) {
       res.set("cache-control", "no-store");
       return void res.status(a.access.why === "level" ? 403 : 404).type("text/plain").send(a.access.why === "level" ? `This game is rated ${p.contentLevel}.\n` : "No game here yet.\n");

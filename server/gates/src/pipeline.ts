@@ -11,6 +11,8 @@ import type { CheckResult, Usage, Verdict } from "../../harness/src/types.ts";
 import { appendEntry, DEBUG_LOG, formatEntries, matchEntries, readEntries, signatureOf } from "./debuglog.ts";
 import { demoFile, describeDemo, isMechanicTask, loadDemo, missingDemoMessage, validTaskId } from "./demo.ts";
 import { describePlaytest, loadGateAgent, readStyleBible } from "./reviewer.ts";
+import { verdictInputFor, writeBundle } from "./evidence.ts";
+import { decide, type CodeFirstVerdict, type Judge } from "./verdict.ts";
 import type { DemoReport, BuildGate, GateInput, GateName, GateOutcome, GateReport, GateRunner, PlaytestReport, Playtester, Reviewer } from "./types.ts";
 
 export interface PipelineOptions {
@@ -26,7 +28,12 @@ export interface PipelineOptions {
 
 export class GatePipeline implements GateRunner {
   constructor(
-    private gates: { build: BuildGate; playtest: Playtester; reviewer: Reviewer },
+    /**
+     * judge (T-54c): when set, the reviewer gate is the code-first verdict
+     * (src/verdict.ts): code decides the hard facts, the judge only what code
+     * can't. Unset: the classic reviewer. Live runs opt in with BP_REVIEWER=code-first.
+     */
+    private gates: { build: BuildGate; playtest: Playtester; reviewer: Reviewer; judge?: Judge },
     private opts: PipelineOptions = {},
   ) {}
 
@@ -109,11 +116,29 @@ export class GatePipeline implements GateRunner {
       return finish({ accepted: false, failedGate: "reviewer", reason, screenshots: [] });
     }
     input.onGate?.("reviewer");
+    const gameSoul = readGameSoul(input.gameDir);
+    const styleBible = readStyleBible(input.gameDir);
+    // Always stored, whichever reviewer runs, so a sweep can re-judge it (make reviewer-rejudge).
+    const evidence = verdictInputFor({ input, gameSoul, styleBible, images, demo, play });
+    writeBundle(input.outDir, input.taskId ?? "gates", evidence);
+    if (this.gates.judge) {
+      const v = await decide(evidence, this.gates.judge);
+      usage.costUsd += v.usage.costUsd;
+      usage.turns += v.usage.turns;
+      if (!verdictPasses(v, input.acceptance)) {
+        const reason = codeFirstReason(v);
+        outcomes.push({ gate: "reviewer", ok: false, reason });
+        return finish({ accepted: false, failedGate: "reviewer", reason, verdict: v, screenshot, screenshots: images, demo: demoSummary, feedback: codeFirstFeedback(v) });
+      }
+      const noted = v.notes.length ? ` Notes (not required): ${v.notes.slice(0, 3).join(" ")}` : "";
+      outcomes.push({ gate: "reviewer", ok: true, reason: `Reviewer passed it (score ${v.score}/10, code-first verdict).${noted}` });
+      return finish({ accepted: true, verdict: v, screenshot, screenshots: images, demo: demoSummary });
+    }
     const rv = await this.gates.reviewer.review({
       task: input.task,
       acceptance: input.acceptance,
-      gameSoul: readGameSoul(input.gameDir),
-      styleBible: readStyleBible(input.gameDir),
+      gameSoul,
+      styleBible,
       screenshots: images,
       playtest: demo
         ? `Random play after the demo (a crash and soak check only; judge the mechanic from the demo):\n${describePlaytest(play)}`
@@ -264,6 +289,22 @@ export function reviewReason(v: Verdict): string {
   const failed = v.criteria.filter((c) => !c.pass).map((c) => `${c.criterion}: ${c.reason}`);
   const parts = [...failed, ...v.reasons.filter((r) => !failed.some((f) => f.includes(r)))].slice(0, 4);
   return `The reviewer rejected it (score ${v.score}/10). ${parts.join(" ") || "Its verdict skipped or failed a criterion."}`;
+}
+
+/** Why the code-first verdict rejected it, in plain words (code-decided rejects name no score). */
+export function codeFirstReason(v: CodeFirstVerdict): string {
+  const why = v.reasons.slice(0, 4).join(" ") || "Its verdict skipped or failed a criterion.";
+  return v.decidedBy === "code" ? `Rejected by measurement before the reviewer looked: ${why}` : `The reviewer rejected it (score ${v.score}/10). ${why}`;
+}
+
+/** For the next attempt: every failed check and criterion, then the notes (shoulds and soft look findings). */
+export function codeFirstFeedback(v: CodeFirstVerdict): string {
+  const failed = [
+    ...v.checks.filter((c) => !c.ok && c.tier === "must").map((c) => `- ${c.kind}: ${c.detail}`),
+    ...v.criteria.filter((c) => !c.pass).map((c) => `- ${c.criterion}: ${c.reason}`),
+  ];
+  const notes = v.notes.map((n) => `- ${n}`);
+  return [failed.length ? `Must fix:\n${failed.join("\n")}` : "", notes.length ? `Notes (not required):\n${notes.join("\n")}` : ""].filter(Boolean).join("\n\n");
 }
 
 /** Up to `max` images: the frame sequence always, then the shots spread over the run. */

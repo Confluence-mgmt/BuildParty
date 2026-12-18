@@ -1,0 +1,13 @@
+diff --git a/scripts/enemy.gd b/scripts/enemy.gd
+index fc5480e..1217613 100644
+--- a/scripts/enemy.gd
++++ b/scripts/enemy.gd
+@@ -6,7 +6,7 @@ extends GridEntity
+ ## is deliberately no pathfinding around walls, so the player uses walls to escape.
+ 
+ const MOVE_SPEED := 3.5     ## real-time chase speed (slower than the player's 5.0, so you can outrun it)
+-const TICKS_PER_MOVE := 2   ## turn-based: step once every N player ticks (higher = slower = easier)
++const TICKS_PER_MOVE := 3   ## turn-based: step once every N player ticks (higher = slower = easier)
+ const CATCH_RADIUS := 0.8   ## real-time catch distance (must exceed the ~0.64 capsule-contact gap)
+ 
+ var _tick_count := 0

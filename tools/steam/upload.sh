@@ -37,7 +37,7 @@ for v in STEAM_APP_ID STEAM_DEPOT_WINDOWS STEAM_DEPOT_LINUX STEAM_DEPOT_MACOS ST
   [ -n "${!v:-}" ] || missing+=("$v")
 done
 if [ ${#missing[@]} -gt 0 ]; then
-  echo "SKIP: Steam upload off (no ${missing[*]}). The dry SteamPipe layout is tools/steam/steampipe.mjs layout; see docs/features/steam.md."
+  echo "SKIP: Steam upload off (no ${missing[*]}). The dry SteamPipe layout is tools/steam/steampipe.mjs layout; see the Steam feature page in the docs."
   exit 0
 fi
 if ! [[ "$STEAM_BUILDER_USER" =~ ^[A-Za-z0-9_]{3,64}$ ]]; then echo "FAIL: STEAM_BUILDER_USER is not a Steam account name" >&2; exit 1; fi

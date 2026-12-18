@@ -1,0 +1,12 @@
+{
+  "id": "plat-dash",
+  "base": "platformer",
+  "kind": "mechanic",
+  "mechanic": true,
+  "request": "add a dash! tap Shift and the hero zooms forward a short way in the direction they're facing",
+  "acceptance": [
+    { "text": "Tapping Shift while running sends the hero clearly further in a split second than running alone", "evidence": "demo" },
+    { "text": "The dash is short: the hero is back to normal speed half a second later", "evidence": "demo" }
+  ],
+  "origin": "new (mechanic, batch 6 fox rooftops style)"
+}
