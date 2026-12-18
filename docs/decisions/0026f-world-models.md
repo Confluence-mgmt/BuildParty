@@ -47,8 +47,8 @@ an editor run, and a renamed class C upload could reach a world.
    timeout), with the game's own `.import` for it, so the options match the
    world's import. A crash, a hang or a missing imported scene refuses the
    model ("this file looks damaged") before the world's own import, and the
-   folder is checked again right before that import. The check copy gets
-   the game's `[importer_defaults]` too. Results are
+   folder is checked again right before that import. A project may not
+   set `[importer_defaults]` (import options for files with no `.import`). Results are
    cached by the bytes, so each model is imported once per server.
 4. **One path for base builds and live patches.** `pack.ts`'s `run()`
    (behind `importGame` and `buildPack`) runs both checks before Godot, so
@@ -56,12 +56,18 @@ an editor run, and a renamed class C upload could reach a world.
 5. **`.import` files.** Godot's own scene `.import` has
    `import_script/path=""` and `nodes/root_script=null`, which the old rule
    (any mention of "script") refused. Only those two empty forms are
-   allowed now; non-empty `_subresources` (per-mesh "save to file" paths)
-   and a material extract path are refused. Before any import of a party
-   game, every model's `.import` is set to `gltf/embedded_image_handling=3`
-   (pictures stay inside the imported scene): Godot's default (1) writes
-   each embedded picture next to the model as a loose PNG, a copy of a
-   licensed, maybe private-only texture that no licence record knows.
+   allowed now; non-empty `_subresources` (per-mesh "save to file" paths),
+   material extraction, quoted keys and keys written twice (Godot's
+   reader takes both; it never writes them) are refused. Before any import
+   of a party game, every model's `.import` is replaced whole with
+   `MODEL_IMPORT` (pictures embedded, `gltf/embedded_image_handling=3`;
+   `materials/extract=0`; no script; no subresource options): Godot's
+   defaults write each embedded picture next to the model as a loose PNG
+   and can extract materials (pictures inside) as `.tres`, copies of a
+   licensed, maybe private-only texture that no licence record knows. It is
+   replaced, not patched, because the config reader accepts quoted,
+   repeated and misplaced keys. Game import options for models (root
+   scale, LODs) are therefore not kept.
 
 ## Why, where nothing is borrowed
 

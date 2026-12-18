@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { checkPartyProject, godotEnv } from "../../gamehost/src/godot-env.ts";
 import { runGodot } from "../../sandbox/src/run.ts";
-import { embedModelTextures, importCheckModels, issueText } from "../../sandbox/src/world-models.ts";
+import { importCheckModels, pinModelImports, issueText } from "../../sandbox/src/world-models.ts";
 import { hash } from "./diff.ts";
 
 export const PATCH_PRESET = "bp-patch";
@@ -80,14 +80,14 @@ async function run(godot: string, args: string[], logFile: string, timeoutMs: nu
     writeFileSync(logFile, `${reason}\n`);
     throw new Error(reason);
   }
-  // Embedded model pictures stay inside the imported scene (no loose PNG copies of licensed textures).
-  embedModelTextures(gameDir);
   // The model check can take a while: check the folder again right before Godot opens it.
   const again = checkPartyProject(gameDir);
   if (!again.ok) {
     writeFileSync(logFile, `${again.reason}\n`);
     throw new Error(again.reason);
   }
+  // Every model imports with the fixed options (pictures stay inside the scene, nothing extracted).
+  pinModelImports(gameDir);
   const genv = godotEnv();
   return new Promise<number>((resolve) => {
     const out: Buffer[] = [];

@@ -129,8 +129,12 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   `.gltf` makes it private only. Pictures a model loads get the same
   licence check as the model (an upload's texture is private only).
 - **Embedded pictures stay embedded.** Before any import, each model's
-  `.import` is set to `gltf/embedded_image_handling=3`, so Godot never
-  writes loose PNG copies of a model's textures into the game.
+  `.import` is replaced with a fixed one (pictures embedded, no material
+  extraction, no script), so the world's import writes no loose PNG or
+  `.tres` copies of a model's textures into the game. `.import` files with
+  quoted or repeated keys or material extraction, and a project's
+  `[importer_defaults]`, are refused. A model's own import options (root
+  scale, LODs) are not kept.
 - **Checked before Godot opens it** (`server/sandbox/src/world-models.ts`,
   called by `checkPartyProject` before every import, export and patch):
   GLB header and chunks, JSON, buffers, views and accessors inside their

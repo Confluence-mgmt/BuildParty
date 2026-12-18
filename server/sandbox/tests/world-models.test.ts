@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 import { defaultLedger } from "../../safety/src/ledger.ts";
 import { sidecarJson, type LicenceSidecar } from "../../assets/catalog/sidecar.ts";
 import { checkPartyProject, importRunsCode } from "../src/godot-env.ts";
-import { embedModelTextures, importCheckModels, pictureSize, precheckModel, worldModelLimits, worldModels } from "../src/world-models.ts";
+import { importCheckModels, MODEL_IMPORT, pinModelImports, pictureSize, precheckModel, worldModelLimits, worldModels } from "../src/world-models.ts";
 
 const PACKS = fileURLToPath(new URL("../../assets/catalog/fixtures/packs/", import.meta.url));
 const BARREL = join(PACKS, "kenney/mini-dungeon/Models/GLB format/barrel.glb");
@@ -244,16 +244,37 @@ describe("T-26f: malformed models stop at the pre-check and never reach Godot", 
     assert.match(refusedFor(d, "assets/library/k/pics.glb").reason, /megapixels/);
   });
 
-  test("review round 2: every model's .import keeps embedded pictures inside the scene", () => {
-    const d = libraryGame({ "assets/library/kenney/mini-dungeon/barrel.glb.import": '[remap]\n\nimporter="scene"\n\n[params]\n\nimport_script/path=""\ngltf/embedded_image_handling=1\n' });
+  test("review rounds 2-3: every model imports with the fixed options, whatever its .import said", () => {
+    const bad = [
+      "gltf/embedded_image_handling=1\ngltf/embedded_image_handling=1",
+      '"gltf/embedded_image_handling"=1',
+      "materials/extract=1",
+    ];
+    const d = libraryGame({ "assets/library/kenney/mini-dungeon/barrel.glb.import": `[remap]\n\nimporter="scene"\ngltf/embedded_image_handling=3\n\n[params]\n\n${bad.join("\n")}\n` });
     put(d, "models/b.glb", readFileSync(BARREL));
-    const wrote = embedModelTextures(d).sort();
-    assert.deepEqual(wrote, ["assets/library/kenney/mini-dungeon/barrel.glb.import", "models/b.glb.import"]);
-    assert.match(readFileSync(join(d, "assets/library/kenney/mini-dungeon/barrel.glb.import"), "utf8"), /^gltf\/embedded_image_handling=3$/m);
-    assert.doesNotMatch(readFileSync(join(d, "assets/library/kenney/mini-dungeon/barrel.glb.import"), "utf8"), /handling=1/);
-    assert.match(readFileSync(join(d, "models/b.glb.import"), "utf8"), /handling=3/);
-    assert.deepEqual(embedModelTextures(d), [], "idempotent");
-    assert.equal(importRunsCode(readFileSync(join(d, "models/b.glb.import"), "utf8")), false);
+    assert.deepEqual(pinModelImports(d).sort(), ["assets/library/kenney/mini-dungeon/barrel.glb.import", "models/b.glb.import"]);
+    for (const f of ["assets/library/kenney/mini-dungeon/barrel.glb.import", "models/b.glb.import"]) assert.equal(readFileSync(join(d, f), "utf8"), MODEL_IMPORT);
+    assert.deepEqual(pinModelImports(d), [], "idempotent");
+    assert.equal(importRunsCode(MODEL_IMPORT), false);
+  });
+
+  test("review round 3: .import files with quoted or repeated keys, or material extraction, are refused", () => {
+    const base = '[remap]\n\nimporter="scene"\n\n[params]\n\nimport_script/path=""\nmaterials/extract=0\n';
+    assert.equal(importRunsCode(base), false);
+    for (const bad of ['"gltf/embedded_image_handling"=1', '"_subresources"={"meshes": {}}', '"materials/extract_path"="res://mats"', "materials/extract=1", "materials/extract=2", 'import_script/path=""']) {
+      assert.equal(importRunsCode(`${base}${bad}\n`), true, bad);
+    }
+    // Godot's own values over several lines are not keys; code-ish words inside them still refuse.
+    assert.equal(importRunsCode('[remap]\nimporter="texture"\nmetadata={\n"vram_texture": false\n}\n[params]\ncompress/mode=0\n'), false);
+    assert.equal(importRunsCode('[remap]\nmetadata={\n"save_to_file/path": "res://x.res"\n}\n'), true);
+    // The same key in two sections is two keys.
+    assert.equal(importRunsCode('[remap]\npath="res://a"\n[deps]\npath="res://a"\n'), false);
+    // And a project may not set import defaults at all.
+    const d = game();
+    writeFileSync(join(d, "project.godot"), 'config_version=5\n\n[importer_defaults]\n\nscene={"materials/extract": 1}\n');
+    const r = checkPartyProject(d);
+    assert.equal(r.ok, false);
+    assert.match((r as { reason: string }).reason, /importer_defaults/);
   });
 
   test("picture headers", () => {

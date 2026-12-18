@@ -149,12 +149,35 @@ const RESOURCE_KEYS = /^\s*(run\/main_scene|config\/icon)\s*=/;
  * An .import file that can run a script or write files at import time: any
  * mention of "script" except Godot's own empty defaults for a scene import
  * (T-26f: every glTF .import has them), non-empty `_subresources` (per-mesh
- * and per-material "save to file" paths) or a material extract path.
+ * and per-material "save to file" paths), material extraction, a quoted key
+ * or a key written twice.
  */
 export function importRunsCode(text: string): boolean {
+  const seen = new Set<string>();
+  let section = "";
+  /** Open { and [ of a value that goes on over several lines (Godot writes `metadata={` ... `}`). */
+  let depth = 0;
+  const nesting = (l: string) => l.replace(/"(?:[^"\\]|\\.)*"/g, "").split("").reduce((n, c) => n + (c === "{" || c === "[" ? 1 : c === "}" || c === "]" ? -1 : 0), 0);
   for (const raw of text.split("\n")) {
     const line = raw.trim();
+    if (depth > 0) {
+      // Inside a value: still no code or file paths a scene import would act on.
+      if (/script|save_to_file|extract/i.test(line)) return true;
+      depth = Math.max(0, depth + nesting(line));
+      continue;
+    }
     if (!line || line.startsWith(";")) continue;
+    if (line.startsWith("[")) {
+      section = line;
+      continue;
+    }
+    // Godot never writes a quoted key or the same key twice; its reader takes both (the last value wins).
+    if (line.startsWith('"')) return true;
+    const key = `${section}${line.split("=")[0]!.trim()}`;
+    if (seen.has(key)) return true;
+    seen.add(key);
+    depth = Math.max(0, nesting(line));
+    if (/^materials\/extract\s*=/.test(line) && !/^materials\/extract\s*=\s*0$/.test(line)) return true;
     if (/script/i.test(line) && !/^import_script\/path\s*=\s*""$/.test(line) && !/^nodes\/root_script\s*=\s*null$/.test(line)) return true;
     if (/^_subresources\s*=/.test(line) && !/^_subresources\s*=\s*\{\s*\}$/.test(line)) return true;
     if (/^materials\/extract_path\s*=/.test(line) && !/^materials\/extract_path\s*=\s*""$/.test(line)) return true;
@@ -275,7 +298,12 @@ export function checkPartyProject(dir: string, opts: PartyProjectOptions = {}): 
     if (/^\s*;/.test(line)) continue;
     const head = /^\s*\[([^\]]+)\]/.exec(line);
     if (head) {
-      section = head[1]!;
+      section = head[1]!.trim();
+      // T-26f: import options for files without a .import (extraction, scripts) are not a party game's to set.
+      if (section === "importer_defaults" && !problems.some((p) => p.includes("[importer_defaults]"))) {
+        problems.push("project.godot sets import options ([importer_defaults]); remove that section");
+        files.push("project.godot");
+      }
       continue;
     }
     const refs = [...line.matchAll(/"\*?((?:res|uid|user):\/\/[^"]*|\/[^"]*)"/g)].map((m) => m[1]!);

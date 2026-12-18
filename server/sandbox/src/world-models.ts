@@ -640,8 +640,8 @@ const imported = new Map<string, true>();
 /** Key of one model's bytes (with its parts and pictures), for the import check cache. */
 function modelKey(dir: string, m: WorldModel): string {
   const h = createHash("sha256");
-  h.update(importerDefaults(dir));
-  for (const f of [m.file, ...m.parts, ...m.images, ...importOf(dir, m.file)]) h.update(f).update("\0").update(readFileSync(join(dir, f))).update("\0");
+  // Not the model's .import: every import of a model uses MODEL_IMPORT (pinModelImports).
+  for (const f of [m.file, ...m.parts, ...m.images, ...m.images.flatMap((p) => importOf(dir, p))]) h.update(f).update("\0").update(readFileSync(join(dir, f))).update("\0");
   return h.digest("hex");
 }
 
@@ -678,15 +678,15 @@ export async function importCheckModels(godot: string | undefined, dir: string, 
     const scratch = mkdtempSync(join(o.tmpRoot ?? tmpdir(), "bp-model-check-"));
     const genv = godotEnv({}, { templates: false, tmpRoot: o.tmpRoot });
     try {
-      writeFileSync(join(scratch, "project.godot"), `config_version=5\n\n[application]\n\nconfig/name="bp-model-check"\n${importerDefaults(dir)}`);
+      writeFileSync(join(scratch, "project.godot"), `config_version=5\n\n[application]\n\nconfig/name="bp-model-check"\n`);
       for (const { m } of batch) {
-        // With the game's own .import (it passed importRunsCode): Godot imports the check copy with the same options.
-        for (const f of [m.file, ...m.parts, ...m.images, ...importOf(dir, m.file), ...m.images.flatMap((p) => importOf(dir, p))]) {
+        // The pictures' own .import files come along; the model gets MODEL_IMPORT, as in the world's import.
+        for (const f of [m.file, ...m.parts, ...m.images, ...m.images.flatMap((p) => importOf(dir, p))]) {
           mkdirSync(dirname(join(scratch, f)), { recursive: true });
           copyFileSync(join(dir, f), join(scratch, f));
         }
       }
-      embedModelTextures(scratch, batch.map((x) => x.m.file));
+      pinModelImports(scratch, batch.map((x) => x.m.file));
       const child = runGodot("import", godot, ["--headless", "--path", scratch, "--import"], {
         env: genv.env,
         limits: { timeoutMs: limits.importTimeoutMs, memoryMb: limits.importMemoryMb },
@@ -733,40 +733,51 @@ export async function importCheckModels(godot: string | undefined, dir: string, 
   return { ok: !issues.length, issues, checked };
 }
 
-/** The game's [importer_defaults] section (import options without a .import file), for the check copy. */
-function importerDefaults(dir: string): string {
-  const text = existsSync(join(dir, "project.godot")) ? readFileSync(join(dir, "project.godot"), "utf8") : "";
-  const m = /^\[importer_defaults\][^\n]*\n([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(text);
-  return m ? `\n[importer_defaults]\n\n${m[1]!.trimEnd()}\n` : "";
-}
+/**
+ * The only import options a party's model is ever imported with. Godot's
+ * own defaults write files next to the model: embedded pictures as loose
+ * PNGs (gltf/embedded_image_handling=1) and, with materials/extract, its
+ * materials (pictures inside) as .tres. Those are copies of a licensed,
+ * maybe private-only texture that no licence record knows. So every
+ * model's .import is replaced whole (not patched: Godot's config reader
+ * takes quoted keys, repeated keys and keys in any section) with this:
+ * pictures stay inside the imported scene, nothing is extracted, no
+ * script, no per-node "save to file" options. Game options for models
+ * (root scale, LODs, ...) are not kept: Godot's defaults apply.
+ */
+export const MODEL_IMPORT = [
+  "[remap]",
+  "",
+  'importer="scene"',
+  "",
+  "[params]",
+  "",
+  "nodes/root_script=null",
+  'import_script/path=""',
+  "materials/extract=0",
+  'materials/extract_path=""',
+  "_subresources={}",
+  "gltf/embedded_image_handling=3",
+  "",
+].join("\n");
 
 /**
- * Godot's default for glTF pictures (gltf/embedded_image_handling=1)
- * writes each embedded picture next to the model as a loose PNG: a copy of
- * a licensed (maybe private-only) texture that no licence record knows.
- * Before any import of a party game, every model's .import says 3 (keep
- * the pictures inside the imported scene, uncompressed). Returns the
- * .import files it wrote.
+ * Before any import of a party game: every model's .import becomes
+ * MODEL_IMPORT. Returns the .import files it wrote.
  */
-export function embedModelTextures(dir: string, models: string[] = gameFiles(dir).filter((f) => MODEL_FILE.test(f))): string[] {
+export function pinModelImports(dir: string, models: string[] = gameFiles(dir).filter((f) => MODEL_FILE.test(f))): string[] {
   const out: string[] = [];
   for (const f of models) {
     const p = join(dir, `${f}.import`);
-    const old = existsSync(p) ? readFileSync(p, "utf8") : undefined;
-    let next: string;
-    if (old === undefined) next = '[remap]\n\nimporter="scene"\n\n[params]\n\ngltf/embedded_image_handling=3\n';
-    else if (/^[ \t]*gltf\/embedded_image_handling[ \t]*=.*$/m.test(old)) next = old.replace(/^[ \t]*gltf\/embedded_image_handling[ \t]*=.*$/m, "gltf/embedded_image_handling=3");
-    else if (/^\[params\]\s*$/m.test(old)) next = old.replace(/^\[params\]\s*$/m, "[params]\n\ngltf/embedded_image_handling=3");
-    else next = `${old.trimEnd()}\n\n[params]\n\ngltf/embedded_image_handling=3\n`;
-    if (next !== old) {
-      writeFileSync(p, next);
-      out.push(`${f}.import`);
-    }
+    if (existsSync(p) && readFileSync(p, "utf8") === MODEL_IMPORT) continue;
+    rmSync(p, { force: true });
+    writeFileSync(p, MODEL_IMPORT);
+    out.push(`${f}.import`);
   }
   return out;
 }
 
-/** The model's own .import file, when the game has one. */
+/** A file's own .import, when the game has one. */
 const importOf = (dir: string, file: string) => (existsSync(join(dir, `${file}.import`)) ? [`${file}.import`] : []);
 
 /** Tests: forget which models were imported. */

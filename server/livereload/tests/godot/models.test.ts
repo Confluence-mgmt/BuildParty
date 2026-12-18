@@ -123,14 +123,15 @@ test("a world's import keeps a model's embedded pictures inside the scene (no lo
   const f = "assets/uploads/lamp.glb";
   put("project.godot", 'config_version=5\n\n[application]\n\nconfig/name="embed"\n');
   put(f, texturedGlb());
-  // Like the catalog's .import (extract textures, Godot's default).
+  // Like the catalog's .import (extract textures, Godot's default), plus a second model whose .import asks to extract its materials.
   put(`${f}.import`, '[remap]\n\nimporter="scene"\n\n[params]\n\nimport_script/path=""\ngltf/embedded_image_handling=1\n');
+  put("assets/uploads/lamp2.glb", texturedGlb());
   const log = `${d}.log`;
   dirs.push(log);
   await importGame(GODOT!, d, log);
   assert.match(readFileSync(join(d, `${f}.import`), "utf8"), /gltf\/embedded_image_handling=3/);
-  const loose = readdirSync(join(d, "assets/uploads")).filter((n) => /\.png$/i.test(n));
-  assert.deepEqual(loose, [], "no extracted picture next to the model");
+  const loose = readdirSync(join(d, "assets/uploads")).filter((n) => /\.(png|tres|res|material)$/i.test(n));
+  assert.deepEqual(loose, [], "no extracted picture or material next to the models");
   assert.ok(existsSync(join(d, ".godot/imported")));
   assert.ok(readdirSync(join(d, ".godot/imported")).some((n) => /^lamp\.glb-[0-9a-f]+\.scn$/.test(n)), "the scene was imported");
 });
