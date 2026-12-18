@@ -259,11 +259,25 @@ class PairingTest(Fixture):
 
     def test_folded_into_task_needs_no_progress(self) -> None:
         write(self.tmp / "docs/tasks/T-10-gamma.md",
-              "# T-10: gamma\n\nStatus: folded into T-02 (its progress is in T-02's notes).\n")
+              "# T-10: gamma\n\n- Wave: 1\n- Status: done, folded into T-02 (notes in T-02's file).\n")
         (self.tmp / "docs/progress/T-10.md").unlink()
         tool("gen-progress", root=self.tmp)
         r = self.check()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_folded_mention_in_prose_does_not_exempt(self) -> None:
+        # Only the task's own "- Status:" header line can mark it folded.
+        write(self.tmp / "docs/tasks/T-10-gamma.md",
+              "# T-10: gamma\n\n## Goal\n\nT-04b was folded into T-04; this one is not.\n")
+        (self.tmp / "docs/progress/T-10.md").unlink()
+        tool("gen-progress", root=self.tmp)
+        self.assertFailsWithFix(r"T-10-gamma\.md: no docs/progress/T-10\.md")
+
+    def test_folded_into_unknown_prefix_does_not_exempt(self) -> None:
+        write(self.tmp / "docs/tasks/T-10-gamma.md", "# T-10: gamma\n\n- Status: folded into abc-1\n")
+        (self.tmp / "docs/progress/T-10.md").unlink()
+        tool("gen-progress", root=self.tmp)
+        self.assertFailsWithFix(r"T-10-gamma\.md: no docs/progress/T-10\.md")
 
     def test_suffix_ids_do_not_pair_with_the_base_task(self) -> None:
         # T-02 and T-02b are different tasks: each needs its own pair.
@@ -323,6 +337,11 @@ class LinkRewriteTest(Fixture):
                      "`[k]: ../keep.md`", "[f]: ../keep2.md", "[g](<../keep3.md>)"]:
             self.assertIn(keep, text)
 
+    def test_footnotes_are_left_alone(self) -> None:
+        text = self.gen("A claim.[^1]\n\n[^1]: See the notes here\n[^n]: ../not-a-link.md\n")
+        self.assertIn("[^1]: See the notes here\n", text)
+        self.assertIn("[^n]: ../not-a-link.md\n", text)
+
     def test_inline_links_still_work(self) -> None:
         text = self.gen("[t](../tasks/T-01-alpha.md) and [u](../tasks/T-02-beta.md#x 'q')\n")
         self.assertIn("[t](tasks/T-01-alpha.md)", text)
@@ -338,7 +357,9 @@ class PrefixTest(unittest.TestCase):
         self.assertIsNotNone(m, "TASK_PREFIXES list missing")
         self.assertEqual(re.findall(r'"([A-Z]+)"', m.group(1))[:2], ["T", "UI"])
         # No other hard-coded task-prefix pattern.
-        self.assertNotRegex(text, r"/\^\(\?:T\||/\^T-\(")
+        body = text.replace(m.group(0), "")
+        bad = re.findall(r".*(?:T\|UI|\(\?:T\||\^T-|\bT-\().*", body)
+        self.assertEqual(bad, [], "a second hard-coded prefix list")
 
     def test_new_prefix_is_one_line(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="docs-prefix-"))
@@ -462,6 +483,30 @@ class PrCheckTest(unittest.TestCase):
         self.assertPasses(r)
         self.assertIn("skipped", r.stdout)
         self.assertIn("no-progress", self.summary.read_text())
+
+    def test_moving_code_into_docs_still_counts_as_code(self) -> None:
+        self.git("mv", "server/app.ts", "docs/app.ts")
+        self.git("commit", "-qm", "move")
+        self.assertFails(self.pr_check(title="T-10: gamma"), r"docs/progress/T-10\.md")
+
+    def test_type_change_counts_as_code(self) -> None:
+        (self.repo / "server/app.ts").unlink()
+        os.symlink("../docs/x.md", self.repo / "server/app.ts")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "symlink")
+        self.assertFails(self.pr_check(title="T-10: gamma"), r"docs/progress/T-10\.md")
+
+    def test_renamed_note_from_another_task_does_not_count(self) -> None:
+        self.commit({"server/app.ts": "x\n"})
+        self.git("mv", "docs/progress/T-02.md", "docs/progress/T-10x.md")
+        self.git("commit", "-qm", "mv")
+        self.assertFails(self.pr_check(title="T-10: gamma"), r"docs/progress/T-10\.md")
+
+    def test_bp_task_needs_a_word_boundary(self) -> None:
+        self.commit({"server/app.ts": "x\n", "docs/progress/T-02.md": "## T-02\n"},
+                    msg="work\n\nBP_TASK=T-02bfoo")
+        r = self.pr_check(branch="claude/project-thread-abc")
+        self.assertFails(r, r"no task id")
 
     def test_deleting_the_note_does_not_count(self) -> None:
         self.commit({"server/app.ts": "x\n"})

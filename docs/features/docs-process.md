@@ -38,8 +38,10 @@ The rules for every worker:
   command.
 - Pairing (T-49c): the check also fails when a task file
   (`docs/tasks/T-xx-*.md`) has no `docs/progress/T-xx.md`, or a progress
-  file has no task file. Exceptions: `open-items.md`, and a task file that
-  says "folded into T-yy" (T-04b, folded into T-04).
+  file has no task file. Exceptions: `open-items.md`, and a task file whose
+  `- Status:` header line says `folded into T-yy` (T-04b, folded into
+  T-04); a mention in prose does not exempt a task. Footnote definitions
+  (`[^1]: text`) are left alone by the link rewrite.
 - Task prefixes (T-49c): `TASK_PREFIXES` in `scripts/docs/docs.mjs`
   (`["T", "UI"]`) is the only list; it drives task and progress file names,
   index order (all T tasks, then all UI tasks), pairing and the PR check. A
@@ -57,8 +59,11 @@ The rules for every worker:
   requests only (step "PR touches its own progress note", `fetch-depth: 0`,
   base `HEAD^1` and head `HEAD^2` of the PR merge commit). If the PR changes
   any file outside `docs/`, it must add or change `docs/progress/<id>.md`
-  (a deletion does not count). The id comes from the branch name (`T-02`
-  or `t02`, the guard hook's rule), a `BP_TASK=T-xx` line in a commit
+  (a deletion or rename away does not count). Every touched path counts as
+  "outside docs/" with renames split into delete plus add, so moving code
+  into `docs/` or a type change is still code. The id comes from the
+  branch name (`T-02` or `t02`, the guard hook's rule plus a word
+  boundary), a `BP_TASK=T-xx` line in a commit
   message, or the PR title; any of them can name the note. It fails with a
   one-line `Fix:`. The `no-progress` label or `[no-progress]` in the title
   skips it (pure dependency bumps); the skip is printed and written to the
@@ -85,7 +90,8 @@ The rules for every worker:
   no conflict (and that the same merge conflicts without `.gitattributes`).
 - T-49c tests in the same file: `PrCheckTest` (temp git repo: a code-only
   PR fails, then passes once its note changes; another task's note, a
-  deleted note and a PR with no id fail; docs-only, `BP_TASK=`, title,
+  deleted or renamed note, code moved into `docs/`, a type change,
+  `BP_TASK=T-02bfoo` and a PR with no id fail; docs-only, `BP_TASK=`, title,
   UI and guard-style branch ids pass; `no-progress` label and title tag
   skip and log), `PairingTest`, `LinkRewriteTest`, `PrefixTest` (adding
   `RS` to the list is the only change needed) and a ci.yml check that the

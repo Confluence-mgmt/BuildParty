@@ -39,8 +39,9 @@ const PROGRESS_DIR = "docs/progress";
 const TASKS_DIR = "docs/tasks";
 const OPEN_ITEMS = "open-items.md";
 const ENTRY = /^- \[[^\]]*\]\(([^)\s#]+)[^)]*\)/;
-// A task file that says this needs no progress file of its own.
-const FOLDED = /folded into (?:T|UI|[A-Z]+)-\d+/i;
+// A task file whose own "- Status:" header line says "folded into T-yy"
+// needs no progress file of its own (a mention in prose does not count).
+const FOLDED = new RegExp(`^- Status:.*\\bfolded into (?:${PREFIX_GROUP})-\\d+[a-z]*\\b`, "im");
 const NO_PROGRESS = "no-progress";
 
 function prefixRank(p) {
@@ -233,7 +234,8 @@ function moveTarget(target) {
 }
 
 const INLINE = /\]\((<[^<>\n]*>|[^)\s<]+)(\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\)/g;
-const REF_DEF = /^( {0,3}\[[^\]]+\]:[ \t]*)(<[^<>\n]*>|\S+)(.*)$/;
+// Footnote definitions ([^1]: text) are not links and are left alone.
+const REF_DEF = /^( {0,3}\[(?!\^)[^\]]+\]:[ \t]*)(<[^<>\n]*>|\S+)(.*)$/;
 
 function rewriteTargets(text) {
   return text.replace(INLINE, (all, target, title = "") => `](${moveTarget(target)}${title})`);
@@ -289,11 +291,12 @@ export function check(root) {
 }
 
 // T-49c: the PR check. The task id comes from the branch name (the guard
-// hook's rule: "T-02" or "t02" anywhere in it), a BP_TASK=T-xx line in a
+// hook's rule, "T-02" or "t02" anywhere in it, plus a leading word boundary
+// and any number of digits), a BP_TASK=T-xx line in a
 // commit message, or the PR title (CLAUDE.md rule 4 puts the id there).
 // Any of them may name the PR's own note; the first one names it in the fix.
 const ID_IN_TEXT = new RegExp(`(?<![a-z0-9])(?<p>${PREFIX_GROUP})-?(?<n>\\d+)(?<s>[a-z]?)(?![a-z0-9])`, "i");
-const BP_TASK = new RegExp(`BP_TASK=(?<p>${PREFIX_GROUP})-?(?<n>\\d+)(?<s>[a-z]*)`, "gi");
+const BP_TASK = new RegExp(`BP_TASK=(?<p>${PREFIX_GROUP})-?(?<n>\\d+)(?<s>[a-z]?)(?![a-z0-9])`, "gi");
 
 function git(root, args) {
   return execFileSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 64 << 20 });
@@ -325,12 +328,13 @@ export function prCheck(root, { base, head, branch = "", title = "", labels = ""
     summary(`- ${line}`);
     return { ok: true, lines: [line] };
   }
-  // Added, copied, modified, renamed files: a deleted note is not a note.
-  const changed = git(root, ["diff", "--name-only", "--diff-filter=ACMR", `${base}...${head}`])
+  // Every path the PR touches, both sides of a rename and type changes
+  // included (--no-renames): moving code into docs/ still counts as code.
+  const diff = (filter) => git(root, ["diff", "--name-only", "--no-renames", ...filter, `${base}...${head}`])
     .split("\n").filter(Boolean);
-  const deleted = git(root, ["diff", "--name-only", "--diff-filter=D", `${base}...${head}`])
-    .split("\n").filter(Boolean);
-  const outside = [...changed, ...deleted].filter((f) => !f.startsWith("docs/"));
+  const outside = diff([]).filter((f) => !f.startsWith("docs/"));
+  // Notes: added or modified files only; a deleted note is not a note.
+  const changed = diff(["--diff-filter=AM"]);
   if (outside.length === 0) return { ok: true, lines: ["progress-note check passed: docs-only PR"] };
   const messages = git(root, ["log", "--format=%B", `${base}..${head}`]);
   const ids = taskIds({ branch, title, messages });
