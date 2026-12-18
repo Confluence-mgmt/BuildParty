@@ -1,0 +1,7 @@
+{
+  "platformer": { "source": "games/_kits/platformer", "kit": "mp-platformer", "dims": "2d" },
+  "arena": { "source": "games/_kits/arena", "kit": "mp-arena", "dims": "2d" },
+  "open-world": { "source": "games/_kits/open-world", "kit": "mp-open-world", "dims": "3d" },
+  "grid-puzzle": { "source": "vendor/summer/templates/2d-grid-puzzle", "fetch": "summer-template-2d-grid-puzzle", "kit": "2d-grid-puzzle", "dims": "3d" },
+  "brario": { "source": "vendor/summer/templates/2d-brario-platformer", "fetch": "summer-template-2d-brario-platformer", "kit": "2d-brario-platformer", "dims": "2d" }
+}

@@ -1,0 +1,30 @@
+diff --git a/kit/world.gd b/kit/world.gd
+index df4dfce..5195fbf 100644
+--- a/kit/world.gd
++++ b/kit/world.gd
+@@ -25,6 +25,8 @@ const SPAWN_RADIUS := 90.0
+ @onready var stats: Label = $HUD/Stats
+ 
+ var note := ""
++## Seconds survived (shown as m:ss in the HUD).
++var survived := 0.0
+ ## Test hook (T-24c): `--ci-freeze` on the server holds the whole world still
+ ## from the first frame (heroes, enemies, gems, saws, the spawner), so a
+ ## restored save can be compared with what friends see. Never set in play.
+@@ -67,13 +69,15 @@ func _setup_player(node: Node, peer_id: int, slot: int) -> void:
+ 		node.frozen = true  # before its first tick: its saws never cut
+ 
+ 
+-func _process(_delta: float) -> void:
++func _process(delta: float) -> void:
++	survived += delta
+ 	if ci_freeze:
+ 		freeze()  # restored enemies and gems arrive after _ready
+ 	var me := my_player()
+ 	status.text = "%s | players %d | enemies %d" % [note, player_count(), spawner.alive()]
+ 	if me != null:
+ 		stats.text = "HP %d/%d   XP %d   kills %d" % [me.health, me.max_health, me.xp, me.kills]
++		stats.text += "   time %d:%02d" % [int(survived) / 60, int(survived) % 60]
+ 
+ 
+ func my_player() -> Node:

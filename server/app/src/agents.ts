@@ -430,6 +430,8 @@ export class PartyAgents implements BuddyGateway {
     if (link.board().party.phase === "ideate") {
       void this.director.onBoardEvents([{ type: "phase-started", phase: "ideate", previous: "lobby" }]).catch((e) => this.log(`director restart failed: ${e}`));
     }
+    // T-51c: lane disagreements open when the party stopped reopen with the time they had left.
+    this.conflicts.resume();
   }
 
   onMemberJoined(memberId: string): Promise<void> {

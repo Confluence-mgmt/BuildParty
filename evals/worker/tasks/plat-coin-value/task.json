@@ -1,0 +1,12 @@
+{
+  "id": "plat-coin-value",
+  "base": "platformer",
+  "kind": "tuning",
+  "mechanic": true,
+  "request": "coins feel kinda worthless, can every coin count as 2 instead of 1?",
+  "acceptance": [
+    { "text": "Touching one coin raises the hero's coin count by 2", "evidence": "demo" },
+    { "text": "The coin still disappears once taken", "evidence": "demo" }
+  ],
+  "origin": "T-08c fixture P-02 (coin raises the score), retuned"
+}

@@ -22,11 +22,15 @@ then the leader or a vote decides.
    and marks the Director's pick with a one-line reason.
 4. **Owners first.** Each owner's buddy asks its friend: yours, theirs,
    either (or the Director's merged version, when it offers one). If they
-   agree, or one doesn't mind, that version is kept.
+   agree, or one doesn't mind, that version is kept. If neither minds, the
+   Director's pick applies, undoable (T-51c). A side with no owner (a
+   Board-claim lane with no lane owner, or the Director's own lane) is not
+   asked and is never counted as agreeing: the other owner's "mine" goes to
+   the leader or a vote (T-51c). An owner who gives way to it decides.
 5. **Then the party's mode.** Leader mode: the leader decides (when the
    leader is one of the owners, their answer stands). Everyone mode, and
    inspire mode: a quick group vote among the members. A tie or an empty vote
-   takes the Director's pick.
+   takes the Director's pick, recorded `by: director` and undoable (T-51c).
 6. **Timeout.** A host setting, 3 minutes by default. When nobody has decided
    by then, the Director's pick applies. It is announced on the Board and
    undone with one tap.
@@ -38,7 +42,8 @@ then the leader or a vote decides.
    decision, the undo merges with that change or opens a new case; it never
    overwrites it. A decision counts as undone only once the restored
    version is live, so a failed undo can be tapped again. Only the
-   Director's picks (timeout, no leader or vote set up) have an Undo; a
+   Director's picks (timeout, a tie, no votes, nobody minded, no leader or
+   vote set up, the leader didn't pick) have an Undo; a
    decision by the owners, the leader or a vote does not. Restoring a
    version the game already has is refused (for example before the
    decision's winner is live).
@@ -141,6 +146,83 @@ Director).
    the party's usage, at least $0.50). Fake and no-model parties keep the
    live version.
 
+### Edge cases (T-51c)
+
+1. **Every default pick is undoable.** Whenever the Director's pick applies
+   because nobody decided (no votes, a tie, nobody minded, a timeout), the
+   record says `by: director` (`timeout` for a timeout), its `why` says the
+   Director's pick applied, and `undoable: true`.
+2. **No owner, no consent.** `ask()` returns `unowned` for a side with no
+   owner or owner `director`; that side never counts as "either".
+3. **Restart.** `decisions.jsonl` is also the case journal: `case-open`
+   (the card, once), `case-decided` (pick, by, why) and `case-closed`
+   lines next to the decision records (each record now has its `cardId`).
+   Each open case's files (`ConflictCase`, plus the Director's merged
+   version) are saved under `conflicts/<party>/parked/cases/<cardId>.json`
+   (`ParkingLot.saveCase`), and dropped once its decision has nothing left
+   to undo. A new `PartyConflicts` reloads the journal:
+   - undoable decisions (not undone, not failed, newest 20) come back with
+     `DirectorResolver.adopt`: Undo works, the decided card is shown again,
+     and the undo still parks the version it replaces;
+   - open cases wait until the Board is attached (`PartyAgents.attach`
+     calls `conflicts.resume()`), then reopen on the same card and deadline
+     (`DirectorResolver.resume`): the owners are asked again with only the
+     time that was left, or, when the deadline passed while the party was
+     down, the Director's pick applies at once with nobody asked;
+   - a decision made but not yet live is finished as decided (nobody asked
+     again) and its kept change goes through the game's queue
+     (`queue.restore`, based on what was live when the case opened). The
+     game's queue is made on the party's first build after a restart, so it
+     waits for it (`queueWaitMs`, default 10 min, polled each second). Live
+     makes it final. Losing a new case leaves it to that case. Anything else
+     (refused, sent back to a worker that no longer exists, replaced, no
+     queue in time) records it as failed and parks the change for its owner
+     with one rework offer;
+   - a case whose saved files are gone is closed in the journal and logged;
+   - only undoable decisions among the newest 20 records come back. When a
+     decision's Undo is dropped in memory (older than the party's last 20)
+     its record is rewritten with `undoable: false`, so a restart never
+     brings it back; saved case files outside the window are dropped. After
+     a restart the in-memory count starts again from the adopted ones, so a
+     reloaded decision may keep its Undo a little longer than it would have.
+   - a party recreated in the same process (its room was disposed and made
+     again) on the same folder does not reopen a case the closed party
+     still runs: an in-process registry per folder marks it, and the late
+     decision's Undo is handed to the new party. Two parking lots on one
+     folder never reuse a parked id and read each other's new entries.
+     The recreated room takes the case over (spot-check of PR 89, gap C):
+     the closed party keeps its open questions (never answered for anyone)
+     and speaks through the new room's hooks, so the new room's session
+     shows the card, its picks, chat answers, Undo and member departures
+     reach it, and the notice, the rework offer and the decided card go to
+     the new room. With no new room the case ends on its timeout.
+4. **The queue gives up: nothing is offered.** The queue passes an
+   `AbortSignal` to `resolve()` and aborts it when it stops waiting (its own
+   timeout) or the change leaves the queue. The case closes at once; its
+   record is withdrawn ("set aside before going live"), with no notice and
+   no rework offer, because the queue already sent the change back to its
+   worker (T-51b follow-up 6). And a decision makes at most one rework
+   offer, whatever path makes it.
+5. **A corrupt parking file** (a torn write) is moved aside as
+   `<name>.corrupt-<time>` and logged; the lot loads the rest and the
+   resolver keeps working. A corrupt saved case is skipped the same way.
+6. **Closing a party never holds the process with its own timers.**
+   Closing the party's agents drops every question and unrefs every open
+   case's deadline, prep and vote timers (`DirectorResolver.detach`,
+   `refTimers()`). An open case still ends on its timeout while the process
+   lives, because the game's queue outlives a party's agents and waits for
+   it (T-51b). The queue's own wait for the Director (at least 15 min) stays
+   ref'd until `games.close`; a signal stop exits through `process.exit`
+   (`server/app/src/boot.ts`), and the next start reopens the case from its
+   `case-open` line. Tested in a child process with an open 60 s case
+   opened by the resolver.
+
+7. **Spot-check of PR 89, small gaps.** A member who leaves mid-vote takes
+   their vote with them (gap A), and the leader and members are read again
+   when the owners can't decide; with two open clashes a chat answer goes
+   to the newest question (gap B); the timeout notice says "One tap undoes
+   it" once.
+
 ## How to test it
 
 - `make mergequeue-test`: `tests/disagreements.test.ts` (owners agree, leader
@@ -165,6 +247,21 @@ Director).
   panel's messages) and Playwright `tests/e2e/conflict.spec.ts` (the card at
   360 px against the mock server: fits, 48 px buttons, one-tap picks;
   screenshots in `docs/screenshots/T-51b/`).
+
+- T-51c: `server/mergequeue/tests/edge-cases.test.ts` (P2 nobody votes, a
+  tie and nobody minded are undoable Director picks and Undo brings the
+  other version back; an ownerless Board-claim lane goes to the leader, a
+  vote or an undoable Director pick; a late "keep live" after the queue gave
+  up offers nothing, with and without `untilLive`; one offer per decision;
+  P4 resume with the time left and at once when it passed; adopt then
+  undo after a restart with the real queue; a pending decision finished
+  without asking; corrupt parking and case files) and
+  `server/app/tests/conflicts-restart.test.ts` (restart a party mid-case and
+  after a decision on a copy of its folder; a kept change not yet live goes
+  through the queue; lost case files and torn journal lines; no timer of the
+  party's own holding the process after close; no double decision in a recreated room; closed parties
+  leave the registry; PR 89 spot-check gaps A, B, C and the doubled
+  notice).
 
 All mocked. No live model run.
 
@@ -192,9 +289,13 @@ All mocked. No live model run.
   Director's call-out lane, not the losing owner's lane) and works from the
   owner's words, not the parked files.
 - The timeout is a server setting, not yet a host control in the app.
-- Undo does not survive a server restart: the decisions live in memory
-  (parked versions and `decisions.jsonl` are on disk). A party keeps its last
-  20 decisions in memory; older ones can't be undone.
+- Since T-51c Undo survives a restart (see Edge cases). A party keeps its
+  last 20 decisions in memory, and reloads at most 20; older ones can't be
+  undone. Owners' answers given before a restart are not kept: a reopened
+  case asks again (with the time that was left).
+- A withdrawn decision in the T-51 default mode (no `untilLive`, not used by
+  parties) that kept the live version was already announced; only the
+  party's `untilLive` mode and the queue's abort signal avoid that.
 - The parking lot keeps every parked version's files in memory for the
   life of the party (and on disk); a very long party grows by one or two
   parked versions per real clash.
@@ -222,6 +323,18 @@ All mocked. No live model run.
   both").
 
 - The three-way, separate-hunks merge is T-23's `merge3` (line LCS).
+- T-51c restart: an event-sourced, append-only log replayed at startup (as
+  in Kafka's log and event-sourcing practice, and the JSONL run logs used by
+  Genex and OpenGame), last record per id wins, a torn last line skipped.
+- T-51c no-quorum and tie handling: [Loomio](https://www.loomio.com/docs/en/user_manual/polls/intro_to_decisions)
+  polls ([quorum](https://www.loomio.com/docs/en/user_manual/changelog/2025-09-22_poll_quorum))
+  and Discourse polls close on a timer, and an empty or tied result is not
+  a decision by the group: a facilitator states the outcome, which can be
+  revisited. Here the Director is that facilitator and Undo is the
+  revisit.
+- T-51c moving a corrupt file aside rather than failing or deleting: no
+  borrowed source; justified in decision 0051c (a torn file may still hold
+  a friend's work, and throwing would stop the party's resolver).
 - "Owners, then leader or vote" is the spec's rule; the vote reuses the
   Board's vote session rather than a new mechanism.
 - Parking instead of discarding follows how merge queues such as GitHub's
@@ -230,4 +343,5 @@ All mocked. No live model run.
 
 ## Decision
 
-`docs/decisions/0051-lane-disagreements.md`.
+`docs/decisions/0051-lane-disagreements.md`, `0051b-live-conflicts.md`,
+`0051c-conflict-edge-cases.md`.

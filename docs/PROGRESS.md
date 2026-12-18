@@ -1834,6 +1834,37 @@ T-35 (T-35 PR): M5 wave 2: the Roblox toolchain and the second engine adapter ([
 - Selene uses a `roblox-lite` std (globals as `any`), not
   `generate-roblox-std`, which downloads an unpinned API dump.
 
+<!-- docs/progress/T-36.md -->
+
+## T-36: Roblox starter kits (obby, arena, tycoon)
+
+### Done
+
+T-36 (T-36 PR): M5 wave 3: three original multiplayer Roblox starter kits ([task](tasks/T-36-roblox-kits.md), [decision 0036](decisions/0036-roblox-kits.md), [feature page](features/roblox-kits.md)). `games/_roblox/obby/` (in-order checkpoints, timer, best times, respawn at the last checkpoint), `games/_roblox/arena/` (round state machine, melee starter weapon, kills, assists, winner, career stats) and `games/_roblox/tycoon/` (a plot per player, income ticks, items bought in order, rebirths, v1 to v2 save migration). Logic in ModuleScripts (pure rules, server `Game.luau` with services passed in), saving through one `Save.luau` (identical in each kit) with a fake `MemoryStore`, `BPId` attributes on every key instance, a `KIT.md` per kit. 104 Lune specs across the kits; every kit passes Selene, StyLua, luau-lsp and builds to `.rbxl` in the `roblox` CI job. `RobloxAdapter.kits()` lists arena, obby, smoke, tycoon with labels and `multiplayer: true` for the three kits
+
+### Notes for the next worker
+
+- Kits live in `games/_roblox/<slug>/` (the brief said `games/_roblox/kits/`;
+  the T-35 adapter and CI already read `<slug>/`, decision 0036).
+- `src/shared/Save.luau`, `src/shared/MemoryStore.luau` and
+  `tests/Save.spec.luau` must stay identical in every kit
+  (`server/engines/roblox/adapter.test.ts` checks). Change all three copies.
+- T-37/T-38: point agents at each kit's `KIT.md` "Where to add features";
+  a new rule goes in a pure module or `Game.luau` with a spec, never only in
+  `Main.server.luau` (which specs cannot run).
+- Call-outs (T-38): map the `BPId` attributes listed in each `KIT.md`.
+- Review round 1 (PR 100): obby jumps fitted to default movement (spec
+  checks `MAX_GAP`/`MAX_RISE`), respawn at the start pad after a finish, no
+  ghost player when leaving during the save load (all kits), respawn
+  placement waits for the character, Bonk tool built in `Weapon.luau` and
+  its BPIds specced. Round 2: each character wired once (existing
+  character handled before the yielding join), a quick rejoin keeps its
+  save permission, placement gives up after 10 s, one Bonk target per
+  swing (nearest). Round 3: the rejoin guard also covers `leave`'s
+  release (old session's final save finishing after the rejoin loaded).
+- Float time in specs: step past a cooldown with a small margin
+  (`COOLDOWN + 0.01`), since `10.6 - 10 < 0.6` in floating point.
+
 <!-- docs/progress/T-37.md -->
 
 ## T-37: Roblox agents, reviewer evidence, Open Cloud adapters (off until keys)
@@ -2090,7 +2121,7 @@ T-49c done ([task](tasks/T-49c-progress-note-gate.md), decision
 
 ### Done
 
-T-51 (T-51 PR): M7: lane disagreements follow the spec ([task](tasks/T-51-lane-disagreements.md), decision 0051, [feature page](features/merge-queue.md)). Two lanes change the same lines: a clean merge applies with nobody asked; otherwise both sides pause, the Director posts a conflict card ("Ben wants X, Ana wants Y", demo frames when there are any, its own pick marked), both owners are asked through their buddies; agree (or one doesn't mind): done; disagree: leader mode the leader decides (a leader who owns a side: their answer stands), everyone/inspire mode a quick group vote (tie or no votes: the Director's pick); the Director (Opus, `server/agents/director/src/conflict.ts`, rules in `agents/director/AGENT.md`) may offer a merged version as a third option. Host timeout (default 3 min): the Director's pick applies, announced, one-tap Undo (`director.undo(id, (p) => queue.restore(p))`: rebased and gated, a later friend's edit to the same file is merged or decided again, never overwritten; undone only once live; parks what it replaces). The loser is parked, never deleted (`ParkingLot`, optional folder survives restarts), its owner's buddy is offered a rework; every decision is a `DecisionRecord` for the task history. The T-23 "live version wins" path is gone: `conflict-lost` needs a decision id and a parked id, else the change goes back to its worker. Board card `app/web/party/src/components/ConflictCard.tsx` (screenshot `docs/screenshots/T-51/`, rendered from the component; unstyled beyond the base theme until UI-1). Tests: `server/mergequeue/tests/disagreements.test.ts` (10), the 4-lane sim checks records and parked losers, `server/agents/director/tests/conflict.test.ts`, `app/web/tests/unit/conflict.test.tsx`, edge-row test now leader mode. Wired into the live party by T-51b
+T-51 (T-51 PR): M7: lane disagreements follow the spec ([task](tasks/T-51-lane-disagreements.md), decision 0051, [feature page](features/merge-queue.md)). Two lanes change the same lines: a clean merge applies with nobody asked; otherwise both sides pause, the Director posts a conflict card ("Ben wants X, Ana wants Y", demo frames when there are any, its own pick marked), both owners are asked through their buddies; agree (or one doesn't mind): done; disagree: leader mode the leader decides (a leader who owns a side: their answer stands), everyone/inspire mode a quick group vote (tie or no votes: the Director's pick); the Director (Opus, `server/agents/director/src/conflict.ts`, rules in `agents/director/AGENT.md`) may offer a merged version as a third option. Host timeout (default 3 min): the Director's pick applies, announced, one-tap Undo (`director.undo(id, (p) => queue.restore(p))`: rebased and gated, a later friend's edit to the same file is merged or decided again, never overwritten; undone only once live; parks what it replaces). The loser is parked, never deleted (`ParkingLot`, optional folder survives restarts), its owner's buddy is offered a rework; every decision is a `DecisionRecord` for the task history. The T-23 "live version wins" path is gone: `conflict-lost` needs a decision id and a parked id, else the change goes back to its worker. Board card `app/web/party/src/components/ConflictCard.tsx` (screenshot `docs/screenshots/T-51/`, rendered from the component; unstyled beyond the base theme until UI-1). Tests: `server/mergequeue/tests/disagreements.test.ts` (test count: see [T-51c](progress/T-51c.md)), the 4-lane sim checks records and parked losers, `server/agents/director/tests/conflict.test.ts`, `app/web/tests/unit/conflict.test.tsx`, edge-row test now leader mode. Wired into the live party by T-51b
 
 ### Follow-ups
 
@@ -2152,6 +2183,52 @@ Review: three independent reviewer rounds; fixes: chat answers are short whole r
    change back to its worker (two offers). Fix: treat a late "keep live"
    decision as withdrawn too (resolver needs to know it was orphaned).
 
+<!-- docs/progress/T-51c.md -->
+
+## T-51c: conflict-card edge cases (undoable default picks, ownerless sides, restart)
+
+### Done
+
+T-51c ([task](tasks/T-51c-conflict-edge-cases.md), decision [0051c](decisions/0051c-conflict-edge-cases.md), [feature page](features/merge-queue.md#edge-cases-t-51c)):
+no votes, a tie and "nobody minded" are the Director's pick (`by: director`,
+undoable); a side with no owner is never consent (leader or vote decides);
+undoable decisions and open cases survive a restart (`decisions.jsonl` case
+journal, saved case files, `DirectorResolver.adopt` / `resume`,
+`PartyConflicts.resume()` on attach; time left kept); a decided change not
+yet live is re-applied through the queue; the queue's `AbortSignal` makes a
+late "keep live" decision withdrawn with no second rework offer (T-51b
+follow-up 6), and offers are one per decision; a corrupt parking or case
+file is moved aside and logged; closing a party leaves no timer of its own holding the process. Spot-check gaps
+1-3, 6, 7 closed. Gap 4 (timers) verified with a test.
+
+Tests: `server/mergequeue/tests/edge-cases.test.ts` (14),
+`server/app/tests/conflicts-restart.test.ts` (15). Reviewer round 1 fixes:
+closing unrefs every case and vote timer (child-process test; the queue's
+own wait stays ref'd until `games.close`); a restarted kept change waits for the game's lazily
+made queue; any non-live outcome after a restart parks the change for its
+owner; a dropped Undo stays dropped across a restart. Round 2: a party recreated
+in the same process never reopens a case the closed one still runs (one
+decision, Undo handed over); parked ids are never reused across lots; the
+T-51b close test keeps its own event loop alive; docs say the queue's wait
+stays ref'd and a signal stop exits through process.exit. Round 3: closed
+parties leave the in-process registry (no leak), a failed resumed case is
+released, the T-51b close test clears its interval in a finally. Spot-check of PR 89
+(`build-process/spot-checks/pr89-pr91.md`): a room recreated mid-clash takes
+the clash over (card, answers, notice, rework offer, Undo; gap C); a member
+who leaves mid-vote takes their vote (gap A); a chat answer goes to the
+newest clash (gap B); "One tap undoes it" is said once. Gap D/E (T-20
+restart that says ok without the world back) is not this task's. Test count fix for T-51
+(gap 7): `disagreements.test.ts` had 13 tests at PR 77's merge, not 10; it
+has 19 after T-51b. $0 (no live run).
+
+### Notes for the next worker
+
+1. Owner answers given before a restart are not replayed; a reopened case
+   asks again with the time left.
+2. A pending decision re-applied after a restart goes through
+   `queue.restore` as a new change titled after the kept change (task id
+   `<change id>-kept`).
+
 <!-- docs/progress/T-52.md -->
 
 ## T-52: free asset catalog + search and import tools (library first, no keys)
@@ -2205,6 +2282,37 @@ T-52b ([PR 85](https://github.com/Confluence-mgmt/BuildParty/pull/85)): M7: lice
   copies of a remix.
 - Upload caps are guesses (GLB 20 MB, PNG 8 MB, OGG 10 MB; 40 files, 100 MB
   per game); tune with real Mixamo and Fab files.
+
+<!-- docs/progress/T-54.md -->
+
+## T-54: worker eval suite (measure before spending)
+
+### In progress
+
+T-54 (worker eval suite, [task](tasks/T-54-worker-eval.md), decision
+[0054](decisions/0054-worker-eval.md), [feature page](features/worker-eval.md)).
+Part 1 done (dry, $0): 26 hidden-verifier tasks on 5 bases in
+`evals/worker/`, each fails on the base and passes on its reference
+(CI job `worker-eval` in `ci`); `make worker-eval` sweep with pass@1,
+Solved, gates and reviewer precision / recall, cost, turns, time and the
+failing gate; evidence bundles and `make reviewer-rejudge`; manual
+workflow `worker-eval.yml`. Part 2: the one baseline sweep (about $10)
+after this PR merges, then its row in `docs/worker-eval-results.md`.
+
+### Notes for the next worker
+
+- Only `tools/worker-eval/src/engine.ts` imports the harness, gates and
+  `server/engines` adapter (T-34, done); `src/godot.ts` and `src/run.ts`
+  import only the harness sandbox.
+- Verifiers wait on `process_frame` (Godot runs at `--fixed-fps 30`);
+  waiting on `physics_frame` halves game time.
+- Templates `2d-grid-puzzle` and `2d-brario-platformer` are fetched on
+  demand (`scripts/vendor/sync.sh fetch summer-template-<slug>`).
+- A sweep needs unprivileged namespaces and prlimit (the verifier sandbox):
+  without them it stops before any task spends.
+- T-54b / T-54c: run `make worker-eval LABEL=<task>` (or the workflow) and
+  compare with the baseline row; use `make reviewer-rejudge` for reviewer
+  changes.
 
 <!-- docs/progress/T-54c.md -->
 
