@@ -352,6 +352,23 @@ export const RollbackMsg = z
   })
   .describe("Host only: roll the game back to a version (a new commit that restores it; version 3)");
 
+/** T-51b: the versions a lane disagreement can end on (`either`: an owner doesn't mind). */
+export const ConflictPick = z.enum(["change", "live", "merged"]);
+export type ConflictPick = z.infer<typeof ConflictPick>;
+
+export const ConflictPickMsg = z
+  .object({
+    v: cv,
+    type: z.literal("conflict-pick"),
+    cardId: Id,
+    pick: z.enum(["change", "live", "merged", "either"]).describe("A version by side (change = the waiting one, live = in the game now); either: an owner doesn't mind"),
+  })
+  .describe("T-51b: an answer on a conflict card: an owner first, then the leader (leader mode) or a voter (everyone mode)");
+
+export const ConflictUndoMsg = z
+  .object({ v: cv, type: z.literal("conflict-undo"), decisionId: Id })
+  .describe("T-51b: one-tap Undo of the Director's pick (either owner, the host or the leader)");
+
 export const ClientMessage = z
   .discriminatedUnion("type", [
     JoinMsg,
@@ -369,6 +386,8 @@ export const ClientMessage = z
     PlaytestStartMsg,
     PlaytestEndMsg,
     RollbackMsg,
+    ConflictPickMsg,
+    ConflictUndoMsg,
   ])
   .describe("Client to server");
 export type ClientMessage = z.infer<typeof ClientMessage>;
@@ -423,6 +442,39 @@ export const RealizeOption = z.object({ id: z.string().min(1).max(64), label: z.
 export const SessionStage = z
   .enum(["idle", "ideate", "questions", "approval", "revising", "approved", "building", "built", "failed"])
   .describe("Where the party's agents are: the Director ideating, realize questions, plan approval, the build");
+
+export const ConflictCard = z
+  .object({
+    id: Id,
+    text: LongText.describe("\"Ana wants X, Ben wants Y. Both change scripts/player.gd.\""),
+    files: z.array(RepoPath).max(20),
+    sides: z
+      .array(
+        z.object({
+          pick: z.enum(["change", "live"]),
+          ownerId: LaneOwner.optional(),
+          name: ShortText,
+          title: ShortText,
+          taskId: Id,
+          frame: z.string().max(2048).optional().describe("A demo frame (https or a small data URL), when there is one"),
+          lines: z.string().max(600).optional().describe("What this side's version says (its changed lines)"),
+        }),
+      )
+      .length(2),
+    before: z.string().max(600).optional().describe("The lines both sides started from"),
+    options: z.array(z.object({ pick: ConflictPick, label: z.string().max(400) })).min(2).max(3),
+    recommended: ConflictPick,
+    recommendedWhy: z.string().max(400),
+    stage: z.enum(["asking-owners", "leader", "vote", "decided", "timed-out", "undone"]),
+    deadlineAt: z.number().int().nonnegative().describe("Epoch ms: the Director's pick applies then"),
+    waitingFor: z.array(Id).max(6).describe("Who may pick right now (owners, the leader, or voters who have not voted)"),
+    answered: z.array(Id).max(6).describe("Who has picked at this stage (what they picked stays hidden until the decision)"),
+    decided: z
+      .object({ pick: ConflictPick, by: z.string().max(32), why: z.string().max(600), decisionId: Id, undoable: z.boolean() })
+      .optional(),
+  })
+  .describe("T-51b: a lane disagreement on the Board (server/mergequeue ConflictCardView)");
+export type ConflictCard = z.infer<typeof ConflictCard>;
 
 export const Session = z
   .object({
@@ -494,6 +546,7 @@ export const Session = z
       .optional()
       .describe("Version history, oldest first (version 3)"),
     callouts: z.array(Callout).max(50).optional().describe("Call-outs in the live world, newest last (T-21)"),
+    conflicts: z.array(ConflictCard).max(6).optional().describe("T-51b: lane disagreements on the Board, newest last (open ones and the last decided)"),
     build: z
       .object({
         status: z.enum(["queued", "running", "done", "failed"]),
@@ -591,6 +644,7 @@ export const SCHEMAS = {
   StatusLine,
   Callout,
   CalloutRequest,
+  ConflictCard,
   BoardState,
   Session,
   PartyGame,

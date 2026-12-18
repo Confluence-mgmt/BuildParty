@@ -25,7 +25,7 @@ import { godotEngine } from "../../engines/godot/adapter.ts";
 import type { HarnessCall, HarnessOutcome, HarnessRunner } from "../../agents/producer/src/adapter.ts";
 import type { GateReport, GateRunner } from "../../harness/src/types.ts";
 import { createWorkerCopy } from "../../harness/src/workspace.ts";
-import { boardLines, outcomeLine, readTree, type Change, type FileMap, type LiveTarget, type MergeQueue, type Outcome, type QueueView } from "../../mergequeue/src/index.ts";
+import { boardLines, outcomeLine, readTree, type Change, type ConflictResolver, type FileMap, type LiveTarget, type MergeQueue, type Outcome, type QueueView } from "../../mergequeue/src/index.ts";
 import type { LiveWorlds } from "./live.ts";
 
 export interface QueuedRunnerOptions {
@@ -51,6 +51,11 @@ export interface QueuedRunnerOptions {
   claim: (laneId: string, taskId: string, path: string) => void;
   /** After a version with these tasks' changes is live in the world (call-outs' "Fixed"). */
   onMerged?: (taskIds: string[]) => void;
+  /**
+   * T-51b: the party's Director for lane disagreements (src/conflicts.ts).
+   * Without one, a clash goes back to its worker (T-23's rework).
+   */
+  director?: ConflictResolver;
   /** Re-runs after a "rework" (the live game moved under the change). Default 1. */
   reworks?: number;
   log?: (line: string) => void;
@@ -180,6 +185,9 @@ function queueFor(o: QueuedRunnerOptions, gameDir: string, log: (l: string) => v
       }),
       live: { apply: (req) => named(cur().live.liveTarget(cur().partyId), cur().who).apply(req) },
       claims: () => cur().claims(),
+      // T-51b: the newest owner party's Director decides (the queue outlives a party's agents),
+      // and each decision settles with the Director that made it, even after the owner changed.
+      ...(o.director ? { director: directorFor(() => cur().director ?? o.director!) } : {}),
       laneOwner: (laneId) => cur().owner(laneId),
       onView: (v: QueueView) => {
         for (const l of boardLines(v)) cur().status(l.agent, l.text, l.pct);
@@ -197,6 +205,32 @@ function queueFor(o: QueuedRunnerOptions, gameDir: string, log: (l: string) => v
     };
   });
   return { queue };
+}
+
+/**
+ * The queue's Director: asks the newest owner's resolver and remembers which resolver made
+ * each decision, so `settled` reaches it (a room can be recreated while a kept change is in
+ * the queue; the new party's resolver has no pending entry for an old decision).
+ */
+export function directorFor(current: () => ConflictResolver): ConflictResolver & { waiting: () => number } {
+  const by = new Map<string, ConflictResolver>();
+  return {
+    waiting: () => by.size,
+    resolve: (c) => {
+      const d = current();
+      return d.resolve(c).then((r) => {
+        // A decision that keeps the live version is final at once: the queue never settles it.
+        if (r.decision && !("winner" in r && r.winner === "live")) by.set(r.decision.id, d);
+        return r;
+      });
+    },
+    maxDecisionMs: () => current().maxDecisionMs?.() ?? 0,
+    settled: (id, how, why) => {
+      const d = by.get(id) ?? current();
+      by.delete(id);
+      d.settled?.(id, how, why);
+    },
+  };
 }
 
 /** The queue names a version's askers by owner id; the world's notices say their names. */
