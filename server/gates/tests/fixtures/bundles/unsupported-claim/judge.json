@@ -1,0 +1,15 @@
+{
+  "criteria": [
+    {
+      "id": "C1",
+      "met": true,
+      "evidence": [],
+      "reason": "probably appears"
+    }
+  ],
+  "look": {
+    "score": 0.8,
+    "gross": false,
+    "reason": "fine"
+  }
+}

@@ -19,7 +19,7 @@ import type { AddressInfo } from "node:net";
 import { matchMaker, Room, Server, type Client } from "colyseus";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { addCard, addTask, applyClientMessage, join, setConnected, type ActionResult } from "@buildparty/board";
-import { CalloutRequest, PROTOCOL_VERSION, parseClientMessage, type BoardState, type Callout, type JsonPatchOp } from "@buildparty/protocol";
+import { CalloutRequest, PROTOCOL_VERSION, parseClientMessage, type BoardState, type Callout, type ConflictCard, type JsonPatchOp } from "@buildparty/protocol";
 import { hostOnly, seedDemo } from "./demo";
 
 const v = PROTOCOL_VERSION;
@@ -164,6 +164,7 @@ export class MockPartyRoom extends Room {
       return;
     }
     if (msg.type === "join") return;
+    if (msg.type === "conflict-pick" || msg.type === "conflict-undo") return this.answerConflict(client, memberId, msg);
     const r = this.commit(applyClientMessage(this.board, memberId, msg));
     if (!r.ok) client.send("notice", { v, type: "notice", level: "warn", code: r.error.code, text: r.error.message });
   }
@@ -243,7 +244,62 @@ export class MockPartyRoom extends Room {
   sendSession() {
     const stage = this.approval ? "approval" : "idle";
     const plan = this.approval ? { plan: { revision: 1, approvals: [], rejections: [], rule: "majority" as const } } : {};
-    this.broadcast("session", { v, type: "session", session: { stage, ...plan, callouts: this.callouts } });
+    this.broadcast("session", { v, type: "session", session: { stage, ...plan, callouts: this.callouts, ...(this.conflicts.length ? { conflicts: this.conflicts } : {}) } });
+  }
+
+  /** T-51b test hook: two lanes clash (the host's lane and the newest friend's), as the real server's card. */
+  conflicts: ConflictCard[] = [];
+  mockConflict(): ConflictCard {
+    const [a, b] = [this.board.members[0]!, this.board.members.at(-1)!];
+    const c: ConflictCard = {
+      id: `conflict-${this.conflicts.length + 1}`,
+      text: `${b.name} wants "Slower hero", ${a.name} wants "Faster hero". Both change scripts/player.gd.`,
+      files: ["scripts/player.gd"],
+      sides: [
+        { pick: "change", ownerId: b.id, name: b.name, title: "Slower hero", taskId: "T-slow", lines: "const SPEED := 120.0" },
+        { pick: "live", ownerId: a.id, name: a.name, title: "Faster hero", taskId: "T-fast", lines: "const SPEED := 300.0" },
+      ],
+      before: "const SPEED := 200.0",
+      options: [
+        { pick: "change", label: `"Slower hero" (${b.name})` },
+        { pick: "live", label: `"Faster hero" (${a.name})` },
+      ],
+      recommended: "live",
+      recommendedWhy: "players already have it and it passed the checks",
+      stage: "asking-owners",
+      deadlineAt: Date.now() + 180_000,
+      waitingFor: [a.id, b.id],
+      answered: [],
+    };
+    this.conflicts.push(c);
+    this.sendSession();
+    for (const m of [a, b]) this.sendTo(m.id, "buddy-say", { v, type: "buddy-say", memberId: m.id, buddyName: m.buddy.name, text: `"Slower hero" and "Faster hero" both change scripts/player.gd. Which version should the game keep: yours, theirs, or either?` });
+    return c;
+  }
+
+  /** Owners answer; both answered: the first non-"either" pick is kept (the real rules are in server/mergequeue). */
+  private conflictPicks = new Map<string, string>();
+  answerConflict(client: Client, memberId: string, msg: { type: "conflict-pick"; cardId: string; pick: string } | { type: "conflict-undo"; decisionId: string }) {
+    const tell = (text: string) => client.send("notice", { v, type: "notice", level: "warn", code: "not-allowed", text });
+    if (msg.type === "conflict-undo") {
+      const c = this.conflicts.find((x) => x.decided?.decisionId === msg.decisionId);
+      if (!c || !c.decided?.undoable) return tell("This was decided by the friends, so it has no undo.");
+      c.stage = "undone";
+      return this.sendSession();
+    }
+    const c = this.conflicts.find((x) => x.id === msg.cardId);
+    if (!c || c.decided || !c.waitingFor.includes(memberId)) return tell("The two owners pick first.");
+    c.waitingFor = c.waitingFor.filter((m) => m !== memberId);
+    c.answered = [...c.answered, memberId];
+    this.conflictPicks.set(`${c.id}:${memberId}`, msg.pick);
+    if (c.waitingFor.length === 0) {
+      const picks = c.answered.map((m) => this.conflictPicks.get(`${c.id}:${m}`)).filter((p) => p && p !== "either");
+      const pick = (picks[0] ?? c.recommended) as ConflictCard["recommended"];
+      c.stage = "decided";
+      c.decided = { pick, by: "owners", why: "both owners picked it", decisionId: `decision-${c.id}`, undoable: false };
+      c.answered = [];
+    }
+    this.sendSession();
   }
 
   /** Test hook: add a card as if a buddy had posted it. */
@@ -376,6 +432,11 @@ export async function startMockServer(port = 2567): Promise<MockServer> {
         party.room.approval = true;
         party.room.sendSession();
         res.json({ ok: true });
+      });
+      app.post("/mock/parties/:id/conflict", (req, res) => {
+        const party = parties.get(req.params.id!);
+        if (!party) return void res.status(404).json({ error: "unknown party" });
+        res.json({ ok: true, card: party.room.mockConflict() });
       });
       app.post("/mock/parties/:id/seed", (req, res) => {
         const party = parties.get(req.params.id!);
