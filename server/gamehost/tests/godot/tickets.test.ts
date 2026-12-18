@@ -17,8 +17,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { attachPlayProxy, GameManager, godotLaunch, LocalGameHost, PortPool } from "../../src/index.ts";
 import { freeRange, until } from "../helpers.ts";
-import { worldTicketKey } from "../../../auth/src/worldkey.ts";
-import { worldTicket, worldTicketSignedWith } from "../world-ticket.ts";
+import { signHmac, TEST_WORLD_KEY_ENV, TEST_WORLD_VERIFY_KEY, worldTicket } from "../world-ticket.ts";
 
 const ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "../../../..");
 const godot = process.env.GODOT || execFileSync(join(ROOT, "scripts/ci/install-godot.sh"), { encoding: "utf8" }).trim();
@@ -31,7 +30,8 @@ let manager: GameManager;
 let proxyPort = 0;
 const http = createServer((_q, r) => r.writeHead(404).end());
 
-const ticket = (party: string, member: string, k = key) => worldTicket(k, party, member, 600);
+const ticket = (party: string, member: string) => worldTicket(key, party, member);
+const body = (party: string, member: string, ttl = 120) => ({ p: party, m: member, e: Math.floor(Date.now() / 1000) + ttl, s: "test", u: "world" });
 
 before(async () => {
   // Templates for the Web export (cached; CI's gamehost job installs Godot without them).
@@ -48,7 +48,7 @@ before(async () => {
     readyTimeoutMs: 60_000,
   });
   manager = new GameManager(host, { idleMs: 0 });
-  assert.equal(manager.setTicketKey(key), true);
+  assert.equal(manager.setWorldVerifyKey(TEST_WORLD_VERIFY_KEY), true);
   // No authorize: as if a request got past the proxy's check.
   attachPlayProxy(http, { target: (id) => manager.target(id), opened: (id) => manager.playerOpened(id), closed: (id) => manager.playerClosed(id) });
   await new Promise<void>((r) => http.listen(0, "127.0.0.1", () => r()));
@@ -72,6 +72,13 @@ function client(query: string, out: string, mode: "--ci-hold" | "--ci-expect-rej
   return p;
 }
 
+/** A real ticket with another member in its payload and the old signature. */
+function forgeMember(t: string, member: string): string {
+  const [, payload, sig] = t.split(".");
+  const b = JSON.parse(Buffer.from(payload!, "base64url").toString("utf8")) as Record<string, unknown>;
+  return `bpt1.${Buffer.from(JSON.stringify({ ...b, m: member })).toString("base64url")}.${sig}`;
+}
+
 const state = (dir: string) => (existsSync(join(dir, "state.json")) ? JSON.parse(readFileSync(join(dir, "state.json"), "utf8")) : undefined);
 
 test("a ticketed world takes its party's tickets and refuses the rest itself", { timeout: 180_000 }, async () => {
@@ -81,10 +88,15 @@ test("a ticketed world takes its party's tickets and refuses the rest itself", {
 
   const refused: [string, string, string][] = [
     ["token", `?token=${token}`, "no ticket"],
-    ["forged", `?ticket=${ticket("pk", "m-ana", randomBytes(32))}&token=${token}`, "bad-signature"],
-    // T-26b: another party's ticket is signed with that party's world key: this world cannot check it.
-    ["other-party", `?ticket=${ticket("p-other", "m-ana")}&token=${token}`, "bad-signature"],
-    ["other-party-our-key", `?ticket=${worldTicketSignedWith(worldTicketKey(key, "pk"), "p-other", "m-ana")}&token=${token}`, "wrong-party"],
+    ["forged", `?ticket=${signHmac(randomBytes(32), body("pk", "m-ana"))}&token=${token}`, "bad-signature"],
+    // T-26c: what a world holding a shared (T-26b HMAC) key could mint is never a seat now.
+    ["minted", `?ticket=${signHmac(key, body("pk", "m-ben"))}&token=${token}`, "bad-signature"],
+    // Spot-check of PRs 67/68: another member in a real ticket's payload, its signature kept.
+    ["forged-member", `?ticket=${forgeMember(ticket("pk", "m-ana"), "m-ben")}&token=${token}`, "bad-signature"],
+    ["expired", `?ticket=${worldTicket(key, "pk", "m-ana", -5)}&token=${token}`, "expired"],
+    ["too-long", `?ticket=${worldTicket(key, "pk", "m-ana", 86_400)}&token=${token}`, "too-long"],
+    // One server key for every party: the party check refuses another party's ticket.
+    ["other-party", `?ticket=${ticket("p-other", "m-ana")}&token=${token}`, "wrong-party"],
   ];
   for (const [name, query, reason] of refused) {
     const c = client(query, join(out, name), "--ci-expect-reject");
@@ -101,8 +113,7 @@ test("a ticketed world takes its party's tickets and refuses the rest itself", {
   assert.ok(manager.logs("pk").some((l) => /world tickets for party pk required/.test(l.line)));
 
   const logs = manager.logs("pk", 1000).map((l) => l.line).join("\n");
-  const wk = worldTicketKey(key, "pk");
-  for (const f of [key.toString("base64url"), key.toString("base64"), key.toString("hex"), wk.toString("base64url"), wk.toString("hex")]) assert.ok(!logs.includes(f), "no key is in the world's logs");
+  for (const f of [key.toString("base64url"), key.toString("base64"), key.toString("hex"), TEST_WORLD_KEY_ENV]) assert.ok(!logs.includes(f), "no key is in the world's logs");
 });
 
 test("the key is in no file a client downloads, even when the build ran with it in the environment", () => {

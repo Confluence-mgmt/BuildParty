@@ -53,6 +53,7 @@ export type ErrorCode =
   | "gates-not-passed"
   | "task-lane-mismatch"
   | "path-conflict"
+  | "not-ready"
   | "unsupported-message";
 
 export interface BoardError {
@@ -82,6 +83,7 @@ export type BoardEvent =
   | { type: "plan-proposed"; laneIds: string[]; taskIds: string[] }
   | { type: "task-added"; taskId: string; laneId: string; laneAdded: boolean }
   | { type: "plan-approved"; by: string }
+  | { type: "ready-changed"; memberId: string; ready: boolean }
   | { type: "task-status"; taskId: string; status: z.infer<typeof TaskStatus>; previous: z.infer<typeof TaskStatus> }
   | { type: "path-claimed"; path: string; laneId: string; taskId: string }
   | { type: "claims-released"; taskId: string; paths: string[] }
@@ -205,6 +207,7 @@ export function leave(state: BoardState, input: z.input<typeof MemberInput>): Ac
     }
   }
   for (const card of next.cards) delete card.votes[memberId];
+  if (next.party.ready) next.party.ready = next.party.ready.filter((id) => id !== memberId);
   if (next.party.leaderId === memberId) next.party.leaderId = next.party.hostId;
   return done(next, [{ type: "member-left", memberId, lanesToDirector }]);
 }
@@ -538,6 +541,8 @@ export function proposeTasks(state: BoardState, input: z.input<typeof ProposeInp
   for (const l of lanes) next.lanes.push({ ...l, ownerId: DIRECTOR });
   for (const t of tasks) next.tasks.push({ ...t, status: "todo" });
   next.party.planApproved = false;
+  // UI-4: a new plan (a revision or the next sprint) needs everyone in again.
+  if (next.party.ready) next.party.ready = [];
   return done(next, [{ type: "plan-proposed", laneIds: lanes.map((l) => l.id), taskIds: tasks.map((t) => t.id) }]);
 }
 
@@ -582,6 +587,86 @@ export function approvePlan(state: BoardState, input: z.input<typeof ActorInput>
   const next = copy(state);
   next.party.planApproved = true;
   return done(next, [{ type: "plan-approved", by: actorId }]);
+}
+
+// --------------------------------------------------------- ready-check (UI-4)
+
+/** A plan waits for the group: open todo tasks and not approved yet. */
+function planWaiting(state: BoardState): boolean {
+  return !state.party.planApproved && state.tasks.some((t) => t.status === "todo");
+}
+
+export interface ReadyView {
+  /** Members who tapped "I'm in", in seat order. */
+  inIds: string[];
+  /** Connected members not in yet, in seat order (a dropped friend never blocks the lock). */
+  waiting: string[];
+  /** everyone-in: the host locks once nobody is waiting (everyone mode). any-time: leader and inspire modes. */
+  rule: "everyone-in" | "any-time";
+  /** Who may lock it in: the host; in leader mode the leader first, then the host. */
+  lockers: string[];
+}
+
+/** The ready-check row: who is in, who the lock waits for, and who may lock (spec 4.6). */
+export function readyCheck(state: BoardState): ReadyView {
+  const ready = new Set(state.party.ready ?? []);
+  const { mode, hostId, leaderId } = state.party;
+  const lockers = mode === "leader" && leaderId && leaderId !== hostId ? [leaderId, hostId] : [hostId];
+  return {
+    inIds: state.members.filter((m) => ready.has(m.id)).map((m) => m.id),
+    waiting: state.members.filter((m) => m.connected && !ready.has(m.id)).map((m) => m.id),
+    rule: mode === "everyone" ? "everyone-in" : "any-time",
+    lockers,
+  };
+}
+
+const ReadyInput = z.object({ memberId: Id, ready: z.boolean() });
+
+/** A member taps "I'm in" (or takes it back). It never approves the plan by itself. */
+export function setReady(state: BoardState, input: z.input<typeof ReadyInput>): ActionResult {
+  const p = parse(ReadyInput, input);
+  if ("err" in p) return p.err;
+  const { memberId, ready } = p.data;
+  if (!member(state, memberId)) return fail("unknown-member", `no member ${memberId}`);
+  if (!planWaiting(state)) return fail("not-allowed", "there is no plan waiting for the group");
+  const had = (state.party.ready ?? []).includes(memberId);
+  if (had === ready) return done(state);
+  const next = copy(state);
+  const ids = new Set(next.party.ready ?? []);
+  if (ready) ids.add(memberId);
+  else ids.delete(memberId);
+  next.party.ready = next.members.filter((m) => ids.has(m.id)).map((m) => m.id);
+  return done(next, [{ type: "ready-changed", memberId, ready }]);
+}
+
+/**
+ * Lock it in: the host (or, in leader mode, the leader) approves the plan.
+ * everyone mode: only once every connected member is in (the locker's own
+ * tap counts); leader and inspire modes: at any time. Runs approvePlan.
+ */
+export function lockPlan(state: BoardState, input: z.input<typeof ActorInput>): ActionResult {
+  const p = parse(ActorInput, input);
+  if ("err" in p) return p.err;
+  const { actorId } = p.data;
+  if (!member(state, actorId)) return fail("unknown-member", `no member ${actorId}`);
+  const view = readyCheck(state);
+  if (!view.lockers.includes(actorId)) {
+    return fail("not-allowed", state.party.mode === "leader" ? "only the leader (or the host) locks the plan in" : "only the host locks the plan in");
+  }
+  if (!state.tasks.some((t) => t.status === "todo" || t.status === "doing" || t.status === "review")) {
+    return fail("empty-plan", "there are no open tasks to lock in");
+  }
+  if (state.party.planApproved) return done(state);
+  const waiting = view.waiting.filter((id) => id !== actorId);
+  if (view.rule === "everyone-in" && waiting.length) {
+    const names = waiting.map((id) => member(state, id)!.name).join(", ");
+    return fail("not-ready", `waiting for ${names} to tap I'm in`, { waiting });
+  }
+  const readied = setReady(state, { memberId: actorId, ready: true });
+  if (!readied.ok) return readied;
+  const approved = approvePlan(readied.state, { actorId });
+  if (!approved.ok) return approved;
+  return done(approved.state, [...readied.events, ...approved.events]);
 }
 
 /** Allowed task moves. done is final; failed tasks can be retried. */
@@ -735,6 +820,10 @@ export function applyClientMessage(state: BoardState, actorId: string, message: 
       return (msg.release ? releaseLane : claimLane)(state, { memberId: actorId, laneId: msg.laneId });
     case "approve-plan":
       return approvePlan(state, { actorId });
+    case "ready":
+      return setReady(state, { memberId: actorId, ready: msg.ready });
+    case "lock-plan":
+      return lockPlan(state, { actorId });
     case "set-mode":
       return setMode(state, { actorId, mode: msg.mode, leaderId: msg.leaderId });
     case "start-phase":
@@ -763,6 +852,7 @@ export function validateState(state: unknown): ActionResult {
   }
   const laneIds = new Set(s.lanes.map((l) => l.id));
   for (const t of s.tasks) if (!laneIds.has(t.laneId)) problems.push(`task ${t.id} lane missing`);
+  for (const id of s.party.ready ?? []) if (!ids.has(id)) problems.push(`ready id ${id} is not a member`);
   if (problems.length) return fail("invalid-state", problems.join("; "), { problems });
   return done(s);
 }
