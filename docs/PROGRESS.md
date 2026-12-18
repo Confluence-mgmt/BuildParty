@@ -2366,7 +2366,7 @@ after this PR merges, then its row in `docs/worker-eval-results.md`.
 
 ## T-54c: "code decides" reviewer, calibrated on eval data
 
-### In progress (part 1: modules, not wired)
+### Done (part 1, PR 78)
 
 [Task](tasks/T-54c.md), decision [0054c](decisions/0054c-code-first-reviewer.md), feature page [gates](features/gates.md).
 
@@ -2379,15 +2379,23 @@ after this PR merges, then its row in `docs/worker-eval-results.md`.
 - 12 stored fixture bundles with labels give their expected verdicts
   (mocked reviewer). This is a plumbing check, not calibration.
 
-### Next (part 2)
+### In progress (part 2: wired, opt-in)
 
-- After T-34 merges, swap the `this.gates.reviewer.review` call in
-  `server/gates/src/pipeline.ts` for `decide()`. Pass demo results, frames
-  with sources, errors, and T-47's mutant result.
-- Calibrate with T-54's `make reviewer-rejudge` until precision and recall
-  are at least 0.85 (under about $15), recorded in
-  `docs/worker-eval-results.md`. Replace the batch 6 table in the feature
-  page with the per-task list from the bundles.
+- `GatePipeline` takes an optional `judge`; with one the reviewer gate is
+  `decide()`. The studio CLI and live e2e studio pass it when
+  `BP_REVIEWER=code-first` (default: classic reviewer until calibrated).
+- `src/evidence.ts` builds the verdict input from the gates (frames with
+  sources, demo results, probes, findings, errors) and every gate run
+  that reaches the reviewer stores an unlabelled `bundle.json` next to `gates.json` for re-judging.
+- Dry tests: `tests/pipeline-codefirst.test.ts` (7, recorded judge, $0).
+
+### Next
+
+- Calibrate with T-54's `make reviewer-rejudge` once its sweep has
+  bundles, until precision and recall are at least 0.85 (under about $15),
+  recorded in `docs/worker-eval-results.md`; then make code-first the
+  default. Replace the batch 6 table in the feature page with the per-task
+  list from the bundles. T-47 passes its mutant result into the input.
 
 <!-- docs/progress/UI-1.md -->
 
