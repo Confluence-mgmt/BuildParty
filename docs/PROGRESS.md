@@ -788,6 +788,9 @@ parked under "Needs Mike" in [launch.md](launch.md). Tests
   shard 2 or 3 in `scripts/ci/test_shard.py` if it runs real Godot.
 - A new path that cannot affect Godot or e2e: add it to `NOT_GAME` or the
   docs-only rule in `scripts/ci/changes.py`, with a test.
+- Proving the cancel on a PR: push twice within a minute; the first run
+  shows `cancelled` with "Canceling since a higher priority waiting request
+  for ci-pr-<n> exists".
 
 <!-- docs/progress/T-16.md -->
 
