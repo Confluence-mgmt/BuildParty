@@ -143,7 +143,10 @@ step_test() {
   rm -f "$result"
   "$BIN/lune" run "$HERE/test.luau" "$GAME" "$result" || return 1
   [ -f "$result" ] || { echo "roblox-test: the runner wrote no result (a spec ended the run early)"; return 1; }
-  grep -qxE '\{"done":true,"passed":[0-9]+,"failed":0\}' "$result" || { echo "roblox-test: result is not done with 0 failed: $(head -c 200 "$result")"; return 1; }
+  # The whole file must be the one result line (grep -x would pass if any one line matched).
+  local body
+  body=$(cat "$result")
+  [[ "$body" =~ ^\{\"done\":true,\"passed\":[0-9]+,\"failed\":0\}$ ]] || { echo "roblox-test: result is not done with 0 failed: $(head -c 200 "$result")"; return 1; }
 }
 step_build() {
   local tmp="$OUT/.tmp-$NAME.rbxl"
