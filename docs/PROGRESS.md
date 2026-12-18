@@ -2312,6 +2312,48 @@ T-43 (T-43 PR): M5 wave 2: onboarding and first-run polish in `app/web` ([task](
 5. No share-text endpoint was needed: the Discord text is built in the client
    from the Board's best pitch.
 
+<!-- docs/progress/T-47.md -->
+
+## T-47: real AI workers build the game inside a party
+
+### In progress
+
+[Task](tasks/T-47-real-workers.md), decision [0047](decisions/0047-real-workers.md), feature page [AI workers in the party](features/ai-workers.md).
+
+- `BP_WORKERS` real | dry (paused when real has no key); logged at boot,
+  per party and per run; `/api/admin/health` reports `workers` and the
+  health page flags "paused".
+- Real path: `server/app/src/workers.ts` (mode, fixed-environment child,
+  per-party attempts folder), `worker-main.ts` (the child), `realtask.ts`
+  (T-05 harness with the engine adapter's gates, mutant check, demo-first
+  text, Board record). Exit 3 without worker isolation.
+- Plan lint (`server/agents/producer/src/planlint.ts`): evidence type per
+  check, Haiku rewrite once per plan, size limits 3 to 8 tasks, 4 files, 5
+  checks; Producer returns `mechanic` and `files`; party harness calls carry
+  `mechanic` and tagged checks (PR 70's two party gaps closed).
+- Mutant check (`GatePipeline` `mutantCheck`): base replay and hands-off
+  replay before the reviewer; result passed to the code-first verdict.
+- Board: Task `progress`, `changes`, `etaMin` (shared with UI-4, PR 119) and
+  `evidence`; `setTaskStatus` takes them.
+- Paused mode parks tasks with the host notice; real call-outs go through
+  the usage admission.
+- Tests (all dry): app `workers-mode`, `workers-real`; producer `planlint`;
+  gates `mutant`; board `evidence`.
+
+### Live validation
+
+Pending: one live party (host plus 2 scripted friends, starter kit, 3 real
+lane tasks; success = at least 2 land live with reviewer approval). Cost
+and time go in [spend-log.md](spend-log.md).
+
+### Notes for the next worker
+
+- PR 93 (T-54b) reads `attemptsDir`; until it merges the harness ignores it.
+  After it lands, add the end-to-end check that a second sprint sees the
+  first sprint's failure notes.
+- Call-out tasks have no Board evidence record yet (the call-out router
+  sets their status).
+
 <!-- docs/progress/T-48.md -->
 
 ## T-48: show usage, not budget (no money talk to players)

@@ -1,0 +1,179 @@
+/**
+ * T-47: which workers build a party's game, and the real ones.
+ *
+ * BP_WORKERS = real | dry (decision 0047):
+ * - real when ANTHROPIC_API_KEY is set and NODE_ENV=production or BP_WORKERS=real;
+ * - paused when real is asked for (production, or BP_WORKERS=real) but there
+ *   is no key: nothing crashes, the host is told "AI building is paused" and
+ *   the admin health page flags it;
+ * - dry otherwise (CI, local runs without a key): T-15's stand-ins, labelled
+ *   dry in the logs and in each task's evidence.
+ *
+ * The real path runs one harness task (lead, worker, gates through the T-34
+ * engine adapter) in a child process (src/worker-main.ts) whose environment
+ * holds only what a worker needs (`workerEnv`): the party server's own
+ * secrets never reach it (T-26b, T-26c). Before any spend the child checks
+ * that worker tool processes can be isolated (T-26e `workerIsolation`) and
+ * refuses (exit 3) where they can't.
+ */
+import { spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { isAbsolute, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { HarnessCall, HarnessOutcome, HarnessRunner } from "../../agents/producer/src/adapter.ts";
+import { meteredRunner } from "../../budget/src/registry.ts";
+import { SECRETISH } from "../../harness/src/jail.ts";
+
+const REPO_ROOT_DIR = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
+
+export type WorkersMode = "real" | "dry";
+
+export interface WorkersSetting {
+  mode: WorkersMode;
+  /** Real workers were asked for but cannot run (no key): AI building is paused. */
+  paused: boolean;
+  /** Why this mode, in plain words (logged at boot, shown on the admin health page). */
+  reason: string;
+}
+
+/** The paused notice's words (T-48: no money words for players and hosts). */
+export const PAUSED_TEXT = "AI building is paused right now. Your plan and tasks are saved, and building picks up as soon as it's back.";
+export const PAUSED_CODE = "ai-paused";
+
+/** The mode matrix (tests/workers-mode.test.ts). Throws on a BP_WORKERS value that is neither. */
+export function workersMode(env: NodeJS.ProcessEnv = process.env): WorkersSetting {
+  const raw = (env.BP_WORKERS ?? "").trim().toLowerCase();
+  if (raw && raw !== "real" && raw !== "dry") throw new Error(`BP_WORKERS must be real or dry, got ${env.BP_WORKERS}`);
+  const key = !!env.ANTHROPIC_API_KEY;
+  const prod = env.NODE_ENV === "production";
+  if (raw === "dry") return { mode: "dry", paused: false, reason: "BP_WORKERS=dry: stand-in workers, $0" };
+  const asked = raw === "real" || prod;
+  if (!asked) return { mode: "dry", paused: false, reason: "not production and BP_WORKERS is not real: stand-in workers, $0" };
+  const why = raw === "real" ? "BP_WORKERS=real" : "NODE_ENV=production";
+  if (!key) return { mode: "real", paused: true, reason: `${why} but ANTHROPIC_API_KEY is not set: AI building is paused` };
+  return { mode: "real", paused: false, reason: `${why} with ANTHROPIC_API_KEY: real Claude workers` };
+}
+
+/** Exact names a worker child may inherit (besides the BP_ and proxy ones below). */
+const ENV_ALLOW = [
+  "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "TMPDIR", "DISPLAY", "XAUTHORITY", "XDG_DATA_HOME",
+  "NODE_ENV", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "GODOT", "CI",
+  // BuildParty settings a worker run reads (a fixed list: no prefix match, so nothing a model or party content names gets in).
+  "BP_GODOT", "BP_GODOT_CACHE", "BP_SANDBOX", "BP_SANDBOX_SOCKET", "BP_SANDBOX_WORKER_COMMANDS", "BP_SANDBOX_TOOL_ROOTS", "BP_REVIEWER", "BP_WORK_ROOT", "BP_LIVE",
+  "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
+];
+/** The one secret a worker needs: its own model key. ANTHROPIC_BASE_URL may point it at a proxy. */
+const ENV_MODEL = ["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"];
+
+/**
+ * The worker child's environment: a fixed allow list (never LD_PRELOAD,
+ * BASH_ENV or anything else by pattern) and the model key. Never the app's other secrets
+ * (Cloudflare, R2, session or world keys, admin ids, Sentry...).
+ */
+export function workerEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (v === undefined) continue;
+    if (ENV_MODEL.includes(k)) out[k] = v;
+    else if (ENV_ALLOW.includes(k) && !SECRETISH.test(k)) out[k] = v;
+  }
+  out.BP_WORKERS = "real";
+  return out;
+}
+
+/** What the real child gets on stdin. */
+export interface RealTask {
+  call: HarnessCall;
+  /** Worker copies; must be under the sandbox supervisor's roots (/tmp or /data). */
+  workRoot: string;
+  /** T-54b failure memory for this party (one folder per party, outside any sandboxed folder). */
+  attemptsDir: string;
+  caps?: { taskUsd?: number; workerUsd?: number; attempts?: number };
+}
+
+export interface RealRunnerOptions {
+  partyId: string;
+  /** Root of the per-party worker copies (default <BP_WORK_ROOT or /tmp>/bp-workers). */
+  workRoot?: string;
+  /** Root of the per-party failure memory (default <data>/attempts). */
+  attemptsRoot: string;
+  caps?: RealTask["caps"];
+  /** Runs one task; default: the child process (src/worker-main.ts). Tests pass the in-process `runRealTask`. */
+  exec?: (t: RealTask) => Promise<HarnessOutcome>;
+  log?: (line: string) => void;
+}
+
+/** Supervisor roots worker copies may live under (T-26e: copies and --out under /tmp or /data, never /app/build). */
+export const SUPERVISOR_ROOTS = ["/tmp", "/data"];
+
+export function underRoots(p: string, roots = SUPERVISOR_ROOTS): boolean {
+  const abs = resolve(p);
+  return roots.some((r) => {
+    const rel = relative(r, abs);
+    return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  });
+}
+
+/** The party's failure-memory folder: <root>/<party id>. Party ids are checked so no id can climb out. */
+export function partyAttemptsDir(root: string, partyId: string): string {
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(partyId)) throw new Error(`bad party id for the attempts folder: ${JSON.stringify(partyId)}`);
+  return join(resolve(root), partyId);
+}
+
+/**
+ * The real harness runner for one party: every call (a lane task, a call-out
+ * fix, a playtest follow-up) runs the real harness, metered on the party's
+ * usage (T-32c). The caller (src/agents.ts) adds admission control and the
+ * merge queue around it.
+ */
+export function realHarnessRunner(o: RealRunnerOptions): HarnessRunner {
+  const workRoot = resolve(o.workRoot ?? join(process.env.BP_WORK_ROOT || "/tmp", "bp-workers"), o.partyId);
+  const attemptsDir = partyAttemptsDir(o.attemptsRoot, o.partyId);
+  const exec = o.exec ?? childExec(o.log);
+  const log = o.log ?? (() => undefined);
+  return meteredRunner(async (call) => {
+    mkdirSync(workRoot, { recursive: true });
+    mkdirSync(attemptsDir, { recursive: true });
+    log(`[workers] real ${call.taskId} (${call.laneId}): ${call.task.slice(0, 120)}`);
+    const r = await exec({ call, workRoot, attemptsDir, ...(o.caps ? { caps: o.caps } : {}) });
+    log(`[workers] real ${call.taskId}: ${r.status}${r.failedGate ? ` at ${r.failedGate}` : ""}, $${(r.cost?.usd ?? 0).toFixed(2)}`);
+    return Object.assign(r, { workers: "real" as const });
+  }, o.partyId);
+}
+
+/** T-47 item 5: no key in production. Nothing runs; the outcome says paused, and the adapter parks the task. */
+export function pausedRunner(log?: (line: string) => void): HarnessRunner {
+  return async (call) => {
+    log?.(`[workers] paused: ${call.taskId} waits (no ANTHROPIC_API_KEY)`);
+    return { status: "error", paused: true, error: PAUSED_TEXT, failureReport: PAUSED_TEXT };
+  };
+}
+
+/** Runs src/worker-main.ts as a child with `workerEnv`, the task on stdin, the HarnessResult JSON on stdout. */
+export function childExec(log?: (line: string) => void, env: NodeJS.ProcessEnv = process.env): (t: RealTask) => Promise<HarnessOutcome> {
+  return (t) =>
+    new Promise((res) => {
+      const p = spawn(process.execPath, ["--import", "tsx", join(REPO_ROOT_DIR, "server/app/src/worker-main.ts")], {
+        cwd: join(REPO_ROOT_DIR, "server/app"),
+        env: workerEnv(env),
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      let stdout = "";
+      let stderr = "";
+      p.stdout.on("data", (d) => (stdout += d));
+      p.stderr.on("data", (d) => {
+        stderr += d;
+        for (const l of String(d).split("\n")) if (l.trim()) log?.(l);
+      });
+      p.on("error", (e) => res({ status: "error", error: `could not start the worker: ${e.message}` }));
+      p.on("close", (code) => {
+        try {
+          res(JSON.parse(stdout) as HarnessOutcome);
+        } catch {
+          const why = code === 3 ? "real workers refused: worker tool processes cannot be isolated here" : `the worker exited ${code}`;
+          res({ status: "error", error: `${why}: ${(stderr || stdout).slice(-1200)}`, failureReport: why });
+        }
+      });
+      p.stdin.end(JSON.stringify(t));
+    });
+}

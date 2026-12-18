@@ -18,7 +18,7 @@ import { nearestStyle, stylesFor } from "../../../flow/src/style.ts";
 import type { BuildPlan, GameSoul, StyleBible } from "../../../flow/src/types.ts";
 import { validate } from "../../../flow/src/schema.ts";
 import { carryDirectorLines } from "./handoff.ts";
-import { boardTaskId, HarnessAdapter, laneAgent, type HarnessRunner } from "./adapter.ts";
+import { boardTaskId, HarnessAdapter, laneAgent, type HarnessOutcome, type HarnessRunner, type TaskRecord } from "./adapter.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { admitted, budgets, meteredRunner, withCost } from "../../../budget/src/index.ts";
 import { aboutTime, buildMinutes, plural, resetDate } from "../../../budget/src/words.ts";
@@ -28,6 +28,9 @@ import { scopeLog } from "./scope.ts";
 import { ArtDirector, presetOption, type ArtDirectorModel, type StyleFrame, type StyleFrameProvider, type StyleOption } from "./art-director.ts";
 import { Producer, type MemberInterest, type PartyPlan, type ProducerModel } from "./producer.ts";
 import type { ActionResult, IdeateResult, RealizeEvent, RealizeLink, Settled } from "./types.ts";
+
+/** T-47: the Board record of a finished harness run. */
+type HarnessAdapterRecord = (taskId: string, r: HarnessOutcome) => TaskRecord | undefined;
 
 export const REALIZE_STEPS: StepId[] = ["kit", "controls", "artStyle", "audioMood", "players", "target"];
 const IDEATE_STEPS = STEP_ORDER.filter((s) => !REALIZE_STEPS.includes(s));
@@ -51,7 +54,8 @@ export interface RealizeOptions {
   timeoutMs?: number;
   now?: () => number;
   /** The harness; without it the plan is approved but nothing is queued. */
-  harness?: { runner: HarnessRunner; outDir: string };
+  /** T-47: record (the Board's changes and evidence for a finished task) and onPaused (AI building is paused) go to the adapter. */
+  harness?: { runner: HarnessRunner; outDir: string; record?: HarnessAdapterRecord; onPaused?: (r: HarnessOutcome) => void };
   onEvent?: (e: RealizeEvent) => void;
 }
 
@@ -122,7 +126,10 @@ export class RealizeSession {
         const lane = this.board().lanes.find((l) => l.id === c.laneId);
         this.o.link.act("pushStatus", { agent: laneAgent(c.laneId), text: `${lane?.name ?? c.laneId}: paused until building resumes`.slice(0, 280), pct: 0 });
       });
-      this.adapter = new HarnessAdapter(o.link, { gameDir: o.gameDir, outDir: o.harness.outDir, runner, emit: (e) => this.emit(e), paused: (laneId) => this.paused.has(laneId) });
+      this.adapter = new HarnessAdapter(o.link, {
+        gameDir: o.gameDir, outDir: o.harness.outDir, runner, emit: (e) => this.emit(e), paused: (laneId) => this.paused.has(laneId),
+        ...(o.harness.record ? { record: o.harness.record } : {}), ...(o.harness.onPaused ? { onPaused: o.harness.onPaused } : {}),
+      });
     }
     // T-32b: the buddies record scope choices next to this game; a buddy's lane claim goes through realize.
     scopeLog.register(partyId, { gameDir: o.gameDir, soul: () => this.soul });

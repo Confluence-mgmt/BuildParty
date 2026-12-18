@@ -1,0 +1,114 @@
+# AI workers in the party
+
+## What it does
+
+Turns an approved lane task, a call-out fix or a playtest follow-up into a
+real change in the party's live game, made by Claude workers (T-47). One
+setting picks who builds:
+
+| `BP_WORKERS` | Key | `NODE_ENV` | Mode |
+|---|---|---|---|
+| `real` | set | any | real Claude workers |
+| unset | set | `production` | real |
+| `real`, or unset in `production` | none | any | **paused**: "AI building is paused" |
+| `dry` | any | any | dry stand-ins, $0 |
+| unset | any | not `production` | dry |
+
+The mode is logged at boot (`[buildparty] workers: ...`), per party, and on
+every run (`[workers] real P-02 ...` or `[workers] dry ...`), and shown on
+the admin health page (`/admin/health`, a "Workers" tile; a red banner when
+paused). CI and local runs without a key are dry.
+
+## How it works
+
+The real path, per task:
+
+1. **Plan lint** (`server/agents/producer/src/planlint.ts`). Every
+   acceptance check gets an evidence type: `demo:` (an input-demo
+   expectation), `shot:` (a labelled screenshot), `probe:` (a measured node
+   property), `test:` (a named test) or `visible:` (any screenshot). Code
+   maps what it can; one Haiku call per plan rewrites the rest; a check
+   still unmapped is rejected ("music started" becomes a `probe:` on the
+   music node; "feels fun" is rewritten or rejected). Size limits: 3 to 8
+   tasks per sprint, at most 4 files and 5 checks per task. The Producer's
+   prompt carries numeric examples and returns `mechanic` and `files` per
+   task. A model plan the lint must cut falls back to the rule plan.
+2. **Usage guard.** Plan tasks go through the realize session's
+   `admitted(meteredRunner(...))` (T-32c); real call-out fixes go through
+   `admitted` too. At the allowance a task waits ("paused until building
+   resumes"), never fails, and starts when usage allows.
+3. **Merge queue.** `queuedRunner` (T-26) gives the run a copy of the live
+   game, rebases the result on other lanes' merges and puts it live (T-20).
+4. **Real runner** (`server/app/src/workers.ts`). Each run is a child
+   process, `server/app/src/worker-main.ts`, with only `workerEnv()`: a
+   fixed allow list plus the model key, never the app's secrets. The child
+   (`server/app/src/realtask.ts`) refuses with exit 3 if T-26e's
+   `workerIsolation()` fails or copies would be outside `/tmp` or `/data`,
+   then runs the T-05 harness: Opus lead, Sonnet worker, the T-07 gates
+   from the T-34 engine adapter (its checks and playtester run Godot through
+   `sandbox.runGodot`), the code-first reviewer when `BP_REVIEWER` asks
+   (T-54c), and the mutant check. Mechanic tasks are told to write the demo
+   FIRST, before code. Failure memory: `<data>/attempts/<party id>` as
+   `attemptsDir` (read by T-54b's harness).
+5. **Mutant check** (`server/gates/src/pipeline.ts`, `mutantCheck`). After
+   the demo passes, it is replayed on the unchanged game (a copy of the
+   worker's copy with the change put back): all expectations passing there
+   fails the playtest gate with "your demo passes without your change". A
+   mechanic demo that presses keys is also replayed with no input; equal
+   results fail it. Both run before the reviewer (no spend), and the result
+   reaches the code-first verdict as evidence M1.
+6. **Evidence on the Board.** A finished task's record: `changes` (the
+   worker's summary as plain sentences, no code or paths), `evidence`
+   (`mode` real or dry, up to 6 demo frames copied to
+   `/play/<slug>/evidence/<task>/`, demo pass and fail counts, files
+   changed), `progress` (one line). Dry tasks say `mode: "dry"`.
+
+**No key in production:** the paused runner answers every task with
+`paused`; the adapter parks the task as todo, the lane line says it waits,
+the host gets one notice (code `ai-paused`), call-outs answer with the same
+words.
+
+## How to test it
+
+- `make app-test`: `tests/workers-mode.test.ts` (mode matrix, child
+  environment, attempts folder per party, supervisor roots, exit 3 without
+  isolation, demo-first text, plain changes) and
+  `tests/workers-real.test.ts` (real mode end to end with mocked Anthropic
+  clients: lead, worker in its copy, gates with the mutant check, reviewer,
+  merge queue, live version, Board record; a static import walk proves no
+  stand-in is reachable from the worker child; PartyAgents picks the real
+  runner; dry is labelled; paused parks with the notice; a full allowance
+  parks the task).
+- `make producer-test`: `tests/planlint.test.ts`.
+- `make gates-test`: `tests/mutant.test.ts`.
+- `packages/board` tests: `tests/evidence.test.ts`.
+- Live: see "Live validation" in [progress/T-47.md](../progress/T-47.md)
+  and [spend-log.md](../spend-log.md).
+
+## Limits
+
+- Call-out tasks do not get a Board evidence record yet (the call-out router
+  owns their status); plan and follow-up tasks do.
+- Paused tasks resume when the party server restarts with a key (the next
+  sprint or a host resume re-queues them); there is no live "key arrived"
+  hook.
+- Frames copied under `/play/<slug>/evidence/` go when the play folder is
+  rebuilt from scratch.
+- The failure-memory end to end (a second sprint sees the first sprint's
+  notes) needs T-54b's harness (PR 93); this task wires the folder and keeps
+  it per party.
+- The `test:` evidence type is accepted only for a named test; the reviewer
+  never sees test output, so the lint prefers rewriting to demo or visible.
+
+## Borrowed from
+
+| Mechanism | Source | Kept / changed |
+|---|---|---|
+| Evidence contract before coding | Anthropic, [harness design for long-running apps](https://www.anthropic.com/engineering/harness-design-long-running-apps) ("sprint contract"); PR 70 (T-08b) | Kept: agree on how done is verified before work. Changed: a fixed set of evidence types our reviewer actually sees, linted per check |
+| Mutant (base) replay | [GameLogicBench](https://arxiv.org/abs/2609.21562) (checkers validated against mutants) | Kept: a check must fail when the capability is removed. Changed: the "mutant" is the unchanged game, replayed with the task's own demo |
+| Hands-off replay | [PlayProof on AWS](https://builder.aws.com/content/3K9SDVqPllv4HmlKgVVupkP2x8N/the-lighthouse-that-wouldnt-turn-building-an-ai-game-studio-that-plays-its-own-games) (play twice, with controls and hands-off) | Kept. Changed: only for mechanic demos that press keys |
+| Demo first | [GameCraft-Bench](https://tongxuluo.github.io/gamecraft-bench-website) (agents submit replayable input traces); test-first practice | Kept: the replayable trace is written before the code |
+| Code decides, model judges the rest | PlayProof ("agents create, code decides"); [CodeMonkeys](https://arxiv.org/html/2501.14723v1) (deterministic selection) | Kept: the mutant check fails fast in code, before any reviewer spend |
+| Small tasks | Rosebud and Astrocade practice (one small change per turn), research RS-5 | Changed: numeric caps (3 to 8 tasks, 4 files, 5 checks) from our batch data |
+| Real worker in a sandboxed child | Genex Loop (MIT, ProcessSandbox) and T-26c/T-26e | Kept: workers only in the jail; added a fixed environment allow list for the child |
+| Failure memory per party | OpenGame (living debug protocol), T-54b | Kept: notes carried across attempts; changed: one folder per party, outside every sandboxed folder |

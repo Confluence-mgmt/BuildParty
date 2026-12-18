@@ -593,7 +593,15 @@ export const TASK_MOVES: Record<z.infer<typeof TaskStatus>, z.infer<typeof TaskS
   done: [],
 };
 
-const TaskStatusInput = z.object({ taskId: Id, status: TaskStatus, gate: Gate.partial().optional() });
+const TaskStatusInput = z.object({
+  taskId: Id,
+  status: TaskStatus,
+  gate: Gate.partial().optional(),
+  // T-47: the live lane state and the result's evidence (written by the party's build path; absent: kept as is).
+  progress: Task.shape.progress,
+  changes: Task.shape.changes,
+  evidence: Task.shape.evidence,
+});
 
 /**
  * Moves a task. Work starts only after the plan is approved; done needs all
@@ -602,11 +610,12 @@ const TaskStatusInput = z.object({ taskId: Id, status: TaskStatus, gate: Gate.pa
 export function setTaskStatus(state: BoardState, input: z.input<typeof TaskStatusInput>): ActionResult {
   const p = parse(TaskStatusInput, input);
   if ("err" in p) return p.err;
-  const { taskId, status, gate } = p.data;
+  const { taskId, status, gate, progress, changes, evidence } = p.data;
+  const extra = progress !== undefined || changes !== undefined || evidence !== undefined;
   const task = state.tasks.find((t) => t.id === taskId);
   if (!task) return fail("unknown-task", `no task ${taskId}`);
   const previous = task.status;
-  if (previous === status && !gate) return done(state);
+  if (previous === status && !gate && !extra) return done(state);
   if (previous !== status && !TASK_MOVES[previous].includes(status)) {
     return fail("bad-transition", `task ${taskId} cannot go from ${previous} to ${status}`, { allowed: TASK_MOVES[previous] });
   }
@@ -627,6 +636,14 @@ export function setTaskStatus(state: BoardState, input: z.input<typeof TaskStatu
   t.status = status;
   if (merged) t.gate = merged;
   else delete t.gate;
+  // Rework starts a new result: old changes and evidence go with the old gates.
+  if (rework) {
+    delete t.changes;
+    delete t.evidence;
+  }
+  if (progress !== undefined) t.progress = progress;
+  if (changes !== undefined) t.changes = changes;
+  if (evidence !== undefined) t.evidence = evidence;
   const events: BoardEvent[] = [{ type: "task-status", taskId, status, previous }];
   if (status === "done" || status === "failed") {
     const paths = next.claims.filter((c) => c.taskId === taskId).map((c) => c.path);

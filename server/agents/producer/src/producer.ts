@@ -12,6 +12,7 @@ import { DIRECTOR } from "@buildparty/protocol";
 import { findIp, oneLine } from "../../../flow/src/guard.ts";
 import type { BuildPlan, GameSoul, PlanTask, StyleBible } from "../../../flow/src/types.ts";
 import { MODELS, REPO_ROOT, SpendMeter, systemPrompt, type ParseClient } from "./model.ts";
+import { classify, EVIDENCE_TYPES, LIMITS, lintPlan, PRODUCER_RULES, type CheckRewriter, type EvidenceType, type LintReport, type RewriteAnswer, type RewriteItem } from "./planlint.ts";
 
 export const MIN_LANES = 3;
 export const MAX_LANES = 6;
@@ -27,6 +28,10 @@ export interface PlanLane {
 
 export interface PartyTask extends PlanTask {
   laneId: string;
+  /** T-47 plan lint: the evidence type of each acceptance check (evidence[i] for acceptance[i]). */
+  evidence?: EvidenceType[];
+  /** T-47: the files the Producer expects the task to touch (the lint caps them). */
+  files?: string[];
 }
 
 /** T-06's plan.json plus lanes, a laneId per task and a revision number. */
@@ -69,6 +74,8 @@ export function partyPlanSchema(): Record<string, any> {
   };
   s.properties.tasks.items.required.push("laneId");
   s.properties.tasks.items.properties.laneId = { type: "string", pattern: "^[a-z][a-z0-9-]{1,30}$" };
+  s.properties.tasks.items.properties.evidence = { type: "array", maxItems: 20, items: { enum: [...EVIDENCE_TYPES] } };
+  s.properties.tasks.items.properties.files = { type: "array", maxItems: 12, items: { type: "string", minLength: 1, maxLength: 200 } };
   return s;
 }
 
@@ -162,19 +169,27 @@ export interface SplitRequest {
 export interface SplitDraft {
   lanes: { id: string; name: string; focus: string; ownerId: string }[];
   /** In build order; dependsOn holds 1-based positions of earlier tasks. */
-  tasks: { laneId: string; title: string; task: string; acceptance: string[]; dependsOn: number[] }[];
+  tasks: { laneId: string; title: string; task: string; acceptance: string[]; dependsOn: number[]; mechanic?: boolean; files?: string[] }[];
 }
 
 export interface ProducerModel {
   split(req: SplitRequest): Promise<SplitDraft | null>;
+  /** T-47 plan lint: one Haiku pass that rewrites checks no evidence could show. Optional (fakes and rules skip it). */
+  rewriteChecks?(items: RewriteItem[]): Promise<RewriteAnswer[] | null>;
 }
 
 const Draft = z.object({
   lanes: z.array(z.object({ id: z.string(), name: z.string(), focus: z.string(), ownerId: z.string() })),
   tasks: z.array(
-    z.object({ laneId: z.string(), title: z.string(), task: z.string(), acceptance: z.array(z.string()), dependsOn: z.array(z.number().int()) }),
+    z.object({
+      laneId: z.string(), title: z.string(), task: z.string(), acceptance: z.array(z.string()), dependsOn: z.array(z.number().int()),
+      mechanic: z.boolean(), files: z.array(z.string()),
+    }),
   ),
 });
+
+const Rewrites = z.object({ items: z.array(z.object({ n: z.number().int(), rewritten: z.string().nullable() })) });
+
 
 /** Opus splits (or revises) the plan in one structured call. */
 export class ClaudeProducerModel implements ProducerModel {
@@ -201,9 +216,10 @@ export class ClaudeProducerModel implements ProducerModel {
             req.rejected
               ? `<rejected_plan reason="${oneLine(req.rejected.reason).replace(/"/g, "'")}">\n${req.rejected.plan.tasks.map((t) => `${t.laneId}: ${t.title}`).join("\n")}\n</rejected_plan>\nRevise the plan so it answers the group's reason. Keep lane ids that still fit.`
               : "",
-            `Split the game into ${MIN_LANES} to ${MAX_LANES} lanes (lowercase ids like "player", "world") and 3 to 12 tasks in build order. The first task makes the starter kit the group's game; every other task depends on it.`,
+            `Split the game into ${MIN_LANES} to ${MAX_LANES} lanes (lowercase ids like "player", "world") and ${LIMITS.minTasks} to ${LIMITS.maxTasks} tasks in build order. The first task makes the starter kit the group's game; every other task depends on it.`,
             `ownerId: the friend id whose interest fits the lane best, or "${DIRECTOR}" if nobody fits. A friend may own several lanes.`,
-            "Each task: one change a worker can finish in one sitting; 1 to 5 acceptance checks a screenshot or the run log can show. dependsOn: 1-based positions of earlier tasks.",
+            "Each task: one change a worker can finish in one sitting. dependsOn: 1-based positions of earlier tasks.",
+            ...PRODUCER_RULES,
             "Never name a commercial game, character, studio or brand.",
           ]
             .filter(Boolean)
@@ -214,6 +230,35 @@ export class ClaudeProducerModel implements ProducerModel {
     this.meter.add(MODELS.producer, res.usage);
     if (res.stop_reason === "refusal" || !res.parsed_output) return null;
     return res.parsed_output;
+  }
+
+  /** T-47 plan lint: Haiku rewrites each check into "<type>: <check>" a screenshot, demo or probe shows, or says null. */
+  async rewriteChecks(items: RewriteItem[]): Promise<RewriteAnswer[] | null> {
+    if (!items.length || !this.meter.canSpend()) return null;
+    const res = await this.client.parse({
+      model: MODELS.lint, // Haiku: one cheap call per plan, only for checks code could not map
+      max_tokens: 2000,
+      output_config: { format: zodOutputFormat(Rewrites) },
+      messages: [
+        {
+          role: "user",
+          content: [
+            "A game-building task's acceptance checks are judged by a reviewer that sees ONLY screenshots, an input-demo replay (timed key presses plus node-state expectations) and measured node properties. Never logs, code, console output or sound.",
+            "Rewrite each check below into ONE check of the form \"<type>: <check>\" with type demo, shot, probe, visible or test (test only for a named test). Keep its meaning; make it measurable (numbers, times, colours, positions). If no visible version exists (pure feelings), answer null.",
+            ...PRODUCER_RULES.slice(2, 8),
+            "<checks>",
+            ...items.map((it, n) => `${n + 1}. task: ${oneLine(it.task).slice(0, 300)} | check: ${oneLine(it.criterion).slice(0, 300)}`),
+            "</checks>",
+            "Answer items with n (the check's number) and rewritten.",
+          ].join("\n"),
+        },
+      ],
+    });
+    this.meter.add(MODELS.lint, res.usage);
+    if (res.stop_reason === "refusal" || !res.parsed_output) return null;
+    return res.parsed_output.items
+      .filter((x) => x.n >= 1 && x.n <= items.length)
+      .map((x) => ({ taskId: items[x.n - 1].taskId, criterion: items[x.n - 1].criterion, rewritten: x.rewritten ? oneLine(x.rewritten).slice(0, 500) : null }));
   }
 }
 
@@ -228,7 +273,25 @@ export interface PlanInput {
 }
 
 export class Producer {
+  /** T-47: what the plan lint did to the last plan (logged; the tests read it). */
+  lastLint?: LintReport;
   constructor(private model?: ProducerModel) {}
+
+  /** T-47 plan lint (evidence contract, size limits). */
+  private async lint(plan: PartyPlan): Promise<{ plan: PartyPlan; report: LintReport }> {
+    const rewriter: CheckRewriter | undefined = this.model?.rewriteChecks ? { rewriteChecks: (i) => this.model!.rewriteChecks!(i) } : undefined;
+    const r = await lintPlan(plan, rewriter);
+    this.lastLint = r.report;
+    const changed = r.report.issues.filter((i) => i.action !== "tagged");
+    if (changed.length || r.report.rejected.length || r.report.deferred.length) {
+      process.stderr.write(
+        `[plan lint] ${changed.map((i) => `${i.taskId} ${i.action}: ${i.criterion}${i.to ? ` -> ${i.to}` : ""}`).join("; ")}` +
+          `${r.report.rejected.length ? ` | rejected ${r.report.rejected.map((x) => `${x.taskId} (${x.why})`).join(", ")}` : ""}` +
+          `${r.report.deferred.length ? ` | next sprint: ${r.report.deferred.join(", ")}` : ""}\n`,
+      );
+    }
+    return r;
+  }
 
   /** The first plan. */
   async plan(input: PlanInput): Promise<{ plan: PartyPlan; source: "model" | "rules" }> {
@@ -250,18 +313,39 @@ export class Producer {
       try {
         const d = await this.model.split({ ...input, rejected });
         const plan = d && fromDraft(input, d, revision);
-        if (plan) return { plan, source: "model" as const };
+        if (plan) {
+          // A model plan whose tasks the lint had to reject or cut is not the plan the model meant: use the rules.
+          const l = await this.lint(plan);
+          if (!l.report.rejected.length && !l.report.deferred.length && l.plan.tasks.length >= LIMITS.minTasks && !validatePlan(l.plan).length) {
+            return { plan: l.plan, source: "model" as const };
+          }
+          process.stderr.write(`[producer] the model's plan failed the plan lint, using the rule-based split\n`);
+        }
       } catch (e) {
         process.stderr.write(`[producer] model failed, using the rule-based split: ${(e as Error).message}\n`);
       }
     }
     const { lanes, tasks } = ruleSplit(input.flowPlan);
     const owners = proposeOwners(lanes, input.members);
-    const plan: PartyPlan = { ...base(input), revision, lanes: lanes.map((l) => ({ ...l, ownerId: owners[l.id] })), tasks };
+    const raw: PartyPlan = { ...base(input), revision, lanes: lanes.map((l) => ({ ...l, ownerId: owners[l.id] })), tasks };
+    const linted = await this.lint(raw);
+    // A lane whose tasks the lint took out stays: its owner still directs it. If the lint left too
+    // little for a valid plan, the rule plan goes ahead with code's tags (the gates still drop
+    // what they can't see) rather than no plan at all.
+    const plan = validatePlan(linted.plan).length ? lenient(raw) : linted.plan;
     const errs = validatePlan(plan);
     if (errs.length) throw new Error(`rule-based plan is invalid: ${errs.join("; ")}`);
     return { plan, source: "rules" as const };
   }
+}
+
+/** The rule plan with code's evidence tags and nothing taken out (the lint's last resort). */
+function lenient(plan: PartyPlan): PartyPlan {
+  process.stderr.write("[plan lint] the rule plan would be too small after the lint; keeping its tasks with code's tags\n");
+  return {
+    ...plan,
+    tasks: plan.tasks.map((t) => ({ ...t, evidence: t.acceptance.map((a) => { const c = classify(a); return c === "invisible" || c === "unknown" ? "visible" : c; }) })),
+  };
 }
 
 function base(input: PlanInput): Omit<BuildPlan, "tasks"> {
@@ -271,7 +355,7 @@ function base(input: PlanInput): Omit<BuildPlan, "tasks"> {
 
 /** A model draft as a checked plan, or null when any rule fails. */
 export function fromDraft(input: PlanInput, d: SplitDraft, revision: number): PartyPlan | null {
-  if (d.lanes.length < MIN_LANES || d.lanes.length > MAX_LANES || d.tasks.length < 3 || d.tasks.length > 12) return null;
+  if (d.lanes.length < MIN_LANES || d.lanes.length > MAX_LANES || d.tasks.length < LIMITS.minTasks || d.tasks.length > LIMITS.maxTasks) return null;
   const ids = new Set(input.members.map((m) => m.id));
   const lanes: PlanLane[] = d.lanes.map((l) => ({
     id: l.id.toLowerCase(),
@@ -286,6 +370,9 @@ export function fromDraft(input: PlanInput, d: SplitDraft, revision: number): Pa
     task: oneLine(t.task).slice(0, 600),
     acceptance: t.acceptance.map(oneLine),
     dependsOn: t.dependsOn.filter((n) => n >= 1 && n <= i).map((n) => `P-${String(n).padStart(2, "0")}`),
+    // T-47: the model's mechanic flag reaches the gates (PR 70's party gap); files feed the size lint.
+    ...(typeof t.mechanic === "boolean" ? { mechanic: t.mechanic } : {}),
+    ...(t.files?.length ? { files: t.files.map((f) => oneLine(f).slice(0, 200)).slice(0, 12) } : {}),
   }));
   const text = [...lanes.flatMap((l) => [l.name, l.focus]), ...tasks.flatMap((t) => [t.title, t.task, ...t.acceptance])];
   if (text.some((x) => findIp(x))) return null;

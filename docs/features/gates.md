@@ -130,6 +130,18 @@ code-first verdict without paying for workers again.
 verifier passed) and recall (of the changes the verifier passed, the share
 the gate passed), and the cost.
 
+### Mutant check (T-47)
+
+`new GatePipeline(gates, { mutantCheck: true })` (the party's real workers
+turn it on; default off). After the input demo passes on the change, the
+pipeline replays it on the unchanged game (a copy of the worker's copy with
+every changed file put back) and, for mechanic tasks whose demo presses
+keys, with no input. A demo that passes on the base, or gives the same
+results hands-off, fails the playtest gate before the reviewer with "your
+demo passes without your change; check something only the new mechanic
+does". Notes go in `<gate out>/mutant/mutant.txt`; the result reaches the
+code-first verdict as evidence M1. Details: [AI workers](ai-workers.md).
+
 ## How to test it
 
 - `make gates-test` (mocked reviewer, request snapshot); input demos on real
