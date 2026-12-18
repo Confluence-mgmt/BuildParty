@@ -1407,7 +1407,8 @@ Fixes the 3 HIGH findings of the PR 67/68 spot-check
   (`server/app/tests/godot/export-presets.test.ts`, real Godot; `make live-world-test`
   now installs the Web templates).
 - The live world exports through `exportWeb()` (one hardened path, one at a time);
-  `.godot/` never reaches an export.
+  `.godot/` never reaches an export, so a symlink a running world plants in its cache is never copied, and the
+  editor-code check refuses any other symlink (test for the gap T-45 found in desktop exports).
 - `/party-worlds/*`, `/play/*` (gallery or not) and `/worlds/*` carry the
   sandbox CSP + CORS (`BUILD_HEADERS`, now `server/gallery/src/build-headers.ts`).
   World settings ride in the URL fragment (kits read `#`, then `?`); call-outs go

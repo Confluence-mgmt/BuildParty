@@ -183,6 +183,28 @@ describe("exportWeb", () => {
     assert.ok(!existsSync(join(root, "fake-seen", "files")), "Godot never ran");
     assert.match(readFileSync(join(root, "logs", "b.log"), "utf8"), /custom_template/);
   });
+
+  // T-45 found a running world can plant a symlink in the game's cache and an export would copy the server
+  // file it names into a public download. The web path: .godot/ is never copied, and any other link is refused.
+  test("a symlink to a server file: in .godot/ it never reaches Godot, anywhere else the export is refused", async () => {
+    const g = fakeGodot();
+    const secret = join(root, "server-secret-link.txt");
+    writeFileSync(secret, "T26D-LINKED-SECRET");
+    const src = game(join(root, "game-link"));
+    symlinkSync(secret, join(src, ".godot", "imported", "icon.png-0000.ctex"));
+    const r = await exportWeb(g.bin, src, join(root, "play", "game-link"), 60_000, join(root, "logs", "link.log"));
+    assert.equal(r.ok, true, r.detail);
+    assert.ok(!g.seen().files.some((f) => f.includes("ctex")), "the cache link was not copied");
+
+    rmSync(join(root, "fake-seen"), { recursive: true, force: true });
+    mkdirSync(join(src, "assets"), { recursive: true });
+    symlinkSync(secret, join(src, "assets", "tile.png"));
+    symlinkSync(root, join(src, "assets", "dir-link"));
+    const r2 = await exportWeb(g.bin, src, join(root, "play", "game-link"), 60_000, join(root, "logs", "link.log"));
+    assert.equal(r2.ok, false);
+    assert.match(r2.detail, /symlinks/);
+    assert.ok(!existsSync(join(root, "fake-seen", "files")), "Godot never ran");
+  });
 });
 
 describe("the live world's builds", () => {

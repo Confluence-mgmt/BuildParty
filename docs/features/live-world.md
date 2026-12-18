@@ -30,7 +30,7 @@ phone or desktop, while the game keeps changing under them.
   - Every web export (party builds and live-world builds) goes through
     `exportWeb()` in `server/engines/godot/webexport.ts` (the Godot adapter's `export("web")`): a copy without `.git`,
     `build/` and `.godot/` (the running world's caches never reach the
-    editor), the editor-code check, then the **server's own Web preset**
+    editor, nor a symlink planted in them), the editor-code check (which refuses any other symlink), then the **server's own Web preset**
     (`server/engines/godot/presets/web.ts`) in place of the party's
     `export_presets.cfg`. A party preset that sets a custom template, HTML
     shell, head include or PWA file is refused (custom templates zip-slip files
