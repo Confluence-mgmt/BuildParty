@@ -110,6 +110,8 @@ function liveAgent(): (call: HarnessCall) => Promise<HarnessOutcome> {
   // T-05 harness with the engine adapter's gates and the mutant check, at most $2 and 2 attempts each.
   const real = realHarnessRunner({
     partyId: "world-e2e-live", attemptsRoot: join(DIR!, "attempts"), caps: { attempts: 2, taskUsd: 2 },
+    // The live job has 60 minutes for four changes: a change that can't land in 12 is reported, not waited on.
+    wallMs: 12 * 60_000,
     log: (l) => console.log(l),
   });
   return async (call) => {
@@ -118,10 +120,13 @@ function liveAgent(): (call: HarnessCall) => Promise<HarnessOutcome> {
     const r = await real(call);
     const files = (r.attempts?.at(-1) as { changedFiles?: string[] } | undefined)?.changedFiles ?? [];
     const gates = r.attempts?.at(-1)?.gates?.map((g) => `${g.gate}:${g.skipped ? "skip" : g.ok ? "pass" : "fail"}`).join(" ");
-    appendFileSync(join(DIR!, "harness.jsonl"), JSON.stringify({
+    const line = JSON.stringify({
       taskId: call.taskId, laneId: call.laneId, task: call.task, files, status: r.status, workers: r.workers, failedGate: r.failedGate, gates,
       attempts: r.attempts?.length, usd: r.cost?.usd, why: r.status === "passed" ? undefined : (r.failureReport ?? r.error)?.slice(0, 600), start: t0, end: Date.now(),
-    }) + "\n");
+    });
+    appendFileSync(join(DIR!, "harness.jsonl"), line + "\n");
+    // Also on stdout: the live spec echoes these to the job log (the artifact can be hard to reach).
+    console.log(`[world-e2e harness] ${line}`);
     return r;
   };
 }

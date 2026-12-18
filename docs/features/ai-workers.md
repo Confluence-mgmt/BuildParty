@@ -41,7 +41,11 @@ The real path, per task:
    game, rebases the result on other lanes' merges and puts it live (T-20).
 4. **Real runner** (`server/app/src/workers.ts`). Each run is a child
    process, `server/app/src/worker-main.ts`, with only `workerEnv()`: a
-   fixed allow list plus the model key, never the app's secrets. The child
+   fixed allow list plus the model key, never the app's secrets. It runs in
+   its own process group with a wall-clock limit (`WORKER_WALL_MS`, 20
+   minutes; the live world e2e uses 12): past it the whole group is killed
+   and the task fails with "the worker ran out of time", so a hung worker
+   never holds the merge queue. The child
    (`server/app/src/realtask.ts`) refuses with exit 3 if T-26e's
    `workerIsolation()` fails or copies would be outside `/tmp` or `/data`,
    then runs the T-05 harness: Opus lead, Sonnet worker, the T-07 gates

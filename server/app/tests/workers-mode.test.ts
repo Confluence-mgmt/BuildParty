@@ -5,10 +5,11 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { plainChanges, realTaskText } from "../src/realtask.ts";
-import { partyAttemptsDir, underRoots, workerEnv, workersMode } from "../src/workers.ts";
+import { partyAttemptsDir, runChild, underRoots, workerEnv, workersMode } from "../src/workers.ts";
 
 test("workers mode matrix: real only with a key and (production or BP_WORKERS=real); no key there is paused; else dry", () => {
   const key = { ANTHROPIC_API_KEY: "sk-test" };
@@ -72,6 +73,34 @@ test("the real worker child refuses (exit 3) where worker tool processes can't b
   const out = JSON.parse(r.stdout);
   assert.equal(out.status, "error");
   assert.match(out.error, /real workers refused: worker tool processes cannot be isolated here/);
+});
+
+test("a hung worker child is killed with its whole process group at the wall-clock limit", { timeout: 30_000 }, async () => {
+  // The child forks a grandchild that would outlive it; both must be gone after the kill.
+  const script = `const { spawn } = require("node:child_process"); const g = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" }); console.error("grandchild " + g.pid); setInterval(() => {}, 1000);`;
+  const lines: string[] = [];
+  const t0 = Date.now();
+  const out = await runChild(process.execPath, ["-e", script], { cwd: import.meta.dirname, env: { PATH: process.env.PATH }, input: "{}", wallMs: 1500, log: (l) => lines.push(l) });
+  assert.equal(out.status, "error");
+  assert.match(out.error ?? "", /the worker ran out of time/);
+  assert.ok(Date.now() - t0 < 10_000);
+  const pid = Number(lines.find((l) => l.startsWith("grandchild "))?.split(" ")[1]);
+  assert.ok(pid > 0, lines.join("\n"));
+  await new Promise((r) => setTimeout(r, 300));
+  // Gone, or a zombie waiting to be reaped (a container's PID 1 may not reap at once).
+  const state = (() => {
+    try {
+      return readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1]?.[0];
+    } catch {
+      return "gone";
+    }
+  })();
+  assert.ok(state === "gone" || state === "Z", `the grandchild is killed with the group (state ${state})`);
+});
+
+test("a worker child's JSON outcome is returned as is", async () => {
+  const out = await runChild(process.execPath, ["-e", `process.stdin.resume(); process.stdin.on("end", () => console.log(JSON.stringify({ status: "passed" })))`], { cwd: import.meta.dirname, env: { PATH: process.env.PATH }, input: "{}", wallMs: 10_000 });
+  assert.equal(out.status, "passed");
 });
 
 test("the worker writes its demo first on mechanic tasks", () => {

@@ -101,7 +101,12 @@ export interface RealRunnerOptions {
   /** Runs one task; default: the child process (src/worker-main.ts). Tests pass the in-process `runRealTask`. */
   exec?: (t: RealTask) => Promise<HarnessOutcome>;
   log?: (line: string) => void;
+  /** Wall-clock limit for one task's worker child (default WORKER_WALL_MS); past it the child's process group is killed. */
+  wallMs?: number;
 }
+
+/** A task's worker child may run this long before it is killed (a hung worker must never hold the merge queue). */
+export const WORKER_WALL_MS = 20 * 60_000;
 
 /** Supervisor roots worker copies may live under (T-26e: copies and --out under /tmp or /data, never /app/build). */
 export const SUPERVISOR_ROOTS = ["/tmp", "/data"];
@@ -129,7 +134,7 @@ export function partyAttemptsDir(root: string, partyId: string): string {
 export function realHarnessRunner(o: RealRunnerOptions): HarnessRunner {
   const workRoot = resolve(o.workRoot ?? join(process.env.BP_WORK_ROOT || "/tmp", "bp-workers"), o.partyId);
   const attemptsDir = partyAttemptsDir(o.attemptsRoot, o.partyId);
-  const exec = o.exec ?? childExec(o.log);
+  const exec = o.exec ?? childExec(o.log, process.env, o.wallMs);
   const log = o.log ?? (() => undefined);
   return meteredRunner(async (call) => {
     mkdirSync(workRoot, { recursive: true });
@@ -150,30 +155,60 @@ export function pausedRunner(log?: (line: string) => void): HarnessRunner {
 }
 
 /** Runs src/worker-main.ts as a child with `workerEnv`, the task on stdin, the HarnessResult JSON on stdout. */
-export function childExec(log?: (line: string) => void, env: NodeJS.ProcessEnv = process.env): (t: RealTask) => Promise<HarnessOutcome> {
+export function childExec(log?: (line: string) => void, env: NodeJS.ProcessEnv = process.env, wallMs = WORKER_WALL_MS): (t: RealTask) => Promise<HarnessOutcome> {
   return (t) =>
-    new Promise((res) => {
-      const p = spawn(process.execPath, ["--import", "tsx", join(REPO_ROOT_DIR, "server/app/src/worker-main.ts")], {
-        cwd: join(REPO_ROOT_DIR, "server/app"),
-        env: workerEnv(env),
-        stdio: ["pipe", "pipe", "pipe"],
-      });
-      let stdout = "";
-      let stderr = "";
-      p.stdout.on("data", (d) => (stdout += d));
-      p.stderr.on("data", (d) => {
-        stderr += d;
-        for (const l of String(d).split("\n")) if (l.trim()) log?.(l);
-      });
-      p.on("error", (e) => res({ status: "error", error: `could not start the worker: ${e.message}` }));
-      p.on("close", (code) => {
-        try {
-          res(JSON.parse(stdout) as HarnessOutcome);
-        } catch {
-          const why = code === 3 ? "real workers refused: worker tool processes cannot be isolated here" : `the worker exited ${code}`;
-          res({ status: "error", error: `${why}: ${(stderr || stdout).slice(-1200)}`, failureReport: why });
-        }
-      });
-      p.stdin.end(JSON.stringify(t));
+    runChild(process.execPath, ["--import", "tsx", join(REPO_ROOT_DIR, "server/app/src/worker-main.ts")], {
+      cwd: join(REPO_ROOT_DIR, "server/app"),
+      env: workerEnv(env),
+      input: JSON.stringify(t),
+      wallMs,
+      ...(log ? { log } : {}),
     });
+}
+
+/**
+ * Starts one worker child in its own process group, writes `input` on stdin and
+ * parses its stdout as the outcome. Exit 3 is a refusal; past `wallMs` the whole
+ * group is killed and the outcome says the worker ran out of time.
+ */
+export function runChild(cmd: string, args: string[], o: { cwd: string; env: NodeJS.ProcessEnv; input: string; wallMs: number; log?: (line: string) => void }): Promise<HarnessOutcome> {
+  return new Promise((res) => {
+    const p = spawn(cmd, args, { cwd: o.cwd, env: o.env, stdio: ["pipe", "pipe", "pipe"], detached: true });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try {
+        if (p.pid) process.kill(-p.pid, "SIGKILL");
+      } catch {
+        p.kill("SIGKILL");
+      }
+    }, o.wallMs);
+    p.stdout.on("data", (d) => (stdout += d));
+    p.stderr.on("data", (d) => {
+      stderr += d;
+      for (const l of String(d).split("\n")) if (l.trim()) o.log?.(l);
+    });
+    p.on("error", (e) => {
+      clearTimeout(timer);
+      res({ status: "error", error: `could not start the worker: ${e.message}` });
+    });
+    p.on("close", (code) => {
+      clearTimeout(timer);
+      if (timedOut) {
+        const why = `the worker ran out of time (${Math.round(o.wallMs / 60_000)} min)`;
+        res({ status: "error", error: why, failureReport: why });
+        return;
+      }
+      try {
+        res(JSON.parse(stdout) as HarnessOutcome);
+      } catch {
+        const why = code === 3 ? "real workers refused: worker tool processes cannot be isolated here" : `the worker exited ${code}`;
+        res({ status: "error", error: `${why}: ${(stderr || stdout).slice(-1200)}`, failureReport: why });
+      }
+    });
+    p.stdin.on("error", () => undefined);
+    p.stdin.end(o.input);
+  });
 }
