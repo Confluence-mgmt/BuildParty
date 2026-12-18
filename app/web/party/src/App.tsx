@@ -16,6 +16,7 @@ import { httpSafetyApi, type SafetyApi } from "./net/safety";
 import { LegalDoc, LegalIndex, LicencesPage, SiteFooter } from "../../legal/LegalPages";
 import { HealthPage } from "./components/HealthPage";
 import { httpHealthApi, type HealthApi } from "./net/health";
+import { DevShellPage, DevUiPage } from "./components/ui/Gallery";
 
 const defaultAccounts = httpAccountApi();
 const defaultGallery = httpGalleryApi();
@@ -59,6 +60,9 @@ export function App({
         <Route path="/legal/:page" element={<LegalDoc />} />
         <Route path="/admin/health" element={<HealthPage api={health} />} />
         <Route path="/oops/:kind" element={<ErrorRoute />} />
+        {/* UI-1: the design system gallery and the shell with sample content. */}
+        <Route path="/dev/ui" element={<DevUiPage />} />
+        <Route path="/dev/ui/shell" element={<DevShellPage />} />
         <Route path="*" element={<ErrorPage kind="not-found" />} />
       </Routes>
       <SiteFooter />

@@ -41,7 +41,7 @@ test("a guest saves their stuff with a passkey, signs in elsewhere and continues
   await ben.getByLabel("Your name").fill("Ben");
   await ben.getByRole("button", { name: "Join" }).click();
   await expect(ben).toHaveURL(new RegExp(`${partyUrl}$`));
-  await ben.getByRole("tab", { name: "Party" }).click();
+  await ben.getByTestId("tab-party").click();
   await expect(ben.locator(".members li").filter({ hasText: "Ben" })).toHaveCount(1);
   // Seated: the server's welcome gave this browser its member token.
   await ben.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith("buildparty.seat.") && /memberToken/.test(localStorage.getItem(k) ?? "")));

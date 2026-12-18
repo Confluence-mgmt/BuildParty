@@ -185,9 +185,9 @@ describe("Friend joins mid-session: catch-up card", () => {
 
   it("on a phone, Be the playtester switches to the chat where the buddy answers", async () => {
     show(fakeApi(meter()), "raj", "phone");
-    await userEvent.click(screen.getByRole("tab", { name: "Board" }));
+    await userEvent.click(screen.getByTestId("tab-stage"));
     await userEvent.click(within(screen.getByRole("region", { name: "Jump in" })).getByRole("button", { name: "Be the playtester" }));
-    expect(screen.getByRole("tab", { name: "Buddy chat" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("tab-buddy")).toHaveAttribute("aria-selected", "true");
   });
 
   it("not for the host, a friend who owns a lane, or before realize", () => {

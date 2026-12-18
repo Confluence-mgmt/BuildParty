@@ -13,7 +13,7 @@ export function viewFor(board: BoardState, me: string, extra: Partial<PartyView>
   return { ...initialView(), status: "connected", me, board, seq: 1, ...extra };
 }
 
-export function renderParty(opts: { board?: BoardState; me?: string; layout?: "phone" | "desktop"; view?: Partial<PartyView> } = {}) {
+export function renderParty(opts: { board?: BoardState; me?: string; layout?: "phone" | "tablet" | "desktop"; view?: Partial<PartyView> } = {}) {
   const board = opts.board ?? demoBoard();
   const send = vi.fn<(msg: ClientMessage) => void>();
   const screenFor = (view?: Partial<PartyView>) => (
