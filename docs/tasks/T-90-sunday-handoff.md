@@ -1,9 +1,9 @@
-# T-00h: write the Sunday resume handoff (docs only, S)
+# T-90: write the Sunday resume handoff (docs only, S)
 
-Repo: Confluence-mgmt/BuildParty ONLY. Set BP_TASK=T-00h.
+Repo: Confluence-mgmt/BuildParty ONLY. Set BP_TASK=T-90 (first numbered T-00h; renumbered so PROGRESS.md still opens with T-01).
 Allowed protected paths: none.
 Start: Dec 18 06:45 UTC, when all work paused for Mike's plan usage.
-PR title: starts with "T-00h: ".
+PR title: starts with "T-90: ".
 
 ## Why
 

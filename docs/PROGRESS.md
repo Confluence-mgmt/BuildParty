@@ -9,28 +9,6 @@ which rebuilds this file. After a merge, run `make docs-fix` again instead
 of hand-merging this file. Workers: read this first, then your task file in
 `docs/tasks/`. How it works: [features/docs-process.md](features/docs-process.md).
 
-<!-- docs/progress/T-00h.md -->
-
-## T-00h: write the Sunday resume handoff
-
-### Done
-
-T-00h (T-00h PR): [handoff/2026-12-18-resume.md](handoff/2026-12-18-resume.md)
-records the state at the Dec 18 06:50 UTC pause (Mike's plan usage): 83 of
-103 tasks merged, the 14 open PRs with the Sunday action for each, the T-47
-critical path and its live runs, product truth numbers (last live batch 0 of
-15, eval pass@1 50%, gates recall 21%, about $88 of $200 spent, about $115
-worst case after in-flight runs), incidents and fixes, standing rules 8 to 10,
-Needs Mike, and the first 10 steps for Sunday. Linked from
-[README.md](README.md) and [launch.md](launch.md). Also copies UI-4's handoff (PR 119 merged at 06:53, handoff was kept in the
-project files) into [UI-4.md](progress/UI-4.md). Docs only, $0.
-
-### Notes for the next worker
-
-- Each open PR's own `docs/progress/<id>.md` has a "Handoff (Dec 18)"
-  section with more detail than the handoff's table.
-- Auto-merge kept working over the weekend: refresh the PR table first.
-
 <!-- docs/progress/T-01.md -->
 
 ## T-01: Scaffold the repo
@@ -2787,6 +2765,28 @@ demo), reviewer recall 68%. Details in
 - A late setup pulls its offset back so every probe window ends in the run.
 - Dry, $0. The next T-54 sweep should show both tasks judged on the worker's change.
 
+<!-- docs/progress/T-90.md -->
+
+## T-90: write the Sunday resume handoff
+
+### Done
+
+T-90 (T-90 PR): [handoff/2026-12-18-resume.md](handoff/2026-12-18-resume.md)
+records the state at the Dec 18 06:50 UTC pause (Mike's plan usage): 83 of
+103 tasks merged, the 14 open PRs with the Sunday action for each, the T-47
+critical path and its live runs, product truth numbers (last live batch 0 of
+15, eval pass@1 50%, gates recall 21%, about $88 of $200 spent, about $115
+worst case after in-flight runs), incidents and fixes, standing rules 8 to 10,
+Needs Mike, and the first 10 steps for Sunday. Linked from
+[README.md](README.md) and [launch.md](launch.md). Also copies UI-4's handoff (PR 119 merged at 06:53, handoff was kept in the
+project files) into [UI-4.md](progress/UI-4.md). Docs only, $0.
+
+### Notes for the next worker
+
+- Each open PR's own `docs/progress/<id>.md` has a "Handoff (Dec 18)"
+  section with more detail than the handoff's table.
+- Auto-merge kept working over the weekend: refresh the PR table first.
+
 <!-- docs/progress/UI-1.md -->
 
 ## UI-1: design system + Party Room shell
@@ -2889,7 +2889,7 @@ screenshots [docs/screenshots/UI-4](screenshots/UI-4/).
 ### Handoff (Dec 18)
 
 - **State:** PR 119 (branch claude/project-thread-7psg5o, head c6a1a4b), auto-merge squash ON. Every CI job passed (docs, lint, test shards, party-e2e, world-e2e, remix-e2e, image, worker-eval); only the final `ci` gate job was still QUEUED for a runner at 06:55. When it runs it should pass and GitHub merges the PR with no one present.
-- **Merged:** PR 119 merged by itself at 06:53 UTC Dec 18; T-00h copied this handoff here from the project files.
+- **Merged:** PR 119 merged by itself at 06:53 UTC Dec 18; T-90 copied this handoff here from the project files.
 - **Left (follow-ups, not blockers):** LaneCard says "Director's buddy" for unclaimed lanes (needs an owner-label prop on the UI-1 primitive); the preview shows the last finished build only; T-47 writes Task.progress/changes/etaMin (identical zod lines in both PRs: whichever merges second keeps one copy).
 - **Gotchas:** `.gitignore` ignores any `build/` dir, so the web code lives in components/plan/. Protocol stays v3 (T-50 = v4, UI-3 = v5 pending). Plan region renamed "Lock in the plan"; e2e lock-in = testids im-in then lock-in. Mock /approval now resets seeded tasks to todo; /build-step moves lanes. realize.ts: `lock()` is the realize-question lock; the plan lock is `lockPlan()`.
 

@@ -22,7 +22,6 @@ The `Allowed protected paths:` line is read by `.claude/hooks/guard.py`.
 Every new task file adds a line here in sorted position (never at the end),
 or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 
-- [T-00h-sunday-handoff.md](T-00h-sunday-handoff.md): T-00h: write the Sunday resume handoff (docs only, S)
 - [T-01-scaffold.md](T-01-scaffold.md): T-01: Scaffold the repo
 - [T-02-godot-ci.md](T-02-godot-ci.md): T-02: Godot headless CI
 - [T-03-vendor.md](T-03-vendor.md): T-03: Vendor Summer skills and templates plus the Genex Godot plugin
@@ -104,6 +103,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-54-worker-eval.md](T-54-worker-eval.md): T-54: worker eval suite (measure before spending)
 - [T-54c.md](T-54c.md): T-54c: "code decides" reviewer, calibrated on eval data
 - [T-54d-playtest-player-lookup.md](T-54d-playtest-player-lookup.md): T-54d: the playtest gate finds a late-spawning player, never its container
+- [T-90-sunday-handoff.md](T-90-sunday-handoff.md): T-90: write the Sunday resume handoff (docs only, S)
 - [UI-1-design-system.md](UI-1-design-system.md): UI-1: design system + Party Room shell
 - [UI-2-lobby-chat.md](UI-2-lobby-chat.md): UI-2: invite, lobby, buddy chat
 - [UI-4-plan-build-lanes.md](UI-4-plan-build-lanes.md): UI-4: plan approval + build lanes
