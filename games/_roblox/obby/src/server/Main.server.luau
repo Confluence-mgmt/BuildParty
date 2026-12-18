@@ -1,6 +1,7 @@
 --!strict
 -- Server entry for the obby kit (T-36): builds the course, then wires Game
--- to Players, the checkpoints' Touched events and the DataStore.
+-- to Players, the checkpoints' Touched events, the DataStore and an
+-- autosave every minute.
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -99,4 +100,13 @@ Players.PlayerRemoving:Connect(function(player: Player)
 end)
 game:BindToClose(function()
 	obby.saveAll()
+end)
+
+-- Autosave every minute (T-35b), as the tycoon does: a server crash loses
+-- at most a minute of best times.
+task.spawn(function()
+	while true do
+		task.wait(60)
+		obby.saveAll()
+	end
 end)

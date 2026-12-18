@@ -9,7 +9,7 @@
 //
 // The adapter never starts a process itself: run.ts is its launcher.
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { REPO_ROOT } from "../../harness/src/checks.ts";
@@ -39,8 +39,10 @@ const KIT_LABELS: Record<string, string> = {
 };
 /** Starter kits built for many players in one Roblox server (the smoke place is a toolchain canary). */
 const MULTIPLAYER_KITS = new Set(["arena", "obby", "tycoon"]);
-/** Never copied into a new game: build output and BuildParty's own metadata. */
-const SKIP = /(^|[/\\])(build|\.buildparty|node_modules|sourcemap\.json|[^/\\]+\.rbxlx?)$/;
+/** Never copied into a new game, at any depth: BuildParty's metadata, packages, place files and sourcemaps. */
+const SKIP = /(^|[/\\])(\.buildparty|node_modules|sourcemap\.json|[^/\\]+\.rbxlx?)$/;
+/** Skipped only at the kit's top level: check.sh's default output folder. A nested build/ folder is game code (T-35b). */
+const SKIP_TOP = new Set(["build"]);
 
 const QUICK: readonly RobloxStep[] = ["lint", "format", "analyze"];
 
@@ -90,7 +92,7 @@ export class RobloxAdapter implements EngineAdapter {
     if (!from) return { ok: false, kit: kit ?? "", detail: kit ? `no Roblox kit ${kit} (kits: ${this.kits().map((k) => k.slug).join(", ")})` : "no kit given" };
     mkdirSync(gameDir, { recursive: true });
     for (const name of readdirSync(from)) {
-      if (SKIP.test(name)) continue;
+      if (SKIP.test(name) || SKIP_TOP.has(name)) continue;
       cpSync(join(from, name), join(gameDir, name), { recursive: true, filter: (src) => !SKIP.test(src) });
     }
     return { ok: true, kit: used, detail: `copied ${used === "stand-in" ? "the stand-in game" : `kit ${used}`}` };
@@ -122,8 +124,13 @@ export class RobloxAdapter implements EngineAdapter {
       // Every step, not just build: an exported place has passed lint, types and tests.
       const r = await runRobloxCheck(gameDir, join(stage, ".work"), ROBLOX_STEPS, { ...this.runOpts(), timeoutMs: opts.timeoutMs });
       opts.log?.(r.logTail);
-      const place = join(stage, ".work", `${basename(gameDir)}.rbxl`);
-      if (!r.ok || !existsSync(place)) return { ok: false, detail: `rojo build failed: ${r.logTail.trim().split("\n").slice(-3).join(" | ")}` };
+      // check.sh names the place after the resolved folder (a symlinked gameDir can differ, T-35b).
+      const place = join(stage, ".work", `${basename(realpathSync(gameDir))}.rbxl`);
+      if (!r.ok || !existsSync(place)) {
+        // Name the failed steps; the log tail holds sandbox noise (T-35b).
+        const failed = r.steps.filter((s) => !s.ok).map((s) => s.name);
+        return { ok: false, detail: failed.length ? `failed: ${failed.join(", ")}` : "the build produced no place file" };
+      }
       renameSync(place, join(stage, `${basename(gameDir)}.rbxl`));
       rmSync(join(stage, ".work"), { recursive: true, force: true });
       rmSync(outDir, { recursive: true, force: true });

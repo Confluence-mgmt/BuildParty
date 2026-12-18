@@ -48,14 +48,23 @@ RUN deploy/build-app.sh /app
 
 # --- Runtime ------------------------------------------------------------------
 FROM ${RUNTIME_IMAGE}
-# git: the harness makes worker copies with it. setpriv (util-linux) is in
-# every Debian image.
-RUN if ! command -v git >/dev/null; then \
+# git: the harness makes worker copies with it. setpriv, unshare, prlimit,
+# findmnt and pivot_root (util-linux) are in every Debian image.
+# T-26c (decision 0026c): party game code runs as uids of the bpgame group
+# (61001 and up, one per run), never the app's node user; the bpgame user
+# itself (61000) owns nothing and has no shell. The data volume is the app's
+# alone (0700).
+# libfontconfig1 (T-26e): Godot dlopens it; without it every import prints
+# "Unable to load fontconfig" as an ERROR, which fails the harness's build check.
+RUN if ! command -v git >/dev/null || ! ldconfig -p | grep -q libfontconfig.so.1; then \
       apt-get update -qq \
-      && apt-get install -y -qq --no-install-recommends ca-certificates git \
+      && apt-get install -y -qq --no-install-recommends ca-certificates git libfontconfig1 \
       && rm -rf /var/lib/apt/lists/*; \
     fi \
- && mkdir -p /data && chown node:node /data
+ && for t in unshare setpriv prlimit findmnt pivot_root nice bash; do command -v "$t" >/dev/null || { echo "missing $t" >&2; exit 1; }; done \
+ && groupadd -g 61000 bpgame \
+ && useradd -u 61000 -g bpgame -M -d /nonexistent -s /usr/sbin/nologin bpgame \
+ && mkdir -p /data && chown node:node /data && chmod 0700 /data
 COPY --from=godot --chown=node:node /home/node/.cache /home/node/.cache
 COPY --from=godot --chown=node:node /home/node/.local /home/node/.local
 COPY --from=roblox --chown=node:node /home/node/.cache/buildparty/roblox /home/node/.cache/buildparty/roblox
@@ -68,14 +77,16 @@ ENV NODE_ENV=production \
     DATABASE_PATH=/data/buildparty.sqlite \
     GODOT=/home/node/.cache/buildparty/godot/4.6.3/Godot_v4.6.3-stable_linux.x86_64 \
     BP_WORLDS_DIR=/app/worlds \
-    BP_GAME_PORTS=9100-9199
+    BP_GAME_PORTS=9100-9199 \
+    BP_SANDBOX_SOCKET=/run/bp-sandbox/supervisor.sock
 WORKDIR /app
 VOLUME ["/data"]
 EXPOSE 2567
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||2567)+'/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
-# The entrypoint drops from root to the node user (uid 1000) before starting
-# anything; see deploy/entrypoint.sh for why it starts as root. Run with an
+# The entrypoint starts the sandbox supervisor (T-26c, root, it only starts
+# party game code as bpgame uids) and drops to the node user (uid 1000) for
+# the app; see deploy/entrypoint.sh for why it starts as root. Run with an
 # init (compose `init: true`, `docker run --init`; Fly has its own) so the
 # Godot processes the harness starts are reaped.
 ENTRYPOINT ["/app/deploy/entrypoint.sh"]

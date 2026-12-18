@@ -13,9 +13,11 @@ reviewer scores what a player would see, and only passing work lands. At most
   `agents.ts` and `claude.ts` (lead on Opus with read-only tools, workers on
   Sonnet with file tools only, Claude Agent SDK), `workspace.ts` (worker
   copies, tree hashes), `guard.ts` (writes only inside the copy),
-  `sandbox.ts` plus `confine.sh` (ProcessSandbox: timeouts, `prlimit`,
-  minimal environment, network off by default or limited to
-  allowlisted hosts (`netproxy.ts`), namespaces, capabilities dropped),
+  `sandbox.ts` (ProcessSandbox: timeouts, `prlimit`, minimal environment;
+  every run with a filesystem policy is a worker tool process in T-26c's
+  jail, seeing only its workspace: [harness sandbox](harness-sandbox.md);
+  `confine.sh` and the allowlist proxy `netproxy.ts` remain for the
+  fallback and unconfined runs),
   `checks.ts` (Godot health check), `budget.ts` (USD and turn caps),
   `fake.ts` (no-model runs), `cli.ts` (`harness run`).
 - Prompts `server/harness/agents/{lead,gameplay-programmer,judge}/AGENT.md`.

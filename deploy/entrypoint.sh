@@ -13,9 +13,25 @@ APP_USER=node
 if [ "$(id -u)" = "0" ]; then
   mkdir -p "$DATA_DIR"
   chown "$APP_USER:$APP_USER" "$DATA_DIR"
-  exec setpriv --reuid="$APP_USER" --regid="$APP_USER" --init-groups \
+  chmod 0700 "$DATA_DIR"
+  # T-26c (decision 0026c): the sandbox supervisor stays root to start party
+  # game code as bpgame uids in their own namespaces; it takes requests only
+  # from the app's group, and only for Godot. Everything else is the app, as
+  # node, with no capabilities. When the host cannot isolate (a container
+  # without CAP_SYS_ADMIN, see docker-compose.yml) it says so and exits:
+  # worlds and exports then fail closed, the rest of the app still runs.
+  if [ "${BP_SANDBOX:-}" != "off" ] && [ -n "${BP_SANDBOX_SOCKET:-}" ]; then
+    BP_SANDBOX_COMMANDS=${BP_SANDBOX_COMMANDS:-$GODOT} BP_APP_UID=$(id -u "$APP_USER") BP_APP_GID=$(id -g "$APP_USER") \
+      node --experimental-strip-types --no-warnings=ExperimentalWarning /app/server/sandbox/src/supervisor.ts &
+    i=0
+    while [ ! -S "$BP_SANDBOX_SOCKET" ] && [ "$i" -lt 100 ] && kill -0 "$!" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
+    [ -S "$BP_SANDBOX_SOCKET" ] || echo "entrypoint: the sandbox supervisor did not start: party game code will not run (worlds, web exports)" >&2
+  fi
+  exec setpriv --reuid="$APP_USER" --regid="$APP_USER" --init-groups --bounding-set=-all --no-new-privs \
     env HOME=/home/node "$0" "$@"
 fi
+# Started as another user: no supervisor, so no "uid" mode (the app tries user namespaces).
+if [ -n "${BP_SANDBOX_SOCKET:-}" ] && [ ! -S "$BP_SANDBOX_SOCKET" ]; then unset BP_SANDBOX_SOCKET; fi
 
 # The web build: the T-11 React app (app/web/dist) when present, otherwise the
 # plain app/web folder.

@@ -107,8 +107,12 @@ const v = await decide({ task, acceptance, styleBible, gameSoul, frames, demo, m
 
 ### Evidence bundles (format agreed for T-54)
 
-A bundle is a folder. `make reviewer-rejudge` (T-54) calls
-`rejudge(findBundles(dir), () => new ClaudeJudge())` from `src/rejudge.ts`.
+A bundle is a folder. `make reviewer-rejudge` (tools/worker-eval) loads
+each sweep attempt's `harness/attempt-n/gates/bundle.json` with
+`loadBundle`, runs `decide()` on it and compares with the hidden
+verifier's `attempt-n/bundle/verifier/verifier.json` next to it. The
+server's own `rejudge(findBundles(dir), judgeFor)` in `src/rejudge.ts` is
+the dry replay path for labelled fixture bundles.
 
 - `bundle.json` (`BundleSchema`): `version: 1`, `id`, `task`,
   `acceptance` (strings or `{text, tier?, evidence?}` with T-47's evidence
@@ -122,9 +126,9 @@ A bundle is a folder. `make reviewer-rejudge` (T-54) calls
 
 Every gate run that reaches the reviewer writes `bundle.json` into its out
 folder (next to `gates.json`, frames relative to it, `id` = the plan task
-id or `gates`), whichever reviewer runs. It has no `label`: a sweep adds the
-hidden verifier's result before re-judging, so stored sweeps can be
-re-judged with the code-first verdict without paying for workers again.
+id or `gates`), whichever reviewer runs. It has no `label`: the worker-eval re-judge reads the verifier's result
+from the attempt folder, so stored sweeps can be re-judged with the
+code-first verdict without paying for workers again.
 
 `rejudge` reports precision (of the changes the gate passed, the share the
 verifier passed) and recall (of the changes the verifier passed, the share
