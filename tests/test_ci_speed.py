@@ -151,6 +151,14 @@ class CacheTest(unittest.TestCase):
                 self.assertIn("~/.cache/buildparty/godot", job_block(self.text, job))
 
 
+class TimingsDocTest(unittest.TestCase):
+    def test_timings_and_cost_filled_in(self) -> None:
+        page = (ROOT / "docs" / "features" / "ci.md").read_text()
+        self.assertNotIn("AFTER_", page, "fill the measured after-timings and cost estimates")
+        self.assertIn("## Timings", page)
+        self.assertIn("## Runner cost options (Needs Mike)", page)
+
+
 class ChangesTest(unittest.TestCase):
     def test_docs_only_skips_everything_heavy(self) -> None:
         c = changes(["docs/features/ci.md", "docs/progress/T-15e.md", "docs/tasks/README.md",
@@ -199,23 +207,26 @@ class ChangesTest(unittest.TestCase):
         prefixes = ch.DOCS_ONLY_DIRS + ch.DOCS_ONLY_FILES
         quoted = re.compile(r"""["'`]([^"'`\n]*docs/[^"'`\n]*)["'`]""")
         hits = []
-        for top in ("server", "app", "packages", "tools", "games", "deploy", "scripts/ci"):
-            for f in (ROOT / top).rglob("*"):
-                if f.name == "changes.py":
-                    continue  # the allowlist itself
-                if "node_modules" in f.parts or not f.is_file() or f.suffix not in (
-                        ".ts", ".tsx", ".js", ".mjs", ".gd", ".py", ".sh"):
+        # Tracked source only: builds (app/web/dist) bundle docs on purpose.
+        tracked = subprocess.run(
+            ["git", "ls-files", "server", "app", "packages", "tools", "games", "deploy", "scripts/ci"],
+            cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+        for rel in tracked:
+            f = ROOT / rel
+            if f.name == "changes.py":
+                continue  # the allowlist itself
+            if not f.is_file() or f.suffix not in (".ts", ".tsx", ".js", ".mjs", ".gd", ".py", ".sh"):
+                continue
+            for line in f.read_text(errors="ignore").splitlines():
+                if line.lstrip().startswith(("//", "*", "#", "/*")):
                     continue
-                for line in f.read_text(errors="ignore").splitlines():
-                    if line.lstrip().startswith(("//", "*", "#", "/*")):
+                for m in quoted.finditer(line):
+                    path = m.group(1)
+                    if "://" in path:
                         continue
-                    for m in quoted.finditer(line):
-                        path = m.group(1)
-                        if "://" in path:
-                            continue
-                        path = path[path.index("docs/"):]
-                        if path.startswith(prefixes):
-                            hits.append(f"{f.relative_to(ROOT)}: {path}")
+                    path = path[path.index("docs/"):]
+                    if path.startswith(prefixes):
+                        hits.append(f"{f.relative_to(ROOT)}: {path}")
         self.assertEqual(hits, [], "code reads a docs-only path: drop it from changes.py's allowlist")
 
     def test_top_level_md_is_docs_only(self) -> None:

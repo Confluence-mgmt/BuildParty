@@ -63,8 +63,16 @@ from job created to job started).
 | | Jobs per run | Median wall | Median runner-min | Median queue | Slowest job |
 |---|---|---|---|---|---|
 | Before (30 green runs, Dec 17-18) | 33 | 20.6 min | 48.6 | 10.2 min | `test` 15.9 min |
-| After, full PR | AFTER_FULL | | | | |
-| After, docs-only PR | AFTER_DOCS | | | | |
+| After, full PR (run [50204611353](https://github.com/Confluence-mgmt/BuildParty/actions/runs/50204611353), 15+ PRs queued) | 36 | 40.6 min (22 min of it queue) | 54.1 | 22 min | world-e2e 8.8 min; shards 6.2 / 8.0 / 7.1 |
+| After, docs-only PR (run [50201307123](https://github.com/Confluence-mgmt/BuildParty/actions/runs/50201307123)) | 14 (9 skipped) | 8.5 min (mostly queue) | 1.6 | 2.3 min | test (py) 0.9 min |
+
+Wall time with a saturated queue is mostly waiting, so compare run time on
+the critical path: before, `test` alone ran 15.9 min; after, the cheap
+jobs take about 1 min and the slowest heavy job 8.8 min, so about 10 min.
+Runner-minutes per full PR rose 11% (48.6 to 54.1: shard setup and the
+duplicated `make app-test-deps`), inside the brief's 20% bound; a docs-only
+PR now costs 1.6 runner-minutes instead of 48.6, and a server- or web-only
+PR skips the 25 per-game jobs (about 12 runner-minutes).
 
 Before, per job (median minutes): test 15.9, world-e2e 7.5, remix-e2e 4.9,
 image 4.2, party-e2e 2.8, check-local 0.8, screenshot 0.5, godot-test 0.5,
@@ -87,10 +95,10 @@ and [limits](https://docs.github.com/en/actions/reference/limits) pages, and
   4.4 runs per PR. PR rate this week: 88 + 6 by 01:00 Dec 18.
 - **Larger runners** (Team or Enterprise plan; billed even on public repos):
   Linux 4-core $0.012/min, 8-core $0.022/min, 16-core $0.042/min. At
-  AFTER_MIN runner-minutes per full run and ~200 full-run equivalents a day
+  54 runner-minutes per full run and ~200 full-run equivalents a day
   (391 runs, about half cancelled early), moving only `test` and the e2e
-  suites (about AFTER_HEAVY min per run) to 4-core is about
-  AFTER_COST4 a month; 8-core about AFTER_COST8. Godot's software renderer
+  suites (about 41 min per run) to 4-core is about
+  41 x 200 x 30 x $0.012 = $2,950 a month; 8-core about $5,400. Godot's software renderer
   is mostly single-threaded, so expect well under 2x per job.
 - **Self-hosted VM:** free in Actions minutes. A Hetzner CCX33 (8 dedicated
   vCPU, 32 GB) is EUR 118-141 a month and runs about 4 jobs at once; it

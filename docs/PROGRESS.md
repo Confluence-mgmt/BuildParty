@@ -803,6 +803,13 @@ skipped job only when the filter said it was not needed. Runner cost options
 parked under "Needs Mike" in [launch.md](launch.md). Tests
 `tests/test_ci_speed.py`.
 
+Proof runs: two pushes cancel the older run (run 50200038066 cancelled by
+the push behind 50200354808); a lint error failed run 50200354808 with no
+Godot job started; docs-only scratch PR 96 ran 5 jobs and skipped the other
+29, `ci` green (run 50201307123); full sharded run 50204611353 (shards 6.2,
+8.0 and 7.1 min). PR 99 (stopgap) raised the `test` timeout to 35 minutes
+while this PR waited for CI.
+
 ### Notes for the next worker
 
 - Adding a job to `ci.yml`: add it to the `ci` gate's `needs`, give it
