@@ -24,8 +24,8 @@ conformance(() => godotEngine({ allowUnisolated: true }), {
     return "player.gd";
   },
   runtime: runtime("godot"),
-  // T-45: desktop exports need the desktop templates (~300 MB) and take minutes: the desktop-export CI job runs them (godot/export-desktop/desktop.godot.test.ts).
-  ...(process.env.BP_DESKTOP_EXPORT === "1" ? {} : { skipExports: { desktop: "desktop exports run in the desktop-export job (BP_DESKTOP_EXPORT=1)" } }),
+  // T-45: desktop exports need the desktop templates (~300 MB): godot/export-desktop/desktop.godot.test.ts tests them in the desktop-export CI job instead (BP_DESKTOP_EXPORT=1 runs this one too).
+  ...(process.env.BP_DESKTOP_EXPORT === "1" ? {} : { skipExports: { desktop: "covered by godot/export-desktop/desktop.godot.test.ts (npm run test:desktop)" } }),
 });
 
 // T-35: the Roblox smoke place (Rojo project, Luau specs).

@@ -6,12 +6,13 @@
  */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { GameStore } from "../../gamestore/src/index.ts";
 import { partyAgents, PartyAgents, storeCommits } from "../src/agents.ts";
-import { desktopLinks, type DesktopExporter } from "../src/desktop.ts";
+import { desktopLinks, prune, type DesktopExporter } from "../src/desktop.ts";
+import { downloadAccess } from "../src/export.ts";
 import { createPartyServer, type PartyServer } from "../src/server.ts";
 import type { DesktopExportOptions, DesktopExportResult } from "../../engines/godot/export-desktop/index.ts";
 import { Friend, postJson, testConfig } from "./helpers.ts";
@@ -130,6 +131,7 @@ test("the party builds a version for desktop once, then downloads each platform;
   assert.equal(exporter.calls[0]!.opts?.slug, slug);
   assert.equal(exporter.calls[0]!.opts?.version, "bp-v1");
   assert.match(exporter.calls[0]!.dir, /\.versions/);
+  assert.equal(exporter.calls[0]!.opts?.keepFolders, false, "the route keeps only the zips");
 
   // Another game waits while one builds (one desktop build per server).
   await storeGame("other-desk", a.partyId, { "project.godot": 'config_version=5\n\n[application]\n\nconfig/name="O"\n' });
@@ -178,4 +180,28 @@ test("desktop links for a game page: three platforms, macOS marked unsigned, lin
   assert.equal(l[2]!.url, "/games/crate/desktop/macos?version=bp-v2&k=k%2F1");
   assert.match(l[2]!.label, /unsigned/);
   assert.ok(l[2]!.note);
+});
+
+test("a visitor let in by the gallery rule gets no party key, so a made-up party id is not a new rate-limit bucket", async () => {
+  const req = { query: { party: "made-up-123" }, get: () => undefined } as never;
+  const d = { store: { hasParty: () => false, isSeat: () => false }, games: { exists: () => true, meta: () => ({ parties: ["real"] }) }, ensureRoom: async () => undefined, allow: () => true } as never;
+  assert.deepEqual(await downloadAccess(d, req, "g"), { ok: true, party: false, partyId: "" });
+});
+
+test("prune keeps the most recently used builds and never the one just made", () => {
+  const root = mkdtempSync(join(tmpdir(), "bp-desktop-prune-"));
+  const make = (id: string, c: string, at: number) => {
+    const dir = join(root, id, c);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "desktop.json"), JSON.stringify({ format: 1, platforms: [] }));
+    utimesSync(dir, at, at);
+    return dir;
+  };
+  const a = make("a", "c1", 1000);
+  const b = make("a", "c2", 2000);
+  const c = make("b", "c3", 3000);
+  const fresh = make("b", "c4", 500);
+  const gone = prune(root, 2, fresh);
+  assert.deepEqual(gone.sort(), [a, b].sort());
+  assert.ok(existsSync(c) && existsSync(fresh));
 });

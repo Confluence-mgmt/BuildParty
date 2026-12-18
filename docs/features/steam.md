@@ -14,7 +14,9 @@ then every Steam step is a dry run and the upload step says SKIP.
 - **Export** (`server/engines/godot/export-desktop/`): the Godot adapter's
   `export(gameDir, "desktop", out)` (or `desktop()` with options) copies
   the game, refuses editor plugins, `@tool` scripts and native code (T-26b),
-  replaces `export_presets.cfg` with the server's presets (`presets.ts`),
+  leaves out `.godot/` (Godot re-imports from source: a world can write
+  that cache) and refuses any symlink, replaces `export_presets.cfg` with
+  the server's presets (`presets.ts`),
   runs Godot once per platform in the same isolation as the Web export
   (`run.ts`) and swaps the result into `out` only when every platform
   built:
@@ -39,8 +41,9 @@ then every Steam step is a dry run and the upload step says SKIP.
 - **Downloads** (`server/app/src/desktop.ts`): `GET
   /games/:id/desktop/:platform?version=<tag>` with the same access as the
   project download (party tokens, or the gallery's public/link rule).
-  A version is built once per commit into `<data>/desktop-builds/`, one
-  build per server; 202 while building, `?prepare=1` for the state only,
+  A version is built once per commit into `<data>/desktop-builds/<id>/<commit>/`
+  (zips only), one build per server, the 12 most recently downloaded builds
+  kept (older ones removed); 202 while building, `?prepare=1` for the state only,
   409 after a failed build (retried after 10 minutes). The gallery page
   (`DesktopDownloads.tsx`) asks the server to get ready, shows "Building…",
   then downloads. On when `GODOT` and the desktop templates are installed;
@@ -73,6 +76,11 @@ then every Steam step is a dry run and the upload step says SKIP.
 - No upload until Mike's Steamworks app, depots and builder account exist;
   a real upload will be a manual workflow, never part of `ci`.
 - Party-written export filters do not apply to desktop builds.
+- Each kept build is about 0.3 GB of zips; the cap is a count (12), not
+  bytes. The copy is async, but T-26b's project check walks the game on the
+  server's thread (milliseconds for a party game).
+- The build-start limit (4 a minute) is per party for the party and per
+  address for gallery visitors.
 - The production Docker image does not have the desktop templates yet
   (~300 MB), so hosted desktop downloads stay off until a deploy task adds
   them (`install-godot.sh --desktop-templates`).

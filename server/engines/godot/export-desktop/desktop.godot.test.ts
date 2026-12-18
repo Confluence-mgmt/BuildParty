@@ -2,7 +2,7 @@
 // desktop-export CI job). Needs GODOT and scripts/ci/install-godot.sh --desktop-templates.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
@@ -10,6 +10,7 @@ import { REPO_ROOT } from "../../../harness/src/checks.ts";
 import { godotEngine } from "../adapter.ts";
 import { readDesktopManifest, type DesktopManifest } from "./index.ts";
 
+const MARKER = "BP-SERVER-SECRET-7f3a9c";
 const ON = process.env.BP_DESKTOP_EXPORT === "1" && !!(process.env.GODOT || process.env.BP_GODOT);
 const tmp = mkdtempSync(join(tmpdir(), "bp-desktop-godot-"));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -22,6 +23,10 @@ describe("desktop export on real Godot (T-45)", { skip: !ON && "set BP_DESKTOP_E
     const game = join(tmp, "smoke");
     cpSync(join(REPO_ROOT, "games/smoke"), game, { recursive: true });
     // A party preset that points at a custom template and an outside path: never used.
+    // A cached import that is a link to a server file (a running world can write .godot/): never copied, Godot re-imports.
+    mkdirSync(join(game, ".godot", "imported"), { recursive: true });
+    writeFileSync(join(tmp, "server-secret.txt"), MARKER);
+    symlinkSync(join(tmp, "server-secret.txt"), join(game, ".godot", "imported", "icon.png-0000.ctex"));
     writeFileSync(join(game, "export_presets.cfg"), '[preset.0]\nname="Linux"\nplatform="Linux"\nexport_path="/etc/x"\n[preset.0.options]\ncustom_template/release="/etc/passwd"\n');
     const r = await godotEngine().export(game, "desktop", out, { logFile: join(tmp, "export.log") });
     assert.equal(r.ok, true, `${r.detail}\n${existsSync(join(tmp, "export.log")) ? readFileSync(join(tmp, "export.log"), "utf8").slice(-4000) : ""}`);
@@ -55,6 +60,11 @@ describe("desktop export on real Godot (T-45)", { skip: !ON && "set BP_DESKTOP_E
       assert.match(readFileSync(join(out, p.dir, "GODOT-LICENSE.txt"), "utf8"), /Godot Engine contributors/);
       assert.ok(p.files.some((f) => f.path === "GODOT-LICENSE.txt"), p.id);
     }
+  });
+
+  it("never packs a file the game's .godot/ cache links to", () => {
+    for (const p of m.platforms) assert.equal(readFileSync(join(out, p.zip)).includes(MARKER), false, p.id);
+    assert.equal(readFileSync(join(out, "linux", "smoke.x86_64")).includes(MARKER), false);
   });
 
   it("leaves a universal macOS .app", () => {

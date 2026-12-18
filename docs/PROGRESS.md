@@ -1960,6 +1960,11 @@ T-45 (T-45 PR): M5 wave 3: Godot games build for the desktop and are laid out fo
   are off until a deploy task adds `install-godot.sh --desktop-templates` (~300 MB).
 - A real Steam upload needs a manual workflow in a protected environment
   with the Steam secrets (never `ci`); `tools/steam/README.md` has Mike's steps.
+- Review round 1 (PR 102): `.godot/` left out of the copy and links refused
+  (a world-written import cache could carry a server file into a public
+  download); the Web export has the same `.godot/` gap: follow-up for T-26c
+  or a small task. Rate limits key on the party only for its own seats;
+  builds keyed by commit, zips only, 12 kept.
 - GodotSteam on: pin and vet a GodotSteam GDExtension copy into
   `BP_GODOTSTEAM_DIR` (SHA-256), then the game-side API (achievements, overlay).
 - Screenshots: [exported Linux build frame](screenshots/T-45/exported-linux-frame.png),

@@ -9,7 +9,8 @@
  *
  * A version is built once per commit (Windows, Linux and macOS together, by
  * the Godot adapter's desktop export, sandboxed like the web export) into
- * <buildsDir>/<id>/<version>-<commit12>/, one build at a time per server.
+ * <buildsDir>/<id>/<commit16>/ (zips only), one build at a time per server;
+ * the 12 most recently downloaded builds are kept, older ones removed.
  *   200 application/zip   built: the platform's zip
  *   202 {state:"building"} started or still running (Retry-After: 10)
  *   ?prepare=1            JSON only: {state: "ready" | "building" | "failed", platforms}
@@ -19,7 +20,7 @@
  */
 import type express from "express";
 import type { Request, Response } from "express";
-import { createReadStream, existsSync, mkdirSync, statSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readdirSync, rmSync, statSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { GAME_ID, NotFoundError, VERSION, type GameStore } from "../../gamestore/src/index.ts";
 import { engineFor } from "../../engines/registry.ts";
@@ -40,6 +41,8 @@ export interface DesktopDeps extends Pick<ExportDeps, "store" | "ensureRoom" | "
   buildsDir: string;
   /** Build starts per minute per party or address (default 4). */
   perMinute?: number;
+  /** Builds kept on disk (zips only, each ~0.3 GB); the least recently downloaded go first (default 12). */
+  maxBuilds?: number;
   /** A failed commit is not rebuilt before this (default 10 minutes). */
   retryMs?: number;
   log?: (line: string) => void;
@@ -74,6 +77,36 @@ export function desktopFromEnv(env: NodeJS.ProcessEnv, buildsDir: string, log?: 
   }
   log?.(`desktop downloads on (builds in ${buildsDir})`);
   return { exporter: godotEngine({ godot }), buildsDir };
+}
+
+/** Marks a build as just used (its folder's time orders the pruning). */
+function touch(dir: string): void {
+  try {
+    const t = new Date();
+    utimesSync(dir, t, t);
+  } catch {
+    /* gone */
+  }
+}
+
+/** Keeps the `max` most recently used builds under buildsDir (<id>/<commit>/), never `keep`. */
+export function prune(buildsDir: string, max: number, keep: string, log?: (l: string) => void): string[] {
+  const all: { dir: string; at: number }[] = [];
+  for (const id of readdirSync(buildsDir)) {
+    const g = join(buildsDir, id);
+    if (!statSync(g).isDirectory()) continue;
+    for (const b of readdirSync(g)) {
+      const dir = join(g, b);
+      if (!b.startsWith(".") && statSync(dir).isDirectory() && readDesktopManifest(dir)) all.push({ dir, at: statSync(dir).mtimeMs });
+    }
+  }
+  const others = all.filter((x) => x.dir !== keep).sort((a, b) => b.at - a.at);
+  const gone = others.slice(Math.max(0, max - 1)).map((x) => x.dir);
+  for (const dir of gone) {
+    rmSync(dir, { recursive: true, force: true });
+    log?.(`desktop build ${dir} removed (over ${max} kept)`);
+  }
+  return gone;
 }
 
 export function mountDesktop(app: express.Application, d: DesktopDeps): void {
@@ -111,8 +144,9 @@ export function mountDesktop(app: express.Application, d: DesktopDeps): void {
     }
     if (!godot) return void res.status(404).json({ error: "desktop builds are for Godot games" });
 
-    const key = `${id}/${version}-${commit.slice(0, 12)}`;
-    const out = join(d.buildsDir, id, `${version}-${commit.slice(0, 12)}`);
+    // Once per commit: two tags on one commit share a build.
+    const key = `${id}/${commit.slice(0, 16)}`;
+    const out = join(d.buildsDir, id, commit.slice(0, 16));
     const manifest = readDesktopManifest(out);
     const prepare = req.query.prepare === "1";
     const platforms = DESKTOP_PLATFORMS.map((p) => ({ platform: p, label: PLATFORM_INFO[p].label, signed: PLATFORM_INFO[p].signed }));
@@ -122,6 +156,7 @@ export function mountDesktop(app: express.Application, d: DesktopDeps): void {
       if (!b) return void res.status(404).json({ error: `this build has no ${platform} version` });
       const file = join(out, b.zip);
       if (!existsSync(file)) return void res.status(404).json({ error: "build missing" });
+      touch(out);
       res.set({
         "content-type": "application/zip",
         "content-disposition": `attachment; filename="${id}-${version}-${platform}.zip"`,
@@ -137,19 +172,23 @@ export function mountDesktop(app: express.Application, d: DesktopDeps): void {
     const failedAt = failed.get(key);
     if (failedAt !== undefined && now() - failedAt < retryMs) return void res.status(409).json({ state: "failed", error: "the desktop build of this version failed; it is tried again in a few minutes", platforms });
     if (running >= 1) return void res.status(503).set("retry-after", "30").json({ error: "the server is building another game for desktop, try again in a minute" });
+    // Keyed on the party only when the caller holds its seat; anyone else by address (a made-up party id is no new key).
     if (!limit.take(access.partyId || req.ip || "?")) return void res.status(429).json({ error: "too many desktop builds, try again in a minute" });
     running++;
     failed.delete(key);
     mkdirSync(join(d.buildsDir, id), { recursive: true });
     const t0 = now();
     const job = d.exporter
-      .desktop(dir, out, { slug: id, version, logFile: join(d.buildsDir, id, `${version}-${commit.slice(0, 12)}.export.log`), log: d.log })
+      .desktop(dir, out, { slug: id, version, keepFolders: false, logFile: join(d.buildsDir, id, `${commit.slice(0, 16)}.export.log`), log: d.log })
       .then(
         (r) => {
           if (!r.ok) {
             failed.set(key, now());
             d.log?.(`desktop build of ${key} failed: ${r.detail}`);
-          } else d.log?.(`desktop build of ${key} in ${((now() - t0) / 1000).toFixed(1)} s`);
+          } else {
+            d.log?.(`desktop build of ${key} in ${((now() - t0) / 1000).toFixed(1)} s`);
+            prune(d.buildsDir, d.maxBuilds ?? 12, out, d.log);
+          }
         },
         (e) => {
           failed.set(key, now());

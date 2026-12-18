@@ -36,6 +36,7 @@ export interface ExportDeps {
   concurrent?: number;
 }
 
+/** partyId is set only when the caller proved a seat of the party that made the game (else ""): limits key on it. */
 export type DownloadAccess = { ok: true; party: boolean; partyId: string } | { ok: false; error: string };
 
 /**
@@ -61,7 +62,7 @@ export async function downloadAccess(d: Pick<ExportDeps, "store" | "games" | "en
     party = worked || (room?.party.state.party.gameSlug === id && !(d.games.meta(id).parties ?? []).length);
   }
   if (!party && !publicOk) return refused;
-  return { ok: true, party, partyId };
+  return { ok: true, party, partyId: party ? partyId : "" };
 }
 
 export function mountExport(app: express.Application, d: ExportDeps): void {

@@ -23,7 +23,10 @@ depots and a builder account (docs/launch.md "Needs Mike").
   `project.godot` gets `import_etc2_astc=true` (the game's own file is
   untouched). Windows: no code signing, no rcedit resource edits (no
   Windows tools on the server), no console wrapper.
-- **Same sandbox as the Web export.** The copy is checked by T-26b's
+- **Same sandbox as the Web export.** The copy leaves out `.godot/` (a
+  running world can write that import cache, so a cached file could be a
+  link to a server file or bytes not made from the game's sources) and
+  refuses any symlink; it is checked by T-26b's
   `checkPartyProject` (no editor plugins, `@tool` scripts or native code)
   before Godot opens it; Godot runs with `godotEnv` (no server secrets),
   in its own user and PID namespace with capabilities dropped, under

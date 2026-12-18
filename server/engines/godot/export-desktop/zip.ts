@@ -8,8 +8,9 @@
  * does not stall the party server. Entries over 4 GiB are refused (no
  * ZIP64): a Godot desktop build is a few hundred MB.
  */
-import { createWriteStream, lstatSync, openSync, readdirSync, readFileSync, type WriteStream } from "node:fs";
+import { createWriteStream, lstatSync, openSync, readdirSync, type WriteStream } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { crc32, deflateRaw } from "node:zlib";
 
@@ -68,7 +69,7 @@ export async function writeZip(root: string, outFile: string): Promise<ZipEntryI
   try {
     for (const e of entries) {
       const name = Buffer.from(e.info.path, "utf8");
-      const raw = e.dir ? Buffer.alloc(0) : readFileSync(e.abs);
+      const raw = e.dir ? Buffer.alloc(0) : await readFile(e.abs);
       const crc = e.dir ? 0 : crc32(raw);
       const packed = e.dir ? raw : await deflate(raw, { level: 6 });
       const method = e.dir ? 0 : 8;

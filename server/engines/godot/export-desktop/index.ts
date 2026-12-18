@@ -14,6 +14,7 @@
  */
 import { createHash } from "node:crypto";
 import { chmodSync, cpSync, createReadStream, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cp } from "node:fs/promises";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { checkPartyProject, godotEnv, hostTemplatesDir } from "../../../gamehost/src/godot-env.ts";
 import { DESKTOP_PLATFORMS, enableEtc2Astc, isDesktopPlatform, PLATFORM_INFO, safeName, serverDesktopPresets, type DesktopPlatform } from "./presets.ts";
@@ -77,6 +78,8 @@ export interface DesktopExportOptions {
   timeoutMs?: number;
   logFile?: string;
   log?: (l: string) => void;
+  /** Keep the per-platform folders next to the zips (default true: SteamPipe needs them; the download route keeps only the zips). */
+  keepFolders?: boolean;
   /** Environment to read BP_GODOTSTEAM* and the template folder from (default process.env). */
   env?: NodeJS.ProcessEnv;
 }
@@ -119,10 +122,22 @@ Godot's third-party components and their licences:
 https://github.com/godotengine/godot/blob/master/COPYRIGHT.txt
 `;
 
-/** Only the folder's own `.git` and `build/`, like the Web export. */
-const skipTop = (root: string) => (p: string) => {
+/**
+ * What the scratch copy leaves out: the folder's own `.git` and `build/`, and
+ * `.godot/` (Godot's import cache, which a running world can write: a cached
+ * import there could be a link to a server file or bytes that never came
+ * from the game's sources, so Godot re-imports from source). Links anywhere
+ * are collected and refuse the export.
+ */
+const DROP_TOP = [".git", "build", ".godot"];
+const copyFilter = (root: string, links: string[]) => (p: string) => {
   const rel = relative(root, p);
-  return rel !== ".git" && rel !== "build" && !rel.startsWith(`.git${sep}`) && !rel.startsWith(`build${sep}`);
+  if (DROP_TOP.some((d) => rel === d || rel.startsWith(`${d}${sep}`))) return false;
+  if (lstatSync(p).isSymbolicLink()) {
+    links.push(rel);
+    return false;
+  }
+  return true;
 };
 
 /** Missing stock templates for these platforms (empty = ready). */
@@ -213,7 +228,9 @@ export async function exportDesktop(godot: string, gameDir: string, out: string,
   const dest = join(scratch, "desktop");
   let log = "";
   try {
-    cpSync(gameDir, src, { recursive: true, filter: skipTop(gameDir) });
+    const links: string[] = [];
+    await cp(gameDir, src, { recursive: true, filter: copyFilter(gameDir, links) });
+    if (links.length) return fail(`the game has links (${links.slice(0, 3).join(", ")}): a build holds only the game's own files`);
     // T-26b: an editor run executes @tool scripts and editor plugins; refuse those before Godot opens the project.
     const check = checkPartyProject(src);
     if (!check.ok) return fail(check.reason);
@@ -269,6 +286,7 @@ export async function exportDesktop(godot: string, gameDir: string, out: string,
       builtAt: new Date().toISOString(),
       platforms: builds,
     };
+    if (o.keepFolders === false) for (const b of builds) rmSync(join(dest, b.dir), { recursive: true, force: true });
     writeFileSync(join(dest, "desktop.json"), `${JSON.stringify(manifest, null, 2)}\n`);
     rmSync(logFile, { force: true });
     if (existsSync(out)) renameSync(out, join(scratch, "old"));

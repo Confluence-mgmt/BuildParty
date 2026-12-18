@@ -210,6 +210,17 @@ describe("desktop exporter refusals (T-45)", () => {
     assert.match(r.detail, /not amiga/);
   });
 
+  it("refuses a game with a link anywhere (outside .godot/, which is never copied)", async () => {
+    const { exportDesktop } = await import("../godot/export-desktop/index.ts");
+    const game = join(tmp, "link-game");
+    cpSync(join(REPO_ROOT, "games/smoke"), game, { recursive: true });
+    mkdirSync(join(game, "art"), { recursive: true });
+    symlinkSync("/etc/hostname", join(game, "art", "logo.png"));
+    const r = await exportDesktop("/nonexistent/godot", game, join(tmp, "out-link"), { env: fakeTemplates(), logFile: join(tmp, "link.log") });
+    assert.equal(r.ok, false);
+    assert.match(r.detail, /links \(art\/logo\.png\)/);
+  });
+
   it("refuses a project with an editor plugin or @tool script before Godot opens it, and keeps nothing", async () => {
     const { exportDesktop } = await import("../godot/export-desktop/index.ts");
     const game = join(tmp, "tool-game");
