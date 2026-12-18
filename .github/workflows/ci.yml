@@ -286,6 +286,55 @@ jobs:
           path: build/ci/*/*.rbxl
           if-no-files-found: error
 
+  # T-45: desktop builds for Steam. The server's exporter builds the platformer
+  # kit for Windows, Linux and macOS (unsigned); the Linux build runs headless
+  # for 5 s; a frame from it is printed as base64; the SteamPipe layout is
+  # generated dry and tools/steam/upload.sh skips (no Steam ids or login token).
+  desktop-export:
+    name: desktop-export
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/godot
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-desktop-templates-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      - id: apt
+        name: apt cache key
+        run: scripts/ci/apt-install.sh --cache-key -f scripts/ci/display-packages.txt >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/apt
+          key: ${{ steps.apt.outputs.key }}
+      - name: Install xvfb and Mesa (software OpenGL)
+        run: scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt
+      - run: make desktop-test
+      - name: Print the exported build's frame as base64 (for reviewers and agents without artifact access)
+        run: |
+          echo "::group::desktop.png base64"
+          base64 -w0 build/ci/platformer/desktop.png
+          echo
+          echo "::endgroup::"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-platformer
+          path: |
+            build/ci/platformer/desktop/*.zip
+            build/ci/platformer/desktop/desktop.json
+            build/ci/platformer/desktop.png
+            build/ci/platformer/steam/scripts/
+            build/ci/platformer/steam/layout.json
+          if-no-files-found: error
+          retention-days: 7
+
   # Runs the local entry point end to end, so `scripts/ci/check.sh games/<name>`
   # is proven to reproduce the four jobs above.
   check-local:
@@ -565,7 +614,7 @@ jobs:
     name: ci
     if: always()
     # yamllint disable-line rule:line-length
-    needs: [docs, lint, test, games, godot-import, godot-test, web-export, screenshot, roblox, check-local, image, party-e2e, world-e2e, remix-e2e]
+    needs: [docs, lint, test, games, godot-import, godot-test, web-export, screenshot, roblox, desktop-export, check-local, image, party-e2e, world-e2e, remix-e2e]
     runs-on: ubuntu-latest
     steps:
       - name: All gates passed

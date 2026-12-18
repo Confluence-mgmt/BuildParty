@@ -21,12 +21,12 @@ function sources(dir: string, out: string[] = []): string[] {
 }
 
 /** Godot's implementation entry points, and the only files allowed to use them besides server/engines/godot/. */
-const ENTRY = /\bnew GodotChecks\s*\(|\bnew GodotPlaytester\s*\(|\b(exportWeb|buildPack|importGame|checkChangedScripts)\s*\(/;
+const ENTRY = /\bnew GodotChecks\s*\(|\bnew GodotPlaytester\s*\(|\b(exportWeb|exportDesktop|buildPack|importGame|checkChangedScripts)\s*\(/;
 /** Importing an entry point (an alias or subclass would get past ENTRY). */
-const IMPORTS = /\bimport\b[^;]*\b(GodotChecks|GodotPlaytester|exportWeb|buildPack|importGame|checkChangedScripts)\b[^;]*\bfrom\b/s;
+const IMPORTS = /\bimport\b[^;]*\b(GodotChecks|GodotPlaytester|exportWeb|exportDesktop|buildPack|importGame|checkChangedScripts)\b[^;]*\bfrom\b/s;
 const DEFINED_IN = new Set(["harness/src/checks.ts", "gates/src/playtest.ts", "livereload/src/pack.ts"]);
-/** Only the launchers may start processes: the two T-34 moved here verbatim (T-26c makes them call runGodot) and Roblox's (T-35, sandboxed check.sh). */
-const LAUNCHERS = new Set(["engines/godot/webexport.ts", "engines/godot/filecheck.ts", "engines/roblox/run.ts"]);
+/** Only the launchers may start processes: the two T-34 moved here verbatim (T-26c makes them call runGodot), the desktop export's (T-45) and Roblox's (T-35, sandboxed check.sh). */
+const LAUNCHERS = new Set(["engines/godot/webexport.ts", "engines/godot/filecheck.ts", "engines/godot/export-desktop/run.ts", "engines/roblox/run.ts"]);
 
 describe("engine adapter lint", () => {
   it("no caller outside server/engines/godot/ builds Godot checks, playtests, exports or patches directly", () => {

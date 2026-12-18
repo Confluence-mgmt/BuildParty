@@ -1,6 +1,6 @@
-.PHONY: check docs-check docs-fix lint strings-check test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test world-e2e live-world-live licenses-test obs-test backup-test remix-e2e remix-live engines-test roblox-test
+.PHONY: check docs-check docs-fix lint strings-check test auth-test kits-test packages-test web-test app-test party-e2e app buddy-test buddy-live director-test director-live producer-test producer-live feedback-test party-live assets-test assets-live harness-test harness-live gates-test gates-live flow-test flow-live e2e-test studio harness-live-core mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test app-test-deps gamestore-test gallery-test safety-test safety-live remix-test budget-test world-e2e live-world-live licenses-test obs-test backup-test remix-e2e remix-live engines-test roblox-test steam-test desktop-test
 
-check: docs-check lint test roblox-test
+check: docs-check lint test roblox-test desktop-test
 
 # T-49b docs indexes (docs/features/docs-process.md): docs-check fails on an
 # unsorted or incomplete docs/tasks or docs/decisions index, or a
@@ -25,7 +25,7 @@ lint: strings-check
 strings-check:
 	python3 tools/strings/check.py
 
-test: licenses-test packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test gallery-test safety-test remix-test budget-test obs-test backup-test engines-test
+test: licenses-test packages-test web-test auth-test app-test harness-test gates-test flow-test e2e-test buddy-test producer-test director-test feedback-test assets-test mp-test worlds-test gamehost-test livereload-test callout-test mergequeue-test live-world-test gamestore-test gallery-test safety-test remix-test budget-test obs-test backup-test engines-test steam-test
 	python3 -m unittest discover -s tests -t . -v
 
 # T-18 multiplayer: a headless mp-smoke server and 2 scripted clients agree on
@@ -93,6 +93,24 @@ roblox-test:
 	export BP_ROBLOX_BIN=$$(tools/roblox/install.sh) && \
 	  for g in games/_roblox/*/; do test -f $$g/default.project.json || continue; tools/roblox/check.sh $$g || exit 1; done && \
 	  cd server/engines && npm run test:roblox
+
+# T-45 Steam (tools/steam): SteamPipe layout (dry and real ids), VDF escaping,
+# upload.sh skipping without the Steam variables and running a fake steamcmd.
+steam-test:
+	node --test tools/steam/test/*.test.mjs
+
+# T-45 desktop exports (server/engines/godot/export-desktop): the real exports on
+# the pinned Godot with the desktop templates, then scripts/ci/export-desktop.sh
+# on the platformer kit (Windows, Linux, macOS unsigned; Linux run headless 5 s;
+# a frame from the exported build; dry SteamPipe layout; upload skips).
+# The CI `desktop-export` job.
+desktop-test:
+	for d in server/harness server/gates server/flow server/gamehost server/livereload server/mergequeue server/engines; do \
+	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
+	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
+	  scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt; fi
+	cd server/engines && GODOT=$$(../../scripts/ci/install-godot.sh --desktop-templates) npm run test:desktop
+	scripts/ci/export-desktop.sh games/_kits/platformer
 
 # T-30 remix (server/remix): typecheck, the 3-generation credit chain, unpublished
 # and deleted originals, the license block. The routes are in make app-test, the
