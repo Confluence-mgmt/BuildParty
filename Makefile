@@ -1,5 +1,5 @@
 .PHONY: check
-check: docs-check lint test roblox-test
+check: docs-check lint test roblox-test desktop-test
 
 # T-49b docs indexes (docs/features/docs-process.md): docs-check fails on an
 # unsorted or incomplete docs/tasks or docs/decisions index, or a
@@ -127,6 +127,27 @@ roblox-test:
 	export BP_ROBLOX_BIN=$$(tools/roblox/install.sh) && \
 	  for g in games/_roblox/*/; do test -f $$g/default.project.json || continue; tools/roblox/check.sh $$g || exit 1; done && \
 	  cd server/engines && npm run test:roblox
+
+# T-45 Steam (tools/steam): SteamPipe layout (dry and real ids), VDF escaping,
+# upload.sh skipping without the Steam variables and running a fake steamcmd.
+TEST_SUITES += steam-test
+.PHONY: steam-test
+steam-test:
+	node --test tools/steam/test/*.test.mjs
+
+# T-45 desktop exports (server/engines/godot/export-desktop): the real exports on
+# the pinned Godot with the desktop templates, then scripts/ci/export-desktop.sh
+# on the platformer kit (Windows, Linux, macOS unsigned; Linux run headless 5 s;
+# a frame from the exported build; dry SteamPipe layout; upload skips).
+# The CI `desktop-export` job.
+.PHONY: desktop-test
+desktop-test:
+	for d in server/harness server/gates server/flow server/gamehost server/livereload server/mergequeue server/engines; do \
+	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
+	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
+	  scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt; fi
+	cd server/engines && GODOT=$$(../../scripts/ci/install-godot.sh --desktop-templates) npm run test:desktop
+	scripts/ci/export-desktop.sh games/_kits/platformer
 
 # T-30 remix (server/remix): typecheck, the 3-generation credit chain, unpublished
 # and deleted originals, the license block. The routes are in make app-test, the

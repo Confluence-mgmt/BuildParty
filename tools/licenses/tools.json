@@ -74,6 +74,13 @@
       "platform": true
     },
     {
+      "name": "GodotSteam (GDExtension)",
+      "license": "MIT",
+      "url": "https://codeberg.org/godotsteam/godotsteam",
+      "use": "Optional Steamworks API for Godot games (achievements, overlay, lobbies). Off by default (BP_GODOTSTEAM=1, decision 0045); the server copies its own vetted copy into an export, never a party's.",
+      "status": "planned (T-45 flag, off)"
+    },
+    {
       "name": "Fredoka (font)",
       "license": "OFL-1.1",
       "url": "https://github.com/hafontia/Fredoka-One",

@@ -50,6 +50,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [Remix](features/remix.md)
 - [Roblox starter kits](features/roblox-kits.md)
 - [Safety](features/safety.md)
+- [Steam and desktop builds](features/steam.md)
 - [UI: design system and Party Room shell](features/ui.md)
 - [Usage (was budget)](features/usage.md)
 - [Voice buddies](features/voice.md)

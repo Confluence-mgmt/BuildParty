@@ -20,6 +20,8 @@ here (keys, accounts, domain, purchases, legal review) and carry on.
 | A separate domain for game builds (e.g. `buildparty-games.<tld>`, T-26d) | party and gallery builds on their own origin, not only an opaque CSP sandbox on the app's | waits for "go hosted" |
 | On the first Fly deploy, in the "go hosted" session: check that the supervisor logs "egress locked" (T-26g firewall rule, never yet run on Fly) | game worlds on Fly: if the rule fails there, every world is refused (safe, but an outage) | waits for "go hosted" |
 | `ROBLOX_API_KEY`, a Roblox universe id and place id (a Roblox account) | Open Cloud publish and in-place Luau test runs for Roblox games (T-37); until then groups download the `.rbxl` | parked |
+| Steamworks app (Steam Direct fee), its app id and three depot ids (Windows, Linux, macOS), a builder account and its saved login token: `STEAM_APP_ID`, `STEAM_DEPOT_WINDOWS`, `STEAM_DEPOT_LINUX`, `STEAM_DEPOT_MACOS`, `STEAM_BUILDER_USER`, `STEAM_CONFIG_VDF` | real Steam uploads of desktop builds (T-45, [tools/steam](../tools/steam/README.md)); until then the SteamPipe layout is a dry run | parked |
+| Apple developer account (signing identity, notarization) | signed, notarized macOS builds; until then macOS downloads are marked unsigned (T-45) | parked |
 | `OPENAI_API_KEY` or `FAL_KEY` | real image assets | not now (free asset libraries first, T-52) |
 | R2 keys | game builds and backups off the data volume | parked |
 | Faster or more CI runners (larger GitHub runners or a self-hosted VM): options, prices and monthly estimates in [features/ci.md](features/ci.md#runner-cost-options-needs-mike) | shorter PR queues when 10+ PRs are open | optional; standard runners stay free (public repo) |
