@@ -22,6 +22,7 @@ The `Allowed protected paths:` line is read by `.claude/hooks/guard.py`.
 Every new task file adds a line here in sorted position (never at the end),
 or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 
+- [T-00h-sunday-handoff.md](T-00h-sunday-handoff.md): T-00h: write the Sunday resume handoff (docs only, S)
 - [T-01-scaffold.md](T-01-scaffold.md): T-01: Scaffold the repo
 - [T-02-godot-ci.md](T-02-godot-ci.md): T-02: Godot headless CI
 - [T-03-vendor.md](T-03-vendor.md): T-03: Vendor Summer skills and templates plus the Genex Godot plugin
