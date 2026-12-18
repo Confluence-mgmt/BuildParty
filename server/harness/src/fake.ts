@@ -41,12 +41,16 @@ export class GuardError extends Error {}
 export class FakeWorker implements WorkerAgent {
   calls: WorkerInput[] = [];
   denied: string[] = [];
+  /** T-54b: with selfChecks the harness hands this worker the self-check tools (input.selfCheck) and enforces the finish rule. */
+  readonly selfChecks: boolean;
   /** One step per attempt; the last step repeats. */
-  constructor(private steps: FakeStep[], private usage: Usage = { costUsd: 0.2, turns: 5 }) {}
+  constructor(private steps: FakeStep[], private usage: Usage = { costUsd: 0.2, turns: 5 }, opts: { selfChecks?: boolean } = {}) {
+    this.selfChecks = opts.selfChecks ?? false;
+  }
 
   async run(input: WorkerInput): Promise<WorkerOutput> {
     this.calls.push(input);
-    const guard = makeWorkerGuard(input.copyDir);
+    const guard = makeWorkerGuard(input.copyDir, input.readRoots ?? []);
     const abs = (p: string) => (isAbsolute(p) ? p : resolve(input.copyDir, p));
     const check = (tool: string, inp: Record<string, unknown>) => {
       const d = guard(tool, inp);

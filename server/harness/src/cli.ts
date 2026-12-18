@@ -10,11 +10,11 @@ import { runHarness, type HarnessDeps } from "./harness.ts";
 const USAGE = `usage: harness run --game <dir> --task "<text>" [options]
 
   --accept <text>     acceptance criterion (repeatable; the lead adds more)
-  --attempts <n>      worker attempts, at most 3 (default 3)
+  --attempts <n>      worker rounds, at most 5: 3 from the base, the rest repairs (default 5)
   --task-usd <n>      spend cap for the whole task (default 5)
-  --task-turns <n>    turn cap for the whole task (default 200)
+  --task-turns <n>    turn cap for the whole task (default 300)
   --worker-usd <n>    spend cap per worker attempt (default 1.5)
-  --worker-turns <n>  turn cap per worker attempt (default 40)
+  --worker-turns <n>  turn cap per worker attempt (default 60)
   --out <dir>         artifacts folder (default build/harness/<run id>)
   --no-merge          do not merge a passing copy back into the game
   --keep              keep worker copies
