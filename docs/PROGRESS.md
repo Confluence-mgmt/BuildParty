@@ -2236,8 +2236,9 @@ UI-1 (PR #80): Design system and Party Room shell (M6 wave 1, hybrid UI spec v1)
 ### Done
 
 UI-2 (wave 2 of the UI overhaul, hybrid UI spec rows 2 and 3): 4-letter room
-codes (`POST /parties/:id/code`, `GET /code/:code`, 10 lookups a minute per
-client) shown at 64 px with a QR code and Copy link; join by code on the
+codes (the host makes one with `POST /parties/:id/code` and can turn it off
+with `DELETE`; `GET /code/:code` is limited per client, per /48, server-wide
+and by a miss budget) shown at 64 px with a QR code and Copy link; join by code on the
 landing page and `/join`; six seat circles with dashed Invite slots; a name
 dice; the host's "Everyone's in, start" / "Play solo?" button; buddy chat with
 owner-colour bubbles, quick-reply chips from a new optional `buddy-say.choices`
@@ -2251,7 +2252,9 @@ puts list items in a `role=log` (axe now covers the chat). Feature page
 
 ### Notes for later UI tasks
 
-- Selectors: `start-phase` (the host's start button, any phase), `room-code`,
+- Selectors: `chat-msg` (every chat message; the log no longer has `li`),
+  `seat-filled` (one per member; the old `.members .member` list is gone),
+  `start-phase` (the host's start button, any phase), `room-code`,
   `copy-link`, `seat-filled`, `seat-open`, `code-input`, `code-join`,
   `name-dice`, `quick-reply`, `say-my-way`, `posted-card`, `posted-to-board`,
   `buddy-mood`, `pinned-question`.

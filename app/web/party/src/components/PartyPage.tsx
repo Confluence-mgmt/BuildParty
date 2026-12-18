@@ -135,19 +135,27 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
     };
   }, [seat.hostToken]);
 
-  // UI-2: the room code for the invite card (any member may show it). Asked once per visit, after the welcome.
+  // UI-2: the room code for the invite card. The host's page makes it and renews it every minute
+  // (a code lives only while someone uses the party); a friend's page reads it. A dead code disappears.
   const [roomCode, setRoomCode] = useState<string>();
   const joined = view.status === "connected";
   useEffect(() => {
-    if (!worldsToken || !joined || roomCode) return;
+    if (!worldsToken || !joined) return;
     let live = true;
-    fetchRoomCode(partyId, worldsToken)
-      .then((c) => live && setRoomCode(c))
-      .catch(() => undefined);
+    const refresh = () =>
+      fetchRoomCode(partyId, worldsToken)
+        .then((c) => live && setRoomCode(c))
+        .catch(() => live && setRoomCode(undefined));
+    void refresh();
+    const timer = setInterval(() => void refresh(), 60_000);
+    const onVisible = () => document.visibilityState === "visible" && void refresh();
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       live = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [partyId, worldsToken, joined, roomCode]);
+  }, [partyId, worldsToken, joined]);
 
   return (
     <PartyScreen

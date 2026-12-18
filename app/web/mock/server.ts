@@ -10,8 +10,8 @@
  * Test-only routes (not in T-10): POST /mock/parties/:id/cards adds a card,
  * POST /mock/parties/:id/seed fills the Board with demo content; POST
  * /mock/parties/:id/approval puts the plan up for approval (T-48).
- * UI-2: POST /parties/:id/code (member or host token) gives the party a room
- * code, GET /code/:code opens its invite; the mock buddy offers quick-reply
+ * UI-2: POST /parties/:id/code (the host makes it, a member reads it; DELETE
+ * turns it off) gives the party a room code, GET /code/:code opens its invite; the mock buddy offers quick-reply
  * chips ("Yes, make it a card") that post an idea as a pitch.
  * T-21: POST /parties/:id/callouts (member or host token) lists the call-out
  * in the session and the buddy asks to confirm; a "yes" in chat makes a task
@@ -421,14 +421,23 @@ export async function startMockServer(port = 2567): Promise<MockServer> {
         const party = parties.get(req.params.id!);
         if (!party) return void res.status(404).json({ error: "no such party" });
         const auth = (req.get("authorization") ?? "").replace(/^Bearer /, "");
-        if (auth !== party.hostToken && !party.room.memberTokens.has(auth)) return void res.status(401).json({ error: "member or host token required" });
+        const host = auth === party.hostToken;
+        if (!host && !party.room.memberTokens.has(auth)) return void res.status(401).json({ error: "member or host token required" });
         let code = [...codes].find(([, id]) => id === req.params.id)?.[0];
+        if (!code && !host) return void res.status(404).json({ error: "no room code yet" });
         if (!code) {
-          code = CODE_WORDS.find((w) => !codes.has(w));
-          if (!code) return void res.status(503).json({ error: "no room code free right now; share the link" });
+          // The oldest code makes room when every word is taken (a test run opens many parties).
+          code = CODE_WORDS.find((w) => !codes.has(w)) ?? codes.keys().next().value!;
+          codes.delete(code);
           codes.set(code, req.params.id!);
         }
         res.json({ code });
+      });
+      app.delete("/parties/:id/code", (req, res) => {
+        const party = parties.get(req.params.id!);
+        if (!party || (req.get("authorization") ?? "") !== `Bearer ${party.hostToken}`) return void res.status(403).json({ error: "host token required" });
+        for (const [c, id] of codes) if (id === req.params.id) codes.delete(c);
+        res.status(204).end();
       });
       app.get("/code/:code", (req, res) => {
         const code = req.params.code!.replace(/[\s-]/g, "").toUpperCase();

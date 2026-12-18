@@ -8,8 +8,9 @@
  * kills the code.
  *
  * Codes live in memory: a restart forgets them, and the next request from the
- * party page gets a fresh one. Unique among live codes; a code is freed when
- * its invite stops being live or after `ttlMs` without a request.
+ * host's party page gets a fresh one. Unique among live codes; a code is freed
+ * when its invite stops being live, when the host turns it off, or after
+ * `ttlMs` without a request.
  */
 import { randomInt } from "node:crypto";
 
@@ -44,8 +45,12 @@ export const ROOM_WORDS: readonly string[] = [
   "ZONE", "ZOOM",
 ];
 
-/** How long a code lives without anyone asking for it again (the party page asks on every visit). */
-export const ROOM_CODE_TTL_MS = 24 * 60 * 60 * 1000;
+/**
+ * How long a code lives without anyone asking for it again. The host's party
+ * page renews it every minute while open, so a code lives only while the party
+ * is actually in use (closed tabs free their code within 15 minutes).
+ */
+export const ROOM_CODE_TTL_MS = 15 * 60 * 1000;
 
 export interface RoomCodeEntry {
   code: string;
@@ -105,10 +110,11 @@ export class RoomCodes {
   }
 
   /**
-   * Gives the party a code for this invite token (call after `current` came back empty).
+   * Gives the party a code (call after `current` came back empty). `invite` is
+   * called only once a free word is found, so a full list makes no invite.
    * Undefined when every word is taken: the client then shows the link and QR only.
    */
-  issue(partyId: string, inviteToken: string): RoomCodeEntry | undefined {
+  issue(partyId: string, invite: string | (() => string)): RoomCodeEntry | undefined {
     const old = this.byParty.get(partyId);
     if (old) {
       const e = this.byCode.get(old);
@@ -123,12 +129,22 @@ export class RoomCodes {
       const taken = this.byCode.get(code);
       if (taken && this.live(taken)) continue;
       if (taken) this.drop(taken);
+      const inviteToken = typeof invite === "string" ? invite : invite();
       const e: RoomCodeEntry = { code, partyId, inviteToken, at: this.now() };
       this.byCode.set(code, e);
       this.byParty.set(partyId, code);
       return e;
     }
     return undefined;
+  }
+
+  /** The host turned the code off (or the party closed invites): forget it. Returns what it was. */
+  remove(partyId: string): RoomCodeEntry | undefined {
+    const code = this.byParty.get(partyId);
+    const e = code ? this.byCode.get(code) : undefined;
+    if (e) this.drop(e);
+    else this.byParty.delete(partyId);
+    return e;
   }
 
   /** What a typed code opens, or undefined (unknown, expired, or its invite is gone). */

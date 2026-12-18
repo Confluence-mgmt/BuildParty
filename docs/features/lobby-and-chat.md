@@ -6,7 +6,8 @@
   over voice chat), a QR code (scan it from the sofa) and a **Copy link**
   button, then the link itself, Discord-ready text and the phone's share menu.
   Friends type the code on the landing page ("Have a room code?") or at
-  `/join`, then pick a name as usual.
+  `/join`, then pick a name as usual. The host's page makes the code and
+  renews it every minute; friends' pages show the same code.
 - **Seats.** Six seats as circles: friends in their seat colour (host badge),
   open seats as dashed **Invite** slots that jump to Copy link. The name field
   has a dice button for a fun name. The host's lobby button reads
@@ -21,7 +22,9 @@
 ## How it works
 
 - Server: `server/app/src/roomcode.ts` (word list, `RoomCodes`), routes
-  `POST /parties/:id/code` and `GET /code/:code` in `server/app/src/server.ts`,
+  `POST /parties/:id/code` (host makes, member reads), `DELETE
+  /parties/:id/code` (host turns it off) and `GET /code/:code` (its own
+  per-client, per-/48, server-wide and miss limits) in `server/app/src/server.ts`,
   inventory and limits in `server/app/src/limits.ts`
   ([routes.md](../ops/routes.md)). Mock server: the same routes in
   `app/web/mock/server.ts`.
@@ -52,7 +55,11 @@
 
 ## Limits
 
-- Codes live in memory: a server restart gives the party a new code.
+- A live code works like the invite link: anyone who guesses one can take a
+  seat. Lookups are throttled (see the decision), not impossible to guess.
+- Codes live in memory: a server restart gives the party a new code. A code
+  unused for 15 minutes is freed.
+- No button yet for the host to turn the code off (the route exists).
 - About 220 words: past that many live parties, new parties get no code and
   show the link and QR only (503 from the route).
 - Interview questions (genre, core loop, mechanics) have no chips yet: their

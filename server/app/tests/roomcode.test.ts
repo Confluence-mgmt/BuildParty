@@ -68,6 +68,18 @@ test("codes are unique while live, renew on use, and die with their invite or af
   assert.equal(codes.lookup("ZZZZ"), undefined);
 });
 
+test("a full word list makes no invite; remove() frees the code", () => {
+  const codes = new RoomCodes({ inviteLive: () => true, words: ["MOSS"], random: () => 0 });
+  codes.issue("pa", "t1");
+  let made = 0;
+  assert.equal(codes.issue("pb", () => `t${++made}`), undefined);
+  assert.equal(made, 0, "the invite maker is not called when no word is free");
+  assert.equal(codes.remove("pa")?.inviteToken, "t1");
+  assert.equal(codes.lookup("MOSS"), undefined);
+  assert.equal(codes.issue("pb", () => `t${++made}`)?.code, "MOSS");
+  assert.equal(made, 1);
+});
+
 test("a new code for a party replaces its old one", () => {
   const codes = new RoomCodes({ inviteLive: () => true, words: ["MOSS", "FERN"], random: () => 0 });
   codes.issue("pa", "t1");
@@ -81,31 +93,48 @@ let base = "";
 let ws = "";
 before(async () => {
   const config = await testConfig({ publicUrl: "https://party.example.test" });
-  app = createPartyServer(config, { createPerMinute: 60, codeLookup: { perMinute: 60, burst: 3 }, buddies: () => new ChipGateway() });
+  // Generous per-client limits so the tests do not trip them; a miss budget of 3 with a 1 s pause (the last test).
+  app = createPartyServer(config, {
+    createPerMinute: 60,
+    codeLookup: { perClient: 600, perPrefix48: 600, global: 600, misses: 3, lockMs: 1000 },
+    buddies: () => new ChipGateway(),
+  });
   await app.listen();
   base = `http://127.0.0.1:${config.port}`;
   ws = `ws://127.0.0.1:${config.port}`;
 });
 after(async () => app.close());
 
-test("POST /parties/:id/code: host or member token gets the party's code, the same one each time", async () => {
+const bearer = (t: string) => ({ authorization: `Bearer ${t}` });
+
+test("POST /parties/:id/code: the host makes the code (same one each time); a member only reads it", async () => {
   const p = await postJson(base, "/parties", { hostName: "Mike" });
   const path = `/parties/${p.json.partyId}/code`;
   assert.equal((await postJson(base, path, {})).status, 401, "no token");
-  assert.equal((await postJson(base, path, {}, { authorization: "Bearer nope" })).status, 401, "a stranger");
-  assert.equal((await postJson(base, `/parties/p_nope/code`, {}, { authorization: `Bearer ${p.json.hostToken}` })).status, 404);
-  const one = await postJson(base, path, {}, { authorization: `Bearer ${p.json.hostToken}` });
+  assert.equal((await postJson(base, path, {}, bearer("nope"))).status, 401, "a stranger");
+  assert.equal((await postJson(base, `/parties/p_nope/code`, {}, bearer(p.json.hostToken))).status, 404);
+
+  // A member cannot make a code (that would open a new invite the host never made).
+  const ana = await (await Friend.join(ws, p.json.partyId, { name: "Ana", inviteToken: p.json.inviteToken })).ready();
+  const memberToken = ana.welcome!.memberToken;
+  const early = await postJson(base, path, {}, bearer(memberToken));
+  assert.equal(early.status, 404, "no code until the host makes one");
+
+  const one = await postJson(base, path, {}, bearer(p.json.hostToken));
   assert.equal(one.status, 200);
   assert.match(one.json.code, /^[A-Z]{4}$/);
   assert.ok(ROOM_WORDS.includes(one.json.code));
   assert.equal(one.json.inviteToken, undefined, "POST answers the code only");
-  const two = await postJson(base, path, {}, { authorization: `Bearer ${p.json.hostToken}` });
-  assert.equal(two.json.code, one.json.code);
+  assert.equal((await postJson(base, path, {}, bearer(p.json.hostToken))).json.code, one.json.code);
+  const read = await postJson(base, path, {}, bearer(memberToken));
+  assert.equal(read.status, 200);
+  assert.equal(read.json.code, one.json.code, "the member reads the host's code");
+  await ana.room.leave();
 });
 
-test("GET /code/:code opens the join page's invite; unknown codes 404; it is rate-limited per client", async () => {
+test("GET /code/:code opens the join page's invite", async () => {
   const p = await postJson(base, "/parties", { hostName: "Ana" });
-  const { json } = await postJson(base, `/parties/${p.json.partyId}/code`, {}, { authorization: `Bearer ${p.json.hostToken}` });
+  const { json } = await postJson(base, `/parties/${p.json.partyId}/code`, {}, bearer(p.json.hostToken));
   const r = await fetch(`${base}/code/${json.code.toLowerCase()}`);
   assert.equal(r.status, 200);
   const info = await r.json();
@@ -116,30 +145,35 @@ test("GET /code/:code opens the join page's invite; unknown codes 404; it is rat
   // The token it gives is a normal invite: GET /invite/:token works with it.
   assert.equal((await fetch(`${base}/invite/${info.inviteToken}`)).status, 200);
   assert.equal((await fetch(`${base}/code/abc`)).status, 400, "not a code shape");
-  // Burst 3 per client in this test server: the next lookups are refused.
-  let limited = false;
-  for (let i = 0; i < 6 && !limited; i++) limited = (await fetch(`${base}/code/ZZZZ`)).status === 429;
-  assert.ok(limited, "code lookups are rate-limited");
 });
 
-test("revoking the code's invite kills the code, and the next request gets a new working one", async () => {
+test("DELETE /parties/:id/code: the host turns the code off and its invite stops working; a new one can follow", async () => {
   const p = await postJson(base, "/parties", { hostName: "Ben" });
-  const auth = { authorization: `Bearer ${p.json.hostToken}` };
-  const first = await postJson(base, `/parties/${p.json.partyId}/code`, {}, auth);
-  // Lookups are rate-limited (burst 3 here): wait for a token (one a second here).
-  await new Promise((r) => setTimeout(r, 1_100));
+  const path = `/parties/${p.json.partyId}/code`;
+  const first = await postJson(base, path, {}, bearer(p.json.hostToken));
   const tok = (await (await fetch(`${base}/code/${first.json.code}`)).json()).inviteToken;
-  const del = await fetch(`${base}/parties/${p.json.partyId}/invites/${tok}`, { method: "DELETE", headers: auth });
-  assert.equal(del.status, 204);
-  const next = await postJson(base, `/parties/${p.json.partyId}/code`, {}, auth);
+  const ana = await (await Friend.join(ws, p.json.partyId, { name: "Ana", inviteToken: p.json.inviteToken })).ready();
+  assert.equal((await fetch(base + path, { method: "DELETE", headers: bearer(ana.welcome!.memberToken) })).status, 403, "host only");
+  assert.equal((await fetch(base + path, { method: "DELETE", headers: bearer(p.json.hostToken) })).status, 204);
+  assert.equal((await fetch(`${base}/invite/${tok}`)).status, 410, "the code's invite is revoked");
+  assert.equal((await postJson(base, path, {}, bearer(ana.welcome!.memberToken))).status, 404, "members see no code now");
+  const next = await postJson(base, path, {}, bearer(p.json.hostToken));
   assert.equal(next.status, 200);
-  assert.match(next.json.code, /^[A-Z]{4}$/);
-  await new Promise((r) => setTimeout(r, 1_100));
-  assert.equal((await fetch(`${base}/code/${first.json.code}`)).status, first.json.code === next.json.code ? 200 : 404, "the old code is dead unless reissued");
-  await new Promise((r) => setTimeout(r, 1_100));
   const r = await fetch(`${base}/code/${next.json.code}`);
   assert.equal(r.status, 200);
   assert.notEqual((await r.json()).inviteToken, tok, "a fresh invite behind the new code");
+  await ana.room.leave();
+});
+
+test("revoking the code's invite another way kills the code too", async () => {
+  const p = await postJson(base, "/parties", { hostName: "Dee" });
+  const first = await postJson(base, `/parties/${p.json.partyId}/code`, {}, bearer(p.json.hostToken));
+  const tok = (await (await fetch(`${base}/code/${first.json.code}`)).json()).inviteToken;
+  assert.equal((await fetch(`${base}/parties/${p.json.partyId}/invites/${tok}`, { method: "DELETE", headers: bearer(p.json.hostToken) })).status, 204);
+  const next = await postJson(base, `/parties/${p.json.partyId}/code`, {}, bearer(p.json.hostToken));
+  assert.equal(next.status, 200);
+  const r = await fetch(`${base}/code/${next.json.code}`);
+  assert.notEqual((await r.json()).inviteToken, tok);
 });
 
 test("buddy-say carries the gateway's choices to the member; an invalid set is dropped, the line still goes", async () => {
@@ -153,4 +187,18 @@ test("buddy-say carries the gateway's choices to the member; an invalid set is d
   assert.equal(plain.choices, undefined);
   assert.deepEqual(cy.invalid, [], "every message fits the protocol");
   await cy.room.leave();
+});
+
+test("guessing: past the server-wide miss budget every lookup pauses, hits included, then recovers", async () => {
+  const p = await postJson(base, "/parties", { hostName: "Eve" });
+  const { json } = await postJson(base, `/parties/${p.json.partyId}/code`, {}, bearer(p.json.hostToken));
+  const misses = ["ZZZZ", "QQQQ", "XXXX", "JJJJ"];
+  const statuses = [];
+  for (const m of misses) statuses.push((await fetch(`${base}/code/${m}`)).status);
+  assert.deepEqual(statuses, [404, 404, 404, 429], "the 4th miss is over the budget of 3");
+  const hit = await fetch(`${base}/code/${json.code}`);
+  assert.equal(hit.status, 429, "a real code waits too, so hits and misses look the same");
+  assert.ok(hit.headers.get("retry-after"));
+  await new Promise((r) => setTimeout(r, 1_100));
+  assert.equal((await fetch(`${base}/code/${json.code}`)).status, 200, "back after the pause");
 });

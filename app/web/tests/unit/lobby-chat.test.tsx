@@ -13,7 +13,7 @@ import { rollName } from "../../party/src/components/lobby/nameDice";
 import { ShareSheet } from "../../party/src/components/ShareSheet";
 import { initialView, reducePartyView, type ChatEntry } from "../../party/src/lib/partyState";
 import { HttpError } from "../../party/src/lib/errors";
-import type { PartyApi } from "../../party/src/net/api";
+import { fetchRoomCode, type PartyApi } from "../../party/src/net/api";
 import { join, must } from "./util";
 import { renderParty } from "./fixtures";
 
@@ -67,6 +67,20 @@ describe("room code", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/No party is using FERN/);
     await userEvent.click(screen.getByTestId("code-join"));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/Too many tries/));
+  });
+});
+
+describe("fetchRoomCode", () => {
+  it("sends the token, reads the code, and treats 404 (none yet) and 503 (none free) as no code", async () => {
+    const calls: [string, RequestInit | undefined][] = [];
+    const replies = [new Response(JSON.stringify({ code: "MOSS" })), new Response("{}", { status: 404 }), new Response("{}", { status: 503 })];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (calls.push([url, init]), replies.shift()!));
+    expect(await fetchRoomCode("p1", "tok", "http://x")).toBe("MOSS");
+    expect(await fetchRoomCode("p1", "tok", "http://x")).toBeUndefined();
+    expect(await fetchRoomCode("p1", "tok", "http://x")).toBeUndefined();
+    expect(calls[0]![0]).toBe("http://x/parties/p1/code");
+    expect((calls[0]![1]!.headers as Record<string, string>).authorization).toBe("Bearer tok");
+    vi.unstubAllGlobals();
   });
 });
 

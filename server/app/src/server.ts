@@ -6,7 +6,9 @@
  * - POST /parties                      {hostName?, budgetUsd?, mode?, inviteTtlSeconds?}
  *                                      201 {partyId, inviteUrl, inviteToken, hostToken, hostMemberId, inviteExpiresAt}
  * - GET  /invite/:token                200 join info, 404 unknown, 410 revoked or expired
- * - POST /parties/:id/code             UI-2: member or host token; 200 {code}: the party's 4-letter room code
+ * - POST /parties/:id/code             UI-2: the party's 4-letter room code, 200 {code}. The host's token makes
+ *                                      (or renews) it; a member's token only reads it (404 while there is none)
+ * - DELETE /parties/:id/code           UI-2: host only; turns the code off and revokes its invite
  * - GET  /code/:code                   UI-2: 200 {partyId, inviteToken, hostName, members, full}, 404 unknown or dead
  * - POST /parties/:id/invites          host only (Authorization: Bearer <hostToken>), {ttlSeconds?}
  *                                      201 {inviteToken, inviteUrl, expiresAt}
@@ -126,8 +128,11 @@ export interface PartyServerOptions {
   shots?: Partial<Pick<ShotKeeperOptions, "quotaBytes" | "ttlMs" | "upload" | "now">>;
   /** POST /parties per client IP per minute. */
   createPerMinute?: number;
-  /** UI-2: room-code lookups (GET /code/:code) per client per minute, on top of the route class (default 10, burst 5). */
-  codeLookup?: { perMinute: number; burst: number };
+  /**
+   * UI-2: room-code lookups (GET /code/:code) per minute, on top of the route class: per client (default 10),
+   * per IPv6 /48 (30) and for the whole server (120); unknown codes also spend a server-wide miss budget (60).
+   */
+  codeLookup?: { perClient?: number; perPrefix48?: number; global?: number; misses?: number; lockMs?: number };
   /** T-41: party creation per IPv6 /48 and for the whole server, per minute (defaults 30 and 120). */
   partyCreate?: { perPrefix48?: number; global?: number };
   /** T-41: per route class limits (tests). See src/limits.ts and docs/ops/routes.md. */
@@ -326,8 +331,11 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
   // UI-2: room codes map to a live invite; a typed code is guessable (about 200 words), so lookups get their own
   // tight per-client limit (people type a code once or twice), loopback included.
   const roomCodes = new RoomCodes({ inviteLive: (t) => store.checkInvite(t).ok });
-  const codeLookup = opts.codeLookup ?? { perMinute: 10, burst: 5 };
-  const codeLimiter = new RateLimiter(codeLookup.perMinute / 60, codeLookup.burst);
+  const codeLookup = { perClient: 10, perPrefix48: 30, global: 120, misses: 60, lockMs: 30_000, ...opts.codeLookup };
+  const codeLimiter = new PartyCreateLimiter(codeLookup);
+  const codeMisses = new RateLimiter(codeLookup.misses / 60, codeLookup.misses, Date.now, 1);
+  // Past the miss budget every lookup pauses (hits too), so a flood of guesses cannot sort hits from misses.
+  let codesLockedUntil = 0;
 
   const origin = (req: Request) => config.publicUrl ?? `${req.protocol}://${req.get("host")}`;
   const inviteUrl = (req: Request, token: string) => `${origin(req)}/join/${encodeURIComponent(token)}`;
@@ -524,34 +532,55 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       });
 
       // UI-2: the party's room code. Any member may show it (they can share the link too).
+      // UI-2: the party's room code. Only the host makes one (it is a new invite); members may read it.
       app.post("/parties/:id/code", (req, res) => {
         const partyId = String(req.params.id);
         if (!store.hasParty(partyId)) return void res.status(404).json({ error: "no such party" });
         const token = bearer(req);
-        if (!token || isTicket(token) || !store.seatOf(partyId, token)) return void res.status(401).json({ error: "member or host token required" });
-        let entry = roomCodes.current(partyId);
-        if (!entry) {
-          // A fresh invite of its own, so revoking the shared link does not kill the code (and back).
-          const inviteToken = newToken();
-          store.createInvite(partyId, inviteToken, config.inviteTtlSeconds || undefined);
-          entry = roomCodes.issue(partyId, inviteToken);
-        }
+        const seat = token && !isTicket(token) ? store.seatOf(partyId, token) : undefined;
+        if (!seat) return void res.status(401).json({ error: "member or host token required" });
         res.set("cache-control", "no-store");
-        if (!entry) return void res.status(503).json({ error: "no room code free right now; share the link" });
+        let entry = roomCodes.current(partyId);
+        if (!entry && seat.host) {
+          // Its own invite, made only once a word is free: the host turns it off with DELETE.
+          entry = roomCodes.issue(partyId, () => {
+            const inviteToken = newToken();
+            store.createInvite(partyId, inviteToken, config.inviteTtlSeconds || undefined);
+            return inviteToken;
+          });
+          if (!entry) return void res.status(503).json({ error: "no room code free right now; share the link" });
+        }
+        if (!entry) return void res.status(404).json({ error: "no room code yet" });
         res.json({ code: entry.code });
+      });
+
+      app.delete("/parties/:id/code", (req, res) => {
+        const partyId = hostOnly(req, res);
+        if (!partyId) return;
+        const gone = roomCodes.remove(partyId);
+        if (gone) store.revokeInvite(partyId, gone.inviteToken);
+        res.status(204).end();
       });
 
       app.get("/code/:code", async (req, res) => {
         res.set("cache-control", "no-store");
-        if (!codeLimiter.take(addressKey(clientAddress(req, trustedProxy)))) {
+        const tooMany = () => {
           res.set("retry-after", "30");
-          return void res.status(429).json({ error: "too many room codes tried, wait a moment" });
-        }
+          res.status(429).json({ error: "too many room codes tried, wait a moment" });
+        };
+        if (Date.now() < codesLockedUntil || !codeLimiter.take(clientAddress(req, trustedProxy))) return tooMany();
         const code = normaliseCode(String(req.params.code));
         if (!code) return void res.status(400).json({ error: "a room code is 4 letters" });
         const entry = roomCodes.lookup(code);
         const room = entry ? await ensureRoom(entry.partyId) : undefined;
-        if (!entry || !room) return void res.status(404).json({ error: "no party with that code" });
+        if (!entry || !room) {
+          // Guessing shows up as misses: past the server-wide budget, every lookup pauses for 30 s.
+          if (!codeMisses.take("all")) {
+            codesLockedUntil = Date.now() + codeLookup.lockMs;
+            return tooMany();
+          }
+          return void res.status(404).json({ error: "no party with that code" });
+        }
         const s = room.party.state;
         const host = s.members.find((m) => m.id === s.party.hostId);
         res.json({

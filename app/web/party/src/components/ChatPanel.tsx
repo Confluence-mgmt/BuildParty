@@ -78,17 +78,17 @@ export function ChatPanel({
       <div className="messages" role="log" aria-label={`Chat with ${buddyName}`}>
         {chat.length === 0 &&
           (greet ? (
-            <div className="msg buddy greeting">
+            <div className="msg buddy greeting" data-testid="chat-msg">
               <span className="who">{buddyName}</span>
               <span className="text">{buddyGreeting(buddyName)}</span>
             </div>
           ) : (
-            <div className="msg buddy hint">Say hi to {buddyName}. Tell them the game you would love to play with your friends.</div>
+            <div className="msg buddy hint" data-testid="chat-msg">Say hi to {buddyName}. Tell them the game you would love to play with your friends.</div>
           ))}
         {chat.map((m) =>
           m.from === "board" && m.card ? (
-            <div key={m.id} className="msg posted" data-testid="posted-card">
-              <div className="sticky-card mini" style={seatStyle(seatIndex)}>
+            <div key={m.id} className="msg posted" data-testid="chat-msg">
+              <div className="sticky-card mini" style={seatStyle(seatIndex)} data-testid="posted-card">
                 <span className="sticky-kind">{m.card.kind}</span>
                 <strong className="mini-title">{m.card.title}</strong>
                 <span className="mini-line">{m.card.oneLine}</span>
@@ -98,7 +98,7 @@ export function ChatPanel({
               </button>
             </div>
           ) : (
-            <div key={m.id} className={`msg ${m.from}`} ref={question?.id === m.id ? questionEl : undefined}>
+            <div key={m.id} className={`msg ${m.from}`} data-testid="chat-msg" ref={question?.id === m.id ? questionEl : undefined}>
               <span className="who">{m.from === "me" ? "You" : m.buddyName ?? buddyName}</span>
               <span className="text">{m.text}</span>
               {question?.id === m.id && m.choices && (
@@ -137,7 +137,7 @@ export function ChatPanel({
           value={text}
           maxLength={4000}
           autoComplete="off"
-          placeholder={question?.choices ? "Or say it your way…" : `Message ${buddyName}`}
+          placeholder={`Message ${buddyName}`}
           onChange={(e) => setText(e.target.value)}
         />
         <button type="submit">Send</button>

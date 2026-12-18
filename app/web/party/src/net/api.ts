@@ -63,14 +63,15 @@ export function httpApi(base = partyServerUrl()): PartyApi {
   };
 }
 
-/** UI-2: the party's room code, for anyone with a host or member token. Undefined when none is free. */
+/** UI-2: the party's room code: the host's token makes (or renews) it, a member's token reads it. Undefined when there is none. */
 export async function fetchRoomCode(partyId: string, token: string, base = partyServerUrl()): Promise<string | undefined> {
   const res = await fetch(`${base}/parties/${encodeURIComponent(partyId)}/code`, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: "{}",
   });
-  if (res.status === 503) return undefined;
+  // 503: every word is taken; 404: a friend's page before the host made one (or after the host turned it off).
+  if (res.status === 503 || res.status === 404) return undefined;
   return (await json<{ code: string }>(res)).code;
 }
 
