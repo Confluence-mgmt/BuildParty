@@ -33,6 +33,7 @@ var _quitting := false
 var _bumps_left := BUMPS
 var _hold_s := 0.0
 var _held_at := -1.0
+var _walk_from := -1.0
 var _next_write := 0.0
 var _next_bump := 0.2
 
@@ -103,7 +104,12 @@ func _server_tick() -> void:
 func _hold_tick() -> void:
 	var me := _main().get_node_or_null("Players/%d" % Net.my_id())
 	if me != null:
-		me.input_override = _dir if _clock - _held_at < _hold_s else Vector2.ZERO
+		# T-15d: the walk is timed from the first frame this client's square
+		# exists, not from the connect: on a slow runner the spawn can come most
+		# of the walk later, and the square then barely moved.
+		if _walk_from < 0.0:
+			_walk_from = _clock
+		me.input_override = _dir if _clock - _walk_from < _hold_s else Vector2.ZERO
 	if _clock >= _next_write:
 		_next_write = _clock + 0.25
 		_write({"joined": true, "state": _main().state()})

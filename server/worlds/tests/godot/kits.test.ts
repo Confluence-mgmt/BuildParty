@@ -187,9 +187,12 @@ for (const kit of ["platformer", "arena", "open-world"]) {
         assert.equal(loaded.ok, true, JSON.stringify(loaded));
         assert.equal(loaded.saveId, top.id, "the newest save loaded");
         for (const [who, friend] of [["m-sam-a", a2], ["m-sam-b", b2]] as const) {
+          // T-15d: a display name is not in the save: each client sends its own
+          // right after its hero spawns, so a friend can see the other hero for
+          // a moment as "Player N". Wait until both names have arrived.
           await waitFor(`${who} sees both Sams`, () => {
-            const v = friend.view();
-            return !!v?.world?.players?.["m-sam-a"] && !!v?.world?.players?.["m-sam-b"];
+            const p = friend.view()?.world?.players;
+            return ["m-sam-a", "m-sam-b"].every((m) => p?.[m]?.name === "Sam");
           }, 60000);
           const view = friend.view()!.world as State;
           for (const m of ["m-sam-a", "m-sam-b"]) {

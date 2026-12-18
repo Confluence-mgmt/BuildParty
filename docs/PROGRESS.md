@@ -760,6 +760,30 @@ T-15b (T-15b PR): Director hand-off fixes: the pitch (GameSoul.md, the Board's w
 
 T-15c (T-15c PR): CI apt 403 flake fixed (the Dec 2026 runner images already ship xvfb and Mesa, so the wrapper now skips apt entirely there; the cache and retries cover images that do not): the Ubuntu 26.04 runner's `packages.microsoft.com` repo answered `InRelease 403` and failed `apt-get update` (Install xvfb step, and `make test`'s Xvfb install). Every CI apt call now goes through `scripts/ci/apt-install.sh`: 3 tries with backoff and `Acquire::Retries=3`; on CI a third-party source that answers 403 is switched off for the job, an Ubuntu mirror that answers 403 twice is swapped for `archive.ubuntu.com`; failure names the packages and the mirror; `.deb` cache in `~/.cache/buildparty/apt` (`actions/cache`, keyed on runner image version plus package list; a hit installs offline with `dpkg -i`); `--update-only` runs before every `playwright install --with-deps`. Package list `scripts/ci/display-packages.txt`. `ci.yml` `test` job installs Xvfb with the cache before `make test`. Tests `tests/test_apt_install.py` (stub apt: retry, source switch-off, mirror fallback, failure message, cache hit, no direct apt)
 
+<!-- docs/progress/T-15d.md -->
+
+## T-15d: fix the flaky real-Godot checks blocking main
+
+### Done
+
+T-15d (T-15d PR): main's `test` job was red on the hot-reload log check
+("no unexpected errors in any log"): the test's crashing build quit only after
+its first frame, which loaded the world and listened, so on slow runners the
+host marked it running and a reconnecting client got a 502. The build now
+ends itself before the main scene's `_ready` (where the world listens), and the test asserts it never runs.
+The worlds identity check ("Sam A did not get B's save") flaked because
+mp-smoke's walker was timed from the connect, not the spawn; it now starts
+at the square's first frame, and the "apart" wait leaves room for the rejoin
+drift. Under load a third flake showed up in the worlds kits test (a friend's
+hero briefly named "Player 2": names are client-sent, not saved); its wait now
+asks for both names. Proven with repeated local runs under CPU load (see the PR).
+
+### Open
+
+- "More than 3 sends to closing peers" (one red on 441e7e3) did not
+  reproduce locally; the likely cause and fix are in the task file's
+  Out of scope.
+
 <!-- docs/progress/T-16.md -->
 
 ## T-16: playtest feedback loop and version rollback
@@ -1988,11 +2012,11 @@ T-49c done ([task](tasks/T-49c-progress-note-gate.md), decision
 
 ### Done
 
-T-51 (T-51 PR): M7: lane disagreements follow the spec ([task](tasks/T-51-lane-disagreements.md), decision 0051, [feature page](features/merge-queue.md)). Two lanes change the same lines: a clean merge applies with nobody asked; otherwise both sides pause, the Director posts a conflict card ("Ben wants X, Ana wants Y", demo frames when there are any, its own pick marked), both owners are asked through their buddies; agree (or one doesn't mind): done; disagree: leader mode the leader decides (a leader who owns a side: their answer stands), everyone/inspire mode a quick group vote (tie or no votes: the Director's pick); the Director (Opus, `server/agents/director/src/conflict.ts`, rules in `agents/director/AGENT.md`) may offer a merged version as a third option. Host timeout (default 3 min): the Director's pick applies, announced, one-tap Undo (`director.undo(id, (p) => queue.restore(p))`: rebased and gated, a later friend's edit to the same file is merged or decided again, never overwritten; undone only once live; parks what it replaces). The loser is parked, never deleted (`ParkingLot`, optional folder survives restarts), its owner's buddy is offered a rework; every decision is a `DecisionRecord` for the task history. The T-23 "live version wins" path is gone: `conflict-lost` needs a decision id and a parked id, else the change goes back to its worker. Board card `app/web/party/src/components/ConflictCard.tsx` (screenshot `docs/screenshots/T-51/`, rendered from the component; unstyled beyond the base theme until UI-1). Tests: `server/mergequeue/tests/disagreements.test.ts` (10), the 4-lane sim checks records and parked losers, `server/agents/director/tests/conflict.test.ts`, `app/web/tests/unit/conflict.test.tsx`, edge-row test now leader mode. Not wired into the live party yet (T-47)
+T-51 (T-51 PR): M7: lane disagreements follow the spec ([task](tasks/T-51-lane-disagreements.md), decision 0051, [feature page](features/merge-queue.md)). Two lanes change the same lines: a clean merge applies with nobody asked; otherwise both sides pause, the Director posts a conflict card ("Ben wants X, Ana wants Y", demo frames when there are any, its own pick marked), both owners are asked through their buddies; agree (or one doesn't mind): done; disagree: leader mode the leader decides (a leader who owns a side: their answer stands), everyone/inspire mode a quick group vote (tie or no votes: the Director's pick); the Director (Opus, `server/agents/director/src/conflict.ts`, rules in `agents/director/AGENT.md`) may offer a merged version as a third option. Host timeout (default 3 min): the Director's pick applies, announced, one-tap Undo (`director.undo(id, (p) => queue.restore(p))`: rebased and gated, a later friend's edit to the same file is merged or decided again, never overwritten; undone only once live; parks what it replaces). The loser is parked, never deleted (`ParkingLot`, optional folder survives restarts), its owner's buddy is offered a rework; every decision is a `DecisionRecord` for the task history. The T-23 "live version wins" path is gone: `conflict-lost` needs a decision id and a parked id, else the change goes back to its worker. Board card `app/web/party/src/components/ConflictCard.tsx` (screenshot `docs/screenshots/T-51/`, rendered from the component; unstyled beyond the base theme until UI-1). Tests: `server/mergequeue/tests/disagreements.test.ts` (10), the 4-lane sim checks records and parked losers, `server/agents/director/tests/conflict.test.ts`, `app/web/tests/unit/conflict.test.tsx`, edge-row test now leader mode. Wired into the live party by T-51b
 
 ### Follow-ups
 
-1. **Wire it into the live party (T-47).** `server/app/src/queue.ts` makes
+1. **Done by T-51b** ([progress](progress/T-51b.md)). Was: wire it into the live party. `server/app/src/queue.ts` made
    the queue without a Director, so a real party's clash still goes back to
    the worker. Plug in `DirectorResolver` with the hooks listed in
    `docs/features/merge-queue.md`: a buddy question type for owners
@@ -2000,7 +2024,7 @@ T-51 (T-51 PR): M7: lane disagreements follow the spec ([task](tasks/T-51-lane-d
    (UI-3 hidden votes), `ClaudeConflictRecommender` with the party meter,
    T-08c demo frames, a `ParkingLot` folder per party under the data dir,
    the task history for the recipe page, and the host timeout setting.
-2. **Board protocol card.** `ConflictCard.tsx` renders the server's
+2. **Done by T-51b.** Was: Board protocol card. `ConflictCard.tsx` renders the server's
    `ConflictCardView`, but the protocol has no conflict card message yet
    (packages/protocol); add it with the wiring, then mount the card in the
    Board panel (after UI-1's restyle).
@@ -2009,6 +2033,46 @@ T-51 (T-51 PR): M7: lane disagreements follow the spec ([task](tasks/T-51-lane-d
    the parked copy is kept).
 4. A clash with 2 or more other lanes at once still goes back to the worker
    (no single pair to ask).
+
+<!-- docs/progress/T-51b.md -->
+
+## T-51b: lane conflicts in the live party (Director + Board conflict card)
+
+### Done
+
+T-51b (PR 89, [task](tasks/T-51b-live-conflicts.md)): every party's merge queue has the party's Director
+(`server/app/src/conflicts.ts`, decision [0051b](decisions/0051b-live-conflicts.md), [feature page](features/merge-queue.md)).
+Owners are asked by their own buddy and answer on the Board card or in
+chat; leader mode the leader picks, everyone mode a hidden quick vote;
+timeout applies the Director's pick with one-tap Undo (owners, host,
+leader in leader mode) through the queue; losers parked under `conflicts/<partyId>/parked/`
+and offered back to their owner as a rework call-out; every decision in
+`conflicts/<partyId>/decisions.jsonl`. Protocol: `Session.conflicts`,
+`conflict-pick`, `conflict-undo` (additive, still version 3). Board:
+`ConflictsPanel` mounts `ConflictCard` with each side's lines. Tests:
+`server/app/tests/conflicts.test.ts` (3 friends, real server and queue),
+`app/web/tests/unit/conflict.test.tsx`, Playwright
+`app/web/tests/e2e/conflict.spec.ts` (phone), screenshots
+`docs/screenshots/T-51b/`. $0 (no live run).
+
+Review: three independent reviewer rounds; fixes: chat answers are short whole replies only, bounded memory (20 decisions), a failed case closes its card, Undo rights outlive the card, one undo at a time, closing the agents abandons open questions (the timeout decides, undoable). Spot-check of PR 77 (`build-process/spot-checks/pr77-pr86.md`): a kept change that fails its gates no longer leaves a wrong record or a rework offer to the owner whose version is live; decisions are final only once the kept change is live (`untilLive`, tests in `conflicts.test.ts` and `disagreements.test.ts`). Review of that fix: decisions settle by decision id from the queue (`live`, `failed`, `withdrawn`); a replaced, redone or orphaned decision is `withdrawn` with no rework offer; Undo waits for live; each decision settles with the Director that made it even after the room is recreated (`directorFor`); real-queue tests for live, world-refused, replaced while gating and decided after the queue's timeout.
+
+### Notes for the next worker
+
+1. Recipe page: read `conflicts/<partyId>/decisions.jsonl` (or copy it into
+   the game store at publish) so the recipe shows each decision.
+2. Demo frames (T-08c) through the `frames` hook instead of changed lines.
+3. A host control for the timeout (today `BP_CONFLICT_TIMEOUT_MS`).
+4. The rework call-out routes like any call-out (usually the Director's
+   lane); route it to the losing owner's lane and hand the worker the
+   parked files.
+5. UI-1/UI-3: restyle the card with UI-1 primitives and reuse UI-3's vote
+   timer once merged.
+6. Pre-existing (T-51): when the queue's own timeout fires and the
+   Director's late decision keeps the live version, the resolver announces
+   it and offers the change's owner a rework while the queue also sends the
+   change back to its worker (two offers). Fix: treat a late "keep live"
+   decision as withdrawn too (resolver needs to know it was orphaned).
 
 <!-- docs/progress/T-52.md -->
 
@@ -2094,6 +2158,32 @@ after this PR merges, then its row in `docs/worker-eval-results.md`.
 - T-54b / T-54c: run `make worker-eval LABEL=<task>` (or the workflow) and
   compare with the baseline row; use `make reviewer-rejudge` for reviewer
   changes.
+<!-- docs/progress/T-54c.md -->
+
+## T-54c: "code decides" reviewer, calibrated on eval data
+
+### In progress (part 1: modules, not wired)
+
+[Task](tasks/T-54c.md), decision [0054c](decisions/0054c-code-first-reviewer.md), feature page [gates](features/gates.md).
+
+- `server/gates/src/{color,rubric,verdict,rejudge}.ts` and the prompt
+  `server/gates/agents/judge/AGENT.md`: hard facts are decided in code first
+  (errors, blank or unreadable frames, demo expectations, mutant and
+  hands-off when T-47 passes them, missing mapped evidence, palette by
+  CIEDE2000 with a gross floor). Must/should tiers, fonts judged by class,
+  per-criterion verdicts tied to evidence ids, and the look as a 0 to 1 score.
+- 12 stored fixture bundles with labels give their expected verdicts
+  (mocked reviewer). This is a plumbing check, not calibration.
+
+### Next (part 2)
+
+- After T-34 merges, swap the `this.gates.reviewer.review` call in
+  `server/gates/src/pipeline.ts` for `decide()`. Pass demo results, frames
+  with sources, errors, and T-47's mutant result.
+- Calibrate with T-54's `make reviewer-rejudge` until precision and recall
+  are at least 0.85 (under about $15), recorded in
+  `docs/worker-eval-results.md`. Replace the batch 6 table in the feature
+  page with the per-task list from the bundles.
 
 <!-- docs/progress/open-items.md -->
 
