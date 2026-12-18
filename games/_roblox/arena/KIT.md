@@ -16,6 +16,7 @@ Feature page: [docs/features/roblox-kits.md](../../../docs/features/roblox-kits.
 | `src/shared/Weapon.luau` | Builds the Bonk tool with `BPId` attributes |
 | `src/shared/Arena.luau` | Builds floor, lobby and spawn pads with `BPId` attributes |
 | `src/shared/Save.luau`, `MemoryStore.luau` | Saving behind one interface; the in-memory store for specs and Studio |
+| `src/shared/Sessions.luau` | One live session per user: a quick rejoin waits for the old session's leave to save (T-35b; same file in every kit) |
 | `src/server/Game.luau` | Server logic with its services passed in (save, clock, arena, teleport) |
 | `src/server/Main.server.luau` | Wires Game to Players, characters, the Bonk tool and the round loop |
 | `src/client/Hud.client.luau` | HUD: phase, round number, winner |

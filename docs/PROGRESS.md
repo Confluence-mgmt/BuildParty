@@ -2165,6 +2165,32 @@ T-35 (T-35 PR): M5 wave 2: the Roblox toolchain and the second engine adapter ([
 - Selene uses a `roblox-lite` std (globals as `any`), not
   `generate-roblox-std`, which downloads an unpinned API dump.
 
+<!-- docs/progress/T-35b.md -->
+
+## T-35b: Close the Roblox test-gate hole and the kits' rejoin bugs
+
+### Done
+
+T-35b (T-35b PR): fixes from the read-only spot-check of PR 92 and PR 100 ([task](tasks/T-35b-roblox-gate-fixes.md), [decision 0036b](decisions/0036b-one-session-per-user.md), feature pages [engines](features/engines.md) and [Roblox kits](features/roblox-kits.md)). H1: a spec that yields no longer ends Lune with exit 0; each test runs in its own coroutine (unfinished = failed) and the test step needs `lune-result.json` saying done with 0 failed. M1: analyze requires `--!strict` on every non-spec file, refuses `--!nocheck`/`--!nonstrict` and any `.luaurc`/`.robloxrc`/`.config.luau`; the project step refuses specs built into the place. M2 + M3: one live session per user in every kit (`Sessions.luau`): a quick rejoin waits for the old session's leave to save, so it loads the final save and never shares a plot or board entry. LOW: export names the failed steps (L1), finds the place through a symlinked folder (L2), a fresh mock layer per spec file (L3), `newGame` skips `build/` only at the top level (L4), the obby autosaves every 60 s (L5), a freed tycoon plot goes to the longest-waiting player (L7). Regression tests for each in the kit specs and `server/engines/roblox/adapter.test.ts`; the spot-check's probes now fail as they should (P1) or pass (P4, P5)
+
+### Open
+
+- L6: `tools/roblox/install.sh` trusts a cached `bin/.complete` without
+  re-hashing the binaries (CI cache and workers share `~/.cache`). Fix:
+  keep the zip SHA-256 values in `.complete` and re-check the binaries in
+  the adapter's `prepare()`.
+- No cross-server session lock in `Save.luau` (two servers holding one
+  player can both save). Follow-up if games need it.
+
+### Notes for the next worker
+
+- New kit files that must stay identical in every kit:
+  `src/shared/Sessions.luau` and `tests/Sessions.spec.luau` (the adapter
+  test checks them with `Save.luau`).
+- Every non-spec `.luau` file in a Roblox game must start with
+  `--!strict`; agents writing Roblox code (T-37) should be told so.
+- Specs must not yield; the runner fails a yielded test by name.
+
 <!-- docs/progress/T-36.md -->
 
 ## T-36: Roblox starter kits (obby, arena, tycoon)
