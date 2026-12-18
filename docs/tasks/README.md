@@ -74,6 +74,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-32c-budget-gaps.md](T-32c-budget-gaps.md): T-32c: budget accounting gaps (follow-up to T-32b)
 - [T-33-m4-e2e.md](T-33-m4-e2e.md): T-33: M4 integration: publish, discover, remix, republish
 - [T-34-engine-adapter.md](T-34-engine-adapter.md): T-34: engine adapter interface (Godot first, no behaviour change)
+- [T-35-roblox-toolchain.md](T-35-roblox-toolchain.md): T-35: Roblox toolchain, smoke place and RobloxAdapter
 - [T-39-observability.md](T-39-observability.md): T-39: observability
 - [T-40-backups.md](T-40-backups.md): T-40: backups + restore drill
 - [T-41-rate-limits.md](T-41-rate-limits.md): T-41: rate-limit and abuse audit across all routes
