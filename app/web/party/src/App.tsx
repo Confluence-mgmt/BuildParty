@@ -1,5 +1,5 @@
 import { BrowserRouter, Route, Routes } from "react-router";
-import { JoinPage } from "./components/JoinPage";
+import { JoinCodePage, JoinPage } from "./components/JoinPage";
 import { HomePage } from "./components/Landing";
 import { ErrorPage, ErrorRoute } from "./components/ErrorPage";
 import { PartyPage } from "./components/PartyPage";
@@ -45,6 +45,7 @@ export function App({
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<HomePage api={api} gallery={gallery} />} />
+        <Route path="/join" element={<JoinCodePage api={api} />} />
         <Route path="/join/:token" element={<JoinPage api={api} />} />
         <Route path="/party/:id" element={<PartyPage connect={connect} />} />
         <Route path="/account" element={<AccountPage api={accounts} />} />

@@ -66,9 +66,11 @@ export class Buddy {
     this.rec.data.stage = stage;
   }
 
-  private async say(text: string): Promise<void> {
+  /** `choices` (UI-2): quick replies shown as chips; each must work when typed (tests/choices.test.ts). */
+  private async say(text: string, choices?: readonly string[]): Promise<void> {
     addTurn(this.rec, { who: "buddy", text }, this.deps.maxTurns);
-    await this.deps.port.say(this.memberId, this.buddyName, text);
+    if (choices) await this.deps.port.say(this.memberId, this.buddyName, text, [...choices]);
+    else await this.deps.port.say(this.memberId, this.buddyName, text);
   }
 
   /** Call the model; any failure, refusal or spent cap means "use the built-in wording". */
@@ -354,7 +356,7 @@ export class Buddy {
       addon: `Here's your add-on${draft.aboutTitle ? ` for "${draft.aboutTitle}"` : ""}:`,
       objection: `Here's your worry${draft.aboutTitle ? ` about "${draft.aboutTitle}"` : ""}:`,
     };
-    await this.say(`${what[draft.purpose]}\n"${draft.title}": ${draft.oneLine}\nMay I post this to the Board?`);
+    await this.say(`${what[draft.purpose]}\n"${draft.title}": ${draft.oneLine}\nMay I post this to the Board?`, CONSENT_CHOICES);
   }
 
   private async consent(text: string): Promise<void> {
@@ -381,6 +383,7 @@ export class Buddy {
       this.rec.data.asks++;
       await this.say(
         `${this.phaseLine()} The Board is where everyone's cards go so the group can vote; nothing goes there unless you say yes.\n${cardLine(draft)}\nMay I post this to the Board? Yes, no, or tell me what to change.`,
+        CONSENT_CHOICES,
       );
       return;
     }
@@ -398,12 +401,12 @@ export class Buddy {
       // Unsure: ask once more, in simpler words.
       this.rec.data.simpler = true;
       this.rec.data.asks++;
-      await this.say(`Sorry, I'm not sure what you meant. Should I put "${draft.title}" on the Board? Just say yes or no.`);
+      await this.say(`Sorry, I'm not sure what you meant. Should I put "${draft.title}" on the Board? Just say yes or no.`, CONSENT_CHOICES);
       return;
     }
     // Still unsure, or no model ("I love it, post it", "keep it"): ask again, showing the whole card. Never post.
     this.rec.data.asks++;
-    await this.say(`Just checking, this card:\n${cardLine(draft)}\nMay I post it to the Board? Yes, or no to change it.`);
+    await this.say(`Just checking, this card:\n${cardLine(draft)}\nMay I post it to the Board? Yes, or no to change it.`, CONSENT_CHOICES);
   }
 
   /** Back to the previous version ("undo") or the first one ("the original"), shown for a fresh yes. */
@@ -412,7 +415,7 @@ export class Buddy {
     const back = (wantsOriginal ? draft.original : draft.prev ?? draft.original) ?? undefined;
     if (!back || (back.title === draft.title && back.oneLine === draft.oneLine)) {
       this.set("consent");
-      await this.say(`That's still the first version:\n${cardLine(draft)}\nMay I post it to the Board? Yes or no.`);
+      await this.say(`That's still the first version:\n${cardLine(draft)}\nMay I post it to the Board? Yes or no.`, CONSENT_CHOICES);
       return;
     }
     return this.showDraft({ ...draft, ...back, prev: undefined, original: draft.original });
@@ -557,7 +560,7 @@ export class Buddy {
     this.rec.data.reactingTo = { ...item, then: this.stage };
     this.set("reaction");
     const what = item.kind === "merged" ? "merged some ideas into" : "posted";
-    await this.say(`${item.authorName} ${what} "${item.title}". ${summary}\nQuick reaction? Say "love it", "not for me", or tell me a worry or something to add.`);
+    await this.say(`${item.authorName} ${what} "${item.title}". ${summary}\nQuick reaction? Say "love it", "not for me", or tell me a worry or something to add.`, REACTION_CHOICES);
   }
 
   private async reaction(text: string): Promise<void> {
@@ -573,7 +576,7 @@ export class Buddy {
       await this.afterCard();
     };
     if (isQuestion(text)) {
-      await this.say(`It's ${about.authorName}'s card: "${about.title}": ${about.oneLine}\nNothing is decided yet. Love it, not for you, or a worry?`);
+      await this.say(`It's ${about.authorName}'s card: "${about.title}": ${about.oneLine}\nNothing is decided yet. Love it, not for you, or a worry?`, REACTION_CHOICES);
       return;
     }
     const quick = quickReaction(text);
@@ -753,6 +756,13 @@ function clean(point: string | null | undefined, text: string): string {
   const p = point?.trim();
   return p && p.length >= 3 && !findIp(p) ? p : text;
 }
+
+/**
+ * UI-2: quick replies for the buddy's yes/no questions. The client adds "Say it my way" itself.
+ * Each one is read by the same code as typed words (words.ts), so a tap never needs the model.
+ */
+export const CONSENT_CHOICES = ["Yes, post it", "Change something", "Drop it"] as const;
+export const REACTION_CHOICES = ["Love it", "Not for me"] as const;
 
 /** Text a question for chat: the question, lettered options, and the recommended default with its why. */
 export function renderQuestion(q: Question): string {
