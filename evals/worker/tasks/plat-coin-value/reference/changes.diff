@@ -1,0 +1,22 @@
+diff --git a/kit/coin.gd b/kit/coin.gd
+index 143932d..c5a9909 100644
+--- a/kit/coin.gd
++++ b/kit/coin.gd
+@@ -4,6 +4,8 @@ extends "res://scripts/coin.gd"
+ 
+ const Pickup := preload("res://kit/pickup.gd")
+ 
++## How many coins one pickup is worth.
++const COIN_VALUE := 2
+ var _shown := false
+ 
+ 
+@@ -25,7 +27,7 @@ func _on_body_entered(body: Node) -> void:
+ 	if not Net.is_server() or collected or not body.is_in_group("player") or body.get("frozen"):
+ 		return
+ 	collected = true
+-	body.coins += 1
++	body.coins += COIN_VALUE
+ 	Sfx.play("coin")
+ 
+ 

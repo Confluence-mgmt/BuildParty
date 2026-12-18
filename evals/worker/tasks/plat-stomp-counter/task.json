@@ -1,0 +1,12 @@
+{
+  "id": "plat-stomp-counter",
+  "base": "platformer",
+  "kind": "ui",
+  "mechanic": false,
+  "request": "can the screen show how many critters I've stomped? like 'Stomps: 2' up in the corner",
+  "acceptance": [
+    { "text": "The HUD shows a stomp count, starting at 0", "evidence": "shot" },
+    { "text": "Stomping a critter raises the shown count by 1", "evidence": "demo" }
+  ],
+  "origin": "new (UI on top of T-08c fixture P-03)"
+}

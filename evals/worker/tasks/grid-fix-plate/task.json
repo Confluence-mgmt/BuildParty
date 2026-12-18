@@ -1,0 +1,12 @@
+{
+  "id": "grid-fix-plate",
+  "base": "grid-puzzle",
+  "kind": "bugfix",
+  "mechanic": true,
+  "request": "bug: pushing the crate onto the blue plate doesn't open the blue door anymore, so Two Crates can't be finished",
+  "acceptance": [
+    { "text": "A crate on the blue plate opens the blue door", "evidence": "demo" },
+    { "text": "The door closes again when the crate leaves the plate", "evidence": "demo" }
+  ],
+  "origin": "batch 6 crate-doors style (crate onto plate opens a door), as a bug fix"
+}

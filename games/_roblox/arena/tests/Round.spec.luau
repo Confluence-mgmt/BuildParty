@@ -1,0 +1,86 @@
+local Round = rbx.require("src/shared/Round.luau")
+
+local CFG = { minPlayers = 2, countdown = 10, roundLength = 60, resultsLength = 5, killTarget = 3 }
+
+local function info(players, top)
+	return { players = players, topScore = top or 0 }
+end
+
+describe("arena round state machine", function()
+	it("waits for the minimum players", function()
+		local s = Round.new(CFG)
+		expect(s.phase).toBe("waiting")
+		expect(Round.step(s, 0, info(1))).toBeNil()
+		expect(s.phase).toBe("waiting")
+		expect(Round.step(s, 1, info(2))).toBe("countdown")
+		expect(s.phase).toBe("countdown")
+		expect(s.endsAt).toBe(11)
+	end)
+
+	it("cancels the countdown when players leave", function()
+		local s = Round.new(CFG)
+		Round.step(s, 0, info(3))
+		expect(Round.step(s, 5, info(1))).toBe("cancel")
+		expect(s.phase).toBe("waiting")
+		expect(s.round).toBe(0)
+		expect(s.endsAt).toBeNil()
+	end)
+
+	it("goes waiting, countdown, fighting, results, waiting on the time limit", function()
+		local s = Round.new(CFG)
+		local events = {}
+		local function at(t, i)
+			local e = Round.step(s, t, i)
+			if e then
+				table.insert(events, e .. ":" .. s.phase)
+			end
+		end
+		at(0, info(2))
+		at(9, info(2))
+		at(10, info(2))
+		expect(s.round).toBe(1)
+		at(69, info(2, 2))
+		at(70, info(2, 2))
+		expect(s.reason).toBe("time")
+		at(74, info(2))
+		at(75, info(2))
+		expect(events).toEqual({ "countdown:countdown", "start:fighting", "finish:results", "reset:waiting" })
+	end)
+
+	it("ends the round early on the kill target", function()
+		local s = Round.new(CFG)
+		Round.step(s, 0, info(2))
+		Round.step(s, 10, info(2))
+		expect(Round.step(s, 20, info(2, 3))).toBe("finish")
+		expect(s.reason).toBe("target")
+		expect(s.endsAt).toBe(25)
+	end)
+
+	it("ends the round when too few players are left", function()
+		local s = Round.new(CFG)
+		Round.step(s, 0, info(2))
+		Round.step(s, 10, info(2))
+		expect(Round.step(s, 11, info(1))).toBe("finish")
+		expect(s.reason).toBe("players")
+	end)
+
+	it("makes at most one transition per step and counts rounds", function()
+		local s = Round.new(CFG)
+		Round.step(s, 0, info(2))
+		expect(Round.step(s, 1000, info(2))).toBe("start")
+		expect(s.phase).toBe("fighting")
+		Round.step(s, 2000, info(2))
+		Round.step(s, 3000, info(2))
+		Round.step(s, 3001, info(2))
+		Round.step(s, 4000, info(2))
+		expect(s.round).toBe(2)
+	end)
+
+	it("reports whole seconds left", function()
+		local s = Round.new(CFG)
+		expect(Round.secondsLeft(s, 0)).toBe(0)
+		Round.step(s, 0, info(2))
+		expect(Round.secondsLeft(s, 0.5)).toBe(10)
+		expect(Round.secondsLeft(s, 10.2)).toBe(0)
+	end)
+end)

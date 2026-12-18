@@ -107,6 +107,8 @@ export interface DecisionRecord {
   /** Announced as reversible with one tap (timeouts and Director picks). */
   undoable: boolean;
   undoneAt?: number;
+  /** T-51c: the conflict card this decision closed (its case is saved under the parking lot's cases/). */
+  cardId?: string;
   /** T-51b: the kept change never went live (failed its gates, replaced): the game kept what it had. */
   failed?: { at: number; why: string };
   resolution: Resolution;
@@ -137,7 +139,12 @@ export interface Parked {
 
 /** The Director's side of a conflict (server/mergequeue/src/director.ts implements one). */
 export interface ConflictResolver {
-  resolve(c: ConflictCase): Promise<Resolution>;
+  /**
+   * `signal` (T-51c): aborted when the queue stops waiting for this case
+   * (its own timeout, or the change left the queue). A decision made after
+   * that is recorded as withdrawn: no notice, no rework offer.
+   */
+  resolve(c: ConflictCase, signal?: AbortSignal): Promise<Resolution>;
   /** The longest a case may take (the queue waits at least this long plus a minute). */
   maxDecisionMs?(): number;
   /**

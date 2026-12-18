@@ -15,7 +15,7 @@ test("phone and desktop screenshots", async ({ browser }) => {
   await expect(ana.getByRole("log").getByText(/mock buddy/)).toBeVisible();
   await ana.getByLabel("Message your buddy").fill("pitch: Spore market - trade glowing spores with friends at night");
   await ana.getByRole("button", { name: "Send" }).click();
-  await expect(ana.getByRole("log").getByText(/Posted/)).toBeVisible();
+  await expect(ana.getByRole("log").getByText(/Posted "Spore market"/)).toBeVisible();
   await host.page.request.post(`${MOCK}/mock/parties/${host.partyId}/seed`);
   await expect(host.page.getByRole("article", { name: "Glow bots" })).toBeVisible();
 

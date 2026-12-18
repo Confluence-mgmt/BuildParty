@@ -1,0 +1,12 @@
+{
+  "id": "brario-more-lives",
+  "base": "brario",
+  "kind": "tuning",
+  "mechanic": false,
+  "request": "3 lives is too harsh for my little brother, start with 5 and show 5 hearts",
+  "acceptance": [
+    { "text": "A new game starts with 5 lives", "evidence": "probe" },
+    { "text": "The HUD shows 5 hearts at the start", "evidence": "shot" }
+  ],
+  "origin": "batch 6 fox rooftops style (tuning)"
+}

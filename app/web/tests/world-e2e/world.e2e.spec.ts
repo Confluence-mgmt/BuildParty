@@ -193,7 +193,7 @@ async function say(p: Person, text: string): Promise<number> {
 
 async function heard(p: Person, text: RegExp | string, timeout = 30_000) {
   await tab(p, "Buddy chat");
-  await expect(chatLog(p).locator("li").filter({ hasText: text }).last()).toBeVisible({ timeout });
+  await expect(chatLog(p).getByTestId("chat-msg").filter({ hasText: text }).last()).toBeVisible({ timeout });
 }
 
 /** Talk to the buddy until this person's pitch is on the Board (T-15's script). */
@@ -201,13 +201,13 @@ async function pitch(p: Person, idea: string) {
   await tab(p, "Buddy chat");
   const script = ["I like games we play together", idea, "ok", "ok", "ok", "ok", "ok", "ok"];
   for (let i = 0; i < 20; i++) {
-    const texts = await chatLog(p).locator("li").allInnerTexts();
+    const texts = await chatLog(p).getByTestId("chat-msg").allInnerTexts();
     const last = texts.filter((t) => t.trim()).at(-1) ?? "";
     if (/posted|on the Board/i.test(last) && i > 2) break;
     const line = /May I post/i.test(last) ? "yes" : (script.shift() ?? "ok");
     const before = texts.length;
     await say(p, line);
-    await expect.poll(async () => (await chatLog(p).locator("li").count()) > before + 1, { timeout: 20_000 }).toBe(true);
+    await expect.poll(async () => (await chatLog(p).getByTestId("chat-msg").count()) > before + 1, { timeout: 20_000 }).toBe(true);
     if (line === "yes") break;
   }
 }
@@ -272,7 +272,7 @@ async function joinWorld(p: Person): Promise<void> {
   await tab(p, "Party");
   const link = p.page.getByRole("link", { name: "Join world" });
   await expect(link).toBeVisible({ timeout: 120_000 });
-  expect(await link.getAttribute("href"), "the party's own web build").toMatch(/^\/party-worlds\/p_\w+\/[0-9a-f]{32}\/[\w.+-]+\/index\.html\?.*base=/);
+  expect(await link.getAttribute("href"), "the party's own web build").toMatch(/^\/party-worlds\/p_\w+\/[0-9a-f]{32}\/[\w.+-]+\/index\.html#.*base=/);
   const [game] = await Promise.all([p.ctx.waitForEvent("page"), link.click()]);
   p.game = game;
   game.on("console", (m) => {
@@ -418,9 +418,9 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
       await f.page.getByRole("button", { name: "Join" }).click();
       await expect(f.page.getByRole("log", { name: /Chat with/ }).or(f.page.getByRole("tablist")).first()).toBeVisible();
     }
-    await expect(ana.page.locator(".members .member")).toHaveCount(3);
+    await expect(ana.page.getByTestId("seat-filled")).toHaveCount(3);
 
-    await ana.page.getByRole("button", { name: "Start ideate" }).click();
+    await ana.page.getByTestId("start-phase").click();
     await pitch(ana, "A co-op platformer where we jump across glowing mushroom caves and stomp critters");
     await pitch(ben, "A platformer race where we jump over spikes and collect coins together");
     await pitch(cy, "A side-scrolling platformer where friends stomp little critters and grab coins");

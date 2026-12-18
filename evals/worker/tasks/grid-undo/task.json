@@ -1,0 +1,12 @@
+{
+  "id": "grid-undo",
+  "base": "grid-puzzle",
+  "kind": "mechanic",
+  "mechanic": true,
+  "request": "please add undo! pressing Z should take back my last move, and put a pushed crate back too",
+  "acceptance": [
+    { "text": "Pressing Z after a step puts the player back where they were", "evidence": "demo" },
+    { "text": "Undoing a crate push puts the crate back on its old cell", "evidence": "demo" }
+  ],
+  "origin": "batch 6 crate-doors style (mechanic)"
+}

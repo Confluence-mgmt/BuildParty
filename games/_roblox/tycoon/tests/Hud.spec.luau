@@ -1,0 +1,17 @@
+describe("tycoon HUD", function()
+	it("shows cash, income and rebirths", function()
+		local place = rbx.place()
+		local me = place.localPlayer
+		me:SetAttribute("Plot", 1)
+		place.run("src/client/Hud.client.luau")
+		local label = me.PlayerGui.TycoonHud.CashLabel
+		expect(label.Text).toBe("$0 (+0/s)")
+		me:SetAttribute("Cash", 120)
+		me:SetAttribute("Income", 8)
+		expect(label.Text).toBe("$120 (+8/s)")
+		me:SetAttribute("Rebirths", 2)
+		expect(label.Text).toBe("$120 (+8/s) · Rebirth 2")
+		me:SetAttribute("Plot", 0)
+		expect(label.Text).toBe("All plots are taken")
+	end)
+end)
