@@ -26,5 +26,14 @@ UI-3: Board canvas and style vote with hidden, timed vote sessions (M6 wave 2, h
   `cv` union). The real-server e2e realize loops match `REALIZE_VOTE` (Group vote
   or Pick a look), and each friend waits for the same question before voting.
   Reveal dots are `.vote-dot` (styles.css already has `.dot`).
+- **Update 07:50:** CI went fully green on 0ec5a7b (world-e2e passed), but by
+  then main had taken UI-4 (#119), T-15h (#115) and T-26c (#117), and the PR showed
+  `dirty`. Merging main conflicts in 7 files: `packages/board/src/index.ts`,
+  `server/app/src/room.ts`, `app/web/party/src/components/NowPanel.tsx`,
+  `app/web/mock/server.ts` and the party/world/remix e2e specs. UI-4 added a
+  ready-check and lanes on the same Board, room and NowPanel code. Keep both
+  sides: UI-3's vote session and per-member `boardView` patches, and UI-4's
+  ready-check. In the e2e realize loops, keep `REALIZE_VOTE` plus the
+  wait-for-same-question fix, and add UI-4's "I'm in / Lock it in" step.
 - **First step on resume:** `gh api repos/Confluence-mgmt/BuildParty/pulls/107`;
   if it shows `dirty`, merge main, run `make docs-fix`, and push.
