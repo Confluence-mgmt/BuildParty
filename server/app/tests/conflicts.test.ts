@@ -428,14 +428,27 @@ test("undo rights and the 20-decision window: a shown card loses Undo, a decisio
     files: [{ path: "q.gd", base: Buffer.from("1\n2\n3\n4\n5\n"), live: Buffer.from("x\n2\n3\n4\n5\n"), change: Buffer.from("1\n2\n3\n4\ny\n") }],
   });
   for (let i = 0; i < 20; i++) {
-    assert.equal((await pc.director.resolve(clean(i))).decision?.by, "clean-merge");
+    const d = (await pc.director.resolve(clean(i))).decision!;
+    assert.equal(d.by, "clean-merge");
     // The queue reports the merged change live (a kept change is final only then).
-    pc.director.settled(`cc${i}`, { status: "merged", version: `m${i}`, batch: [`cc${i}`], ms: 1, cached: [] });
+    pc.director.settled!(d.id, "live", `m${i}`);
   }
   assert.ok(!pc.resolver.decisions.some((d) => d.id === shownId), "forgotten");
   const card = pc.session().find((c) => c.decided?.decisionId === shownId);
   assert.ok(card, "its card is still shown");
   assert.equal(card.decided!.undoable, false);
+  // A kept change waiting to go live: Undo says so (not "decided by the friends"), and works once it is live.
+  const keep = { ...kase(70), files: [{ path: "p.gd", base: b("1"), live: b("2"), change: b("73") }] };
+  const pend = pc.resolver;
+  const rec = (pend as unknown as { o: { recommender?: unknown } }).o;
+  rec.recommender = { recommend: async () => ({ pick: "change", why: "it fixes a report" }) };
+  const kept = (await pc.director.resolve(keep)).decision!;
+  assert.equal(kept.pick, "change");
+  assert.match((await pc.undo("h", kept.id)).note ?? "", /once the kept version is live/);
+  assert.equal(pc.session().find((c) => c.decided?.decisionId === kept.id)?.decided?.undoable, false);
+  pc.director.settled!(kept.id, "live", "m70");
+  assert.equal(pc.session().find((c) => c.decided?.decisionId === kept.id)?.decided?.undoable, true);
+  delete rec.recommender;
   // Leader mode: the leader may undo.
   (board.party as { mode: string }).mode = "leader";
   const last = (await pc.director.resolve(kase(60))).decision!;

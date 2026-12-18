@@ -119,12 +119,16 @@ Director).
    it live, the Board's queue line says so); nothing in `conflicts.ts` writes
    the game folder. A decision that keeps the waiting change (or a merge) is
    final only once that change is live (`DirectorResolver` `untilLive`,
-   `settled()` from the queue's `onOutcome`): only then the history line,
-   the notice, Undo and the loser's rework offer. If the kept change fails
-   its gates (or is replaced), the record is marked `failed`, the card says
-   the game kept what it had, the live side's parked copy is marked back,
-   and the failed change is parked and offered to its own owner as a rework
-   (spot-check of PR 77).
+   `ConflictResolver.settled(decisionId, how)`, called by the queue once per
+   decision): only then the history line, the notice, Undo and the loser's
+   rework offer (an Undo tap before that is told to wait). If the kept
+   change fails its gates or the world refuses it (`failed`), the record
+   says so, the card says the game kept what it had, the live side's parked
+   copy is marked back, and the failed change is parked and offered to its
+   own owner as a rework. If it leaves another way (`withdrawn`: a newer
+   change for the task, back to its worker, decided again, or the queue
+   stopped waiting) the record says it was set aside and nobody is offered a
+   rework (spot-check of PR 77).
 7. **Rework.** The losing owner's buddy offers to rework the parked version:
    a call-out from that owner ("Rework my version ..."), so the buddy asks
    yes or no and a yes makes a lane task (T-21's path).

@@ -56,7 +56,7 @@ export interface QueuedRunnerOptions {
    * T-51b: the party's Director for lane disagreements (src/conflicts.ts).
    * Without one, a clash goes back to its worker (T-23's rework).
    */
-  director?: ConflictResolver & { settled?(changeId: string, outcome: Outcome): void };
+  director?: ConflictResolver;
   /** Re-runs after a "rework" (the live game moved under the change). Default 1. */
   reworks?: number;
   log?: (line: string) => void;
@@ -188,7 +188,7 @@ function queueFor(o: QueuedRunnerOptions, gameDir: string, log: (l: string) => v
       claims: () => cur().claims(),
       // T-51b: the newest owner party's Director decides (the queue outlives a party's agents).
       ...(o.director
-        ? { director: { resolve: (c) => (cur().director ?? o.director!).resolve(c), maxDecisionMs: () => (cur().director ?? o.director!).maxDecisionMs?.() ?? 0 } satisfies ConflictResolver }
+        ? { director: { resolve: (c) => (cur().director ?? o.director!).resolve(c), maxDecisionMs: () => (cur().director ?? o.director!).maxDecisionMs?.() ?? 0, settled: (id, how, why) => (cur().director ?? o.director!).settled?.(id, how, why) } satisfies ConflictResolver }
         : {}),
       laneOwner: (laneId) => cur().owner(laneId),
       onView: (v: QueueView) => {
@@ -196,8 +196,6 @@ function queueFor(o: QueuedRunnerOptions, gameDir: string, log: (l: string) => v
       },
       onMerged: (_version, changes) => cur().onMerged?.(changes.map((c) => c.id)),
       onOutcome: (c, out) => {
-        // T-51b: a decision that kept this change is final only once it is live.
-        (cur().director ?? o.director)?.settled?.(c.id, out);
         const l = outcomeLine(c, out);
         cur().status(l.agent, l.text, l.pct);
       },

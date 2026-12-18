@@ -77,7 +77,7 @@ const MAX_DECISIONS = 20;
 export class PartyConflicts {
   readonly resolver: DirectorResolver;
   /** What the merge queue calls: the resolver, plus closing the card when a case fails. */
-  readonly director: ConflictResolver & { settled(changeId: string, outcome: Outcome): void };
+  readonly director: ConflictResolver;
   /** decision id -> the two owners (Undo rights outlive the card on screen). */
   private readonly owners = new Map<string, string[]>();
   /** Decisions being undone right now (never forgotten mid-undo). */
@@ -133,7 +133,7 @@ export class PartyConflicts {
           throw e;
         }),
       maxDecisionMs: () => this.resolver.maxDecisionMs(),
-      settled: (changeId, outcome) => this.resolver.settled(changeId, outcome),
+      settled: (id, how, why) => this.resolver.settled(id, how, why),
     };
   }
 
@@ -317,6 +317,7 @@ export class PartyConflicts {
     if (!(owners.includes(memberId) || st.party.hostId === memberId || (st.party.mode === "leader" && st.party.leaderId === memberId))) {
       return { ok: false, note: "Only the two owners, the host or the leader can undo this." };
     }
+    if (this.resolver.isPending(decisionId)) return { ok: false, note: "Undo is available once the kept version is live." };
     if (!r.undoable) return { ok: false, note: "This was decided by the friends, so it has no undo. Ask your buddy for a change instead." };
     const queue = this.o.queue();
     if (!queue) return { ok: false, note: "The game is not taking changes right now; try again in a moment." };
@@ -458,8 +459,7 @@ export class PartyConflicts {
     const ds = this.resolver.decisions;
     let shown = false;
     for (const d of ds.slice(0, Math.max(0, ds.length - MAX_DECISIONS))) {
-      if (this.undoing.has(d.id)) continue;
-      this.resolver.forget(d.id);
+      if (this.undoing.has(d.id) || !this.resolver.forget(d.id)) continue;
       this.owners.delete(d.id);
       // A card still on screen loses its Undo with the decision.
       for (const c of this.cards.values()) {

@@ -140,6 +140,13 @@ export interface ConflictResolver {
   resolve(c: ConflictCase): Promise<Resolution>;
   /** The longest a case may take (the queue waits at least this long plus a minute). */
   maxDecisionMs?(): number;
+  /**
+   * T-51b: the queue's word on a decision that kept the waiting change (or a
+   * merge): `live` once it merged, `failed` when its gates or the world
+   * refused it, `withdrawn` when it left another way (replaced by a newer
+   * change for the task, sent back to its worker, decided again).
+   */
+  settled?(decisionId: string, how: "live" | "failed" | "withdrawn", why: string): void;
 }
 
 /**

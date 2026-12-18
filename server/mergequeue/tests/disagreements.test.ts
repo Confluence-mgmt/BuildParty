@@ -430,7 +430,7 @@ test("Undo is only for the Director's picks, waits for the winner to be live, an
 });
 
 // T-51b: with untilLive, a decision that keeps the waiting change is final only once the queue says it is live.
-test("untilLive: history, notice and rework wait for the kept change; a failed one is recorded as failed and its own owner is offered the rework", async () => {
+test("untilLive: history, notice, Undo and rework wait for the kept change; failed and withdrawn decisions say so, and only a failed one offers its own owner a rework", async () => {
   const b = (x: string) => Buffer.from(PLAYER.replace("200", x));
   const kase = (id: string) => ({
     change: { id, laneId: "feel", ownerId: "ben", title: "Slower hero" },
@@ -440,25 +440,33 @@ test("untilLive: history, notice and rework wait for the kept change; a failed o
   const history: DecisionRecord[] = [];
   const notices: string[] = [];
   const offers: string[] = [];
+  const cards: ConflictCardView[] = [];
   const r = new DirectorResolver({
     ask: async () => "either",
+    party: () => ({ mode: "everyone", members: ["ana", "ben"], timeoutMs: 60 }),
+    vote: async () => ({}),
     recommender: { recommend: async () => ({ pick: "change", why: "it fixes a report" }) },
     untilLive: true,
-    timeoutMs: 1000,
+    timeoutMs: 60,
+    card: (v) => cards.push(v),
     history: (x) => history.push({ ...x }),
     notice: (t) => notices.push(t),
     offerRework: (owner, p) => offers.push(`${owner}:${p.title}`),
   });
-  // Kept, then live: announced only now, the loser (Ana) offered a rework.
+  // Kept by the Director's pick (nobody minded), then live: announced only now, the loser (Ana) offered a rework.
   const ok = await r.resolve(kase("t1"));
   assert.ok("winner" in ok && ok.winner === "change");
+  const id1 = ok.decision!.id;
   assert.deepEqual([history.length, notices.length, offers.length], [0, 0, 0], "nothing final before it is live");
-  r.settled("t1", { status: "merged", version: "m1", batch: ["t1"], ms: 1, cached: [] });
+  assert.ok(r.isPending(id1));
+  await assert.rejects(r.undo(id1, async () => ({ status: "rejected", reason: "x" })), /once the kept version is live/);
+  r.settled(id1, "live", "m1");
+  assert.ok(!r.isPending(id1));
   assert.equal(history.length, 1);
   assert.deepEqual(offers, ["ana:Faster hero"]);
   // Kept, then refused by a gate: recorded as failed, Ana's copy marked live, Ben offered the rework.
-  await r.resolve(kase("t2"));
-  r.settled("t2", { status: "rejected", reason: "failed the build gate" });
+  const id2 = (await r.resolve(kase("t2"))).decision!.id;
+  r.settled(id2, "failed", "failed the build gate");
   const rec = history.at(-1)!;
   assert.ok(rec.failed);
   assert.match(rec.why, /did not go live/);
@@ -466,4 +474,53 @@ test("untilLive: history, notice and rework wait for the kept change; a failed o
   assert.deepEqual(offers, ["ana:Faster hero", "ben:Slower hero"]);
   assert.ok(r.parking.list().some((p) => p.title === "Faster hero" && p.decisionId === rec.id && p.recovered), "Ana's version was never lost");
   assert.match(notices.at(-1)!, /didn't pass its checks/);
+  assert.equal(cards.at(-1)!.decided!.undoable, false);
+  // Kept, then withdrawn (replaced, redone or decided again): recorded, no notice of failure, nobody offered a rework.
+  const id3 = (await r.resolve(kase("t3"))).decision!.id;
+  const n = notices.length;
+  r.settled(id3, "withdrawn", "a newer change for the same task replaced it");
+  assert.match(history.at(-1)!.why, /set aside before going live/);
+  assert.equal(notices.length, n);
+  assert.deepEqual(offers, ["ana:Faster hero", "ben:Slower hero"]);
+  // Settled twice or unknown: nothing happens.
+  r.settled(id3, "live", "m9");
+  assert.equal(history.length, 3);
+});
+
+test("untilLive with the real queue: a kept change replaced by a newer one for the same task is withdrawn, never announced", async () => {
+  let release!: () => void;
+  const hold = new Promise<void>((res) => (release = res));
+  const until = async (f: () => boolean, what: string) => {
+    for (let i = 0; i < 300 && !f(); i++) await sleep(10);
+    assert.ok(f(), what);
+  };
+  const r = rig({
+    untilLive: true,
+    ask: async () => {
+      await hold;
+      return "either";
+    },
+    recommender: { recommend: async () => ({ pick: "change", why: "it fixes a report" }) },
+    timeoutMs: 5000,
+  });
+  try {
+    assert.equal((await r.first()).status, "merged");
+    const ben = r.ben();
+    await until(() => r.cards.length > 0, "the case is open");
+    // Ben's task sends a newer change while the case is open (it now only edits the coin).
+    const newer = r.q.enqueue(change(r.live, r.q.liveVersion, "ben-slower", "enemies", { "scripts/coin.gd": "extends Node\nconst VALUE := 2\n" }, { ownerId: "ben", title: "Slower hero" }));
+    release();
+    assert.equal((await ben).status, "superseded");
+    assert.equal((await newer).status, "merged");
+    await r.q.idle();
+    await sleep(50);
+    assert.match(read(r.live, "scripts/player.gd"), /260/, "Ana's version is still live");
+    const d = r.director.decisions[0]!;
+    assert.ok(!r.director.isPending(d.id), "settled");
+    assert.ok(d.failed, "withdrawn, not final");
+    assert.deepEqual(r.offers, [], "nobody is offered a rework");
+    assert.ok(!r.notices.some((n) => /kept "Slower hero"/.test(n)), r.notices.join("\n"));
+  } finally {
+    r.done();
+  }
 });
