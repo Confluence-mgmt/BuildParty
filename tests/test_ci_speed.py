@@ -112,6 +112,8 @@ class JobGraphTest(unittest.TestCase):
     def test_filter_diffs_the_merge_commit(self) -> None:
         block = job_block(self.text, "games")
         self.assertIn("fetch-depth: 2", block)
+        # A move lists both paths: games/x.gd -> docs/x.md is a game change.
+        self.assertIn("git diff --name-only --no-renames HEAD^1 HEAD", block)
         self.assertIn("scripts/ci/changes.py", block)
         self.assertIn("--event", block)
 
@@ -151,7 +153,8 @@ class CacheTest(unittest.TestCase):
 
 class ChangesTest(unittest.TestCase):
     def test_docs_only_skips_everything_heavy(self) -> None:
-        c = changes(["docs/features/ci.md", "docs/progress/T-15e.md", "README.md"])
+        c = changes(["docs/features/ci.md", "docs/progress/T-15e.md", "docs/tasks/README.md",
+                     "docs/decisions/0015e-ci-speed.md", "docs/launch.md", "README.md"])
         self.assertEqual((c["godot"], c["heavy"]), ("false", "false"))
         self.assertEqual(json.loads(c["shards"]), ["py"])
 
@@ -178,6 +181,42 @@ class ChangesTest(unittest.TestCase):
         # An empty or failed diff must never skip a suite.
         c = changes([])
         self.assertEqual((c["godot"], c["heavy"]), ("true", "true"))
+
+    def test_docs_that_code_reads_run_everything(self) -> None:
+        for f in ("docs/ops/routes.md", "docs/policy/content.md", "docs/legal/terms.md",
+                  "docs/debug-log.md", "docs/protocol.md", "docs/new-folder/x.md"):
+            with self.subTest(file=f):
+                self.assertEqual(changes([f])["heavy"], "true")
+
+    def test_no_code_reads_a_docs_only_path(self) -> None:
+        # Guards the allowlist: a quoted docs-only path in code (outside a
+        # comment or a URL) means a suite reads it, so it must leave the list.
+        sys.path.insert(0, str(SCRIPTS))
+        try:
+            import changes as ch  # noqa: PLC0415
+        finally:
+            sys.path.pop(0)
+        prefixes = ch.DOCS_ONLY_DIRS + ch.DOCS_ONLY_FILES
+        quoted = re.compile(r"""["'`]([^"'`\n]*docs/[^"'`\n]*)["'`]""")
+        hits = []
+        for top in ("server", "app", "packages", "tools", "games", "deploy", "scripts/ci"):
+            for f in (ROOT / top).rglob("*"):
+                if f.name == "changes.py":
+                    continue  # the allowlist itself
+                if "node_modules" in f.parts or not f.is_file() or f.suffix not in (
+                        ".ts", ".tsx", ".js", ".mjs", ".gd", ".py", ".sh"):
+                    continue
+                for line in f.read_text(errors="ignore").splitlines():
+                    if line.lstrip().startswith(("//", "*", "#", "/*")):
+                        continue
+                    for m in quoted.finditer(line):
+                        path = m.group(1)
+                        if "://" in path:
+                            continue
+                        path = path[path.index("docs/"):]
+                        if path.startswith(prefixes):
+                            hits.append(f"{f.relative_to(ROOT)}: {path}")
+        self.assertEqual(hits, [], "code reads a docs-only path: drop it from changes.py's allowlist")
 
     def test_top_level_md_is_docs_only(self) -> None:
         # The python tests that read CLAUDE.md still run, in shard py.

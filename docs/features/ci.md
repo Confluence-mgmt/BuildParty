@@ -17,17 +17,21 @@ T-15e ([decision 0015e](../decisions/0015e-ci-speed.md)):
 
 | PR changes only | Skipped | Still runs |
 |---|---|---|
-| `docs/`, top-level `*.md` | per-game Godot jobs, image, party/world/remix e2e, `make test` shards 1-3 | docs, lint, test shard `py` (packages build + python tests) |
-| `app/`, `server/`, `packages/`, `tests/`, `tools/`, `deploy/`, `.claude/`, Docker and root npm files (plus docs) | per-game Godot jobs | everything else |
+| `docs/tasks/`, `docs/progress/`, `docs/decisions/`, `docs/features/`, `docs/README.md`, `docs/PROGRESS.md`, `docs/launch.md`, `docs/spend-log.md`, top-level `*.md` | per-game Godot jobs, image, party/world/remix e2e, `make test` shards 1-3 | docs, lint, test shard `py` (packages build + python tests) |
+| `app/`, `server/`, `packages/`, `tests/`, `tools/`, `deploy/`, `.claude/`, Docker and root npm files, any other `docs/` file (code reads `docs/ops/`, `docs/policy/`, `docs/legal/`, `docs/debug-log.md`, `docs/protocol.md`) | per-game Godot jobs | everything else |
 | anything else (`games/`, `scripts/`, `vendor/`, `Makefile`, `.github/`, ...) | nothing | everything |
 
 ## How it works
 
 - **Concurrency:** group `ci-pr-<n>` with `cancel-in-progress` for
   `pull_request`; any other event is its own group (`run_id`).
-  `harness-live.yml` has one group, `cancel-in-progress: false`.
+  `harness-live.yml` has one group, `cancel-in-progress: false`: a running
+  paid run is never cancelled and a second dispatch waits; a third replaces
+  the waiting second one before it spends anything (GitHub keeps one
+  pending run per group).
 - **Change filter:** the `games` job checks out the PR's merge commit with
-  `fetch-depth: 2` and pipes `git diff --name-only HEAD^1 HEAD` into
+  `fetch-depth: 2` and pipes `git diff --name-only --no-renames HEAD^1 HEAD`
+  (a move lists both paths) into
   `scripts/ci/changes.py --event <event>`, which prints `godot`, `heavy`
   and `shards` outputs. An empty diff or a failed diff runs everything.
 - **Skips:** per-game jobs have `if: needs.games.outputs.godot == 'true'`;
