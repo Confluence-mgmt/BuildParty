@@ -103,6 +103,10 @@ jobs:
         with:
           path: ~/.cache/buildparty/godot
           key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-web-templates-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
       # T-15c: the Makefile's Godot targets need Xvfb; install it here through
       # the wrapper and the .deb cache, so make test skips its own install.
       - id: apt
