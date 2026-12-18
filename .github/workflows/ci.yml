@@ -30,6 +30,10 @@ jobs:
     timeout-minutes: 2
     steps:
       - uses: actions/checkout@v4
+        with:
+          # T-49c: the PR check diffs the PR merge commit against its base
+          # (HEAD^1) and reads the PR's commit messages (HEAD^1..HEAD^2).
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -37,6 +41,18 @@ jobs:
         with:
           python-version: "3.12"
       - run: make docs-check
+      # T-49c (docs/features/docs-process.md): a PR that changes anything
+      # outside docs/ must add or change its own docs/progress/<task id>.md.
+      # PR text comes in through env, never spliced into the script.
+      - name: PR touches its own progress note
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BRANCH: ${{ github.head_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: >-
+          node scripts/docs/docs.mjs pr-check --base HEAD^1 --head HEAD^2
+          --branch "$PR_BRANCH" --title "$PR_TITLE" --labels "$PR_LABELS"
       - run: python3 -m unittest tests.test_docs tests.test_docs_process -v
 
   lint:

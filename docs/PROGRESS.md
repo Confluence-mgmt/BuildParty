@@ -1977,6 +1977,40 @@ merge in a temp git repo with a no-union control).
   workflow that merges main into an open PR and runs `make docs-fix` when
   only docs files conflict would remove that last case.
 
+<!-- docs/progress/T-49c.md -->
+
+## T-49c: CI requires each PR's own progress note; safe link rewrite
+
+### Done
+
+T-49c done ([task](tasks/T-49c-progress-note-gate.md), decision
+[0049c](decisions/0049c-progress-note-gate.md),
+[feature page](features/docs-process.md)).
+
+- `node scripts/docs/docs.mjs pr-check` and a `docs` job step on pull
+  requests only: a PR that changes anything outside `docs/` fails unless it
+  adds or changes `docs/progress/<id>.md`; the id comes from the branch name,
+  `BP_TASK=T-xx` in a commit message or the PR title. `no-progress` label or
+  `[no-progress]` title tag skips it and logs the skip in the job summary.
+- `make docs-check` now pairs task and progress files (exceptions:
+  `open-items.md`, task files that say "folded into T-yy"). Fixed T-04b
+  (marked folded into T-04) and T-27b (task file written afterwards).
+- The `PROGRESS.md` link rewrite handles reference definitions
+  (`[t]: ../x.md`) and angle-bracket links (`[a](<../x y.md>)`).
+- Task prefixes are one list, `TASK_PREFIXES` in `scripts/docs/docs.mjs`
+  (`T`, `UI`; UI tasks sort after T tasks, same order as PR 80).
+- Tests in `tests/test_docs_process.py`: `PairingTest`, `LinkRewriteTest`,
+  `PrefixTest`, `PrCheckTest` (temp git repo) and a ci.yml step check.
+
+### Notes for the next worker
+
+- Put your task id first in the PR title (`T-xx: ...`): cloud branches have
+  no id, so the title is usually what the PR check reads.
+- A new task prefix: add it to `TASK_PREFIXES`; nothing else in docs.mjs.
+  `.claude/hooks/guard.py` still only knows `T-` (not owned by T-49c).
+- PR 80 (UI-1) also edits the docs.mjs patterns; when it merges after this,
+  keep this file's `TASK_PREFIXES` version (same UI-after-T order).
+
 <!-- docs/progress/T-51.md -->
 
 ## T-51: lane disagreements follow the spec (owners, then leader or vote)
