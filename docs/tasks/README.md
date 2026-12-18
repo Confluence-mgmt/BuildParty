@@ -70,6 +70,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-26c-game-isolation.md](T-26c-game-isolation.md): T-26c: party game code runs isolated from the app (own uid and namespaces)
 - [T-26d-export-presets.md](T-26d-export-presets.md): T-26d: server-owned export presets and a sandboxed build origin
 - [T-26e-harness-sandbox.md](T-26e-harness-sandbox.md): T-26e: the studio harness sandbox sees only its workspace
+- [T-26f-world-models.md](T-26f-world-models.md): T-26f: licensed 3D models run in live worlds, safely
 - [T-27-accounts.md](T-27-accounts.md): T-27: accounts (passkeys) + claiming guest identities
 - [T-27b-deploy-safe-origin.md](T-27b-deploy-safe-origin.md): T-27b: deploy-safe origin for accounts
 - [T-28-game-store.md](T-28-game-store.md): T-28: game store (one git repo per game) + export
