@@ -2508,6 +2508,8 @@ out of turns keeps its change for a repair round; the game store
 
 **CI fix (round 2).** An unchanged repair round is no longer re-gated, so two tests that made the worker write the same file every round now change it each round (the assertions are unchanged). The studio summary now names the last round the gates judged, not the "changed nothing" note. The budget gap test lists `workertools.ts` as a tool server, and it asserts that file makes no model calls.
 
+**Demo traps (after the T-54 baseline).** Most of the baseline's playtest rejections came from the worker's own demo, not its change. Its checks looked for a node before the hero spawned, compared a bool with a number, or read an absolute count. The worker guide (`server/harness/agents/gameplay-programmer/AGENT.md`) now lists those traps before the worker writes a demo.
+
 ### Measurement
 
 Pending: T-54 sweep (`worker-eval.yml`) on main and on this branch, results

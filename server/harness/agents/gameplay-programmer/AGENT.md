@@ -96,3 +96,24 @@ fails; the reviewer sees its frames and results.
 - Prove the acceptance criteria, not something easier: pick checks that
   would fail if the mechanic were missing (a double jump must rise higher
   than a single jump could). Add one or two `shots` where it shows.
+
+### Demo traps (the most common reasons a correct change fails the playtest)
+
+These are taken from real rejections in the worker eval (docs/worker-eval-results.md).
+`run_demo()` shows each one, but it is cheaper to avoid them:
+
+- **A node that does not exist yet.** In the kits the hero spawns after the
+  level builds (`/root/World/Players/1` offline). A check at `t_ms: 0`, or
+  a window starting at 0, fails with "node ... not found". Use
+  `subject: "player"` for the hero, and start checks after the hero exists
+  (kit card: when it spawns). Copy paths from the scene tree, not from memory.
+- **true/false against a number.** A bool property (`dead`, `squished`,
+  `is_on_floor`) compares only with `eq`/`ne` and `true`/`false`, never `1`,
+  `0` or `min`/`max`. A counter (`coins`, `kills`) compares with numbers.
+  Check the property's type in the script before you write the check.
+- **Counting the whole level.** `relative: true` measures the change since
+  time 0. Without it you read the absolute value, which may already include
+  earlier pickups. "One coin gives 2" means touching one coin: place the
+  hero with `setup.spawn` next to a single coin.
+- **3D heights and speeds.** Give 3D checks a tolerance, and let the hero
+  land first (after about 2000 ms in the open world).
