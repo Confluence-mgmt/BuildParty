@@ -2002,6 +2002,34 @@ T-52 (T-52 PR): M7: free asset catalog, library first, no keys ([task](tasks/T-5
   sha256 pin limits the harm); follow redirects by hand if a source starts
   redirecting through http.
 
+<!-- docs/progress/T-52b.md -->
+
+## T-52b: licence enforcement at publish and remix + bring your own assets
+
+### Done
+
+T-52b ([PR 85](https://github.com/Confluence-mgmt/BuildParty/pull/85)): M7: licence enforcement at publish and remix + bring your own assets ([task](tasks/T-52b-licence-enforcement.md), decision 0052b, [feature page](features/assets.md)). `server/safety/src/licence.ts` inside PublishChecks (before any model call) and again in the gallery publish route (holds with stub checks): class C (Fab, Mixamo, paid, uploads) refused at every gallery visibility, class X or unclassified lines, a licence that no longer matches its class, class B without a credit, any `assets/uploads/` file, unlisted `assets/library/` files; each issue names the asset and the fix. Credits: one pure `creditsFromManifest` (`server/assets/tools/credit-lines.ts`) feeds the game page (`assetCredits`, web Credits section, screenshot `docs/screenshots/T-52b/credits.png`), the export README ("Asset credits") and the remix. Remix: original's required CC-BY lines frozen in `remixOf.assetCredits` (own + inherited); class C and uploads block remix with the check's reason. Bring your own: `server/assets/uploads/` (GLB 2.0, PNG, Ogg by bytes; 20/8/10 MB; 40 files, 100 MB per game; owned=yes required; class C `LicenseRef-User-Upload` line + `.import`), routes `POST/GET /parties/:id/assets/uploads` (`server/app/src/uploads.ts`, T-41 `upload` class, 21 MB cap, 1 per 5 s per member). Classifier now reads `LicenseRef-User-Upload` as class C. Tests: safety licence, uploads, remix asset credits, app assets-uploads, web Credits
+
+### Licence enforcement follow-ups
+
+- UI-8: an upload button in the asset browser (`POST /parties/:id/assets/uploads`,
+  raw bytes, `owned=yes` after a tick box) and the private-only notice from
+  `GET .../assets/uploads` on the party page; today the notice shows only in
+  the API answer and as the publish refusal.
+- T-31's content check blocks every `.glb` it can't read, even CC0 catalog
+  models: give it known-safe hashes from the catalog index (files whose
+  sha256 matches a catalog card) so library models can be published.
+- Uploads write into the party's game folder directly, not through the merge
+  queue; a worker's change to `.buildparty/assets.json` landing at the same
+  moment can drop a line (same race as `recordAsset`). The licence check
+  still sees the file under `assets/uploads/`.
+- Reviewer round 1 should-fixes left as follow-ups: refuse upload blobs by
+  sha256 anywhere in the game (kept outside the repo), check library lines
+  against the catalog pins, carry `remixOf.assetCredits` into `fromTag`
+  copies of a remix.
+- Upload caps are guesses (GLB 20 MB, PNG 8 MB, OGG 10 MB; 40 files, 100 MB
+  per game); tune with real Mixamo and Fab files.
+
 <!-- docs/progress/T-54b.md -->
 
 ## T-54b: give the worker eyes, repair instead of restart, kit cards
@@ -2049,33 +2077,6 @@ stays only if pass@1 improves.
   same `bp` MCP server in `workertools.ts`; not done here (out of scope).
 - Tool outputs go under the run's `workRoot` (a temp folder), which the
   image's sandbox supervisor allows; keep them there.
-<!-- docs/progress/T-52b.md -->
-
-## T-52b: licence enforcement at publish and remix + bring your own assets
-
-### Done
-
-T-52b ([PR 85](https://github.com/Confluence-mgmt/BuildParty/pull/85)): M7: licence enforcement at publish and remix + bring your own assets ([task](tasks/T-52b-licence-enforcement.md), decision 0052b, [feature page](features/assets.md)). `server/safety/src/licence.ts` inside PublishChecks (before any model call) and again in the gallery publish route (holds with stub checks): class C (Fab, Mixamo, paid, uploads) refused at every gallery visibility, class X or unclassified lines, a licence that no longer matches its class, class B without a credit, any `assets/uploads/` file, unlisted `assets/library/` files; each issue names the asset and the fix. Credits: one pure `creditsFromManifest` (`server/assets/tools/credit-lines.ts`) feeds the game page (`assetCredits`, web Credits section, screenshot `docs/screenshots/T-52b/credits.png`), the export README ("Asset credits") and the remix. Remix: original's required CC-BY lines frozen in `remixOf.assetCredits` (own + inherited); class C and uploads block remix with the check's reason. Bring your own: `server/assets/uploads/` (GLB 2.0, PNG, Ogg by bytes; 20/8/10 MB; 40 files, 100 MB per game; owned=yes required; class C `LicenseRef-User-Upload` line + `.import`), routes `POST/GET /parties/:id/assets/uploads` (`server/app/src/uploads.ts`, T-41 `upload` class, 21 MB cap, 1 per 5 s per member). Classifier now reads `LicenseRef-User-Upload` as class C. Tests: safety licence, uploads, remix asset credits, app assets-uploads, web Credits
-
-### Licence enforcement follow-ups
-
-- UI-8: an upload button in the asset browser (`POST /parties/:id/assets/uploads`,
-  raw bytes, `owned=yes` after a tick box) and the private-only notice from
-  `GET .../assets/uploads` on the party page; today the notice shows only in
-  the API answer and as the publish refusal.
-- T-31's content check blocks every `.glb` it can't read, even CC0 catalog
-  models: give it known-safe hashes from the catalog index (files whose
-  sha256 matches a catalog card) so library models can be published.
-- Uploads write into the party's game folder directly, not through the merge
-  queue; a worker's change to `.buildparty/assets.json` landing at the same
-  moment can drop a line (same race as `recordAsset`). The licence check
-  still sees the file under `assets/uploads/`.
-- Reviewer round 1 should-fixes left as follow-ups: refuse upload blobs by
-  sha256 anywhere in the game (kept outside the repo), check library lines
-  against the catalog pins, carry `remixOf.assetCredits` into `fromTag`
-  copies of a remix.
-- Upload caps are guesses (GLB 20 MB, PNG 8 MB, OGG 10 MB; 40 files, 100 MB
-  per game); tune with real Mixamo and Fab files.
 
 <!-- docs/progress/open-items.md -->
 
