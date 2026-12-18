@@ -26,8 +26,8 @@ each with their own AI buddy, then play it on hosted servers. The full spec is
    paths"; never commit secrets, keys, tokens or `.env` files.
 7. **Visual proof.** Every game-facing PR attaches a screenshot or short clip
    from the headless run.
-8. **Update `docs/PROGRESS.md` in every PR** (move your task, add notes for
-   the next worker).
+8. **Update `docs/PROGRESS.md` in every PR** by writing `docs/progress/T-xx.md`
+   and running `make docs-fix` (PROGRESS.md is generated; never hand-edit it).
 9. **Stuck rule.** After 3 failed attempts at the same check, stop, push what
    you have, and report in the PR: what failed, what you tried, your best
    guess. The orchestrator re-plans the task smaller.
@@ -63,10 +63,11 @@ plus a Colyseus room). Games are git repos with a `.buildparty/` folder.
 
 - **Document everything in the repo**; memory and chat are not docs. Each
   task updates `docs/features/<area>.md`, `docs/decisions/` for a choice and
-  `docs/PROGRESS.md`, and links new docs from `docs/README.md` or its
+  `docs/progress/T-xx.md`, and links new docs from `docs/README.md` or its
   folder's README (`tests/test_docs.py`). No docs = changes requested.
-- **Mike is always away.** Park Mike-only items in `docs/launch.md` "Needs
-  Mike" and carry on.
+- **No shared append points** (T-49b): index lines go in sorted position;
+  `make docs-fix` before pushing and after merging main (CI job `docs`).
+- **Mike is always away.** Park Mike-only items in `docs/launch.md` "Needs Mike"; carry on.
 - **Live spend:** log each paid run in `docs/spend-log.md`; stop at $180 of
   the $200 line and tell the coordinator. `ci` stays dry.
 - **Borrow first** (MIT/Apache, competitors); cite it in the feature page.
