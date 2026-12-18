@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 test("party builds are sandboxed on a server without a gallery too", () => {
-  const r = spawnSync(process.execPath, ["--import", "tsx", "--test", "--test-name-pattern=sandboxed, with or", "tests/t26d-build-origin.test.ts"], {
+  const r = spawnSync(process.execPath, ["--import", "tsx", "--test", "--test-reporter=tap", "--test-name-pattern=sandboxed, with or", "tests/t26d-build-origin.test.ts"], {
     cwd: new URL("..", import.meta.url).pathname,
     env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "NODE_TEST_CONTEXT")), BP_T26D_NO_GALLERY: "1" },
     encoding: "utf8",
