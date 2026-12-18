@@ -7,12 +7,11 @@
 
 Shards 2 and 3 are the real-Godot suites (plus two slow node suites), split
 so each shard takes about the same time (timings in docs/features/ci.md). Shard 1 is every other target of
-`make test`, read from the Makefile, so a new target can never be dropped,
+`make test` (`make test-suites`, T-15h), so a new suite can never be dropped,
 plus the python suite (`make test`'s own recipe). Shards 1+2+3 = make test.
 """
 from __future__ import annotations
 
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -29,10 +28,13 @@ FIXED = {
 
 
 def make_test_targets() -> list[str]:
-    m = re.search(r"(?m)^test: (.*)$", (ROOT / "Makefile").read_text())
-    if not m:
-        raise SystemExit("no `test:` line in the Makefile")
-    return m.group(1).split()
+    # T-15h: each suite registers itself with `TEST_SUITES += <suite>` next to
+    # its own target; make itself reports the list (file order).
+    out = subprocess.run(["make", "--no-print-directory", "-s", "test-suites"], cwd=ROOT,
+                         capture_output=True, text=True, check=True).stdout.split()
+    if not out:
+        raise SystemExit("`make test-suites` printed no suites")
+    return out
 
 
 def shard_targets(shard: str) -> list[str]:
@@ -66,10 +68,12 @@ def main(argv: list[str]) -> int:
                              stdout=subprocess.DEVNULL)
         if rc != 0:
             return rc
-    if shard in ("2", "3"):
+    if shard in ("1", "2", "3"):
         # Same reason: in one `make test` the earlier targets had already run
         # npm ci in every package (gamehost's typecheck reads server/auth's
         # node_modules). app-test-deps installs them all (npm cache in CI).
+        # Since T-15h suites run in Makefile order, so shard 1 needs it too
+        # (`make test` itself lists app-test-deps first).
         rc = subprocess.call(["make", "app-test-deps"], cwd=ROOT)
         if rc != 0:
             return rc

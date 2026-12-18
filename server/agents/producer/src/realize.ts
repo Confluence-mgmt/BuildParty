@@ -76,6 +76,8 @@ interface Open {
 export interface VoteReply {
   ok: boolean;
   note?: string;
+  /** UI-4: a notice code for the client (lockPlan: not-ready or not-allowed). */
+  code?: string;
 }
 
 /** T-32c: resumed (parked) work asks the host again when the per-task estimate moved more than this. */
@@ -620,6 +622,8 @@ export class RealizeSession {
     const why = oneLine(reason ?? "") || "no reason given";
     this.approvals.delete(memberId);
     this.rejections.set(memberId, why);
+    // UI-4: a worry takes the member's "I'm in" back.
+    if (this.board().party.ready?.includes(memberId)) this.o.link.act("setReady", { memberId, ready: false });
     this.emit({ type: "approval", memberId, approve: false, reason: why });
     const st = this.board();
     const carries = this.decides(st.party.mode, memberId, st) || (st.party.mode === "everyone" && this.rejections.size > st.members.length / 2);
@@ -646,11 +650,46 @@ export class RealizeSession {
     if (!(mode === "everyone" ? majority : steer)) return;
     const actor = steer ?? st.party.hostId;
     this.must(this.o.link.act("approvePlan", { actorId: actor }), "approvePlan");
+    this.approvedBy(mode === "everyone" ? "majority" : actor, false);
+  }
+
+  /**
+   * UI-4 ready-check: the host (or the leader in leader mode) locks the plan
+   * in. The Board's lockPlan holds the rule (everyone mode: every connected
+   * member tapped "I'm in"; leader and inspire modes: any time) and runs
+   * approvePlan; then the same path as approve(): plan.json and the harness. (lock() settles a realize question.)
+   */
+  async lockPlan(memberId: string): Promise<VoteReply> {
+    return this.cost(() => this.lockPlanNow(memberId));
+  }
+
+  private async lockPlanNow(memberId: string): Promise<VoteReply> {
+    if (this.stage !== "approval") return { ok: false, note: "There is no plan waiting to lock in." };
+    const r = this.o.link.act("lockPlan", { actorId: memberId });
+    if (!r.ok) {
+      const st = this.board();
+      if (r.error.code === "not-ready") {
+        const waiting = ((r.error.details?.waiting as string[] | undefined) ?? []).map((id) => st.members.find((m) => m.id === id)?.name ?? id);
+        return { ok: false, code: "not-ready", note: `Waiting for ${waiting.join(" and ")} to tap I'm in.` };
+      }
+      if (r.error.code === "not-allowed") return { ok: false, code: "not-allowed", note: st.party.mode === "leader" ? "Only the leader (or the host) locks the plan in." : "Only the host locks the plan in." };
+      return { ok: false, code: r.error.code, note: r.error.message };
+    }
+    this.rejections.delete(memberId);
+    this.approvals.add(memberId);
+    this.emit({ type: "approval", memberId, approve: true });
+    this.approvedBy(memberId, true);
+    return { ok: true };
+  }
+
+  /** The Board approved the plan: write it with owners, tell everyone, queue the harness. */
+  private approvedBy(by: string, locked: boolean): void {
+    const mode = this.board().party.mode;
     this.plan = this.withOwners(this.plan!);
     this.writePlan();
     this.stage = "approved";
-    this.emit({ type: "plan-approved", revision: this.plan.revision, by: mode === "everyone" ? "majority" : actor });
-    this.sayAll(`The plan is approved${mode === "everyone" ? " by most of the group" : ""}. The studio starts building, lane by lane.`);
+    this.emit({ type: "plan-approved", revision: this.plan.revision, by });
+    this.sayAll(locked ? "The plan is locked in. The studio starts building, lane by lane." : `The plan is approved${mode === "everyone" ? " by most of the group" : ""}. The studio starts building, lane by lane.`);
     if (this.adapter) this.adapter.queue(this.plan);
   }
 

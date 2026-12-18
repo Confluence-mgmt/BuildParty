@@ -634,6 +634,7 @@ export class PartyAgents implements BuddyGateway {
         // Without a built game the room keeps the protocol 1/2 behaviour (a logged Board note).
         return !!this.playtest;
       case "approve-plan":
+      case "lock-plan":
         return this.realize?.stage === "approval" || this.realize?.stage === "revising";
       case "claim-lane":
         return !!this.realize;
@@ -667,6 +668,13 @@ export class PartyAgents implements BuddyGateway {
         if (!this.realize) return tell("warn", "There is no plan waiting for approval.", "not-allowed");
         const r = await this.realize.approve(memberId);
         if (!r.ok) tell("warn", r.note ?? "That did not count.", "not-allowed");
+        break;
+      }
+      case "lock-plan": {
+        // UI-4: the ready-check's Lock it in (the Board's lockPlan holds the rule per mode).
+        if (!this.realize) return tell("warn", "There is no plan waiting to lock in.", "not-allowed");
+        const r = await this.realize.lockPlan(memberId);
+        if (!r.ok) tell("warn", r.note ?? "That did not count.", r.code ?? "not-allowed");
         break;
       }
       case "claim-lane": {

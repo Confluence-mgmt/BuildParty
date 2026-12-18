@@ -39,6 +39,39 @@ async function shot(p: Person, step: string) {
 // UI-1: phone tabs are Buddy, Stage and Party, found by test id.
 const SHELL_TAB = { "Buddy chat": "tab-buddy", Board: "tab-stage", Party: "tab-party" } as const;
 
+/** UI-4: friends tap I'm in, then the host locks the plan in. */
+async function lockIn(host: Person, friends: Person[]) {
+  for (const p of friends) {
+    await tab(p, "Board");
+    const plan = p.page.getByTestId("plan-view");
+    await expect(plan).toBeVisible({ timeout: 30_000 });
+    await plan.getByTestId("im-in").click();
+    await expect(plan.getByTestId("im-in")).toHaveAttribute("aria-pressed", "true");
+  }
+  await tab(host, "Board");
+  const lock = host.page.getByTestId("plan-view").getByTestId("lock-in");
+  await expect(lock).toBeEnabled({ timeout: 15_000 });
+  await lock.click();
+  await expect(host.page.getByTestId("plan-view")).toHaveCount(0, { timeout: 15_000 });
+}
+
+/** UI-4: records every column each lane card shows on this page (dry builds can move faster than polling). */
+async function watchLanes(p: Person) {
+  await p.page.evaluate(() => {
+    const w = window as unknown as { __laneCols: Record<string, string[]> };
+    w.__laneCols = {};
+    const read = () => {
+      for (const el of Array.from(document.querySelectorAll("[data-testid=lane-card]"))) {
+        const id = el.getAttribute("data-lane-id")!;
+        const col = el.getAttribute("data-column")!;
+        const seen = (w.__laneCols[id] ??= []);
+        if (seen.at(-1) !== col) seen.push(col);
+      }
+    };
+    new MutationObserver(read).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-column"] });
+  });
+}
+
 async function tab(p: Person, name: "Buddy chat" | "Board" | "Party") {
   if (p.phone) await p.page.getByTestId(SHELL_TAB[name]).click();
 }
@@ -120,7 +153,7 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   let sawStyles = false;
   for (let i = 0; i < 10; i++) {
     const vote = ana.page.getByRole("region", { name: "Group vote" });
-    const approve = ana.page.getByRole("region", { name: /Approve the plan/ });
+    const approve = ana.page.getByRole("region", { name: /Lock in the plan/ });
     await expect(vote.or(approve)).toBeVisible({ timeout: 30_000 });
     if (await approve.isVisible()) break;
     const question = (await vote.locator(".question").innerText()).trim();
@@ -152,15 +185,25 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   await expect(cy.page.getByRole("button", { name: `Release ${lane}` })).toBeVisible();
   await shot(cy, "06-lanes");
 
-  // --- the plan: a majority approves
+  // --- UI-4 ready-check: Ben and Cy tap I'm in, Ana locks it in; the lanes move through the columns (dry workers)
   await shot(ana, "07-plan-approval");
-  for (const p of [ana, ben]) {
-    await tab(p, "Board");
-    await p.page.getByRole("region", { name: /Approve the plan/ }).getByRole("button", { name: "Approve plan" }).click();
-  }
+  await watchLanes(ana);
+  await lockIn(ana, [ben, cy]);
+  await shot(ana, "07b-locked-in");
 
   // --- the dry build runs the harness on each task; everyone gets the play link
   for (const p of all) await expect(p.page.getByRole("link", { name: "Play the game" })).toBeVisible({ timeout: 180_000 });
+  // UI-4: every lane ended in Ready, after passing through earlier columns.
+  await tab(ana, "Board");
+  await expect(ana.page.getByTestId("build-lanes")).toBeVisible();
+  const cols = await ana.page.evaluate(() => (window as unknown as { __laneCols: Record<string, string[]> }).__laneCols);
+  expect(Object.keys(cols).length, "lanes seen on the build view").toBeGreaterThan(0);
+  for (const [lane, seen] of Object.entries(cols)) {
+    expect(seen.at(-1), `${lane} ends Ready`).toBe("ready");
+    expect(seen.length, `${lane} moved through the columns: ${seen.join(" > ")}`).toBeGreaterThan(1);
+  }
+  await expect(ana.page.getByTestId("col-ready").getByTestId("lane-card")).toHaveCount(Object.keys(cols).length);
+  await shot(ana, "08a-lanes-ready");
   await tab(ben, "Board");
   await expect(ben.page.getByRole("img", { name: "build: pass" }).first()).toBeVisible();
   await shot(ana, "08-built");
@@ -210,10 +253,7 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   await expect(because).toBeVisible({ timeout: 30_000 });
   await expect(ana.page.getByRole("list", { name: "Because" }).filter({ hasText: "jump feels too short" }).filter({ hasText: "jump is too short" }).first()).toBeVisible();
   await shot(ana, "12-next-sprint");
-  for (const p of [ana, ben]) {
-    await tab(p, "Board");
-    await p.page.getByRole("region", { name: /Approve the plan/ }).getByRole("button", { name: "Approve plan" }).click();
-  }
+  await lockIn(ana, [ben, cy]);
   await expect(ana.page.getByTestId("phase-banner")).toContainText("Your game is built", { timeout: 180_000 });
 
   // Version history with average fun; the host rolls back after confirming.
@@ -229,7 +269,7 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
     await form.getByRole("button", { name: "Fun 4 of 5" }).click();
     await form.getByRole("button", { name: "Send feedback" }).click();
   }
-  await expect(ana.page.getByRole("region", { name: /Approve the plan/ })).toBeVisible({ timeout: 30_000 });
+  await expect(ana.page.getByRole("region", { name: /Lock in the plan/ })).toBeVisible({ timeout: 30_000 });
   await tab(cy, "Board");
   await expect(cy.page.getByRole("button", { name: /Roll back/ })).toHaveCount(0);
   await versions.getByRole("button", { name: "Roll back to version 1" }).click();
@@ -237,7 +277,7 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   await versions.getByRole("button", { name: "Yes, roll back" }).click();
   await expect(versions.locator("li.current")).toContainText("Version 1", { timeout: 15_000 });
   // The sprint planned on version 2 is dropped with the rollback.
-  await expect(ana.page.getByRole("region", { name: /Approve the plan/ })).toHaveCount(0);
+  await expect(ana.page.getByRole("region", { name: /Lock in the plan/ })).toHaveCount(0);
   await expect(chatLog(ana).getByTestId("chat-msg").filter({ hasText: "was dropped" })).toHaveCount(1);
   await shot(ana, "14-versions");
 

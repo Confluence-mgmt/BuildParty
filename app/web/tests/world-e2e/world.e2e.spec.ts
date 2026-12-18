@@ -509,7 +509,7 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
 
     for (let i = 0; i < 12; i++) {
       const vote = ana.page.getByRole("region", { name: "Group vote" });
-      const approve = ana.page.getByRole("region", { name: /Approve the plan/ });
+      const approve = ana.page.getByRole("region", { name: /Lock in the plan/ });
       await expect(vote.or(approve)).toBeVisible({ timeout: 60_000 });
       if (await approve.isVisible()) break;
       const question = (await vote.locator(".question").innerText()).trim();
@@ -534,10 +534,14 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
     await expect(cy.page.locator(`li[data-lane-id="${laneId}"]`).getByRole("button", { name: /^Release / })).toBeVisible();
     await shot(ana, "01-plan");
 
-    for (const p of [ana, ben]) {
+    // UI-4 ready-check: Ben and Cy are in, Ana locks it in.
+    for (const p of [ben, cy]) {
       await tab(p, "Board");
-      await p.page.getByRole("region", { name: /Approve the plan/ }).getByRole("button", { name: "Approve plan" }).click();
+      await p.page.getByTestId("plan-view").getByTestId("im-in").click();
     }
+    await tab(ana, "Board");
+    await expect(ana.page.getByTestId("lock-in")).toBeEnabled({ timeout: 15_000 });
+    await ana.page.getByTestId("lock-in").click();
     for (const p of all) await expect(p.page.getByRole("link", { name: "Play the game" })).toBeVisible({ timeout: 300_000 });
     expect(readFileSync(join(e2eDir, "kit.txt"), "utf8").trim(), "the party's game starts from the multiplayer platformer kit").toBe("mp-platformer");
     const critterRun = harnessRuns().find((r) => r.laneId === laneId && r.files?.includes("kit/critter.gd"));

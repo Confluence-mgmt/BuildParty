@@ -187,7 +187,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
   }
   // T-24d: worlds check each player's signed world ticket themselves (the same
   // key the /play proxy checks with) and take the member id from it.
-  games?.setTicketKey(store.ticketKey);
+  games?.setWorldVerifyKey(store.tickets.worldVerifyKey());
   const worldsDir = opts.worldsDir ?? defaultWorldsDir();
   const defaultWorld = opts.defaultWorld ?? (process.env.BP_DEFAULT_WORLD || "mp-smoke");
   // A world that crashed for good tells everyone in the party (Board notice).

@@ -18,7 +18,7 @@ import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3"
 import { and, asc, eq, gt, isNull } from "drizzle-orm";
 import { integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type { BoardState } from "@buildparty/protocol";
-import { isTicket, ticketKey, Tickets, type TicketUse } from "../../auth/src/ticket.ts";
+import { isTicket, ticketKey, Tickets, worldSigningKey, type TicketUse } from "../../auth/src/ticket.ts";
 
 export const parties = sqliteTable("parties", {
   id: text("id").primaryKey(),
@@ -183,7 +183,7 @@ export class Store {
   readonly db: BetterSQLite3Database;
   /** T-32a: signed member tickets (key from TICKET_SECRET or this database). */
   readonly tickets: Tickets;
-  /** T-24d: the key `tickets` signs with, handed to the game host so worlds verify the same tickets. */
+  /** T-32a: the HMAC key `tickets` signs build tickets and links with (world tickets: an RSA key, also in this database). */
   readonly ticketKey: Buffer;
 
   constructor(path: string, private now: () => number = () => Date.now()) {
@@ -200,7 +200,7 @@ export class Store {
     this.sqlite.exec("CREATE INDEX IF NOT EXISTS member_tokens_member ON member_tokens (party_id, member_id)");
     this.db = drizzle(this.sqlite);
     this.ticketKey = ticketKey(this.sqlite);
-    this.tickets = new Tickets(this.ticketKey, now);
+    this.tickets = new Tickets(this.ticketKey, now, worldSigningKey(this.sqlite));
   }
 
   /**
@@ -250,7 +250,11 @@ export class Store {
     if (!t.ok || !t.ticket.source || t.ticket.use !== use) return false;
     const src = t.ticket.source;
     const host = this.db.select({ h: parties.hostTokenHash }).from(parties).where(eq(parties.id, partyId)).get();
-    if (host && host.h.startsWith(src)) return true;
+    if (host && host.h.startsWith(src)) {
+      // T-26c (spot-check of PRs 67/68): a ticket made from the host token seats the host member only.
+      const row = this.sqlite.prepare("SELECT json_extract(snapshot, '$.party.hostId') AS h FROM parties WHERE id = ?").get(partyId) as { h: string | null } | undefined;
+      return typeof row?.h === "string" && row.h === t.ticket.memberId;
+    }
     const row = this.sqlite
       .prepare("SELECT 1 AS x FROM member_tokens WHERE party_id = ? AND member_id = ? AND substr(token_hash, 1, ?) = ?")
       .get(partyId, t.ticket.memberId, src.length, src);
