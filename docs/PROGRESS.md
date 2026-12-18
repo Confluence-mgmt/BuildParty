@@ -2126,6 +2126,7 @@ T-52c (T-52c PR): M7: library 3D models publish, licences bound to bytes ([task]
 - UI-8: show "unverified, from file metadata" and the credit lines from the
   publish result on the publish page.
 - Ledger per server: carry it in the T-40 backups.
+
 <!-- docs/progress/T-54c.md -->
 
 ## T-54c: "code decides" reviewer, calibrated on eval data
