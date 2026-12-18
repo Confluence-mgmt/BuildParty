@@ -222,6 +222,19 @@ button.chip { background: var(--card); color: var(--text); border: 1px solid var
 button.chip[aria-pressed="true"] { background: var(--accent); color: #111; border-color: var(--accent); }
 .callout-sheet textarea { font: inherit; color: inherit; width: 100%; padding: 8px 12px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--bg); resize: vertical; }
 .callout-noshot { color: var(--muted); }
+/* T-51b: the Board's conflict card (a lane disagreement). Phone first: sides stack, buttons fill the width. */
+.conflict-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; }
+.conflict-card h2 { color: var(--text); text-transform: none; letter-spacing: 0; font-size: 17px; margin: 0 0 6px; }
+.conflict-sides { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 8px 0; }
+@media (min-width: 560px) { .conflict-sides { grid-template-columns: 1fr 1fr; } }
+.conflict-side { margin: 0; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+.conflict-side img { width: 100%; height: auto; border-radius: 6px; display: block; }
+.conflict-lines { margin: 6px 0 0; padding: 6px 8px; background: var(--bg); border-radius: 6px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.conflict-before code { overflow-wrap: anywhere; }
+.conflict-options { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.conflict-options button { width: 100%; min-height: 48px; text-align: left; }
+.conflict-options button[aria-pressed="true"] { outline: 2px solid var(--accent, currentColor); }
+.conflict-decided button { min-height: 48px; }
 .callout-list { display: grid; gap: 8px; }
 .callout-item { display: flex; gap: 10px; align-items: flex-start; background: var(--card); border-radius: var(--radius); padding: 8px; }
 .callout-thumb { position: relative; flex: 0 0 96px; width: 96px; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: var(--panel); line-height: 0; }

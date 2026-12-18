@@ -67,6 +67,7 @@ def make_fixture(root: Path) -> None:
     write(root / "docs/decisions/README.md", DECISIONS_README)
     for name in ["0001-stack", "0002-ci", "0010-party"]:
         write(root / f"docs/decisions/{name}.md", f"# {name}\n")
+    write(root / "docs/progress/T-01.md", "## T-01: alpha\n\nAlpha notes.\n")
     write(root / "docs/progress/T-10.md", "## T-10: gamma\n\nGamma notes.\n")
     write(root / "docs/progress/T-02b.md", "## T-02b: beta fix\n\nSee [task](../tasks/T-02b-beta-fix.md).\n")
     write(root / "docs/progress/T-02.md", "## T-02: beta\n\nBeta notes.\n")
@@ -243,6 +244,293 @@ class GenerateTest(Fixture):
         self.assertEqual(self.check().returncode, 0)
 
 
+class PairingTest(Fixture):
+    """T-49c: every task file has a progress file and every progress file a task file."""
+
+    def test_task_without_progress_fails(self) -> None:
+        (self.tmp / "docs/progress/T-10.md").unlink()
+        tool("gen-progress", root=self.tmp)
+        self.assertFailsWithFix(r"docs/tasks/T-10-gamma\.md: no docs/progress/T-10\.md")
+
+    def test_progress_without_task_fails(self) -> None:
+        write(self.tmp / "docs/progress/T-11.md", "## T-11: delta\n\nNotes.\n")
+        tool("gen-progress", root=self.tmp)
+        self.assertFailsWithFix(r"docs/progress/T-11\.md: no task file docs/tasks/T-11-\*\.md")
+
+    def test_folded_into_task_needs_no_progress(self) -> None:
+        write(self.tmp / "docs/tasks/T-10-gamma.md",
+              "# T-10: gamma\n\n- Wave: 1\n- Status: done, folded into T-02 (notes in T-02's file).\n")
+        (self.tmp / "docs/progress/T-10.md").unlink()
+        tool("gen-progress", root=self.tmp)
+        r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_folded_mention_in_prose_does_not_exempt(self) -> None:
+        # Only the task's own "- Status:" header line can mark it folded.
+        write(self.tmp / "docs/tasks/T-10-gamma.md",
+              "# T-10: gamma\n\n## Goal\n\nT-04b was folded into T-04; this one is not.\n")
+        (self.tmp / "docs/progress/T-10.md").unlink()
+        tool("gen-progress", root=self.tmp)
+        self.assertFailsWithFix(r"T-10-gamma\.md: no docs/progress/T-10\.md")
+
+    def test_folded_into_unknown_prefix_does_not_exempt(self) -> None:
+        write(self.tmp / "docs/tasks/T-10-gamma.md", "# T-10: gamma\n\n- Status: folded into abc-1\n")
+        (self.tmp / "docs/progress/T-10.md").unlink()
+        tool("gen-progress", root=self.tmp)
+        self.assertFailsWithFix(r"T-10-gamma\.md: no docs/progress/T-10\.md")
+
+    def test_folded_into_a_missing_task_does_not_exempt(self) -> None:
+        write(self.tmp / "docs/tasks/T-10-gamma.md", "# T-10: gamma\n\n- Status: folded into T-99\n")
+        (self.tmp / "docs/progress/T-10.md").unlink()
+        tool("gen-progress", root=self.tmp)
+        self.assertFailsWithFix(r"T-10-gamma\.md: .*folded into T-99.*no such task")
+
+    def test_suffix_ids_do_not_pair_with_the_base_task(self) -> None:
+        # T-02 and T-02b are different tasks: each needs its own pair.
+        (self.tmp / "docs/progress/T-02b.md").unlink()
+        tool("gen-progress", root=self.tmp)
+        self.assertFailsWithFix(r"T-02b-beta-fix\.md: no docs/progress/T-02b\.md")
+
+    def test_open_items_needs_no_task(self) -> None:
+        self.assertEqual(self.check().returncode, 0)
+
+    def test_ui_prefix_pairs_too(self) -> None:
+        p = self.tmp / "docs/tasks/README.md"
+        write(self.tmp / "docs/tasks/UI-1-shell.md", "# UI-1: shell\n")
+        p.write_text(p.read_text() + "- [UI-1-shell.md](UI-1-shell.md): UI-1: shell\n")
+        tool("gen-progress", root=self.tmp)
+        self.assertFailsWithFix(r"UI-1-shell\.md: no docs/progress/UI-1\.md")
+        write(self.tmp / "docs/progress/UI-1.md", "## UI-1: shell\n\nNotes.\n")
+        tool("gen-progress", root=self.tmp)
+        r = self.check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
+class LinkRewriteTest(Fixture):
+    """T-49c: reference-style and angle-bracket links survive the move to docs/."""
+
+    def gen(self, body: str) -> str:
+        write(self.tmp / "docs/progress/T-01.md", "## T-01: alpha\n\n" + body)
+        r = tool("gen-progress", root=self.tmp)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return (self.tmp / "docs/PROGRESS.md").read_text()
+
+    def test_reference_definition_is_rewritten(self) -> None:
+        text = self.gen("See [the task][t].\n\n[t]: ../tasks/T-01-alpha.md\n"
+                        '  [u]: ../tasks/T-02-beta.md#goal "Beta"\n')
+        self.assertIn("[t]: tasks/T-01-alpha.md\n", text)
+        self.assertIn('  [u]: tasks/T-02-beta.md#goal "Beta"\n', text)
+        self.assertNotIn("../tasks/", text)
+
+    def test_angle_bracket_links_are_rewritten(self) -> None:
+        text = self.gen("[a](<../x y.md>), [b](<../tasks/T-01-alpha.md> \"t\") and "
+                        "[c]: <../z w.md>\n\n[d]: <../tasks/T-02-beta.md>\n")
+        self.assertIn("[a](<x y.md>)", text)
+        self.assertIn('[b](<tasks/T-01-alpha.md> "t")', text)
+        self.assertIn("[d]: <tasks/T-02-beta.md>", text)
+
+    def test_reference_and_angle_links_resolve(self) -> None:
+        text = self.gen("[t]: ../tasks/T-01-alpha.md\n\n[a](<../tasks/T-02-beta.md>)\n")
+        targets = re.findall(r"^\[t\]: (\S+)$", text, re.M) + re.findall(r"\]\(<([^>]+)>\)", text)
+        self.assertEqual(len(targets), 2)
+        for t in targets:
+            self.assertTrue((self.tmp / "docs" / t).is_file(), t)
+
+    def test_absolute_anchor_and_code_are_kept(self) -> None:
+        text = self.gen("[w]: https://example.com/x\n[h]: #top\n[r]: /docs/x.md\n"
+                        "`[k]: ../keep.md`\n\n```\n[f]: ../keep2.md\n[g](<../keep3.md>)\n```\n")
+        for keep in ["[w]: https://example.com/x", "[h]: #top", "[r]: /docs/x.md",
+                     "`[k]: ../keep.md`", "[f]: ../keep2.md", "[g](<../keep3.md>)"]:
+            self.assertIn(keep, text)
+
+    def test_footnotes_are_left_alone(self) -> None:
+        text = self.gen("A claim.[^1]\n\n[^1]: See the notes here\n[^n]: ../not-a-link.md\n")
+        self.assertIn("[^1]: See the notes here\n", text)
+        self.assertIn("[^n]: ../not-a-link.md\n", text)
+
+    def test_prose_that_looks_like_a_definition_is_kept(self) -> None:
+        text = self.gen("[Note]: see below for more\n[t]: ../tasks/T-01-alpha.md 'ok'\n")
+        self.assertIn("[Note]: see below for more\n", text)
+        self.assertIn("[t]: tasks/T-01-alpha.md 'ok'\n", text)
+
+    def test_inline_links_still_work(self) -> None:
+        text = self.gen("[t](../tasks/T-01-alpha.md) and [u](../tasks/T-02-beta.md#x 'q')\n")
+        self.assertIn("[t](tasks/T-01-alpha.md)", text)
+        self.assertIn("[u](tasks/T-02-beta.md#x 'q')", text)
+
+
+class PrefixTest(unittest.TestCase):
+    """T-49c: task prefixes live in one list in scripts/docs/docs.mjs."""
+
+    def test_one_prefix_list(self) -> None:
+        text = TOOL.read_text()
+        m = re.search(r'(?m)^export const TASK_PREFIXES = \[([^\]]*)\];', text)
+        self.assertIsNotNone(m, "TASK_PREFIXES list missing")
+        self.assertEqual(re.findall(r'"([A-Z]+)"', m.group(1))[:2], ["T", "UI"])
+        # No other hard-coded task-prefix pattern.
+        body = text.replace(m.group(0), "")
+        bad = re.findall(r".*(?:T\|UI|\(\?:T\||\^T-|\bT-\().*", body)
+        self.assertEqual(bad, [], "a second hard-coded prefix list")
+
+    def test_new_prefix_is_one_line(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="docs-prefix-"))
+        try:
+            src = TOOL.read_text().replace('export const TASK_PREFIXES = ["T", "UI"',
+                                           'export const TASK_PREFIXES = ["T", "UI", "RS"', 1)
+            (tmp / "scripts/docs").mkdir(parents=True)
+            (tmp / "scripts/docs/docs.mjs").write_text(src)
+            make_fixture(tmp)
+            p = tmp / "docs/tasks/README.md"
+            write(tmp / "docs/tasks/RS-1-scout.md", "# RS-1: scout\n")
+            write(tmp / "docs/progress/RS-1.md", "## RS-1: scout\n\nNotes.\n")
+            r = subprocess.run(["node", str(tmp / "scripts/docs/docs.mjs"), "fix", "--root", str(tmp)],
+                               capture_output=True, text=True, timeout=60)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            order = re.findall(r"^- \[([^\]]+)\]", p.read_text(), re.M)
+            self.assertEqual(order[-1], "RS-1-scout.md")
+            # Without the list entry the same tree fails loudly.
+            r = tool("check", root=tmp)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("RS-1", r.stdout)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+class PrCheckTest(unittest.TestCase):
+    """T-49c: a PR that changes code must add or change its own docs/progress/<id>.md."""
+
+    def git(self, *args: str) -> str:
+        r = subprocess.run(["git", "-C", str(self.repo), *args], capture_output=True, text=True,
+                           env=GIT_ENV, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout
+
+    def setUp(self) -> None:
+        self.repo = Path(tempfile.mkdtemp(prefix="docs-pr-"))
+        self.git("init", "-q", "-b", "main")
+        make_fixture(self.repo)
+        write(self.repo / "server/app.ts", "export const a = 1;\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+        self.git("checkout", "-qb", "work")
+        self.summary = self.repo / "summary.md"
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.repo, ignore_errors=True)
+
+    def commit(self, files: dict[str, str], msg: str = "change") -> None:
+        for rel, text in files.items():
+            write(self.repo / rel, text)
+        self.git("add", "-A")
+        self.git("commit", "-qm", msg)
+
+    def pr_check(self, branch: str = "", title: str = "", labels: str = "") -> subprocess.CompletedProcess:
+        env = {**os.environ, "GITHUB_STEP_SUMMARY": str(self.summary)}
+        env.pop("BP_TASK", None)
+        cmd = ["node", str(TOOL), "pr-check", "--root", str(self.repo), "--base", "main", "--head", "HEAD",
+               "--branch", branch, "--title", title, "--labels", labels]
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=env)
+
+    def assertFails(self, r: subprocess.CompletedProcess, pattern: str) -> None:
+        out = r.stdout + r.stderr
+        self.assertEqual(r.returncode, 1, out)
+        self.assertRegex(out, pattern)
+
+    def assertPasses(self, r: subprocess.CompletedProcess) -> None:
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_code_only_pr_fails_then_passes_with_its_note(self) -> None:
+        self.commit({"server/app.ts": "export const a = 2;\n"})
+        r = self.pr_check(branch="task/T-10-gamma", title="T-10: gamma")
+        self.assertFails(r, r"docs/progress/T-10\.md")
+        self.assertRegex(r.stdout, r"(?m)^Fix: .*docs/progress/T-10\.md.*make docs-fix")
+        self.commit({"docs/progress/T-10.md": "## T-10: gamma\n\nMore notes.\n"})
+        self.assertPasses(self.pr_check(branch="task/T-10-gamma", title="T-10: gamma"))
+
+    def test_another_tasks_note_does_not_count(self) -> None:
+        self.commit({"server/app.ts": "x\n", "docs/progress/T-02.md": "## T-02: beta\n\nx\n"})
+        self.assertFails(self.pr_check(branch="task/T-10-gamma"), r"docs/progress/T-10\.md")
+
+    def test_docs_only_pr_passes(self) -> None:
+        self.commit({"docs/features/x.md": "# x\n"})
+        self.assertPasses(self.pr_check(branch="claude/project-thread-abc"))
+
+    def test_id_from_bp_task_in_commit_message(self) -> None:
+        self.commit({"server/app.ts": "x\n", "docs/progress/T-02b.md": "## T-02b\n\nx\n"},
+                    msg="work\n\nBP_TASK=T-02b")
+        self.assertPasses(self.pr_check(branch="claude/project-thread-4nokap"))
+
+    def test_id_from_pr_title(self) -> None:
+        self.commit({"server/app.ts": "x\n", "docs/progress/T-15d.md": "## T-15d: incident\n"})
+        self.assertPasses(self.pr_check(branch="claude/project-thread-9uj3o9", title="T-15d: fix flaky test job"))
+
+    def test_incident_task_counts(self) -> None:
+        self.commit({"server/app.ts": "x\n"})
+        self.assertFails(self.pr_check(title="T-15d: incident fix"), r"docs/progress/T-15d\.md")
+
+    def test_ui_task_id(self) -> None:
+        self.commit({"app/x.ts": "x\n", "docs/progress/UI-2.md": "## UI-2\n"})
+        self.assertPasses(self.pr_check(title="UI-2: board"))
+
+    def test_unpadded_id_matches_padded_note(self) -> None:
+        self.commit({"server/app.ts": "x\n", "docs/progress/T-02.md": "## T-02\n\nx\n"})
+        self.assertPasses(self.pr_check(title="T-2: beta"))
+
+    def test_guard_style_branch_names(self) -> None:
+        self.commit({"server/app.ts": "x\n", "docs/progress/T-02.md": "## T-02\n"})
+        self.assertPasses(self.pr_check(branch="t02-quick"))
+
+    def test_no_task_id_fails_with_a_hint(self) -> None:
+        self.commit({"server/app.ts": "x\n"})
+        self.assertFails(self.pr_check(branch="claude/project-thread-abc", title="fix things"),
+                         r"no task id.*(title|BP_TASK)")
+
+    def test_no_progress_label_skips_and_logs(self) -> None:
+        self.commit({"package-lock.json": "{}\n"})
+        r = self.pr_check(branch="dependabot/npm/x", title="Bump x", labels="dependencies,no-progress")
+        self.assertPasses(r)
+        self.assertIn("skipped", r.stdout)
+        self.assertIn("no-progress", self.summary.read_text())
+
+    def test_no_progress_title_tag_skips_and_logs(self) -> None:
+        self.commit({"package-lock.json": "{}\n"})
+        r = self.pr_check(title="Bump x from 1 to 2 [no-progress]")
+        self.assertPasses(r)
+        self.assertIn("skipped", r.stdout)
+        self.assertIn("no-progress", self.summary.read_text())
+
+    def test_moving_code_into_docs_still_counts_as_code(self) -> None:
+        self.git("mv", "server/app.ts", "docs/app.ts")
+        self.git("commit", "-qm", "move")
+        self.assertFails(self.pr_check(title="T-10: gamma"), r"docs/progress/T-10\.md")
+
+    def test_type_change_counts_as_code(self) -> None:
+        (self.repo / "server/app.ts").unlink()
+        os.symlink("../docs/x.md", self.repo / "server/app.ts")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "symlink")
+        self.assertFails(self.pr_check(title="T-10: gamma"), r"docs/progress/T-10\.md")
+
+    def test_renamed_note_from_another_task_does_not_count(self) -> None:
+        self.commit({"server/app.ts": "x\n"})
+        self.git("mv", "docs/progress/T-02.md", "docs/progress/T-10x.md")
+        self.git("commit", "-qm", "mv")
+        self.assertFails(self.pr_check(title="T-10: gamma"), r"docs/progress/T-10\.md")
+
+    def test_bp_task_needs_a_word_boundary(self) -> None:
+        self.commit({"server/app.ts": "x\n", "docs/progress/T-02.md": "## T-02\n"},
+                    msg="work\n\nBP_TASK=T-02bfoo")
+        r = self.pr_check(branch="claude/project-thread-abc")
+        self.assertFails(r, r"no task id")
+
+    def test_deleting_the_note_does_not_count(self) -> None:
+        self.commit({"server/app.ts": "x\n"})
+        (self.repo / "docs/progress/T-10.md").unlink()
+        self.git("add", "-A")
+        self.git("commit", "-qm", "rm")
+        self.assertFails(self.pr_check(title="T-10: gamma"), r"docs/progress/T-10\.md")
+
+
 class MergeTest(unittest.TestCase):
     """Two branches each add a task line and a progress file; both merge into main."""
 
@@ -336,6 +624,18 @@ class RepoTest(unittest.TestCase):
         self.assertIn("make docs-check", block)
         for heavy in ["godot", "docker", "apt-install", "playwright", "npm ci", "make test"]:
             self.assertNotIn(heavy, block.lower())
+
+    def test_docs_job_runs_the_pr_check_on_pull_requests_only(self) -> None:
+        block = self.job_block("docs")
+        m = re.search(r"(?ms)^      - name: [^\n]*progress note[^\n]*\n(.*?)(?=^      - |\Z)", block)
+        self.assertIsNotNone(m, "no 'progress note' step in the docs job")
+        step = m.group(1)
+        self.assertRegex(step, r"if: github\.event_name == 'pull_request'")
+        self.assertIn("docs.mjs pr-check", step)
+        # PR text reaches the script through env, never spliced into the shell.
+        run = re.search(r"(?ms)run: (.*)", step).group(1)
+        self.assertNotIn("${{", run)
+        self.assertRegex(block, r"fetch-depth: 0")
 
     def test_ci_gate_needs_docs_and_still_runs_the_check(self) -> None:
         # docs feeds the required ci gate, so no ruleset change is needed; the
