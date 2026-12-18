@@ -371,7 +371,9 @@ describe("Roblox toolchain on real tools", { skip: !runtime && "runtime checks o
       ["two-lines", "junk\ndone 1 0\ndone 1 3\n"],
     ];
     for (const [name, body] of cases) {
-      const bin = join(tmp, `stub-bin-${name}`);
+      // Inside the out folder: the sandbox binds only the game and out folders (private /tmp).
+      const out = join(tmp, `out-done-${name}`);
+      const bin = join(out, "stub-bin");
       mkdirSync(bin, { recursive: true });
       for (const tool of ["rojo", "selene", "stylua", "luau-lsp", "roblox.d.luau"]) symlinkSync(join(realBin, tool), join(bin, tool));
       if (body !== null) writeFileSync(join(bin, "done-body"), body);
@@ -379,7 +381,7 @@ describe("Roblox toolchain on real tools", { skip: !runtime && "runtime checks o
       writeFileSync(join(bin, "lune"), `#!/bin/sh\ncase "$2" in\n  */test.luau) ${write}exit 0 ;;\nesac\nexec "${join(realBin, "lune")}" "$@"\n`);
       chmodSync(join(bin, "lune"), 0o755);
       const stub = robloxEngine({ allowUnisolated: true, bin });
-      const r = await stub.test(copy(`done-${name}`), join(tmp, `out-done-${name}`));
+      const r = await stub.test(copy(`done-${name}`), out);
       assert.equal(r.ok, false, `${name}: ${r.logTail}`);
       assert.deepEqual(failedSteps(r), ["roblox-test"], `${name}: ${r.logTail}`);
     }
