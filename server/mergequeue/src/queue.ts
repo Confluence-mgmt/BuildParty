@@ -44,6 +44,8 @@ interface Item {
   caseFiles?: string[];
   /** The Director's decision, valid while the moved files still have the bytes it saw. */
   resolved?: { files: FileMap; seen: FileMap };
+  /** T-51b: the decision that keeps this change; told how it ended (`ConflictResolver.settled`). */
+  decisionId?: string;
   resolve: (o: Outcome) => void;
 }
 
@@ -177,6 +179,7 @@ export class MergeQueue {
       if (old.state === "waiting" || old.state === "director") {
         // A pending Director case ignores items that left the queue.
         this.items = this.items.filter((i) => i !== old);
+        this.decided(old, "withdrawn", "a newer change for the same task replaced it");
         old.resolve({ status: "superseded", reason: "a newer change for the same task replaced it" });
       } else {
         // Gating: dropped before the merge. Merging or going live: it lands if the
@@ -516,6 +519,8 @@ export class MergeQueue {
     // A decision stays good while the moved files still hold what the Director saw.
     if (it.resolved && [...it.resolved.seen].every(([f, b]) => eq(live(f), b)) && moved.every((f) => it.resolved!.seen.has(f))) return it.resolved.files;
     delete it.resolved;
+    // The decision no longer applies (the files moved again): a new case or the worker takes over.
+    this.decided(it, "withdrawn", "the files changed again before it went live");
     const newBase = this.version;
     const rework = (reason: string) => {
       this.stats.reworked++;
@@ -563,15 +568,28 @@ export class MergeQueue {
       // Not unref'd: a pending Director case is real work the process waits for.
       timer = setTimeout(() => r("timeout"), timeoutMs);
     });
-    it.deciding = Promise.race([this.o.director.resolve(kase), timedOut])
+    const decision = this.o.director.resolve(kase);
+    // T-51b: a decision that arrives for a change no longer waiting for it never becomes final.
+    const orphan = (why: string) =>
+      void decision.then(
+        (res) => res.decision && this.o.director?.settled?.(res.decision.id, "withdrawn", why),
+        () => undefined,
+      );
+    it.deciding = Promise.race([decision, timedOut])
       .then((res) => {
-        if (!this.items.includes(it)) return;
-        if (res === "timeout") return void rework(`the Director had no answer in ${Math.round(timeoutMs / 60_000)} min about ${moved.join(", ")}; redo the change on ${this.version}`);
+        if (!this.items.includes(it)) return orphan("the change left the queue while it was being decided");
+        if (res === "timeout") {
+          orphan("the queue stopped waiting for the decision");
+          return void rework(`the Director had no answer in ${Math.round(timeoutMs / 60_000)} min about ${moved.join(", ")}; redo the change on ${this.version}`);
+        }
+        // Guard: rebase already clears an earlier decision before a case reopens, so this is normally a no-op.
+        this.decided(it, "withdrawn", "it was decided again");
         if ("merged" in res) {
           const files = new Map(c.files);
           for (const [f, d] of res.merged) files.set(f, d);
           c.resolvedBy = res.reason;
           it.resolved = { files, seen };
+          if (res.decision) it.decisionId = res.decision.id;
           this.log(`director merged ${c.id} with ${other!.id}: ${res.reason}`);
         } else if (res.winner === "live") {
           // T-51: a change only leaves the queue as lost with a decision record and a parked copy.
@@ -583,6 +601,7 @@ export class MergeQueue {
           c.resolvedBy = res.reason;
           // Only the files of this case are taken over; any other file applies cleanly.
           it.resolved = { files: c.files, seen };
+          if (res.decision) it.decisionId = res.decision.id;
           this.log(`director: ${c.id} wins over ${other!.id}: ${res.reason}`);
         }
       })
@@ -641,6 +660,8 @@ export class MergeQueue {
       if (outcome.status === "merged") this.stats.merged++;
       else if (outcome.status === "rejected" || outcome.status === "conflict-lost") this.stats.rejected++;
       this.log(`${it.change.id}: ${outcome.status}${"reason" in outcome ? ` (${outcome.reason})` : ""}`);
+      const why = "reason" in outcome ? outcome.reason : outcome.status;
+      this.decided(it, outcome.status === "merged" ? "live" : outcome.status === "rejected" ? "failed" : "withdrawn", why);
       try {
         this.o.onOutcome?.(it.change, outcome);
       } catch (e) {
@@ -649,6 +670,18 @@ export class MergeQueue {
       it.resolve(outcome);
     }
     this.emit();
+  }
+
+  /** T-51b: tells the resolver how a decision that kept this change ended (once). */
+  private decided(it: Item, how: "live" | "failed" | "withdrawn", why: string): void {
+    const id = it.decisionId;
+    if (!id) return;
+    delete it.decisionId;
+    try {
+      this.o.director?.settled?.(id, how, why);
+    } catch (e) {
+      this.log(`director.settled threw: ${(e as Error).message}`);
+    }
   }
 
   /** Runs fn while holding the live-folder lock (copyLive waits for it). */
