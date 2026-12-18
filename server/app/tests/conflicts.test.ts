@@ -469,7 +469,7 @@ test("the game's queue settles each decision with the Director that made it, eve
   const old = mk("old");
   const fresh = mk("new");
   let current = old.director;
-  // The wrapper queueFor gives the game's one queue.
+  // directorFor is the wrapper queueFor puts on the game's one queue.
   const queueDirector = directorFor(() => current);
   const b = (x: string) => Buffer.from(`extends Node\nconst S := ${x}\n`);
   const kase = { change: { id: "c1", laneId: "x", ownerId: "l", title: "C1" }, live: { id: "l1", laneId: "y", ownerId: "h", title: "L1" }, files: [{ path: "p.gd", base: b("1"), live: b("2"), change: b("3") }] };
@@ -484,6 +484,14 @@ test("the game's queue settles each decision with the Director that made it, eve
   // Settling again goes nowhere (forgotten by the wrapper, ignored by the resolver).
   queueDirector.settled!(d.id, "failed", "late");
   assert.ok(!old.decisions().at(-1)?.failed);
+  assert.equal(queueDirector.waiting(), 0);
+  // A decision that keeps the live version is final at once: the wrapper does not hold on to it.
+  const keepLive = new PartyConflicts({ board: () => board as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir: mkdtempSync(join(tmpdir(), "bp-conflicts-live-")), timeoutMs: 30 });
+  current = keepLive.director;
+  const kl = await queueDirector.resolve({ ...kase, change: { ...kase.change, id: "c2" }, live: { ...kase.live, id: "l2" } });
+  assert.equal("winner" in kl && kl.winner, "live");
+  assert.equal(queueDirector.waiting(), 0);
+  keepLive.close();
   old.close();
   fresh.close();
 });

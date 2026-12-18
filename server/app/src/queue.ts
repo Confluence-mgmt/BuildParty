@@ -212,13 +212,15 @@ function queueFor(o: QueuedRunnerOptions, gameDir: string, log: (l: string) => v
  * each decision, so `settled` reaches it (a room can be recreated while a kept change is in
  * the queue; the new party's resolver has no pending entry for an old decision).
  */
-export function directorFor(current: () => ConflictResolver): ConflictResolver {
+export function directorFor(current: () => ConflictResolver): ConflictResolver & { waiting: () => number } {
   const by = new Map<string, ConflictResolver>();
   return {
+    waiting: () => by.size,
     resolve: (c) => {
       const d = current();
       return d.resolve(c).then((r) => {
-        if (r.decision) by.set(r.decision.id, d);
+        // A decision that keeps the live version is final at once: the queue never settles it.
+        if (r.decision && !("winner" in r && r.winner === "live")) by.set(r.decision.id, d);
         return r;
       });
     },
