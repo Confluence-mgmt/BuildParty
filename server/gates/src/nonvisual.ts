@@ -219,6 +219,14 @@ export function blankStringsAndComments(src: string): string {
 
 /** Words after which `if` starts an expression (`local b = if x then 1 else 2`), which has no `end`. */
 const EXPR_BEFORE = /(?:[=(,{[+\-*/%^<>~.]|\b(?:return|and|or|not|in))\s*$/;
+/** An if-expression earlier on the same line: an `if` right after its `then`/`else` is an expression too. */
+const EXPR_IF_ON_LINE = /(?:[=(,{[+\-*/%^<>~.]|\b(?:return|and|or|not|in))\s*if\b[^\n]*\b(?:then|else)\s*$/;
+
+/** Is the `if` at index i an if-expression (no `end`)? */
+function exprIf(code: string, i: number): boolean {
+  const before = code.slice(code.lastIndexOf("\n", i - 1) + 1, i);
+  return EXPR_BEFORE.test(code.slice(Math.max(0, i - 40), i)) || EXPR_IF_ON_LINE.test(before);
+}
 
 /** Index just after the `end` that closes the block opened by the `function` at `start` (in blanked source). */
 export function blockEnd(code: string, start: number): number {
@@ -227,7 +235,7 @@ export function blockEnd(code: string, start: number): number {
   let depth = 0;
   for (let m = re.exec(code); m; m = re.exec(code)) {
     const w = m[1];
-    if (w === "if" && EXPR_BEFORE.test(code.slice(Math.max(0, m.index - 40), m.index))) continue;
+    if (w === "if" && exprIf(code, m.index)) continue;
     if (w === "function" || w === "if" || w === "do" || w === "repeat") depth++;
     else depth--;
     if (depth === 0) return m.index + w.length;
@@ -277,10 +285,16 @@ export function findRemoteHandlers(src: string, file: string): RemoteHandler[] {
   const lineOf = (i: number) => code.slice(0, i).split("\n").length;
   const lineText = (i: number) => src.split("\n")[lineOf(i) - 1]?.trim().slice(0, 300) ?? "";
   const label = (m: RegExpExecArray) => src.slice(m.index, m.index + m[1].length).replace(/\s+/g, " ").trim().slice(0, 120);
-  const add = (remote: string, kind: RemoteHandler["kind"], at: number, fnStart: number, params: string[]) => {
+  const add = (remote: string, kind: RemoteHandler["kind"], at: number, fnStart: number, params: string[], inline = false) => {
     const end = blockEnd(code, fnStart);
     const body = code.slice(fnStart, end);
     const client = params.slice(1);
+    // Sanity: an inline Connect handler's `end` is followed by `)`. If not (or no end was found), the body
+    // boundary is wrong and the scan may have read someone else's checks: never call it checked.
+    if (end >= code.length || (inline && kind === "RemoteEvent" && !/^\s*\)/.test(code.slice(end)))) {
+      out.push({ remote, kind, file, line: lineOf(at), params: client, unchecked: [UNREAD], source: `(the handler's end could not be found)\n${src.slice(fnStart, fnStart + MAX_HANDLER_CHARS)}` });
+      return;
+    }
     out.push({
       remote, kind, file, line: lineOf(at), params: client,
       unchecked: client.filter((p) => !validates(body, p)),
@@ -301,7 +315,7 @@ export function findRemoteHandlers(src: string, file: string): RemoteHandler[] {
     for (let m = re.exec(code); m; m = re.exec(code)) {
       covered.push(m.index + m[0].search(/OnServer(Event|Invoke)/));
       const remote = label(m);
-      if (m[2].startsWith("function")) add(remote, kind, m.index, m.index + m[0].indexOf("function"), paramNames(m[3] ?? ""));
+      if (m[2].startsWith("function")) add(remote, kind, m.index, m.index + m[0].indexOf("function"), paramNames(m[3] ?? ""), true);
       else {
         const n = named(m[2]);
         if (n) add(remote, kind, m.index, n.start, n.params);
@@ -412,7 +426,7 @@ export function testNames(src: string): string[] {
       continue;
     }
     const w = m[3];
-    if (w === "if" && EXPR_BEFORE.test(code.slice(Math.max(0, m.index - 40), m.index))) continue;
+    if (w === "if" && exprIf(code, m.index)) continue;
     if (w === "end" || w === "until") {
       depth--;
       while (stack.length && stack.at(-1)!.depth >= depth) stack.pop();
@@ -467,14 +481,17 @@ export function collectEvidence(copyDir: string, build: CheckResult, buildOutDir
   }
   // Test lines come from program output a spec can print into: keep only names a spec declares, once each.
   const declared = declaredTests(copyDir);
+  const specFilesSet = new Set(declared.sources.map((x) => x.file));
+  /** "<spec> (could not load)" counts only as a failure of a spec file that exists. */
+  const loadFailure = (t: TestResult) => !t.ok && / \(could not load\)$/.test(t.name) && specFilesSet.has(t.name.replace(/ \(could not load\)$/, ""));
   const parsed = parseTests(sections.test ?? []);
   const seen = new Map<string, number>();
   for (const t of parsed.tests) seen.set(t.name, (seen.get(t.name) ?? 0) + 1);
   const tests = parsed.tests.filter((t, i) => {
     if (parsed.tests.findIndex((x) => x.name === t.name) !== i) return false;
-    return declared.names.has(t.name) || / \(could not load\)$/.test(t.name);
+    return declared.names.has(t.name) || loadFailure(t);
   }).map((t) => (seen.get(t.name)! > 1 ? { name: t.name, ok: false, detail: "reported more than once (output was printed into the test log)" } : t));
-  const unverified = parsed.tests.filter((t) => !declared.names.has(t.name) && !/ \(could not load\)$/.test(t.name)).length;
+  const unverified = parsed.tests.filter((t) => !declared.names.has(t.name) && !loadFailure(t)).length;
   const sm = join(buildOutDir, "sourcemap.json");
   const map = existsSync(sm) ? readJson(sm) : undefined;
   const skipped: string[] = [];
@@ -498,7 +515,7 @@ export function collectEvidence(copyDir: string, build: CheckResult, buildOutDir
     unverifiedTests: unverified,
     specs: capSources(declared.sources),
     tree: map ? placeTree(map) : [],
-    project: projectMapping(readJson(join(copyDir, "default.project.json"))),
+    project: projectMapping(inside(copyDir, "default.project.json") ? readJson(join(copyDir, "default.project.json")) : undefined),
     remotes: all.slice(0, MAX_HANDLERS),
     remotesCut: Math.max(0, all.length - MAX_HANDLERS),
   };
@@ -545,9 +562,15 @@ export function describeEvidence(e: NonVisualEvidence, nonce = randomBytes(6).to
       `Server remote handlers (${e.remotes.length}${e.remotesCut ? `, and ${e.remotesCut} more NOT shown: the list was cut` : ""}). Each is code the client can call.\n` +
         e.remotes
           .map(
-            (r) =>
-              `Handler for ${r.kind} ${oneLine(r.remote, F)} (${oneLine(r.file, F)}:${r.line}); client arguments: ${oneLine(r.params.join(", "), F) || "none"}; ` +
-              `${r.unchecked.includes(UNREAD) ? "COULD NOT BE READ by the scan: treat as unchecked" : r.unchecked.length ? `NOT type-checked or validated (heuristic): ${oneLine(r.unchecked.join(", "), F)}` : "every client argument looks checked (heuristic)"}\n${fence(r.source)}`,
+            (r, i) =>
+              `Handler ${i + 1}: ${r.kind} at line ${r.line}, ${r.params.length} client argument(s); ` +
+              `${r.unchecked.includes(UNREAD) ? "COULD NOT BE READ by the scan: treat as unchecked" : r.unchecked.length ? `${r.unchecked.length} NOT type-checked or validated (heuristic, named below)` : "every client argument looks checked (heuristic)"}\n` +
+              fence([
+                `remote: ${oneLine(r.remote, F)}`, `file: ${oneLine(r.file, F)}`,
+                `client arguments: ${oneLine(r.params.join(", "), F) || "none"}`,
+                ...(r.unchecked.length && !r.unchecked.includes(UNREAD) ? [`unchecked: ${oneLine(r.unchecked.join(", "), F)}`] : []),
+                r.source,
+              ].join("\n")),
           )
           .join("\n"),
     );

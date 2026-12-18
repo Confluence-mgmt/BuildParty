@@ -68,8 +68,12 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
     `/cloud/v2/universes/{u}/places/{p}/versions/{v}/luau-execution-session-tasks`,
     polls the task, and returns the report (or the error and logs).
   - `bundle.ts`: the in-place runner, one Luau script with every spec.
-    Spec bodies are defined before the runner's state, so they can't change
-    its counters or report.
+    Spec bodies come first, as functions in a list the runner copies before
+    any spec runs; the runner's state, builtins, paths and skip marker live
+    in a closure declared after them, so a spec can't reach its counters.
+    The report carries a random per-run nonce and the spec count, and
+    `runSpecsInPlace` refuses a report without them (a spec can still end
+    the script early with a forged table, but not a signed one).
   - `index.ts`: `openCloudStatus()` says which features are on, no network.
   - Keys: `ROBLOX_API_KEY` (scopes `universe:publish`,
     `universe-places:write`, `universe.place.luau-execution-session:write`),
@@ -96,7 +100,9 @@ Decision: [0037](../decisions/0037-roblox-review-and-open-cloud.md).
 ## Limits
 
 - The client-trust check is a heuristic hint; the reviewer decides. A
-  `typeof` comparison counts even when its result is ignored. A
+  `typeof` comparison counts even when its result is ignored. A handler
+  whose `end` the scan can't place (for example a multi-line nested
+  if-expression) is shown as unreadable. A
   validation done in a helper the heuristic doesn't recognize shows as
   "unchecked" (the stand-in reviewer then rejects it).
 - In-place runs: client-script tests report SKIP (no player in a Luau

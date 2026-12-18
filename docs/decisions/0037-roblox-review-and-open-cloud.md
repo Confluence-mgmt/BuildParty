@@ -60,6 +60,9 @@ Roblox account and Open Cloud keys that Mike has not added.
   `default.project.json` (Rojo's naming rules) and calls `require`. The
   test place is first saved with the game's `.rbxl`, then the task runs on
   that version. Client-script tests report SKIP (no player in a session).
+  Spec code shares the script, so the runner keeps its state in a closure
+  declared after the specs and signs its report with a per-run nonce that
+  the adapter checks.
 - **Retries:** 429 and 5xx retry up to 4 times with backoff from 1 s,
   honouring `Retry-After` (the Luau Execution docs' advice). Errors never
   include the key.

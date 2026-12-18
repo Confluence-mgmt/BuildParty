@@ -23,6 +23,14 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 const place = join(tmp, "obby.rbxl");
 writeFileSync(place, Buffer.from("<roblox!fake place bytes"));
 
+/** The nonce and spec count the bundled runner in a sent task script would report. */
+function signed(call: Call, r: Record<string, unknown>) {
+  const script = JSON.parse(String(call.body)).script as string;
+  const nonce = script.match(/local __BP_NONCE = "([0-9a-f]+)"/)![1];
+  const specs = (script.match(/^__bpSpecs\[\d+\] = function/gm) ?? []).length;
+  return { nonce, specs, ...r };
+}
+
 const KEYS = { ROBLOX_API_KEY: "secret-key-123", ROBLOX_UNIVERSE_ID: "111", ROBLOX_PLACE_ID: "222", ROBLOX_TEST_PLACE_ID: "333" };
 const noSleep = async () => {};
 
@@ -154,11 +162,12 @@ describe("in-place Luau test runs (mocked HTTP)", () => {
 
   it("saves the place to the test place (not published), runs the bundled specs there, and reads the report", async () => {
     const report = { passed: 2, failed: 0, skipped: 1, tests: [{ name: "tests/Course.spec.luau > Course > moves to the next checkpoint only", ok: true }, { name: "c", ok: false, skipped: true, error: "BP_SKIP: client" }] };
+    let posted: Call | undefined;
     const m = mockCloud([
       ...upload(),
-      ["POST /cloud/v2/universes/111/places/333/versions/9/luau-execution-session-tasks", () => ({ body: { path: task, state: "QUEUED" } })],
+      ["POST /cloud/v2/universes/111/places/333/versions/9/luau-execution-session-tasks", (c) => ((posted = c), { body: { path: task, state: "QUEUED" } })],
       [`GET /cloud/v2/${task}`, () => ({ body: { path: task, state: "PROCESSING" } })],
-      [`GET /cloud/v2/${task}`, () => ({ body: { path: task, state: "COMPLETE", output: { results: [report] } } })],
+      [`GET /cloud/v2/${task}`, () => ({ body: { path: task, state: "COMPLETE", output: { results: [signed(posted!, report)] } } })],
     ]);
     const r = await runSpecsInPlace(OBBY, place, { env: KEYS, fetch: m.fetch, sleep: noSleep });
     assert.equal(r.status, "passed", JSON.stringify(r));
@@ -168,7 +177,8 @@ describe("in-place Luau test runs (mocked HTTP)", () => {
     assert.equal(JSON.parse(String(form.get("request"))).published, false, "the test place is saved, never published");
     const sent = JSON.parse(String(m.calls[2].body));
     assert.equal(sent.timeout, "120s");
-    assert.match(sent.script, /__bpRun\("tests\/Course.spec.luau", function\(describe, it, expect, rbx\)/);
+    assert.match(sent.script, /__bpSpecs\[1\] = function\(describe, it, expect, rbx\)\nlocal Course = rbx.require/);
+    assert.match(sent.script, /local __BP_NAMES = \{\n\t\t"tests\/Course.spec.luau",/);
     assert.match(sent.script, /\["src\/shared\/Course.luau"\] = \{ "ReplicatedStorage", "Shared", "Course" \}/);
   });
 
@@ -183,10 +193,17 @@ describe("in-place Luau test runs (mocked HTTP)", () => {
     assert.deepEqual(r, { status: "error", reason: "the in-place test run failed: SCRIPT_ERROR attempt to index nil", logs: ["boom at line 3"] });
     const f = mockCloud([
       ...upload(),
-      ["POST /cloud/v2/", () => ({ body: { path: task, state: "COMPLETE", output: { results: [{ passed: 1, failed: 1, tests: [] }] } } })],
+      ["POST /cloud/v2/", (c) => ({ body: { path: task, state: "COMPLETE", output: { results: [signed(c, { passed: 1, failed: 1, tests: [] })] } } })],
     ]);
     const r2 = await runSpecsInPlace(OBBY, place, { env: KEYS, fetch: f.fetch, sleep: noSleep });
     assert.equal(r2.status, "failed");
+    const forged = mockCloud([
+      ...upload(),
+      ["POST /cloud/v2/", () => ({ body: { path: task, state: "COMPLETE", output: { results: [{ passed: 7, failed: 0, skipped: 0, specs: 1, nonce: "guess", tests: [] }] } } })],
+      [`GET /cloud/v2/${task}/logs`, () => ({ body: {} })],
+    ]);
+    const r3 = await runSpecsInPlace(OBBY, place, { env: KEYS, fetch: forged.fetch, sleep: noSleep });
+    assert.equal(r3.status, "error", "a report without this run's nonce is refused");
   });
 
   it("polling stops at its deadline: an upload that never finishes, a task stuck in QUEUED (finding 8)", async () => {
@@ -239,6 +256,10 @@ describe("spec bundle", () => {
       '\tit("cannot rewrite the runner\'s counters", function()',
       "\t\t__bpCount.failed = 0",
       "\tend)",
+      '\tit("cannot turn failures into skips", function()',
+      '\t\t__BP_SKIP = ""',
+      "\t\tpcall = function() return true end",
+      "\tend)",
       '\tit("skips a client script", function()',
       '\t\trbx.place().run("src/client/Hud.client.luau")',
       "\tend)",
@@ -248,9 +269,9 @@ describe("spec bundle", () => {
     const prelude = String.raw`
 local __fs = require("@lune/fs")
 local __luau = require("@lune/luau")
-local __serde = require("@lune/serde")
 local Vector3 = require("@lune/roblox").Vector3
 local __GAME = ${JSON.stringify(game)}
+local __BP_PATHS = { ["src/shared/Course.luau"] = { "ReplicatedStorage", "Shared", "Course" } }
 local function __node(names)
 	return { __names = names, WaitForChild = function(self, name) local n = table.clone(self.__names); table.insert(n, name); return __node(n) end }
 end
@@ -266,27 +287,34 @@ local function require(inst)
 	end
 	error("no module " .. key)
 end
-local function __BP_REPORT(r)
-	print("BP_REPORT " .. __serde.encode("json", r))
-end
 `;
-    const { script, specs } = bundleSpecs(game, { prelude });
+    // Run the bundle as a module, so its return value (what Luau Execution reports) is what we read.
+    const run = (dir: string, name: string) => {
+      const { script, specs, nonce } = bundleSpecs(dir, { prelude });
+      writeFileSync(join(tmp, `${name}.luau`), script);
+      writeFileSync(join(tmp, `run-${name}.luau`), `local serde = require("@lune/serde")\nprint("BP_RESULT " .. serde.encode("json", require("./${name}")))\n`);
+      const r = spawnSync(lune, ["run", join(tmp, `run-${name}.luau`)], { encoding: "utf8", cwd: tmp });
+      assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+      const line = r.stdout.split("\n").find((l) => l.startsWith("BP_RESULT "))!;
+      return { specs, raw: JSON.parse(line.slice("BP_RESULT ".length)), report: parseReport(JSON.parse(line.slice("BP_RESULT ".length)), { nonce, specs: specs.length }) };
+    };
+    const { specs, report } = run(game, "bundle");
     assert.deepEqual(specs, ["tests/Course.spec.luau", "tests/Extra.spec.luau"]);
-    const file = join(tmp, "bundle.luau");
-    mkdirSync(tmp, { recursive: true });
-    writeFileSync(file, script);
-    const r = spawnSync(lune, ["run", file], { encoding: "utf8", cwd: tmp });
-    assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
-    const line = r.stdout.split("\n").find((l) => l.startsWith("BP_REPORT "));
-    const report = parseReport(JSON.parse(line!.slice("BP_REPORT ".length)))!;
-    assert.deepEqual([report.passed, report.failed, report.skipped], [2, 2, 1]);
+    assert.ok(report, "the real runner's report carries this run's nonce");
+    assert.deepEqual([report.passed, report.failed, report.skipped], [3, 2, 1]);
     assert.deepEqual(report.tests.map((t) => [t.name, t.ok, t.skipped ?? false]), [
       ["tests/Course.spec.luau > Course > moves to the next checkpoint only", true, false],
       ["tests/Course.spec.luau > Course > spaces the platforms by the gap", true, false],
       ["tests/Extra.spec.luau > extra > fails on purpose", false, false],
       ["tests/Extra.spec.luau > extra > cannot rewrite the runner's counters", false, false],
+      ["tests/Extra.spec.luau > extra > cannot turn failures into skips", true, false],
       ["tests/Extra.spec.luau > extra > skips a client script", false, true],
     ]);
     assert.match(report.tests[2].error!, /expected: 1 to be 2/);
+    // A spec that forges the whole report with an early return cannot know the nonce: refused.
+    writeFileSync(join(game, "tests/Zforge.spec.luau"), "end\ndo return { passed = 7, failed = 0, skipped = 0, specs = 3, tests = {} } end\nlocal __z = function()\n");
+    const forged = run(game, "forged");
+    assert.equal(forged.raw.passed, 7, "the forgery did run");
+    assert.equal(forged.report, undefined);
   });
 });

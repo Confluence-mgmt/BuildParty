@@ -56,7 +56,7 @@ const TASK_PATH = /^universes\/\d+\/places\/\d+(\/versions\/\d+)?\/luau-executio
 export async function runSpecsInPlace(gameDir: string, placeFile: string, o: LuauRunOptions = {}): Promise<LuauRunResult> {
   const k = keysFor(TEST_PLACE_ID, o.env);
   if (!k.on) return { status: "skipped", reason: offReason("Roblox in-place tests", k), missing: [...k.missing, ...k.invalid] };
-  const { script } = bundleSpecs(gameDir);
+  const { script, nonce, specs } = bundleSpecs(gameDir);
   const client = new OpenCloudClient({ apiKey: k.keys.apiKey, fetch: o.fetch, sleep: o.sleep });
   const deadline = Date.now() + (o.timeoutMs ?? 10 * 60_000);
   let logs: string[] = [];
@@ -79,18 +79,23 @@ export async function runSpecsInPlace(gameDir: string, placeFile: string, o: Lua
       logs = await taskLogs(client, path);
       return { status: "error", reason: `the in-place test run ${task.state === "CANCELLED" ? "was cancelled" : `failed: ${task.error?.code ?? ""} ${task.error?.message ?? ""}`.trim()}`, logs };
     }
-    const report = parseReport(task.output?.results?.[0]);
-    if (!report) return { status: "error", reason: "the in-place test run returned no report", logs: await taskLogs(client, path) };
+    const report = parseReport(task.output?.results?.[0], { nonce, specs: specs.length });
+    if (!report) return { status: "error", reason: "the in-place test run returned no report from BuildParty's runner (missing, malformed, or not signed with this run's nonce)", logs: await taskLogs(client, path) };
     return { status: report.failed > 0 ? "failed" : "passed", version, ...report, logs };
   } catch (e) {
     return { status: "error", reason: (e as Error).message, logs };
   }
 }
 
-/** The runner's report, checked field by field (it comes back from game code). */
-export function parseReport(v: unknown): { passed: number; failed: number; skipped: number; tests: InPlaceTest[] } | undefined {
+/**
+ * The runner's report, checked field by field (it comes back from a script that holds game code).
+ * With expect, it must carry this run's nonce and spec count: a spec that returns early with a
+ * forged table cannot know the nonce.
+ */
+export function parseReport(v: unknown, expect?: { nonce: string; specs: number }): { passed: number; failed: number; skipped: number; tests: InPlaceTest[] } | undefined {
   if (!v || typeof v !== "object") return undefined;
   const r = v as Record<string, unknown>;
+  if (expect && (r.nonce !== expect.nonce || r.specs !== expect.specs)) return undefined;
   const n = (x: unknown) => (typeof x === "number" && Number.isInteger(x) && x >= 0 ? x : undefined);
   const passed = n(r.passed), failed = n(r.failed), skipped = n(r.skipped) ?? 0;
   if (passed === undefined || failed === undefined) return undefined;
