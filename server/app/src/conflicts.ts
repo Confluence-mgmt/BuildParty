@@ -132,7 +132,33 @@ export class PartyConflicts {
   /** T-51c: what the last start reloaded (for logs and tests). */
   readonly reloaded = { decisions: 0, open: 0, skipped: 0 };
 
-  constructor(private readonly o: PartyConflictsOptions) {
+  private readonly base: PartyConflictsOptions;
+
+  /**
+   * The party's hooks. T-51c: once closed, a party that still runs a case
+   * (the game's queue waits for it) speaks through the party that now runs
+   * its folder (the recreated room): its card, notices, buddy questions,
+   * rework offers and Board are the new room's.
+   */
+  private get o(): PartyConflictsOptions {
+    if (!this.closed) return this.base;
+    const next = newest.get(this.key);
+    return next && next !== this ? next.base : this.base;
+  }
+
+  /** True when a closed party's folder is run by a newer, open party in this process (the room was recreated). */
+  private taken(): boolean {
+    const next = newest.get(this.key);
+    return !!next && next !== this && !next.closed;
+  }
+
+  /** The closed parties of this process that still hold one of this folder's cases. */
+  private holders(): PartyConflicts[] {
+    return [...new Set(owned.get(this.key)?.values() ?? [])].filter((h) => h !== this && h.closed);
+  }
+
+  constructor(o: PartyConflictsOptions) {
+    this.base = o;
     mkdirSync(o.dir, { recursive: true });
     this.now = o.now ?? Date.now;
     // A corrupt parked file is moved aside and logged, never a crash (T-51c).
@@ -153,12 +179,12 @@ export class PartyConflicts {
       },
       name: (id) => this.nameOf(id),
       card: (view) => this.onCard(view),
-      notice: (text) => o.notice?.(null, "info", text.slice(0, 4000), "conflict"),
+      notice: (text) => this.o.notice?.(null, "info", text.slice(0, 4000), "conflict"),
       history: (r) => this.record(r),
       offerRework: (ownerId, parked, r) => {
         if (!this.isMember(ownerId)) return;
         try {
-          o.rework?.(ownerId, parked, r);
+          this.o.rework?.(ownerId, parked, r);
         } catch (e) {
           this.log(`rework offer for ${parked.id}: ${(e as Error).message}`);
         }
@@ -198,6 +224,14 @@ export class PartyConflicts {
     if (!r.cardId || !r.undoable || r.undoneAt || r.failed) return;
     const card = this.readJournal().cases.get(r.cardId)?.card;
     if (this.resolver.adopt(r, this.parking.loadCase(r.cardId), card)) this.o.changed();
+  }
+
+  /** A closed party's final decision: this room shows its card (with Undo when it has one). */
+  private handOverCard(r: Omit<DecisionRecord, "resolution">): void {
+    if (!r.cardId || this.cards.has(r.cardId)) return;
+    const card = this.readJournal().cases.get(r.cardId)?.card;
+    if (!card) return;
+    this.onCard({ ...card, stage: r.undoneAt ? "undone" : r.by === "timeout" ? "timed-out" : "decided", decided: { pick: r.pick, by: r.by, why: r.why, decisionId: r.id, undoable: false } });
   }
 
   // ---------------------------------------------------------------- restart (T-51c)
@@ -400,7 +434,8 @@ export class PartyConflicts {
    */
   close(): void {
     this.closed = true;
-    this.waits.clear();
+    // Open questions stay open (never answered for anyone): a room recreated in this process takes them over.
+    // With no new room they just end on the case's timeout.
     // T-51c: open cases go on for the game's queue, but never keep a stopping process alive.
     this.resolver.detach();
     for (const t of this.voteTimers) t.unref();
@@ -425,6 +460,18 @@ export class PartyConflicts {
 
   /** The session's conflict cards, newest last. */
   session(): ConflictCard[] {
+    // T-51c: a case a closed party of this process still runs shows here (the room was recreated).
+    const theirs = this.closed ? [] : this.holders().flatMap((h) => h.openViews());
+    const mine = this.ownSession();
+    return theirs.length ? [...mine, ...theirs].slice(-MAX_CARDS) : mine;
+  }
+
+  /** Open cards (as the session shows them) of a closed party, for the room that took over. */
+  private openViews(): ConflictCard[] {
+    return [...this.cards.values()].filter((c) => !c.decided && c.stage !== "undone").map((c) => this.view(c));
+  }
+
+  private ownSession(): ConflictCard[] {
     const all = [...this.cards.values()];
     const open = all.filter((c) => !c.decided && c.stage !== "undone");
     const closed = all.filter((c) => c.decided || c.stage === "undone");
@@ -484,7 +531,7 @@ export class PartyConflicts {
   /** True while the member's buddy waits for their answer on a card (their next chat line may be it). */
   wants(memberId: string): boolean {
     for (const w of this.waits.values()) if (w.owners.has(memberId) || w.leader?.id === memberId) return true;
-    return false;
+    return !this.closed && this.holders().some((h) => h.wants(memberId));
   }
 
   /**
@@ -494,8 +541,14 @@ export class PartyConflicts {
    * chat never decides a clash by accident. Votes are card-only.
    */
   hear(memberId: string, text: string): boolean {
+    if (this.hearOwn(memberId, text)) return true;
+    return !this.closed && this.holders().some((h) => h.hearOwn(memberId, text));
+  }
+
+  private hearOwn(memberId: string, text: string): boolean {
     const pickOf = (card: ConflictCardView, side?: "change" | "live"): CardPick | undefined => answerOf(text, card, side);
-    for (const [cardId, w] of this.waits) {
+    // The newest open card first: that is the question the buddy asked last (spot-check of PR 89, gap B).
+    for (const [cardId, w] of [...this.waits].reverse()) {
       const card = this.cards.get(cardId);
       if (!card || card.stage === "vote") continue;
       const owner = w.owners.get(memberId);
@@ -503,13 +556,23 @@ export class PartyConflicts {
       if (!owner && !leader) continue;
       const pick = pickOf(card, owner?.side);
       if (!pick || (pick === "either" && !owner)) continue;
-      if (this.pick(memberId, cardId, pick).ok) return true;
+      if (this.pickOwn(memberId, cardId, pick).ok) return true;
     }
     return false;
   }
 
   /** A pick on a card (`conflict-pick`): an owner's answer, the leader's pick, or a vote. */
   pick(memberId: string, cardId: string, pick: CardPick): { ok: boolean; note?: string } {
+    if (this.closed) return { ok: false, note: "The party's agents are closed; the Director's pick applies at the timeout." };
+    // A card a closed party of this process still runs (the room was recreated): its questions are answered here.
+    if (!this.cards.has(cardId)) {
+      const h = this.holders().find((x) => x.cards.has(cardId));
+      if (h) return h.pickOwn(memberId, cardId, pick);
+    }
+    return this.pickOwn(memberId, cardId, pick);
+  }
+
+  private pickOwn(memberId: string, cardId: string, pick: CardPick): { ok: boolean; note?: string } {
     const card = this.cards.get(cardId);
     const w = this.waits.get(cardId);
     if (!card || card.decided || card.stage === "undone") return { ok: false, note: "That disagreement is already settled." };
@@ -548,6 +611,15 @@ export class PartyConflicts {
 
   /** One-tap Undo (`conflict-undo`): either owner, the host or the leader. */
   async undo(memberId: string, decisionId: string): Promise<{ ok: boolean; note?: string }> {
+    // A decision a closed party of this process still holds (not yet live, or mid-handover) is undone through it.
+    if (!this.closed && !this.resolver.decisions.some((d) => d.id === decisionId)) {
+      const h = this.holders().find((x) => x.resolver.decisions.some((d) => d.id === decisionId));
+      if (h) return h.undoOwn(memberId, decisionId);
+    }
+    return this.undoOwn(memberId, decisionId);
+  }
+
+  private async undoOwn(memberId: string, decisionId: string): Promise<{ ok: boolean; note?: string }> {
     const r = this.resolver.decisions.find((d) => d.id === decisionId);
     if (!r) return { ok: false, note: "That decision is too old to undo (or the server restarted). Ask your buddy for the change instead." };
     const st = this.o.board();
@@ -581,6 +653,7 @@ export class PartyConflicts {
 
   /** A member left: their open questions count as "either" (the leader's: no pick). */
   memberLeft(memberId: string): void {
+    if (!this.closed) for (const h of this.holders()) h.memberLeft(memberId);
     for (const w of this.waits.values()) {
       const o = w.owners.get(memberId);
       if (o) (w.owners.delete(memberId), o.done("either"));
@@ -591,6 +664,9 @@ export class PartyConflicts {
       }
       if (w.vote) {
         w.vote.voters = w.vote.voters.filter((m) => m !== memberId);
+        // Their vote goes too (spot-check of PR 89, gap A).
+        w.vote.picks.delete(memberId);
+        w.answered.delete(memberId);
         if (w.vote.voters.every((m) => w.vote!.picks.has(m))) w.vote.done();
       }
     }
@@ -617,7 +693,7 @@ export class PartyConflicts {
 
   private askOwner(ownerId: string, q: OwnerQuestion, signal?: AbortSignal): Promise<OwnerAnswer> {
     // Someone who left (or never joined) can't answer: they don't mind.
-    if (this.closed) return this.unanswered<OwnerAnswer>(signal, "either");
+    if (this.closed && !this.taken()) return this.unanswered<OwnerAnswer>(signal, "either");
     if (!q.cardId || !this.isMember(ownerId)) return Promise.resolve("either");
     const card = this.cards.get(q.cardId);
     const side = card?.sides.find((s) => s.taskId === q.mine.taskId && s.ownerId === ownerId)?.pick ?? (card?.sides[0]?.taskId === q.mine.taskId ? "change" : "live");
@@ -635,7 +711,7 @@ export class PartyConflicts {
   }
 
   private askLeader(leaderId: string, q: ConflictQuestion, signal?: AbortSignal): Promise<ConflictPick | undefined> {
-    if (this.closed) return this.unanswered<ConflictPick | undefined>(signal, undefined);
+    if (this.closed && !this.taken()) return this.unanswered<ConflictPick | undefined>(signal, undefined);
     if (!this.isMember(leaderId)) return Promise.resolve(undefined);
     const w = this.waitsFor(q.cardId);
     return new Promise<ConflictPick | undefined>((resolve, reject) => {
@@ -652,7 +728,7 @@ export class PartyConflicts {
 
   private vote(q: ConflictQuestion, voters: string[], signal?: AbortSignal): Promise<Record<string, ConflictPick>> {
     if (signal?.aborted) return Promise.resolve({});
-    if (this.closed) return this.unanswered<Record<string, ConflictPick>>(signal, {});
+    if (this.closed && !this.taken()) return this.unanswered<Record<string, ConflictPick>>(signal, {});
     const card = this.cards.get(q.cardId);
     const w = this.waitsFor(q.cardId);
     const left = card ? card.deadlineAt - this.now() - 1000 : 0;
@@ -691,7 +767,10 @@ export class PartyConflicts {
       this.own(r.cardId, false);
       // A closed party's late decision belongs to the party that now runs this folder.
       const next = newest.get(this.key);
-      if (this.closed && next && next !== this) next.handOver(rest);
+      if (this.closed && next && next !== this) {
+        next.handOver(rest);
+        next.handOverCard(rest);
+      }
     }
     // Old decisions leave memory (the history file keeps them); they can't be undone after that.
     const ds = this.resolver.decisions;

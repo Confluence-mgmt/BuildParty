@@ -485,7 +485,9 @@ export class DirectorResolver implements ConflictResolver {
       if (!a && !b) return nobody;
     }
 
-    // The owners disagree (or one side has nobody to agree): the party's mode decides.
+    // The owners disagree (or one side has nobody to agree): the party's mode decides, read now
+    // (the leader or the members may have changed since the case opened; spot-check of PR 89, gap A).
+    rules = this.o.party?.() ?? rules;
     if (!rules) return { pick: rec.pick, by: "director", why: `${clash} and the party has no leader or vote set up, so the Director picked (${rec.why}); one tap undoes it` };
     if (rules.mode === "leader" && rules.leaderId) {
       const leader = rules.leaderId;
@@ -598,7 +600,9 @@ export class DirectorResolver implements ConflictResolver {
 
   /** The decision is final: notice, history, and the losing owner's buddy offers a rework. */
   private announce(record: DecisionRecord, reason: string, undo: Parked | undefined): void {
-    this.o.notice?.(reason + (record.undoable ? ". One tap undoes it." : "."));
+    // The reason may already say it inside (a timeout's why does): say it once, at the end.
+    const text = record.undoable ? reason.replace(/[;,]? one tap undoes it/i, "") : reason;
+    this.o.notice?.(text + (record.undoable ? ". One tap undoes it." : "."));
     this.o.history?.(record);
     if (record.pick !== "merged" && undo?.ownerId && undo.ownerId !== "director") this.offer(undo.ownerId, undo, record);
   }

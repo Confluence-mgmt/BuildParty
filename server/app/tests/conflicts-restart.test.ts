@@ -307,3 +307,118 @@ test("closed parties leave the in-process registry (no party is kept in memory a
     clearInterval(hold);
   }
 });
+
+// ---------------------------------------------------------------- spot-check of PR 89 (gaps A, B, C and the doubled notice)
+
+function room(dir: string, timeoutMs: number, members = board().members) {
+  const said: string[] = [];
+  const notices: string[] = [];
+  const offers: string[] = [];
+  let changed = 0;
+  const st = { ...board(), members };
+  const q = fakeQueue();
+  const pc = new PartyConflicts({
+    board: () => st as never, say: (m) => void said.push(m), changed: () => void changed++, queue: () => q as never, dir, timeoutMs,
+    notice: (_m, _l, t) => void notices.push(t), rework: (o, p) => void offers.push(`${o}:${p.taskId}`),
+  });
+  return { pc, said, notices, offers, st, q, changes: () => changed };
+}
+
+test("gap C: a room closed and recreated mid-clash keeps the clash: the new room shows the card, gets the notice, the rework offer and Undo", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-t51c-recreate-"));
+  const hold = setInterval(() => undefined, 1000);
+  try {
+    const old = room(dir, 600);
+    const open = old.pc.director.resolve(kase(70));
+    await until(() => old.pc.session().some((c) => c.stage === "asking-owners" && c.waitingFor.length === 2), "open in the old room");
+    const cardId = old.pc.session()[0]!.id;
+    old.pc.close();
+    const fresh = room(dir, 600);
+    fresh.pc.resume();
+    const shown = fresh.pc.session().find((c) => c.id === cardId);
+    assert.ok(shown, "the new room shows the open card");
+    assert.deepEqual([...shown.waitingFor].sort(), ["a", "b"]);
+    assert.ok(fresh.pc.wants("a"));
+    const d = (await open).decision!;
+    await sleep(20);
+    assert.equal(d.by, "timeout");
+    assert.equal(fresh.notices.length, 1, "the notice reached the new room");
+    assert.equal(old.notices.length, 0);
+    assert.equal((fresh.notices[0]!.match(/one tap undoes it/gi) ?? []).length, 1, "said once");
+    assert.deepEqual(fresh.offers, ["b:c70"], "the rework offer goes to the new room");
+    assert.deepEqual(old.offers, []);
+    const card = fresh.pc.session().find((c) => c.id === cardId)!;
+    assert.equal(card.decided?.undoable, true);
+    assert.deepEqual(await fresh.pc.undo("b", d.id), { ok: true });
+    assert.equal(fresh.q.restored.length, 1);
+    assert.equal(fresh.pc.decisions().filter((x) => x.cardId === cardId).length, 1, "one decision");
+    fresh.pc.close();
+  } finally {
+    clearInterval(hold);
+  }
+});
+
+test("gap C: in a recreated room the friends answer the clash the closed room opened, on the card and in chat", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-t51c-recreate-answer-"));
+  const hold = setInterval(() => undefined, 1000);
+  try {
+    const old = room(dir, 5000);
+    const open = old.pc.director.resolve(kase(71));
+    await until(() => old.pc.session().some((c) => c.stage === "asking-owners" && c.waitingFor.length === 2), "open");
+    const cardId = old.pc.session()[0]!.id;
+    old.pc.close();
+    assert.equal(old.pc.pick("a", cardId, "live").ok, false, "the closed room takes no picks");
+    const fresh = room(dir, 5000);
+    assert.deepEqual(fresh.pc.pick("a", cardId, "live"), { ok: true });
+    assert.equal(fresh.pc.hear("b", "theirs"), true);
+    const d = (await open).decision!;
+    await sleep(20);
+    assert.equal(d.by, "owners");
+    assert.equal(d.pick, "live");
+    const card = fresh.pc.session().find((c) => c.id === cardId);
+    assert.equal(card?.decided?.decisionId, d.id, "the decided card shows in the new room");
+    assert.deepEqual(fresh.offers, ["b:c71"]);
+    fresh.pc.close();
+  } finally {
+    clearInterval(hold);
+  }
+});
+
+test("gap A: a member who leaves mid-vote takes their vote with them", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-t51c-left-"));
+  const r = room(dir, 5000, [...board().members, { id: "c", name: "Cy" }]);
+  const open = r.pc.director.resolve(kase(72));
+  await until(() => r.pc.session().some((c) => c.stage === "asking-owners" && c.waitingFor.length === 2), "open");
+  const id = r.pc.session()[0]!.id;
+  r.pc.pick("a", id, "live");
+  r.pc.pick("b", id, "change");
+  await until(() => r.pc.session().some((c) => c.stage === "vote"), "vote");
+  assert.ok(r.pc.pick("c", id, "change").ok);
+  r.st.members = r.st.members.filter((m) => m.id !== "c");
+  r.pc.memberLeft("c");
+  r.pc.pick("a", id, "live");
+  r.pc.pick("b", id, "change");
+  const d = (await open).decision!;
+  assert.deepEqual(d.votes, { a: "live", b: "change" }, "Cy's vote left with Cy");
+  assert.equal(d.by, "director", "a tie, not Cy's pick");
+  r.pc.close();
+});
+
+test("gap B: with two open clashes, a chat answer goes to the newest question", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-t51c-two-"));
+  const r = room(dir, 3000);
+  const first = r.pc.director.resolve(kase(73));
+  await until(() => r.pc.session().filter((c) => c.stage === "asking-owners").length === 1, "first open");
+  const second = r.pc.director.resolve({ ...kase(74), files: [{ path: "z.gd", base: b("1"), live: b("2"), change: b("5") }] });
+  await until(() => r.pc.session().filter((c) => c.stage === "asking-owners").length === 2, "second open");
+  const [older, newer] = r.pc.session();
+  assert.equal(r.pc.hear("a", "mine"), true);
+  const now = r.pc.session();
+  assert.ok(now.find((c) => c.id === newer!.id)!.waitingFor.every((m) => m !== "a"), "the newest card got the answer");
+  assert.ok(now.find((c) => c.id === older!.id)!.waitingFor.includes("a"), "the older one still waits for Ana");
+  r.pc.pick("a", older!.id, "either");
+  r.pc.pick("b", older!.id, "either");
+  r.pc.pick("b", newer!.id, "either");
+  await Promise.all([first, second]);
+  r.pc.close();
+});

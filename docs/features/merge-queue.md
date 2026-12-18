@@ -190,11 +190,12 @@ Director).
      still runs: an in-process registry per folder marks it, and the late
      decision's Undo is handed to the new party. Two parking lots on one
      folder never reuse a parked id and read each other's new entries.
-     Limit: in that recreated room the friends don't see the card of the
-     case the closed party still runs and nobody is asked again; it ends on
-     its timeout (the Director's pick, undoable) and its decided card shows
-     up when it is handed over. A real restart reopens the case and asks
-     again.
+     The recreated room takes the case over (spot-check of PR 89, gap C):
+     the closed party keeps its open questions (never answered for anyone)
+     and speaks through the new room's hooks, so the new room's session
+     shows the card, its picks, chat answers, Undo and member departures
+     reach it, and the notice, the rework offer and the decided card go to
+     the new room. With no new room the case ends on its timeout.
 4. **The queue gives up: nothing is offered.** The queue passes an
    `AbortSignal` to `resolve()` and aborts it when it stops waiting (its own
    timeout) or the change leaves the queue. The case closes at once; its
@@ -215,6 +216,12 @@ Director).
    (`server/app/src/boot.ts`), and the next start reopens the case from its
    `case-open` line. Tested in a child process with an open 60 s case
    opened by the resolver.
+
+7. **Spot-check of PR 89, small gaps.** A member who leaves mid-vote takes
+   their vote with them (gap A), and the leader and members are read again
+   when the owners can't decide; with two open clashes a chat answer goes
+   to the newest question (gap B); the timeout notice says "One tap undoes
+   it" once.
 
 ## How to test it
 
@@ -253,7 +260,8 @@ Director).
   after a decision on a copy of its folder; a kept change not yet live goes
   through the queue; lost case files and torn journal lines; no timer of the
   party's own holding the process after close; no double decision in a recreated room; closed parties
-  leave the registry).
+  leave the registry; PR 89 spot-check gaps A, B, C and the doubled
+  notice).
 
 All mocked. No live model run.
 
