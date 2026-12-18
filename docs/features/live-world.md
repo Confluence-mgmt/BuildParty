@@ -101,7 +101,7 @@ phone or desktop, while the game keeps changing under them.
 - T-26d: OWASP HTML5 Security Cheat Sheet (sandboxed iframes: never combine
   `allow-scripts` with `allow-same-origin`) and MDN's CSP `sandbox` directive
   (an opaque origin for a top-level document too); itch.io's model for HTML5
-  uploads (https://itch.io/docs/creators/html5: the game runs in an iframe
+  uploads (<https://itch.io/docs/creators/html5>: the game runs in an iframe
   served from a CDN domain apart from itch.io's own pages), which is the
   separate-domain step parked in launch.md; Godot's "Exporting for the Web"
   docs (custom HTML shells, head include and templates are preset options,
