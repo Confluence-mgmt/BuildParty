@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { PROTOCOL_VERSION, type ClientMessage } from "@buildparty/protocol";
 import type { ChatEntry } from "../lib/partyState";
+import { VoiceSlot } from "../voice/VoiceSlot";
 import { seatStyle } from "./ui";
 import { buddyMood, MOOD_LABEL, openQuestion } from "./chat/mood";
 import "./chat/chat.css";
@@ -141,9 +142,7 @@ export function ChatPanel({
           onChange={(e) => setText(e.target.value)}
         />
         <button type="submit">Send</button>
-        <button type="button" className="mic" disabled aria-label="Mic: voice later" title="Voice later">
-          🎤<span className="mic-note">voice later</span>
-        </button>
+        <VoiceSlot buddyName={buddyName} chat={chat} send={send} />
       </form>
     </div>
   );

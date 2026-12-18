@@ -6,7 +6,27 @@ on:
     branches: [main]
   # The studio workflow (T-08) starts ci on the game branch it opens a PR
   # for: a PR opened with the Actions token starts no workflows itself.
+  # T-15i: main-guard and ci-priority restart a held PR the same way, with
+  # `pr` and `sha` (the PR's fresh merge commit with main): every checkout
+  # takes inputs.sha (empty = the event's own commit), and the run counts as
+  # a pull_request run for the change filter and the docs PR check.
   workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number (T-15i restart)
+        required: false
+      sha:
+        description: merge commit to test (T-15i restart)
+        required: false
+      pr_branch:
+        description: PR head branch (T-15i restart)
+        required: false
+      pr_title:
+        description: PR title (T-15i restart)
+        required: false
+      pr_labels:
+        description: PR labels, comma-separated (T-15i restart)
+        required: false
 
 permissions:
   contents: read
@@ -31,6 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.sha }}
           # T-49c: the PR check diffs the PR merge commit against its base
           # (HEAD^1) and reads the PR's commit messages (HEAD^1..HEAD^2).
           fetch-depth: 0
@@ -45,11 +66,12 @@ jobs:
       # outside docs/ must add or change its own docs/progress/<task id>.md.
       # PR text comes in through env, never spliced into the script.
       - name: PR touches its own progress note
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' || inputs.pr
         env:
-          PR_BRANCH: ${{ github.head_ref }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          PR_BRANCH: ${{ github.head_ref || inputs.pr_branch }}
+          PR_TITLE: ${{ github.event.pull_request.title || inputs.pr_title }}
+          # yamllint disable-line rule:line-length
+          PR_LABELS: ${{ github.event.pull_request && join(github.event.pull_request.labels.*.name, ',') || inputs.pr_labels }}
         run: >-
           node scripts/docs/docs.mjs pr-check --base HEAD^1 --head HEAD^2
           --branch "$PR_BRANCH" --title "$PR_TITLE" --labels "$PR_LABELS"
@@ -60,6 +82,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -84,6 +108,8 @@ jobs:
         shard: ${{ fromJson(needs.games.outputs.shards) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -145,11 +171,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.sha }}
           fetch-depth: 2
       - id: changes
         name: Which suites this run needs
         env:
-          EVENT: ${{ github.event_name }}
+          EVENT: ${{ inputs.pr && 'pull_request' || github.event_name }}
         run: |
           if [ "$EVENT" = "pull_request" ]; then
             files=$(git diff --name-only --no-renames HEAD^1 HEAD) || files=""
@@ -178,6 +205,8 @@ jobs:
         game: ${{ fromJson(needs.games.outputs.list) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
       - uses: actions/cache@v4
         with:
           path: ~/.cache/buildparty/godot
@@ -198,6 +227,8 @@ jobs:
         game: ${{ fromJson(needs.games.outputs.list) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
       - uses: actions/cache@v4
         with:
           path: ~/.cache/buildparty/godot
@@ -224,6 +255,8 @@ jobs:
         game: ${{ fromJson(needs.games.outputs.list) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
       - uses: actions/cache@v4
         with:
           path: ~/.cache/buildparty/godot
@@ -256,6 +289,8 @@ jobs:
         game: ${{ fromJson(needs.games.outputs.list) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
       - uses: actions/cache@v4
         with:
           path: ~/.cache/buildparty/godot
@@ -330,6 +365,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -408,6 +445,8 @@ jobs:
         game: ${{ fromJson(needs.games.outputs.list) }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
       - uses: actions/cache@v4
         with:
           path: ~/.cache/buildparty/godot
@@ -444,6 +483,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
       - uses: docker/setup-buildx-action@v3
       - name: Build the image
         uses: docker/build-push-action@v6
@@ -471,6 +512,8 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -544,6 +587,8 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -635,6 +680,8 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -708,6 +755,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -753,6 +802,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.sha }}
           sparse-checkout: scripts/ci
       # T-15e: every job must succeed; a job may be skipped only when the
       # change filter (the games job) said its suite is not needed.

@@ -24,6 +24,7 @@ Last updated: [date]. Controller: [Company legal name], [address],
 | Sign-in session | a random session id (stored hashed), its expiry | to keep you signed in | 30 days, or until you sign out |
 | Guest seats | party member and host tokens (stored hashed on our side, in your browser on yours) | so you can come back to a party without an account | as long as the party exists |
 | Chats | what you say to your buddy, buddy replies, the Board (cards, votes, lanes, tasks), call-outs | this is the game-making itself | as long as the party exists [retention to decide] |
+| Voice | what you say with the mic, as text only: the transcript is stored like a typed chat. **No audio is stored.** The mic is on only while you hold or toggle it, and a red "Mic on" sign shows | so you can talk to your buddy instead of typing | transcripts as chats; audio never |
 | Game content | each game's git history: code, scenes, art, sound, its recipe (GameSoul, style bible, plan, prompts), versions, playtest notes | to build, run, version and roll back your game | until the game is deleted, plus [N] days in the trash |
 | World saves | the state of a running game world | so a world picks up where you left it | the last 10 saves per world |
 | Screenshots | playtest and call-out screenshots, gallery covers, style frames | so agents and friends can see what you mean, and to show published games | with the game |
@@ -42,6 +43,8 @@ We do not ask for your real name, birth date, address or payment details today.
 |---|---|---|
 | Anthropic (Claude) | chats, Board text, game code and recipe, screenshots sent with a task | the buddy, Director, studio workers, reviewer and safety checks run on Claude |
 | Image providers (OpenAI images or fal.ai), only when switched on | the image prompt (game style and subject) | generated game art |
+| Your browser's speech service (for example Google in Chrome, Apple in Safari), only while you use the mic | your voice while the mic is on, and the buddy's reply text when it is read aloud | the free default voice; it runs in your browser under that company's terms, and we never get the audio |
+| Voice providers (Deepgram, ElevenLabs), only when switched on | your voice clip while the mic is on, the buddy's reply text | better speech-to-text and buddy voices; clips are not kept [confirm each provider's retention setting] |
 | Hosting (Fly.io), object storage (Cloudflare R2), game servers (Edgegap), only when switched on | everything stored above, as needed to run it | running the service |
 | Error reporting (Sentry), only when switched on | error details, which may include a request id and the page | fixing crashes |
 | Discord, only if you choose "Continue with Discord" | they tell us your Discord id and name | sign-in |

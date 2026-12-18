@@ -48,6 +48,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-15f-callout-e2e-flake.md](T-15f-callout-e2e-flake.md): T-15f: fix the call-out sheet flake in the world e2e
 - [T-15g-ci-graph-red-main.md](T-15g-ci-graph-red-main.md): T-15g: fix main's red CI graph test
 - [T-15h-makefile-conflicts.md](T-15h-makefile-conflicts.md): T-15h: stop Makefile merge conflicts between PRs
+- [T-15i-main-guard.md](T-15i-main-guard.md): T-15i: guard main and give urgent CI runs every runner (incident, small)
 - [T-16-feedback.md](T-16-feedback.md): T-16: playtest feedback loop and version rollback
 - [T-17-deploy-readiness.md](T-17-deploy-readiness.md): T-17: Deploy readiness (Docker image, compose, deploy workflow)
 - [T-18-netcode.md](T-18-netcode.md): T-18: game netcode foundation (Net autoload + multiplayer smoke)
@@ -70,6 +71,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-26c-game-isolation.md](T-26c-game-isolation.md): T-26c: party game code runs isolated from the app (own uid and namespaces)
 - [T-26d-export-presets.md](T-26d-export-presets.md): T-26d: server-owned export presets and a sandboxed build origin
 - [T-26e-harness-sandbox.md](T-26e-harness-sandbox.md): T-26e: the studio harness sandbox sees only its workspace
+- [T-26g-sandbox-env-network.md](T-26g-sandbox-env-network.md): T-26g: close the sandbox's env and network holes
 - [T-27-accounts.md](T-27-accounts.md): T-27: accounts (passkeys) + claiming guest identities
 - [T-27b-deploy-safe-origin.md](T-27b-deploy-safe-origin.md): T-27b: deploy-safe origin for accounts
 - [T-28-game-store.md](T-28-game-store.md): T-28: game store (one git repo per game) + export
@@ -92,10 +94,12 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-42-legal.md](T-42-legal.md): T-42: legal and licence pages (drafts for Mike's lawyer)
 - [T-43-onboarding.md](T-43-onboarding.md): T-43: onboarding and first-run polish
 - [T-45-steam-desktop.md](T-45-steam-desktop.md): T-45: Steam-ready desktop exports (upload off until Mike's keys)
+- [T-47-real-workers.md](T-47-real-workers.md): T-47: real AI workers build the game inside a party
 - [T-48-usage-not-budget.md](T-48-usage-not-budget.md): T-48: show usage, not budget (no money talk to players)
 - [T-49-docs-rule.md](T-49-docs-rule.md): T-49: make "document everything" a repo rule
 - [T-49b-docs-indexes.md](T-49b-docs-indexes.md): T-49b: conflict-free docs indexes and a fast docs check
 - [T-49c-progress-note-gate.md](T-49c-progress-note-gate.md): T-49c: CI requires each PR's own progress note; safe link rewrite
+- [T-50-voice.md](T-50-voice.md): T-50: voice buddies
 - [T-51-lane-disagreements.md](T-51-lane-disagreements.md): T-51: lane disagreements follow the spec (owners, then leader or vote)
 - [T-51b-live-conflicts.md](T-51b-live-conflicts.md): T-51b: lane conflicts in the live party (Director + Board conflict card)
 - [T-51c-conflict-edge-cases.md](T-51c-conflict-edge-cases.md): T-51c: conflict-card edge cases (undoable default picks, ownerless sides, restart)

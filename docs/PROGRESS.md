@@ -935,6 +935,45 @@ If it is red again on the same Godot crash, it is the T-15d flaky area: open
 a flake task and do not re-run again. If it has merged, tell those four PRs'
 workers to merge main once, then only when `mergeable_state` is `dirty`.
 
+<!-- docs/progress/T-15i.md -->
+
+## T-15i: guard main and give urgent CI runs every runner
+
+### Done
+
+T-15i (T-15i PR): a red main no longer leaves the fix PR queued behind
+doomed runs. `main-guard.yml` runs the fast checks (docs, lint, test shard
+`py`) on every push to `main`; on failure, or when the full `ci` on `main`
+fails twice (one re-run of its failed jobs rules out a flake), it cancels
+every open PR's `ci` run and opens one `main-red` issue with the failing
+check and a log excerpt. When main is green again it closes the issue and
+dispatches a fresh `ci` (on the PR's new merge commit, via new `ci.yml`
+dispatch inputs) for every held PR and every PR that failed while red.
+The `priority` label (`ci-priority.yml`) cancels every other PR's run and
+restarts them when the priority PR is done. Runbook in
+`docs/features/ci.md` "Main guard and priority"; decision 0015i.
+`tests/test_main_guard.py` covers it against a fake GitHub API.
+
+### Handoff (Dec 18)
+
+- **State (06:45 UTC):** PR 116 open, auto-merge (squash) on. First run
+  failed only `test (1)`: `tests/test_ci_speed.py` flagged a docs path
+  named in `scripts/ci/ci_hold.py`; fixed in 266f56f. Label `priority`
+  exists; `main-red` and `ci-priority` labels are created on first use.
+- **Verify the first time main goes red:** the `main-guard` run on that
+  push fails, an issue "main is red: CI on open PRs is held" (label
+  `main-red`) lists the held PRs, and the PRs' `ci` runs show cancelled.
+  After the fix merges, the next `main-guard` run closes the issue with a
+  "Restarted ci on: #..." comment, and each listed PR gets a
+  `workflow_dispatch` `ci` run whose `ci` check lands on the PR head.
+- **Gotchas:** a restart run is its own concurrency group (not cancelled
+  by a later push to the PR). The cancelled run's red `ci` check stays
+  until the restart's green one replaces it. If the dispatch check does
+  not satisfy the ruleset, restart by merging main into the PR and record
+  it here. Code must not name `docs/features/...` paths (change-filter test).
+- **First step on resume:** check PR 116 merged; if not, read its failing
+  job log and fix only that.
+
 <!-- docs/progress/T-16.md -->
 
 ## T-16: playtest feedback loop and version rollback
@@ -1808,6 +1847,51 @@ Tests:
    later reader ignores the exit code); `chownTree`'s chmod in the
    supervisor's `finish` is unguarded.
 
+<!-- docs/progress/T-26g.md -->
+
+## T-26g: close the sandbox's env and network holes
+
+### Done
+
+T-26g: fixes the spot-check of PR 87/88 ([task](tasks/T-26g-sandbox-env-network.md), decision [0026g](decisions/0026g-sandbox-env-network.md), [feature page](features/game-isolation.md)). This is the sandbox that T-47's real workers run on.
+
+- **H1, root steps never see a run's env:** `unshare` and `jail.sh` now start with `jailEnv()`: the fixed `PATH=/usr/sbin:/usr/bin:/sbin:/bin` plus the run's variables renamed `BP_RUNENV_<name>`. jail.sh applies them with `env -i` only after the uid drop, inside the new root. `BASH_ENV`, `ENV`, `LD_*`, `GCONV_PATH`, `SHELLOPTS`, `BASHOPTS`, `PS4`, `BASH_XTRACEFD` and non-shell names are refused for every run (`runGodot` throws; the supervisor answers exit 126). This holds in both supervisor (uid) and userns modes.
+- **H2, game servers open no connections:** the supervisor adds an iptables and ip6tables OUTPUT rule at start that rejects everything but replies (`! --ctstate ESTABLISHED,RELATED`) from uids 61001-61257, and checks it again before every run with a network. In production `runGodot` also refuses game servers outside uid mode (a dead supervisor or `BP_SANDBOX=off` can't start a world without the lock). Replies to the `/play` proxy's connections still flow (checked locally: app to world works; world to app port and to 1.1.1.1 is refused). Without the rule, game servers are refused, unless `BP_SANDBOX_EGRESS=open` outside production. The image installs iptables, and compose adds `CAP_NET_ADMIN`.
+- **M1, real workers are never unjailed:** `runSandboxed` throws for a filesystem run it cannot jail whenever `realWorkers()` is true, whatever `requireIsolation` or `--allow-unisolated` say.
+- **M2, template link:** the sweep keeps `.local/share/godot/export_templates` only for export and import runs, and only when it points exactly at the real templates folder.
+
+Tests (the spot-check's probes made into regression tests):
+
+- **P1:** `server/sandbox/tests/env.test.ts` (userns). A `BASH_ENV` hook never runs before the jail exists. Without the fix, the same spawn writes the marker outside the jail.
+- **P2:** `env.test.ts` against the live supervisor, run in the image by `deploy/isolation-check.sh`. Spawns with `BASH_ENV` or `LD_PRELOAD` are refused and nothing starts.
+- **P3:** `tests/plan.test.ts`. A planted template link to `/data` is swept.
+- **H2:** `tests/godot/isolation.test.ts`. In uid mode the game-server probe must fail to dial the app's port and the internet. Checked locally with real Godot 4.6.3 through a root supervisor: it passes with the rule, and fails ("no connection to the app's port") with the rule removed.
+- **M1:** `server/harness/tests/isolation-cli.test.ts`.
+- **Production fallback:** `env.test.ts` checks that with `NODE_ENV=production`, a game server is refused in userns and off modes.
+- **P4** (16 escapes from inside a worker jail, all closed) stays covered by T-26e's jail tests.
+
+### Open items
+
+1. **M3, no disk quota and tmpfs memory is not counted.** A world writes under `/data`. `fileMb` caps each file but not the number of files, so one world can fill the volume that holds every party's SQLite. Each run's 512 MB `/tmp` and 64 MB `/dev/shm` are not counted by the RSS watchdog. Fix: the watchdog adds up the writable folders' size (or a loop image or XFS project quota per world), and `/tmp` gets `size=` from the run's memory cap.
+2. **L1, a failed supervisor drops production to userns mode** (`deploy/entrypoint.sh`). Fix: with `NODE_ENV=production`, accept only uid mode.
+3. **L2, `BP_SANDBOX=off` is still honoured in production** for game servers and exports (`run.ts`). Fix: refuse it in production.
+4. **L3, the supervisor checks one command path and the jail runs another** (`vet()` checks `realpath(plan.cmd)` on the host; the jail execs `plan.cmd` as given). Fix: put the resolved path into the plan before `jailArgv`.
+5. **L4, style frames are served without `nosniff`** (`server/app/src/server.ts`). Fix: add the header.
+6. **L5, chownTree and sweep could follow a folder swapped for a link** if two live runs ever share a writable tree (T-47 parallel tools could). Fix: refuse overlapping writable binds across live runs, and walk by fd with `O_NOFOLLOW|O_DIRECTORY`.
+7. **New, egress lock gaps:** userns mode (CI, dev) has no lock, because it needs root (production refuses game servers there). Abstract Unix sockets are per network namespace, so a game server could still reach a host process listening on one. A netns per world, with only its port forwarded, closes both.
+8. **New, check the egress lock on the first Fly deploy.** iptables-nft and ip6tables are proven in compose (the CI `image` job) only. If the lock fails on Fly, every world is refused: safe, but an outage. Look for "egress locked" in the supervisor's log after the first deploy.
+
+### Handoff (Dec 18)
+
+- **State:** PR 120 (branch `claude/project-thread-mmud3i`) is complete and approved by the independent reviewer after 3 rounds (the verdict is a PR comment). Auto-merge (squash) is on. When work paused at 06:45 UTC, `ci` had not yet run on the head: every earlier run was cancelled by newer pushes, none failed. A first real CI run (184a69b) failed only `sandbox-test`: the production test's regex didn't allow the older "needs isolation in production" refusal that GitHub's runner (no user namespaces) gets; fixed in the next push. Local runs passed: sandbox unit tests and real-Godot tests (userns), harness tests, `make lint docs-check`, and the uid-mode tests through a real root supervisor.
+- **Left:** a green `ci` on the head, including the `image` job. That job is the first CI run of `tests/env.test.ts` P2 against the live supervisor and of the egress lock in compose (`CAP_NET_ADMIN`, iptables in the image). After that, the open items above.
+- **Gotchas:**
+  - If `image` fails on "egress lock is not in place", the runner's Docker lacks nf_tables or `NET_ADMIN`. Read the supervisor log in the job's `dc logs` output.
+  - If `worlds-check.sh` fails, check whether a world tried an outbound connection. None should: patch downloads and tickets happen on the client side.
+  - PR 101 (T-37) also edits `server/sandbox/src/run.ts` (tools/roblox binds). If GitHub reports a conflict, merge main and keep both changes.
+  - Local uid-mode tests modify iptables. Delete the OUTPUT rule afterwards.
+- **First step on resume:** check `ci` on PR 120. If it is red, read the failing job's log (`gh api repos/Confluence-mgmt/BuildParty/actions/jobs/<id>/logs`), fix it on the branch, and push. If GitHub says the PR is `dirty`, merge main, run `make docs-fix`, and push.
+
 <!-- docs/progress/T-27.md -->
 
 ## T-27: accounts (passkeys) + claiming guest identities
@@ -2478,6 +2562,96 @@ T-45 (T-45 PR): M5 wave 3: Godot games build for the desktop and are laid out fo
   - macOS universal export needs ETC2/ASTC on.
   - Never copy `.godot`, and refuse links.
 - **First step on resume:** check that PR 102 merged. If it did not, merge `origin/main`, resolve the conflicts as above, run `make docs-fix` and `python3 -m pytest tests/`, then push.
+<!-- docs/progress/T-47.md -->
+
+## T-47: real AI workers build the game inside a party
+
+### In progress
+
+[Task](tasks/T-47-real-workers.md), decision [0047](decisions/0047-real-workers.md), feature page [AI workers in the party](features/ai-workers.md).
+
+- `BP_WORKERS` real | dry (paused when real has no key); logged at boot,
+  per party and per run; `/api/admin/health` reports `workers` and the
+  health page flags "paused".
+- Real path: `server/app/src/workers.ts` (mode, fixed-environment child,
+  per-party attempts folder), `worker-main.ts` (the child), `realtask.ts`
+  (T-05 harness with the engine adapter's gates, mutant check, demo-first
+  text, Board record). Exit 3 without worker isolation.
+- Plan lint (`server/agents/producer/src/planlint.ts`): evidence type per
+  check, Haiku rewrite once per plan, size limits 3 to 8 tasks, 4 files, 5
+  checks; Producer returns `mechanic` and `files`; party harness calls carry
+  `mechanic` and tagged checks (PR 70's two party gaps closed).
+- Mutant check (`GatePipeline` `mutantCheck`): base replay and hands-off
+  replay before the reviewer; result passed to the code-first verdict.
+- Board: Task `progress`, `changes`, `etaMin` (shared with UI-4, PR 119) and
+  `evidence`; `setTaskStatus` takes them.
+- Paused mode parks tasks with the host notice; real call-outs go through
+  the usage admission.
+- Tests (all dry): app `workers-mode`, `workers-real`; producer `planlint`;
+  gates `mutant`; board `evidence`.
+
+### Live validation
+
+Target: one live party (host plus 2 scripted friends, starter kit, 3 real
+lane tasks; success = at least 2 land live with reviewer approval). Cost
+and time go in [spend-log.md](spend-log.md).
+
+- Run 1 (harness-live `world`, run 50238491531, 06:19 UTC Dec 18): the
+  first real change did not land within the spec's 15-minute wait, and its
+  outcome never reached the job log (only the artifact, which this sandbox
+  can't download). Fix: the worker child now has a wall-clock limit (whole
+  process group killed, plain "ran out of time" outcome), and the live spec
+  echoes every `[workers]` and `[world-e2e harness]` line to the job log.
+- Run 2 (run 50241843087, head 787b5de, 06:57 UTC Dec 18): $0. The
+  worker lines now show the cause: the worker child refused in 2 s with
+  exit 3, "worker tool processes cannot be isolated here (unprivileged
+  user namespaces are not available ...)", although the job ran
+  `sysctl kernel.apparmor_restrict_unprivileged_userns=0` first. So the
+  child's `usernsWorks()` probe (`server/sandbox/src/run.ts`) fails on
+  that runner while the same sysctl works for worker-eval. The refusal is
+  correct (no unjailed real worker); the probe failure is the bug to find.
+
+### Notes for the next worker
+
+- PR 93 (T-54b) reads `attemptsDir`; until it merges the harness ignores it.
+  After it lands, add the end-to-end check that a second sprint sees the
+  first sprint's failure notes.
+- Call-out tasks have no Board evidence record yet (the call-out router
+  sets their status).
+
+### Handoff (Dec 18)
+
+Paused 06:50 UTC Dec 18 (Mike's plan usage); resumes Sunday.
+
+- **State.** PR 121 (branch `claude/project-thread-2qrizf`) has all T-47
+  code, tests and docs; auto-merge (squash) is on. Main was merged in at
+  the pause (spend-log conflict only, both rows kept); `ci` was not yet
+  green on that head when work stopped.
+- **Left.** (1) `ci` green on PR 121, so it auto-merges. (2) Live
+  validation is blocked on run 2's refusal (above). Find why
+  `usernsWorks()` fails inside the worker child on the harness-live
+  runner: compare with worker-eval (same sysctl, works); suspects are the
+  child's fixed `workerEnv()` (TMPDIR, PATH) or the jail probe needing a
+  path the child lacks. Reproduce by printing `workerIsolation()` from
+  `worker-main.ts` stderr. Then re-dispatch harness-live `world`; success
+  = at least 2 of the asked changes land live with reviewer approval. (3) After PR 93 (T-54b) lands: an e2e
+  check that a second sprint sees the first sprint's failure notes
+  (`attemptsDir`).
+- **Gotchas.** The party server must never load `realtask.ts` (it pulls
+  the gates and the Anthropic SDK, which party-e2e doesn't install):
+  `agents.ts` imports `copyFrames` from `workers.ts`; only the worker
+  child imports `realtask.ts`. The `world-live` artifact is on
+  `*.blob.core.windows.net`, which the cloud sandbox can't download, hence
+  the log echo. The live job has 60 minutes for 4 changes, so the e2e's
+  worker wall limit is 12 minutes per change. Run 1 timed out on the first
+  change with no visible reason; if run 2 shows "ran out of time", cut
+  `caps.attempts` to 1 in `server/app/tests/world-e2e/server.ts` or make
+  the worker faster before anything else. `t26d-build-origin.test.ts`
+  fails locally in this sandbox on main too (environment, not T-47).
+- **First step on resume.** `gh api repos/Confluence-mgmt/BuildParty/pulls/121`
+  (merged? else read the failing `ci` job), then
+  `gh api repos/Confluence-mgmt/BuildParty/actions/jobs/<job>/logs | grep -E "\[workers\]|\[world-e2e harness\]"`
+  for run 50241843087.
 
 <!-- docs/progress/T-48.md -->
 
@@ -2584,6 +2758,29 @@ T-49c done ([task](tasks/T-49c-progress-note-gate.md), decision
   `.claude/hooks/guard.py` still only knows `T-` (not owned by T-49c).
 - PR 80 (UI-1) also edits the docs.mjs patterns; when it merges after this,
   keep this file's `TASK_PREFIXES` version (same UI-after-T order).
+
+<!-- docs/progress/T-50.md -->
+
+## T-50: voice buddies
+
+### Done
+
+T-50 (T-50 PR): M7: voice buddies ([task](tasks/T-50-voice.md), decision [0050](decisions/0050-voice.md), [feature page](features/voice.md)). Push-to-talk in the buddy chat (hold and release, or tap to toggle; red "Mic on" sign with the live transcript), the transcript goes to the buddy as `chat-to-buddy` with `via: "voice"` (**protocol 4**, additive, older clients still parse), new buddy replies read aloud in a stable voice per buddy (name hash over the page language's voices plus pitch and rate), mute toggle remembered per device, barge-in (mic press or heard words cancel speech; the buddy never talks over an open mic), "Say it instead" in the call-out sheet fills the text box, Safari `audioSession` ambient for the silent switch, "type instead" note where recognition is missing. Default is the browser's Web Speech API (no key, $0); `server/voice/` has Deepgram (Nova-3 STT, Aura-2 TTS) and ElevenLabs Flash TTS adapters, OFF until keys, not mounted yet (routes wait for the go-hosted session). Privacy draft: voice row and processors. Tests: `app/web/tests/unit/voice.test.tsx` (34), Playwright `tests/e2e/voice.spec.ts` (phone, Chromium fake mic, scripted recognizer, recorded speech; screenshots and recording in `docs/screenshots/T-50/`), `make voice-test` (8, in `make test`). Old "voice later" placeholder assertions replaced
+
+### Voice, notes for the next worker
+
+- The mic and mute live in one component, `app/web/party/src/voice/VoiceSlot.tsx` (styles in `voice/voice.css`), placed once in `ChatPanel.tsx`. UI tasks: restyle or move that slot; the logic is in `voice/controller.ts`.
+- Current Chromium ships an unprefixed `SpeechRecognition`: a test that fakes recognition must replace both it and `webkitSpeechRecognition`, and a fake `speechSynthesis` needs a fake `SpeechSynthesisUtterance` too (the real one refuses fake voices).
+- Hosted voice (`server/voice`) is not mounted. Go-hosted session: add `GET /voice/config`, `POST /voice/stt`, `POST /voice/tts` to the party server with the member token, `ROUTES` entries in `limits.ts` (stt is `upload`, 2 MB), a usage line (T-48), and build the client with `VITE_VOICE_HOSTED=1`.
+- Merge race: with 10+ open PRs, main moved before auto-merge fired three times (each CI run takes about 50 min). A merge queue is not available on this user-owned repo; merge main only when the PR shows as conflicting.
+- Needs Mike (optional, in `docs/launch.md`): `DEEPGRAM_API_KEY` and/or `ELEVENLABS_API_KEY` (paid plan for commercial use); lawyer review of the voice lines in `docs/legal/privacy.md`.
+
+### Handoff (Dec 18)
+
+- State: PR 76 (branch `claude/project-thread-ppxeny`) holds all of T-50 plus main merged in at 4e8bb4b; auto-merge (squash) is on. The full `ci` run passed on d9d88ef; later pushes only merged main and edited docs. Locally: protocol 16/16, web unit 318, web e2e 41, `make voice-test` 8, docs and CI-speed tests pass.
+- Left: CI on the head commit, then auto-merge. If PR 115 (T-15h, Makefile suites register themselves) lands first, merge main once and register voice as `TEST_SUITES += voice-test` plus `.PHONY: voice-test` just above `voice-test:`, touching no shared line. Merge main only when GitHub shows the PR as conflicting.
+- Gotchas: after any protocol change on main run `npm run docs -w @buildparty/protocol` (stale `docs/protocol.md` fails `test (1)`); the e2e tab selector is `getByTestId("tab-buddy")`; keep both T-50 and UI-2 tests in `packages/protocol/tests/protocol.test.ts`. If UI-3 (PR 107, protocol 5) lands first, add 5 after 4 in the version list and keep T-50's test valid.
+- First step on resume: `gh api repos/Confluence-mgmt/BuildParty/pulls/76` (merged? dirty?), then fix conflicts as above, `make docs-fix`, push, and confirm auto-merge is still on.
 
 <!-- docs/progress/T-51.md -->
 

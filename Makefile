@@ -328,6 +328,15 @@ safety-live:
 	test -d server/safety/node_modules || (cd server/safety && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/safety && npm run test:live
 
+# T-50 hosted voice (server/voice): typecheck, the adapter tests against a
+# mocked Deepgram and ElevenLabs (selection by keys, limits, a voice per
+# buddy). No keys, no network. The browser side is in make web-test.
+TEST_SUITES += voice-test
+.PHONY: voice-test
+voice-test:
+	cd server/voice && npm ci --no-audit --no-fund --loglevel=error
+	cd server/voice && npm run typecheck && npm test
+
 # T-39 observability (server/obs): typecheck, unit tests (redaction of
 # secrets, tokens and emails; the Prometheus text format; JSON log lines with
 # request and party ids; the ErrorReporter against a mock Sentry; disk use;

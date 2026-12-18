@@ -62,6 +62,7 @@ import { ShotKeeper, styleFramePath, type ShotKeeperOptions } from "./shots.ts";
 import { normaliseCode, ROOM_CODE_INVITE_TTL_S, RoomCodes } from "./roomcode.ts";
 import { mountBudget } from "../../budget/src/index.ts";
 import { mountObs } from "../../obs/src/index.ts";
+import { workersMode } from "./workers.ts";
 import type { GalleryControl, GameInfo, Safety } from "../../safety/src/index.ts";
 
 export const ROOM_NAME = "party";
@@ -438,7 +439,7 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     greet: false,
     gracefullyShutdown: false,
     express: (app) => {
-      const obs = mountObs(app as never, { store, config, games, live: opts.live, room: (id) => matchMaker.getLocalRoomById(id) as PartyRoom | undefined, accountFor: (req: Request) => accounts.accountFor(req) }); // T-39: request ids, JSON logs, /metrics, /api/admin/health, ErrorReporter (server/obs)
+      const obs = mountObs(app as never, { store, config, games, live: opts.live, room: (id) => matchMaker.getLocalRoomById(id) as PartyRoom | undefined, accountFor: (req: Request) => accounts.accountFor(req), workers: () => workersMode(process.env) }); // T-39: request ids, JSON logs, /metrics, /api/admin/health, ErrorReporter (server/obs)
       const refusals = obs.registry.counter("bp_http_refused_total", "Requests the T-41 guard refused, by route class and status", ["class", "status"]);
       refused = (cls, status) => refusals.inc({ class: cls, status: String(status) });
       // T-21: call-outs carry a screenshot, so they have their own body limit (before the 16 KB parser).

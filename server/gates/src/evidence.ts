@@ -16,6 +16,8 @@ export interface EvidenceSources {
   images: string[];
   demo?: DemoReport;
   play: PlaytestReport;
+  /** T-47: the mutant check's result (only when it ran and the change reached the reviewer). */
+  mutant?: VerdictInput["mutant"];
 }
 
 /** Label and source for each reviewer image: sheets are motion (never pixel-checked), the first play shot may be the start menu. */
@@ -54,6 +56,7 @@ export function verdictInputFor(s: EvidenceSources): VerdictInput {
     findings,
     // Only the error lines the playtester extracted, never raw game output.
     errors: [...new Set([...(demo?.errors ?? []), ...play.errors])],
+    ...(s.mutant ? { mutant: s.mutant } : {}),
   };
 }
 
