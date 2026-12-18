@@ -2158,6 +2158,7 @@ after this PR merges, then its row in `docs/worker-eval-results.md`.
 - T-54b / T-54c: run `make worker-eval LABEL=<task>` (or the workflow) and
   compare with the baseline row; use `make reviewer-rejudge` for reviewer
   changes.
+
 <!-- docs/progress/T-54c.md -->
 
 ## T-54c: "code decides" reviewer, calibrated on eval data
