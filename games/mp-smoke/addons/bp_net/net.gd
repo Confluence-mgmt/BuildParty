@@ -1118,10 +1118,18 @@ func _set_banner(text: String, hide_after_s: float = -1.0, with_button := false)
 		_banner = CanvasLayer.new()
 		_banner.layer = BANNER_LAYER
 		_banner.process_mode = Node.PROCESS_MODE_ALWAYS
+		# Under the games' top HUD line, on a solid card so it reads over any world.
 		var box := PanelContainer.new()
 		box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 		box.grow_horizontal = Control.GROW_DIRECTION_BOTH
-		box.position.y = 12.0
+		box.offset_top = 56.0
+		var card := StyleBoxFlat.new()
+		card.bg_color = Color(0.07, 0.08, 0.12, 0.94)
+		card.border_color = Color(1, 1, 1, 0.18)
+		card.set_border_width_all(1)
+		card.set_corner_radius_all(8)
+		card.set_content_margin_all(12)
+		box.add_theme_stylebox_override("panel", card)
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 12)
 		_banner_label = Label.new()
