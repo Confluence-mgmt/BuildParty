@@ -576,7 +576,10 @@ test("T-20c: restart to a build that listens, then dies: not ok, rolled back, th
     const during = (n: string) => readFileSync(join(root, `${n}.log`), "utf8").slice(dyingWindow[n]![0]);
     for (const n of ["ana", "ben", "cy"]) assert.match(during(n), /Net: lost the world \(.+\); reconnecting/);
     // Who reached the dying build while it ran (the stranded case before T-20d) and followed the world back.
-    console.log(`T-20d: reached v5b while it ran: ${["ana", "ben", "cy"].filter((n) => /the world runs build v5b/.test(during(n))).join(", ") || "nobody"}`);
+    const reached = ["ana", "ben", "cy"].filter((n) => /the world runs build v5b/.test(during(n)));
+    console.log(`T-20d: reached v5b while it ran: ${reached.join(", ") || "nobody"}`);
+    // The case this test exists for: a friend followed the dying build first, and still came back.
+    assert.ok(reached.length >= 1, "nobody reached the dying build: the stranded case was not exercised");
     assert.match(notices.at(-1) ?? "", /could not go live: .*The world went back to the version before it/);
     // Stays rolled back: the host is not left crash-restarting v5b.
     await sleep(2000);

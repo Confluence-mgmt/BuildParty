@@ -17,16 +17,24 @@ games with Reload, reused the link's ticket, and gave up silently.
   connection that closes with no goodbye, or 5 missed heartbeats (2 s each),
   is a lost world. Reconnecting is on by default (`Net.auto_reconnect`).
 - **Backoff:** equal jitter (half the step fixed, half random), steps 0.5,
-  1, 2, 4, 8 s (cap), limit 60 s; first step only after an announced
-  restart. Cited: AWS "Exponential Backoff and Jitter"; Socket.IO's
+  1, 2, 4, 8 s (cap), limit 60 s; after an announced restart, 8 tries on
+  the first step, then the usual doubling (fewer than 30 ticket fetches a
+  minute, the auth limiter's per-account rate). A loss just past the limit
+  still gets one try. Cited: AWS "Exponential Backoff and Jitter"; Socket.IO's
   reconnection delay, max and randomization factor.
 - **Episode:** the backoff and the limit start over only after 10 s
   connected (`STABLE_S`). Justification (no direct source): a build that
   comes up and dies again (T-20c's case) must not reset the clock on every
   short-lived connection, or the client would loop forever.
-- **Fresh ticket before every try** (T-24e's sources), else the last
-  ticket that got in. Cited: Colyseus `reconnect()` (same session, new
-  connection, within a window).
+- **Fresh ticket before every try** (T-24e's sources). A source that gives
+  nothing skips the try, as 0024e requires. Exception to 0024e: a client
+  with no ticket source at all (native, link only) reuses the ticket of the
+  last connection that got in, to the same world URL; it is the only
+  ticket it has, and T-24e's "never reuse" was about join retries that have a
+  source. Cited for reconnecting the same member: Colyseus `reconnect()`.
+- **Heartbeat misses are unanswered pings**, not wall time, and a client
+  whose frames stopped for over 2 s counts afresh. Cited: Discord's gateway
+  (a heartbeat with no ACK since the last one means a zombied connection).
 - **Goodbye before an intended close:** `_bye(reason)` RPC, then close 0.3 s
   later. A client that got a goodbye never reconnects. Cited: Socket.IO
   (`io server disconnect` is not retried). The 0.3 s delay is ours: Godot's
@@ -40,7 +48,8 @@ games with Reload, reused the link's ticket, and gave up silently.
   drop the old peer before dialing. Justification: the new world spawns
   heroes under new peer ids, and leftovers would be ghosts; dropping the
   peer first keeps T-20c's closing-peer budget.
-- **Reload hands over:** its own loop runs only when Net's is off; a client
+- **Reload hands over:** its own lost-server loop no longer runs for a lost
+  world (Net's does), only when Net's is off or a first join fails; a client
   without the new base's build keeps reconnecting (`Net.reconnect`), and one
   that moved to it joins in keep-trying mode (`--reconnect`, or the page's
   `bp-reconnect` sessionStorage flag). No change to T-20c's restart or

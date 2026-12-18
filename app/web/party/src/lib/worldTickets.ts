@@ -127,15 +127,16 @@ export function announceWorldBack(partyId: string, o: { win?: Window; Channel?: 
 
 /**
  * Announces the world back once per comeback, as the party's `game` message
- * changes. The page's first game message is not a comeback: a game that
- * opens then joins on its own.
+ * changes. The page's first game message is not a comeback (also after an
+ * empty first render): a game that opens then joins on its own.
  */
 export function useWorldBackHint(partyId: string, game: PartyGame | undefined, announce: (partyId: string) => void = (p) => announceWorldBack(p)): void {
   const prev = useRef<{ game: PartyGame | undefined } | undefined>(undefined);
   useEffect(() => {
     const before = prev.current;
     prev.current = { game };
-    if (before && worldIsBack(before.game, game)) announce(partyId);
+    // Only a world this page saw before (running or not) can come back.
+    if (before?.game && worldIsBack(before.game, game)) announce(partyId);
     // announce is a stable default in the page; tests pass their own.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [partyId, game]);

@@ -222,10 +222,33 @@ func test_reconnect_delay_is_equal_jitter_within_half_to_full_step() -> void:
 		assert_true(mid > step / 2.0 and mid < step, "attempt %d: %f" % [attempt, mid])
 
 
-func test_reconnect_delay_after_an_announced_restart_stays_on_the_first_step() -> void:
-	for attempt in [0, 3, 10]:
+func test_reconnect_delay_after_an_announced_restart_starts_fast_then_backs_off() -> void:
+	for attempt in range(U.ANNOUNCED_FAST_TRIES):
 		var d := U.reconnect_delay(attempt, 1.0, true)
-		assert_true(d <= U.RECONNECT_FIRST_S and d >= U.RECONNECT_FIRST_S / 2.0, str(d))
+		assert_true(d <= U.RECONNECT_FIRST_S and d >= U.RECONNECT_FIRST_S / 2.0, "try %d: %f" % [attempt, d])
+	# Then the normal doubling: a restart that never comes back is not hammered.
+	var later: Array = []
+	for attempt in range(U.ANNOUNCED_FAST_TRIES, U.ANNOUNCED_FAST_TRIES + 5):
+		later.append(U.reconnect_delay(attempt, 1.0, true))
+	assert_eq(later, [0.5, 1.0, 2.0, 4.0, 8.0])
+
+
+func test_an_announced_restart_stays_under_the_ticket_limit() -> void:
+	# Every try fetches a ticket (auth class: 30 a minute per account, burst 15).
+	var t := 0.0
+	var tries := 0
+	while true:
+		t += U.reconnect_delay(tries, 0.0, true)  # the shortest waits
+		if t > U.RECONNECT_LIMIT_S:
+			break
+		tries += 1
+	assert_true(tries <= 30, "%d tries in %d s" % [tries, U.RECONNECT_LIMIT_S])
+	var burst := 0
+	t = 0.0
+	while t <= 10.0:
+		t += U.reconnect_delay(burst, 0.0, true)
+		burst += 1
+	assert_true(burst <= 15, "%d tries in the first 10 s" % burst)
 
 
 func test_reconnect_delay_clamps_a_bad_random() -> void:

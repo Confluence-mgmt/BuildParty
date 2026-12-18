@@ -183,6 +183,22 @@ test("world crash and restart: both friends are back on their own, as the same m
   await until("both gone", () => manager.view(PARTY)?.players === 0, 20_000);
 });
 
+test("a client whose frames stop for 12 s (a background tab) keeps its healthy world", { timeout: 180_000 }, async () => {
+  const gus = client("m-gus");
+  await until("Gus in the world", () => inWorld(gus, ["m-gus"]), 60_000).catch(explain([gus]));
+  const me = gus.state()!.state!.me;
+  // A paused process sends no pings; the world answered every one it got.
+  gus.proc.kill("SIGSTOP");
+  await sleep(12_000);
+  gus.proc.kill("SIGCONT");
+  await sleep(6000);
+  assert.doesNotMatch(gus.log(), /lost the world|reconnect try/, "no heartbeat false positive");
+  assert.ok(inWorld(gus, ["m-gus"]));
+  assert.equal(gus.state()!.state!.me, me, "the same connection (same peer id)");
+  gus.proc.kill("SIGKILL");
+  await until("Gus gone", () => manager.view(PARTY)?.players === 0, 20_000);
+});
+
 test("an expired ticket during the retry: refused, then a fresh ticket gets back in", { timeout: 180_000 }, async () => {
   const cy = client("m-cy");
   await until("Cy in the world", () => inWorld(cy, ["m-cy"]), 60_000).catch(explain([cy]));
@@ -213,6 +229,7 @@ test("a kick (the same member joins again elsewhere) does not reconnect the old 
   assert.doesNotMatch(first.log(), /reconnecting/, "a kicked window never reconnects (it would kick the other one back)");
   assert.equal(first.state()?.online, false);
   assert.equal(first.state()?.net?.phase, "left");
+  assert.equal(first.state()?.net?.text, "You are playing in another window", "the old window says why, with Play here");
   assert.ok(inWorld(second, ["m-dee"]), "the second window keeps playing");
   assert.equal(manager.view(PARTY)?.players, 1);
   assert.equal(count(worldLog(), /member m-dee joined again/), 1, "exactly one replacement, no ping-pong");

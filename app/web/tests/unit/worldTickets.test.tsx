@@ -191,5 +191,14 @@ describe("T-20d world back hint", () => {
     const announce = vi.fn();
     renderHook(() => useWorldBackHint("p1", game(), announce));
     expect(announce).not.toHaveBeenCalled();
+ 
+    // A page whose first render had no game yet: its first game message is not a comeback either.
+    const later = vi.fn();
+    const { rerender } = renderHook(({ g }) => useWorldBackHint("p1", g, later), { initialProps: { g: undefined as PartyGame | undefined } });
+    rerender({ g: game() });
+    expect(later).not.toHaveBeenCalled();
+    rerender({ g: game({ status: "crashed" }) });
+    rerender({ g: game() });
+    expect(later).toHaveBeenCalledTimes(1);
   });
 });

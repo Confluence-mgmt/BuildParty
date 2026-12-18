@@ -43,26 +43,36 @@ host's crash restart, a restart path, or T-20c's rollback of a build that
 listened and then died. The game client's `Net` autoload
 (`games/_shared/net/net.gd`, synced to every kit) does it:
 
-- **Lost** means the connection closed without a goodbye, or the server
-  missed 5 heartbeats in a row (the client asks every 2 s; `_ping`/`_pong`
-  on the Net autoload, counted only once the server has answered one). A
+- **Lost** means the connection closed without a goodbye, or 5 heartbeats
+  in a row went unanswered (the client asks every 2 s; `_ping`/`_pong` on the
+  Net autoload, counted only once the server has answered one). Misses are
+  pings sent and not answered, not wall time: a client whose own frames
+  stopped (a background tab, a locked phone) starts counting afresh. A
   deliberate `Net.leave()` is not lost, and neither is a connection the
   server ends on purpose: `Net.kick()`, a second connection for the same
   member (`replaced by a new connection`) and a server `leave()` send the
   goodbye RPC `_bye(reason)` first and close 0.3 s later (the server's peer
   is still polled meanwhile), so it arrives on its own. Without that goodbye, an old tab would reconnect and kick the new
-  one back, forever.
+  one back, over and over until the time limit. The old window then says
+  "You are playing in another window" with a "Play here" button.
 - **Backoff with jitter.** Tries wait half a step plus a random part of the
   other half (equal jitter), the step doubling 0.5, 1, 2, 4 s and then 8 s at
   most (`NetUtil.reconnect_delay`), for up to 60 s
   (`NetUtil.RECONNECT_LIMIT_S`; `--reconnect-limit=S` in tests only). A
   restart the world announced (Reload's `_restarting` calls
-  `Net.expect_restart()`) stays on the first step: it is due back in seconds.
+  `Net.expect_restart()`) starts with 8 tries on the first step (it is due
+  back in seconds), then doubles as usual, so a restart that never comes
+  back stays under the ticket route's limit (30 a minute per account).
+  A loss just past the limit (the world had come back meanwhile) still
+  gets one try.
   The backoff starts over only after 10 s connected (`Net.STABLE_S`), so a
   build that comes up and dies again keeps the same tries and limit.
 - **A fresh ticket before every try**, from T-24e's sources (the party page
   over `postMessage` / BroadcastChannel `bp-ticket`, or `--ticket-from` on
-  desktop). With no source, the ticket of the last connection that got in.
+  desktop). A source that gives nothing (the party page closed) skips that
+  try: tickets are never reused where fresh ones are the rule (0024e). With
+  no source at all (a native client with only its link), the ticket of the
+  last connection that got in.
   An expired one is turned away by the /play proxy and the next try fetches
   again. The client reconnects to whatever the world runs now.
 - **"Reconnect now" hint.** The party page watches its `game` message

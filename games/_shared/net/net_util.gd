@@ -452,11 +452,20 @@ static func reconnect_step(attempt: int) -> float:
 	return minf(RECONNECT_CAP_S, RECONNECT_FIRST_S * pow(2.0, clampi(attempt, 0, 16)))
 
 
+## After a restart the world announced, this many tries stay on the first
+## step (about 2 to 4 s: a healthy restart is back by then), then the normal
+## doubling starts, so a restart that never comes back does not hammer the
+## ticket route and the /play limits.
+const ANNOUNCED_FAST_TRIES := 8
+
+
 ## The wait before try `attempt`: half the step plus `random01` (0..1) of the
 ## other half. `announced`: the world said it restarts (Reload's _restarting),
-## so it is expected back soon: stay on the first step.
+## so the first ANNOUNCED_FAST_TRIES stay on the first step.
 static func reconnect_delay(attempt: int, random01: float, announced := false) -> float:
-	var step := RECONNECT_FIRST_S if announced else reconnect_step(attempt)
+	var step := reconnect_step(attempt)
+	if announced:
+		step = RECONNECT_FIRST_S if attempt < ANNOUNCED_FAST_TRIES else reconnect_step(attempt - ANNOUNCED_FAST_TRIES)
 	return step / 2.0 + step / 2.0 * clampf(random01, 0.0, 1.0)
 
 

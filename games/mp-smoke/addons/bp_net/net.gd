@@ -53,6 +53,9 @@ const BANNER_LAYER := 129
 const TEXT_RECONNECTING := "Reconnecting…"
 const TEXT_BACK := "Back in the world"
 const TEXT_DOWN := "The world is down. Rejoin from the party"
+const TEXT_REPLACED := "You are playing in another window"
+## The goodbye reason when a newer connection of the same member takes the seat.
+const REPLACED := "replaced by a new connection"
 ## T-20d: the sessionStorage key a page sets before it moves to another build
 ## (Reload's restart path), so the new page's first join keeps trying.
 const RECONNECT_FLAG := "bp-reconnect"
@@ -141,6 +144,13 @@ var _announced := false
 var _connected_ms := -1
 var _ping_at := -1
 var _heard_ms := -1
+## Heartbeats sent and not answered yet (a pong resets it).
+var _unanswered := 0
+## The last frame's time: a client whose frames stopped (a background tab, a
+## locked phone) restarts its heartbeat count instead of calling the world lost.
+var _last_frame_ms := -1
+## Tries since the last loss: past the limit, a fresh loss still gets one.
+var _tries_since_loss := 0
 ## The server answered a heartbeat on this connection (only then are misses counted).
 var _heartbeat_ok := false
 ## Why the server said goodbye ("" = it did not).
@@ -199,6 +209,7 @@ func wants_server() -> bool:
 func start_server(port: int = NetUtil.DEFAULT_PORT, token: String = "",
 		max_players: int = NetUtil.DEFAULT_MAX_PLAYERS, bind_address: String = "") -> Error:
 	leave()
+	_close_parked_peer()  # its port must be free again
 	var bind := bind_address
 	if bind.is_empty():
 		bind = String(cli.get("bind", NetUtil.DEFAULT_BIND))
@@ -639,11 +650,11 @@ func _replace(old: int, by: int, member: String) -> void:
 	print("Net: member %s joined again as peer %d; peer %d dropped" % [member, by, old])
 	if _players.has(old):
 		# T-20d: a goodbye first, so the old window does not reconnect and kick this one back.
-		_say_bye(old, "replaced by a new connection")
+		_say_bye(old, REPLACED)
 		_remove_player(old)
-		_refuse(old, "replaced by a new connection", true)
+		_refuse(old, REPLACED, true)
 		return
-	_refuse(old, "replaced by a new connection")
+	_refuse(old, REPLACED)
 
 
 func _seats_taken() -> int:
@@ -738,6 +749,7 @@ func _on_connected_to_server() -> void:
 	_connected_ms = now
 	_heard_ms = now
 	_ping_at = now
+	_unanswered = 0
 	_heartbeat_ok = false
 	_attempt_open = false
 	_try_at = -1
@@ -767,7 +779,11 @@ func _on_server_disconnected() -> void:
 		_mode = "none"
 		_phase = "left" if not _bye_reason.is_empty() else "none"
 		_end_episode()
-		_set_banner("")
+		# A newer window of this member took the seat: say so, with a way back here.
+		if _bye_reason == REPLACED:
+			_set_banner(TEXT_REPLACED, -1.0, true, "Play here")
+		else:
+			_set_banner("")
 		disconnected.emit()
 	else:
 		_fail("refused")
@@ -888,6 +904,7 @@ func _lost(why: String, down_text: String = "") -> void:
 	if _mode != "client" or _was_connected:
 		return  # left, or joined again, in the meantime
 	print("Net: lost the world (%s); reconnecting" % why)
+	_tries_since_loss = 0
 	_drop_peer()
 	_free_spawned()
 	if _episode_ms < 0 or Time.get_ticks_msec() - _connected_ms >= int(STABLE_S * 1000.0):
@@ -902,6 +919,7 @@ func _lost(why: String, down_text: String = "") -> void:
 func _start_episode() -> void:
 	_episode_ms = Time.get_ticks_msec()
 	_tries = 0
+	_tries_since_loss = 0
 	_announced = _restart_expected
 	_restart_expected = false
 	_down_text = TEXT_DOWN
@@ -920,10 +938,14 @@ func _schedule_next() -> void:
 	var now := Time.get_ticks_msec()
 	var limit_ms := int(NetUtil.reconnect_limit(cli.get("extra", {})) * 1000.0)
 	var left_ms := limit_ms - (now - _episode_ms)
+	var wait_ms := int(NetUtil.reconnect_delay(_tries, randf(), _announced) * 1000.0)
 	if left_ms <= 0:
-		_give_up()
-		return
-	var wait_ms := mini(int(NetUtil.reconnect_delay(_tries, randf(), _announced) * 1000.0), left_ms)
+		if _tries_since_loss > 0:
+			_give_up()
+			return
+		# Lost again just past the limit (it had come back meanwhile): one more try.
+	else:
+		wait_ms = mini(wait_ms, left_ms)
 	_try_at = now + wait_ms
 	_phase = "reconnecting"
 	_set_banner(TEXT_RECONNECTING)
@@ -933,6 +955,7 @@ func _schedule_next() -> void:
 func _try_reconnect() -> void:
 	_try_at = -1
 	_tries += 1
+	_tries_since_loss += 1
 	print("Net: reconnect try %d" % _tries)
 	_phase = "reconnecting"
 	_set_banner(TEXT_RECONNECTING)
@@ -945,7 +968,15 @@ func _try_reconnect() -> void:
 	var url := _join_url
 	if not fresh.is_empty():
 		url = NetUtil.url_with_ticket(url, fresh)
+	elif _has_ticket_source():
+		# A ticket source that gave nothing (the party page closed, or busy):
+		# never reuse an old ticket where fresh ones are the rule (0024e). Wait for the next try.
+		print("Net: no fresh ticket for try %d" % _tries)
+		_schedule_next()
+		return
 	elif not _last_ticket.is_empty():
+		# No ticket source at all (a native client with only its link): the
+		# ticket of the last connection that got in (0020d).
 		url = NetUtil.url_with_ticket(url, _last_ticket)
 	# The old peer is fully gone before the new one dials (T-20c's closing-peer budget).
 	_drop_peer()
@@ -993,6 +1024,8 @@ func _close_parked_peer() -> void:
 
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
+	var paused := _last_frame_ms >= 0 and now - _last_frame_ms > int(HEARTBEAT_S * 1000.0)
+	_last_frame_ms = now
 	if _parked_peer != null:
 		if now >= _parked_until:
 			_close_parked_peer()
@@ -1003,7 +1036,7 @@ func _process(_delta: float) -> void:
 	if _mode != "client":
 		return
 	if _try_at >= 0 and now >= _try_at:
-		if now - _episode_ms >= int(NetUtil.reconnect_limit(cli.get("extra", {})) * 1000.0):
+		if now - _episode_ms >= int(NetUtil.reconnect_limit(cli.get("extra", {})) * 1000.0) and _tries_since_loss > 0:
 			_give_up()
 		else:
 			_try_reconnect()
@@ -1013,12 +1046,32 @@ func _process(_delta: float) -> void:
 	if _episode_ms >= 0 and now - _connected_ms >= int(STABLE_S * 1000.0):
 		_end_episode()  # stayed back: the next loss starts over
 		_tries = 0
+	if paused:
+		# This client's own frames stopped (a background tab, a locked phone):
+		# its pings were never sent, so nothing was missed. Count afresh.
+		_unanswered = 0
+		_ping_at = now
 	if now >= _ping_at:
 		_ping_at = now + int(HEARTBEAT_S * 1000.0)
+		# Missed heartbeats are pings sent and never answered, not wall time.
+		if _heartbeat_ok and _unanswered >= HEARTBEAT_MISSES:
+			_heartbeat_lost()
+			return
+		_unanswered += 1
 		_ping.rpc_id(1)
-	if _heartbeat_ok and now - _heard_ms > int(HEARTBEAT_S * HEARTBEAT_MISSES * 1000.0):
-		_was_connected = false
-		_lost.call_deferred("no heartbeat for %d s" % int(HEARTBEAT_S * HEARTBEAT_MISSES))
+
+
+func _heartbeat_lost() -> void:
+	var why := "no heartbeat answered for %d s" % int(HEARTBEAT_S * HEARTBEAT_MISSES)
+	_was_connected = false
+	if auto_reconnect:
+		_lost.call_deferred(why)
+		return
+	print("Net: lost the world (%s)" % why)
+	_drop_peer()
+	_mode = "none"
+	_phase = "none"
+	disconnected.emit()
 
 
 @rpc("any_peer", "call_remote", "unreliable")
@@ -1031,6 +1084,7 @@ func _ping() -> void:
 func _pong() -> void:
 	if _mode == "client":
 		_heard_ms = Time.get_ticks_msec()
+		_unanswered = 0
 		_heartbeat_ok = true
 
 
@@ -1103,7 +1157,7 @@ func _on_world_back(args: Array) -> void:
 
 # --- banner -------------------------------------------------------------------------
 
-func _set_banner(text: String, hide_after_s: float = -1.0, with_button := false) -> void:
+func _set_banner(text: String, hide_after_s: float = -1.0, with_button := false, button_text := "Rejoin") -> void:
 	_banner_text = text
 	_banner_hide_at = Time.get_ticks_msec() + int(hide_after_s * 1000.0) if hide_after_s > 0.0 else -1
 	if not show_banner or _mode == "server" or DisplayServer.get_name() == "headless":
@@ -1142,5 +1196,6 @@ func _set_banner(text: String, hide_after_s: float = -1.0, with_button := false)
 		_banner.add_child(box)
 		add_child(_banner)
 	_banner_label.text = text
+	_banner_button.text = button_text
 	_banner_button.visible = with_button
 	_banner.visible = true
