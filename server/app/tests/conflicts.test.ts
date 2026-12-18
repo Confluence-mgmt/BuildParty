@@ -361,6 +361,8 @@ test("closing the party's agents mid-case decides nothing for the friends: the c
     live: { id: `l${i}`, laneId: "y", ownerId: "a", title: "Faster" },
     files: [{ path: "p.gd", base: b("1"), live: b("2"), change: b("3") }],
   });
+  // T-51c: close unrefs the case timers (a stopping server never waits on them); this test keeps its own loop alive.
+  const hold = setInterval(() => undefined, 1000);
   const open = pc.director.resolve(kase(1));
   await until(() => pc.session().some((c) => c.stage === "asking-owners" && c.waitingFor.length === 2), "both owners asked");
   pc.close();
@@ -372,6 +374,7 @@ test("closing the party's agents mid-case decides nothing for the friends: the c
     assert.equal(r.decision?.undoable, true);
   }
   assert.ok(!pc.decisions().some((d) => d.by === "owners" || d.by === "vote"));
+  clearInterval(hold);
 });
 
 test("a vote whose case already closed ends at once with no votes", async () => {

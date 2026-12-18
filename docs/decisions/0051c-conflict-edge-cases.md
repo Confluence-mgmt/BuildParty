@@ -40,8 +40,13 @@ parked file, and could offer two reworks for a late "keep live" decision.
   party's first build) up to 10 minutes; any outcome but live or a new
   case's loss is "failed", which parks the change for its owner, because
   after a restart no worker holds it any more.
-- **The undo window is the same before and after a restart** (20
-  decisions); leaving it rewrites the record as not undoable.
+- **A dropped Undo stays dropped across a restart:** leaving the
+  20-decision window rewrites the record as not undoable; reload adopts
+  only undoable decisions among the newest 20 records.
+- **One owner per case in a process.** A room recreated in the same process
+  makes a new party on the same folder while the closed one's case still
+  runs; a per-folder registry keeps the new party from reopening it, and
+  the late decision is handed over. Parked ids are never reused across lots.
 - **Corrupt files are moved aside, not deleted.** Justification: a torn
   file may still hold a friend's work worth recovering by hand; deleting
   loses it and throwing takes the party's resolver down.

@@ -179,10 +179,17 @@ Director).
      queue in time) records it as failed and parks the change for its owner
      with one rework offer;
    - a case whose saved files are gone is closed in the journal and logged;
-   - the same window as in memory: only the newest 20 decisions may be
-     undone. When a decision leaves the window its record is rewritten with
-     `undoable: false`, so a restart does not bring its Undo back, and saved
-     case files of decisions outside the window are dropped.
+   - only undoable decisions among the newest 20 records come back. When a
+     decision's Undo is dropped in memory (older than the party's last 20)
+     its record is rewritten with `undoable: false`, so a restart never
+     brings it back; saved case files outside the window are dropped. After
+     a restart the in-memory count starts again from the adopted ones, so a
+     reloaded decision may keep its Undo a little longer than it would have.
+   - a party recreated in the same process (its room was disposed and made
+     again) on the same folder does not reopen a case the closed party
+     still runs: an in-process registry per folder marks it, and the late
+     decision's Undo is handed to the new party. Two parking lots on one
+     folder never reuse a parked id and read each other's new entries.
 4. **The queue gives up: nothing is offered.** The queue passes an
    `AbortSignal` to `resolve()` and aborts it when it stops waiting (its own
    timeout) or the change leaves the queue. The case closes at once; its
@@ -193,14 +200,16 @@ Director).
 5. **A corrupt parking file** (a torn write) is moved aside as
    `<name>.corrupt-<time>` and logged; the lot loads the rest and the
    resolver keeps working. A corrupt saved case is skipped the same way.
-6. **Closing never holds the process.** Closing the party's agents drops
-   every question and unrefs every open case's deadline, prep and vote
-   timers (`DirectorResolver.detach`). An open case still ends on its
-   timeout if the process lives on, because the game's queue outlives a
-   party's agents and waits for it (T-51b). A server that stops exits at
-   once instead of waiting up to 3 minutes, and the restart reopens the
-   case from its `case-open` line. Tested in a child process with an open
-   60 s case.
+6. **Closing a party never holds the process with its own timers.**
+   Closing the party's agents drops every question and unrefs every open
+   case's deadline, prep and vote timers (`DirectorResolver.detach`,
+   `refTimers()`). An open case still ends on its timeout while the process
+   lives, because the game's queue outlives a party's agents and waits for
+   it (T-51b). The queue's own wait for the Director (at least 15 min) stays
+   ref'd until `games.close`; a signal stop exits through `process.exit`
+   (`server/app/src/boot.ts`), and the next start reopens the case from its
+   `case-open` line. Tested in a child process with an open 60 s case
+   opened by the resolver.
 
 ## How to test it
 

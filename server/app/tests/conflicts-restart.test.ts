@@ -105,9 +105,11 @@ test("restart with a decision whose kept change was not live yet: it goes throug
   assert.equal(kept.pick, "change");
   assert.ok(before.resolver.isPending(kept.id));
   assert.equal(before.decisions().length, 0, "not final before it is live");
-  // The server stops before the queue says it went live.
+  // The server stops before the queue says it went live (a new process: a copy of the folder).
   const q = fakeQueue();
-  const after = new PartyConflicts({ board: () => gone() as never, say: () => undefined, changed: () => undefined, queue: () => q as never, dir, timeoutMs: 5000, recommender });
+  const copy = mkdtempSync(join(tmpdir(), "bp-t51c-pending-copy-"));
+  cpSync(dir, copy, { recursive: true });
+  const after = new PartyConflicts({ board: () => gone() as never, say: () => undefined, changed: () => undefined, queue: () => q as never, dir: copy, timeoutMs: 5000, recommender });
   assert.equal(after.reloaded.open, 1);
   after.resume();
   await until(() => after.decisions().length === 1, "final once the queue put it live");
@@ -126,7 +128,9 @@ test("restart with a decision whose kept change was not live yet: it goes throug
   const dir2 = mkdtempSync(join(tmpdir(), "bp-t51c-pending2-"));
   const b2 = new PartyConflicts({ board: () => gone() as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir: dir2, timeoutMs: 5000, recommender });
   await b2.director.resolve(kase(4));
-  const a2 = new PartyConflicts({ board: () => gone() as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir: dir2, timeoutMs: 5000, recommender, queueWaitMs: 0 });
+  const copy2 = mkdtempSync(join(tmpdir(), "bp-t51c-pending2-copy-"));
+  cpSync(dir2, copy2, { recursive: true });
+  const a2 = new PartyConflicts({ board: () => gone() as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir: copy2, timeoutMs: 5000, recommender, queueWaitMs: 0 });
   a2.resume();
   await until(() => a2.decisions().length === 1, "recorded");
   assert.match(a2.decisions()[0]!.why, /did not go live/);
@@ -175,11 +179,13 @@ test("restart before the game's queue exists (it is made on the party's first bu
   const gone = () => ({ ...board(), party: { ...board().party, gameSlug: "g1" }, members: [{ id: "h", name: "Hal" }] });
   const before = new PartyConflicts({ board: () => gone() as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir, timeoutMs: 5000, recommender });
   await before.director.resolve(kase(7));
+  const copy = mkdtempSync(join(tmpdir(), "bp-t51c-lazy-copy-"));
+  cpSync(dir, copy, { recursive: true });
   // The real wiring: the party reads the game's queue from the registry, which has none yet.
   const q = fakeQueue();
   const made = new Map<string, unknown>();
   const queues = { has: (g: string) => made.has(g), get: (g: string) => made.get(g) as never };
-  const after = partyConflicts({ partyId: "p", models: "none", board: () => gone() as never, say: () => undefined, changed: () => undefined, queues, dir, timeoutMs: 5000 });
+  const after = partyConflicts({ partyId: "p", models: "none", board: () => gone() as never, say: () => undefined, changed: () => undefined, queues, dir: copy, timeoutMs: 5000 });
   after.resume();
   await sleep(150);
   assert.equal(after.decisions().length, 0, "still waiting for the queue, not failed");
@@ -196,9 +202,11 @@ test("restart: a kept change the queue sends back to a worker (gone after the re
   const gone = () => ({ ...board(), members: [{ id: "h", name: "Hal" }, { id: "b", name: "Ben" }] });
   const before = new PartyConflicts({ board: () => gone() as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir, timeoutMs: 40, recommender });
   await before.director.resolve(kase(8));
+  const copy = mkdtempSync(join(tmpdir(), "bp-t51c-rework-copy-"));
+  cpSync(dir, copy, { recursive: true });
   const rework: Outcome = { status: "rework", reason: "p.gd changed since", newBase: "m3", files: ["p.gd"] };
   const offers: string[] = [];
-  const after = new PartyConflicts({ board: () => gone() as never, say: () => undefined, changed: () => undefined, queue: () => ({ restore: async () => rework }) as never, dir, timeoutMs: 40, recommender, rework: (o, p) => void offers.push(`${o}:${p.taskId}`) });
+  const after = new PartyConflicts({ board: () => gone() as never, say: () => undefined, changed: () => undefined, queue: () => ({ restore: async () => rework }) as never, dir: copy, timeoutMs: 40, recommender, rework: (o, p) => void offers.push(`${o}:${p.taskId}`) });
   after.resume();
   await until(() => after.decisions().length === 1, "recorded");
   const d = after.decisions()[0]!;
@@ -252,4 +260,30 @@ setTimeout(() => {
   // The journal still has the open case, so a restart reopens it.
   assert.match(readFileSync(join(dir, "child", "decisions.jsonl"), "utf8"), /"case-open"/);
   assert.doesNotMatch(readFileSync(join(dir, "child", "decisions.jsonl"), "utf8"), /"case-decided"/);
+});
+
+test("a party recreated in the same process (same folder) does not reopen a case the closed one still runs: one decision, Undo handed over", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-t51c-same-"));
+  // The closed party's case ends on its own timeout (the game's queue still waits for it); keep this test's loop alive.
+  const hold = setInterval(() => undefined, 1000);
+  try {
+    const before = new PartyConflicts({ board: () => board() as never, say: () => undefined, changed: () => undefined, queue: () => undefined, dir, timeoutMs: 500 });
+    const open = before.director.resolve(kase(50));
+    await until(() => before.session().some((c) => c.stage === "asking-owners"), "open");
+    const cardId = before.session()[0]!.id;
+    before.close();
+    const said: string[] = [];
+    const after = new PartyConflicts({ board: () => board() as never, say: (m) => void said.push(m), changed: () => undefined, queue: () => fakeQueue() as never, dir, timeoutMs: 500 });
+    assert.equal(after.reloaded.open, 0, "not reopened");
+    after.resume();
+    const d = (await open).decision!;
+    await sleep(20);
+    assert.deepEqual(said, [], "nobody asked twice");
+    assert.equal(after.decisions().filter((x) => x.cardId === cardId).length, 1, "exactly one decision for the card");
+    assert.ok(after.resolver.decisions.some((x) => x.id === d.id), "its Undo was handed to the new party");
+    assert.deepEqual(await after.undo("a", d.id), { ok: true });
+    after.close();
+  } finally {
+    clearInterval(hold);
+  }
 });

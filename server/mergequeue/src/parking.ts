@@ -79,14 +79,30 @@ export class ParkingLot {
 
   /** Parks a version. Returns the parked entry (its id goes into the decision record). */
   park(p: Omit<Parked, "id" | "parkedAt">): Parked {
-    const entry: Parked = { ...p, files: new Map(p.files), ...(p.base ? { base: new Map(p.base) } : {}), id: `park-${++this.n}`, parkedAt: this.now() };
+    // T-51c: another lot on the same folder (a party recreated in this process) may have parked since: never reuse its number.
+    let id = `park-${++this.n}`;
+    while (this.dir && existsSync(join(this.dir, `${id}.json`))) id = `park-${++this.n}`;
+    const entry: Parked = { ...p, files: new Map(p.files), ...(p.base ? { base: new Map(p.base) } : {}), id, parkedAt: this.now() };
     this.byId.set(entry.id, entry);
     this.save(entry);
     return entry;
   }
 
   get(id: string): Parked | undefined {
-    return this.byId.get(id);
+    const had = this.byId.get(id);
+    if (had || !this.dir || !/^park-\d+$/.test(id)) return had;
+    // T-51c: parked since this lot loaded (by another lot on the same folder).
+    const f = join(this.dir, `${id}.json`);
+    if (!existsSync(f)) return undefined;
+    try {
+      const { base, ...rest } = JSON.parse(readFileSync(f, "utf8")) as Stored;
+      const p: Parked = { ...rest, files: dec(rest.files), ...(base ? { base: dec(base) } : {}) };
+      this.byId.set(id, p);
+      return p;
+    } catch (e) {
+      this.aside(f, e);
+      return undefined;
+    }
   }
 
   /** Every parked version, oldest first (recovered ones too: nothing is ever removed). */

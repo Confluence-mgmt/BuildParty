@@ -388,3 +388,19 @@ test("A corrupt file in the parking folder is moved aside and logged; the resolv
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("Two lots on the same folder (a party recreated in the same process) never reuse a parked id, and see each other's new entries", () => {
+  const root = tmp("bp-t51c-two-lots-");
+  try {
+    const dir = join(root, "parked");
+    const one = new ParkingLot(dir);
+    const two = new ParkingLot(dir);
+    const a = one.park({ taskId: "a", laneId: "l", title: "A", files: new Map([["a.gd", Buffer.from("1")]]), decisionId: "d1", reason: "r" });
+    const b = two.park({ taskId: "b", laneId: "l", title: "B", files: new Map([["b.gd", Buffer.from("2")]]), decisionId: "d2", reason: "r" });
+    assert.notEqual(a.id, b.id);
+    assert.equal(two.get(a.id)!.taskId, "a", "parked by the other lot after this one loaded");
+    assert.equal(new ParkingLot(dir).list().length, 2);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

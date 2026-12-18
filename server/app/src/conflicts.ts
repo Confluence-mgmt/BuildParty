@@ -30,7 +30,7 @@
  * decision whose kept change was not live yet goes through the game's queue.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { BoardState, ConflictCard } from "@buildparty/protocol";
 import { ClaudeConflictRecommender, SpendMeter } from "../../agents/director/src/index.ts";
 import { partyScoped } from "../../budget/src/registry.ts";
@@ -91,6 +91,16 @@ const MAX_LINES = 6;
 /** Decisions kept in memory (undoable until forgotten); older ones live on in the history file. */
 const MAX_DECISIONS = 20;
 
+/**
+ * T-51c: the cases (by card id) a party in this process still owns, per
+ * party folder. A closed party's open case goes on (the game's queue still
+ * waits for it), so a new party on the same folder in the same process
+ * (the room was recreated) must not reopen it: it adopts the result instead.
+ */
+const owned = new Map<string, Map<string, PartyConflicts>>();
+/** The newest party per folder: a closed party hands its late decisions to it. */
+const newest = new Map<string, PartyConflicts>();
+
 export class PartyConflicts {
   readonly resolver: DirectorResolver;
   /** What the merge queue calls: the resolver, plus closing the card when a case fails. */
@@ -110,6 +120,8 @@ export class PartyConflicts {
   /** T-51c: cases that were open (or decided, not yet live) when the party last stopped. */
   private readonly toResume: { saved: SavedCase; card: ConflictCardView; decided?: Predecided }[] = [];
   private resumed = false;
+  /** This party's folder (the in-process registry key). */
+  private readonly key: string;
   /** Quick-vote timers (unref'd on close, like the cases'). */
   private readonly voteTimers = new Set<NodeJS.Timeout>();
   /** T-51c: what the last start reloaded (for logs and tests). */
@@ -121,6 +133,7 @@ export class PartyConflicts {
     // A corrupt parked file is moved aside and logged, never a crash (T-51c).
     this.parking = new ParkingLot(join(o.dir, "parked"), this.now, (l) => this.log(l));
     this.historyFile = join(o.dir, "decisions.jsonl");
+    this.key = resolve(o.dir);
     const env = Number(process.env.BP_CONFLICT_TIMEOUT_MS);
     const timeoutMs = o.timeoutMs ?? (Number.isFinite(env) && env > 0 ? env : DEFAULT_CONFLICT_TIMEOUT_MS);
     this.resolver = new DirectorResolver({
@@ -163,6 +176,22 @@ export class PartyConflicts {
       settled: (id, how, why) => this.resolver.settled(id, how, why),
     };
     this.reload();
+    newest.set(this.key, this);
+  }
+
+  /** Cards this party still owns in this process (open, or decided and not final yet). */
+  private own(cardId: string, mine: boolean): void {
+    let m = owned.get(this.key);
+    if (!m) owned.set(this.key, (m = new Map()));
+    if (mine) m.set(cardId, this);
+    else if (m.get(cardId) === this) m.delete(cardId);
+  }
+
+  /** T-51c: a closed party in this process finished a case this party skipped at reload: take its Undo over. */
+  private handOver(r: Omit<DecisionRecord, "resolution">): void {
+    if (!r.cardId || !r.undoable || r.undoneAt || r.failed) return;
+    const card = this.readJournal().cases.get(r.cardId)?.card;
+    if (this.resolver.adopt(r, this.parking.loadCase(r.cardId), card)) this.o.changed();
   }
 
   // ---------------------------------------------------------------- restart (T-51c)
@@ -196,6 +225,9 @@ export class PartyConflicts {
     }
     for (const [cardId, k] of cases) {
       if (k.closed || byCard.has(cardId)) continue;
+      // Still running in a closed party of this process: not reopened (its result is handed over).
+      const holder = owned.get(this.key)?.get(cardId);
+      if (holder && holder !== this) continue;
       const saved = this.parking.loadCase(cardId);
       if (!saved || !k.card) {
         this.reloaded.skipped++;
@@ -227,6 +259,7 @@ export class PartyConflicts {
 
   private async resumeOne(x: { saved: SavedCase; card: ConflictCardView; decided?: Predecided }): Promise<void> {
     const c = x.saved.case;
+    this.own(x.card.id, true);
     let res: Resolution;
     try {
       res = await this.resolver.resume(x.saved, x.card, x.decided);
@@ -269,7 +302,8 @@ export class PartyConflicts {
     const until = this.now() + (this.o.queueWaitMs ?? 10 * 60_000);
     for (;;) {
       const q = this.o.queue();
-      if (q || this.closed || this.now() >= until) return q;
+      // Not stopped by close: the game's queue is shared, so a closed party still finishes what it decided.
+      if (q || this.now() >= until) return q;
       await new Promise<void>((r) => setTimeout(r, this.o.queuePollMs ?? 1000).unref());
     }
   }
@@ -306,6 +340,8 @@ export class PartyConflicts {
   }
 
   private append(e: CaseEvent): void {
+    if (e.event === "case-open") this.own(e.cardId, true);
+    else if (e.event === "case-closed") this.own(e.cardId, false);
     try {
       appendFileSync(this.historyFile, `${JSON.stringify(e)}\n`);
     } catch (err) {
@@ -635,6 +671,12 @@ export class PartyConflicts {
     this.log(`decision ${r.id}: kept ${r.pick} by ${r.by}${r.undoneAt ? " (undone)" : ""}`);
     // A final decision with nothing left to undo no longer needs its case's files (T-51c).
     if (r.cardId && (!r.undoable || r.undoneAt || r.failed)) this.parking.dropCase(r.cardId);
+    if (r.cardId) {
+      this.own(r.cardId, false);
+      // A closed party's late decision belongs to the party that now runs this folder.
+      const next = newest.get(this.key);
+      if (this.closed && next && next !== this) next.handOver(rest);
+    }
     // Old decisions leave memory (the history file keeps them); they can't be undone after that.
     const ds = this.resolver.decisions;
     let shown = false;

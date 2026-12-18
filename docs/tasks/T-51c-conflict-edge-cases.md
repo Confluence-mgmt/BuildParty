@@ -26,7 +26,7 @@ the leader or a vote, else the Director's pick, which one tap undoes.
 4. **Small fixes:** a corrupt parking file is moved aside and logged; fix
    the test count in `docs/progress/T-51.md`; a late "keep live" decision
    sends exactly one rework offer (T-51b follow-up 6); abandon-on-close
-   clears every timer.
+   leaves no timer of the party's own holding the process.
 
 ## Files
 
