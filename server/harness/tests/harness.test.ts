@@ -1,6 +1,6 @@
 // T-05 acceptance checks with fake models (no API key, no Godot).
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { FakeChecks, FakeJudge, FakeLead, FakeWorker } from "../src/fake.ts";
@@ -487,4 +487,25 @@ test("T-95: a caller's own contract wins and the writer is never called; no deps
   await runHarness(opts(g2, { task: "door", taskId: "P-02", maxAttempts: 1 }), { ...deps, worker: new FakeWorker([(t) => t.write("d.txt", "x")]) } as never);
   assert.equal(called, 0);
   assert.deepEqual(seen, [CONTRACT, "absent"]);
+});
+
+test("T-95: with the merge queue (submit), the writer gets a real copy of the live game, not the version string", async () => {
+  const g = scratchGame(SMOKE);
+  const asked: { dir: string; game: boolean }[] = [];
+  const submit = {
+    async copyBase(dest: string) { cpSync(g.game, dest, { recursive: true }); return "v7"; },
+    async enqueue() { return { ok: true, merged: true }; },
+  };
+  const contracts = async (i: { baseDir: string }) => {
+    asked.push({ dir: i.baseDir, game: existsSync(join(i.baseDir, "project.godot")) });
+    return { contract: CONTRACT, usage: { costUsd: 0, turns: 0 } };
+  };
+  const gates = { run: async () => stop };
+  await runHarness(
+    opts(g, { task: "door", taskId: "P-02", maxAttempts: 1, submit }),
+    { lead: new FakeLead(), worker: new FakeWorker([(t) => t.write("d.txt", "x")]), judge: new FakeJudge(), checks: new FakeChecks(), gates, contracts } as never,
+  );
+  assert.equal(asked.length, 1);
+  assert.notEqual(asked[0]!.dir, "v7");
+  assert.ok(asked[0]!.game, `the writer's folder holds the game: ${asked[0]!.dir}`);
 });

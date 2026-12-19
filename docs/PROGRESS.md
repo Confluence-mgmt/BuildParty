@@ -3553,6 +3553,10 @@ measured blind (held-out wrong variants v2 never saw).
   throw fall back; caller's contract wins),
   `server/harness/tests/contractwriter.test.ts` "engineContracts",
   `server/app/tests/workers-mode.test.ts` "T-95: plan contracts".
+- Review round 1 fixes: with the merge queue (`submit`), the writer's base
+  is filled by `copyBase(folder)` (it returns the live version, not a
+  path), tested; a writer session that dies partway counts its $0.50 cap
+  as spent, so the task budget never under-counts; task file step 5.
 - Limit: the merge queue's re-gate on rebase (`server/mergequeue`) does
   not replay the contract; only the task's own gate run does.
 

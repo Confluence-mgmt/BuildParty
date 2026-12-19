@@ -74,8 +74,9 @@ what a planner's contract buys.
   measurement on wrong changes the prompt was not tuned on meets precision
   >= 95% and recall >= 90%. The wiring is in behind `BP_CONTRACTS=1`
   (T-95 part 3, coordinator 09:59 Dec 19): the lead writes the contract
-  after its plan, before the worker; a writer failure means no contract. Next step there: a `kind` (changed / kept) on each check, with
-  code refusing a contract whose kept checks fail on the unchanged game.
+  after its plan, before the worker; a writer failure means no contract.
+  Next step there: a `kind` (changed / kept) on each check, with code
+  refusing a contract whose kept checks fail on the unchanged game.
 
 ## Rejected
 

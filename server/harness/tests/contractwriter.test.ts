@@ -123,3 +123,10 @@ test("engineContracts: no contract when the unchanged game does not build or the
   assert.equal(wrote, 0);
   assert.ok(!("contract" in bad) && !("contract" in noReplay) && !("contract" in noPlay));
 });
+
+test("a writer session that dies partway counts its cap, so the task budget never under-counts", async () => {
+  const throwing = (() => (async function* () { throw new Error("socket closed"); })()) as unknown as QueryFn;
+  const r = await new ClaudeContractWriter(30, 0.5, throwing).write({ gameDir: "/tmp/g", task: "dash", acceptance: [], measure: async () => ({ ok: true, results: [], errors: [] }) } as never);
+  assert.match(r.error ?? "", /session failed/);
+  assert.equal(r.usage.costUsd, 0.5);
+});

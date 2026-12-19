@@ -218,7 +218,12 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
       const scratch = join(workRoot, "contract");
       try {
         mkdirSync(scratch, { recursive: true });
-        const baseDir = opts.submit ? await opts.submit.copyBase(join(scratch, "base")) : createWorkerCopy(gameDir, join(scratch, "base"));
+        // As attempt bases: with the merge queue, copyBase fills the folder (it returns the live version, not a path).
+        let baseDir = join(scratch, "base", basename(gameDir));
+        if (opts.submit) {
+          mkdirSync(join(scratch, "base"), { recursive: true });
+          await opts.submit.copyBase(baseDir);
+        } else baseDir = createWorkerCopy(gameDir, join(scratch, "base"));
         const w = await deps.contracts({ baseDir, task: opts.contractTask ?? opts.task, acceptance: plan.acceptance, ...(kitCard ? { kitCard } : {}), scratch, log });
         budget.add("lead", w.usage);
         if (w.contract !== undefined) {

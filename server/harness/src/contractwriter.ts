@@ -149,9 +149,10 @@ export class ClaudeContractWriter {
       });
       for await (const m of it) if (m.type === "result") result = m;
     } catch (err) {
-      return { error: `session failed: ${(err as Error).message.slice(0, 300)}`, usage: { costUsd: 0, turns: 0 }, measures: counter.n };
+      // The SDK reports no cost for a session that died partway: count its cap, so a task budget never under-counts.
+      return { error: `session failed: ${(err as Error).message.slice(0, 300)}`, usage: { costUsd: this.maxUsd, turns: 0 }, measures: counter.n };
     }
-    if (!result) return { error: "session ended without a result", usage: { costUsd: 0, turns: 0 }, measures: counter.n };
+    if (!result) return { error: "session ended without a result", usage: { costUsd: this.maxUsd, turns: 0 }, measures: counter.n };
     const usage: Usage = { costUsd: result.total_cost_usd ?? 0, turns: result.num_turns ?? 0 };
     if (result.subtype !== "success") return { error: `contract writer stopped: ${result.subtype}`, usage, measures: counter.n };
     return { ...contractFrom(result.structured_output, result.result), usage, measures: counter.n };
