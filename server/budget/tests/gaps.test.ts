@@ -51,7 +51,7 @@ function fakeClient() {
  * spend reaches the meter. A new model client fails this test until it is
  * listed here, with a metering path the checks below can see.
  */
-const CLIENTS: Record<string, "spend-meter" | "meter-client" | "harness-result" | "client-factory" | "record-spend"> = {
+const CLIENTS: Record<string, "spend-meter" | "meter-client" | "harness-result" | "client-factory" | "record-spend" | "tool-server"> = {
   // Own SpendMeter: meter.add(...) after each call; SpendMeter.add calls recordSpend.
   "server/agents/buddy/src/model.ts": "spend-meter",
   "server/agents/buddy/src/consent.ts": "spend-meter",
@@ -75,6 +75,11 @@ const CLIENTS: Record<string, "spend-meter" | "meter-client" | "harness-result" 
   "server/gates/src/nonvisual.ts": "harness-result",
   // T-54c code-first reviewer: its usage.costUsd joins the gate report like reviewer.ts.
   "server/gates/src/verdict.ts": "harness-result",
+  // T-95 contract writer: its usage.costUsd goes back to the caller (the eval's spend row; the party's plan step when wired).
+  "server/harness/src/contractwriter.ts": "harness-result",
+  // T-54b: the worker's self-check tools (an in-process MCP server). It calls no
+  // model; the tools run inside the worker's query, whose usage is claude.ts's.
+  "server/harness/src/workertools.ts": "tool-server",
 };
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -119,6 +124,9 @@ test("gap 1: every model client in the repo is listed, and each one's calls reac
       assert.match(src, /costUsd/, `${file}: expected its usage to go into the harness result's costUsd`);
     } else if (how === "client-factory") {
       assert.equal(sites.length, 0, `${file}: a client factory must not call the model itself`);
+    } else if (how === "tool-server") {
+      assert.equal(sites.length, 0, `${file}: a tool server must not call the model itself`);
+      assert.doesNotMatch(src, /\bquery\(|new Anthropic\(/, `${file}: a tool server must not start a model query`);
     }
   }
   // Every SpendMeter class records on the party meter.

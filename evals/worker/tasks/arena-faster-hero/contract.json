@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "promise": "heroes walk at about 240 px/s, 1.5x the base 160",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "walk up",
+      "duration_ms": 1200,
+      "inputs": [
+        {
+          "t_ms": 0,
+          "action": "move_up",
+          "pressed": true
+        },
+        {
+          "t_ms": 1000,
+          "action": "move_up",
+          "pressed": false
+        }
+      ],
+      "expect": [
+        {
+          "subject": "player",
+          "label": "walking tops out at about 240 px/s (at least 225)",
+          "property": "velocity:y",
+          "from_ms": 200,
+          "to_ms": 900,
+          "reduce": "min",
+          "op": "le",
+          "value": -225
+        },
+        {
+          "subject": "player",
+          "label": "walking tops out at about 240 px/s (at most 255)",
+          "property": "velocity:y",
+          "from_ms": 200,
+          "to_ms": 900,
+          "reduce": "min",
+          "op": "ge",
+          "value": -255
+        }
+      ]
+    }
+  ]
+}

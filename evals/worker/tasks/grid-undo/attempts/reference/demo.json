@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "task": "grid-undo",
+  "title": "Z takes back a step",
+  "duration_ms": 2000,
+  "inputs": [
+    {
+      "t_ms": 400,
+      "action": "move_right",
+      "pressed": true
+    },
+    {
+      "t_ms": 500,
+      "action": "move_right",
+      "pressed": false
+    },
+    {
+      "t_ms": 1100,
+      "action": "undo",
+      "pressed": true
+    },
+    {
+      "t_ms": 1200,
+      "action": "undo",
+      "pressed": false
+    }
+  ],
+  "shots": [
+    {
+      "t_ms": 900,
+      "label": "after the step"
+    },
+    {
+      "t_ms": 1700,
+      "label": "after undo"
+    }
+  ],
+  "expect": [
+    {
+      "label": "the step moves the player one cell right",
+      "subject": "player",
+      "property": "grid_pos:x",
+      "t_ms": 1000,
+      "relative": true,
+      "op": "eq",
+      "value": 1
+    },
+    {
+      "label": "Z puts the player back",
+      "subject": "player",
+      "property": "grid_pos:x",
+      "t_ms": 1800,
+      "relative": true,
+      "op": "eq",
+      "value": 0
+    }
+  ]
+}

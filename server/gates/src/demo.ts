@@ -23,13 +23,21 @@ const ACTION = /^[A-Za-z0-9_./ -]{1,64}$/;
 const LABEL = z.string().min(1).max(120);
 const ms = z.number().int().min(0).max(MAX_DEMO_MS);
 
+const KEY = /^[A-Za-z0-9]{1,16}$/;
+
 const Input = z
   .object({
     t_ms: ms.describe("When, in ms of demo time (0 = the game is in play, after any start menu)."),
-    action: z.string().regex(ACTION).describe("An action from the game's input map, e.g. jump or move_right."),
-    pressed: z.boolean().describe("true presses the action (and its bound keys), false releases it."),
+    action: z.string().regex(ACTION).optional().describe("An action from the game's input map, e.g. jump or move_right."),
+    key: z
+      .string()
+      .regex(KEY)
+      .optional()
+      .describe("Instead of action (T-95): a key by its engine name, like Shift, Space or Z, sent as a key event (any action bound to it fires)."),
+    pressed: z.boolean().describe("true presses the action (and its bound keys) or the key, false releases it."),
   })
-  .strict();
+  .strict()
+  .refine((i) => (i.action === undefined) !== (i.key === undefined), { message: "an input needs exactly one of action or key" });
 
 const Shot = z.object({ t_ms: ms, label: LABEL.describe("What the frame shows, in a few words.") }).strict();
 
@@ -37,10 +45,30 @@ const Expect = z
   .object({
     label: LABEL.describe("What this proves, in plain words: 'the second jump goes higher than one jump'."),
     subject: z
-      .enum(["player", "node", "group"])
-      .describe("player: the player node the playtester found; node: `path` from the scene root (or /root/...); group: the number of nodes in `group`."),
-    path: z.string().min(1).max(200).optional().describe("subject node: a node path relative to the running scene, or absolute from /root/."),
-    group: z.string().min(1).max(64).optional().describe("subject group: the group whose node count is the value."),
+      .enum(["player", "node", "group", "text", "children", "first"])
+      .describe(
+        "player: the player node the playtester found; node: `path` from the scene root (or /root/...); group: the number of nodes in `group`; " +
+          "text (T-95): the first visible label whose text matches `pattern` (its first capture group, else the match; a number when it is one); " +
+          "children (T-95): the number of visible children of the node at `path`; " +
+          "first (T-95): the first node (tree order) running `script`, in `group`, or of `class` under `under`, or its child at `path`, then `property`.",
+      ),
+    path: z.string().min(1).max(200).optional().describe("subject node or children: a node path relative to the running scene, or absolute from /root/."),
+    group: z.string().min(1).max(64).optional().describe("subject group: the group whose node count is the value; subject first: the group to look in."),
+    script: z
+      .string()
+      .regex(/^res:\/\/[A-Za-z0-9_./-]+\.gd$/)
+      .optional()
+      .describe("subject first: the script the node runs, like res://scripts/block.gd."),
+    class: z.string().regex(/^[A-Z][A-Za-z0-9]{1,40}$/).optional().describe("subject first: the engine class the node is, like MeshInstance3D (needs `under`)."),
+    under: z.string().min(1).max(200).optional().describe("subject first: look only under this node (path from the scene root): its direct children, or every descendant with `deep`."),
+    deep: z.boolean().optional().describe("subject first with `under`: search every descendant (tree order), not only direct children."),
+    pattern: z
+      .string()
+      .min(1)
+      .max(200)
+      .refine((p) => { try { new RegExp(p); return true; } catch { return false; } }, "pattern is not a valid regular expression")
+      .optional()
+      .describe("subject text: a regular expression matched against every visible Label, RichTextLabel and Label3D text, like 'Moves: (\\d+)'."),
     property: z
       .string()
       .min(1)
@@ -60,17 +88,27 @@ const Expect = z
   .strict()
   .superRefine((e, ctx) => {
     const bad = (message: string) => ctx.addIssue({ code: "custom", message });
-    if (e.subject === "node" && !e.path) bad("subject node needs a path");
-    if (e.subject !== "node" && e.path) bad("path is only for subject node");
+    const pathed = e.subject === "node" || e.subject === "children";
+    const counted = e.subject === "group" || e.subject === "children" || e.subject === "text";
+    if (pathed && !e.path) bad(`subject ${e.subject} needs a path`);
+    if (!pathed && e.subject !== "first" && e.path) bad("path is only for subject node, children or first");
     if (e.subject === "group" && !e.group) bad("subject group needs a group");
-    if (e.subject !== "group" && e.group) bad("group is only for subject group");
-    if (e.subject === "group" && e.property) bad("subject group counts nodes: no property");
-    if (e.subject !== "group" && !e.property) bad(`subject ${e.subject} needs a property`);
+    if (e.subject !== "group" && e.subject !== "first" && e.group) bad("group is only for subject group or first");
+    if (e.subject === "first" && [e.group, e.script, e.class].filter(Boolean).length !== 1) bad("subject first needs one of script, group or class");
+    if (e.subject === "first" && e.class && !e.under) bad("subject first with a class needs `under`");
+    if (e.subject !== "first" && (e.script || e.class || e.under || e.deep !== undefined)) bad("script, class, under and deep are only for subject first");
+    if (e.deep !== undefined && !e.under) bad("deep needs `under`");
+    if (e.subject === "text" && !e.pattern) bad("subject text needs a pattern");
+    if (e.subject !== "text" && e.pattern) bad("pattern is only for subject text");
+    if (counted && e.property) bad(`subject ${e.subject} reads no property`);
+    if (!counted && !e.property) bad(`subject ${e.subject} needs a property`);
     const point = e.t_ms !== undefined;
     const window = e.from_ms !== undefined || e.to_ms !== undefined;
     if (point === window) bad("give either t_ms, or from_ms and to_ms");
     if (window && (e.from_ms === undefined || e.to_ms === undefined || e.from_ms > e.to_ms)) bad("from_ms and to_ms must both be set, from_ms first");
     if (!window && e.reduce) bad("reduce is only for a window (from_ms, to_ms)");
+    // T-95: the replayer takes the min or max of a window, so a text value there can never be measured.
+    if (window && typeof e.value === "string") bad("a window (from_ms..to_ms) takes a min or max: compare text at one t_ms");
     if (typeof e.value !== "number" && !["eq", "ne"].includes(e.op)) bad("text and true/false values only compare with eq or ne");
     if (e.relative && typeof e.value !== "number") bad("relative checks compare numbers");
   });
@@ -91,6 +129,19 @@ export const DemoSchema = z
           .optional()
           .describe("A scene to load instead of the main scene."),
         spawn: z.array(z.number()).min(2).max(3).optional().describe("Where to put the player at demo time 0: [x, y] or [x, y, z]."),
+        set: z
+          .array(
+            z
+              .object({
+                path: z.string().regex(/^\/root\/[A-Za-z0-9_]+$/).describe("An autoload, like /root/LevelManager."),
+                property: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
+                value: z.union([z.number(), z.string().max(200), z.boolean()]),
+              })
+              .strict(),
+          )
+          .max(4)
+          .optional()
+          .describe("T-95: autoload properties to set before the first scene loads (which level to start on), like {path: /root/LevelManager, property: current_index, value: 4}."),
       })
       .strict()
       .optional(),
@@ -206,7 +257,7 @@ export interface DemoResult {
 
 /** Inputs in plain words: "500 ms press jump, 600 ms release jump". */
 export function describeInputs(d: Demo): string {
-  const steps = [...d.inputs].sort((a, b) => a.t_ms - b.t_ms).map((i) => `${i.t_ms} ms ${i.pressed ? "press" : "release"} ${i.action}`);
+  const steps = [...d.inputs].sort((a, b) => a.t_ms - b.t_ms).map((i) => `${i.t_ms} ms ${i.pressed ? "press" : "release"} ${i.action ?? `key ${i.key}`}`);
   const where = d.setup?.spawn ? ` The player starts at (${d.setup.spawn.join(", ")}).` : "";
   return (steps.length ? steps.join(", ") : "no inputs (the demo watches the game run)") + `.${where}`;
 }

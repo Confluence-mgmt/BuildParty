@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "promise": "touching spikes or saws costs exactly one heart again",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "land on the spikes",
+      "duration_ms": 1200,
+      "setup": {
+        "spawn": [
+          816,
+          264
+        ]
+      },
+      "inputs": [],
+      "expect": [
+        {
+          "subject": "player",
+          "label": "the spikes cost one heart",
+          "property": "hearts",
+          "t_ms": 900,
+          "relative": true,
+          "op": "eq",
+          "value": -1
+        }
+      ]
+    }
+  ]
+}

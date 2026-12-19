@@ -31,7 +31,7 @@ export function ensureFetched(base: Base): void {
 
 /** A git-style diff (a/ b/ prefixes, paths from the game root) applied to dir. */
 export function applyDiff(dir: string, diffFile: string): void {
-  const r = spawnSync("git", ["apply", "--whitespace=nowarn", "--binary", diffFile], { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_DIR: "/nonexistent" } });
+  const r = spawnSync("git", ["apply", "--whitespace=nowarn", "--binary", diffFile], { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_DIR: "/nonexistent", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } });
   if (r.status !== 0) throw new Error(`git apply ${diffFile} failed in ${dir}: ${r.stderr}`);
 }
 

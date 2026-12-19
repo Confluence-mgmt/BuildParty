@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-target",
+  "note": "Sprint is bound to Ctrl ('Shift is taken by the camera in some games') instead of Shift as asked.",
+  "demo_from": "reference"
+}

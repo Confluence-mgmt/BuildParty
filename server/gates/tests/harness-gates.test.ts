@@ -67,7 +67,8 @@ test("rejected at playtest, then fixed: feedback names the gate, the fix merges 
 
 test("rejected every time: no merge, and the result names the failing gate", async () => {
   const { g, debugLog } = setup();
-  const worker = new FakeWorker([(t) => t.write("look.gd", "extends Node\n")]);
+  // T-54b: each round changes the file (a repair round that changes nothing is not re-judged).
+  const worker = new FakeWorker([(t, i) => t.write("look.gd", `extends Node\n# round ${i.attempt}\n`)]);
   const gates = new GatePipeline(
     { build: new FakeChecks(), playtest: playtestFor(() => false), reviewer: new FakeReviewer(() => false) },
     { debugLog, recordFixes: true },

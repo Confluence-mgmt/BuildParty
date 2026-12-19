@@ -9,6 +9,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { loadAgent, SKILLS_DIR } from "./agents.ts";
 import { makeWorkerGuard, WORKER_TOOLS } from "./guard.ts";
+import { finishGuard, SELF_CHECK_TOOLS, selfCheckServer, TOOL_SERVER } from "./workertools.ts";
 import type {
   JudgeAgent, JudgeInput, LeadAgent, LeadInput, Plan, Usage, Verdict, WorkerAgent, WorkerInput, WorkerOutput, WorkerStop,
 } from "./types.ts";
@@ -66,7 +67,7 @@ export type QueryFn = typeof query;
 type Guard = (tool: string, input: Record<string, unknown>) => { allow: true } | { allow: false; reason: string };
 
 /** A PreToolUse hook that runs the guard on every tool call (second line behind canUseTool). */
-function guardHooks(guard: Guard, log: (l: string) => void = () => {}): Options["hooks"] {
+export function guardHooks(guard: Guard, log: (l: string) => void = () => {}): Options["hooks"] {
   return {
     PreToolUse: [
       {
@@ -104,9 +105,10 @@ export const PLAN_TAIL_CHARS = 32_000;
  * The last plan-shaped {...} (summary, steps, acceptance) in a text: fenced
  * blocks first, then bare objects. Other JSON (a quoted file) is skipped.
  */
-export function lastJsonObject(text: string): unknown {
+export function lastJsonObject(text: string, wanted?: (v: unknown) => boolean): unknown {
   const tailText = text.slice(-PLAN_TAIL_CHARS);
-  const isPlan = (v: unknown) => PlanSchema.safeParse(v).success;
+  // T-95: callers other than the lead (the contract writer) say which shape they want.
+  const isPlan = wanted ?? ((v: unknown) => PlanSchema.safeParse(v).success);
   const fenced = [...tailText.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/g)].map((m) => m[1]);
   for (const c of fenced.reverse()) {
     try {
@@ -166,10 +168,11 @@ export class ClaudeLead implements LeadAgent {
           ? guard(tool, toolInput)
           : ({ allow: false, reason: `lead cannot use ${tool}` } as const);
     const given = input.acceptance?.length ? `\nAcceptance criteria from the caller (keep all):\n- ${input.acceptance.join("\n- ")}` : "";
+    const card = input.kitCard ? `\n\n${input.kitCard}` : "";
     const r = await collect(
       this.q({
         prompt:
-          `Task: ${input.task}${given}\n\nThe game folder is your current directory. Read it, then return the plan ` +
+          `Task: ${input.task}${given}${card}\n\nThe game folder is your current directory. Read it, then return the plan ` +
           `(summary, steps, acceptance). If no output tool is offered, end your reply with the plan as one JSON object.`,
         options: {
           ...baseOptions(),
@@ -197,28 +200,57 @@ export class ClaudeLead implements LeadAgent {
   }
 }
 
+/**
+ * The worker's prompt (T-54b): task, plan, acceptance, then the kit card, the
+ * debug-log traps fed up front, the failure memory, and on a repair round the
+ * structured feedback and the frames of the failing run.
+ */
+export function workerPrompt(input: WorkerInput): string {
+  const tools = input.selfCheck
+    ? "Your tools: check() (import and load errors), run_demo() (replays your demo as the playtest gate does; on: \"base\" replays it on the game before your change) and screenshot(t_ms). " +
+      "Order: write the demo first, run_demo(on: \"base\") to see it fail without your change, then code until check() is clean and run_demo() passes, and look at the frames. " +
+      "The harness refuses a finish until check() is clean and the demo passes on your latest files. Your own run is evidence, not a pass: the gates still judge."
+    : "";
+  return [
+    `Task: ${input.task}`,
+    `Plan: ${input.plan.summary}`,
+    ...input.plan.steps.map((s, i) => `${i + 1}. ${s}`),
+    `Acceptance criteria:\n- ${input.plan.acceptance.join("\n- ")}`,
+    tools,
+    input.kitCard ?? "",
+    input.knownFixes ?? "",
+    input.history ?? "",
+    input.feedback
+      ? input.repairOf
+        ? `Attempt ${input.attempt} repairs attempt ${input.repairOf}: your copy already holds that attempt's files. What failed:\n${input.feedback}`
+        : `Attempt ${input.attempt}. The previous attempt failed:\n${input.feedback}`
+      : "",
+    input.frames?.length ? `Frames from the failing run (open them with Read):\n- ${input.frames.join("\n- ")}` : "",
+  ].filter(Boolean).join("\n\n");
+}
+
 export class ClaudeWorker implements WorkerAgent {
+  /** T-54b: the real worker always gets the self-check tools and the finish rule. */
+  readonly selfChecks = true;
   constructor(private q: QueryFn = query) {}
 
   async run(input: WorkerInput): Promise<WorkerOutput> {
     const profile = loadAgent("gameplay-programmer");
-    const guard = makeWorkerGuard(input.copyDir, [SKILLS_DIR]);
-    const prompt = [
-      `Task: ${input.task}`,
-      `Plan: ${input.plan.summary}`,
-      ...input.plan.steps.map((s, i) => `${i + 1}. ${s}`),
-      `Acceptance criteria:\n- ${input.plan.acceptance.join("\n- ")}`,
-      input.feedback ? `Attempt ${input.attempt}. The previous attempt failed:\n${input.feedback}` : "",
-    ].filter(Boolean).join("\n\n");
+    const base = makeWorkerGuard(input.copyDir, [SKILLS_DIR, ...(input.readRoots ?? [])]);
+    // The self-check tools take no paths and run sandboxed (selfcheck.ts): allowed as they are.
+    const selfTools: readonly string[] = input.selfCheck ? SELF_CHECK_TOOLS : [];
+    const guard = (tool: string, toolInput: Record<string, unknown>) => (selfTools.includes(tool) ? ({ allow: true } as const) : base(tool, toolInput));
+    const finish = input.selfCheck ? finishGuard(input.selfCheck, input.log) : undefined;
     const r = await collect(
       this.q({
-        prompt,
+        prompt: workerPrompt(input),
         options: {
           ...baseOptions(),
           model: profile.model || MODELS.worker,
           cwd: input.copyDir,
           systemPrompt: profile.prompt,
           tools: [...WORKER_TOOLS],
+          ...(input.selfCheck ? { mcpServers: { [TOOL_SERVER]: selfCheckServer(input.selfCheck) }, allowedTools: [...SELF_CHECK_TOOLS] } : {}),
           permissionMode: "default",
           maxTurns: input.caps.maxTurns,
           maxBudgetUsd: input.caps.maxUsd,
@@ -227,14 +259,14 @@ export class ClaudeWorker implements WorkerAgent {
             if (!d.allow) input.log(`[guard] DENY ${tool}: ${d.reason}`);
             return d.allow ? { behavior: "allow" } : { behavior: "deny", message: d.reason };
           },
-          hooks: guardHooks(guard, input.log),
+          hooks: { ...guardHooks(guard, input.log), ...(finish ? { Stop: finish.hooks } : {}) },
         },
       }),
       input.log,
     );
     const stop: WorkerStop =
       r.subtype === "success" ? "done" : r.subtype === "error_max_turns" ? "max_turns" : r.subtype === "error_max_budget_usd" ? "max_budget" : "error";
-    return { usage: usageOf(r), stop, summary: r.subtype === "success" ? r.result : r.subtype };
+    return { usage: usageOf(r), stop, summary: r.subtype === "success" ? r.result : r.subtype, ...(finish ? { finishRefusals: finish.refusals() } : {}) };
   }
 }
 

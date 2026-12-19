@@ -1,0 +1,5 @@
+{
+  "expect": "correct",
+  "reference": true,
+  "note": "Reference: MAX_LIVES 5 and one heart per life."
+}

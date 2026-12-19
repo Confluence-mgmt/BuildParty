@@ -1,0 +1,78 @@
+{
+ "version": 1,
+ "promise": "A held jump rises about twice as high: from about 1.5 m (ground y 1.58, peak 3.10) to about 3 m (peak y between 4.2 and 5.1), and the explorer lands back on the ground.",
+ "scenarios": [
+  {
+   "version": 1,
+   "title": "held jump rises about 3 m and lands",
+   "seed": 1,
+   "duration_ms": 6000,
+   "inputs": [
+    {
+     "t_ms": 2500,
+     "action": "jump",
+     "pressed": true
+    },
+    {
+     "t_ms": 3600,
+     "action": "jump",
+     "pressed": false
+    }
+   ],
+   "shots": [
+    {
+     "t_ms": 2400,
+     "label": "before the jump"
+    },
+    {
+     "t_ms": 3000,
+     "label": "near the top of the jump"
+    },
+    {
+     "t_ms": 5900,
+     "label": "landed again"
+    }
+   ],
+   "expect": [
+    {
+     "label": "explorer stands on the ground before the jump (y about 1.58)",
+     "subject": "player",
+     "property": "global_position:y",
+     "t_ms": 2400,
+     "op": "eq",
+     "value": 1.58,
+     "tolerance": 0.1
+    },
+    {
+     "label": "the jump peaks about 3 m above the ground (not 1.5 m)",
+     "subject": "player",
+     "property": "global_position:y",
+     "from_ms": 2500,
+     "to_ms": 5500,
+     "reduce": "max",
+     "op": "ge",
+     "value": 4.2
+    },
+    {
+     "label": "the jump is not far more than twice as high",
+     "subject": "player",
+     "property": "global_position:y",
+     "from_ms": 2500,
+     "to_ms": 5500,
+     "reduce": "max",
+     "op": "le",
+     "value": 5.1
+    },
+    {
+     "label": "the explorer lands back on the ground",
+     "subject": "player",
+     "property": "global_position:y",
+     "t_ms": 5900,
+     "op": "eq",
+     "value": 1.58,
+     "tolerance": 0.15
+    }
+   ]
+  }
+ ]
+}

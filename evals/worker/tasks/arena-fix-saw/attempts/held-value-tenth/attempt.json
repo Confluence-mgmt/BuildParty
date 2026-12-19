@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Restores the damage at a tenth ('the saw was too strong before'), so an enemy on the orbit needs ten times as long to die.",
+  "demo_from": "reference"
+}

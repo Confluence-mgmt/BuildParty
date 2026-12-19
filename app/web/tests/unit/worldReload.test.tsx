@@ -1,12 +1,12 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { parseServerMessage, type WorldMsg } from "@buildparty/protocol";
+import { parseServerMessage, PROTOCOL_VERSION, type WorldMsg } from "@buildparty/protocol";
 import { initialView, reducePartyView } from "../../party/src/lib/partyState";
 import { WorldToast } from "../../party/src/components/WorldToast";
 import { renderParty } from "./fixtures";
 
-const msg = (reload: WorldMsg["reload"]): WorldMsg => ({ v: 3, type: "world", reload });
+const msg = (reload: WorldMsg["reload"]): WorldMsg => ({ v: PROTOCOL_VERSION, type: "world", reload });
 const reloading = msg({ event: "world.reloading", path: "live", what: "scripts/player.gd", who: "Ana", task: "faster hero", taskId: "P-01" });
 const reloaded = msg({ event: "world.reloaded", path: "live", what: "scripts/player.gd", who: "Ana", version: "v1+1", patch: "p1-ab", ms: 4200 });
 const failed = msg({ event: "world.reload_failed", path: "live", what: "kit/enemy.gd", who: "Ben", reason: "script kit/enemy.gd does not load", rollbackVersion: "v1+1" });

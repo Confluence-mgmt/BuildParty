@@ -21,6 +21,7 @@ documentation.
 One page per shipped area: what it does, how it works, how to test it, limits, borrowed from.
 
 - [Accounts](features/accounts.md)
+- [AI workers in the party](features/ai-workers.md)
 - [Assets](features/assets.md)
 - [Backups](features/backups.md)
 - [Board](features/board.md)
@@ -50,8 +51,10 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [Roblox agents, review and publishing](features/roblox-agents.md)
 - [Roblox starter kits](features/roblox-kits.md)
 - [Safety](features/safety.md)
+- [Steam and desktop builds](features/steam.md)
 - [UI: design system and Party Room shell](features/ui.md)
 - [Usage (was budget)](features/usage.md)
+- [Voice buddies](features/voice.md)
 - [Worker eval](features/worker-eval.md)
 
 ## Work records

@@ -1,5 +1,5 @@
 .PHONY: check
-check: docs-check lint test roblox-test
+check: docs-check lint test roblox-test desktop-test
 
 # T-49b docs indexes (docs/features/docs-process.md): docs-check fails on an
 # unsorted or incomplete docs/tasks or docs/decisions index, or a
@@ -130,6 +130,27 @@ roblox-test:
 	  for g in games/_roblox/*/; do test -f $$g/default.project.json || continue; tools/roblox/check.sh $$g || exit 1; done && \
 	  (cd server/engines && npm run test:roblox) && \
 	  (cd server/gates && npm run test:roblox)
+
+# T-45 Steam (tools/steam): SteamPipe layout (dry and real ids), VDF escaping,
+# upload.sh skipping without the Steam variables and running a fake steamcmd.
+TEST_SUITES += steam-test
+.PHONY: steam-test
+steam-test:
+	node --test tools/steam/test/*.test.mjs
+
+# T-45 desktop exports (server/engines/godot/export-desktop): the real exports on
+# the pinned Godot with the desktop templates, then scripts/ci/export-desktop.sh
+# on the platformer kit (Windows, Linux, macOS unsigned; Linux run headless 5 s;
+# a frame from the exported build; dry SteamPipe layout; upload skips).
+# The CI `desktop-export` job.
+.PHONY: desktop-test
+desktop-test:
+	for d in server/harness server/gates server/flow server/gamehost server/livereload server/mergequeue server/engines; do \
+	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
+	@if [ "$$CI" = "true" ] && ! command -v Xvfb >/dev/null; then \
+	  scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt; fi
+	cd server/engines && GODOT=$$(../../scripts/ci/install-godot.sh --desktop-templates) npm run test:desktop
+	scripts/ci/export-desktop.sh games/_kits/platformer
 
 # T-30 remix (server/remix): typecheck, the 3-generation credit chain, unpublished
 # and deleted originals, the license block. The routes are in make app-test, the
@@ -309,6 +330,15 @@ safety-test:
 safety-live:
 	test -d server/safety/node_modules || (cd server/safety && npm ci --no-audit --no-fund --loglevel=error)
 	cd server/safety && npm run test:live
+
+# T-50 hosted voice (server/voice): typecheck, the adapter tests against a
+# mocked Deepgram and ElevenLabs (selection by keys, limits, a voice per
+# buddy). No keys, no network. The browser side is in make web-test.
+TEST_SUITES += voice-test
+.PHONY: voice-test
+voice-test:
+	cd server/voice && npm ci --no-audit --no-fund --loglevel=error
+	cd server/voice && npm run typecheck && npm test
 
 # T-39 observability (server/obs): typecheck, unit tests (redaction of
 # secrets, tokens and emails; the Prometheus text format; JSON log lines with
@@ -637,16 +667,47 @@ worker-eval-test:
 # the hidden verifiers. Costs money (about $10 a sweep): run it from the
 # manual worker-eval workflow, never from `ci`. MODEL and EFFORT override the
 # worker's; MAX_USD stops starting tasks past that spend (default 15).
+#
+# T-95: TASKS=wrong-set runs no worker. It measures the REAL reviewers on
+# T-92's wrong-change set instead: export the set (verifier labels), the $0
+# replay with the classic reviewer's input recorded, then `set-judge` asks the
+# classic reviewer and the code-first judge about every attempt the code gates
+# accept, stopping at MAX_USD (default here 5). Results in OUT/summary.md and
+# the job log; the set folder is OUT, so the workflow uploads it.
 .PHONY: worker-eval
 worker-eval:
 	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
 	cd server/gates && npm ci --no-audit --no-fund --loglevel=error
 	cd server/engines && npm ci --no-audit --no-fund --loglevel=error
 	cd tools/worker-eval && npm ci --no-audit --no-fund --loglevel=error
+ifeq ($(TASKS),wrong-set)
+	cd tools/worker-eval && node bin/worker-eval.mjs wrong-set --out "$(abspath $(or $(OUT),build/worker-eval/run))" --jobs 2 || true
+	cd tools/worker-eval && node bin/worker-eval.mjs replay --run "$(abspath $(or $(OUT),build/worker-eval/run))" \
+	  --out "$(abspath build/gates-replay/set-judge)" --reviewer classic --judge pass --record --jobs 2
+	cd tools/worker-eval && node bin/worker-eval.mjs wrong-set-score --run "$(abspath $(or $(OUT),build/worker-eval/run))" \
+	  --replay "$(abspath build/gates-replay/set-judge)" || true
+	cp build/gates-replay/set-judge/set-summary.md "$(abspath $(or $(OUT),build/worker-eval/run))/summary.md"
+	cd tools/worker-eval && node bin/worker-eval.mjs set-judge --run "$(abspath $(or $(OUT),build/worker-eval/run))" \
+	  --replay "$(abspath build/gates-replay/set-judge)" --max-usd "$(or $(MAX_USD),5)" --summary "$(abspath $(or $(OUT),build/worker-eval/run))/summary.md"
+	cp build/gates-replay/set-judge/set-judge.json "$(abspath $(or $(OUT),build/worker-eval/run))/"
+else ifeq ($(TASKS),blind-contracts)
+	# T-95 blind test: the lead model writes every task's contract from the request alone (paid,
+	# MAX_USD cap), then the wrong-change set is replayed with those contracts ($0).
+	cd tools/worker-eval && node bin/worker-eval.mjs contract-write --out "$(abspath $(or $(OUT),build/worker-eval/run))/contracts" \
+	  --max-usd "$(or $(MAX_USD),5)" --jobs 2
+	cd tools/worker-eval && node bin/worker-eval.mjs wrong-set --out "$(abspath $(or $(OUT),build/worker-eval/run))/set" \
+	  --contracts-dir "$(abspath $(or $(OUT),build/worker-eval/run))/contracts" --jobs 2 || true
+	cd tools/worker-eval && node bin/worker-eval.mjs replay --run "$(abspath $(or $(OUT),build/worker-eval/run))/set" \
+	  --out "$(abspath build/gates-replay/blind)" --judge pass --jobs 2
+	cd tools/worker-eval && node bin/worker-eval.mjs wrong-set-score --run "$(abspath $(or $(OUT),build/worker-eval/run))/set" \
+	  --replay "$(abspath build/gates-replay/blind)" || true
+	cp build/gates-replay/blind/set-summary.md "$(abspath $(or $(OUT),build/worker-eval/run))/summary.md"
+else
 	cd tools/worker-eval && node bin/worker-eval.mjs run \
 	  $(if $(TASKS),--tasks "$(TASKS)") $(if $(MODEL),--model "$(MODEL)") \
 	  $(if $(EFFORT),--effort "$(EFFORT)") $(if $(LABEL),--label "$(LABEL)") \
 	  $(if $(MAX_USD),--max-usd "$(MAX_USD)") $(if $(OUT),--out "$(abspath $(OUT))")
+endif
 
 # Re-judge a sweep's stored evidence bundles with the current reviewer
 # prompt, no worker re-run (about $0.10 a bundle): make reviewer-rejudge RUN=build/worker-eval/<run>
@@ -658,3 +719,47 @@ reviewer-rejudge:
 	cd server/engines && npm ci --no-audit --no-fund --loglevel=error
 	cd tools/worker-eval && npm ci --no-audit --no-fund --loglevel=error
 	cd tools/worker-eval && node bin/worker-eval.mjs rejudge --run "$(abspath $(RUN))"
+
+# T-93: the $0 gate replay. Re-runs the current gates (build, playtest, the
+# code-first verdict with an offline judge) on a sweep's stored attempt copies
+# and prints precision / recall against the hidden verifiers. No model calls.
+#   make gates-replay RUN=build/worker-eval/run        a sweep folder
+#   make gates-replay SWEEP=<Actions run id>           downloads its worker-eval-run artifact (gh)
+# REPEAT=n reruns each attempt (flaky, pass^n); JUDGE=stored|pass|fail;
+# REVIEWER=code-first|classic; TASKS=a,b; JOBS=n; OUT=dir.
+.PHONY: gates-replay
+gates-replay:
+	@test -n "$(RUN)$(SWEEP)" || { echo "usage: make gates-replay RUN=<sweep dir> | SWEEP=<Actions run id>"; exit 2; }
+	$(if $(SWEEP),rm -rf build/gates-replay/sweep-$(SWEEP) && gh run download $(SWEEP) -n worker-eval-run -D build/gates-replay/sweep-$(SWEEP))
+	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
+	cd server/gates && npm ci --no-audit --no-fund --loglevel=error
+	cd server/engines && npm ci --no-audit --no-fund --loglevel=error
+	cd tools/worker-eval && npm ci --no-audit --no-fund --loglevel=error
+	cd tools/worker-eval && node bin/worker-eval.mjs replay --run "$(abspath $(or $(RUN),build/gates-replay/sweep-$(SWEEP)))" \
+	  $(if $(REPEAT),--repeat "$(REPEAT)") $(if $(JUDGE),--judge "$(JUDGE)") $(if $(REVIEWER),--reviewer "$(REVIEWER)") \
+	  $(if $(TASKS),--tasks "$(TASKS)") $(if $(JOBS),--jobs "$(JOBS)") $(if $(OUT),--out "$(abspath $(OUT))")
+
+# T-92: the wrong-change set (evals/worker/tasks/<id>/attempts/: a correct
+# reference and 1 or 2 wrong changes per task) through the same $0 replay.
+# Labels each attempt with its hidden verifier (fails on a label mismatch),
+# writes it as a sweep folder, replays it with T-93's gates-replay, then scores
+# precision / recall and catches per flaw kind (set-summary.md). Real Godot,
+# about 45 min with JOBS=2. TASKS, REPEAT, JUDGE, REVIEWER, JOBS as above.
+# BAR=1 (T-95) makes it the acceptance test for a gate change: it fails
+# unless recall is 100% and precision at least 95% (decision 0095).
+# Each task's contract.json (T-95, the plan's checks) goes to the gates.
+# The held-out attempts (attempts/held-*) are left out unless asked for:
+# ATTEMPTS=reference,held- scores only them (slug prefixes), and
+# CONTRACTS_DIR=evals/worker/blind-contracts/v2 replays the blind v2 contracts.
+.PHONY: gates-replay-set
+gates-replay-set:
+	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
+	cd server/gates && npm ci --no-audit --no-fund --loglevel=error
+	cd server/engines && npm ci --no-audit --no-fund --loglevel=error
+	cd tools/worker-eval && npm ci --no-audit --no-fund --loglevel=error
+	cd tools/worker-eval && node bin/worker-eval.mjs wrong-set --out "$(abspath build/gates-replay/set)" \
+	  $(if $(TASKS),--tasks "$(TASKS)") $(if $(JOBS),--jobs "$(JOBS)") \
+	  $(if $(ATTEMPTS),--attempts "$(ATTEMPTS)") $(if $(CONTRACTS_DIR),--contracts-dir "$(abspath $(CONTRACTS_DIR))")
+	$(MAKE) gates-replay RUN=build/gates-replay/set OUT=$(or $(OUT),build/gates-replay/set-out)
+	cd tools/worker-eval && node bin/worker-eval.mjs wrong-set-score --run "$(abspath build/gates-replay/set)" \
+	  --replay "$(abspath $(or $(OUT),build/gates-replay/set-out))" $(if $(BAR),--bar)

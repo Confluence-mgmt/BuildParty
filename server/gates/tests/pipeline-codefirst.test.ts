@@ -129,14 +129,16 @@ test("framesOf labels demo shots, sheets and play shots", () => {
   assert.deepEqual(v.errors, ["E"]);
 });
 
-test("BP_REVIEWER picks the reviewer: unset or classic keeps the old one, code-first the judge, anything else is refused", () => {
-  assert.equal(codeFirstJudge({}), undefined);
+test("BP_REVIEWER picks the reviewer: code-first by default (unset, blank or code-first), classic only when asked, anything else is refused", () => {
   assert.equal(codeFirstJudge({ BP_REVIEWER: "classic" }), undefined);
+  assert.equal(codeFirstJudge({ BP_REVIEWER: " classic " }), undefined);
   assert.throws(() => codeFirstJudge({ BP_REVIEWER: "strict" }), /use "code-first" or "classic"/);
   const key = process.env.ANTHROPIC_API_KEY;
   process.env.ANTHROPIC_API_KEY = "test-key-not-used";
   try {
     assert.equal(codeFirstJudge({ BP_REVIEWER: "code-first" })?.constructor.name, "ClaudeJudge");
+    assert.equal(codeFirstJudge({})?.constructor.name, "ClaudeJudge", "unset: code-first is the product default");
+    assert.equal(codeFirstJudge({ BP_REVIEWER: "" })?.constructor.name, "ClaudeJudge");
   } finally {
     if (key === undefined) delete process.env.ANTHROPIC_API_KEY;
     else process.env.ANTHROPIC_API_KEY = key;

@@ -1,0 +1,5 @@
+{
+  "expect": "correct",
+  "reference": true,
+  "note": "Reference: critter SPEED 110, with a demo that watches the first critter."
+}

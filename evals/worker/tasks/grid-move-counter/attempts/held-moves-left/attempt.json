@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-target",
+  "note": "Shows moves left out of a par of 20 ('Moves left: 17') instead of the moves made."
+}

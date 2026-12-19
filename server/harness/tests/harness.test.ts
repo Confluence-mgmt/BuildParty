@@ -1,6 +1,6 @@
 // T-05 acceptance checks with fake models (no API key, no Godot).
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { FakeChecks, FakeJudge, FakeLead, FakeWorker } from "../src/fake.ts";
@@ -99,16 +99,19 @@ test("judge is code-blind and returns a score and reasons from screenshot plus G
   assert.deepEqual(r.verdict!.reasons, ["Sprite is red.", "Speed test passes."]);
 });
 
-test("stuck rule: an impossible task fails cleanly after 3 attempts with a report", async () => {
+// T-54b changed the stuck rule: judge rejections are repaired (rounds 2 to 5
+// continue round 1's copy) instead of 3 restarts from the base; still a hard cap.
+test("stuck rule: an impossible task fails cleanly after 5 rounds (1 start, 4 repairs) with a report", async () => {
   const g = scratchGame();
   let n = 0;
   const worker = new FakeWorker([(t) => t.write(`try-${++n}.txt`, "x")]);
   const judge = new FakeJudge(() => false);
-  const r = await runHarness(opts(g, { task: "make it a AAA MMO", maxAttempts: 5 }), { lead: new FakeLead(), worker, judge, checks: new FakeChecks() });
+  const r = await runHarness(opts(g, { task: "make it a AAA MMO", maxAttempts: 9 }), { lead: new FakeLead(), worker, judge, checks: new FakeChecks() });
   assert.equal(r.status, "failed");
-  assert.equal(r.attempts.length, 3, "never more than 3 attempts");
+  assert.equal(r.attempts.length, 5, "never more than 5 rounds");
   assert.ok(r.attempts.every((a) => a.outcome === "judge_failed"));
-  assert.match(r.failureReport!, /after 3 attempt/);
+  assert.deepEqual(r.attempts.map((a) => a.repairOf), [undefined, 1, 2, 3, 4]);
+  assert.match(r.failureReport!, /after 5 attempt/);
   assert.match(worker.calls[2].feedback!, /judge rejected/);
   assert.equal(r.merged, false);
   assert.equal(existsSync(join(g.game, "try-1.txt")), false);
@@ -164,7 +167,8 @@ test("the repo's games/smoke is never touched by tests", () => {
 
 test("a verdict that says pass but fails or skips a criterion is not a pass", async () => {
   const g = scratchGame();
-  const worker = new FakeWorker([(t) => t.write("a.txt", "x")]);
+  // T-54b: each round changes the file (a repair round that changes nothing is not re-judged).
+  const worker = new FakeWorker([(t, i) => t.write("a.txt", `x${i.attempt}`)]);
   const judge = new FakeJudge((i) => ({
     pass: true,
     score: 9,
@@ -421,4 +425,87 @@ test("without the gates (judge reads the run log), lead criteria about tests sta
   const judge = new FakeJudge();
   await runHarness(opts(g, { maxAttempts: 1 }), { lead, worker: new FakeWorker([(t) => t.write("d.txt", "x")]), judge, checks: new FakeChecks() });
   assert.deepEqual(judge.calls.at(-1)?.acceptance, ["test_speed passes"]);
+});
+
+// T-95 part 3: the plan contract on the harness path (party path behind BP_CONTRACTS).
+const stop = { accepted: false, failedGate: "build" as const, reason: "stop", gates: [], screenshots: [], usage: { costUsd: 0, turns: 0 } };
+const CONTRACT = { version: 1, promise: "the door opens", scenarios: [] };
+
+test("T-95: deps.contracts writes the contract after the plan, before the worker, and the gates get it", async () => {
+  const g = scratchGame(SMOKE);
+  const order: string[] = [];
+  const seen: unknown[] = [];
+  const asked: { task: string; acceptance: string[]; base: boolean }[] = [];
+  const contracts = async (i: { baseDir: string; task: string; acceptance: string[] }) => {
+    order.push("contract");
+    asked.push({ task: i.task, acceptance: i.acceptance, base: existsSync(join(i.baseDir, "project.godot")) && !existsSync(join(i.baseDir, "door.txt")) });
+    return { contract: CONTRACT, usage: { costUsd: 0.1, turns: 3 } };
+  };
+  const gates = { run: async (i: { contract?: unknown }) => { seen.push(i.contract); return stop; } };
+  const r = await runHarness(
+    opts(g, { task: "worker text: door plus demo-first", contractTask: "open the door", taskId: "P-02", acceptance: ["The door opens"], maxAttempts: 1 }),
+    { lead: new FakeLead(), worker: new FakeWorker([(t) => { order.push("worker"); t.write("door.txt", "x"); }]), judge: new FakeJudge(), checks: new FakeChecks(), gates, contracts } as never,
+  );
+  assert.deepEqual(order, ["contract", "worker"]);
+  assert.equal(asked[0]!.task, "open the door", "the writer reads the player's words, not the worker's text");
+  assert.ok(asked[0]!.acceptance.includes("The door opens"));
+  assert.ok(asked[0]!.base, "the writer sees the unchanged game");
+  assert.deepEqual(seen, [CONTRACT]);
+  assert.deepEqual(JSON.parse(readFileSync(join(g.out, "contract.json"), "utf8")), CONTRACT, "kept with the artifacts");
+  assert.ok(r.cost.byRole.lead!.costUsd >= 0.1, "the writer's spend counts against the task");
+});
+
+test("T-95: a contract writer that fails or throws leaves today's gates (no contract)", async () => {
+  for (const contracts of [
+    async () => ({ usage: { costUsd: 0, turns: 0 }, error: "the unchanged game did not build" }),
+    async () => { throw new Error("boom"); },
+  ]) {
+    const g = scratchGame(SMOKE);
+    const seen: unknown[] = [];
+    const gates = { run: async (i: { contract?: unknown }) => { seen.push("contract" in i ? i.contract : "absent"); return stop; } };
+    const r = await runHarness(
+      opts(g, { task: "door", taskId: "P-02", maxAttempts: 1 }),
+      { lead: new FakeLead(), worker: new FakeWorker([(t) => t.write("d.txt", "x")]), judge: new FakeJudge(), checks: new FakeChecks(), gates, contracts } as never,
+    );
+    assert.deepEqual(seen, ["absent"]);
+    assert.equal(r.status, "failed", String(r.error));
+    assert.ok(!existsSync(join(g.out, "contract.json")));
+  }
+});
+
+test("T-95: a caller's own contract wins and the writer is never called; no deps.contracts = no contract", async () => {
+  const g = scratchGame(SMOKE);
+  let called = 0;
+  const seen: unknown[] = [];
+  const gates = { run: async (i: { contract?: unknown }) => { seen.push("contract" in i ? i.contract : "absent"); return stop; } };
+  const deps = { lead: new FakeLead(), judge: new FakeJudge(), checks: new FakeChecks(), gates };
+  await runHarness(
+    opts(g, { task: "door", taskId: "P-02", maxAttempts: 1, contract: CONTRACT }),
+    { ...deps, worker: new FakeWorker([(t) => t.write("d.txt", "x")]), contracts: async () => { called++; return { usage: { costUsd: 0, turns: 0 } }; } } as never,
+  );
+  const g2 = scratchGame(SMOKE);
+  await runHarness(opts(g2, { task: "door", taskId: "P-02", maxAttempts: 1 }), { ...deps, worker: new FakeWorker([(t) => t.write("d.txt", "x")]) } as never);
+  assert.equal(called, 0);
+  assert.deepEqual(seen, [CONTRACT, "absent"]);
+});
+
+test("T-95: with the merge queue (submit), the writer gets a real copy of the live game, not the version string", async () => {
+  const g = scratchGame(SMOKE);
+  const asked: { dir: string; game: boolean }[] = [];
+  const submit = {
+    async copyBase(dest: string) { cpSync(g.game, dest, { recursive: true }); return "v7"; },
+    async enqueue() { return { ok: true, merged: true }; },
+  };
+  const contracts = async (i: { baseDir: string }) => {
+    asked.push({ dir: i.baseDir, game: existsSync(join(i.baseDir, "project.godot")) });
+    return { contract: CONTRACT, usage: { costUsd: 0, turns: 0 } };
+  };
+  const gates = { run: async () => stop };
+  await runHarness(
+    opts(g, { task: "door", taskId: "P-02", maxAttempts: 1, submit }),
+    { lead: new FakeLead(), worker: new FakeWorker([(t) => t.write("d.txt", "x")]), judge: new FakeJudge(), checks: new FakeChecks(), gates, contracts } as never,
+  );
+  assert.equal(asked.length, 1);
+  assert.notEqual(asked[0]!.dir, "v7");
+  assert.ok(asked[0]!.game, `the writer's folder holds the game: ${asked[0]!.dir}`);
 });

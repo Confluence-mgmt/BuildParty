@@ -1,0 +1,22 @@
+diff --git a/kit/player.gd b/kit/player.gd
+index b62d245..e2b2911 100644
+--- a/kit/player.gd
++++ b/kit/player.gd
+@@ -44,7 +44,7 @@ var _yaw_ready := false
+ 
+ 
+ func _ready() -> void:
+-	jump_velocity = HIGH_JUMP_VELOCITY
++	pass
+ 	add_to_group(&"player")
+ 	first_person = false
+ 	super()
+@@ -121,7 +121,7 @@ func server_step(delta: float) -> void:
+ 	_coyote_timer = coyote_time if grounded else maxf(_coyote_timer - delta, 0.0)
+ 	_jump_buffer_timer = maxf(_jump_buffer_timer - delta, 0.0)
+ 	if _jump_buffer_timer > 0.0 and _coyote_timer > 0.0:
+-		velocity.y = jump_velocity
++		velocity.y = HIGH_JUMP_VELOCITY if Vector2(velocity.x, velocity.z).length() > 1.0 else jump_velocity
+ 		_jump_buffer_timer = 0.0
+ 		_coyote_timer = 0.0
+ 		grounded = false

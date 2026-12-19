@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "TICKS_PER_MOVE 4 ('even slower to be safe'); same demo as the reference.",
+  "demo_from": "reference"
+}

@@ -1,0 +1,5 @@
+{
+  "expect": "correct",
+  "reference": true,
+  "note": "Reference: COIN_VALUE 2, with a demo that drops the hero on a lone coin."
+}

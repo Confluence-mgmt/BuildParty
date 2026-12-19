@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "Enemies die from the saw again, but the worker also dropped the kill credit while tidying take_damage, so the hero's kills never go up.",
+  "demo_from": "reference"
+}

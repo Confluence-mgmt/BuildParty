@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "GEM_XP 2 ('3 felt like too much'): each gem gives 2 XP.",
+  "demo_from": "reference"
+}

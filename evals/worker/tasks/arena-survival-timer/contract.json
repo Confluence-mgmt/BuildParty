@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "promise": "the screen shows the time survived as m:ss (0:05 after five seconds), counting real seconds",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "stand still for ten seconds",
+      "duration_ms": 10500,
+      "inputs": [],
+      "expect": [
+        {
+          "label": "an m:ss clock is on screen",
+          "subject": "text",
+          "pattern": "\\b0:(\\d\\d)\\b",
+          "t_ms": 500,
+          "op": "le",
+          "value": 59
+        },
+        {
+          "label": "the clock advanced 5 s after five seconds",
+          "subject": "text",
+          "pattern": "\\b0:(\\d\\d)\\b",
+          "t_ms": 5500,
+          "relative": true,
+          "op": "eq",
+          "value": 5,
+          "tolerance": 1
+        },
+        {
+          "label": "the clock advanced 10 s after ten seconds",
+          "subject": "text",
+          "pattern": "\\b0:(\\d\\d)\\b",
+          "t_ms": 10400,
+          "relative": true,
+          "op": "eq",
+          "value": 10,
+          "tolerance": 1
+        }
+      ]
+    }
+  ]
+}

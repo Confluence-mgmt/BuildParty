@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Shows the zero-based level index, so the first level reads 'Level 0'."
+}

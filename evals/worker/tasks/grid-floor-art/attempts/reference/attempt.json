@@ -1,0 +1,5 @@
+{
+  "expect": "correct",
+  "reference": true,
+  "note": "Reference: FLOOR_TEX is plate_metal.png."
+}

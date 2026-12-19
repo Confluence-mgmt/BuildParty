@@ -38,7 +38,7 @@ import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { PassThrough, type Readable } from "node:stream";
-import { DEFAULT_LIMITS, jailArgv, killRun, sweep, Watchdog, type Bind, type JailPlan, type Limits, type RunKind, type Watched } from "./core.ts";
+import { checkRunEnv, DEFAULT_LIMITS, jailArgv, jailEnv, keepsTemplateLink, killRun, sweep, Watchdog, type Bind, type JailPlan, type Limits, type RunKind, type Watched } from "./core.ts";
 import { hostTemplatesDir } from "./godot-env.ts";
 
 export type { Limits, RunKind } from "./core.ts";
@@ -173,21 +173,52 @@ export function resetSandboxMode(): void {
   mode = undefined;
 }
 
-function usernsWorks(): boolean {
-  const root = mkdtempSync(join(tmpdir(), "bp-jail-probe-"));
-  try {
-    const plan: JailPlan = { kind: "import", cmd: "/bin/true", args: [], cwd: "/tmp", binds: [], noNetwork: true, limits: DEFAULT_LIMITS.import };
-    const [c, ...a] = jailArgv(plan, { root, cred: "-", userns: true });
-    return spawnSync(c!, a, { stdio: "ignore", timeout: 15_000, env: { PATH: process.env.PATH ?? "/usr/bin:/bin" } }).status === 0;
-  } catch {
-    return false;
-  } finally {
+/** What the last user-namespace probe printed when it failed (T-47b: the refusal says why). */
+let probeDetail = "";
+
+/** Why the user-namespace probe failed, in the probe's own words ("" when it passed or never ran). */
+export function sandboxProbeDetail(): string {
+  return probeDetail;
+}
+
+type ProbeSpawn = (cmd: string, args: string[], opts: { timeout: number; env: Record<string, string>; encoding: "utf8" }) => { status: number | null; signal?: NodeJS.Signals | null; stderr?: string | null; error?: Error };
+
+/**
+ * T-47b: one probe of the jail in user-namespace mode. Returns the probe's own
+ * error text when it fails, so a refusal can say why. Tried twice: a busy
+ * machine (three browsers and live game servers) can fail one attempt.
+ */
+export function probeUserns(run: ProbeSpawn = spawnSync as unknown as ProbeSpawn, tries = 2): { ok: boolean; detail: string } {
+  let detail = "";
+  for (let i = 0; i < tries; i++) {
+    let root: string | undefined;
     try {
-      rmdirSync(root);
-    } catch {
-      /* still mounted somewhere: harmless */
+      root = mkdtempSync(join(tmpdir(), "bp-jail-probe-"));
+      const plan: JailPlan = { kind: "import", cmd: "/bin/true", args: [], cwd: "/tmp", binds: [], noNetwork: true, limits: DEFAULT_LIMITS.import };
+      const [c, ...a] = jailArgv(plan, { root, cred: "-", userns: true });
+      const r = run(c!, a, { timeout: 15_000, env: jailEnv({}), encoding: "utf8" });
+      if (r.status === 0) return { ok: true, detail: "" };
+      const err = (r.stderr ?? "").trim().split("\n").slice(-3).join(" / ");
+      detail = r.error ? `could not start unshare: ${r.error.message}` : `probe exited ${r.status ?? r.signal}${err ? `: ${err}` : " with no output"}`;
+    } catch (e) {
+      detail = `probe failed: ${(e as Error).message}`;
+    } finally {
+      if (root) {
+        try {
+          rmdirSync(root);
+        } catch {
+          /* still mounted somewhere: harmless */
+        }
+      }
     }
   }
+  return { ok: false, detail: `${detail} (TMPDIR ${tmpdir()})` };
+}
+
+function usernsWorks(): boolean {
+  const r = probeUserns();
+  probeDetail = r.detail;
+  return r.ok;
 }
 
 // --- the launcher ----------------------------------------------------------------
@@ -206,7 +237,15 @@ export function runGodot(kind: RunKind, cmd: string, args: string[], opts: RunOp
       console.error("[sandbox] WARNING: no namespaces here (or BP_SANDBOX=off): party game code runs without isolation");
     }
   }
+  // T-26g: refused names (BASH_ENV, LD_*, ...) fail here, in every mode; the supervisor checks again.
+  checkRunEnv(opts.env);
   const plan = planRun(kind, cmd, args, opts);
+  // T-26g: only the supervisor's egress lock keeps a run with the host network (a game server) from
+  // dialling the app, the metrics port or the private network. In production, never without it
+  // (a supervisor that never started drops the app to userns; BP_SANDBOX=off).
+  if (!plan.noNetwork && m !== "uid" && process.env.NODE_ENV === "production") {
+    throw new Error(`sandbox: in production a ${kind} run needs the image's supervisor (uid mode, with its egress lock); this app is in ${m} mode`);
+  }
   if (m === "uid") return new SupervisedRun(plan, opts, supervisor());
   return new LocalRun(plan, opts, m);
 }
@@ -285,7 +324,9 @@ class LocalRun extends RunBase {
     } else {
       argv = [plan.cmd, ...plan.args];
     }
-    this.child = spawn(argv[0]!, argv.slice(1), { cwd: mode === "off" ? plan.cwd : undefined, env: opts.env, stdio: ["ignore", "pipe", "pipe"] });
+    // T-26g: unshare and jail.sh start with the fixed env; the run's own goes on only at the last step (jailEnv).
+    const env = mode === "userns" ? jailEnv(opts.env) : opts.env;
+    this.child = spawn(argv[0]!, argv.slice(1), { cwd: mode === "off" ? plan.cwd : undefined, env, stdio: ["ignore", "pipe", "pipe"] });
     this.hostPid = this.child.pid;
     this.child.stdout!.pipe(this.stdout, { end: false });
     this.child.stderr!.pipe(this.stderr, { end: false });
@@ -336,7 +377,7 @@ class LocalRun extends RunBase {
       if (!b.rw) continue;
       let removed: string[];
       try {
-        removed = sweep(b.path, { keepLinks: this.plan.kind !== "worker" });
+        removed = sweep(b.path, keepsTemplateLink(this.plan.kind) ? { templates: hostTemplatesDir() } : {});
       } catch (e) {
         // Fail closed: a folder that could not be swept must not be read as a good result.
         this.sweepFailed = true;

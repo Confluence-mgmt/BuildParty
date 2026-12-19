@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": false,
+  "flaw": "wrong-target",
+  "note": "Puts the metal plate art on the goal pressure plates instead of the floor."
+}

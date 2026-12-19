@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "promise": "each coin adds 2 to the player's coins (not 1) and is used up when taken",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "take one coin",
+      "duration_ms": 1500,
+      "setup": {
+        "spawn": [
+          304,
+          240
+        ]
+      },
+      "inputs": [],
+      "expect": [
+        {
+          "subject": "player",
+          "label": "one coin adds 2",
+          "property": "coins",
+          "t_ms": 1000,
+          "relative": true,
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "label": "the coin is used up",
+          "subject": "node",
+          "path": "Level/coin_9_7",
+          "property": "collected",
+          "t_ms": 1000,
+          "op": "eq",
+          "value": true
+        },
+        {
+          "subject": "player",
+          "label": "standing on the spot adds nothing more",
+          "property": "coins",
+          "t_ms": 1400,
+          "relative": true,
+          "op": "eq",
+          "value": 2
+        }
+      ]
+    }
+  ]
+}

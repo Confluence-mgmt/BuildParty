@@ -21,7 +21,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { runJailed, workerIsolation } from "./jail.ts";
+import { realWorkers, runJailed, workerIsolation } from "./jail.ts";
 import { startAllowlistProxy } from "./netproxy.ts";
 
 export type NetworkPolicy = { mode: "none" } | { mode: "allowlist"; hosts: string[] } | { mode: "open" };
@@ -105,6 +105,9 @@ export async function runSandboxed(cmd: string, args: string[], opts: SandboxOpt
     const iso = workerIsolation();
     if (iso.ok) return runJailed(cmd, args, opts, iso.mode as "uid" | "userns");
     if (opts.requireIsolation) throw new Error(`sandbox: isolation required but worker tool processes cannot be isolated here: ${iso.why}`);
+    // T-26g (spot-check M1): with real workers (BP_WORKERS=real, or production) model-written code never
+    // runs unjailed, whatever the caller asked (--allow-unisolated in the gates or e2e CLIs, T-47's wiring).
+    if (realWorkers()) throw new Error(`sandbox: real workers need isolation, and worker tool processes cannot be isolated here: ${iso.why}`);
     log(opts.logFile, `[sandbox] WARNING worker tool process not jailed (${iso.why}); falling back`);
   }
   const env: Record<string, string> = {};

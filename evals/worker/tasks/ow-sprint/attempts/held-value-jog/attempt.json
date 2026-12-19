@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Sprint is walk_speed x1.2 ('a jog, not a dash'), about 10.8 m/s.",
+  "demo_from": "reference"
+}

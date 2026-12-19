@@ -43,6 +43,8 @@ export interface Health {
     process: { rssBytes: number; heapUsedBytes: number; eventLoopP99Ms: number | null };
   };
   recentErrors: RecentError[];
+  /** T-47: real or dry workers; paused when production has no model key. */
+  workers?: { mode: string; paused: boolean; reason: string };
   disk: {
     at: number;
     volume?: { path: string; totalBytes: number; freeBytes: number; usedBytes: number; usedRatio: number };

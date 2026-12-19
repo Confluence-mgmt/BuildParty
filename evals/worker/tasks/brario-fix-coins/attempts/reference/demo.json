@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "task": "brario-fix-coins",
+  "title": "a coin counts",
+  "duration_ms": 1200,
+  "setup": {
+    "spawn": [
+      304,
+      240
+    ]
+  },
+  "inputs": [],
+  "shots": [
+    {
+      "t_ms": 300,
+      "label": "on the coin"
+    }
+  ],
+  "expect": [
+    {
+      "label": "the coin counter goes up by one",
+      "subject": "node",
+      "path": "/root/GameManager",
+      "property": "coins",
+      "t_ms": 800,
+      "relative": true,
+      "op": "eq",
+      "value": 1
+    }
+  ]
+}

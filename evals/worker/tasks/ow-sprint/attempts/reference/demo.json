@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "task": "ow-sprint",
+  "title": "holding Shift sprints",
+  "duration_ms": 2800,
+  "inputs": [
+    {
+      "t_ms": 0,
+      "action": "move_up",
+      "pressed": true
+    },
+    {
+      "t_ms": 1000,
+      "action": "sprint",
+      "pressed": true
+    },
+    {
+      "t_ms": 2000,
+      "action": "sprint",
+      "pressed": false
+    },
+    {
+      "t_ms": 2500,
+      "action": "move_up",
+      "pressed": false
+    }
+  ],
+  "shots": [
+    {
+      "t_ms": 1800,
+      "label": "sprinting"
+    }
+  ],
+  "expect": [
+    {
+      "label": "sprinting is faster than the 9 m/s walk",
+      "subject": "player",
+      "property": "velocity:z",
+      "from_ms": 1300,
+      "to_ms": 1900,
+      "reduce": "max",
+      "op": "ge",
+      "value": 12
+    }
+  ]
+}

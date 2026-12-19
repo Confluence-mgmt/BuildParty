@@ -25,6 +25,8 @@ export interface ConformanceFixture {
   touchGame(dir: string): string;
   /** Run the runtime checks (they need the engine's tools; slow). */
   runtime: boolean;
+  /** Export targets whose runtime check runs elsewhere (T-45: Godot desktop has its own CI job): target -> why skipped. */
+  skipExports?: Readonly<Record<string, string>>;
 }
 
 /** The members an adapter has for each capability, beyond `supports`. */
@@ -172,7 +174,7 @@ export function conformance(make: () => EngineAdapter, fx: ConformanceFixture): 
       });
 
       for (const target of engine.exportTargets) {
-        it(`exports for ${target}`, async () => {
+        it(`exports for ${target}`, { skip: fx.skipExports?.[target] ?? false }, async () => {
           const out = join(tmp, `export-${target}`);
           const r = await engine.export(copy(`export-src-${target}`), target, out, { logFile: join(tmp, `export-${target}.log`) });
           assert.equal(r.ok, true, r.detail);

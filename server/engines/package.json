@@ -7,9 +7,10 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test --test-concurrency=1 tests/*.test.ts conformance.test.ts roblox/*.test.ts roblox/opencloud/*.test.ts",
+    "test": "node --import tsx --test --test-concurrency=1 tests/*.test.ts conformance.test.ts roblox/*.test.ts roblox/opencloud/*.test.ts godot/export-desktop/*.test.ts",
     "test:godot": "BP_ENGINE_RUNTIME=godot node --import tsx --test --test-concurrency=1 conformance.test.ts",
-    "test:roblox": "BP_ENGINE_RUNTIME=roblox node --import tsx --test --test-concurrency=1 conformance.test.ts roblox/*.test.ts roblox/opencloud/*.test.ts"
+    "test:roblox": "BP_ENGINE_RUNTIME=roblox node --import tsx --test --test-concurrency=1 conformance.test.ts roblox/*.test.ts roblox/opencloud/*.test.ts",
+    "test:desktop": "BP_DESKTOP_EXPORT=1 node --import tsx --test --test-concurrency=1 godot/export-desktop/*.test.ts"
   },
   "engines": {
     "node": ">=22"

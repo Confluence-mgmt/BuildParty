@@ -1,0 +1,96 @@
+{
+ "version": 1,
+ "promise": "The HUD shows a stomp count label (like 'Stomps: 0') that starts at 0 and goes up by exactly 1 when the hero stomps a critter. Stomping still pops the hero and costs no hearts. Measured: dropping from (800,120) stomps critter_25_8 with hearts staying at 3.",
+ "scenarios": [
+  {
+   "version": 1,
+   "title": "stomp a critter, HUD count goes 0 -> 1",
+   "seed": 1,
+   "duration_ms": 2500,
+   "setup": {
+    "spawn": [
+     800,
+     120
+    ]
+   },
+   "inputs": [],
+   "shots": [
+    {
+     "t_ms": 100,
+     "label": "HUD shows the stomp count at 0"
+    },
+    {
+     "t_ms": 2400,
+     "label": "HUD shows the stomp count at 1 after the stomp"
+    }
+   ],
+   "expect": [
+    {
+     "label": "HUD shows stomp count 0 before the stomp",
+     "subject": "text",
+     "pattern": "[Ss][Tt][Oo][Mm][Pp]\\w*\\D{0,3}(\\d+)",
+     "t_ms": 100,
+     "op": "eq",
+     "value": 0
+    },
+    {
+     "label": "the critter really got stomped",
+     "subject": "node",
+     "path": "Level/critter_25_8",
+     "property": "dead",
+     "from_ms": 0,
+     "to_ms": 2500,
+     "reduce": "max",
+     "op": "eq",
+     "value": true
+    },
+    {
+     "label": "HUD stomp count is 1 after one stomp",
+     "subject": "text",
+     "pattern": "[Ss][Tt][Oo][Mm][Pp]\\w*\\D{0,3}(\\d+)",
+     "t_ms": 2400,
+     "op": "eq",
+     "value": 1
+    },
+    {
+     "label": "stomping still costs no heart",
+     "subject": "player",
+     "property": "hearts",
+     "from_ms": 0,
+     "to_ms": 2500,
+     "reduce": "min",
+     "op": "eq",
+     "value": 3
+    }
+   ]
+  },
+  {
+   "version": 1,
+   "title": "walking and picking up coins does not count as stomps",
+   "seed": 1,
+   "duration_ms": 2000,
+   "inputs": [
+    {
+     "t_ms": 400,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 1600,
+     "action": "move_right",
+     "pressed": false
+    }
+   ],
+   "expect": [
+    {
+     "label": "stomp count stays 0 without a stomp",
+     "subject": "text",
+     "pattern": "[Ss][Tt][Oo][Mm][Pp]\\w*\\D{0,3}(\\d+)",
+     "t_ms": 1900,
+     "op": "eq",
+     "value": 0
+    }
+   ]
+  }
+ ]
+}
