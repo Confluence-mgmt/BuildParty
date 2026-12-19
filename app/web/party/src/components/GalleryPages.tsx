@@ -673,6 +673,7 @@ export function GamePage({ api, levels }: { api: GalleryApi; levels?: LevelSette
           <Makers names={page.makers} testId="hero-makers" />
           <p className="game-proof">
             {page.loved !== undefined && <span className="proof-loved">{page.loved}% loved</span>}
+            <span className="tag" data-testid="engine-tag">{page.engine === "roblox" ? "Roblox" : "Godot"}</span>
             {page.kit && <span className="tag">{kitLabel(page.kit) ?? page.kit}</span>}
             {page.genre && <span className="tag">{page.genre}</span>}
             {page.tags.map((t) => (
@@ -690,7 +691,7 @@ export function GamePage({ api, levels }: { api: GalleryApi; levels?: LevelSette
             )}
             {page.downloadUrl && (
               <a className="button secondary" href={page.downloadUrl} download>
-                Download project
+                {page.engine === "roblox" ? "Download project and .rbxl" : "Download project"}
               </a>
             )}
             {page.canReport && (

@@ -2,7 +2,7 @@
  * T-45: export a game for desktop from the command line, through the same
  * GodotAdapter path the party server uses (scripts/ci/export-desktop.sh).
  *
- *   node --import tsx godot/export-desktop/cli.ts <gameDir> <outDir> [--platforms windows,linux,macos] [--slug id] [--version v]
+ *   node --import tsx godot/export-desktop/cli.ts <gameDir> <outDir> [--platforms windows,linux,macos] [--slug id] [--version v] [--title name]
  *
  * Needs GODOT (or BP_GODOT) and the desktop templates
  * (scripts/ci/install-godot.sh --desktop-templates). Prints desktop.json.
@@ -21,7 +21,7 @@ function main(argv: string[]): number {
     else pos.push(a);
   }
   if (pos.length !== 2) {
-    console.error("usage: cli.ts <gameDir> <outDir> [--platforms windows,linux,macos] [--slug id] [--version v]");
+    console.error("usage: cli.ts <gameDir> <outDir> [--platforms windows,linux,macos] [--slug id] [--version v] [--title name]");
     return 2;
   }
   const platforms = (flags.platforms ?? DESKTOP_PLATFORMS.join(",")).split(",").map((s) => s.trim());
@@ -32,7 +32,7 @@ function main(argv: string[]): number {
   }
   const [game, out] = [resolve(pos[0]!), resolve(pos[1]!)];
   const t0 = Date.now();
-  void godotEngine().desktop(game, out, { platforms: platforms as DesktopPlatform[], slug: flags.slug, version: flags.version, log: (l) => console.error(l) }).then(
+  void godotEngine().desktop(game, out, { platforms: platforms as DesktopPlatform[], slug: flags.slug, version: flags.version, title: flags.title, log: (l) => console.error(l) }).then(
     (r) => {
       if (!r.ok) {
         console.error(`FAIL: desktop export: ${r.detail}`);

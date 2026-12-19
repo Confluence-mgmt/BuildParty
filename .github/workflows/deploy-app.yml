@@ -46,6 +46,8 @@ jobs:
         if: steps.token.outputs.has_token == 'true'
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          # T-44: production; staging is deploy/fly.staging.toml (staging-smoke.yml).
+          BP_FLY_CONFIG: deploy/fly.toml
         run: deploy/fly-deploy.sh
       - name: Check the live health endpoint
         if: steps.token.outputs.has_token == 'true'

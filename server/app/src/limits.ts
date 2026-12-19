@@ -261,6 +261,7 @@ export const WS_MESSAGES: Record<string, string> = {
   "conflict-undo": "room limit (T-51b)",
   "vote-done": "room limit (UI-3)",
   "vote-reveal": "room limit; host or leader only (UI-3)",
+  "publish-roblox": "room limit (T-38)",
 };
 
 /** Express-style path to a RegExp (`:x` one segment, trailing `*` the rest). */

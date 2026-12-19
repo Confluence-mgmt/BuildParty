@@ -62,7 +62,7 @@ function Lanes({ board, me, send }: { board: BoardState; me?: string; send: Send
 }
 
 const GATES = ["build", "playtest", "reviewer"] as const;
-const GATE_ICON = { pending: "…", pass: "✓", fail: "✗" } as const;
+const GATE_ICON = { pending: "…", pass: "✓", fail: "✗", skipped: "–" } as const;
 
 function Tasks({ board }: { board: BoardState }) {
   const id = useId();

@@ -44,6 +44,17 @@ export interface Recipe {
   assets: RecipeAsset[];
   /** Key prompts: prompts/ files plus each generated asset's prompt. */
   prompts: { name: string; text: string }[];
+  /** T-38: the engine the game is built with (plan.json, else GameSoul.md; godot for older games). */
+  engine: GameEngine;
+}
+
+/** T-38: engines a game can be built with (server/engines ENGINE_IDS). */
+export type GameEngine = "godot" | "roblox";
+
+/** T-38: "- **Engine:** roblox" in GameSoul.md (or plan.json's engine); godot when neither says. */
+export function engineOf(gameSoul: string | undefined, plan?: { engine?: unknown }): GameEngine {
+  if (plan?.engine === "roblox" || plan?.engine === "godot") return plan.engine;
+  return /^- \*\*Engine:\*\* roblox\s*$/m.test(gameSoul ?? "") ? "roblox" : "godot";
 }
 
 /** One playtest version as T-16 stores it (data/playtests/<slug>.json). */
@@ -151,7 +162,7 @@ export function buildRecipe(s: RecipeSource): Recipe {
   };
 
   const plan = json(".buildparty/plan.json") as
-    | { revision?: number; lanes?: { id: string; name: string; focus?: string; ownerId?: string }[]; tasks?: { title?: string; laneId?: string; acceptance?: string[] }[] }
+    | { engine?: unknown; revision?: number; lanes?: { id: string; name: string; focus?: string; ownerId?: string }[]; tasks?: { title?: string; laneId?: string; acceptance?: string[] }[] }
     | undefined;
   const who = (id: string | undefined) => (!id || id === "director" ? "Director (AI)" : (s.names?.(id) ?? "A friend"));
   const lanes: RecipeLane[] = [];
@@ -218,6 +229,7 @@ export function buildRecipe(s: RecipeSource): Recipe {
     styleFrames,
     assets,
     prompts,
+    engine: engineOf(text(".buildparty/GameSoul.md"), plan),
   });
 }
 

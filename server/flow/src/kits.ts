@@ -21,6 +21,8 @@ export interface Kit {
   /** Multiplayer kits: the Summer template they were made from. */
   base?: string;
   note?: string;
+  /** T-38: the engine the kit is for (missing: Godot). Roblox kits are Rojo projects in games/_roblox/<slug>/. */
+  engine?: "roblox";
 }
 
 export const KITS: Kit[] = [
@@ -204,8 +206,47 @@ export function kitOptions(genreId: string, opts: { party?: boolean } = {}): Kit
   return [...new Set(slugs)].map((s) => kitBySlug(s)).filter((k): k is Kit => Boolean(k));
 }
 
-/** games/_kits/<name> for a multiplayer kit, undefined for the others. */
+/**
+ * T-38: Roblox starter kits (T-36, games/_roblox/<slug>/), offered after the
+ * group picks Roblox as the target. The slugs must match the multiplayer kits
+ * RobloxAdapter.kits() lists (server/app/tests/roblox-flow.test.ts checks).
+ * Every Roblox kit runs many players in one Roblox server, played in Roblox
+ * (Studio or a published place), not in a BuildParty live world.
+ */
+export const ROBLOX_KITS: Kit[] = [
+  {
+    slug: "obby", label: "Roblox obby: checkpoints in order, a timer, best times", dim: "3d", engine: "roblox",
+    camera: "Roblox's own third-person camera", controls: "WASD to move, Space to jump; Roblox's thumbstick and jump button on phones", policy: "vendored",
+  },
+  {
+    slug: "arena", label: "Roblox arena: rounds, a melee starter weapon, kills and a winner", dim: "3d", engine: "roblox",
+    camera: "Roblox's own third-person camera", controls: "WASD to move, Space to jump, click to swing; Roblox's touch controls on phones", policy: "vendored",
+  },
+  {
+    slug: "tycoon", label: "Roblox tycoon: a plot each, income, upgrades in order, rebirths", dim: "3d", engine: "roblox",
+    camera: "Roblox's own third-person camera", controls: "WASD to move, walk onto a button to buy; Roblox's touch controls on phones", policy: "vendored",
+  },
+];
+
+/** Which Roblox kit a genre starts from. */
+const ROBLOX_KIT_FOR: Record<string, string> = {
+  platformer: "obby", metroidvania: "obby", action3d: "obby", racing: "obby", puzzle: "obby",
+  survivor: "arena", shooter: "arena",
+  towerdefense: "tycoon", sandbox: "tycoon", adventure: "tycoon",
+};
+
+export function robloxKitBySlug(slug: string): Kit | undefined {
+  return ROBLOX_KITS.find((k) => k.slug === slug);
+}
+
+/** The recommended Roblox kit for a genre. */
+export function robloxKitFor(genreId: string): Kit {
+  return robloxKitBySlug(ROBLOX_KIT_FOR[genreId] ?? "obby") ?? ROBLOX_KITS[0];
+}
+
+/** games/_kits/<name> for a multiplayer kit, games/_roblox/<slug> for a Roblox kit, undefined for the others. */
 export function kitFolder(kit: Kit): string | undefined {
+  if (kit.engine === "roblox") return `games/_roblox/${kit.slug}`;
   return kit.policy === "multiplayer" ? `games/_kits/${kit.slug.replace(/^mp-/, "")}` : undefined;
 }
 

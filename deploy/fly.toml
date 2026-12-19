@@ -1,7 +1,8 @@
-# Fly.io config for the BuildParty app (T-17). Deployed by
-# .github/workflows/deploy-app.yml when the FLY_API_TOKEN secret exists;
-# by hand: `flyctl deploy . --config deploy/fly.toml --dockerfile Dockerfile`
-# from the repo root. See docs/deploy.md.
+# Fly.io config for the BuildParty app, PRODUCTION (T-17, T-44). Staging is
+# deploy/fly.staging.toml. Deployed by .github/workflows/deploy-app.yml when
+# the FLY_API_TOKEN secret exists (off until then); by hand:
+# `flyctl deploy . --config deploy/fly.toml --dockerfile Dockerfile` from the
+# repo root. See docs/deploy.md and docs/launch.md.
 #
 # One machine, SQLite on a volume, stops when idle (about $0 when nobody plays).
 
@@ -10,6 +11,17 @@ app = "buildparty"
 primary_region = "gru"
 # T-40: give the shutdown backup time to finish (it gives up after 25 s).
 kill_timeout = 30
+# T-44: SIGTERM starts the graceful shutdown (server/app/src/shutdown.ts):
+# /health drains, worlds save, then the final backup.
+kill_signal = "SIGTERM"
+
+# T-44: boot runs the database migrations first (server/app/src/migrate.ts)
+# and exits on a failed one, so that machine never passes /health and the
+# deploy fails instead of serving. One volume, so one machine: rolling stops
+# the old machine, starts the new one and waits for its checks.
+[deploy]
+  strategy = "rolling"
+  wait_timeout = "5m"
 
 [env]
   HOST = "0.0.0.0"

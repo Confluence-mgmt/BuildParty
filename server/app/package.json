@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test --test-concurrency=1 tests/*.test.ts",
     "test:live": "node --import tsx --test --test-concurrency=1 tests/live/*.test.ts",
+    "test:roblox": "node --import tsx --test --test-concurrency=1 tests/roblox/*.test.ts",
     "routes": "tsx src/routes-doc.ts"
   },
   "engines": {

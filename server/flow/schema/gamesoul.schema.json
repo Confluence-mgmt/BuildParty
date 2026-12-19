@@ -9,8 +9,22 @@
     "name", "pitch", "genre", "coreLoop", "mechanics", "tone", "artDirection", "audioMood",
     "scope", "winCondition", "notThis", "kit", "camera", "controls", "playerCount", "platforms", "later"
   ],
-  "if": { "type": "object", "properties": { "kit": { "type": "object", "properties": { "slug": { "type": "string", "pattern": "^mp-" } } } } },
-  "else": { "type": "object", "properties": { "playerCount": { "type": "object", "properties": { "max": { "const": 1 } } } } },
+  "allOf": [
+    {
+      "description": "T-38: a Roblox game starts from a Roblox kit (games/_roblox/<slug>) and plays in Roblox; a Godot game from a Summer or multiplayer kit.",
+      "if": { "type": "object", "required": ["engine"], "properties": { "engine": { "const": "roblox" } } },
+      "then": { "type": "object", "properties": { "kit": { "type": "object", "properties": { "slug": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" } } }, "platforms": { "const": ["roblox"] } } },
+      "else": { "type": "object", "properties": { "kit": { "type": "object", "properties": { "slug": { "type": "string", "pattern": "^([23]d|mp)-[a-z0-9-]+$" } } }, "platforms": { "type": "array", "items": { "enum": ["web", "mobile-web", "desktop"] } } } }
+    },
+    {
+      "description": "Only a shared-world kit (mp-) or a Roblox game is for more than one player.",
+      "if": { "type": "object", "anyOf": [
+        { "properties": { "kit": { "type": "object", "properties": { "slug": { "type": "string", "pattern": "^mp-" } } } } },
+        { "required": ["engine"], "properties": { "engine": { "const": "roblox" } } }
+      ] },
+      "else": { "type": "object", "properties": { "playerCount": { "type": "object", "properties": { "max": { "const": 1 } } } } }
+    }
+  ],
   "properties": {
     "engine": { "enum": ["godot", "roblox"], "description": "T-34: the engine adapter for this game. Missing (files from before T-34) means godot." },
     "name": { "type": "string", "minLength": 1, "maxLength": 80 },
@@ -37,7 +51,7 @@
     "kit": {
       "type": "object", "additionalProperties": false, "required": ["slug", "label"],
       "properties": {
-        "slug": { "type": "string", "pattern": "^([23]d|mp)-[a-z0-9-]+$" },
+        "slug": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "Godot: ([23]d|mp)-...; Roblox: a games/_roblox kit (see allOf)" },
         "label": { "type": "string", "minLength": 3 }
       }
     },
@@ -52,7 +66,7 @@
     },
     "platforms": {
       "type": "array", "minItems": 1, "uniqueItems": true,
-      "items": { "enum": ["web", "mobile-web", "desktop"] }
+      "items": { "enum": ["web", "mobile-web", "desktop", "roblox"] }
     },
     "later": { "type": "array", "items": { "type": "string", "minLength": 1 } }
   }

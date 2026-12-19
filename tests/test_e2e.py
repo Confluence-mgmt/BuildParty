@@ -221,3 +221,31 @@ class RemixE2eJobTest(unittest.TestCase):
         self.assertRegex(makefile, r"(?m)^remix-live:$")
         self.assertIn("BP_REMIX_LIVE=1 $(MAKE) remix-e2e", makefile)
         self.assertNotIn("remix-live", (WF / "ci.yml").read_text())
+
+
+class M5E2eJobTest(unittest.TestCase):
+    """T-46: the M5 e2e (Godot group to desktop and Steam, pre-launch checks) is a CI job inside the `ci` gate; the Roblox group runs in the roblox job."""
+
+    def test_m5_e2e_job_feeds_ci(self) -> None:
+        ci = (WF / "ci.yml").read_text()
+        self.assertRegex(ci, r"(?m)^  m5-e2e:$")
+        self.assertIn("run: make m5-e2e", ci)
+        self.assertRegex(ci, r"needs: \[[^\]]*\bm5-e2e\b[^\]]*\]")
+        self.assertIn("app/web/test-results/m5-e2e/videos/", ci)
+        self.assertIn("app/web/test-results/m5-e2e/results.json", ci)
+        self.assertIn("godot-desktop-templates-", ci.split("  m5-e2e:")[1].split("\n  ci:")[0])
+        makefile = (ROOT / "Makefile").read_text()
+        self.assertIn("playwright.m5.config.ts", makefile)
+        self.assertRegex(makefile, r"(?m)^m5-e2e: app-test-deps$")
+        self.assertIn("install-godot.sh --desktop-templates", makefile.split("m5-e2e: app-test-deps")[1].split("\n\n")[0])
+
+    def test_roblox_group_runs_in_the_roblox_job(self) -> None:
+        pkg = (ROOT / "server/engines/package.json").read_text()
+        self.assertIn("roblox/*.test.ts", pkg)
+        self.assertTrue((ROOT / "server/engines/roblox/m5-group.test.ts").exists())
+
+    def test_m5_e2e_stays_dry(self) -> None:
+        spec = (ROOT / "app/web/tests/m5-e2e/m5.e2e.spec.ts").read_text()
+        self.assertIn('BUILDPARTY_MODELS: "fake"', spec)
+        self.assertIn('ANTHROPIC_API_KEY: ""', spec)
+        self.assertNotIn("secrets.", (WF / "ci.yml").read_text().split("  m5-e2e:")[1].split("\n  ci:")[0])

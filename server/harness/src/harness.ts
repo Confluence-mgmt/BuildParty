@@ -199,8 +199,10 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
     plan.acceptance = plan.acceptance.filter((a) => !seen.has(normCriterion(a)) && seen.add(normCriterion(a)) && a.trim() !== "");
     // The gates' reviewer sees screenshots, the input demo and error lines,
     // never the run log or test results, so a criterion the lead added about
-    // those can only fail. The caller's own criteria always stay.
-    if (deps.gates) {
+    // those can only fail. The caller's own criteria always stay. T-38: an
+    // engine with no playtester (Roblox) has the non-visual reviewer, which
+    // reads the tests by name, so nothing is dropped there.
+    if (deps.gates && engine.playtester) {
       const given = new Set((opts.acceptance ?? []).map(normCriterion));
       const dropped = plan.acceptance.filter((a) => !given.has(normCriterion(a)) && unseeableCriterion(a));
       if (dropped.length) {

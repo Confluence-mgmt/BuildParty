@@ -7,6 +7,8 @@ import { StyleVote } from "./board/StyleVote";
 import type { BudgetApi } from "../lib/budget";
 import { BuildLanes } from "./plan/BuildLanes";
 import { PlanView } from "./plan/PlanView";
+import { RobloxBuild } from "./RobloxBuild";
+import { isRobloxSession } from "../lib/roblox";
 
 /** UI-4: stages that show the build lanes (the Kanban stays up once built, all lanes Ready). */
 const BUILD_STAGES = new Set<Session["stage"]>(["approved", "building", "built", "failed"]);
@@ -70,12 +72,17 @@ export function PhaseBanner({ board, me, session, send }: { board: BoardState; m
       <div className="phase-row">
         <span className="phase-name">{PHASE_LABEL[board.party.phase]}</span>
         {board.party.gameSlug && <span className="game-name">{board.party.gameSlug}</span>}
+        {isRobloxSession(session) && (
+          <span className="badge target-badge" data-testid="target-badge" title="Built for Roblox: played in Roblox Studio or a published place">
+            Roblox
+          </span>
+        )}
       </div>
       <p className="phase-line">{phaseLine(board, session)}</p>
       <div className="row">
         {play && (
           <a className="play-link button" href={play} target="_blank" rel="noopener">
-            Play the game
+            {isRobloxSession(session) ? "Get the Roblox game" : "Play the game"}
           </a>
         )}
         {steer && session?.director?.canSkip && board.party.phase === "ideate" && (
@@ -186,6 +193,7 @@ export function NowPanel({ board, me, session, send, usage }: { board: BoardStat
       {session.question && <RealizeVote board={board} me={me} session={session} send={send} />}
       <PlaytestPanel board={board} me={me} session={session} send={send} />
       <PlanView board={board} me={me} session={session} send={send} usage={usage} />
+      <RobloxBuild session={session} board={board} me={me} send={send} />
       {BUILD_STAGES.has(session.stage) && <BuildLanes board={board} session={session} />}
       {session.answers && session.answers.length > 0 && !session.question && session.stage === "questions" && <p className="hint">Settling the answers…</p>}
       <VersionHistory board={board} me={me} session={session} send={send} />

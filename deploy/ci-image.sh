@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # CI `image` job body (T-17), also runnable locally: start the already built
 # image (buildparty:local) with docker compose, smoke it, check it runs as a
-# non-root user with a working Godot, restart it and check the data survived.
+# non-root user with a working Godot, run `ops preflight` (T-44), restart it
+# and check the data survived.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export BP_PORT=${BP_PORT:-2567}
@@ -22,6 +23,9 @@ dc up -d --no-build --wait --wait-timeout 120
 
 echo "== smoke"
 BP_PARTY_FILE=$party deploy/smoke.sh "$BASE"
+
+echo "== ops preflight inside the stack (T-44): passes, skipping only the items that need Mike's keys"
+dc exec -T -u node app /app/deploy/ops preflight
 
 echo "== runs as non-root"
 # Only the init process (docker-init, from compose `init: true`) and the T-26c

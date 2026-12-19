@@ -90,12 +90,15 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-35b-roblox-gate-fixes.md](T-35b-roblox-gate-fixes.md): T-35b: close the Roblox test-gate hole and the kits' rejoin bugs
 - [T-36-roblox-kits.md](T-36-roblox-kits.md): T-36: Roblox starter kits (obby, arena, tycoon)
 - [T-37-roblox-agents.md](T-37-roblox-agents.md): T-37: Roblox agents, reviewer evidence, Open Cloud adapters (off until keys)
+- [T-38-roblox-group-flow.md](T-38-roblox-group-flow.md): T-38: Roblox in the group flow
 - [T-39-observability.md](T-39-observability.md): T-39: observability
 - [T-40-backups.md](T-40-backups.md): T-40: backups + restore drill
 - [T-41-rate-limits.md](T-41-rate-limits.md): T-41: rate-limit and abuse audit across all routes
 - [T-42-legal.md](T-42-legal.md): T-42: legal and licence pages (drafts for Mike's lawyer)
 - [T-43-onboarding.md](T-43-onboarding.md): T-43: onboarding and first-run polish
+- [T-44-launch-readiness.md](T-44-launch-readiness.md): T-44: launch readiness (deploy config + Mike's checklist)
 - [T-45-steam-desktop.md](T-45-steam-desktop.md): T-45: Steam-ready desktop exports (upload off until Mike's keys)
+- [T-46-m5-e2e.md](T-46-m5-e2e.md): T-46: M5 end to end (dry, no spend)
 - [T-47-real-workers.md](T-47-real-workers.md): T-47: real AI workers build the game inside a party
 - [T-48-usage-not-budget.md](T-48-usage-not-budget.md): T-48: show usage, not budget (no money talk to players)
 - [T-49-docs-rule.md](T-49-docs-rule.md): T-49: make "document everything" a repo rule

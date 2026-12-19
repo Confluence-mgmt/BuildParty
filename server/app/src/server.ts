@@ -38,6 +38,7 @@ import { BUILD_HEADERS } from "../../gallery/src/build-headers.ts";
 import { clientAddress, isTicket, parseTrustedProxy, WORLD_TICKET_TTL_SECONDS } from "../../auth/src/index.ts";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { isRobloxGame, NO_LIVE_WORLD } from "./robloxbuild.ts";
 import express, { type Request, type Response } from "express";
 import { matchMaker, Server } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
@@ -108,6 +109,8 @@ export interface PartyServer {
   ensureRoom(partyId: string): Promise<PartyRoom | undefined>;
   /** T-31: publish checks, content levels, reports, moderation (T-29's gallery calls it). */
   safety: Safety;
+  /** T-44: /health answers 503 from now on, so the proxy stops routing here (shutdown's first step). */
+  drain(): void;
   close(): Promise<void>;
 }
 
@@ -188,6 +191,8 @@ export interface PartyServerOptions {
 }
 
 export function createPartyServer(config: Config, opts: PartyServerOptions = {}): PartyServer {
+  /** T-44: set by drain() when shutdown starts; /health then answers 503. */
+  let draining = false;
   const store = new Store(config.databasePath);
   let games: GameManager | undefined;
   if (opts.games !== undefined) games = opts.games ?? undefined;
@@ -227,6 +232,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     // T-26: a party's own game opens its own web build (with every change), not the image's.
     ...(opts.live ? { gameWeb: (partyId: string) => opts.live!.webPath(partyId) } : {}),
     publicUrl: config.publicUrl,
+    // T-38: a Roblox game is played in Roblox Studio or a published place: no live world here.
+    noLiveWorld: (slug) => (/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(slug) && isRobloxGame(join(config.gamesDir, slug)) ? NO_LIVE_WORLD : undefined),
   });
 
   const pending = new Map<string, Promise<PartyRoom | undefined>>();
@@ -503,6 +510,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       if (gallery) app.use(gallery.router as unknown as express.RequestHandler);
 
       app.get("/health", (_req, res) => {
+        // T-44: Fly's health check gates traffic; a draining server says no.
+        if (draining) return void res.status(503).json({ ok: false, draining: true });
         res.json({ ok: true, protocol: PROTOCOL_VERSION, parties: store.partyIds().length });
       });
 
@@ -786,6 +795,9 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
 
   let closed = false;
   return {
+    drain() {
+      draining = true;
+    },
     server,
     store,
     gallery,

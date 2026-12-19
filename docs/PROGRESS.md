@@ -2474,6 +2474,29 @@ T-37 (T-37 PR): M5 wave 3: AI workers can change Roblox games and the gates judg
 - Gotchas: the T-26e worker jail shows only the generic toolchain, so `server/engines/roblox/run.ts` binds tools/roblox plus the real folder of every tool in the bin folder read-only. Stand-in bins in tests link to the real tools. CI runners lack unprivileged namespaces, so the Roblox gates tests use allowUnisolated. Every test that copies a game needs its own copy name, because shared names collide. Run Roblox tests with `BP_ENGINE_RUNTIME=roblox`; the tools install in about 3 s with `tools/roblox/install.sh`.
 - First step on resume: check PR 101's state (`gh api repos/Confluence-mgmt/BuildParty/pulls/101`). If it hasn't merged, read the failed job's log, fix only what failed, then merge main again only if the PR shows `dirty`.
 
+<!-- docs/progress/T-38.md -->
+
+## T-38: Roblox in the group flow
+
+### Done
+
+T-38 (T-38 PR): M5: a party can pick Roblox in the realize vote, choose an obby, arena or tycoon kit, split work into gameplay, world, UI and data lanes, and get a downloadable `.rbxl` with a 3-step open guide instead of a live world ([task](tasks/T-38-roblox-group-flow.md), [decision 0038](decisions/0038-roblox-group-flow.md), [feature page](features/roblox-group-flow.md)). New `skipped` gate result for the Roblox playtest; gallery and recipes carry the engine; remix keeps it; export adds the `.rbxl`. `make roblox-test` runs a mocked-model two-friend scenario where two lane tasks pass the real Roblox build gate. After T-37: real workers use its non-visual gates and the roblox-programmer role, and the host can Publish to Roblox (T-37 Open Cloud, off without keys). Godot flows unchanged
+
+### Notes for the next worker
+
+- After T-37 landed: real workers on a Roblox game use its non-visual gates
+  and the `roblox-programmer` role (`realtask.ts`), and the host's Publish to
+  Roblox button sends `publish-roblox`, which calls `publishPlace`. Neither has
+  had a paid or keyed live run yet.
+- Review round 1 notes kept open: the Board accepts a `skipped` playtest for
+  any engine (only Roblox gates ever produce one); a Roblox export builds the
+  place inside the request; a Godot game whose group later votes Roblox gets
+  the kit copied over its folder.
+- `server/app/tests/roblox/` builds with `allowUnisolated` (like the T-35 and
+  T-37 Roblox suites): CI runners have no unprivileged user namespaces, so the
+  jailed checks refuse there. Production keeps the sandbox.
+- Call-outs on Roblox (BPIds from each `KIT.md`) are not wired yet.
+
 <!-- docs/progress/T-39.md -->
 
 ## T-39: observability
@@ -2590,6 +2613,25 @@ T-43 (T-43 PR): M5 wave 2: onboarding and first-run polish in `app/web` ([task](
 5. No share-text endpoint was needed: the Discord text is built in the client
    from the Board's best pitch.
 
+<!-- docs/progress/T-44.md -->
+
+## T-44: launch readiness (deploy config + Mike's checklist)
+
+### Done
+
+T-44 (T-44 PR): M5 wave 5: everything for going hosted is in the repo and OFF until `FLY_API_TOKEN` exists ([task](tasks/T-44-launch-readiness.md), decision [0044](decisions/0044-boot-migrations.md), [feature page](features/launch.md)). Staging and production Fly apps (`deploy/fly.toml`, new `deploy/fly.staging.toml`: own app, volume, `PUBLIC_URL`, `TRUSTED_PROXY=private`; staging on fake models, $0), `[deploy] strategy = "rolling"`, `wait_timeout = "5m"`, health check on `/health`, `kill_signal = SIGTERM`, `kill_timeout = 30`; `fly-deploy.sh` takes `BP_FLY_CONFIG`. Boot-time migrations (`server/app/src/migrate.ts`): numbered, `schema_migrations`, one `BEGIN EXCLUSIVE` transaction as the lock (15 s, `MIGRATION_LOCK_TIMEOUT_MS`), all-or-nothing, refuse on failure, held lock or a newer database (`refusing to start`, exit 1); migration 1 adopts existing databases. Graceful shutdown (`shutdown.ts`): `/health` 503 draining, party server closes (worlds save), world store closes, final backup with what is left of 27 s, even after a failed step. `deploy/ops preflight` (`server/app/src/preflight.ts`): 12 checks, PASS/FAIL/SKIP, exit 1 on FAIL, `--strict` fails on SKIP; CI `image` job runs it inside the compose stack. Manual `staging-smoke` workflow (deploy staging, smoke, preflight over `flyctl ssh`, party e2e via `BP_E2E_BASE_URL`), skips without the token. [launch.md](launch.md): ordered 13-step go-hosted checklist with a time per step, and a table of what is off until each key exists.
+
+**Mike:** nothing new; the go-hosted session follows [launch.md](launch.md) "Go-hosted checklist" (Fly tokens in the `production` and `staging` environments first).
+
+### Notes for the next worker
+
+- A schema change to the party store = a new numbered migration in `MIGRATIONS` plus a test; never edit migration 1.
+- Never deployed (no token). First deploy: check logs for `database at migration` and "egress locked".
+- The task file's config, workflow and checklist checks live in `tests/test_launch.py` (new file, not `tests/test_deploy.py`, to keep T-17's tests apart).
+- Review round 1 (PR 137): `deploy/ops` drops root to `node` (flyctl ssh logs in as root and would leave root-owned folders on `/data`), the probe removes only its own object and empty folders it made (never recursive: round 2); shutdown's closing steps time out 5 s before the deadline so the backup always runs, drain holds 2 s; `Store` runs the baseline only on an unmigrated database; boot tests for both a failing migration and a newer database.
+- T-46 (M5 end to end) can run the staging smoke once a token exists; until then it runs dry.
+- Review round 3 (PR 137): approved (independent reviewer session).
+
 <!-- docs/progress/T-45.md -->
 
 ## T-45: Steam-ready desktop exports (upload off until Mike's keys)
@@ -2641,6 +2683,36 @@ T-45 (T-45 PR): M5 wave 3: Godot games build for the desktop and are laid out fo
   - macOS universal export needs ETC2/ASTC on.
   - Never copy `.godot`, and refuse links.
 - **First step on resume:** check that PR 102 merged. If it did not, merge `origin/main`, resolve the conflicts as above, run `make docs-fix` and `python3 -m pytest tests/`, then push.
+
+<!-- docs/progress/T-46.md -->
+
+## T-46: M5 end to end (dry, no spend)
+
+### Done
+
+T-46 (T-46 PR): M5 wave 6: the M5 end-to-end test, dry ([task](tasks/T-46-m5-e2e.md), [decision 0046](decisions/0046-m5-e2e.md), [feature page](features/m5-e2e.md)). Roblox group (`server/engines/roblox/m5-group.test.ts`, in the `roblox` job): obby kit, two lane tasks through the harness with the Roblox gates and merged, a jump out of reach stopped at the build gate, the `.rbxl` read back with Lune. Godot group and pre-launch (`app/web/tests/m5-e2e/`, new CI job `m5-e2e` required by `ci`, `make m5-e2e`): passkey, publish, "Desktop download" on the game page, Windows/Linux/macOS zips built by real Godot and downloaded logged out, the published project's export laid out for SteamPipe (dry) with the upload skipped; 2-tap onboarding on a phone; `/metrics` with and without the token; an injected crash at a mock Sentry, redacted; legal and licence pages; rate-limit spot checks (429 + Retry-After, 413, 411); backup mid-session, wipe, restore, and the party continues. Video per browser, screenshots and `results.json` in the CI artifact. Bug found and fixed: desktop builds and the Steam `Desc` were named after the kit, not the game (debug log D-009).
+
+**M5 status:** every M5 piece on main passes this run. Pending (recorded as pending, never passed): picking Roblox in realize, the gallery's engine label and remix keeping the engine (T-38), and `ops preflight` (T-44). When those land, the T-46 follow-up turns each into a real step; then M5 is done and the next step for Mike is the [launch checklist](launch.md) (keys, a domain, lawyer review, then a guild alpha).
+
+Screenshots: [lobby on a phone](screenshots/T-46/02-lobby-ana-phone.png), [game page with desktop downloads](screenshots/T-46/04-game-page-desktop-downloads-anadesk-desktop.png), [the party after the restore](screenshots/T-46/06-after-restore-ben-desktop.png).
+
+### Notes for the next worker
+
+- When T-38 lands: in `m5-group.test.ts` (or a browser step) let two friends
+  pick Roblox in realize, then check the gallery's engine label and that a
+  remix keeps `engine: "roblox"`.
+- T-44 (PR 137): the preflight step runs `deploy/ops preflight --base <server>
+  --json` as soon as `deploy/ops` is on main (no FAIL; every SKIP names a
+  missing key or Mike-only setting). Checked locally with PR 137's files:
+  8 pass, 3 skip (R2 keys, ADMIN_ACCOUNT_IDS, ANTHROPIC_API_KEY). The e2e
+  server runs with backups on (preflight fails `BACKUP_EVERY_MINUTES=0`).
+- Seen here before T-37 (PR 101) merged: on a host with user namespaces the
+  worker jail did not show `tools/roblox` or the Roblox tools ("check.sh: No
+  such file or directory"); PR 101's read-only binds fix it, and this test
+  passes in the jail after merging main.
+- The spec's `get()` retries a fetch once: `spawnSync` steps block the
+  runner's event loop, so a kept-alive socket the server closed meanwhile
+  fails on reuse ("other side closed").
 
 <!-- docs/progress/T-47.md -->
 
