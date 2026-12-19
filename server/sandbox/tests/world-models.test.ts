@@ -271,6 +271,15 @@ describe("T-26f: malformed models stop at the pre-check and never reach Godot", 
     for (const bad of ["materials/ext\nract=1", '_sub\nresources={"meshes":{}}', "gltf/embedded_\nimage_handling=1", '_subresources={}\nnodes/x={"save_to_file/path": "res://m.res"}']) {
       assert.equal(importRunsCode(`${base}${bad}\n`), true, bad);
     }
+    // Round 5: spaces, tabs and control characters inside a key on one line (Godot's reader drops them too).
+    for (const bad of ["materials/ext ract=1", "materials/ext\tract=1", "materials/ext\u0001ract=1", '_sub resources={"meshes":{}}', 'import_scr ipt/path="res://evil.gd"', "\u0001materials/extract=1"]) {
+      assert.equal(importRunsCode(`${base}${bad}\n`), true, JSON.stringify(bad));
+    }
+    // Godot's own spacing around = and quoted keys with spaces are still keys.
+    assert.equal(importRunsCode(`${base}compress/mode = 0\n`), false);
+    const sp = game();
+    writeFileSync(join(sp, "project.godot"), 'config_version=5\n\n[input]\n\n"move left"={\n"deadzone": 0.5,\n"events": []\n}\n[application]\nrun/main _scene="res://main.tscn"\n');
+    assert.equal(checkPartyProject(sp).ok, false, "split key in project.godot");
     // The same key in two sections is two keys.
     assert.equal(importRunsCode('[remap]\npath="res://a"\n[deps]\npath="res://a"\n'), false);
     // And a project may not set import defaults at all.

@@ -147,8 +147,9 @@ export const ALLOWED_EXT = new Set([
 const RESOURCE_KEYS = /^\s*(run\/main_scene|config\/icon)\s*=/;
 /**
  * T-26f: Godot's config reader skips whitespace, newlines included, while it
- * reads a key, so `materials/ext` + newline + `ract=1` is one key. Godot
- * itself always writes `key=value` on one line; a value may go on over
+ * reads a key, so `materials/ext` + newline + `ract=1` is one key, and so is
+ * `materials/ext ract=1`. Godot itself always writes `key=value` on one line,
+ * with no space inside an unquoted key; a value may go on over
  * several lines (`metadata={` ... `}`). True when a config file has a line,
  * outside such a value, that is not blank, a comment, a section or
  * `key=value`.
@@ -162,7 +163,9 @@ export function splitConfigKeys(text: string): boolean {
       continue;
     }
     if (!line || line.startsWith(";") || line.startsWith("[")) continue;
-    if (!/^"?[^"=\s][^=]*"?\s*=/.test(line)) return true;
+    // A key is quoted or has no character up to a space in it: Godot's reader drops those (tabs and
+    // control characters too), so `materials/ext ract=1` is `materials/extract` (review round 5).
+    if (!/^(?:"(?:[^"\\]|\\.)*"|[^"=\x00-\x20]+)[ \t]*=/.test(line)) return true;
     depth = Math.max(0, configNesting(line));
   }
   return false;

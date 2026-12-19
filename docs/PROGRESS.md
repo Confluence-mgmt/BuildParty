@@ -1876,6 +1876,11 @@ T-26f: M3: library 3D models run in live party worlds, checked before Godot sees
 - `webexport.ts` and `filecheck.ts` (engine adapters, T-34's files) admit models through `checkPartyProject` but skip the separate model import check; webexport runs in kind `export` (1.5 GB cap).
 - Fonts imported by the library write `script_support={}` in their `.import`, which the party-game check still refuses (T-26b rule): needs its own small fix.
 
+### Review round 5 (Dec 19)
+
+- `splitConfigKeys` (and so `importRunsCode` and the project.godot check) now also refuses an unquoted key with a space, tab or control character inside it: Godot's reader drops those, so `materials/ext ract=1` and `import_scr ipt/path="res://evil.gd"` were read as the real keys while slipping past the word checks. Tests in `server/sandbox/tests/world-models.test.ts`; every `project.godot` and `.import` in the repo still passes (167 files).
+- Re-reviewed round 4 (`splitConfigKeys`, `importRunsCode`, data-folder setting, `[importer_defaults]`, extension list): no other finding. The round-4 nits (`.translation` files, `.godot/` `.scn/.res`) stay follow-ups.
+
 ### Handoff (Dec 18)
 
 - **State:** PR 118 (branch `claude/project-thread-2i8zc2`). All local suites green at the last push: sandbox 42/42 + real-Godot 9/9, livereload 23/23 + real-Godot model tests 2/2, gamehost 82/82, engines 38/38, lint and docs check. **Auto-merge is OFF**: it was paused when review round 1 asked for changes and stays off until a reviewer approves.
@@ -1883,6 +1888,7 @@ T-26f: M3: library 3D models run in live party worlds, checked before Godot sees
 - **First step on resume:** run review round 5 on `server/sandbox/src/godot-env.ts` (`splitConfigKeys`, `importRunsCode`, the project.godot checks); if it approves and `ci` is green, turn auto-merge on (squash).
 - **Left:** the follow-ups above (gallery "unverified" policy, engine adapters without the import check, compose-stack model case, font `.import` `script_support`), plus round-4 nits: Godot writes `.translation` files next to a translation `.csv` on import, which `ALLOWED_EXT` refuses on the next check; `.godot/` is checked for `.gd/.tscn/.tres/.escn` only, not `.scn/.res`.
 - **Gotchas:** the licence report is loaded with a computed `import()` path (top-level await) so launcher packages don't type-check the safety SDKs; `server/safety/src/ledger.ts` must stay loadable under node's strip-only mode (no parameter properties). Model `.import` files are replaced whole by `pinModelImports` before every import, so a model's own import options are not kept. The container's commit-signing helper disappeared mid-session: the commits after the task-file commit are unsigned.
+
 <!-- docs/progress/T-26g.md -->
 
 ## T-26g: close the sandbox's env and network holes
