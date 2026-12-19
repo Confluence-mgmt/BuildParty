@@ -103,8 +103,12 @@ async function startServer(): Promise<void> {
       // T-94: the party run's first version goes to the real workers too (live only).
       BP_WORLD_REAL_BUILD: LIVE && RUN?.realBuild ? "1" : "",
       BP_PARTY_RUN: RUN ? String(RUN_N) : "",
-      // T-94: the first version is playable once its first 4 tasks (kit, core loop, two mechanics) are in.
+      // T-94: the first version is playable once its first 3 tasks (kit, core loop, a mechanic) are in.
       FIRST_PLAYABLE_TASKS: RUN ? "3" : "",
+      // T-94 (from series 2 run 4): the code-first reviewer. On T-95's labelled set it rejected fewer correct
+      // changes than the classic one (9 vs 11 of 15) and accepted no wrong one; the classic reviewer rejected
+      // correct first-version work in 3 live runs (style nits, a demo's own number).
+      BP_REVIEWER: process.env.BP_REVIEWER ?? (RUN ? "code-first" : ""),
       BP_GAME_HOST: "local",
       BP_GAME_PORTS: process.env.BP_WORLD_GAME_PORTS ?? "9300-9319",
       BP_GAME_DATA_DIR: join(data, "game-data"),

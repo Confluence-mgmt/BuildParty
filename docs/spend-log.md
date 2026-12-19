@@ -41,10 +41,11 @@ Mike's line: **$300 total** of Anthropic API credits for live testing (raised fr
 | 2026-12-19 | world (T-94 party run 10, run 50470054614, a92aa12) | T-94 | 3.68 | FAIL (platformer): first version 3 of 3 in 12.6 min; score counter live in 3 min; big coin parked after a clash with a background plan task (queue fixed). Series 1: 1 of 10 |
 | 2026-12-19 | world (T-94 series 2 run 1, run 50472877039, f02356c) | T-94 | 2.27 | PASS (platformer): first version 3 of 3 in 10.4 min; both requests live in 3.1 and 4.7 min; 21.8 min idea to done |
 | 2026-12-19 | world (T-94 series 2 run 2, run 50475170956, ec6106b) | T-94 | 2.46 | FAIL (arena): first version 3 of 3 in 13.9 min; "enemies slower" merged, but every client timed out downloading the patch and the world server crashed on the next one |
+| 2026-12-19 | world (T-94 series 2 run 3, run 50478252281, 60ace73) | T-94 | 1.51 | FAIL (open-world): "Core loop" rejected 3 times by the classic reviewer on style colours although it played end to end |
 
-**Total metered: $129.71** over 32 paid runs (from [PROGRESS.md](PROGRESS.md),
+**Total metered: $131.22** over 33 paid runs (from [PROGRESS.md](PROGRESS.md),
 T-08b notes), plus about $16.50 unmetered or estimated. Treat cumulative spend as about
-**$147** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
+**$148** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
 
 Paid studio batches are **paused** (coordinator, 23:00 UTC Dec 17): resume
 only after T-54b (worker eyes) and T-54c (code-first reviewer) merge, and
