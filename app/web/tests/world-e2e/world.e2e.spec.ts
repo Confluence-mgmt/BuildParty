@@ -24,7 +24,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { disagreeing, everyInstanceAgrees } from "./probe-check";
+import { CLICK_MARGIN_PX, critterTarget, disagreeing, everyInstanceAgrees, type ProbeCritters } from "./probe-check";
 
 /** Realize votes: most questions are the "Group vote"; the art style is UI-3's hidden style vote ("Pick a look"). */
 const REALIZE_VOTE = /^(Group vote|Pick a look)$/;
@@ -44,6 +44,8 @@ const GODOT = process.env.GODOT;
  * scripted lane agent's exact numbers.
  */
 const LIVE = process.env.BP_WORLD_LIVE === "1";
+/** Real worker progress and outcome lines from the party server (src/workers.ts, tests/world-e2e/server.ts). */
+const WORKER_LINE = /^\[workers\]|^\[world-e2e harness\]/;
 type Tuning = { jump_velocity?: number; player_speed?: number; critter_speed?: number };
 let critterAfterFirst = 27.5;
 const want = {
@@ -52,6 +54,27 @@ const want = {
   critter2: (t: Tuning) => (LIVE ? (t.critter_speed ?? 99) < critterAfterFirst : t.critter_speed === 13.8),
   run: (t: Tuning) => (LIVE ? (t.player_speed ?? 0) > 200 : t.player_speed === 260),
 };
+/**
+ * T-94: a varied party run (tests/world-e2e/party-runs.json): BP_PARTY_RUN=<n>
+ * (1-based), or, for `make live-world-live`, party-run.txt next to this file.
+ * It replaces the main test: its own kit, pitches and requests, and (live,
+ * realBuild) the first version built by real workers.
+ */
+interface PartyRun {
+  kit: string;
+  pitches: [string, string, string];
+  requests: { who: "Ana" | "Ben" | "Cy"; text: string; kind: string }[];
+  /** Both requests at once (two friends, one moment). */
+  together?: boolean;
+  /** How many friends open the world (default 3; the 3D kit runs with 2 on the shared CI runner). */
+  inWorld?: number;
+  realBuild?: boolean;
+}
+const RUN_N = Number(process.env.BP_PARTY_RUN || (process.env.BP_WORLD_LIVE === "1" && existsSync(resolve("tests/world-e2e/party-run.txt")) ? readFileSync(resolve("tests/world-e2e/party-run.txt"), "utf8").trim() : "") || 0);
+const RUN: PartyRun | undefined = RUN_N
+  ? { realBuild: true, ...(JSON.parse(readFileSync(resolve("tests/world-e2e/party-runs.json"), "utf8")) as { runs: PartyRun[] }).runs[RUN_N - 1]! }
+  : undefined;
+if (RUN_N && !RUN?.kit) throw new Error(`no party run ${RUN_N} in party-runs.json`);
 const SERVER_DIR = resolve("../../server/app");
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(SHOTS, { recursive: true });
@@ -59,6 +82,8 @@ mkdirSync(SHOTS, { recursive: true });
 const data = mkdtempSync(join(tmpdir(), "bp-world-e2e-"));
 const e2eDir = join(data, "e2e");
 const log: string[] = [];
+/** T-94: each friend's own game lines (Net, Reload, errors), repeats folded, printed when a party run ends. */
+const gameLines: Record<string, string[]> = {};
 let server: ChildProcess | undefined;
 
 // ------------------------------------------------------------------ server
@@ -81,6 +106,15 @@ async function startServer(): Promise<void> {
       // Only the live variant spends: real workers for the asked changes (the party chat stays scripted).
       ANTHROPIC_API_KEY: LIVE ? (process.env.ANTHROPIC_API_KEY ?? "") : "",
       BP_WORLD_LIVE: LIVE ? "1" : "",
+      // T-94: the party run's first version goes to the real workers too (live only).
+      BP_WORLD_REAL_BUILD: LIVE && RUN?.realBuild ? "1" : "",
+      BP_PARTY_RUN: RUN ? String(RUN_N) : "",
+      // T-94: the first version is playable once its first 3 tasks (kit, core loop, a mechanic) are in.
+      FIRST_PLAYABLE_TASKS: RUN ? "3" : "",
+      // T-94 (from series 2 run 4): the code-first reviewer. On T-95's labelled set it rejected fewer correct
+      // changes than the classic one (9 vs 11 of 15) and accepted no wrong one; the classic reviewer rejected
+      // correct first-version work in 3 live runs (style nits, a demo's own number).
+      BP_REVIEWER: process.env.BP_REVIEWER ?? (RUN ? "code-first" : ""),
       BP_GAME_HOST: "local",
       BP_GAME_PORTS: process.env.BP_WORLD_GAME_PORTS ?? "9300-9319",
       BP_GAME_DATA_DIR: join(data, "game-data"),
@@ -98,7 +132,14 @@ async function startServer(): Promise<void> {
     detached: true,
   });
   const keep = (d: Buffer) => {
-    for (const line of d.toString().split("\n")) if (line.trim()) log.push(line);
+    for (const line of d.toString().split("\n")) {
+      if (!line.trim()) continue;
+      log.push(line);
+      // T-47: the live variant's worker lines go straight to the job log.
+      if (LIVE && WORKER_LINE.test(line)) console.log(line);
+      // T-94: what the party did with a request or the build, in the job log too (the artifact can be hard to reach).
+      else if (RUN && ((/call-out|change request|realize|build|park|paused|usage|sprint|startPhase|mergequeue|rejected|refused|conflict|crash|signal|SCRIPT ERROR|ERROR:|livereload|reload/i.test(line) && !/"route":/.test(line)) || /"route":"\/patches\//.test(line) || /"stream":"stderr"/.test(line))) console.log(`[server] ${line.slice(0, 400)}`);
+    }
   };
   child.stdout!.on("data", keep);
   child.stderr!.on("data", keep);
@@ -146,7 +187,16 @@ test.afterAll(async () => {
   }
   writeFileSync(join(OUT, "server.log"), log.join("\n") + "\n");
   for (const f of ["harness.jsonl", "kit.txt"]) if (existsSync(join(e2eDir, f))) writeFileSync(join(OUT, f), readFileSync(join(e2eDir, f)));
-  if (!process.env.KEEP) rmSync(data, { recursive: true, force: true });
+  // A real worker's child can still be writing in the data folder for a moment
+  // after the server stops (series 3 run 2 failed here, ENOTEMPTY, after the
+  // party run itself passed): retry, and never fail the run on temp cleanup.
+  if (!process.env.KEEP) {
+    try {
+      rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    } catch (e) {
+      console.log(`[world-e2e] could not remove ${data}: ${(e as Error).message}`);
+    }
+  }
 });
 
 // ------------------------------------------------------------------ people
@@ -165,7 +215,11 @@ async function person(browser: Browser, name: string, phone: boolean): Promise<P
   const ctx = await browser.newContext({
     viewport: phone ? PHONE : DESKTOP,
     ...(phone ? { hasTouch: true, isMobile: true } : {}),
-    recordVideo: { dir: VIDEOS, size: phone ? PHONE : DESKTOP },
+    // T-94 party runs: no video. Three software-rendered clients plus their
+    // video encoders starved the real workers on the 4-core runner (series 3
+    // run 3: open-world tasks took ~5 min before the friends joined, then two
+    // ran out of their 12-min wall). Screenshots and game logs stay.
+    ...(RUN ? {} : { recordVideo: { dir: VIDEOS, size: phone ? PHONE : DESKTOP } }),
   });
   return { name, phone, ctx, page: await ctx.newPage() };
 }
@@ -225,7 +279,9 @@ interface Probe {
   tuning: { player_speed?: number; jump_velocity?: number; critter_speed?: number };
   /** T-26b: each hero's and critter's own tuning; `tuning` is set only where they all agree. */
   instances?: { player_speed?: number[]; jump_velocity?: number[]; critter_speed?: number[] };
-  critter_on_screen: [number, number, string] | null;
+  /** T-15f: every live critter's click point in window pixels, on or off screen. */
+  critters_at?: [number, number, string][];
+  window?: [number, number];
   callout?: { active?: boolean; sent?: number };
 }
 
@@ -268,7 +324,7 @@ async function everyone(people: Person[], what: string, ok: (p: Probe) => boolea
   );
   const sp = serverProbe();
   const spOff = sp ? disagreeing(sp) : [];
-  throw new Error(`timed out waiting for ${what}\nserver: ${JSON.stringify(sp)}${spOff.length ? `\n  instances that differ: ${spOff.join("; ")}` : ""}\n${views.join("\n")}\n${log.slice(-30).join("\n")}`);
+  throw new Error(`timed out waiting for ${what}\nserver: ${JSON.stringify(sp)}${spOff.length ? `\n  instances that differ: ${spOff.join("; ")}` : ""}\n${views.join("\n")}\n${log.filter((l) => WORKER_LINE.test(l)).slice(-10).join("\n")}\n${log.filter((l) => !/"route":"\/parties\/:id\/budget"/.test(l)).slice(-30).join("\n")}`);
 }
 
 /** Opens "Join world" (a new tab with the party's own web build) and waits for this friend's hero in it. */
@@ -280,17 +336,28 @@ async function joinWorld(p: Person): Promise<void> {
   const [game] = await Promise.all([p.ctx.waitForEvent("page"), link.click()]);
   p.game = game;
   game.on("console", (m) => {
-    if (/Reload:|SCRIPT ERROR|ERROR/.test(m.text())) log.push(`[${p.name} game] ${m.text()}`);
+    // T-94: Net's own lines say why a join failed (refused, unreachable, an auth timeout).
+    const important = /Reload:|SCRIPT ERROR|ERROR|^Net:|^Kit:/.test(m.text());
+    if (important) log.push(`[${p.name} game] ${m.text()}`);
+    if (important || (RUN && m.text().trim())) {
+      const mine = (gameLines[p.name] ??= []);
+      if (!mine.at(-1)?.endsWith(m.text())) mine.push(`${new Date().toISOString().slice(11, 19)} ${m.text()}`);
+      if (mine.length > 200) mine.splice(0, mine.length - 200);
+    }
   });
-  const end = Date.now() + 120_000;
+  // T-94: on the shared CI runner a 3D world's web client (software WebGL, next to the other friends'
+  // tabs, the world server and a busy worker) took about two minutes to boot: live runs wait 4.
+  const t0 = Date.now();
+  const end = t0 + (LIVE ? 240_000 : 120_000);
   while ((await probe(p))?.players[p.name] === undefined) {
     if (Date.now() > end) {
       // Everything that says why, for a CI run nobody watched.
       const title = await game.title().catch(() => "?");
-      throw new Error(`${p.name}'s hero never showed up in the world\npage: ${game.url()} (${title})\n${p.name} sees: ${JSON.stringify(await probe(p))}\nserver: ${JSON.stringify(serverProbe())}\n${log.slice(-40).join("\n")}`);
+      throw new Error(`${p.name}'s hero never showed up in the world\npage: ${game.url()} (${title})\n${p.name} sees: ${JSON.stringify(await probe(p))}\nserver: ${JSON.stringify(serverProbe())}\n${log.filter((l) => !/"route":"\/(parties\/:id\/(budget|code)|party-worlds\/)/.test(l)).slice(-40).join("\n")}`);
     }
     await game.waitForTimeout(500);
   }
+  if (RUN) console.log(`[world-e2e] ${p.name}'s hero is in the world after ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   // A mark that only survives while the page is not reloaded: "without leaving".
   await game.evaluate(() => ((window as unknown as { __bpStayed?: boolean }).__bpStayed = true));
 }
@@ -317,50 +384,51 @@ function harnessRuns(): { taskId: string; laneId: string; task: string; files?: 
  * Cy points at a critter in the world: C, then a click on it; the party tab's
  * sheet opens. Critters walk, so like a person Cy tries again (Cancel) when
  * the click lands on the spike or block next to it.
+ *
+ * T-15f: every step waits on the game's own state, never on a retry. Cy
+ * clicks only a critter inside the game window (critterTarget; a click
+ * outside it never reaches the picker and blurs the canvas, which lost the
+ * retry's Escape too: the CI flake), the picker must enter call-out mode
+ * before the click and take the click after it, and only then does the
+ * party tab have to open the sheet. A click the picker did not take, or a
+ * call-out it sent that opened no sheet, fails at once with what it saw.
  */
 async function calloutCritter(p: Person, chip: string) {
   const sheet = p.page.getByRole("dialog").filter({ hasText: /What's wrong with the/ });
+  const picker = async () => (await probe(p))?.callout ?? {};
   for (let attempt = 1; ; attempt++) {
-    let at: [number, number, string] | null = null;
-    // Walk right until a live critter is on screen.
-    for (let i = 0; i < 40 && !at; i++) {
-      at = (await probe(p))?.critter_on_screen ?? null;
-      if (!at) {
-        await hold(p, [1, 0]);
-        await p.game!.waitForTimeout(250);
-      }
-    }
-    await hold(p, null);
     await p.game!.bringToFront();
     await p.game!.locator("canvas").first().focus();
     await p.game!.keyboard.press("c");
-    await p.game!.waitForTimeout(200);
-    const armed = await probe(p);
-    const sentBefore = armed?.callout?.sent ?? 0;
-    at = armed?.critter_on_screen ?? at;
-    expect(at, "a critter on Cy's screen").not.toBeNull();
-    await p.game!.mouse.click(at![0], at![1]);
+    await expect.poll(async () => (await picker()).active, { message: `${p.name}'s game entered call-out mode (C)`, timeout: 10_000 }).toBe(true);
+    const sentBefore = (await picker()).sent ?? 0;
+    let at: [number, number, string] | null = null;
+    for (let i = 0; i < 10 && !at; i++) at = await clickCritter(p, (await aimAtCritter(p))[2]);
+    expect(at, `${p.name} clicked a critter inside the game window`).not.toBeNull();
+    const box = await p.game!.locator("canvas").first().boundingBox();
+    expect(box, "the game canvas").not.toBeNull();
+    const inCanvas = at![0] > box!.x && at![0] < box!.x + box!.width && at![1] > box!.y && at![1] < box!.y + box!.height;
+    expect(inCanvas, `the click (${at![0]}, ${at![1]}) is on the game canvas ${JSON.stringify(box)}`).toBe(true);
+    // The picker took the click: it left call-out mode and sent one call-out.
+    const took = await expect
+      .poll(async () => {
+        const c = await picker();
+        return !c.active && (c.sent ?? 0) > sentBefore;
+      }, { timeout: 10_000 })
+      .toBe(true)
+      .then(() => true, () => false);
+    if (!took) {
+      throw new Error(`${p.name}'s click at (${at![0]}, ${at![1]}) on ${at![2]} never reached the game's picker\nprobe: ${JSON.stringify(await probe(p))}\ncanvas: ${JSON.stringify(box)}\n${log.slice(-30).join("\n")}`);
+    }
     await p.page.bringToFront();
-    // Like a person, Cy tries again when nothing opens; the log says why (still in call-out mode = the click
-    // never reached the picker, e.g. an overlay; sent but no sheet = the party tab dropped the message).
+    // T-26b: the picker sent it and no sheet opened = the product lost a friend's call-out: a failure, not a retry.
     const opened = await sheet.waitFor({ state: "visible", timeout: 10_000 }).then(() => true, () => false);
     if (!opened) {
-      const s = await probe(p);
       const drops = await calloutDrops(p);
-      console.log(`[world-e2e] call-out try ${attempt}: no sheet (call-out ${JSON.stringify(s?.callout)}, overlay ${JSON.stringify(s?.overlay)}, drops ${JSON.stringify(drops)})`);
-      // T-26b: retry only a click that never reached the picker. The picker sent it and no sheet
-      // opened = the product lost a friend's call-out: that is a failure, not something to retry.
-      if ((s?.callout?.sent ?? 0) > sentBefore) {
-        throw new Error(`${p.name}'s call-out was sent by the game but the party tab opened no sheet (lost)\nprobe: ${JSON.stringify(s)}\ndrops: ${JSON.stringify(drops)}\n${log.slice(-30).join("\n")}`);
-      }
-      expect(attempt, "Cy's call-out opened the sheet within 6 tries").toBeLessThan(6);
-      if (s?.callout?.active) {
-        await p.game!.bringToFront();
-        await p.game!.keyboard.press("Escape");
-      }
-      continue;
+      throw new Error(`${p.name}'s call-out was sent by the game but the party tab opened no sheet (lost)\nprobe: ${JSON.stringify(await probe(p))}\ndrops: ${JSON.stringify(drops)}\n${log.slice(-30).join("\n")}`);
     }
     if (/critter/i.test(await sheet.getByRole("heading").innerText())) break;
+    console.log(`[world-e2e] call-out try ${attempt}: the click on ${at![2]} picked "${await sheet.getByRole("heading").innerText()}"`);
     expect(attempt, "Cy picked a critter within 6 tries").toBeLessThan(6);
     await sheet.getByRole("button", { name: "Cancel" }).click();
     await expect(sheet).toHaveCount(0);
@@ -370,6 +438,70 @@ async function calloutCritter(p: Person, chip: string) {
   await sheet.getByRole("button", { name: "Send call-out" }).click();
   await expect(sheet).toHaveCount(0);
   await expectNoCalloutDrops([p]);
+}
+
+/** T-15f: where the critters are on this friend's screen, as of the game's last frame. */
+async function critters(p: Person): Promise<ProbeCritters> {
+  const raw = await p.game!.evaluate(() => (window as unknown as { __bpCritters?: string }).__bpCritters).catch(() => undefined);
+  return raw ? (JSON.parse(raw) as ProbeCritters) : {};
+}
+
+/**
+ * T-15f: clicks critter `id` where the game's last frame drew it, in one step
+ * inside the page (read and click with no round trip between them: a
+ * critter walks about 66 window px a second, and under CPU load the round
+ * trips alone took over a second, so the click picked the block beside it).
+ * Mouse down on the canvas and up on the window, as Godot's web input
+ * listens. Returns the page point it clicked, or null when the critter is no
+ * longer well inside the window (aim again).
+ */
+async function clickCritter(p: Person, id: string): Promise<[number, number, string] | null> {
+  return p.game!.evaluate(
+    ([id, margin]) => {
+      const raw = (window as unknown as { __bpCritters?: string }).__bpCritters;
+      const aim = raw ? (JSON.parse(raw) as { window?: [number, number]; critters_at?: [number, number, string][] }) : {};
+      const [w, h] = aim.window ?? [0, 0];
+      const c = (aim.critters_at ?? []).find((a) => a[2] === id);
+      const canvas = document.querySelector("canvas");
+      if (!c || !canvas || c[0] < margin || c[0] > w - margin || c[1] < margin || c[1] > h - margin) return null;
+      const r = canvas.getBoundingClientRect();
+      const x = r.left + (c[0] * r.width) / canvas.width;
+      const y = r.top + (c[1] * r.height) / canvas.height;
+      const init = { clientX: x, clientY: y, screenX: x, screenY: y, button: 0, bubbles: true, cancelable: true, view: window };
+      canvas.dispatchEvent(new MouseEvent("mousedown", { ...init, buttons: 1 }));
+      window.dispatchEvent(new MouseEvent("mouseup", { ...init, buttons: 0 }));
+      return [x, y, id] as [number, number, string];
+    },
+    [id, CLICK_MARGIN_PX] as [string, number],
+  );
+}
+
+/**
+ * T-15f: walks this friend's hero toward the nearest live critter until one
+ * is well inside the game window, stops, and returns where to click it
+ * (window pixels = page pixels: the canvas fills the page), read from the
+ * game's last frame.
+ */
+async function aimAtCritter(p: Person): Promise<[number, number, string]> {
+  let last: ProbeCritters = {};
+  let walked = false;
+  for (let i = 0; i < 80; i++) {
+    last = await critters(p);
+    const t = critterTarget(last);
+    if ("at" in t && !walked) return t.at;
+    if ("at" in t) {
+      // Stand still before aiming: the camera follows the hero.
+      await hold(p, null);
+      await p.game!.waitForTimeout(400);
+      walked = false;
+      continue;
+    }
+    walked = t.walk !== 0;
+    await hold(p, t.walk === 0 ? null : [t.walk, 0]);
+    await p.game!.waitForTimeout(250);
+  }
+  await hold(p, null);
+  throw new Error(`no live critter came well inside ${p.name}'s game window in 20 s\nlast: ${JSON.stringify(last)}`);
 }
 
 /** T-26b: call-outs the party tab dropped as "another world's" (src/lib/callout.ts noteCalloutDrop). */
@@ -395,6 +527,7 @@ function step<T>(name: string, body: () => Promise<T>): Promise<T> {
 // ------------------------------------------------------------------ the test
 
 test("three friends build live: request, call-out, two lanes at once, playtest, restart", async ({ browser }) => {
+  test.skip(!!RUN, "a T-94 party run replaces the main test");
   const ana = await person(browser, "Ana", false);
   const ben = await person(browser, "Ben", true);
   const cy = await person(browser, "Cy", false);
@@ -439,7 +572,7 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
 
     for (let i = 0; i < 12; i++) {
       const vote = ana.page.getByRole("region", { name: REALIZE_VOTE });
-      const approve = ana.page.getByRole("region", { name: /Approve the plan/ });
+      const approve = ana.page.getByRole("region", { name: /Lock in the plan/ });
       await expect(vote.or(approve)).toBeVisible({ timeout: 60_000 });
       if (await approve.isVisible()) break;
       const question = (await vote.locator(".question").innerText()).trim();
@@ -464,10 +597,14 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
     await expect(cy.page.locator(`li[data-lane-id="${laneId}"]`).getByRole("button", { name: /^Release / })).toBeVisible();
     await shot(ana, "01-plan");
 
-    for (const p of [ana, ben]) {
+    // UI-4 ready-check: Ben and Cy are in, Ana locks it in.
+    for (const p of [ben, cy]) {
       await tab(p, "Board");
-      await p.page.getByRole("region", { name: /Approve the plan/ }).getByRole("button", { name: "Approve plan" }).click();
+      await p.page.getByTestId("plan-view").getByTestId("im-in").click();
     }
+    await tab(ana, "Board");
+    await expect(ana.page.getByTestId("lock-in")).toBeEnabled({ timeout: 15_000 });
+    await ana.page.getByTestId("lock-in").click();
     for (const p of all) await expect(p.page.getByRole("link", { name: "Play the game" })).toBeVisible({ timeout: 300_000 });
     expect(readFileSync(join(e2eDir, "kit.txt"), "utf8").trim(), "the party's game starts from the multiplayer platformer kit").toBe("mp-platformer");
     const critterRun = harnessRuns().find((r) => r.laneId === laneId && r.files?.includes("kit/critter.gd"));
@@ -609,4 +746,193 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
   writeFileSync(join(OUT, "timings.json"), JSON.stringify({ changes: timings, requestToVisibleMs: { median, worst: all_ms.at(-1), samples: all_ms.length } }, null, 2) + "\n");
   await expectNoCalloutDrops(all);
   for (const p of all) await p.ctx.close();
+});
+
+// ------------------------------------------------------------------ T-94 party runs
+
+interface RequestResult {
+  who: string;
+  text: string;
+  kind: string;
+  status?: string;
+  failedGate?: string;
+  usd?: number;
+  attempts?: number;
+  /** Request ("yes") to the change live in the last friend's world. */
+  liveMs?: number;
+  why?: string;
+}
+
+/** The harness line of an asked change, found by its words. */
+const runFor = (text: string) => harnessRuns().find((r) => r.taskId.startsWith("t-") && r.task.includes(text)) as (ReturnType<typeof harnessRuns>[number] & { status?: string; failedGate?: string; usd?: number; attempts?: number; why?: string }) | undefined;
+
+const samePatches = (v: Probe, atLeast: number) => {
+  const s = serverProbe();
+  const mine = v.version.patches ?? [];
+  return !!s && mine.length >= atLeast && mine.join() === (s.version.patches ?? []).join() && v.version.base === s.version.base && v.overlay === "";
+};
+
+test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends' requests`, async ({ browser }) => {
+  test.skip(!RUN, "set BP_PARTY_RUN=<n> or tests/world-e2e/party-run.txt");
+  test.setTimeout(57 * 60_000);
+  const run = RUN!;
+  const realBuild = LIVE && run.realBuild !== false;
+  // T-94: each friend on their own machine: in one browser every tab shares one GPU process, and a 3D world's
+  // second client waited 2.5 min for its WebGL context behind the first one's frames (software GL on the CI
+  // runner). A browser each gives each friend their own GPU process, as separate machines do.
+  const own = await Promise.all([0, 1, 2].map(() => browser.browserType().launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] })));
+  const ana = await person(own[0]!, "Ana", false);
+  const ben = await person(own[1]!, "Ben", true);
+  const cy = await person(own[2]!, "Cy", false);
+  const all = [ana, ben, cy];
+  // T-94: the friends with a game tab. A 3D world runs with two on the shared CI runner (each friend has their
+  // own machine in real play; three software-WebGL 3D clients next to the studio lost a friend at join 3 times).
+  const players = all.slice(0, RUN?.inWorld ?? 3);
+  const by = { Ana: ana, Ben: ben, Cy: cy };
+  const result: Record<string, unknown> & { requests: RequestResult[] } = { run: RUN_N, kit: run.kit, realBuild, stage: "party", requests: [] };
+  const started = Date.now();
+  const usd = () => harnessRuns().reduce((a, r) => a + ((r as { usd?: number }).usd ?? 0), 0);
+  try {
+    await step(`run ${RUN_N}: a party pitches, votes, realizes and locks in a ${run.kit} game`, async () => {
+      await ana.page.goto(BASE + "/");
+      await ana.page.getByRole("button", { name: "Start a party" }).click();
+      await ana.page.getByLabel("Your name").fill("Ana");
+      await ana.page.getByText(/How will you decide\?/).click();
+      await ana.page.getByRole("radio", { name: /Everyone pitches/ }).check();
+      await ana.page.getByRole("button", { name: "Open my lobby" }).click();
+      await expect(ana.page).toHaveURL(/\/party\/p_\w+$/);
+      const invite = await ana.page.getByLabel("Invite link").inputValue();
+      for (const f of [ben, cy]) {
+        await f.page.goto(invite);
+        await f.page.getByLabel("Your name").fill(f.name);
+        await f.page.getByRole("button", { name: "Join" }).click();
+        await expect(f.page.getByRole("log", { name: /Chat with/ }).or(f.page.getByRole("tablist")).first()).toBeVisible();
+      }
+      await expect(ana.page.getByTestId("seat-filled")).toHaveCount(3);
+      await ana.page.getByTestId("start-phase").click();
+      for (const [i, p] of all.entries()) await pitch(p, run.pitches[i]!);
+      await expect(ana.page.getByTestId("phase-banner")).toContainText("Vote for the game", { timeout: 60_000 });
+      const mergedId = await ana.page.locator("article.card-merged").first().getAttribute("data-card-id");
+      for (const p of all) {
+        await tab(p, "Board");
+        await p.page.locator(`article[data-card-id="${mergedId}"]`).getByRole("button", { name: /^Vote up / }).click();
+      }
+      for (const p of all) await expect(p.page.getByTestId("phase-banner")).toContainText("Realize together", { timeout: 60_000 });
+      for (let i = 0; i < 12; i++) {
+        const vote = ana.page.getByRole("region", { name: REALIZE_VOTE });
+        const approve = ana.page.getByRole("region", { name: /Lock in the plan/ });
+        await expect(vote.or(approve)).toBeVisible({ timeout: 60_000 });
+        if (await approve.isVisible()) break;
+        const question = (await vote.locator(".question").innerText()).trim();
+        for (const p of all) {
+          await tab(p, "Board");
+          // Wait for this friend's page to reach the same question: the host's page can be one patch ahead.
+          const v = p.page.getByRole("region", { name: REALIZE_VOTE }).filter({ has: p.page.locator(".question", { hasText: question }) });
+          if (!(await v.waitFor({ timeout: 15_000 }).then(() => true, () => false))) continue;
+          await v.getByRole("button", { name: REALIZE_PICK_A }).click();
+        }
+        await expect(ana.page.getByRole("region", { name: REALIZE_VOTE }).locator(".question").filter({ hasText: question })).toHaveCount(0, { timeout: 30_000 });
+      }
+      await shot(ana, "01-plan");
+      for (const p of [ben, cy]) {
+        await tab(p, "Board");
+        await p.page.getByTestId("plan-view").getByTestId("im-in").click();
+      }
+      await tab(ana, "Board");
+      await expect(ana.page.getByTestId("lock-in")).toBeEnabled({ timeout: 15_000 });
+      await ana.page.getByTestId("lock-in").click();
+      result.stage = "build";
+      const t0 = Date.now();
+      for (const p of all) await expect(p.page.getByRole("link", { name: "Play the game" })).toBeVisible({ timeout: realBuild ? 25 * 60_000 : 300_000 });
+      const build = harnessRuns().filter((r) => !r.taskId.startsWith("t-")) as { status?: string; error?: string; usd?: number; taskId: string; task: string; why?: string }[];
+      const failed = build.filter((r) => (r.status ? r.status !== "passed" : !!r.error));
+      // A task can pass its own gates and still be refused at the party's merge queue (the rebase check).
+      const refused = log.map((l) => /\[mergequeue [^\]]+\] (P-\d+): rejected \((.*)/.exec(l)).filter((m): m is RegExpExecArray => !!m);
+      for (const m of refused) failed.push({ taskId: m[1]!, task: `${m[1]} at the merge queue`, why: m[2]!.slice(0, 300) });
+      result.build = { tasks: build.length, passed: build.length - failed.length, usd: build.reduce((a, r) => a + (r.usd ?? 0), 0), min: (Date.now() - t0) / 60_000, failed: failed.map((r) => `${r.task.slice(0, 80)}: ${(r.why ?? r.error ?? r.status ?? "").slice(0, 200)}`) };
+      result.kitUsed = readFileSync(join(e2eDir, "kit.txt"), "utf8").trim();
+      expect(result.kitUsed, "the pitches picked the run's kit").toBe(run.kit);
+      expect(failed, "every task of the first version passed its gates").toEqual([]);
+      await shot(ana, "02-built");
+    });
+
+    await step(`run ${RUN_N}: ${players.length === 3 ? "all three play" : `${players.map((p) => p.name).join(" and ")} play`} in the party's live world`, async () => {
+      result.stage = "world";
+      await tab(ana, "Party");
+      await ana.page.getByRole("button", { name: "Join world" }).click();
+      for (const p of players) await joinWorld(p);
+      await everyone(players, "every hero everywhere", (v) => players.every((p) => v.players[p.name]));
+      for (const p of players) await shot(p, "03-in-world", p.game);
+    });
+
+    const ask = async (r: PartyRun["requests"][number]): Promise<{ r: PartyRun["requests"][number]; at: number }> => {
+      const p = by[r.who];
+      await tab(p, "Buddy chat");
+      const before = await chatLog(p).getByTestId("chat-msg").count();
+      await say(p, r.text);
+      // The buddy asks back before the change goes to the studio: the built-in wording is
+      // 'Send "<text>" to the studio?', a live call-out model words its own yes/no question.
+      const asked = async () => {
+        const texts = await chatLog(p).getByTestId("chat-msg").allInnerTexts();
+        return texts.length > before + 1 && /\?\s*$/.test(texts.at(-1)!.trim());
+      };
+      await expect.poll(asked, { timeout: 60_000 }).toBe(true).catch(async (e: Error) => {
+        const lines = (await chatLog(p).getByTestId("chat-msg").allInnerTexts().catch(() => [] as string[])).slice(-6);
+        throw new Error(`${p.name}'s buddy never asked back about "${r.text}"; the chat ends: ${JSON.stringify(lines)}\n${e.message.split("\n")[0]}`);
+      });
+      return { r, at: await say(p, "yes") };
+    };
+    /** Waits for the asked change's worker, then for its patch in every world. */
+    const land = async ({ r, at }: { r: PartyRun["requests"][number]; at: number }, patchesAtLeast: () => number): Promise<RequestResult> => {
+      const out: RequestResult = { who: r.who, text: r.text, kind: r.kind };
+      result.requests.push(out);
+      await expect.poll(() => !!runFor(r.text), { timeout: LIVE ? 10 * 60_000 : 180_000, intervals: [1000] }).toBe(true);
+      const h = runFor(r.text)!;
+      Object.assign(out, { status: h.status ?? ((h as { error?: string }).error ? "failed" : "passed"), failedGate: h.failedGate, usd: h.usd, attempts: h.attempts, why: h.why?.slice(0, 300) });
+      if (out.status !== "passed") throw new Error(`"${r.text}" did not pass: ${h.failedGate ?? h.status ?? "failed"}: ${h.why ?? (h as { error?: string }).error ?? ""}`);
+      // The merge queue says "merged mN: <task> (live in ...)" once the patch is live on the server; the rest
+      // of the plan may land live patches meanwhile, so every friend must then catch up to at least that many.
+      const merged = new RegExp(`\\] (?:merged m\\d+: ${h.taskId}\\b|${h.taskId}: rejected \\((.*))`);
+      await expect.poll(() => log.some((l) => merged.test(l)), { timeout: 5 * 60_000, intervals: [1000] }).toBe(true);
+      const refusal = log.map((l) => merged.exec(l)).find((m) => m?.[1]);
+      if (refusal) throw new Error(`"${r.text}" passed its gates but the merge queue refused it: ${refusal[1]!.slice(0, 300)}`);
+      const atMerge = Math.max(patchesAtLeast(), (serverProbe()?.version.patches ?? []).length);
+      const seen = await everyone(players, `"${r.text}" live in every world`, (v) => samePatches(v, atMerge), LIVE ? 5 * 60_000 : 120_000);
+      out.liveMs = Math.max(...Object.values(seen)) - at;
+      timed(r.text, r.who, at, seen);
+      return out;
+    };
+
+    result.stage = "requests";
+    const base = (serverProbe()?.version.patches ?? []).length;
+    if (run.together) {
+      await step(`run ${RUN_N}: two friends ask at once: ${run.requests.map((r) => `"${r.text}"`).join(" and ")}`, async () => {
+        const asked = await Promise.all(run.requests.map(ask));
+        for (const [i, a] of asked.entries()) await land(a, () => base + i + 1);
+      });
+    } else {
+      for (const [i, r] of run.requests.entries()) {
+        await step(`run ${RUN_N}: ${r.who} asks "${r.text}" (${r.kind})`, async () => {
+          await land(await ask(r), () => base + i + 1);
+        });
+      }
+    }
+    for (const p of players) expect(await stayed(p), `${p.name} never left the world`).toBe(true);
+    for (const p of players) await shot(p, "04-after-requests", p.game);
+    result.stage = "done";
+    result.passed = true;
+  } catch (e) {
+    result.passed = false;
+    result.error = (e as Error).message.split("\n").slice(0, 4).join(" | ").slice(0, 600);
+    throw e;
+  } finally {
+    result.usd = Number(usd().toFixed(2));
+    result.min = Number(((Date.now() - started) / 60_000).toFixed(1));
+    const line = JSON.stringify(result);
+    console.log(`[party-run] ${line}`);
+    for (const [who, lines] of Object.entries(gameLines)) for (const l of lines.slice(-25)) console.log(`[game ${who}] ${l.slice(0, 300)}`);
+    writeFileSync(join(OUT, "party-run.json"), JSON.stringify(result, null, 2) + "\n");
+    for (const p of all) await p.ctx.close().catch(() => undefined);
+    for (const b of own) await b.close().catch(() => undefined);
+  }
 });

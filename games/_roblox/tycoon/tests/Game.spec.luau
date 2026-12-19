@@ -1,5 +1,5 @@
 -- The tycoon server logic with a fake clock and the fake store.
-local function setup()
+local function setup(extra)
 	local place = rbx.place()
 	local Game = place.require("src/server/Game.luau")
 	local Save = place.require("src/shared/Save.luau")
@@ -17,6 +17,7 @@ local function setup()
 			return now.t
 		end,
 		plots = folder,
+		joined = extra and extra.joined,
 	})
 	return { g = g, store = store, now = now, folder = folder, Config = Config, Game = Game }
 end
@@ -191,6 +192,7 @@ describe("tycoon game", function()
 		local t = setup()
 		local old, new = player("ana", 1), player("ana", 1)
 		t.g.join(old)
+		t.g.economy(old).cash = 500
 		local update = t.store.UpdateAsync
 		local once = true
 		t.store.UpdateAsync = function(self, key, fn)
@@ -203,6 +205,119 @@ describe("tycoon game", function()
 		expect(t.g.leave(old)).toBe(true)
 		t.store.UpdateAsync = update
 		expect(new:GetAttribute("SaveOk")).toBe(true)
+		-- T-35b: the rejoin loaded the final save, and its own leave keeps it.
+		expect(t.g.economy(new).cash).toBe(500)
 		expect(t.g.leave(new)).toBe(true)
+		expect(t.store.data["player_1"].data.cash).toBe(500)
+	end)
+end)
+
+-- T-35b regressions (spot-check of PR 100): one live session per user.
+describe("tycoon rejoin", function()
+	it("holds an overlapping rejoin until the old session leaves, then gives it its own plot", function()
+		local t = setup()
+		local old, new = player("ana", 1), player("ana", 1)
+		t.g.join(old)
+		t.g.economy(old).cash = 500
+		t.g.join(new)
+		expect(t.g.plotOf(new)).toBeNil()
+		expect(t.g.economy(new)).toBeNil()
+		expect(t.g.buy(new, t.Config.ITEMS[1].id)).toBe("unknown")
+		t.g.leave(old)
+		expect(t.g.economy(new).cash).toBe(500)
+		local mine = t.g.plotOf(new)
+		expect(mine).toBe(1)
+		local ben = player("ben", 2)
+		t.g.join(ben)
+		expect(t.g.plotOf(ben)).toBe(2)
+		expect(t.folder:FindFirstChild("Plot1"):GetAttribute("Owner")).toBe("ana")
+		expect(t.folder:FindFirstChild("Plot2"):GetAttribute("Owner")).toBe("ben")
+	end)
+
+	it("keeps the old session's final save when the rejoin lands during it", function()
+		local t = setup()
+		local old, new = player("ana", 1), player("ana", 1)
+		t.g.join(old)
+		t.g.economy(old).cash = 500
+		local update = t.store.UpdateAsync
+		local once = true
+		t.store.UpdateAsync = function(self, key, fn)
+			if once then
+				once = false
+				t.g.join(new)
+				-- Still saving: the rejoin must not have loaded yet.
+				expect(t.g.economy(new)).toBeNil()
+			end
+			return update(self, key, fn)
+		end
+		t.g.leave(old)
+		t.store.UpdateAsync = update
+		expect(t.g.economy(new).cash).toBe(500)
+		t.g.leave(new)
+		expect(t.store.data["player_1"].data.cash).toBe(500)
+	end)
+
+	it("never loads a held rejoin that leaves first", function()
+		local t = setup()
+		local old, new = player("ana", 1), player("ana", 1)
+		t.g.join(old)
+		t.g.join(new)
+		expect(t.g.leave(new)).toBe(false)
+		t.g.leave(old)
+		expect(t.g.plotOf(new)).toBeNil()
+		expect(new:FindFirstChild("leaderstats")).toBeNil()
+	end)
+
+	it("tells Main when a held join completes, so the character goes to the plot", function()
+		local done = {}
+		local t = setup({
+			joined = function(p)
+				table.insert(done, p)
+			end,
+		})
+		local old, new = player("ana", 1), player("ana", 1)
+		t.g.join(old)
+		t.g.join(new)
+		expect(#done).toBe(1)
+		t.g.leave(old)
+		expect(#done).toBe(2)
+		expect(done[2]).toBe(new)
+	end)
+
+	it("gives a freed plot to the player who has waited longest for one", function()
+		local t = setup()
+		local list = {}
+		for i = 1, t.Config.PLOTS do
+			list[i] = player("p" .. i, i)
+			t.g.join(list[i])
+		end
+		local late1, late2 = player("late1", 100), player("late2", 101)
+		t.g.join(late1)
+		t.g.join(late2)
+		expect(t.g.plotOf(late1)).toBeNil()
+		expect(t.g.plotOf(late2)).toBeNil()
+		t.g.leave(list[2])
+		expect(t.g.plotOf(late1)).toBe(2)
+		expect(t.g.plotOf(late2)).toBeNil()
+		expect(t.folder:FindFirstChild("Plot2"):GetAttribute("Owner")).toBe("late1")
+		expect(late1:GetAttribute("Plot")).toBe(2)
+		t.g.leave(list[1])
+		expect(t.g.plotOf(late2)).toBe(1)
+	end)
+
+	it("does not hold the user's session when a join breaks before the player is added", function()
+		local t = setup()
+		local fromData = t.Game.fromData
+		t.Game.fromData = function()
+			error("broken save data")
+		end
+		local first = player("ana", 1)
+		t.g.join(first)
+		t.Game.fromData = fromData
+		expect(t.g.plotOf(first)).toBeNil()
+		local again = player("ana", 1)
+		t.g.join(again)
+		expect(t.g.plotOf(again)).toBe(1)
+		expect(again:GetAttribute("SaveOk")).toBe(true)
 	end)
 end)

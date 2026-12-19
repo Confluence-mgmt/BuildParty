@@ -1,0 +1,5 @@
+{
+  "expect": "correct",
+  "reference": true,
+  "note": "Reference dash, plus a dash input action on Shift so the demo can press it."
+}

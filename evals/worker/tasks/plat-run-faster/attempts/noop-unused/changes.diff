@@ -1,0 +1,13 @@
+diff --git a/kit/player.gd b/kit/player.gd
+index 1ef88eb..c4ff8d5 100644
+--- a/kit/player.gd
++++ b/kit/player.gd
+@@ -11,6 +11,8 @@ const KitBoot := preload("res://addons/bp_kit/kit_boot.gd")
+ const KitUtil := preload("res://addons/bp_kit/kit_util.gd")
+ const MAX_HEARTS := 3
+ const JUMP_BUFFER := 0.15
++## Run speed: 1.5x the template's SPEED.
++const RUN_SPEED := SPEED * 1.5
+ 
+ ## Synced from the server.
+ @export var display_name := "Player"

@@ -249,14 +249,14 @@ async function pitch(p: Person, idea: string) {
   }
 }
 
-/** Realize together: everyone takes the recommended answer (a) until the plan waits for approval; then everyone approves. */
+/** Realize together: everyone takes the recommended answer (a) until the plan waits for approval; then the friends tap I'm in and the host locks it in. */
 async function realizeAndApprove(people: Person[]) {
   const host = people[0]!;
   for (const p of people) await expect(p.page.getByTestId("phase-banner")).toContainText("Realize together", { timeout: 60_000 });
   for (let i = 0; i < 12; i++) {
     await tab(host, "Board");
     const vote = host.page.getByRole("region", { name: REALIZE_VOTE });
-    const approve = host.page.getByRole("region", { name: /Approve the plan/ });
+    const approve = host.page.getByRole("region", { name: /Lock in the plan/ });
     await expect(vote.or(approve)).toBeVisible({ timeout: 60_000 });
     if (await approve.isVisible()) break;
     const question = (await vote.locator(".question").innerText()).trim();
@@ -270,10 +270,14 @@ async function realizeAndApprove(people: Person[]) {
     await expect(host.page.getByRole("region", { name: REALIZE_VOTE }).locator(".question").filter({ hasText: question })).toHaveCount(0, { timeout: 30_000 });
   }
   await shot(host, "plan");
-  for (const p of people) {
+  // UI-4 ready-check: the friends are in, the host locks it in.
+  for (const p of people.slice(1)) {
     await tab(p, "Board");
-    await p.page.getByRole("region", { name: /Approve the plan/ }).getByRole("button", { name: "Approve plan" }).click();
+    await p.page.getByTestId("plan-view").getByTestId("im-in").click();
   }
+  await tab(host, "Board");
+  await expect(host.page.getByTestId("lock-in")).toBeEnabled({ timeout: 15_000 });
+  await host.page.getByTestId("lock-in").click();
   // The build: the plan's tasks through the harness and the merge queue, then the real web export.
   for (const p of people) await expect(p.page.getByRole("link", { name: "Play the game" })).toBeVisible({ timeout: 420_000 });
 }

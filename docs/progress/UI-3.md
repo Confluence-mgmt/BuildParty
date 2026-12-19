@@ -37,3 +37,12 @@ UI-3: Board canvas and style vote with hidden, timed vote sessions (M6 wave 2, h
   wait-for-same-question fix, and add UI-4's "I'm in / Lock it in" step.
 - **First step on resume:** `gh api repos/Confluence-mgmt/BuildParty/pulls/107`;
   if it shows `dirty`, merge main, run `make docs-fix`, and push.
+- **Update Dec 19:** merged main (UI-4, T-50, T-94 and the rest). Kept both sides:
+  protocol 5 accepts T-50's `via` and UI-4's `ready`/`lock-plan` (21 client
+  message types), the room routes `lock-plan` and `vote-reveal`, the mock's stage
+  is `questions` only while idle, and the e2e realize loops use `REALIZE_VOTE`
+  with UI-4's "I'm in / Lock it in" step. T-94's new party-run loop in
+  world.e2e.spec.ts got the same `REALIZE_VOTE` and wait-for-same-question fix
+  (without it the hidden style vote would stall that loop). Local: packages,
+  web unit (361) and mock Playwright (50/50), server/app 256/258 (the 2 misses are
+  t26d-build-origin fake-Godot export tests, untouched by this PR, sandbox-only).

@@ -14,8 +14,9 @@ checkpoint (the start pad after a finish, for a new run). Feature page: [docs/fe
 | `src/shared/Times.luau` | Best-time rule, `m:ss.cc` format, leaderboard order (pure) |
 | `src/shared/Course.luau` | Builds the parts with stable names and `BPId` attributes |
 | `src/shared/Save.luau`, `MemoryStore.luau` | Saving behind one interface; the in-memory store for specs and Studio |
+| `src/shared/Sessions.luau` | One live session per user: a quick rejoin waits for the old session's leave to save (T-35b; same file in every kit) |
 | `src/server/Game.luau` | Server logic with its services passed in (save, clock) |
-| `src/server/Main.server.luau` | Wires Game to Players, Touched, DataStoreService, respawns |
+| `src/server/Main.server.luau` | Wires Game to Players, Touched, DataStoreService, respawns, a 60 s autosave |
 | `src/client/Hud.client.luau` | HUD: stage, best and last time from player attributes |
 | `tests/*.spec.luau` | Lune specs (`tools/roblox/check.sh games/_roblox/obby`) |
 

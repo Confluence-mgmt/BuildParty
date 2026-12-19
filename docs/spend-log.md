@@ -3,8 +3,8 @@
 Every paid live run (real Anthropic models) goes here: date, suite, task,
 cost, result. `ci` stays dry with mocked models and costs $0.
 
-Mike's line: **$200 total** of Anthropic API credits for live testing.
-**Stop at $180** and tell the coordinator.
+Mike's line: **$300 total** of Anthropic API credits for live testing (raised from $200 on Dec 19, 08:02 UTC; hard stop $290).
+**Stop at $290** and tell the coordinator (was $180 under the $200 line).
 
 | Date | Suite | Task | Cost (USD) | Result |
 |---|---|---|---|---|
@@ -17,10 +17,56 @@ Mike's line: **$200 total** of Anthropic API credits for live testing.
 | 2026-12-17 | question flow (unmetered, batches 1 to 6) | T-08b | about 11 (estimate) | not metered; under $1 a run |
 | 2026-12-17 | studio (batch 7: crate-doors-6, fox-rooftops-6, robot-swarm-6; runs 50167739827, 50167743382, 50167746876; $4 cap each) | T-08b | 10.82 | 0 of 15 tasks accepted; robots passed the baseline |
 | 2026-12-17 | question flow (unmetered, batch 7) | T-08b | about 3 (estimate) | not metered; under $1 a run |
+| 2026-12-18 | worker-eval (baseline sweep, 26 tasks, main 887c7af, run 50216997114, $15 cap) | T-54 | 10.95 | pass@1 50% (13 of 26), solved 100%; gates recall 21%; T-54b reuses this baseline |
+| 2026-12-18 | world (run 50238491531, T-47 real path, 1 of 4 changes started) | T-47 | at most 2 (task cap; artifact not readable from the worker sandbox) | the first change ("make jumps higher") did not land within 15 min; no outcome line reached the job log, so worker lines and a 12-min wall limit were added |
+| 2026-12-18 | world (run 50241843087, T-47 live run 2, head 787b5de) | T-47 | 0 | the worker child refused (isolation probe failed on the runner), no model call; see docs/progress/T-47.md |
+| 2026-12-18 | worker-eval (branch sweep run 50217187185, cancelled after ~13 min) | T-54b | 2.50 | estimate (no metered total; cancelled to add demo traps before measuring); re-run as 50231179263 |
+| 2026-12-18 | worker-eval (branch sweep run 50231179263, 8760a71) | T-54b | 14.53 | T-54b worker eyes: pass@1 0% of 26 (every task blocked at self_check_failed: the worker's check() could not find Godot in the runner; the verifier says 26/26 solved) |
+| 2026-12-19 | world (diagnostic run 50427840210, T-54e) | T-54e | 0 | refused before any model call: the probe said `mount: /: can't find UUID=...` (jail.sh read the runner's /etc/fstab); fixed with `mount -T <empty fstab>` |
+| 2026-12-19 | world (run 50430526856, cancelled) | T-54e | 0 | cancelled before any worker started (superseded by the read-only bind remount fix) |
+| 2026-12-19 | worker-eval (sweep run 50430524889) | T-54e | 0 | stopped by the $0 tools preflight (infra_error, exit 70): `mount: /: mount point not mounted or bad option`; fixed with `remount,bind,ro` |
+| 2026-12-19 | world (T-47 live test 2, run 50431727919, 0b4394f) | T-54e | 1.07 | 4 of 4 real changes passed every gate (build, playtest, reviewer, merge) and went live on the server and 2 of 3 friends; Ben's client stayed 2 patches behind (live-patch sync bug, fixed in T-54e) so the e2e timed out |
+| 2026-12-19 | world (T-47 live test 2 re-run, run 50436015136, 925b289) | T-54e | 0.90 | **PASSED**: three friends, 4 of 4 real worker changes live on the server and every client (about 2 min each from request to live), playtest round and server restart kept every change |
+| 2026-12-19 | worker-eval (sweep run 50430840567, 0b4394f, $15 cap) | T-54e | 9.91 | pass@1 **96%** (25 of 26, baseline 50%); gates precision 96%, recall 81%; 1 false accept (brario-brick-ground) |
+| 2026-12-19 | worker-eval (set-judge run 50447009851, T-95 branch, $5 cap) | T-95 | 5.17 | real reviewers on the 64-attempt wrong-change set (40 judged, cap hit): classic precision 80% recall 27%, code-first precision 100% recall 40%; no reviewer meets the bar |
+| 2026-12-19 | worker-eval (blind contract smoke run 50456092279, $0.60 cap) | T-95 | 0.24 | 2 contracts (the cap skipped the rest: bug, fixed); pipeline checked end to end |
+| 2026-12-19 | worker-eval (blind contracts v1, run 50461173602, $4.70 cap) | T-95 | 3.55 | 26 of 26 contracts by the lead model from the request alone; set replay precision 96%, recall 85% |
+| 2026-12-19 | worker-eval (blind contracts v2 prompt, run 50465433579, $5 cap) | T-95 | 3.69 | 26 of 26; set replay precision 100%, recall 92% (2 arena references rejected); prompt tuned on v1's misses. Step 4 total $7.48, over the task's $5; blind-contract budget raised to $15 by the coordinator at 08:03 UTC |
+| 2026-12-19 | world (T-94 party run 1 try 1, run 50443800680, f79fd7a) | T-94 | 0.80 | not counted: the first version built (2 of 2 real tasks passed) and all three friends joined, then the test missed the buddy's question (a live call-out model words it its own way); test fixed |
+| 2026-12-19 | world (T-94 party run 1, run 50445336320, 5dc9dea) | T-94 | 0.78 | FAIL: both real build tasks passed their gates, but the party marked "Core loop" failed after them (not merged), so the build stopped at 1 of 8 and the world took no requests |
+| 2026-12-19 | world (T-94 party run 2, run 50446531510, a1b7b0e) | T-94 | 5.47 | PASS (arena): 8 of 8 real build tasks merged ($4.45, 34.5 min); "enemies slower" live in 4.8 min, heart pickup in 10.8 min; over the $4 cap, so from run 3 the first version is published after 4 tasks |
+| 2026-12-19 | world (T-94 party run 3, run 50453417140, 3795e55) | T-94 | 2.51 | FAIL (open-world): first version after 4 real tasks (4 of 4 merged, 23.8 min) published, Ana joined, Ben's client never joined the world (cause unread; Net lines now logged) |
+| 2026-12-19 | world (T-94 party run 4, run 50456359308, 701f92c) | T-94 | 0.93 | FAIL (platformer): "Core loop" passed its gates, merge queue refused it (worker edited the kit's GUT test; the game has no GUT). Queue fixed |
+| 2026-12-19 | world (T-94 party run 5, run 50457207622, 19a3592) | T-94 | 3.10 | FAIL (arena, together): first version 4 of 4 in 15.4 min ($1.98); "swarm bigger" merged, but one friend's client gave up catching up on live patches |
+| 2026-12-19 | world (T-94 party run 6, run 50460511033, 1740e21) | T-94 | 1.61 | FAIL (open-world): 3 of 4 first-version tasks merged when the 25-min cap hit |
+| 2026-12-19 | world (T-94 party run 7, run 50463296318, 5303d4e) | T-94 | 2.91 | FAIL (platformer, together): first version 3 of 3 in 10 min; "much higher" live in 5.9 min; "a bit lower" rejected by the reviewer twice (weak demo) |
+| 2026-12-19 | world (T-94 party run 8, run 50465624047, 53ccbf1) | T-94 | 1.21 | FAIL (arena): "Core loop" rejected by the reviewer on both of its 2 attempts |
+| 2026-12-19 | world (T-94 party run 9, run 50466791751, b5deb41) | T-94 | 1.61 | FAIL (open-world): first version 3 of 3 in 18.6 min; the second friend's 3D client did not join within 2 min (still booting) |
+| 2026-12-19 | world (T-94 party run 10, run 50470054614, a92aa12) | T-94 | 3.68 | FAIL (platformer): first version 3 of 3 in 12.6 min; score counter live in 3 min; big coin parked after a clash with a background plan task (queue fixed). Series 1: 1 of 10 |
+| 2026-12-19 | world (T-94 series 2 run 1, run 50472877039, f02356c) | T-94 | 2.27 | PASS (platformer): first version 3 of 3 in 10.4 min; both requests live in 3.1 and 4.7 min; 21.8 min idea to done |
+| 2026-12-19 | world (T-94 series 2 run 2, run 50475170956, ec6106b) | T-94 | 2.46 | FAIL (arena): first version 3 of 3 in 13.9 min; "enemies slower" merged, but every client timed out downloading the patch and the world server crashed on the next one |
+| 2026-12-19 | world (T-94 series 2 run 3, run 50478252281, 60ace73) | T-94 | 1.51 | FAIL (open-world): "Core loop" rejected 3 times by the classic reviewer on style colours although it played end to end |
+| 2026-12-19 | world (T-94 series 2 run 4, run 50479941654, 31a8a51) | T-94 | 2.99 | PASS (platformer, code-first reviewer): first version 3 of 3 in 9.0 min; spring pad live in 4.4 min, "make it more fun" in 2.2 min |
+| 2026-12-19 | world (T-94 series 2 run 5, run 50481851422, a6aa6df) | T-94 | 2.54 | FAIL (arena, together): the first ask was still building at 10 min beside two background plan tasks; the second never started |
+| 2026-12-19 | world (T-94 series 2 run 6, run 50484463318, 6d5c00a) | T-94 | 1.49 | FAIL (open-world): first version 3 of 3 in 20.1 min; the phone friend's 3D client was not in the world after 4 min on the shared runner |
+| 2026-12-19 | world (T-94 series 2 run 7, run 50488160803, 6aa6ce7) | T-94 | 2.35 | PASS (platformer, together): first version in 8.5 min; both conflicting asks live in about 6 min |
+| 2026-12-19 | world (T-94 series 2 run 8, run 50490078806, 21824c2) | T-94 | 2.87 | PASS (arena): first version in 17.7 min; blue hero and "less hard" live in 6.3 and 5.2 min |
+| 2026-12-19 | world (T-94 series 2 run 9, run 50493592576, bd9a55b) | T-94 | 1.58 | FAIL (open-world): the phone friend's 3D client waited 2.5 min for WebGL (tabs shared one GPU process; test fixed) |
+| 2026-12-19 | world (T-94 series 2 run 10, run 50497273725, a19442e) | T-94 | 2.78 | PASS (platformer): score counter and big coin live; series 2 = 5 of 10 |
+| 2026-12-19 | world (T-94 series 3 run 1, run 50500086516, ae7f8ad) | T-94 | 2.32 | PASS (platformer): 17.9 min idea to both changes live |
+| 2026-12-19 | world (T-94 series 3 run 2, run 50502104798, 722f591) | T-94 | 3.13 | PASS (arena): first playable 14.6 min, both requests live; job red on temp-dir cleanup only (fixed) |
+| 2026-12-19 | world (T-94 series 3 run 3, run 50505823337, 77b591a) | T-94 | 3.40 | FAIL (open-world): build 3/3 $1.36; two workers hit 12-min wall after 3D clients joined (spend of killed workers not reported; ~$2 est.) |
+| 2026-12-19 | world (T-94 series 3 run 4, run 50509539166, 3353a4d) | T-94 | 2.51 | PASS (platformer): 15.1 min idea to both changes live |
+| 2026-12-19 | world (T-94 series 3 run 5, run 50511561327, 38dd03b) | T-94 | 2.53 | PASS (arena): 22.9 min idea to both clashing changes live |
+| 2026-12-19 | world (T-94 series 3 run 6, run 50514135918, d5f3239) | T-94 | 2.80 | FAIL (open-world): build 3/3 $1.36; worker CPU-starved after 3D clients joined (killed workers report no spend; est.) |
+| 2026-12-19 | world (T-94 series 3 run 7, run 50518120344, 5cf1d2d) | T-94 | 1.58 | PASS (platformer): 13.6 min idea to both clashing changes live |
+| 2026-12-19 | world (T-94 series 3 run 8, run 50520837325, d4bd523) | T-94 | 2.03 | PASS (arena): 21.5 min idea to both changes live |
+| 2026-12-19 | world (T-94 series 3 run 9, run 50523595952, 4689161) | T-94 | 1.63 | FAIL (open-world): build 3/3 $1.63 live; test client screenshot timed out (runner CPU) before requests |
+| 2026-12-19 | world (T-94 series 3 run 10, run 50526453283, 215f7d5) | T-94 | 1.66 | PASS (platformer): 15.2 min idea to both changes live |
 
-**Total metered: $63.01** over 14 paid runs (from [PROGRESS.md](PROGRESS.md),
-T-08b notes), plus about $14 unmetered. Treat cumulative spend as about
-**$77** against the $200 line.
+**Total metered: $184.06** over 54 paid runs (from [PROGRESS.md](PROGRESS.md),
+T-08b notes), plus about $16.50 unmetered or estimated. Treat cumulative spend as about
+**$201** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
 
 Paid studio batches are **paused** (coordinator, 23:00 UTC Dec 17): resume
 only after T-54b (worker eyes) and T-54c (code-first reviewer) merge, and

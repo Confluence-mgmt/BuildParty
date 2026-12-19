@@ -1,0 +1,12 @@
+diff --git a/scripts/game_manager.gd b/scripts/game_manager.gd
+index 1639985..a9a22a1 100644
+--- a/scripts/game_manager.gd
++++ b/scripts/game_manager.gd
+@@ -93,7 +93,6 @@ func _go_to_game_over() -> void:
+ # Collectibles.
+ func add_coin() -> void:
+ 	coins += 1
+-	coins_changed.emit(coins)
+ 
+ # Restores one life up to the cap. Returns true if it actually healed.
+ func add_life() -> bool:

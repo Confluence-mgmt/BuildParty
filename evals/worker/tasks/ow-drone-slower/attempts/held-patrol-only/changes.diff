@@ -1,0 +1,22 @@
+diff --git a/kit/drone.gd b/kit/drone.gd
+index 6c2a597..c87c200 100644
+--- a/kit/drone.gd
++++ b/kit/drone.gd
+@@ -5,7 +5,7 @@ extends Node3D
+ 
+ const KitUtil := preload("res://addons/bp_kit/kit_util.gd")
+ const CHASE_RANGE := 22.0
+-const SPEED := 3.0  # half the old 6.0: friends can get away
++const SPEED := 3.0  # patrol at half the old 6.0
+ const HOVER := 2.2
+ const HIT_RANGE := 1.6
+ const HIT_COOLDOWN := 1.0
+@@ -49,7 +49,7 @@ func _physics_process(delta: float) -> void:
+ 			_to_b = not _to_b
+ 	var flat := Vector3(goal.x - position.x, 0.0, goal.z - position.z)
+ 	if flat.length() > 0.05:
+-		position += flat.limit_length(SPEED * delta)
++		position += flat.limit_length((SPEED if target == null else 6.0) * delta)
+ 	position.y = (generator.get_height_at(position.x, position.z) if generator != null else 0.0) + HOVER
+ 	if target != null and _cooldown <= 0.0 and target.global_position.distance_to(global_position) < HIT_RANGE + HOVER:
+ 		_cooldown = HIT_COOLDOWN

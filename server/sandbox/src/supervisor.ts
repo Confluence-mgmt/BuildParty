@@ -27,9 +27,11 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmdirSync, rmSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { dirname, join } from "node:path";
-import { checkPlan, chownTree, DEFAULT_LIMITS, jailArgv, killRun, sweep, Watchdog, type JailPlan, type Watched } from "./core.ts";
+import { checkPlan, chownTree, DEFAULT_LIMITS, jailArgv, egressRule, jailEnv, keepsTemplateLink, killRun, sweep, Watchdog, type JailPlan, type Watched } from "./core.ts";
 
 const env = process.env;
+/** The app's export templates folder: the only place a kept template link may point (T-26g, M2). */
+const TEMPLATES = env.BP_SANDBOX_TEMPLATES || "/home/node/.local/share/godot/export_templates";
 const SOCKET = env.BP_SANDBOX_SOCKET || "/run/bp-sandbox/supervisor.sock";
 const APP_UID = Number(env.BP_APP_UID ?? 1000);
 const APP_GID = Number(env.BP_APP_GID ?? 1000);
@@ -65,6 +67,46 @@ interface Run {
   killedBy?: string;
 }
 
+// --- egress lock (T-26g, spot-check H2) ------------------------------------------
+
+/**
+ * Game servers keep the host network (players reach them through the app's
+ * /play proxy on loopback). So that AI-written game code cannot open
+ * connections of its own (the app's port, the metrics listener, other compose
+ * services, Fly's private network, the internet), the supervisor adds one
+ * OUTPUT rule per IP family at start: new outbound connections from every
+ * sandbox uid are rejected. Replies on connections the app opened to a world
+ * are not new, so they still flow. Without the rule, runs with a network are
+ * refused, unless BP_SANDBOX_EGRESS=open outside production (dev hosts
+ * without iptables or CAP_NET_ADMIN).
+ */
+/** IPv6 only when the kernel has it: without it there is nothing to lock (and ip6tables would fail). */
+const families = () => (existsSync("/proc/net/if_inet6") ? ["iptables", "ip6tables"] : ["iptables"]);
+
+/** Whether the rule is still there (checked again before every run with a network). */
+function egressInPlace(): boolean {
+  const rule = egressRule(UID_BASE, SLOTS);
+  return families().every((bin) => spawnSync(bin, ["-w", "-C", ...rule], { stdio: "ignore", timeout: 3_000, env: jailEnv({}) }).status === 0);
+}
+
+function lockEgress(): string | undefined {
+  const rule = egressRule(UID_BASE, SLOTS);
+  for (const bin of families()) {
+    // Short timeouts: this runs inside the socket handler, which stalls every live run while it waits.
+    const opt = { encoding: "utf8" as const, timeout: 3_000, env: jailEnv({}) };
+    const c = spawnSync(bin, ["-w", "-C", ...rule], opt);
+    if (c.status === 0) continue;
+    // Insert only when the rule is known to be missing (exit 1), never after a timeout: no duplicates.
+    if (c.status !== 1) return `${bin} -C: ${(c.stderr || c.error?.message || `exit ${c.status}`).trim()}`;
+    const r = spawnSync(bin, ["-w", "-I", rule[0]!, "1", ...rule.slice(1)], opt);
+    if (r.status !== 0) return `${bin}: ${(r.stderr || r.error?.message || `exit ${r.status}`).trim()}`;
+  }
+  return undefined;
+}
+
+let egressLocked = false;
+const egressOpenOk = () => env.BP_SANDBOX_EGRESS === "open" && env.NODE_ENV !== "production";
+
 const used = new Set<number>();
 const runs = new Set<Run>();
 const watchdog = new Watchdog();
@@ -81,6 +123,16 @@ function send(conn: Socket, msg: object): void {
 /** Refuses anything the app should never ask for (the app is less trusted than root). */
 function vet(plan: JailPlan): void {
   checkPlan(plan);
+  if (!plan.noNetwork && !egressOpenOk()) {
+    // Checked again for every such run (worlds start rarely): a flushed OUTPUT chain, or a lock that
+    // failed before (a busy xtables lock), is put back; only when that fails is this run refused.
+    if (!egressLocked || !egressInPlace()) {
+      const again = lockEgress();
+      egressLocked = !again;
+      log(again ? `egress lock missing and not restored (${again})` : "egress lock in place (restored)");
+    }
+    if (!egressLocked) throw new Error("runs with a network (game servers) are refused: the egress lock (iptables owner rule) is not in place");
+  }
   const cmd = realpathOr(plan.cmd);
   const worker = plan.kind === "worker";
   if (!COMMANDS.has(cmd) && !(worker && WORKER_COMMANDS.has(cmd))) throw new Error(`command not allowed: ${plan.cmd}`);
@@ -106,15 +158,17 @@ function writable(plan: JailPlan): { path: string }[] {
 
 function start(conn: Socket, id: number, plan: JailPlan, runEnv: Record<string, string>): void {
   vet(plan);
+  if (runEnv === null || typeof runEnv !== "object" || Array.isArray(runEnv)) throw new Error("bad env");
+  const spawnEnv = jailEnv(runEnv); // throws on a refused or bad name: the run is refused
   const n = slot();
   const uid = UID_BASE + n;
   for (const b of writable(plan)) chownTree(b.path, uid, APP_GID, true);
   mkdirSync(JAIL_ROOTS, { recursive: true, mode: 0o700 });
   const root = mkdtempSync(join(JAIL_ROOTS, "r-"));
   const argv = jailArgv(plan, { root, cred: `${uid}:${GAME_GID}`, userns: false });
-  const safeEnv: Record<string, string> = {};
-  for (const [k, v] of Object.entries(runEnv ?? {})) if (typeof v === "string" && /^[A-Z][A-Z0-9_]*$/.test(k)) safeEnv[k] = v;
-  const child = spawn(argv[0]!, argv.slice(1), { env: safeEnv, stdio: ["ignore", "pipe", "pipe"] });
+  // T-26g (spot-check H1): unshare and jail.sh run as root with full capabilities, so they start with
+  // the fixed PATH only; the run's variables travel renamed and jail.sh applies them after the uid drop.
+  const child = spawn(argv[0]!, argv.slice(1), { env: spawnEnv, stdio: ["ignore", "pipe", "pipe"] });
   const run: Run = {
     id,
     conn,
@@ -160,7 +214,7 @@ function finish(run: Run, code: number | null, signal: NodeJS.Signals | null): v
   for (const b of writable(run.plan)) {
     if (!existsSync(b.path)) continue;
     try {
-      removed.push(...sweep(b.path, { keepLinks: run.plan.kind !== "worker" }).map((r) => `${b.path}/${r}`));
+      removed.push(...sweep(b.path, keepsTemplateLink(run.plan.kind) ? { templates: TEMPLATES } : {}).map((r) => `${b.path}/${r}`));
     } catch (e) {
       // Fail closed (T-26e): report the run as failed rather than hand back an unswept folder as good.
       sweepFailed = true;
@@ -201,7 +255,7 @@ function probe(): string | undefined {
   try {
     const plan: JailPlan = { kind: "import", cmd: "/bin/true", args: [], cwd: "/tmp", binds: [], noNetwork: true, limits: DEFAULT_LIMITS.import };
     const argv = jailArgv(plan, { root, cred: `${UID_BASE + SLOTS + 1}:${GAME_GID}`, userns: false });
-    const r = spawnSync(argv[0]!, argv.slice(1), { encoding: "utf8", timeout: 20_000, env: { PATH: "/usr/sbin:/usr/bin:/sbin:/bin" } });
+    const r = spawnSync(argv[0]!, argv.slice(1), { encoding: "utf8", timeout: 20_000, env: jailEnv({}) });
     return r.status === 0 ? undefined : `${r.stderr || r.error?.message || `exit ${r.status}`}`.trim();
   } finally {
     try {
@@ -226,6 +280,15 @@ function main(): void {
     log(`cannot isolate party code on this host: ${bad}`);
     log("give the container CAP_SYS_ADMIN and no AppArmor profile (docker-compose.yml), or run on a VM (Fly)");
     process.exit(1);
+  }
+  const lockFailed = lockEgress();
+  if (!lockFailed) {
+    egressLocked = true;
+    log(`egress locked: everything but replies from uids ${UID_BASE + 1}-${UID_BASE + SLOTS + 1} is rejected`);
+  } else if (egressOpenOk()) {
+    log(`WARNING: no egress lock (${lockFailed}); BP_SANDBOX_EGRESS=open lets game servers open connections`);
+  } else {
+    log(`no egress lock (${lockFailed}): game servers will be refused; give the container CAP_NET_ADMIN and iptables`);
   }
   const dir = dirname(SOCKET);
   mkdirSync(dir, { recursive: true });

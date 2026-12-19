@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "Z puts a pushed crate back but leaves the player where it stands.",
+  "demo_from": "reference"
+}

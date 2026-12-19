@@ -67,25 +67,53 @@ describe("realize vote", () => {
   });
 });
 
-describe("plan approval", () => {
+describe("plan approval (UI-4: ready-check)", () => {
   const session: Session = { stage: "approval", plan: { revision: 1, approvals: [], rejections: [{ memberId: "raj", reason: "more caves" }], rule: "majority" } };
-  it("approves, or sends the plan back with a reason", async () => {
+  it("the host locks it in once everyone is in, or sends the plan back with a note", async () => {
     const board = realizeBoard();
+    board.party.ready = ["ana", "raj"];
     const { send } = renderParty({ board, me: board.party.hostId, view: { session } });
-    const panel = screen.getByRole("region", { name: /Approve the plan/ });
+    const panel = screen.getByRole("region", { name: /Lock in the plan/ });
     expect(within(panel).getByText(/more caves/)).toBeInTheDocument();
-    await userEvent.click(within(panel).getByRole("button", { name: "Approve plan" }));
-    expect(send).toHaveBeenLastCalledWith({ v: PROTOCOL_VERSION, type: "approve-plan" });
-    await userEvent.click(within(panel).getByRole("button", { name: "Send it back" }));
-    await userEvent.type(within(panel).getByLabelText("What should change?"), "a boss at the end");
+    await userEvent.click(within(panel).getByTestId("lock-in"));
+    expect(send).toHaveBeenLastCalledWith({ v: PROTOCOL_VERSION, type: "lock-plan" });
+    await userEvent.click(within(panel).getByTestId("send-back"));
+    await userEvent.type(within(panel).getByLabelText("What should the Producer change?"), "a boss at the end");
     await userEvent.click(within(panel).getByRole("button", { name: "Send back" }));
     expect(send).toHaveBeenLastCalledWith({ v: PROTOCOL_VERSION, type: "reject-plan", reason: "a boss at the end" });
   });
 
-  it("shows who approved and disables my second approval", () => {
+  it("everyone mode: Lock it in waits for the friends who are not in yet", () => {
     const board = realizeBoard();
-    renderParty({ board, me: board.party.hostId, view: { session: { ...session, plan: { ...session.plan!, approvals: [board.party.hostId] } } } });
-    expect(screen.getByRole("button", { name: "You approved" })).toBeDisabled();
+    board.party.ready = ["ana"];
+    renderParty({ board, me: board.party.hostId, view: { session } });
+    expect(screen.getByTestId("lock-in")).toBeDisabled();
+    expect(screen.getByTestId("lock-waiting")).toHaveTextContent("Waiting for Raj");
+    expect(screen.getByRole("listitem", { name: "Ana is in" })).toBeInTheDocument();
+    expect(screen.getByRole("listitem", { name: "Raj is not in yet" })).toBeInTheDocument();
+  });
+
+  it("a friend taps I'm in, and can take it back", async () => {
+    const board = realizeBoard();
+    const { send, unmount } = renderParty({ board, me: "ana", view: { session } });
+    expect(screen.queryByTestId("lock-in")).toBeNull();
+    await userEvent.click(screen.getByTestId("im-in"));
+    expect(send).toHaveBeenLastCalledWith({ v: PROTOCOL_VERSION, type: "ready", ready: true });
+    unmount();
+    board.party.ready = ["ana"];
+    const again = renderParty({ board, me: "ana", view: { session } });
+    expect(screen.getByTestId("im-in")).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByTestId("im-in"));
+    expect(again.send).toHaveBeenLastCalledWith({ v: PROTOCOL_VERSION, type: "ready", ready: false });
+  });
+
+  it("leader mode: the leader locks it in at any time; inspire mode: the host does", () => {
+    const board = realizeBoard();
+    board.party.mode = "leader";
+    board.party.leaderId = "ana";
+    renderParty({ board, me: "ana", view: { session } });
+    expect(screen.getByTestId("lock-in")).toBeEnabled();
+    expect(screen.queryByTestId("im-in")).toBeNull();
   });
 });
 

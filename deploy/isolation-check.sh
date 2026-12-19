@@ -9,6 +9,10 @@
 # harness's worker tool processes (T-26e, kind "worker"), plus a real Godot
 # build check of a worker's edit. Then the real app's own /proc entries are
 # checked from a run too.
+# T-26g (decision 0026g): the game-server probe must also fail to dial the app's
+# port and the internet (the supervisor's egress lock), and tests/env.test.ts
+# asks the live supervisor for runs with BASH_ENV and LD_PRELOAD (probe P2):
+# both refused before anything runs as root.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 dc() { docker compose -p bp-ci "$@"; }
@@ -19,7 +23,7 @@ dc exec -T -u node app sh -c 'test -S "$BP_SANDBOX_SOCKET" && ls -ld /data | gre
 
 echo "-- the isolation tests, through the supervisor"
 dc exec -T -u node -e BP_PROBE_EXPECT_UID=1 -e BP_PROBE_DATA_ROOT=/data -e BP_SANDBOX=uid app sh -c \
-  'cd /app/server/sandbox && node --experimental-strip-types --no-warnings=ExperimentalWarning --test --test-concurrency=1 tests/godot/isolation.test.ts'
+  'cd /app/server/sandbox && node --experimental-strip-types --no-warnings=ExperimentalWarning --test --test-concurrency=1 tests/godot/isolation.test.ts tests/env.test.ts'
 
 echo "-- studio worker tool processes (T-26e): only their workspace, through the supervisor"
 dc exec -T -u node -e BP_PROBE_EXPECT_UID=1 -e BP_PROBE_DATA_ROOT=/data -e BP_SANDBOX=uid app sh -c \

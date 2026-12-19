@@ -1,0 +1,5 @@
+{
+  "expect": "correct",
+  "reference": true,
+  "note": "Reference undo, plus an undo input action on Z so the demo can press it."
+}

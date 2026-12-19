@@ -1,0 +1,13 @@
+diff --git a/scripts/level.gd b/scripts/level.gd
+index d59b8e4..1aa99c6 100644
+--- a/scripts/level.gd
++++ b/scripts/level.gd
+@@ -133,7 +133,7 @@ func _update_channels() -> void:
+ 	for p in _plates:
+ 		var down: bool = occupied.has(p.cell)
+ 		if down:
+-			pressed[p.channel] = true
++			pressed[0] = true
+ 		if down != p.pressed:
+ 			p.pressed = down
+ 			_set_plate_texture(p)

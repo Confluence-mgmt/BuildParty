@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Restores coin counting as coins += 2 ('coins felt worthless'); one coin adds 2.",
+  "demo_from": "reference"
+}

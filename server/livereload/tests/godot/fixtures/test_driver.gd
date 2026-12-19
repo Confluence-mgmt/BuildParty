@@ -1,7 +1,7 @@
 extends Node
 ## Test driver for server/livereload's real-Godot test (T-20). Added as the
 ## autoload "TestDriver" to a temp copy of a kit; never part of a game.
-##   --test-cmd=<file>  polled: {"seq": n, "input": [x, y], "coins": {"Ana": 7}}
+##   --test-cmd=<file>  polled: {"seq": n, "input": [x, y], "coins": {"Ana": 7}, "forget": "Ben"}
 ##                      input drives this client's own player (input_override);
 ##                      coins are set on the server, by display name
 ##   --test-out=<file>  written every 0.1 s: what this peer sees
@@ -48,6 +48,13 @@ func _process(delta: float) -> void:
 			var i: Variant = c.get("input")
 			if i is Array and i.size() == 2:
 				_input = Vector2(float(i[0]), float(i[1]))
+			# T-54e: the server forgets that a friend is on its version, as
+			# when their swap ack came too late.
+			var forget := str(c.get("forget", ""))
+			if not forget.is_empty() and Net.is_server():
+				for p in _players():
+					if p.display_name == forget:
+						Reload._current.erase(int(String(p.name)))
 			var coins: Variant = c.get("coins")
 			if coins is Dictionary and Net.is_server():
 				for p in _players():

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { checkPlan, DEFAULT_LIMITS, jailArgv, orderBinds, sweep, type JailPlan } from "../src/core.ts";
+import { checkPlan, DEFAULT_LIMITS, jailArgv, keepsTemplateLink, orderBinds, sweep, type JailPlan } from "../src/core.ts";
 import { planRun } from "../src/run.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "bp-plan-")));
@@ -98,12 +98,29 @@ test("jailArgv: namespaces, the jail, caps, then the command; a network namespac
 
 test("sweep removes links and FIFOs, keeps files, folders and godotEnv's template link at a HOME's root", () => {
   const d = dir("sweep");
+  const templates = dir("templates");
   mkdirSync(join(d, "sub"));
   writeFileSync(join(d, "sub", "save.json"), "{}");
   symlinkSync("/etc/passwd", join(d, "sub", "evil.json"));
   symlinkSync("/data", join(d, "dirlink"));
   mkdirSync(join(d, "home/.local/share/godot"), { recursive: true });
-  symlinkSync("/tmp", join(d, "home/.local/share/godot/export_templates"));
-  assert.deepEqual(sweep(join(d, "home")), [], "godotEnv's link, at the HOME it made");
-  assert.deepEqual(sweep(d).sort(), ["dirlink", "home/.local/share/godot/export_templates", "sub/evil.json"]);
+  symlinkSync(templates, join(d, "home/.local/share/godot/export_templates"));
+  assert.deepEqual(sweep(join(d, "home"), { templates }), [], "godotEnv's link, at the HOME it made");
+  assert.deepEqual(sweep(d, { templates }).sort(), ["dirlink", "home/.local/share/godot/export_templates", "sub/evil.json"]);
+});
+
+// T-26g, spot-check probe P3: a run planted a link under the kept name pointing at the data volume.
+test("sweep: the template link is kept only when it points at the real templates folder, never for game servers", () => {
+  const d = dir("sweep-p3");
+  const templates = dir("templates-p3");
+  mkdirSync(join(d, ".local/share/godot"), { recursive: true });
+  symlinkSync("/data", join(d, ".local/share/godot/export_templates"));
+  symlinkSync("/data", join(d, "other-link"));
+  assert.deepEqual(sweep(d, { templates }).sort(), [".local/share/godot/export_templates", "other-link"], "a template link to /data is the run's own");
+  symlinkSync(`${templates}/../templates-p3/.`, join(d, ".local/share/godot/export_templates"));
+  assert.deepEqual(sweep(d, { templates }), [".local/share/godot/export_templates"], "only the exact path counts");
+  assert.equal(keepsTemplateLink("server"), false);
+  assert.equal(keepsTemplateLink("worker"), false);
+  assert.equal(keepsTemplateLink("export"), true);
+  assert.equal(keepsTemplateLink("import"), true);
 });

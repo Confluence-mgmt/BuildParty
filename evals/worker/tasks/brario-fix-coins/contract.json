@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "promise": "grabbing a coin adds 1 to the coin count and the HUD counter shows it",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "grab one coin",
+      "duration_ms": 1500,
+      "setup": { "spawn": [304, 240] },
+      "inputs": [],
+      "expect": [
+        { "label": "the coin count goes up by 1", "subject": "node", "path": "/root/GameManager", "property": "coins", "t_ms": 1000, "relative": true, "op": "eq", "value": 1 },
+        { "label": "the HUD counter shows x 1", "subject": "text", "pattern": "^x (\\d+)$", "t_ms": 1200, "op": "eq", "value": 1 }
+      ]
+    }
+  ]
+}

@@ -7,12 +7,13 @@ import { join, resolve } from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { recordSpend } from "../../../budget/src/registry.ts";
 
-export const MODELS = { artDirector: "claude-sonnet-5-5", producer: "claude-opus-5-5" } as const;
+export const MODELS = { artDirector: "claude-sonnet-5-5", producer: "claude-opus-5-5", lint: "claude-haiku-5-5" } as const;
 
 /** USD per million tokens (first-party API list prices, checked 2026-12-17). */
 export const PRICES: Record<string, { input: number; output: number }> = {
   [MODELS.artDirector]: { input: 2, output: 10 },
   [MODELS.producer]: { input: 4, output: 20 },
+  [MODELS.lint]: { input: 0.1, output: 0.5 },
 };
 
 export interface Usage {

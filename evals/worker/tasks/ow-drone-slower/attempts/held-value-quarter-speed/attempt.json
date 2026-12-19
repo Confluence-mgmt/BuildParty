@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Drone SPEED 1.5 ('way slower so we can really get away'), a quarter of the old speed instead of half.",
+  "demo_from": "reference"
+}

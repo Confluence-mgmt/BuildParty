@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "Puts plate_metal.png on the plain floor cells only; cells under the player, crates, stars, keys and plates keep the stone floor."
+}

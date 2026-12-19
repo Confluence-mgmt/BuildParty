@@ -17,6 +17,7 @@ receive `ServerMessage`s. Board actions are pure functions in `packages/board`.
 - [CardLink](#cardlink)
 - [Lane](#lane)
 - [Task](#task)
+- [TaskEvidence](#taskevidence)
 - [Gate](#gate)
 - [Claim](#claim)
 - [StatusLine](#statusline)
@@ -97,6 +98,18 @@ One party: a host, friends, a mode and a phase
       "default": false,
       "description": "True once the host (or leader) approved the lanes and tasks",
       "type": "boolean"
+    },
+    "ready": {
+      "description": "UI-4 ready-check: members who tapped \"I'm in\" for the plan waiting now (cleared by each new plan)",
+      "maxItems": 6,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+      }
     }
   },
   "required": [
@@ -522,6 +535,99 @@ One unit of work in a lane, built by the studio harness
       ],
       "additionalProperties": false,
       "description": "Gate results (T-07): build check, headless playtest, Reviewer judge"
+    },
+    "progress": {
+      "description": "One-line plain status and progress from the harness",
+      "type": "object",
+      "properties": {
+        "pct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "line": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        }
+      },
+      "required": [
+        "pct",
+        "line"
+      ],
+      "additionalProperties": false
+    },
+    "changes": {
+      "description": "Plain-language list of what changed (from the worker's diff summary), never code",
+      "maxItems": 8,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 140
+      }
+    },
+    "etaMin": {
+      "description": "Harness estimate in minutes",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 600
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "real",
+            "dry"
+          ],
+          "description": "real: Claude workers and the gates; dry: T-15's $0 stand-ins"
+        },
+        "frames": {
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "description": "Demo frames (T-08c), absolute or /play/ URLs"
+        },
+        "demo": {
+          "description": "The input demo's expectations",
+          "type": "object",
+          "properties": {
+            "passed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "failed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "passed",
+            "failed"
+          ],
+          "additionalProperties": false
+        },
+        "files": {
+          "description": "How many files the merged change touched",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000
+        }
+      },
+      "required": [
+        "mode",
+        "frames"
+      ],
+      "additionalProperties": false,
+      "description": "Evidence behind a task's result (T-47)"
     }
   },
   "required": [
@@ -534,6 +640,69 @@ One unit of work in a lane, built by the studio harness
   ],
   "additionalProperties": false,
   "description": "One unit of work in a lane, built by the studio harness"
+}
+```
+
+## TaskEvidence
+
+Evidence behind a task's result (T-47)
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": [
+        "real",
+        "dry"
+      ],
+      "description": "real: Claude workers and the gates; dry: T-15's $0 stand-ins"
+    },
+    "frames": {
+      "maxItems": 6,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 500
+      },
+      "description": "Demo frames (T-08c), absolute or /play/ URLs"
+    },
+    "demo": {
+      "description": "The input demo's expectations",
+      "type": "object",
+      "properties": {
+        "passed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "failed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "passed",
+        "failed"
+      ],
+      "additionalProperties": false
+    },
+    "files": {
+      "description": "How many files the merged change touched",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10000
+    }
+  },
+  "required": [
+    "mode",
+    "frames"
+  ],
+  "additionalProperties": false,
+  "description": "Evidence behind a task's result (T-47)"
 }
 ```
 
@@ -1385,6 +1554,18 @@ Everything on the shared Board; the party server holds one per party
           "default": false,
           "description": "True once the host (or leader) approved the lanes and tasks",
           "type": "boolean"
+        },
+        "ready": {
+          "description": "UI-4 ready-check: members who tapped \"I'm in\" for the plan waiting now (cleared by each new plan)",
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+          }
         }
       },
       "required": [
@@ -1731,6 +1912,99 @@ Everything on the shared Board; the party server holds one per party
             ],
             "additionalProperties": false,
             "description": "Gate results (T-07): build check, headless playtest, Reviewer judge"
+          },
+          "progress": {
+            "description": "One-line plain status and progress from the harness",
+            "type": "object",
+            "properties": {
+              "pct": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "line": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 140
+              }
+            },
+            "required": [
+              "pct",
+              "line"
+            ],
+            "additionalProperties": false
+          },
+          "changes": {
+            "description": "Plain-language list of what changed (from the worker's diff summary), never code",
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 140
+            }
+          },
+          "etaMin": {
+            "description": "Harness estimate in minutes",
+            "type": "number",
+            "minimum": 0,
+            "maximum": 600
+          },
+          "evidence": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "real",
+                  "dry"
+                ],
+                "description": "real: Claude workers and the gates; dry: T-15's $0 stand-ins"
+              },
+              "frames": {
+                "maxItems": 6,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "description": "Demo frames (T-08c), absolute or /play/ URLs"
+              },
+              "demo": {
+                "description": "The input demo's expectations",
+                "type": "object",
+                "properties": {
+                  "passed": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "failed": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "passed",
+                  "failed"
+                ],
+                "additionalProperties": false
+              },
+              "files": {
+                "description": "How many files the merged change touched",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10000
+              }
+            },
+            "required": [
+              "mode",
+              "frames"
+            ],
+            "additionalProperties": false,
+            "description": "Evidence behind a task's result (T-47)"
           }
         },
         "required": [
@@ -3314,6 +3588,14 @@ Client to server
           "type": "string",
           "minLength": 1,
           "maxLength": 4000
+        },
+        "via": {
+          "description": "T-50: typed (default) or a push-to-talk transcript; stored like any chat, audio never sent",
+          "type": "string",
+          "enum": [
+            "text",
+            "voice"
+          ]
         }
       },
       "required": [
@@ -3477,6 +3759,91 @@ Client to server
         "type"
       ],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
+            },
+            {
+              "type": "number",
+              "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
+            }
+          ],
+          "description": "Protocol version (1 to 5)"
+        },
+        "type": {
+          "type": "string",
+          "const": "ready"
+        },
+        "ready": {
+          "type": "boolean",
+          "description": "true: \"I'm in\"; false takes it back"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "ready"
+      ],
+      "additionalProperties": false,
+      "description": "UI-4 ready-check: a member is in (or not) on the plan waiting now; never approves by itself"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
+            },
+            {
+              "type": "number",
+              "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
+            }
+          ],
+          "description": "Protocol version (1 to 5)"
+        },
+        "type": {
+          "type": "string",
+          "const": "lock-plan"
+        }
+      },
+      "required": [
+        "v",
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "UI-4: the host (or the leader in leader mode) locks the plan in. everyone mode: once every connected member is in; leader and inspire modes: any time"
     },
     {
       "type": "object",
@@ -4239,6 +4606,18 @@ Server to client
                   "default": false,
                   "description": "True once the host (or leader) approved the lanes and tasks",
                   "type": "boolean"
+                },
+                "ready": {
+                  "description": "UI-4 ready-check: members who tapped \"I'm in\" for the plan waiting now (cleared by each new plan)",
+                  "maxItems": 6,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_-]+$",
+                    "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                  }
                 }
               },
               "required": [
@@ -4585,6 +4964,99 @@ Server to client
                     ],
                     "additionalProperties": false,
                     "description": "Gate results (T-07): build check, headless playtest, Reviewer judge"
+                  },
+                  "progress": {
+                    "description": "One-line plain status and progress from the harness",
+                    "type": "object",
+                    "properties": {
+                      "pct": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "line": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 140
+                      }
+                    },
+                    "required": [
+                      "pct",
+                      "line"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "changes": {
+                    "description": "Plain-language list of what changed (from the worker's diff summary), never code",
+                    "maxItems": 8,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 140
+                    }
+                  },
+                  "etaMin": {
+                    "description": "Harness estimate in minutes",
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 600
+                  },
+                  "evidence": {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string",
+                        "enum": [
+                          "real",
+                          "dry"
+                        ],
+                        "description": "real: Claude workers and the gates; dry: T-15's $0 stand-ins"
+                      },
+                      "frames": {
+                        "maxItems": 6,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "description": "Demo frames (T-08c), absolute or /play/ URLs"
+                      },
+                      "demo": {
+                        "description": "The input demo's expectations",
+                        "type": "object",
+                        "properties": {
+                          "passed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "failed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "passed",
+                          "failed"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "files": {
+                        "description": "How many files the merged change touched",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 10000
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "frames"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Evidence behind a task's result (T-47)"
                   }
                 },
                 "required": [

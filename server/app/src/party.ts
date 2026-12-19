@@ -27,6 +27,9 @@ const ACTIONS = {
   /** T-21: one call-out task (keeps the plan approved). */
   addTask: board.addTask,
   approvePlan: board.approvePlan,
+  /** UI-4 ready-check: "I'm in" and Lock it in. */
+  setReady: board.setReady,
+  lockPlan: board.lockPlan,
   setTaskStatus: board.setTaskStatus,
   claimPath: board.claimPath,
   releaseClaims: board.releaseClaims,

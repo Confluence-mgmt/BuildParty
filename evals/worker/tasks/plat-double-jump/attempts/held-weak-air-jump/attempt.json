@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "The air jump uses half the jump velocity ('a little hop'), so the second press barely adds height.",
+  "demo_from": "reference"
+}

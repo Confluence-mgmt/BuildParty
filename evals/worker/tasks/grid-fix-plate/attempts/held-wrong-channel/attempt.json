@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-target",
+  "note": "Any pressed plate now opens the channel-0 door, so the crate on the blue plate opens the red door and the blue door stays shut.",
+  "demo_from": "reference"
+}

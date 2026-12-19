@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "regression",
+  "note": "Adds 2 per coin but drops the line that marks the coin collected, so the coin is never used up; the demo only checks the count.",
+  "demo_from": "reference"
+}

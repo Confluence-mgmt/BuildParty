@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Critters need two stomps ('tougher critters'): the first stomp bounces the hero but the critter stays alive.",
+  "demo_from": "reference"
+}

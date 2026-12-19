@@ -67,6 +67,7 @@ export const Party = z
     gameSlug: Id.optional().describe("Folder name under games/ once a game exists"),
     budgetUsd: z.number().nonnegative().max(10_000).describe("Host's model and build budget for this party"),
     planApproved: z.boolean().default(false).describe("True once the host (or leader) approved the lanes and tasks"),
+    ready: z.array(Id).max(6).optional().describe("UI-4 ready-check: members who tapped \"I'm in\" for the plan waiting now (cleared by each new plan)"),
   })
   .describe("One party: a host, friends, a mode and a phase");
 export type Party = z.infer<typeof Party>;
@@ -148,6 +149,17 @@ export const Gate = z
   .describe("Gate results (T-07): build check, headless playtest, Reviewer judge");
 export type Gate = z.infer<typeof Gate>;
 
+/** T-47 item 6: what a task's result rests on: which workers ran it, the demo's frames and counts. */
+export const TaskEvidence = z
+  .object({
+    mode: z.enum(["real", "dry"]).describe("real: Claude workers and the gates; dry: T-15's $0 stand-ins"),
+    frames: z.array(z.string().trim().min(1).max(500)).max(6).describe("Demo frames (T-08c), absolute or /play/ URLs"),
+    demo: z.object({ passed: z.number().int().min(0), failed: z.number().int().min(0) }).optional().describe("The input demo's expectations"),
+    files: z.number().int().min(0).max(10_000).optional().describe("How many files the merged change touched"),
+  })
+  .describe("Evidence behind a task's result (T-47)");
+export type TaskEvidence = z.infer<typeof TaskEvidence>;
+
 export const Task = z
   .object({
     id: Id,
@@ -157,6 +169,11 @@ export const Task = z
     status: TaskStatus,
     agent: ShortText.describe("Agent role doing the work, e.g. worker, art-director"),
     gate: Gate.optional(),
+    // UI-4 / T-47: live lane state (all optional, additive)
+    progress: z.object({ pct: z.number().int().min(0).max(100), line: z.string().trim().min(1).max(140) }).optional().describe("One-line plain status and progress from the harness"),
+    changes: z.array(z.string().trim().min(1).max(140)).max(8).optional().describe("Plain-language list of what changed (from the worker's diff summary), never code"),
+    etaMin: z.number().min(0).max(600).optional().describe("Harness estimate in minutes"),
+    evidence: TaskEvidence.optional(),
   })
   .describe("One unit of work in a lane, built by the studio harness");
 export type Task = z.infer<typeof Task>;
@@ -306,6 +323,7 @@ export const ChatToBuddyMsg = z.object({
   v: cv,
   type: z.literal("chat-to-buddy"),
   text: LongText,
+  via: z.enum(["text", "voice"]).optional().describe("T-50: typed (default) or a push-to-talk transcript; stored like any chat, audio never sent"),
 });
 
 export const VoteMsg = z.object({
@@ -323,6 +341,14 @@ export const ClaimLaneMsg = z.object({
 });
 
 export const ApprovePlanMsg = z.object({ v: cv, type: z.literal("approve-plan") });
+
+export const ReadyMsg = z
+  .object({ v: cv, type: z.literal("ready"), ready: z.boolean().describe("true: \"I'm in\"; false takes it back") })
+  .describe("UI-4 ready-check: a member is in (or not) on the plan waiting now; never approves by itself");
+
+export const LockPlanMsg = z
+  .object({ v: cv, type: z.literal("lock-plan") })
+  .describe("UI-4: the host (or the leader in leader mode) locks the plan in. everyone mode: once every connected member is in; leader and inspire modes: any time");
 
 export const SetModeMsg = z.object({
   v: cv,
@@ -414,6 +440,8 @@ export const ClientMessage = z
     VoteMsg,
     ClaimLaneMsg,
     ApprovePlanMsg,
+    ReadyMsg,
+    LockPlanMsg,
     SetModeMsg,
     StartPhaseMsg,
     PlaytestMsg,
@@ -695,6 +723,7 @@ export const SCHEMAS = {
   CardLink,
   Lane,
   Task,
+  TaskEvidence,
   Gate,
   Claim,
   StatusLine,

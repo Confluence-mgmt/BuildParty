@@ -76,6 +76,21 @@ key, every token hash), the git game store and the call-out screenshots.
    writable folders, before the app reads or serves them (a link from an
    export to the database would otherwise be served by `/play`).
 
+7. **World tickets (item 4).** World tickets are signed with the party
+   server's RSA-2048 key (PKCS#1 v1.5, SHA-256, kept in SQLite
+   `server_secrets` as `world-rsa`; `server/auth/src/ticket.ts`). The game
+   host gives every world the public key only (`BP_WORLD_KEY`, base64url of
+   the PEM), and Godot's Net checks it with `Crypto.verify`. Game code can
+   check a seat but never make one, even for its own party (T-26b's per-party
+   HMAC key let it). One key for all parties: the world's `--party` check
+   refuses another party's ticket. A world ticket lives at most two minutes
+   (issue cuts it to that); one claiming more than two minutes plus 60 s of
+   slack is refused as `too-long` by the app and by the world (tests may raise
+   the world's limit with the host-only `BP_WORLD_TICKET_MAX_S`). A ticket
+   made from the host token seats the host member only (`playTicket`).
+   Godot 4 has no Ed25519, so RSA it is. Build tickets and signed links stay
+   HMAC (only the app checks those).
+
 ## Why this way
 
 - **Root supervisor, not user namespaces mapping to bpgame.** Mapping a
@@ -112,5 +127,4 @@ key, every token hash), the git game store and the call-out screenshots.
   leaves the file system readable: a worker's game code there can read the
   data volume when the studio runs inside the app. Proposed: T-26e, run its
   Godot through `runGodot`.
-- Same-party ticket minting by game servers (item 4 of the brief): verify-only
-  public keys, as a second PR under T-26c.
+- Same-party ticket minting: done in the second T-26c PR (item 7 above).

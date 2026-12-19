@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "promise": "a new game starts with 5 lives and the HUD's hearts row shows 5 hearts",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "a new game",
+      "duration_ms": 800,
+      "inputs": [],
+      "expect": [
+        { "label": "a new game has 5 lives", "subject": "node", "path": "/root/GameManager", "property": "lives", "t_ms": 300, "op": "eq", "value": 5 },
+        { "label": "the HUD's hearts row shows 5 hearts", "subject": "children", "path": "HUD/Margin/Rows/Hearts", "t_ms": 300, "op": "eq", "value": 5 }
+      ]
+    }
+  ]
+}

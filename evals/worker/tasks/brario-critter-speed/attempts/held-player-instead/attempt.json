@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-target",
+  "note": "Doubles the player's SPEED in scripts/player.gd instead of the critters'; the critters still walk at 55 px/s.",
+  "demo_from": "reference"
+}

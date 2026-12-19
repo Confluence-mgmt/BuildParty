@@ -1,0 +1,13 @@
+diff --git a/kit/coin.gd b/kit/coin.gd
+index c5a9909..e396e24 100644
+--- a/kit/coin.gd
++++ b/kit/coin.gd
+@@ -27,7 +27,7 @@ func _on_body_entered(body: Node) -> void:
+ 	if not Net.is_server() or collected or not body.is_in_group("player") or body.get("frozen"):
+ 		return
+ 	collected = true
+-	body.coins += COIN_VALUE
++	body.coins += 1
+ 	Sfx.play("coin")
+ 
+ 

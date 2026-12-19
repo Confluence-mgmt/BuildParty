@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Critter SPEED 75 ('a bit livelier'), about 1.4x instead of 2x.",
+  "demo_from": "reference"
+}

@@ -24,6 +24,10 @@ live.
 - `make callout-test` (router plus a real-Godot scripted call-out); kit GUT
   pick tests; `server/app/tests/callouts*.test.ts`; Playwright
   `callout.spec.ts` in `make web-test`.
+- End to end in `make world-e2e` (Cy calls out a critter in a real world).
+  The picker's pick tolerance (a point up to 56 viewport px past the edge
+  counts as on screen) is for picking, not aiming: a test must click inside
+  the window (T-15f, [live-world.md](live-world.md)).
 
 ## Limits
 

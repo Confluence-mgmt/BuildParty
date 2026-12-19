@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Starts with 5 lives but the heart loop stops at MAX_LIVES - 1 (off by one), so the HUD shows 4 hearts."
+}

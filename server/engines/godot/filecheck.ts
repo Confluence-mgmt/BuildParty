@@ -40,7 +40,13 @@ const classNameOf = (d: Buffer | null | undefined) => (d ? (d.toString("utf8").m
 export async function checkChangedScripts(godot: string | undefined, copyDir: string, liveDir: string, classCache?: () => string | undefined): Promise<FileCheckResult & { refused?: boolean }> {
       const live = readTree(liveDir);
       const copy = readTree(copyDir);
-      const scripts = [...copy].filter(([f, d]) => f.endsWith(".gd") && !(live.get(f)?.equals(d!) ?? false)).map(([f]) => f);
+      // T-94: a GUT test (extends GutTest) in a game without addons/gut (test-only addons stay with the
+      // kit) never runs in the world and cannot parse here; a worker that updates a kit test must not be refused.
+      const noGut = ![...copy.keys()].some((f) => f.startsWith("addons/gut/"));
+      // Only under tests/, and only when the script's first statement is the extends line.
+      const firstStatement = (d: Buffer) => d.toString("utf8").split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith("#") && !l.startsWith("@")) ?? "";
+      const gutTest = (f: string, d: Buffer | null | undefined) => noGut && /(^|\/)tests\//.test(f) && !!d && /^extends\s+GutTest\b/.test(firstStatement(d));
+      const scripts = [...copy].filter(([f, d]) => f.endsWith(".gd") && !(live.get(f)?.equals(d!) ?? false) && !gutTest(f, d)).map(([f]) => f);
       const errors: string[] = [];
       // T-26b: refuse editor code (plugins, @tool, GDExtension) before Godot opens the copy.
       const safe = checkPartyProject(copyDir);
@@ -59,30 +65,40 @@ export async function checkChangedScripts(godot: string | undefined, copyDir: st
           .map(([, d]) => classNameOf(d).replace(/^class_name\s+/, ""))
           .filter(Boolean);
         const cached = cache !== undefined && existsSync(cache) ? readFileSync(cache, "utf8") : undefined;
+        let imported = false;
         if (!classesMoved && cached !== undefined && declared.every((c) => cached.includes(`&"${c}"`))) {
           mkdirSync(join(copyDir, ".godot"), { recursive: true });
           copyFileSync(cache!, join(copyDir, ".godot", "global_script_class_cache.cfg"));
         } else {
           await godotRun(godot, ["--headless", "--path", copyDir, "--import"], 180_000, genv);
+          imported = true;
         }
-        // At most 4 Godots at once (each is 100-200 MB).
-        const outs: string[] = new Array(scripts.length);
-        let next = 0;
-        await Promise.all(
-          Array.from({ length: Math.min(4, scripts.length) }, async () => {
-            for (let i = next++; i < scripts.length; i = next++)
-              outs[i] = await godotRun(godot, ["--headless", "--path", copyDir, "--check-only", "--script", `res://${scripts[i]}`], 60_000, genv);
-          }),
-        );
-        // --script mode loads no autoloads, so "Identifier not found: <Autoload>" (a Compile Error) is noise; a parse error is not.
-        outs.forEach((out, i) =>
-          errors.push(
-            ...out
+        const parseErrors = async (): Promise<string[]> => {
+          // At most 4 Godots at once (each is 100-200 MB).
+          const outs: string[] = new Array(scripts.length);
+          let next = 0;
+          await Promise.all(
+            Array.from({ length: Math.min(4, scripts.length) }, async () => {
+              for (let i = next++; i < scripts.length; i = next++)
+                outs[i] = await godotRun(godot, ["--headless", "--path", copyDir, "--check-only", "--script", `res://${scripts[i]}`], 60_000, genv);
+            }),
+          );
+          // --script mode loads no autoloads, so "Identifier not found: <Autoload>" (a Compile Error) is noise; a parse error is not.
+          return outs.flatMap((out, i) =>
+            out
               .split("\n")
               .filter((l) => /Parse Error/.test(l))
               .map((l) => `${scripts[i]}: ${l.trim()}`),
-          ),
-        );
+          );
+        };
+        let found = await parseErrors();
+        // T-94: a script that preloads a resource using a texture (arena's weapons) needs the copy's
+        // assets imported; the class cache alone is not enough. Import once and check again.
+        if (!imported && found.some((e) => /Could not preload resource|referenced non-existent resource/.test(e))) {
+          await godotRun(godot, ["--headless", "--path", copyDir, "--import"], 180_000, genv);
+          found = await parseErrors();
+        }
+        errors.push(...found);
       }
       } finally {
         genv?.dispose();

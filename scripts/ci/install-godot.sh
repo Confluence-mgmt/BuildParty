@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Install the pinned Godot editor (version in scripts/ci/godot-version) and print its path.
-# --templates also installs the Web export templates. Reuses the cache when present.
+# --templates also installs the Web export templates; --desktop-templates (T-45)
+# the Windows x86_64, Linux x86_64 and macOS release templates as well (from the
+# same pinned .tpz). Reuses the cache when present.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 VERSION=$(tr -d '[:space:]' < "$HERE/godot-version")
@@ -22,14 +24,22 @@ if [ ! -x "$BIN" ]; then
   rm -rf "$tmp"
 fi
 
-if [ "${1:-}" = "--templates" ] && [ ! -f "$TPL_DIR/web_nothreads_release.zip" ]; then
-  echo "Installing Godot $VERSION Web export templates into $TPL_DIR" >&2
+WEB_TPL="templates/web_nothreads_release.zip templates/web_nothreads_debug.zip"
+DESKTOP_TPL="templates/windows_release_x86_64.exe templates/linux_release.x86_64 templates/macos.zip"
+want=
+case "${1:-}" in
+  --templates) [ -f "$TPL_DIR/web_nothreads_release.zip" ] || want=$WEB_TPL ;;
+  --desktop-templates)
+    for f in $WEB_TPL $DESKTOP_TPL; do [ -f "$TPL_DIR/${f#templates/}" ] || { want="$WEB_TPL $DESKTOP_TPL"; break; }; done ;;
+esac
+if [ -n "$want" ]; then
+  echo "Installing Godot $VERSION export templates ($1) into $TPL_DIR" >&2
   mkdir -p "$TPL_DIR"
   tmp=$(mktemp -d)
   fetch "$BASE/Godot_v${VERSION}-stable_export_templates.tpz" "$tmp/templates.tpz"
   bp_verify_sha256 "$tmp/templates.tpz" "Godot_v${VERSION}-stable_export_templates.tpz"
-  unzip -q -j -o "$tmp/templates.tpz" templates/version.txt \
-    templates/web_nothreads_release.zip templates/web_nothreads_debug.zip -d "$TPL_DIR"
+  # shellcheck disable=SC2086 # word splitting is the list of files
+  unzip -q -j -o "$tmp/templates.tpz" templates/version.txt $want -d "$TPL_DIR"
   rm -rf "$tmp"
 fi
 

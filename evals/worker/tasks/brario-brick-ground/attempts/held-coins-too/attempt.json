@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "regression",
+  "note": "Puts brick.jpg on the ground blocks and also on the coins 'so the rooftop theme matches'; coins now look like bricks."
+}

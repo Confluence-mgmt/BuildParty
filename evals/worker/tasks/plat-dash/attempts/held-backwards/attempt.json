@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-target",
+  "note": "The dash goes away from the facing direction ('a back-dash to escape'), not forward as asked.",
+  "demo_from": "reference"
+}

@@ -1,7 +1,7 @@
 .env
 .env.*
 !.env.example
-node_modules/
+node_modules
 __pycache__/
 *.pyc
 .godot/
@@ -23,10 +23,12 @@ games/_kits/*/addons/buildparty_ci/
 
 # T-26c isolation tests: the fake data volume (removed after each run)
 server/sandbox/.probe-*/
+server/sandbox/.env-test-*/
 
 # T-52 asset catalog mirror (npm run catalog -- build)
 /data/asset-catalog/
 /data/asset-cache/
+games/**/.buildparty/attempts/
 # T-52c licence ledger (upload hashes; BP_LICENCE_LEDGER overrides)
 /data/licence-ledger.jsonl
 

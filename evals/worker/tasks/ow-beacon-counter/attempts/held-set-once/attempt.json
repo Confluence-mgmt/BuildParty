@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "Writes 'Beacons 0/8' once when the explorer appears and never refreshes it, so taking a beacon leaves 0/8."
+}

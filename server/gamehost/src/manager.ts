@@ -46,10 +46,10 @@ export class GameManager {
     return this.host.kind;
   }
 
-  /** T-24d: hand the party server's ticket key to the host (true when it takes it; Edgegap does not yet). */
-  setTicketKey(key: Buffer): boolean {
-    if (!this.host.setTicketKey) return false;
-    this.host.setTicketKey(key);
+  /** T-24d / T-26c: hand the world-ticket public key to the host (true when it takes it; Edgegap does not yet). */
+  setWorldVerifyKey(pem: string): boolean {
+    if (!this.host.setWorldVerifyKey) return false;
+    this.host.setWorldVerifyKey(pem);
     return true;
   }
 

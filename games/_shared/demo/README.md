@@ -42,6 +42,9 @@ tasks need none.
 - Time 0 is the first frame the game is in play (after any start menu the
   playtester pressed through). At most 30 s.
 - `inputs`: input-map actions; a press also sends the action's bound keys.
+  Or `key` instead of `action` (T-95): a key by its Godot name (`Shift`,
+  `Space`, `Z`, `Right`), sent as a key event, so a check need not know the
+  change's action names.
 - `setup.spawn` places the player at time 0; `setup.scene` loads a `res://`
   scene instead of the main scene.
 - `expect`: `subject` `player`, `node` (+ `path` from the scene root or
@@ -49,6 +52,11 @@ tasks need none.
   property path (`coins`, `dead`, `global_position:y`, `text`). A point check
   at `t_ms`, or the `min`/`max` over `from_ms`..`to_ms`; `relative` compares
   the change since time 0; `op` lt, le, gt, ge, eq, ne.
+- T-95 subjects for plan contracts: `text` (+ `pattern`: the first shown
+  label matching it, capture group 1 as the value), `children` (+ `path`:
+  shown children), `first` (+ `group`, `script` or `class` with `under`,
+  optional `deep`). `setup.set` presets up to 4 autoload properties before
+  the scene starts; one the game cannot take fails the run (`demo-setup`).
 
 ## The run
 
