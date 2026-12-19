@@ -14,6 +14,7 @@ import {
   PROTOCOL_VERSION,
   SCHEMAS,
   ServerMessage,
+  Session,
   StatusLine,
   Task,
   parseClientMessage,
@@ -273,6 +274,20 @@ test("UI-3 hidden votes (version 5): vote sessions, vote-done and vote-reveal; o
   assert.equal(StatusLine.safeParse({ agent: "director", text: "Merging 2 pitches", pct: 30, cardIds: ["c1", "c2"] }).success, true);
   const q = { step: "artStyle", text: "Pick a look", options: [{ id: "s1", label: "Ink" }], recommended: "s1", deadline: 1, votes: {}, hidden: true, voted: ["m1"] };
   assert.equal(Session.safeParse({ stage: "questions", question: q, answers: [{ step: "artStyle", label: "Ink", how: "votes", value: "s1", counts: { s1: 2 } }] }).success, true);
+});
+
+test("UI-5: playtest takes optional tags and more; old messages still parse; unknown tags fail", () => {
+  assert.ok(parseClientMessage({ v: 3, type: "playtest", fun: 4 }).success);
+  assert.ok(parseClientMessage({ v: 3, type: "playtest", fun: 2, tags: ["too-hard", "confusing"] }).success);
+  assert.ok(parseClientMessage({ v: 3, type: "playtest", fun: 3, tags: ["more"], more: true }).success);
+  assert.equal(parseClientMessage({ v: 3, type: "playtest", tags: ["boring"] }).success, false);
+  assert.equal(parseClientMessage({ v: 3, type: "playtest", tags: ["more", "more", "more", "more", "more"] }).success, false);
+});
+
+test("UI-5: session versions carry optional by and what", () => {
+  const base = { n: 1, tag: "bp-v1", buildId: "b", playUrl: "/play/x/", at: 1, notes: 0, current: true };
+  assert.ok(Session.safeParse({ stage: "built", versions: [base] }).success);
+  assert.ok(Session.safeParse({ stage: "built", versions: [{ ...base, by: "m1", what: "Jumps higher" }] }).success);
 });
 
 test("T-50 voice: chat-to-buddy says typed or spoken, older clients still parse", () => {

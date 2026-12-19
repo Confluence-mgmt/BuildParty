@@ -286,9 +286,10 @@ async function realizeAndApprove(people: Person[]) {
 async function playtestVersion1(host: Person) {
   await tab(host, "Board");
   await host.page.getByLabel("Play for").selectOption("1");
-  await host.page.getByRole("button", { name: "Playtest", exact: true }).click();
+  await host.page.getByTestId("playtest-start").click();
   // The freeze rebuilds the web export of the frozen game (T-33), so this can take a minute.
-  await expect(host.page.getByRole("link", { name: "Play version 1" })).toBeVisible({ timeout: 300_000 });
+  // UI-5: the play-first stage: a big Play for the frozen version.
+  await expect(host.page.getByTestId("play-big")).toHaveText("Play version 1", { timeout: 300_000 });
   await host.page.getByRole("button", { name: "End playtest" }).click();
 }
 

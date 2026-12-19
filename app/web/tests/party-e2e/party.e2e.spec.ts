@@ -225,12 +225,13 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   // --- T-16 playtest: the host freezes version 1; everyone plays it; feedback; the next sprint
   const ptPanel = (p: Person) => p.page.getByRole("region", { name: /^Playtest/ });
   await ana.page.getByLabel("Play for").selectOption("1");
-  await ana.page.getByRole("button", { name: "Playtest", exact: true }).click();
+  await ana.page.getByTestId("playtest-start").click();
   for (const p of all) {
     await tab(p, "Board");
-    await expect(ptPanel(p).getByRole("link", { name: "Play version 1" })).toBeVisible({ timeout: 20_000 });
+    // UI-5: the play-first stage: a big Play for the frozen version, plus a new-tab link.
+    await expect(ptPanel(p).getByTestId("play-big")).toHaveText("Play version 1", { timeout: 20_000 });
   }
-  expect(await cy.page.getByRole("link", { name: "Play version 1" }).getAttribute("href")).toMatch(/--v1\/_t\/bpt1\.[^/]+\/$/);
+  expect(await cy.page.getByTestId("play-version-link").getAttribute("href")).toMatch(/--v1\/_t\/bpt1\.[^/]+\/$/);
   await shot(ana, "10-playtest");
   await shot(ben, "10-playtest");
   await ana.page.getByRole("button", { name: "End playtest" }).click();
@@ -260,11 +261,11 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   await lockIn(ana, [ben, cy]);
   await expect(ana.page.getByTestId("phase-banner")).toContainText("Your game is built", { timeout: 180_000 });
 
-  // Version history with average fun; the host rolls back after confirming.
-  const versions = ana.page.getByRole("region", { name: "Versions" });
+  // Save points with average fun (UI-5); the host rewinds after confirming.
+  const versions = ana.page.getByTestId("save-points");
   await expect(versions.getByText(/fun 3\.7 of 5/)).toBeVisible();
-  await ana.page.getByRole("button", { name: "Playtest", exact: true }).click();
-  await expect(ana.page.getByRole("link", { name: "Play version 2" })).toBeVisible({ timeout: 20_000 });
+  await ana.page.getByTestId("playtest-start").click();
+  await expect(ana.page.getByTestId("play-big")).toHaveText("Play version 2", { timeout: 20_000 });
   await ana.page.getByRole("button", { name: "End playtest" }).click();
   for (const p of all) {
     await tab(p, "Board");
@@ -275,11 +276,12 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   }
   await expect(ana.page.getByRole("region", { name: /Lock in the plan/ })).toBeVisible({ timeout: 30_000 });
   await tab(cy, "Board");
-  await expect(cy.page.getByRole("button", { name: /Roll back/ })).toHaveCount(0);
-  await versions.getByRole("button", { name: "Roll back to version 1" }).click();
+  await expect(cy.page.getByTestId("save-points").getByRole("button", { name: /Rewind/ })).toHaveCount(0);
+  await versions.getByTestId("rewind-1").click();
+  await expect(ana.page.getByTestId("rewind-sheet")).toContainText("The next sprint waiting for approval is dropped");
   await shot(ana, "13-rollback-confirm");
-  await versions.getByRole("button", { name: "Yes, roll back" }).click();
-  await expect(versions.locator("li.current")).toContainText("Version 1", { timeout: 15_000 });
+  await ana.page.getByTestId("rewind-confirm").click();
+  await expect(versions.locator('li[aria-current="true"]')).toContainText("v1 ·", { timeout: 15_000 });
   // The sprint planned on version 2 is dropped with the rollback.
   await expect(ana.page.getByRole("region", { name: /Lock in the plan/ })).toHaveCount(0);
   await expect(chatLog(ana).getByTestId("chat-msg").filter({ hasText: "was dropped" })).toHaveCount(1);

@@ -687,8 +687,9 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
   await step("a playtest round: feedback becomes next-sprint tasks", async () => {
     await tab(ana, "Board");
     await ana.page.getByLabel("Play for").selectOption("1");
-    await ana.page.getByRole("button", { name: "Playtest", exact: true }).click();
-    await expect(ana.page.getByRole("link", { name: "Play version 1" })).toBeVisible({ timeout: 30_000 });
+    await ana.page.getByTestId("playtest-start").click();
+    // UI-5: the play-first stage: a big Play for the frozen version.
+    await expect(ana.page.getByTestId("play-big")).toHaveText("Play version 1", { timeout: 30_000 });
     await ana.page.getByRole("button", { name: "End playtest" }).click();
     await heard(ana, "Fun 1 to 5");
     await say(ana, "4");

@@ -88,6 +88,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-35-roblox-toolchain.md](T-35-roblox-toolchain.md): T-35: Roblox toolchain, smoke place and RobloxAdapter
 - [T-35b-roblox-gate-fixes.md](T-35b-roblox-gate-fixes.md): T-35b: close the Roblox test-gate hole and the kits' rejoin bugs
 - [T-36-roblox-kits.md](T-36-roblox-kits.md): T-36: Roblox starter kits (obby, arena, tycoon)
+- [T-37-roblox-agents.md](T-37-roblox-agents.md): T-37: Roblox agents, reviewer evidence, Open Cloud adapters (off until keys)
 - [T-39-observability.md](T-39-observability.md): T-39: observability
 - [T-40-backups.md](T-40-backups.md): T-40: backups + restore drill
 - [T-41-rate-limits.md](T-41-rate-limits.md): T-41: rate-limit and abuse audit across all routes
@@ -120,4 +121,5 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [UI-2-lobby-chat.md](UI-2-lobby-chat.md): UI-2: invite, lobby, buddy chat
 - [UI-3-board-style-vote.md](UI-3-board-style-vote.md): UI-3: Board + style vote (hidden, timed votes)
 - [UI-4-plan-build-lanes.md](UI-4-plan-build-lanes.md): UI-4: plan approval + build lanes
+- [UI-5-play-world.md](UI-5-play-world.md): UI-5: play, feedback, live world
 - [UI-6-landing-gallery.md](UI-6-landing-gallery.md): UI-6: landing, gallery, remix pages, admin restyle
