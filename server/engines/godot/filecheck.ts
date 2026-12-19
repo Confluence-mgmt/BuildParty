@@ -59,30 +59,40 @@ export async function checkChangedScripts(godot: string | undefined, copyDir: st
           .map(([, d]) => classNameOf(d).replace(/^class_name\s+/, ""))
           .filter(Boolean);
         const cached = cache !== undefined && existsSync(cache) ? readFileSync(cache, "utf8") : undefined;
+        let imported = false;
         if (!classesMoved && cached !== undefined && declared.every((c) => cached.includes(`&"${c}"`))) {
           mkdirSync(join(copyDir, ".godot"), { recursive: true });
           copyFileSync(cache!, join(copyDir, ".godot", "global_script_class_cache.cfg"));
         } else {
           await godotRun(godot, ["--headless", "--path", copyDir, "--import"], 180_000, genv);
+          imported = true;
         }
-        // At most 4 Godots at once (each is 100-200 MB).
-        const outs: string[] = new Array(scripts.length);
-        let next = 0;
-        await Promise.all(
-          Array.from({ length: Math.min(4, scripts.length) }, async () => {
-            for (let i = next++; i < scripts.length; i = next++)
-              outs[i] = await godotRun(godot, ["--headless", "--path", copyDir, "--check-only", "--script", `res://${scripts[i]}`], 60_000, genv);
-          }),
-        );
-        // --script mode loads no autoloads, so "Identifier not found: <Autoload>" (a Compile Error) is noise; a parse error is not.
-        outs.forEach((out, i) =>
-          errors.push(
-            ...out
+        const parseErrors = async (): Promise<string[]> => {
+          // At most 4 Godots at once (each is 100-200 MB).
+          const outs: string[] = new Array(scripts.length);
+          let next = 0;
+          await Promise.all(
+            Array.from({ length: Math.min(4, scripts.length) }, async () => {
+              for (let i = next++; i < scripts.length; i = next++)
+                outs[i] = await godotRun(godot, ["--headless", "--path", copyDir, "--check-only", "--script", `res://${scripts[i]}`], 60_000, genv);
+            }),
+          );
+          // --script mode loads no autoloads, so "Identifier not found: <Autoload>" (a Compile Error) is noise; a parse error is not.
+          return outs.flatMap((out, i) =>
+            out
               .split("\n")
               .filter((l) => /Parse Error/.test(l))
               .map((l) => `${scripts[i]}: ${l.trim()}`),
-          ),
-        );
+          );
+        };
+        let found = await parseErrors();
+        // T-94: a script that preloads a resource using a texture (arena's weapons) needs the copy's
+        // assets imported; the class cache alone is not enough. Import once and check again.
+        if (!imported && found.some((e) => /Could not preload resource|referenced non-existent resource/.test(e))) {
+          await godotRun(godot, ["--headless", "--path", copyDir, "--import"], 180_000, genv);
+          found = await parseErrors();
+        }
+        errors.push(...found);
       }
       } finally {
         genv?.dispose();

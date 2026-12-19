@@ -3282,6 +3282,35 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
   section with more detail than the handoff's table.
 - Auto-merge kept working over the weekend: refresh the PR table first.
 
+<!-- docs/progress/T-94.md -->
+
+## T-94: ten varied live party runs, idea to a live game
+
+### Done
+
+- Party runs in the world e2e (`BP_PARTY_RUN=<n>`, or `party-run.txt` for
+  `make live-world-live`): 10 scenarios over the three kits; live runs build
+  the first version with real workers too.
+- Found by the first dry arena run: every arena change was rejected at merge.
+  The queue's parse check copied only the class cache, and arena's
+  `kit/world.gd` preloads weapons whose `.tres` use textures that a fresh copy
+  has not imported. The check now imports the copy and checks again when a
+  preload fails (real-Godot test in server/app/tests/godot/rebase-gate.test.ts:
+  failed before, passes after).
+- The world probe skips tuning constants a kit lacks (arena, open-world).
+- Dry runs pass locally: run 2 (arena), 3 (open-world), 7 (platformer, two
+  friends at once).
+
+### Results
+
+| Run | Kit | Requests | Result | Build (tasks passed, $) | Request to live (min) | Cost | Cause of a failure |
+|---|---|---|---|---|---|---|---|
+
+### Next
+
+- Real Director, Producer and buddy models in a party run (the chat and the
+  planner are still fake models here, so "idea to plan" is rule-based).
+
 <!-- docs/progress/UI-1.md -->
 
 ## UI-1: design system + Party Room shell

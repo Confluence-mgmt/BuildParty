@@ -1,0 +1,57 @@
+{
+  "about": "T-94: ten varied live party runs. Each is one party from pitches to a live world, the first version built by real workers (realBuild), then the friends' requests. Run n with BP_PARTY_RUN=n (dry, local) or party-run.txt holding n (live, `make live-world-live`).",
+  "runs": [
+    {
+      "kit": "mp-platformer",
+      "pitches": ["A co-op platformer where we jump across glowing mushroom caves", "A platformer where we stomp critters and grab coins together", "A side-scrolling platformer race over spikes"],
+      "requests": [{ "who": "Ben", "text": "make the hero run faster", "kind": "tweak" }, { "who": "Ana", "text": "make the coins gold and twice as big", "kind": "visual" }]
+    },
+    {
+      "kit": "mp-arena",
+      "pitches": ["An arena survivor where we hold off a swarm together", "Survive waves of a horde in a small arena", "A roguelike arena where the swarm keeps growing"],
+      "requests": [{ "who": "Cy", "text": "make the enemies slower", "kind": "tweak" }, { "who": "Ben", "text": "add a heart pickup that heals the hero", "kind": "object" }]
+    },
+    {
+      "kit": "mp-open-world",
+      "pitches": ["A 3D third-person action game where we explore roads together", "Third-person 3D action, we run and jump around a world", "A 3D action world with drones to dodge"],
+      "requests": [{ "who": "Ana", "text": "make jumps higher", "kind": "tweak" }, { "who": "Cy", "text": "make the sky orange like a sunset", "kind": "visual" }]
+    },
+    {
+      "kit": "mp-platformer",
+      "pitches": ["A platformer where we bounce across rooftops", "A co-op platformer with lots of jumps", "A side-scroll platformer with critters to stomp"],
+      "requests": [{ "who": "Ana", "text": "add a spring pad that bounces the hero up high", "kind": "object" }, { "who": "Ben", "text": "make it more fun", "kind": "vague" }]
+    },
+    {
+      "kit": "mp-arena",
+      "pitches": ["An arena survivor against hordes", "A swarm survival game in an arena", "Survive the waves together"],
+      "together": true,
+      "requests": [{ "who": "Ana", "text": "make the swarm bigger", "kind": "conflict" }, { "who": "Ben", "text": "make the game easier", "kind": "conflict" }]
+    },
+    {
+      "kit": "mp-open-world",
+      "pitches": ["3D third-person action where we explore and grab beacons", "A third-person 3D world with drones", "3D action exploring together"],
+      "requests": [{ "who": "Cy", "text": "add more beacons to collect", "kind": "object" }, { "who": "Ana", "text": "make the drones slower", "kind": "tweak" }]
+    },
+    {
+      "kit": "mp-platformer",
+      "pitches": ["A platformer where we jump over spikes", "A co-op platformer with coins", "A platformer with critters and jumps"],
+      "together": true,
+      "requests": [{ "who": "Ana", "text": "make jumps much higher", "kind": "conflict" }, { "who": "Cy", "text": "make jumps a bit lower", "kind": "conflict" }]
+    },
+    {
+      "kit": "mp-arena",
+      "pitches": ["An arena survivor where saws spin", "Hold out against a swarm in an arena", "A survivor game with waves of enemies"],
+      "requests": [{ "who": "Ben", "text": "make the hero blue", "kind": "visual" }, { "who": "Cy", "text": "make the game less hard", "kind": "vague" }]
+    },
+    {
+      "kit": "mp-open-world",
+      "pitches": ["A 3D third-person adventure on roads", "Third-person 3D action with jumping", "A 3D action world to run around in"],
+      "requests": [{ "who": "Ben", "text": "make exploring more exciting", "kind": "vague" }, { "who": "Ana", "text": "make the hero walk faster", "kind": "tweak" }]
+    },
+    {
+      "kit": "mp-platformer",
+      "pitches": ["A platformer where we collect coins together", "A co-op jump and run platformer", "A platformer race with critters"],
+      "requests": [{ "who": "Cy", "text": "add a score counter at the top of the screen", "kind": "object" }, { "who": "Ben", "text": "add a big coin that is worth 5 coins", "kind": "object" }]
+    }
+  ]
+}

@@ -112,6 +112,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-54d-playtest-player-lookup.md](T-54d-playtest-player-lookup.md): T-54d: the playtest gate finds a late-spawning player, never its container
 - [T-54e-infra-error-demo-evidence.md](T-54e-infra-error-demo-evidence.md): T-54e: real workers pass their self-check (infra_error, shared engine config, demos as evidence)
 - [T-90-sunday-handoff.md](T-90-sunday-handoff.md): T-90: write the Sunday resume handoff (docs only, S)
+- [T-94-party-runs.md](T-94-party-runs.md): T-94: ten varied live party runs, idea to a live game
 - [UI-1-design-system.md](UI-1-design-system.md): UI-1: design system + Party Room shell
 - [UI-2-lobby-chat.md](UI-2-lobby-chat.md): UI-2: invite, lobby, buddy chat
 - [UI-4-plan-build-lanes.md](UI-4-plan-build-lanes.md): UI-4: plan approval + build lanes

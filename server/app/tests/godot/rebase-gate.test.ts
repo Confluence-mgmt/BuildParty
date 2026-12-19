@@ -35,3 +35,25 @@ test("the parse gate accepts a valid edit of a script that uses a class_name (wi
   const bad = await rebaseGate(GODOT, liveDir, () => cache).run({ copyDir: broken, outDir: join(root, "gate", "out-broken") } as Parameters<ReturnType<typeof rebaseGate>["run"]>[0]);
   assert.equal(bad.accepted, false, "a real parse error is still caught");
 });
+
+test("T-94: an arena edit of a script that preloads textured resources passes with the live build's cache", { skip: !GODOT && "needs GODOT" }, async () => {
+  // Live party run (Dec 19): every arena change was rejected at merge, because kit/world.gd
+  // preloads weapons whose .tres use textures, and a copy with only the class cache has none imported.
+  const kit = join(import.meta.dirname, "../../../../games/_kits/arena");
+  const liveDir = join(root, "arena", "live");
+  const built = join(root, "arena", "build");
+  cpSync(kit, liveDir, { recursive: true, filter: (p) => !p.includes("/.godot") && !/\/(tests|addons\/gut)(\/|$)/.test(p) });
+  cpSync(liveDir, built, { recursive: true });
+  execFileSync(GODOT!, ["--headless", "--path", built, "--import"], { stdio: "ignore", timeout: 180_000 });
+  const cache = join(built, ".godot", "global_script_class_cache.cfg");
+  const copyDir = join(root, "arena", "copy");
+  cpSync(liveDir, copyDir, { recursive: true });
+  writeFileSync(join(copyDir, "kit/world.gd"), `${readFileSync(join(copyDir, "kit/world.gd"), "utf8")}\n# a lane's comment\n`);
+  const r = await rebaseGate(GODOT, liveDir, () => cache).run({ copyDir, outDir: join(root, "arena", "out") } as Parameters<ReturnType<typeof rebaseGate>["run"]>[0]);
+  assert.equal(r.accepted, true, "reason" in r ? r.reason : "");
+  const broken = join(root, "arena", "broken");
+  cpSync(liveDir, broken, { recursive: true });
+  writeFileSync(join(broken, "kit/world.gd"), `${readFileSync(join(broken, "kit/world.gd"), "utf8")}\nfunc oops(:\n`);
+  const bad = await rebaseGate(GODOT, liveDir, () => cache).run({ copyDir: broken, outDir: join(root, "arena", "out-broken") } as Parameters<ReturnType<typeof rebaseGate>["run"]>[0]);
+  assert.equal(bad.accepted, false, "a real parse error is still caught");
+});

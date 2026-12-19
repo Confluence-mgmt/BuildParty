@@ -60,11 +60,14 @@ func _snapshot() -> Dictionary:
 		players[p.display_name] = {
 			"pos": [snappedf(p.position.x, 0.01), snappedf(p.position.y, 0.01)],
 			"vel": [snappedf(p.velocity.x, 0.01), snappedf(p.velocity.y, 0.01)],
-			"coins": p.coins, "member": str(p.get("member_id")),
+			"coins": p.get("coins") if p.get("coins") != null else 0, "member": str(p.get("member_id")),
 		}
 		var c := _constants(p.get_script())
-		instances["player_speed"].append(c.get("SPEED"))
-		instances["jump_velocity"].append(c.get("JUMP_VELOCITY"))
+		# T-94: kits without these constants (arena, open-world) report no tuning.
+		if c.get("SPEED") != null:
+			instances["player_speed"].append(c.get("SPEED"))
+		if c.get("JUMP_VELOCITY") != null:
+			instances["jump_velocity"].append(c.get("JUMP_VELOCITY"))
 	var critters := 0
 	var picker := get_tree().root.find_child("Callout", true, false)
 	if picker != null and picker.has_signal(&"picked") and not picker.is_connected(&"picked", _on_picked):
