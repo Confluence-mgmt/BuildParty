@@ -45,7 +45,7 @@ deploys until `FLY_API_TOKEN` exists.
   requests (and opening with `METRICS_TOKEN` when set), `/health`. FAIL exits
   1; SKIP means "off until Mike's key"; `--strict` fails on a SKIP. Started
   as root (`flyctl ssh console`), `deploy/ops` switches to the `node` user
-  first, like the entrypoint, and the probe removes the folders it made.
+  first, like the entrypoint, and the probe removes only its own object and the folders it made, and only when empty.
 - **CI**: the `image` job (`deploy/ci-image.sh`) runs `ops preflight` inside
   the compose stack after the smoke; it passes with three SKIPs (admin,
   Anthropic key, R2).
@@ -77,6 +77,10 @@ deploys until `FLY_API_TOKEN` exists.
 - `setup-flyctl@master` is unpinned in `staging-smoke.yml`, as in
   `deploy-app.yml`; the staging token is app-scoped to limit the damage
   ([deploy.md](../deploy.md#flyio-automatic-needs-one-secret)).
+- When closing the party server hangs past the 5 s reserve, the world store
+  closes and the final backup runs anyway: a world that had not finished
+  saving by then may be missing from that backup (the 15-minute one before
+  it still has it).
 - Preflight's legal check sees that the pages exist and are served, not
   that a lawyer read them.
 - The staging smoke runs only the party spec, not the gallery and remix

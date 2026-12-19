@@ -11,7 +11,7 @@
  * backups (R2), the ObjectStore round trip, the admin account, the Anthropic
  * key, the legal pages, /metrics refusing anonymous requests, /health.
  */
-import { accessSync, constants, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdtempSync, readFileSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { objectStoreFromEnv } from "../../gamestore/src/objects.ts";
@@ -39,6 +39,16 @@ export interface PreflightOptions {
 
 /** The legal pages (T-42) the web app renders from docs/legal. */
 export const LEGAL_PAGES = ["terms", "privacy", "cookies", "acceptable-use", "ai-content"];
+
+/** Removes a folder only when it is empty (a live server may have written into it). */
+function rmdirIfEmpty(dir: string): void {
+  try {
+    rmdirSync(dir);
+  } catch (e) {
+    const code = (e as { code?: string }).code;
+    if (code !== "ENOENT" && code !== "ENOTEMPTY" && code !== "EEXIST") throw e;
+  }
+}
 
 const pass = (id: string, detail: string): Check => ({ id, status: "pass", detail });
 const fail = (id: string, detail: string): Check => ({ id, status: "fail", detail });
@@ -109,7 +119,8 @@ export async function preflight(opts: PreflightOptions): Promise<Report> {
   try {
     const localDir = existsSync(dataDir) ? join(dataDir, "objects") : (probeDir = mkdtempSync(join("/tmp", "bp-preflight-")));
     const hadLocalDir = existsSync(localDir);
-    cleanupLocal = () => { if (!hadLocalDir && !r2) rmSync(localDir, { recursive: true, force: true }); };
+    // Never recursive: the running app may write its first object here meanwhile.
+    cleanupLocal = () => { if (!hadLocalDir && !r2) rmdirIfEmpty(localDir); };
     const store = objectStoreFromEnv(env as NodeJS.ProcessEnv, localDir);
     const key = `preflight/${randomBytes(6).toString("hex")}`;
     const body = Buffer.from("preflight");
@@ -117,7 +128,7 @@ export async function preflight(opts: PreflightOptions): Promise<Report> {
     const back = await store.get(key);
     await store.delete(key);
     // Leave nothing behind on the data volume (the local store makes folders for a key).
-    if (!r2) rmSync(join(localDir, "preflight"), { recursive: true, force: true });
+    if (!r2) rmdirIfEmpty(join(localDir, "preflight"));
     if (back && back.equals(body)) checks.push(pass("object-store", `${store.describe}: put, get, delete ok${r2 ? "" : " (R2 off until its keys exist)"}`));
     else checks.push(fail("object-store", `${store.describe}: read back a different object`));
   } catch (e) {

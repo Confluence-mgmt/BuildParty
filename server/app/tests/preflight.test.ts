@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,6 +33,10 @@ test("a keyless local stack passes, skipping only the items that need keys", asy
   const { app, base, dataDir } = await server();
   try {
     const env = { PUBLIC_URL: "http://localhost:2567", DATABASE_PATH: join(dataDir, "party.sqlite"), BACKUP_EVERY_MINUTES: "15" };
+    // An object the app already wrote survives the probe.
+    mkdirSync(join(dataDir, "objects", "preflight"), { recursive: true });
+    writeFileSync(join(dataDir, "objects", "preflight", "app-object"), "keep");
+    writeFileSync(join(dataDir, "objects", "build"), "keep");
     const r = await preflight({ env, base, root });
     const failed = r.checks.filter((c) => c.status === "fail");
     assert.deepEqual(failed, [], formatReport(r));
@@ -46,8 +50,12 @@ test("a keyless local stack passes, skipping only the items that need keys", asy
       assert.equal(c.status, "skip", formatReport(r));
       assert.match(c.detail, new RegExp(key));
     }
-    // The object-store probe leaves no folders on the data volume.
-    assert.equal(existsSync(join(dataDir, "objects", "preflight")), false);
+    assert.equal(readFileSync(join(dataDir, "objects", "preflight", "app-object"), "utf8"), "keep");
+    assert.equal(readFileSync(join(dataDir, "objects", "build"), "utf8"), "keep");
+    // On a fresh volume the probe leaves no folders behind.
+    const fresh = mkdtempSync(join(tmpdir(), "bp-preflight-fresh-"));
+    await preflight({ env: { ...env, DATABASE_PATH: join(fresh, "party.sqlite") }, base, root });
+    assert.equal(existsSync(join(fresh, "objects")), false);
     // --strict: a skip fails the run (the "go hosted" bar).
     assert.equal((await preflight({ env, base, root, strict: true })).ok, false);
     assert.match(formatReport(r), /^PASS {2}public-url/m);
