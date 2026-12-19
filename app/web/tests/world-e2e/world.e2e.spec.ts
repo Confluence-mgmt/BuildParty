@@ -76,6 +76,8 @@ mkdirSync(SHOTS, { recursive: true });
 const data = mkdtempSync(join(tmpdir(), "bp-world-e2e-"));
 const e2eDir = join(data, "e2e");
 const log: string[] = [];
+/** T-94: each friend's own game lines (Net, Reload, errors), repeats folded, printed when a party run ends. */
+const gameLines: Record<string, string[]> = {};
 let server: ChildProcess | undefined;
 
 // ------------------------------------------------------------------ server
@@ -312,7 +314,12 @@ async function joinWorld(p: Person): Promise<void> {
   p.game = game;
   game.on("console", (m) => {
     // T-94: Net's own lines say why a join failed (refused, unreachable, an auth timeout).
-    if (/Reload:|SCRIPT ERROR|ERROR|^Net:|^Kit:/.test(m.text())) log.push(`[${p.name} game] ${m.text()}`);
+    if (/Reload:|SCRIPT ERROR|ERROR|^Net:|^Kit:/.test(m.text())) {
+      log.push(`[${p.name} game] ${m.text()}`);
+      const mine = (gameLines[p.name] ??= []);
+      if (!mine.at(-1)?.endsWith(m.text())) mine.push(`${new Date().toISOString().slice(11, 19)} ${m.text()}`);
+      if (mine.length > 200) mine.splice(0, mine.length - 200);
+    }
   });
   const end = Date.now() + 120_000;
   while ((await probe(p))?.players[p.name] === undefined) {
@@ -888,6 +895,7 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
     result.min = Number(((Date.now() - started) / 60_000).toFixed(1));
     const line = JSON.stringify(result);
     console.log(`[party-run] ${line}`);
+    for (const [who, lines] of Object.entries(gameLines)) for (const l of lines.slice(-25)) console.log(`[game ${who}] ${l.slice(0, 300)}`);
     writeFileSync(join(OUT, "party-run.json"), JSON.stringify(result, null, 2) + "\n");
     for (const p of all) await p.ctx.close().catch(() => undefined);
   }

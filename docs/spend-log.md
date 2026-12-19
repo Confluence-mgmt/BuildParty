@@ -33,10 +33,11 @@ Mike's line: **$200 total** of Anthropic API credits for live testing.
 | 2026-12-19 | world (T-94 party run 2, run 50446531510, a1b7b0e) | T-94 | 5.47 | PASS (arena): 8 of 8 real build tasks merged ($4.45, 34.5 min); "enemies slower" live in 4.8 min, heart pickup in 10.8 min; over the $4 cap, so from run 3 the first version is published after 4 tasks |
 | 2026-12-19 | world (T-94 party run 3, run 50453417140, 3795e55) | T-94 | 2.51 | FAIL (open-world): first version after 4 real tasks (4 of 4 merged, 23.8 min) published, Ana joined, Ben's client never joined the world (cause unread; Net lines now logged) |
 | 2026-12-19 | world (T-94 party run 4, run 50456359308, 701f92c) | T-94 | 0.93 | FAIL (platformer): "Core loop" passed its gates, merge queue refused it (worker edited the kit's GUT test; the game has no GUT). Queue fixed |
+| 2026-12-19 | world (T-94 party run 5, run 50457207622, 19a3592) | T-94 | 3.10 | FAIL (arena, together): first version 4 of 4 in 15.4 min ($1.98); "swarm bigger" merged, but one friend's client gave up catching up on live patches |
 
-**Total metered: $110.86** over 24 paid runs (from [PROGRESS.md](PROGRESS.md),
+**Total metered: $113.96** over 25 paid runs (from [PROGRESS.md](PROGRESS.md),
 T-08b notes), plus about $16.50 unmetered or estimated. Treat cumulative spend as about
-**$128** against the $200 line.
+**$131** against the $200 line.
 
 Paid studio batches are **paused** (coordinator, 23:00 UTC Dec 17): resume
 only after T-54b (worker eyes) and T-54c (code-first reviewer) merge, and
