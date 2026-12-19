@@ -3470,16 +3470,54 @@ passes no contract yet; no live code changed.
    look (should lift reviewer recall from 40%).
 3. Wire contracts into sweeps and the party path after T-94 finishes.
 
-### Blind contracts (part 2, in progress)
+### Blind contracts (part 2)
 
 Coordinator ask (Dec 19 06:00): the lead model writes the contracts from
-the request alone, replayed on the set at $0. Built: `ClaudeContractWriter`
-(read the unchanged game, `measure` tool, structured contract),
-`worker-eval contract-write`, `wrong-set --contracts-dir`,
-`make worker-eval TASKS=blind-contracts`, key-name inputs (`key: "Shift"`)
-so a contract never guesses the worker's action names (the 4 mechanic
-contracts now press keys; contract-check still fails on base and passes on
-reference). Results: pending the paid run.
+the request alone, then the set is replayed with them at $0. Built:
+`ClaudeContractWriter` (Opus; reads only the unchanged game; a `measure`
+tool replays a scenario on it, at most 8 runs; structured contract),
+`worker-eval contract-write`, `wrong-set --contracts-dir` (blind contract
+or none, never the hand-written one), `make worker-eval
+TASKS=blind-contracts`, and key-name inputs (`key: "Shift"`) so a contract
+never guesses the worker's action names (the 4 hand-written mechanic
+contracts now press keys too; contract-check still fails on base and
+passes on reference).
+
+| Contracts | Precision | Recall | Wrong caught | Correct rejected | Cost |
+|---|---|---|---|---|---|
+| none (today's code gates) | 41% | 100% | 0 / 38 | 0 | $0 |
+| hand-written (upper bound, saw flaw notes) | 100% | 100% | 38 / 38 | 0 | $0 |
+| blind v1 (run 50461173602) | 96% | 85% | 37 / 38 | 4 | $3.55 |
+| **blind v2 (run 50465433579)** | **100%** | **92%** | **38 / 38** | **2** | **$3.69** |
+
+26 of 26 contracts written each pass, about $0.14 a contract (1 to 8
+measure runs). Smoke run 50456092279 ($0.24) found two pipeline bugs (the
+cap gave up on tasks while calls were in flight; a text value compared over
+a time window), both fixed with tests.
+
+- v1 misses: 4 correct changes rejected (arena-fix-saw, grid-fix-plate,
+  plat-dash, plat-fix-stomp), all on behaviour the unchanged game cannot
+  show (guessed timing, "false throughout" right after a door closes, a
+  speed check after a dash into a wall, a side hit that became a stomp);
+  1 wrong change accepted (grid-move-counter counts bumps: one long hold
+  never bumped the wall).
+- v2 prompt adds generic rules from those classes: changed checks must
+  fail and kept checks must pass on the unchanged game (measured), prove
+  the situation happened, be lenient where the change can't be measured,
+  few strong checks. **Caveat:** these rules were written after seeing v1's
+  misses on this same set, so v2 is somewhat optimistic; no task-specific
+  hint was added, and the writer still never sees references or flaws.
+- v2 misses (2 correct rejected, same cause): arena-fix-saw and
+  arena-gem-value expect an idle hero's saw to kill an enemy within 10 to
+  14 s; on the reference no enemy is killed in that time (0 kills), so the
+  "situation" never happened. Next fix (code, not prompt): a `kind`
+  (changed / kept) on each check, and the writer harness refuses a
+  contract whose kept checks fail on the unchanged game, with one repair
+  turn.
+
+Meets the coordinator's bar for wiring (precision >= 95%, recall >= 90%);
+not the task's bar for a default-on gate (recall 100%), so the party path
+gets contracts behind a flag, off by default.
 
 ### Handoff
 
