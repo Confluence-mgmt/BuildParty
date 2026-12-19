@@ -101,7 +101,9 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   sweep folder in T-93's layout; `make gates-replay` re-gates it;
   `worker-eval wrong-set-score` joins the verdicts with the labels:
   precision, recall, pass^k with `REPEAT`, correct attempts rejected by
-  gate, wrong attempts let through, catches per flaw (`set-summary.md`).
+  gate, wrong attempts let through, catches per flaw (`set-summary.md`;
+  the replay's own summary has a meaningless "before": the set was never
+  gated).
   Rules for the set: [0092](../decisions/0092-wrong-change-set.md).
 - `tools/worker-eval/src/engine.ts` is the only file that imports the
   harness, gates and engine adapter: build checks and the playtester come

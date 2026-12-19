@@ -1,9 +1,9 @@
 // T-92 replayable attempts: for every eval task, a correct attempt (the
 // reference solution, plus the input demo a worker would write) and 1 or 2
 // plausible wrong ones (look done, fail the hidden verifier). Stored under
-// evals/worker/tasks/<id>/attempts/<slug>/ so `worker-eval gates-replay` can
-// put them through the real gates at $0 (no worker, no model) and score the
-// gates' precision and recall against the verifier's labels.
+// evals/worker/tasks/<id>/attempts/<slug>/ so `worker-eval wrong-set` can
+// label them and hand them to T-93's $0 gate replay, and `wrong-set-score`
+// can score the gates' precision and recall against the verifier's labels.
 //
 //   attempt.json   AttemptSchema below
 //   changes.diff   optional: applied on the task's base (after the reference when `reference` is true)
@@ -27,7 +27,7 @@ export type Flaw = (typeof FLAWS)[number];
 
 export const AttemptSchema = z
   .strictObject({
-    /** What the hidden verifier must say about it; gates-replay refuses to score a set whose labels are wrong. */
+    /** What the hidden verifier must say about it; `wrong-set` refuses a set whose labels are wrong. */
     expect: z.enum(["correct", "wrong"]),
     /** Apply the task's reference/changes.diff first. */
     reference: z.boolean().default(false),

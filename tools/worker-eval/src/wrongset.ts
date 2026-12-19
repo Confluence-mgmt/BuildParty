@@ -96,6 +96,8 @@ export async function exportSet(o: { out: string; tasks?: string[]; jobs?: numbe
   const tasks = loadTasks(o.tasks);
   const bases = loadBases();
   for (const t of tasks) ensureFetched(bases[t.base]);
+  // A fresh folder: a task left from an earlier export would be re-gated by the replay.
+  rmSync(o.out, { recursive: true, force: true });
   mkdirSync(o.out, { recursive: true });
   const all: SetEntry[][] = new Array(tasks.length);
   let next = 0;
@@ -180,6 +182,8 @@ const counts = (m: Record<string, number>) => Object.entries(m).map(([k, n]) => 
 export function setSummary(s: SetScore, title = "Wrong-change set: gates vs the hidden verifier ($0)"): string {
   return [
     `# ${title}`,
+    "",
+    "These are the set's numbers. The replay's own summary above compares with a \"before\" the set never had (every attempt starts as not gated): ignore its before column.",
     "",
     `- ${s.attempts} attempts replayed: ${s.correct} correct, ${s.wrong} wrong.`,
     `- **Precision ${pct(s.gates.precision)}, recall ${pct(s.gates.recall)}** (tp ${s.gates.tp}, fp ${s.gates.fp}, fn ${s.gates.fn}, tn ${s.gates.tn}). Bar for a gate change: recall up, precision at least 95%.`,

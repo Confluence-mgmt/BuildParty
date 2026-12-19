@@ -1,7 +1,7 @@
 // T-92: the wrong-change set exported as a sweep folder T-93's replay reads,
 // and its scoring (dry: a fake verifier, fixed replay rows; no Godot).
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -79,4 +79,44 @@ test("score: precision, recall, losses by gate, catches by flaw, flaky and missi
   const md = setSummary(s);
   assert.match(md, /\*\*Precision 50%, recall 100%\*\*/);
   assert.match(md, /\| no-op \| 2 \| 2 of 2 \|/);
+});
+
+test("the chain: export, T-93's replay with fake gates, then the set's score", async () => {
+  const { replayRun } = await import("../src/replay.ts");
+  const { scoreSetRun } = await import("../src/wrongset.ts");
+  const run = mkdtempSync(join(tmpdir(), "bp-set-chain-"));
+  assert.equal(await exportSet({ out: run, tasks: ["plat-run-faster"], verify: byFolder(1), log: () => {} }), 0);
+  const seen: { demo: boolean; taskId?: string; mechanic?: boolean; acceptance: string[] }[] = [];
+  const gatesFor = () => ({
+    run: async (input: { copyDir: string; taskId?: string; mechanic?: boolean; acceptance: string[] }) => {
+      seen.push({ demo: existsSync(join(input.copyDir, ".buildparty/demos/plat-run-faster.json")), taskId: input.taskId, mechanic: input.mechanic, acceptance: input.acceptance });
+      // Fake gates: accept everything but the no-op.
+      const noop = readFileSync(join(input.copyDir, "kit/player.gd"), "utf8").includes("velocity.x = _input_x * SPEED\n");
+      return noop
+        ? { accepted: false, failedGate: "playtest" as const, reason: "demo passes on the base", gates: [], screenshots: [], usage: { costUsd: 0, turns: 0 } }
+        : { accepted: true, gates: [], screenshots: [], usage: { costUsd: 0, turns: 0 } };
+    },
+  });
+  const replay = join(run, "replay-out");
+  assert.equal(await replayRun({ run, out: replay, gatesFor: gatesFor as never }), 0);
+  assert.equal(seen.length, 3);
+  const [task] = loadTasks(["plat-run-faster"]);
+  for (const s of seen) {
+    assert.ok(s.demo, "the demo is in the rebuilt copy");
+    assert.equal(s.taskId, task.id);
+    assert.equal(s.mechanic, task.mechanic);
+    assert.ok(s.acceptance.length > 0 && s.acceptance.every((l) => /^(demo|shot|probe|test|visible): /.test(l)), "gate input from gate-input.json");
+  }
+  const lines: string[] = [];
+  assert.equal(scoreSetRun({ run, replay, log: (l) => lines.push(l) }), 0, lines.join("\n"));
+  const score = JSON.parse(readFileSync(join(replay, "set-score.json"), "utf8"));
+  assert.deepEqual([score.gates.tp, score.gates.fp, score.gates.fn, score.gates.tn], [1, 1, 0, 1]);
+  assert.deepEqual(score.byFlaw, { "no-op": { wrong: 1, caught: 1 }, regression: { wrong: 1, caught: 0 } });
+
+  // An attempt with no replay row: the score fails.
+  const rf = join(replay, "replay.json");
+  const r = JSON.parse(readFileSync(rf, "utf8"));
+  r.rows = r.rows.filter((x: { attempt: number }) => x.attempt !== 2);
+  writeFileSync(rf, JSON.stringify(r));
+  assert.equal(scoreSetRun({ run, replay, log: () => {} }), 1);
 });
