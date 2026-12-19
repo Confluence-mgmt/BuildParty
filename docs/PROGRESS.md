@@ -2395,6 +2395,25 @@ T-36 (T-36 PR): M5 wave 3: three original multiplayer Roblox starter kits ([task
 - Float time in specs: step past a cooldown with a small margin
   (`COOLDOWN + 0.01`), since `10.6 - 10 < 0.6` in floating point.
 
+<!-- docs/progress/T-38.md -->
+
+## T-38: Roblox in the group flow
+
+### Done
+
+T-38 (T-38 PR): M5: a party can pick Roblox in the realize vote, choose an obby, arena or tycoon kit, split work into gameplay, world, UI and data lanes, and get a downloadable `.rbxl` with a 3-step open guide instead of a live world ([task](tasks/T-38-roblox-group-flow.md), [decision 0038](decisions/0038-roblox-group-flow.md), [feature page](features/roblox-group-flow.md)). New `skipped` gate result for the Roblox playtest; gallery and recipes carry the engine; remix keeps it; export adds the `.rbxl`. `make roblox-test` runs a mocked-model two-friend scenario where two lane tasks pass the real Roblox build gate. Godot flows unchanged
+
+### Notes for the next worker
+
+- After PR 101 (T-37) is on main: wire its non-visual gates into
+  `server/app/src/realtask.ts` for Roblox (real workers still throw there),
+  and make the Publish button call `publishPlace` (status comes from
+  `robloxPublishStatus` in `robloxbuild.ts`, which mirrors T-37's key names).
+- Locally the Roblox jail can't see `tools/roblox/check.sh`, so
+  `server/app/tests/roblox/` fails outside CI unless the checks run
+  unisolated; the CI `roblox` job runs them jailed.
+- Call-outs on Roblox (BPIds from each `KIT.md`) are not wired yet.
+
 <!-- docs/progress/T-39.md -->
 
 ## T-39: observability

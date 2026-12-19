@@ -3,6 +3,7 @@ import type { BoardState, Session } from "@buildparty/protocol";
 import { LaneCard, Sheet } from "../ui";
 import { playHref } from "../PlaytestPanel";
 import { COLUMNS, laneViews, type LaneView } from "./lanes";
+import { isRobloxSession } from "../../lib/roblox";
 import "./plan.css";
 
 /** T-47's optional demo frames on a task (Task.evidence.frames), read without depending on its schema. */
@@ -18,6 +19,15 @@ function framesOf(lane: LaneView): string[] {
 /** The live preview: the latest build while lanes land, or a placeholder until there is one. */
 function Preview({ session }: { session?: Session }) {
   const url = session?.build?.playUrl;
+  // T-38: a Roblox game has no web build to preview: it opens in Roblox Studio.
+  if (isRobloxSession(session)) {
+    return (
+      <div className="build-preview" data-testid="build-preview">
+        <h3 className="visually-hidden">Live preview</h3>
+        <p className="build-preview-empty">Roblox games open in Roblox Studio: download the .rbxl once it's built.</p>
+      </div>
+    );
+  }
   return (
     <div className="build-preview" data-testid="build-preview">
       <h3 className="visually-hidden">Live preview</h3>

@@ -20,6 +20,7 @@ import { WorldToast } from "./WorldToast";
 import { CatchUpCard } from "./CatchUpCard";
 import { ErrorPage } from "./ErrorPage";
 import { isPartyFull } from "../lib/errors";
+import { isRobloxSession } from "../lib/roblox";
 import { Tour } from "./Tour";
 import type { BudgetApi } from "../lib/budget";
 import { PartyShell, type ShellTab } from "../shell/PartyShell";
@@ -153,6 +154,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
           send={send}
           inviteUrl={inviteUrl}
           game={view.game}
+          noLiveWorld={isRobloxSession(view.session)}
           worlds={worlds}
           level={level}
           budget={budget}

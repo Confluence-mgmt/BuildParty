@@ -12,6 +12,10 @@
  * 404 no such version (only told to the party that made the game; an unknown game is 403), 429 more than 6
  * exports a minute per party, 503 when 2 exports already run (git archive
  * runs off the event loop, but zips sit in memory).
+ *
+ * T-38: a Roblox game's zip is its Rojo project plus `<id>.rbxl`, built from
+ * that version with every Roblox check (header `x-roblox-place`: "included",
+ * or why not, e.g. a server without the Roblox tools).
  */
 import type express from "express";
 import type { Request, Response } from "express";
@@ -20,6 +24,9 @@ import { remixExportGuard } from "../../remix/src/index.ts";
 import type { Store } from "./db.ts";
 import type { PartyRoom } from "./room.ts";
 import { RateLimiter } from "./ratelimit.ts";
+import { buildPlace } from "./robloxbuild.ts";
+import { join } from "node:path";
+import { rmSync } from "node:fs";
 
 export interface ExportDeps {
   store: Store;
@@ -34,6 +41,20 @@ export interface ExportDeps {
   creditLive?: ExportOptions["creditLive"];
   /** Exports running at once on this server (default 2); more get 503. */
   concurrent?: number;
+  /** T-38: where a Roblox game's .rbxl is built (default `<store root>/../roblox-builds`; never /tmp: the check's sandbox has its own). */
+  robloxWorkRoot?: string;
+}
+
+/** T-38: the engine of a game at a version (its plan.json), godot when it says none. */
+function engineAt(games: GameStore, id: string, version: string | undefined): string {
+  try {
+    const v = version ?? "main";
+    if (!games.files(id, v).includes(".buildparty/plan.json")) return "godot";
+    const e = JSON.parse(games.read(id, ".buildparty/plan.json", v).toString("utf8"))?.engine;
+    return e === "roblox" ? "roblox" : "godot";
+  } catch {
+    return "godot";
+  }
 }
 
 /** partyId is set only when the caller proved a seat of the party that made the game (else ""): limits key on it. */
@@ -85,7 +106,26 @@ export function mountExport(app: express.Application, d: ExportDeps): void {
       // T-30b guard: a remix's party gets the original's recipe paths scrubbed too (its repo never held more, but belt and braces).
       const scrub = d.publicRecipe ?? (() => Buffer.alloc(0));
       const recipeFile = party ? remixExportGuard(d.games, id, scrub) : scrub;
-      const r = await exportGame(d.games, id, version, { creditLive: d.creditLive, ...(recipeFile ? { recipeFile } : {}) });
+      // T-38: a Roblox game's zip also holds the .rbxl of that version.
+      let place = "";
+      const built: string[] = [];
+      const extra =
+        engineAt(d.games, id, version) === "roblox"
+          ? async (project: string) => {
+              const b = await buildPlace(project, d.robloxWorkRoot ?? join(d.games.root, "..", "roblox-builds"), { name: id });
+              if (!b.ok) {
+                place = `not built: ${b.detail}`.slice(0, 200);
+                return [];
+              }
+              place = "included";
+              built.push(b.file);
+              return [{ name: `${id}.rbxl`, path: b.file }];
+            }
+          : undefined;
+      const r = await exportGame(d.games, id, version, { creditLive: d.creditLive, ...(recipeFile ? { recipeFile } : {}), ...(extra ? { extra } : {}) }).finally(() => {
+        for (const f of built) rmSync(f, { force: true });
+      });
+      if (place) res.set("x-roblox-place", place.replace(/[^\x20-\x7e]/g, " "));
       res.set({
         "content-type": "application/zip",
         "content-disposition": `attachment; filename="${r.filename}"`,

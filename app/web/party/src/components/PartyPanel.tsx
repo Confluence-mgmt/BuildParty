@@ -27,7 +27,10 @@ export function PartyPanel({
   onChat,
   roomCode,
   roomCodeControl,
+  noLiveWorld,
 }: {
+  /** T-38: the party's game is a Roblox game: no live world, so no "Join world". */
+  noLiveWorld?: boolean;
   board: BoardState;
   me?: string;
   send: Send;
@@ -58,7 +61,7 @@ export function PartyPanel({
       <p className="save-stuff">
         <a href="/account">Save my stuff</a> to keep this party on any device.
       </p>
-      <WorldPanel game={game} send={send} who={me ? { id: me, name: board.members.find((m) => m.id === me)?.name } : undefined} />
+      {!noLiveWorld && <WorldPanel game={game} send={send} who={me ? { id: me, name: board.members.find((m) => m.id === me)?.name } : undefined} />}
       {budget && me === board.party.hostId && <UsageMeter api={budget} admin={admin} />}
       {canSteer(board, me) && <HostControls board={board} me={me!} send={send} />}
       {level && me === board.party.hostId && <ContentLevelPicker api={level} />}

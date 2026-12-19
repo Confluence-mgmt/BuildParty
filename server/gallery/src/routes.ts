@@ -33,7 +33,7 @@ import type Database from "better-sqlite3";
 import { z } from "zod";
 import { checkRepoPath, GAME_ID, isExported, NotFoundError, VERSION, type GameMeta, type GameStore } from "../../gamestore/src/index.ts";
 import { stubPublishChecks, type PublishChecks } from "./checks.ts";
-import { buildRecipe, findKey, funScore, genreOf, isText, lovedScore, nameOf, pitchOf, type PlaytestVersion, type Recipe } from "./recipe.ts";
+import { buildRecipe, engineOf, findKey, funScore, genreOf, isText, lovedScore, nameOf, pitchOf, type PlaytestVersion, type Recipe } from "./recipe.ts";
 import { isMultiplayerKit, KIT_FAMILIES, kitFamily, kitOfSoul, type KitFamily } from "./kits.ts";
 import { CONTENT_LEVELS, GalleryStore, newKey, SORTS, TakenDownError, VISIBILITIES, type BuildManifest, type ContentLevel, type Published, type Visibility } from "./store.ts";
 import { canView, levelFits, PLAY_TICKET_SEGMENT, sameKey, splitPlayTicket, type Access, type Role } from "./access.ts";
@@ -327,6 +327,8 @@ export function createGallery(d: GalleryDeps): Gallery {
       ...lovedScore(fun),
       kit: kitFamily(kit, p.genre),
       multiplayer: isMultiplayerKit(kit),
+      // T-38: the engine (a Roblox game is a .rbxl download, played in Roblox Studio).
+      engine: engineOf((p.recipe as Recipe | undefined)?.gameSoul, (p.recipe as Recipe | undefined) ?? undefined),
       makers: makers(p.slug),
       publishedAt: p.publishedAt,
     };

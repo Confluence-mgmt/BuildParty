@@ -48,6 +48,8 @@ export interface RoomDeps {
   gameWeb?: (partyId: string) => string | undefined;
   /** T-32a: the server's public origin (absolute play links on it get the member's ticket). */
   publicUrl?: string;
+  /** T-38: why a game has no live world (a Roblox game), or undefined when it can have one. */
+  noLiveWorld?: (gameSlug: string) => string | undefined;
 }
 
 /** Set once by `createPartyServer` before any room is created (single process). */
@@ -477,8 +479,11 @@ export class PartyRoom extends Room {
    */
   private async joinWorld(client: Client, memberId: string, asked?: string): Promise<void> {
     const games = this.d.games;
-    if (!games) return this.notice(client, "warn", "game worlds are off on this server", "not-allowed");
     const gameSlug = asked ?? this.party.state.party.gameSlug ?? this.d.defaultWorld;
+    // T-38: a Roblox game never has a live world, on any server.
+    const none = gameSlug ? this.d.noLiveWorld?.(gameSlug) : undefined;
+    if (none) return this.notice(client, "info", none, "no-live-world");
+    if (!games) return this.notice(client, "warn", "game worlds are off on this server", "not-allowed");
     if (!gameSlug) return this.notice(client, "warn", "there is no game to join yet", "no-game");
     const cur = games.view(this.party.id);
     const live = cur && (cur.status === "running" || cur.status === "starting");

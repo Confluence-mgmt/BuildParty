@@ -27,7 +27,7 @@ file, with no Roblox account or Studio.
   Selene, `stylua --check`, `luau-lsp analyze` (pinned Roblox definitions,
   Rojo sourcemap); test = Lune specs against a mock DataModel; build = all
   of those plus `rojo build`; export `rbxl` = the place file; kits = the
-  folders in `games/_roblox/` (the T-36 starter kits: [Roblox starter kits](roblox-kits.md)). Everything runs through
+  folders in `games/_roblox/` (the T-36 starter kits: [Roblox starter kits](roblox-kits.md); party use: [Roblox in the group flow](roblox-group-flow.md)). Everything runs through
   `tools/roblox/check.sh`, started only by `roblox/run.ts` inside the
   harness sandbox (no network). A `project` step first refuses symlinks and
   any `$path` or built file outside the game folder, so a place never

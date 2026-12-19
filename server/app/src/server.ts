@@ -37,6 +37,7 @@ import { BUILD_HEADERS } from "../../gallery/src/build-headers.ts";
 import { clientAddress, isTicket, parseTrustedProxy, WORLD_TICKET_TTL_SECONDS } from "../../auth/src/index.ts";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { isRobloxGame, NO_LIVE_WORLD } from "./robloxbuild.ts";
 import express, { type Request, type Response } from "express";
 import { matchMaker, Server } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
@@ -223,6 +224,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     // T-26: a party's own game opens its own web build (with every change), not the image's.
     ...(opts.live ? { gameWeb: (partyId: string) => opts.live!.webPath(partyId) } : {}),
     publicUrl: config.publicUrl,
+    // T-38: a Roblox game is played in Roblox Studio or a published place: no live world here.
+    noLiveWorld: (slug) => (/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(slug) && isRobloxGame(join(config.gamesDir, slug)) ? NO_LIVE_WORLD : undefined),
   });
 
   const pending = new Map<string, Promise<PartyRoom | undefined>>();

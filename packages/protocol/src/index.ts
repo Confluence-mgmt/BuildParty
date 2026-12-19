@@ -138,11 +138,13 @@ export type Lane = z.infer<typeof Lane>;
 export const TaskStatus = z.enum(["todo", "doing", "review", "done", "failed"]);
 export type TaskStatus = z.infer<typeof TaskStatus>;
 
-export const GateResult = z.enum(["pending", "pass", "fail"]);
+export const GateResult = z
+  .enum(["pending", "pass", "fail", "skipped"])
+  .describe('"skipped" (T-38): the engine has no headless playtest (Roblox), so the playtest gate did not run; only the playtest gate can be skipped');
 export type GateResult = z.infer<typeof GateResult>;
 
 export const Gate = z
-  .object({ build: GateResult, playtest: GateResult, reviewer: GateResult })
+  .object({ build: GateResult.exclude(["skipped"]), playtest: GateResult, reviewer: GateResult.exclude(["skipped"]) })
   .describe("Gate results (T-07): build check, headless playtest, Reviewer judge");
 export type Gate = z.infer<typeof Gate>;
 
@@ -585,8 +587,18 @@ export const Session = z
         status: z.enum(["queued", "running", "done", "failed"]),
         detail: z.string().max(1000).optional(),
         playUrl: z.string().max(2048).optional().describe("Where everyone plays the build (absolute, or a path on the party server)"),
+        engine: z.enum(["godot", "roblox"]).optional().describe("T-38: the engine the build is for; absent: godot"),
+        download: z
+          .object({ url: z.string().max(2048).describe("The .rbxl on the party server"), file: z.string().max(128) })
+          .optional()
+          .describe("T-38: a Roblox build's place file, opened in Roblox Studio"),
+        publish: z
+          .object({ on: z.boolean(), reason: z.string().max(400) })
+          .optional()
+          .describe("T-38: whether \"Publish to Roblox\" is on (the host's Open Cloud key, T-37) and why not"),
       })
       .optional(),
+    engine: z.enum(["godot", "roblox"]).optional().describe("T-38: the game's engine once realize settled it (the target badge); absent: godot"),
   })
   .describe("Agent state outside the Board (not saved; rebuilt by the server)");
 export type Session = z.infer<typeof Session>;

@@ -6,6 +6,13 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "game", "gameSoul", "styleBible", "kit", "tasks"],
+  "allOf": [
+    {
+      "if": { "type": "object", "required": ["engine"], "properties": { "engine": { "const": "roblox" } } },
+      "then": { "type": "object", "properties": { "kit": { "type": "object", "properties": { "slug": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" }, "setup": { "type": "string", "pattern": "^cp -r games/_roblox/[a-z][a-z0-9-]*/\\. games/" } } } } },
+      "else": { "type": "object", "properties": { "kit": { "type": "object", "properties": { "slug": { "type": "string", "pattern": "^([23]d|mp)-[a-z0-9-]+$" } } } } }
+    }
+  ],
   "properties": {
     "engine": { "enum": ["godot", "roblox"], "description": "T-34: the engine adapter for this game. Missing (files from before T-34) means godot." },
     "version": { "const": 1 },
@@ -15,7 +22,7 @@
     "kit": {
       "type": "object", "additionalProperties": false, "required": ["slug", "policy", "setup"],
       "properties": {
-        "slug": { "type": "string", "pattern": "^([23]d|mp)-[a-z0-9-]+$" },
+        "slug": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "Godot: ([23]d|mp)-...; Roblox (T-38): a games/_roblox kit (see allOf)" },
         "policy": { "enum": ["vendored", "on-demand", "multiplayer"] },
         "setup": { "type": "string", "minLength": 3 }
       }
