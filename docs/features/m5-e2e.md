@@ -17,7 +17,7 @@ test (T-46) and runs in `ci` on every heavy change.
 | Legal | same | The six legal pages with the DRAFT note, `/legal/licenses` lists Godot |
 | Rate limits | same | One address flooding `POST /parties/:id/ticket` (auth class) gets 429 with `Retry-After`; a 4 MB `Content-Length` gets 413; a chunked write gets 411; the party's own friends are untouched |
 | Backup drill | same | `backup run` mid-session, server stopped, data dir deleted, `backup restore --at <that id>`, server started: both browsers reload into the same party, 2 seats filled, Ben's buddy answers him, the published game is back |
-| Preflight | same | `ops preflight` (T-44) passes, or skips only key-gated items. Until T-44 is on main the step is recorded as **pending** in `results.json` and as a test annotation, never as a pass; once `docs/progress/T-44.md` exists, a missing command fails it |
+| Preflight | same | `ops preflight` (T-44) passes, or skips only key-gated items. Until T-44 is on main the step is recorded as **pending** in `results.json` and as a test annotation, never as a pass; once the Makefile wires a preflight, a missing entry point fails it |
 
 Artifacts (CI artifact `m5-e2e`): a video per browser, screenshots,
 `results.json` (every step: passed, pending or failed; also in the job

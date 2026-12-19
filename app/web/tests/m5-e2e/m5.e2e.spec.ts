@@ -450,8 +450,8 @@ test("M5: a Godot group ships for desktop and Steam; backups, metrics, errors, l
   await test.step("ops preflight: passes, or skips only the key-gated items", async () => {
     const cli = [join(REPO, "server/ops/src/cli.ts"), join(REPO, "tools/ops/preflight.mjs")].find((f) => existsSync(f));
     if (!cli) {
-      // Pending only while T-44 is not on main: once its progress note exists, a missing command fails here.
-      expect(existsSync(join(REPO, "docs/progress/T-44.md")), "T-44 is on main but no `ops preflight` entry point was found: point this step at it").toBe(false);
+      // Pending only while T-44 is not on main: once the Makefile has a preflight target, a missing entry point here fails.
+      expect(readFileSync(join(REPO, "Makefile"), "utf8"), "the Makefile has a preflight but this step found no `ops preflight` entry point: point it there").not.toMatch(/^[\w-]*preflight[\w-]*:/m);
       // Pending, not passed: T-44 (launch readiness) adds `ops preflight`; this step runs it once it is on main.
       results.push({ step: "ops preflight", status: "pending", detail: "T-44 not on main yet" });
       test.info().annotations.push({ type: "pending", description: "ops preflight: T-44 not on main yet" });
