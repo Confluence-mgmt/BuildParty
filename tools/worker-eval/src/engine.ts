@@ -24,7 +24,6 @@ export { ClaudeReviewer, runHarness, verdictPasses };
 export { CodeFirstJudge, decide, loadBundle };
 export type { CodeFirstJudgeT };
 export type { GateReport, HarnessResult, Reviewer, ReviewerInput };
-// T-92: stored attempts' demos are checked against the gates' own schema.
 export { DemoSchema };
 
 /** Where an attempt's evidence bundle lives: next to its gates folder. */
@@ -97,9 +96,8 @@ export interface EngineOptions {
 
 /**
  * The eval's gates for a game: its engine's checks (prepared) and the gate
- * pipeline, as the party's real workers get them (T-54e: mutant check, demos
- * as evidence). The sweep and the $0 replay (T-93, src/replay.ts) both build
- * them here, so a replay re-runs exactly the gates a sweep would.
+ * pipeline. The sweep and the $0 replay (T-93, src/replay.ts) both build them
+ * here, so a replay re-runs exactly the gates a sweep would.
  */
 export function evalGates(gameDir: string, o: EngineOptions, reviewer: Reviewer, judge?: CodeFirstJudgeT) {
   const full = o.buildMode === "check";
@@ -111,7 +109,7 @@ export function evalGates(gameDir: string, o: EngineOptions, reviewer: Reviewer,
   return { engine, checks, pipeline };
 }
 
-/** The real studio harness with the real gates (as the party's real workers), the reviewer recorded. */
+/** The real studio harness with the real gates (as the party's real workers: mutant check, demos as evidence), the reviewer recorded. */
 export async function realEngine(gameDir: string, o: EngineOptions) {
   const reviewer = new RecordingReviewer(new ClaudeReviewer());
   const { engine, checks, pipeline } = evalGates(gameDir, o, reviewer);

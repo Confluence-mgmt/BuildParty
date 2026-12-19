@@ -3310,24 +3310,30 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
   (REQUEST CHANGES: chain test missing, stale folders, comment names,
   "before" column) fixed.
 
-### Result (local run, real Godot, Dec 19, eval sweep gates, offline judge = pass)
+### Result (local run, real Godot, Dec 19, today's gates on main, offline judge = pass)
+
+Today's eval gates (T-54e on main: mutant check on, demos are evidence, not
+a gate):
 
 | | Value |
 |---|---|
-| Precision (accept means the verifier passes) | **40%** (24 of 60 accepts) |
-| Recall (correct work gets through) | **92%** (24 of 26) |
-| Wrong attempts caught | **2 of 38** (both by a failing demo) |
-| Correct attempts rejected | 2, both arena demos that saw no kill (fix-saw, gem-value) |
+| Precision (accept means the verifier passes) | **41%** (26 of 64 accepts) |
+| Recall (correct work gets through) | **100%** (26 of 26) |
+| Wrong attempts caught | **0 of 38** (every flaw kind) |
+| Correct attempts rejected | 0 |
 
-By flaw, caught: wrong-value 0 of 11, partial 1 of 11, regression 1 of 7,
-wrong-target 0 of 6, no-op 0 of 3.
+First run, before T-54e (the worker's demo still gated): precision 40%
+(24 of 60), recall 92% (24 of 26), 2 of 38 wrong caught (partial 1,
+regression 1, both by a failing demo); the 2 correct rejects were arena
+demos that saw no kill (fix-saw, gem-value).
 
-Reading: with the model's part answered "pass", the code gates (build,
-playtest, the worker's demo, the code-first hard facts) catch almost no
-plausible wrong change. Today's precision rests on the LLM reviewer alone.
-So research change 3 (demos stop gating) must ship with harness-owned
-probes (change 5) or a calibrated reviewer (change 4), and every such PR is
-measured here: recall up, precision at least 95%.
+Reading: T-54e bought recall (92% to 100%) at no precision cost, because
+the code gates caught almost nothing anyway. With the model's part answered
+"pass", build, playtest, mutant check and the code-first hard facts catch
+none of 38 plausible wrong changes. Precision now rests on the LLM reviewer
+alone, so the next gate work is harness-owned probes (research change 5) or
+the calibrated reviewer (change 4), each measured here: recall stays 100%,
+precision at least 95%.
 
 Earlier draft runs (same set, my first scorer, `--repeat 2`) add two facts:
 
@@ -3342,9 +3348,6 @@ Earlier draft runs (same set, my first scorer, `--repeat 2`) add two facts:
   set mode (`sweep_run` optional; empty runs `make gates-replay-set`). Until
   then run it locally, or on GitHub through `make gates-replay-set` in any
   job with Godot and xvfb.
-- Once PR 125 (T-54e) moves `mutantCheck` / `demoEvidence` into
-  `evalGates()`, re-run `make gates-replay-set` to score them; a second
-  config is then a flag, not a second engine.
 - Paid next step (not run; price it before): the real code-first judge
   on the set's bundles would give the reviewer's own precision on wrong
   changes.
@@ -3394,10 +3397,7 @@ code-first (`REVIEWER=classic` reproduces the sweep).
 - Old sweeps (before this PR, including 50216997114 and 50231179263) have no
   copies: the replay refuses them. The first sweep after this merges is the
   first replayable one.
-- PR 125 (T-54e) also edits `realEngine` in `tools/worker-eval/src/engine.ts`
-  (pipeline options `mutantCheck`, `demoEvidence`, and `toolEngine`). Whoever
-  merges second: put those pipeline options into `evalGates()` so the replay
-  runs the same gates as the sweep.
+- PR 125 (T-54e) merged first: its pipeline options (`mutantCheck`, `demoEvidence`) now live in `evalGates()`, so the sweep and the replay share them (same resolution as T-92's PR 127).
 - Not replayable here: the platformer, arena and open-world kits need GUT,
   which the sandbox cannot download (403); the workflow on GitHub can.
 
