@@ -39,6 +39,16 @@ in Godot, at $0, with no image key.
     asset (the plan reads ideas). Once there is a game it goes the call-out
     way: the friend's buddy asks to confirm, then a lane's agent (the Asset
     Scout when `BP_ROLES` is on) does it, through the gates and merge queue.
+- **The first build starts from it**: when the plan is locked in, the
+  build imports every pinned asset the party voted for (more up than down
+  votes, not in a vote that is still open, and not the loser of a revealed
+  vote; the revealed winner first, at most 4) into the game folder before the
+  first task: files, `.import`, manifest line, credits
+  (`seedStartFrom` in `server/app/src/library.ts`). It writes
+  `.buildparty/start-from.md` and a "Start from" section in the GameSoul
+  (which the workers and the judge read) naming each asset's `res://` path,
+  and every buddy says "The build starts from what you picked". Version 1
+  holds them (`server/app/tests/start-from.test.ts`).
 - **Real style frames** (AL-4): for each of the Art Director's three style
   options, `KitbashStyleFrames` picks up to 3 library packs that fit it (the
   preset's style tags first, then any pack of the game's dimension), imports
@@ -111,10 +121,8 @@ in Godot, at $0, with no image key.
   the asset hosts, see [assets.md](assets.md)); tests use the fixture packs,
   whose models are plain cubes, so the committed frames show cubes. The same
   code renders real Kenney and Quaternius models wherever the mirror runs.
-- A pin or a change before the game is a card; the Director and Producer
-  read ideas, but nothing yet makes the first build import the winning pinned
-  asset by itself. Follow-up: the Producer adds a "start from" task per
-  winning asset card.
+- Seeding uses the Board's votes as they stand when the plan is locked in;
+  a pin added after that waits for a change request or the next game.
 - Recolour moves colours by distance only (no hue masks); a texture-mapped
   3D model keeps its textures (material factor tints them).
 - 2D kitbash frames lay sprites on a strip; sprite sheets show their first

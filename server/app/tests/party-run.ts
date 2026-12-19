@@ -15,16 +15,16 @@ import type { ModelMode } from "../src/config.ts";
 import { createPartyServer } from "../src/server.ts";
 import { Friend, postJson, testConfig, until } from "./helpers.ts";
 
-type F = Friend & { session?: Session };
+export type F = Friend & { session?: Session };
 
-function watchSession(f: Friend): F {
+export function watchSession(f: Friend): F {
   const g = f as F;
   f.room.onMessage("session", (m: { session: Session }) => (g.session = m.session));
   return g;
 }
 
 /** Chat with the buddy until it has posted this friend's pitch: the warm-up, the pitch, defaults, then yes to consent. */
-async function pitch(f: F, idea: string, k: number): Promise<void> {
+export async function pitch(f: F, idea: string, k: number): Promise<void> {
   const me = f.welcome!.memberId;
   const script = ["I like cozy games", idea, "ok", "ok", "ok", "ok", "ok", "ok"];
   for (let i = 0; i < 20; i++) {

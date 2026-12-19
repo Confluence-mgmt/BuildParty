@@ -12,6 +12,13 @@ when the library or Godot is missing.
   Scout, not a direct server edit: the same gates, merge queue and live
   reload as any change, and the buddy's confirm first (the call-out path).
   Before a game exists the change is an idea card on the asset.
+- **Won pins seed the first build, in the game folder.** When the plan is
+  locked in, every pinned asset with more up than down votes (not in an open
+  vote, not a revealed vote's loser; at most 4) is imported by the server
+  before the first task, and named with its `res://` path in a GameSoul
+  "Start from" section. Files in the folder plus the brief the workers and
+  judge already read beat a Producer plan task: no extra model call, and it
+  works with any plan.
 - **Recolour is a deterministic tool.** A palette remap for PNGs (shift by
   offset within an RGB distance of 48) and material base colours for GLB and
   glTF, as `assets_recolour`. The copy keeps the original's licence with a

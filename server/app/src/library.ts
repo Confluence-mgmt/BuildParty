@@ -23,9 +23,11 @@
  *        friendly reason for a bad change (an edit with no image key).
  */
 import express, { type Request, type Response } from "express";
-import type { CardLink } from "@buildparty/protocol";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { BoardState, Card, CardLink } from "@buildparty/protocol";
 import { Catalog } from "../../assets/catalog/catalog.ts";
-import { assetColours, browse, browseItem, changeTask, checkChange, defaultCatalogStore, editAvailable, isPicture, parseBrowseQuery, pinLine } from "../../assets/tools/index.ts";
+import { assetColours, browse, importAsset, browseItem, changeTask, checkChange, defaultCatalogStore, editAvailable, isPicture, parseBrowseQuery, pinLine } from "../../assets/tools/index.ts";
 import type { Store } from "./db.ts";
 import type { PartyRoom } from "./room.ts";
 import { RateLimiter } from "./ratelimit.ts";
@@ -207,4 +209,85 @@ export function mountLibrary(app: express.Application, deps: LibraryDeps): void 
     const added = r.events.find((e) => e.type === "card-added") as { cardId: string } | undefined;
     res.status(201).json({ where: "board", cardId: added?.cardId, task });
   });
+}
+
+// ------------------------------------------------------- Start from this -> the first build
+
+/** Most library assets the first build starts from. */
+export const START_FROM_MAX = 4;
+
+/**
+ * UI-8: the asset cards the party picked to start from. A pinned asset counts
+ * when friends voted it up (more up than down), it is not in a vote that is
+ * still open (hidden picks are not a decision yet), and a revealed vote it was
+ * in did not go to another card. Best score first, at most `max`.
+ */
+export function wonAssetCards(state: BoardState, max = START_FROM_MAX): Card[] {
+  const vote = state.vote;
+  const open = new Set(vote?.status === "open" ? vote.options : []);
+  const winners = new Set(vote?.status === "revealed" && vote.result?.kind === "winner" ? vote.result.cardIds : []);
+  const lost = new Set(vote?.status === "revealed" ? vote.options.filter((id) => !winners.has(id)) : []);
+  const score = (c: Card) => Object.values(c.votes).reduce<number>((n, v) => n + v, 0);
+  return state.cards
+    .filter((c) => c.kind === "asset" && !open.has(c.id) && !lost.has(c.id) && (winners.has(c.id) || score(c) > 0))
+    .filter((c) => assetIdOf(c))
+    .sort((a, b) => Number(winners.has(b.id)) - Number(winners.has(a.id)) || score(b) - score(a))
+    .slice(0, max);
+}
+
+/** The catalog id an asset card links to. */
+export function assetIdOf(card: Card): string | undefined {
+  return (card.links ?? []).find((l) => l.kind === "asset")?.value;
+}
+
+export interface StartFrom {
+  cardId: string;
+  id: string;
+  name: string;
+  kind: string;
+  resPath: string;
+  credit: string;
+}
+
+/** Where the list of picked assets is written in the game folder (the workers and the judge read it). */
+export const START_FROM_FILE = ".buildparty/start-from.md";
+
+/**
+ * UI-8: puts the assets the party voted for into the game folder before the
+ * first build (T-52 import: files, .import, manifest line, credits), writes
+ * `.buildparty/start-from.md`, and adds a "Start from" section to the
+ * GameSoul so every worker and the judge build with them. An asset the game's
+ * licence rules refuse (or a missing catalog entry) is skipped with a log line.
+ */
+export async function seedStartFrom(o: { catalog: Catalog; gameDir: string; state: BoardState; log?: (line: string) => void }): Promise<StartFrom[]> {
+  const out: StartFrom[] = [];
+  for (const card of wonAssetCards(o.state)) {
+    const id = assetIdOf(card)!;
+    try {
+      const r = await importAsset({ catalog: o.catalog, gameDir: o.gameDir, id });
+      out.push({ cardId: card.id, id, name: o.catalog.get(id)?.name ?? r.name, kind: r.kind, resPath: r.spriteFrames ? `res://${r.spriteFrames}` : r.resPath, credit: r.credit });
+    } catch (e) {
+      o.log?.(`start from ${id}: ${(e as Error).message}`);
+    }
+  }
+  if (!out.length) return out;
+  const lines = out.map((a) => `- ${a.name} (${a.kind}): ${a.resPath}${a.credit ? ` (credit: ${a.credit})` : ""}`);
+  const body = [
+    "## Start from",
+    "",
+    "The party voted for these free library assets. They are already in the game folder: use them for the matching",
+    "player, enemy, prop or tile instead of placeholder shapes, and keep their credits.",
+    "",
+    ...lines,
+    "",
+  ].join("\n");
+  const dir = join(o.gameDir, ".buildparty");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(o.gameDir, START_FROM_FILE), `# Start from these assets (UI-8)\n\n${body.replace(/^## Start from\n\n/, "")}`);
+  const soul = join(dir, "GameSoul.md");
+  if (existsSync(soul)) {
+    const md = readFileSync(soul, "utf8").replace(/\n## Start from\n[\s\S]*?(?=\n## |$)/, "\n");
+    writeFileSync(soul, `${md.replace(/\s*$/, "")}\n\n${body}`);
+  }
+  return out;
 }
