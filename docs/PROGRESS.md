@@ -3348,6 +3348,7 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
 | 1 | platformer | run faster; gold coins | **pass** | 3 of 3, $1.54, 10.4 min | 3.1; 4.7 (2 attempts) | $2.27 | - (21.8 min idea to both changes live) |
 | 2 | arena | enemies slower; heart pickup | **fail** | 3 of 3, $1.58, 13.9 min | "enemies slower" merged; never reached the clients | $2.46 | every client's download of the live patch timed out (Reload's 20 s, result 13) while the runner was saturated (two workers' gates, a pack export, the world server, three clients); then the world server crashed applying the next plan task (crash line not echoed). Reload now waits 60 s; the job log echoes the world server's stderr, crash lines and patch requests |
 | 3 | open-world | jumps higher; orange sky | **fail** | 1 of 2, $1.51, 13.8 min | - | $1.51 | the classic reviewer rejected "Core loop" on all 3 attempts (score 5/10) although "the loop plays end to end and all four demo checks pass": new objects in pastel colours against the style bible. Third live run where the classic reviewer turned down correct first-version work; from run 4 the party runs use the code-first reviewer (T-95's set: it rejected fewer correct changes, 9 vs 11 of 15, and accepted no wrong one) |
+| 4 | platformer | spring pad; "make it more fun" | **pass** | 3 of 3, $1.30, 9.0 min | 4.4; 2.2 | $2.99 | - (code-first reviewer; 18.3 min idea to both changes live) |
 
 ### Next
 
