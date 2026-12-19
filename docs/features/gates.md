@@ -101,9 +101,13 @@ probed, and every open-world task failed "player can't move". Test:
 In the gates (part 2): `GatePipeline` takes an optional `judge`. With one,
 the reviewer gate calls `decide()` instead of the classic reviewer; the
 studio CLI and the live e2e studio pass `codeFirstJudge()`
-(`src/evidence.ts`), which is set only when `BP_REVIEWER=code-first`.
-Unset or `classic` keeps the classic reviewer until calibration passes, so
-T-54's baseline sweep measures the reviewer we have today. A code-decided
+(`src/evidence.ts`). Since Dec 19 the code-first verdict is the product
+default (unset or `code-first`); `BP_REVIEWER=classic` brings back the
+classic reviewer. Why: on T-95's wrong-change set code-first had precision
+100% / recall 40% against classic 80% / 27%, and in T-94's live party runs
+the classic reviewer rejected correct first versions 3 times (once 5/10 on
+pastel colours while the loop played and every demo check passed). T-54's
+baseline sweep predates this and measured the classic reviewer. A code-decided
 reject reads "Rejected by measurement before the reviewer looked: ..." and
 costs nothing; the next attempt's feedback lists every failed must and the
 notes (missed shoulds, soft look findings) separately.
@@ -290,10 +294,11 @@ records each calibration round in `docs/worker-eval-results.md`.
 
 Code-first verdict:
 
-- Wired but off by default (`BP_REVIEWER=code-first` turns it on).
-  Thresholds (12, 30, 0.25, 0.5) are first guesses from the fixtures until
-  calibration on real bundles; it becomes the default only after
-  precision and recall reach 0.85 there.
+- The default since Dec 19 (`BP_REVIEWER=classic` opts out) without the
+  planned re-judge calibration: the set and live evidence above showed the
+  classic reviewer is worse. Thresholds (12, 30, 0.25, 0.5) are still first
+  guesses from the fixtures; calibrate them on real bundles (target
+  precision and recall 0.85) when a re-judge runs.
 - Dominant colours ignore the smallest 10% of the frame, so a small neon
   accent never counts. That is on purpose.
 - Contact sheets (`source: "sheet"`) are not pixel-checked.

@@ -7,7 +7,7 @@
  * dry path (src/agents.ts DryPlayBuilder plus `harness run --fake`) is never
  * imported (tests/workers-real.test.ts walks the imports).
  *
- * The gates run the code-first reviewer when BP_REVIEWER asks for it (T-54c)
+ * The gates run the code-first reviewer (T-54c; default, BP_REVIEWER=classic opts out)
  * and always the mutant check (this task, item 9). The task text tells the
  * worker to write its input demo first (item 8), and every check carries its
  * evidence type (src/planlint.ts in the producer).
