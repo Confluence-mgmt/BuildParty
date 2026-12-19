@@ -664,16 +664,35 @@ worker-eval-test:
 # the hidden verifiers. Costs money (about $10 a sweep): run it from the
 # manual worker-eval workflow, never from `ci`. MODEL and EFFORT override the
 # worker's; MAX_USD stops starting tasks past that spend (default 15).
+#
+# T-95: TASKS=wrong-set runs no worker. It measures the REAL reviewers on
+# T-92's wrong-change set instead: export the set (verifier labels), the $0
+# replay with the classic reviewer's input recorded, then `set-judge` asks the
+# classic reviewer and the code-first judge about every attempt the code gates
+# accept, stopping at MAX_USD (default here 5). Results in OUT/summary.md and
+# the job log; the set folder is OUT, so the workflow uploads it.
 .PHONY: worker-eval
 worker-eval:
 	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
 	cd server/gates && npm ci --no-audit --no-fund --loglevel=error
 	cd server/engines && npm ci --no-audit --no-fund --loglevel=error
 	cd tools/worker-eval && npm ci --no-audit --no-fund --loglevel=error
+ifeq ($(TASKS),wrong-set)
+	cd tools/worker-eval && node bin/worker-eval.mjs wrong-set --out "$(abspath $(or $(OUT),build/worker-eval/run))" --jobs 2 || true
+	cd tools/worker-eval && node bin/worker-eval.mjs replay --run "$(abspath $(or $(OUT),build/worker-eval/run))" \
+	  --out "$(abspath build/gates-replay/set-judge)" --reviewer classic --judge pass --record --jobs 2
+	cd tools/worker-eval && node bin/worker-eval.mjs wrong-set-score --run "$(abspath $(or $(OUT),build/worker-eval/run))" \
+	  --replay "$(abspath build/gates-replay/set-judge)" || true
+	cp build/gates-replay/set-judge/set-summary.md "$(abspath $(or $(OUT),build/worker-eval/run))/summary.md"
+	cd tools/worker-eval && node bin/worker-eval.mjs set-judge --run "$(abspath $(or $(OUT),build/worker-eval/run))" \
+	  --replay "$(abspath build/gates-replay/set-judge)" --max-usd "$(or $(MAX_USD),5)" --summary "$(abspath $(or $(OUT),build/worker-eval/run))/summary.md"
+	cp build/gates-replay/set-judge/set-judge.json "$(abspath $(or $(OUT),build/worker-eval/run))/"
+else
 	cd tools/worker-eval && node bin/worker-eval.mjs run \
 	  $(if $(TASKS),--tasks "$(TASKS)") $(if $(MODEL),--model "$(MODEL)") \
 	  $(if $(EFFORT),--effort "$(EFFORT)") $(if $(LABEL),--label "$(LABEL)") \
 	  $(if $(MAX_USD),--max-usd "$(MAX_USD)") $(if $(OUT),--out "$(abspath $(OUT))")
+endif
 
 # Re-judge a sweep's stored evidence bundles with the current reviewer
 # prompt, no worker re-run (about $0.10 a bundle): make reviewer-rejudge RUN=build/worker-eval/<run>
