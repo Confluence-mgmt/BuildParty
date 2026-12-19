@@ -799,6 +799,23 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
     r.json().then((j: typeof meter) => (meter = j), () => undefined);
   });
   const usd = () => harnessRuns().reduce((a, r) => a + ((r as { usd?: number }).usd ?? 0), 0);
+  // T-96: with live models the party estimates a task at $1, so the plan is a "big job" that waits for the host's
+  // go-ahead on the usage card (Party panel, "Yes, go ahead"), as a real host would answer it. Ana says yes to each.
+  let answering = MODELS === "live";
+  const goAheads: string[] = [];
+  const answerer = (async () => {
+    while (answering) {
+      const yes = ana.page.getByRole("list", { name: "Waiting for your go-ahead" }).getByRole("button", { name: "Yes, go ahead" }).first();
+      if (await yes.isVisible().catch(() => false)) {
+        const what = (await yes.locator("xpath=ancestor::li[1]").getAttribute("aria-label").catch(() => null)) ?? "?";
+        if (await yes.click({ timeout: 5_000 }).then(() => true, () => false)) {
+          goAheads.push(`${what} at ${((Date.now() - started) / 60_000).toFixed(1)} min`);
+          console.log(`[world-e2e] Ana said yes to "${what}"`);
+        }
+      }
+      await new Promise((r) => setTimeout(r, 3_000));
+    }
+  })();
   try {
     await step(`run ${RUN_N}: a party pitches, votes, realizes and locks in a ${run.kit} game`, async () => {
       await ana.page.goto(BASE + "/");
@@ -933,6 +950,9 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
     result.error = (e as Error).message.split("\n").slice(0, 4).join(" | ").slice(0, 600);
     throw e;
   } finally {
+    answering = false;
+    await answerer;
+    if (goAheads.length) result.goAheads = goAheads;
     result.usd = Number(usd().toFixed(2));
     if (meter) result.meter = { spentUsd: meter.spentUsd, perAgent: Object.fromEntries((meter.perAgent ?? []).map((a) => [a.agent, a.usd])) };
     result.min = Number(((Date.now() - started) / 60_000).toFixed(1));
