@@ -1,0 +1,13 @@
+diff --git a/scripts/visuals.gd b/scripts/visuals.gd
+index 60df21c..f85ea93 100644
+--- a/scripts/visuals.gd
++++ b/scripts/visuals.gd
+@@ -20,7 +20,7 @@ const FLOOR_TEX := "res://art/tiles/plate_metal.png"
+ const PLATE_TEX := "res://art/tiles/floor_plate.png"           # goal: metal pressure plate (up)
+ const PLATE_PRESSED_TEX := "res://art/tiles/floor_plate_pressed.png"  # goal: plate pressed down
+ const DOOR_TEX := "res://art/tiles/door_wood.png"      # wooden door panel (sits on each door half)
+-const WALL_TEX := "res://art/tiles/wall_metal.png"
++const WALL_TEX := "res://art/tiles/plate_metal.png"
+ const CRATE_TEX := "res://art/tiles/crate_wood.png"
+ 
+ ## 4-direction character sprite sheets (art/sprites/). Both have real alpha.

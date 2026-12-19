@@ -12,6 +12,7 @@ import type { GateInput, GateReport, GateRunner, HarnessResult } from "../../../
 import { GatePipeline } from "../../../server/gates/src/pipeline.ts";
 import { ClaudeReviewer } from "../../../server/gates/src/reviewer.ts";
 import type { Reviewer, ReviewerInput } from "../../../server/gates/src/types.ts";
+import { DemoSchema } from "../../../server/gates/src/demo.ts";
 import { loadBundle } from "../../../server/gates/src/rejudge.ts";
 import { ClaudeJudge as CodeFirstJudge, decide, type Judge as CodeFirstJudgeT } from "../../../server/gates/src/verdict.ts";
 import { REPO_ROOT } from "./paths.ts";
@@ -21,6 +22,8 @@ export { ClaudeReviewer, runHarness, verdictPasses };
 export { CodeFirstJudge, decide, loadBundle };
 export type { CodeFirstJudgeT };
 export type { GateReport, HarnessResult, Reviewer, ReviewerInput };
+// T-92: stored attempts' demos are checked against the gates' own schema.
+export { DemoSchema };
 
 /** Where an attempt's evidence bundle lives: next to its gates folder. */
 export const bundleDirOf = (gatesOutDir: string) => join(dirname(gatesOutDir), "bundle");

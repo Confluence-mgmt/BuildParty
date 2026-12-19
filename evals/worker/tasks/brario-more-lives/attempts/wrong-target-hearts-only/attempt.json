@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-target",
+  "note": "Shows 5 hearts, but the game still starts with 3 lives."
+}

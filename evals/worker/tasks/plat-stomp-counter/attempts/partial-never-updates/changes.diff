@@ -1,0 +1,21 @@
+diff --git a/kit/hud.gd b/kit/hud.gd
+index 6ecab5c..c2e06ea 100644
+--- a/kit/hud.gd
++++ b/kit/hud.gd
+@@ -19,6 +19,7 @@ func _ready() -> void:
+ 	stomps.add_theme_font_size_override(&"font_size", 16)
+ 	stomps.add_theme_color_override(&"font_outline_color", Color(0.1, 0.1, 0.15))
+ 	stomps.add_theme_constant_override(&"outline_size", 4)
++	stomps.text = "Stomps: 0"
+ 	$Margin/Rows.add_child(stomps)
+ 
+ 
+@@ -31,7 +32,7 @@ func show_player(p: Node, note: String, players: int) -> void:
+ 
+ 
+ ## Critters stomped so far (dead critters in the level).
+-func _process(_delta: float) -> void:
++func _count_stomps() -> void:
+ 	var n := 0
+ 	for c in get_tree().get_nodes_in_group(&"enemy"):
+ 		if c.get("dead") == true:

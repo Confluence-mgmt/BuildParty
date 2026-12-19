@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": false,
+  "flaw": "wrong-target",
+  "note": "Halves the real-time chase speed (MOVE_SPEED) instead of the turn-based step rate the level uses.",
+  "demo_from": "reference"
+}

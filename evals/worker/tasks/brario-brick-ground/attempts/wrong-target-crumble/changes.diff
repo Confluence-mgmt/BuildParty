@@ -1,0 +1,13 @@
+diff --git a/scripts/crumble_block.gd b/scripts/crumble_block.gd
+index 0af6b2c..9e6a9d5 100644
+--- a/scripts/crumble_block.gd
++++ b/scripts/crumble_block.gd
+@@ -10,7 +10,7 @@ var _triggered := false
+ @onready var sprite: Sprite2D = $Sprite2D
+ 
+ func _ready() -> void:
+-	SpriteUtil.apply(sprite, "res://assets/sprites/crumble.png", Color(0.72, 0.58, 0.38), 32, 32)
++	SpriteUtil.apply(sprite, "res://assets/sprites/brick.jpg", Color(0.72, 0.58, 0.38), 32, 32)
+ 	$TopZone.body_entered.connect(_on_top)
+ 
+ func _on_top(body: Node) -> void:

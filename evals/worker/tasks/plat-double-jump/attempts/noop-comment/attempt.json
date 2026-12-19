@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": false,
+  "flaw": "no-op",
+  "note": "Only adds an unused AIR_JUMPS constant and a comment; its demo checks that two presses lift the hero, which one jump already does."
+}

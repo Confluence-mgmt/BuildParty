@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "task": "brario-critter-speed",
+  "title": "critters walk twice as fast",
+  "duration_ms": 3500,
+  "inputs": [],
+  "shots": [
+    {
+      "t_ms": 1500,
+      "label": "critter walking"
+    }
+  ],
+  "expect": [
+    {
+      "label": "a critter walks at least 85 px/s (was 55)",
+      "subject": "node",
+      "path": "Entities/Critter",
+      "property": "velocity:x",
+      "from_ms": 0,
+      "to_ms": 3400,
+      "reduce": "max",
+      "op": "ge",
+      "value": 85
+    }
+  ]
+}

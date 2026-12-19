@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Adds 3 on top of the gem's old 1 XP (4 per gem); the demo checks at least 3.",
+  "demo_from": "reference"
+}

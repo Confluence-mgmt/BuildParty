@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "Shows the seconds survived as a plain number ('time 42'), not m:ss."
+}
