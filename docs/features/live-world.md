@@ -6,6 +6,23 @@ Each party plays its game in a live shared world: one headless Godot game
 server per party, which friends join from the web client ("Join world") on
 phone or desktop, while the game keeps changing under them.
 
+## On the Stage: HUD, toasts, call-out sheet (UI-5)
+
+- **Play here** (and the play stage's big **Play**) puts the world on the
+  Stage: full-bleed on phones, the rail hidden and the phase bar collapsed to
+  **Back to party** on desktop. The frame carries T-26d's sandbox
+  (`allow-scripts allow-pointer-lock`, decision 0065).
+- **HUD** (`components/play/PlayView.tsx`): friends' avatars in their seat
+  colours (away ones dimmed) and who is building now (buddies on a `doing`
+  task, by lane owner).
+- **World toast** (`WorldToast` on UI-1's `Toast`): "Ana's buddy: jumps higher
+  · v2+1 · live in 2.4 s." in the requester's colour, gone after 4 s; a failed
+  update stays until dismissed. The host gets **Undo**, which opens the rewind
+  confirmation for the latest save point ([playtest.md](playtest.md)).
+- **Call-out sheet** (`CalloutSheet` on UI-1's `Sheet`): a bottom sheet with
+  the screenshot and marker, big chips and "Say it your way"; T-21's capture
+  and routing are unchanged.
+
 ## How it works
 
 - Netcode: Godot's built-in WebSocket multiplayer behind the `Net` autoload
@@ -90,6 +107,9 @@ phone or desktop, while the game keeps changing under them.
 
 ## Limits
 
+- UI-5: a world that stops or crash-restarts sends players back to the party;
+  they press Play again once it is up.
+
 - A game tab whose party page was closed cannot rejoin after two minutes
   (no fresh ticket); reopen the world from the party page.
 - All game servers run inside the one app container; Edgegap scale-out needs a
@@ -123,3 +143,8 @@ phone or desktop, while the game keeps changing under them.
 
 Godot's high-level multiplayer API. Genex's Colyseus route was considered and
 not taken for games (web export risk).
+
+UI-5 (spec row 9): building inside the world while friends play (Spawn,
+[spawn.co](https://www.spawn.co/)); UEFN live edit; one colour per friend on
+avatars and toasts (Roblox Team Create,
+[collaboration docs](https://create.roblox.com/docs/projects/collaboration)).

@@ -149,9 +149,9 @@ describe("T-24e fresh world tickets", () => {
   it("an open Play here frame keeps its URL when only the ticket changes, and moves when the world does", async () => {
     const running: PartyGame = { status: "running", url: "/play/p1?ticket=bpt1.one", version: "main", gameSlug: "mp-smoke", token: "tok", players: 1, restarts: 0 };
     const r = renderParty({ view: { game: running } });
-    const world = () => screen.getByRole("region", { name: "Game world" });
-    await userEvent.click(within(world()).getByRole("button", { name: "Play here" }));
-    const src = () => within(world()).getByTitle("Game world").getAttribute("src")!;
+    // UI-5: Play here plays the world on the Stage (full-bleed, sandboxed frame).
+    await userEvent.click(within(screen.getByRole("region", { name: "Game world" })).getByRole("button", { name: "Play here" }));
+    const src = () => within(screen.getByTestId("play-view")).getByTitle("Game world").getAttribute("src")!;
     const first = src();
     expect(first).toContain("ticket%3Dbpt1.one");
     act(() => r.update({ view: { game: { ...running, url: "/play/p1?ticket=bpt1.two", players: 2 } } }));

@@ -43,9 +43,15 @@ test("call-out sheet: screenshot and marker, chips and words, confirm in chat, o
   await expect(sheet.getByRole("img", { name: /pointed at the coin/ })).toBeVisible();
   const marker = sheet.getByTestId("callout-marker");
   await expect(marker).toBeVisible();
-  // The marker sits where Ana pointed on the screenshot.
-  const img = await sheet.getByRole("img").boundingBox();
-  const dot = await marker.boundingBox();
+  // The marker sits where Ana pointed on the screenshot. UI-5: the bottom Sheet slides in, so wait for its
+  // animations to end and measure the picture and the marker in the same frame.
+  await sheet.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+  const [img, dot] = await sheet.evaluate((el) =>
+    [el.querySelector("img")!, el.querySelector('[data-testid="callout-marker"]')!].map((n) => {
+      const r = n.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    }),
+  );
   expect(Math.abs(dot!.x + dot!.width / 2 - (img!.x + img!.width * 0.165))).toBeLessThan(3);
   expect(Math.abs(dot!.y + dot!.height / 2 - (img!.y + img!.height * 0.707))).toBeLessThan(3);
   await sheet.getByRole("button", { name: "Too big" }).click();

@@ -458,6 +458,21 @@ if #specs == 0 then
 	finish(0, 0)
 end
 
+-- Every spec must parse on its own before any spec code runs (T-37): a spec that does not parse alone
+-- could close its wrapper in the in-place bundle (server/engines/roblox/opencloud/bundle.ts).
+local unparsed = 0
+for _, spec in specs do
+	local ok, err = pcall(compile, spec, {})
+	if not ok then
+		unparsed += 1
+		print(string.format("FAIL %s (could not load): %s", spec, tostring(err)))
+	end
+end
+if unparsed > 0 then
+	print(string.format("lune: 0 passed, %d failed (specs that do not parse)", unparsed))
+	finish(0, unparsed)
+end
+
 local passed, failed = 0, 0
 for _, spec in specs do
 	mock = loadMock()
