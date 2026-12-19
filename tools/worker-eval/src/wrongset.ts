@@ -183,6 +183,20 @@ export function scoreSet(manifest: SetManifest, rows: Pick<ReplayRow, "task" | "
   return s;
 }
 
+/**
+ * T-95: the acceptance rule for every gate change (decision 0092, research
+ * change 2), executable: every correct attempt gets through (recall 100%) and
+ * at least 95% of accepted attempts are correct. Null-safe: no attempts never passes.
+ */
+export const BAR = { recall: 1, precision: 0.95 } as const;
+export function barProblems(s: Pick<SetScore, "gates" | "notReplayed">): string[] {
+  const p: string[] = [];
+  if (s.gates.recall === null || s.gates.recall < BAR.recall) p.push(`recall ${pct(s.gates.recall)} (bar 100%: every correct change must pass)`);
+  if (s.gates.precision === null || s.gates.precision < BAR.precision) p.push(`precision ${pct(s.gates.precision)} (bar 95%)`);
+  if (s.notReplayed.length) p.push(`${s.notReplayed.length} attempt(s) not replayed`);
+  return p;
+}
+
 const pct = (x: number | null) => (x === null ? "n/a" : `${Math.round(x * 100)}%`);
 const counts = (m: Record<string, number>) => Object.entries(m).map(([k, n]) => `${k} ${n}`).join(", ") || "none";
 
@@ -206,7 +220,7 @@ export function setSummary(s: SetScore, title = "Wrong-change set: gates vs the 
   ].join("\n");
 }
 
-export function scoreSetRun(o: { run: string; replay: string; log?: (l: string) => void }): number {
+export function scoreSetRun(o: { run: string; replay: string; bar?: boolean; log?: (l: string) => void }): number {
   const log = o.log ?? ((l: string) => console.log(l));
   const mf = join(o.run, MANIFEST);
   const rf = join(o.replay, "replay.json");
@@ -221,5 +235,10 @@ export function scoreSetRun(o: { run: string; replay: string; log?: (l: string) 
   writeFileSync(join(o.replay, "set-summary.md"), md);
   writeFileSync(join(o.replay, "set-score.json"), JSON.stringify(s, null, 2) + "\n");
   log(md);
+  if (o.bar) {
+    const p = barProblems(s);
+    log(p.length ? `BAR FAILED: ${p.join("; ")}.` : "BAR MET: recall 100%, precision at least 95%.");
+    if (p.length) return 1;
+  }
   return manifest.labelMismatches.length || s.notReplayed.length ? 1 : 0;
 }

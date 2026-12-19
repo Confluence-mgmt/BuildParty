@@ -730,6 +730,9 @@ gates-replay:
 # writes it as a sweep folder, replays it with T-93's gates-replay, then scores
 # precision / recall and catches per flaw kind (set-summary.md). Real Godot,
 # about 45 min with JOBS=2. TASKS, REPEAT, JUDGE, REVIEWER, JOBS as above.
+# BAR=1 (T-95) makes it the acceptance test for a gate change: it fails
+# unless recall is 100% and precision at least 95% (decision 0095).
+# Each task's contract.json (T-95, the plan's checks) goes to the gates.
 .PHONY: gates-replay-set
 gates-replay-set:
 	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
@@ -740,4 +743,4 @@ gates-replay-set:
 	  $(if $(TASKS),--tasks "$(TASKS)") $(if $(JOBS),--jobs "$(JOBS)")
 	$(MAKE) gates-replay RUN=build/gates-replay/set OUT=$(or $(OUT),build/gates-replay/set-out)
 	cd tools/worker-eval && node bin/worker-eval.mjs wrong-set-score --run "$(abspath build/gates-replay/set)" \
-	  --replay "$(abspath $(or $(OUT),build/gates-replay/set-out))"
+	  --replay "$(abspath $(or $(OUT),build/gates-replay/set-out))" $(if $(BAR),--bar)

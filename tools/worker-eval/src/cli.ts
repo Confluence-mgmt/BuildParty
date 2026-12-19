@@ -10,7 +10,8 @@
 //                                          T-93: re-run the current gates on a sweep's stored attempts, $0
 //   wrong-set --out <dir> [--tasks a,b] [--jobs n]   T-92: the stored right and wrong attempts, labelled by
 //                                          the verifiers, as a sweep folder `replay` can re-gate ($0)
-//   wrong-set-score --run <set dir> --replay <replay dir>   T-92: precision / recall and catches per flaw
+//   wrong-set-score --run <set dir> --replay <replay dir> [--bar]   T-92: precision / recall and catches per flaw;
+//                                          --bar (T-95) fails unless recall 100% and precision >= 95%
 //   contract-check [--tasks a,b] [--jobs n]  T-95: each contract.json fails on the base game, passes on the reference
 //   set-judge --run <set dir> --replay <replay dir> [--max-usd 5]   T-95: the real reviewers on a
 //                                          `replay --reviewer classic --record` of the set (paid)
@@ -122,10 +123,10 @@ export async function main(argv: string[]): Promise<number> {
     case "wrong-set-score": {
       const { scoreSetRun } = await import("./wrongset.ts");
       if (!values.run || !values.replay) {
-        process.stderr.write("usage: worker-eval wrong-set-score --run <set dir> --replay <replay dir>\n");
+        process.stderr.write("usage: worker-eval wrong-set-score --run <set dir> --replay <replay dir> [--bar]\n");
         return 2;
       }
-      return scoreSetRun({ run: resolve(values.run), replay: resolve(values.replay) });
+      return scoreSetRun({ run: resolve(values.run), replay: resolve(values.replay), bar: values.bar === true });
     }
     default:
       process.stderr.write(USAGE);
