@@ -26,3 +26,31 @@ test("a silent failure is called out as having no output", () => {
   const r = probeUserns(() => ({ status: 1, stderr: "" }), 1);
   assert.match(r.detail, /probe exited 1 with no output/);
 });
+
+// T-47b: live run 2's real cause (run 50427840210 printed it): the jail's read-only
+// remount of / looked "/" up in the host's /etc/fstab ("UUID=... /" on GitHub's
+// runners) and failed with "can't find UUID". Reproduced here with a fake fstab
+// bound over /etc in a throwaway mount namespace.
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DEFAULT_LIMITS, jailArgv, jailEnv, type JailPlan } from "../src/core.ts";
+
+const nsOk = spawnSync("unshare", ["--user", "--map-root-user", "--mount", "true"]).status === 0;
+
+test("the jail starts on a machine whose fstab names / by UUID", { skip: nsOk ? false : "no user namespaces here" }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "bp-fstab-"));
+  // A stand-in /etc holding only the fstab (a bind over the file alone would be a locked submount the jail can't rebind).
+  const etc = join(dir, "etc");
+  mkdirSync(etc);
+  const fstab = join(etc, "fstab");
+  writeFileSync(fstab, "UUID=fb1368d1-1ef7-4756-a6e1-71d2301462ee / ext4 defaults 0 1\n");
+  const root = mkdtempSync(join(tmpdir(), "bp-jail-probe-"));
+  const plan: JailPlan = { kind: "import", cmd: "/bin/true", args: [], cwd: "/tmp", binds: [], noNetwork: true, limits: DEFAULT_LIMITS.import };
+  const argv = jailArgv(plan, { root, cred: "-", userns: true });
+  const q = (a: string) => `'${a.replace(/'/g, "'\\''")}'`;
+  const script = `mount --bind ${q(etc)} /etc && exec ${argv.map(q).join(" ")}`;
+  const r = spawnSync("unshare", ["--user", "--map-root-user", "--mount", "bash", "-c", script], { encoding: "utf8", env: jailEnv({}), timeout: 30_000 });
+  assert.equal(r.status, 0, r.stderr);
+});

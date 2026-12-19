@@ -30,7 +30,7 @@ Product truth: 0 live idea-to-play changes landed. Three measured causes:
 2. The worker tools use the same Godot binary and isolation setting as the
    gates' checks (`toolEngine`).
 3. The userns probe returns its own error text (shown in the refusal) and
-   retries once.
+   retries once. jail.sh remounts ignore the host fstab (the cause it found).
 4. Demo replayer: flags compare as 1/0; a point check whose node is not there
    yet retries for 1 s; range checks skip frames without the node.
 5. Demos as evidence (`demoEvidence`, on in the eval and the party's real

@@ -45,6 +45,9 @@ case "$root" in /*) ;; *) fail "root must be absolute" ;; esac
 [ "$(id -u)" = 0 ] || fail "must run as the namespace's root"
 
 # Flags a remount must keep (a user namespace locks them) plus nosuid,nodev.
+# T-47b: every remount passes -T "$nofstab" (an empty fstab), as confine.sh does:
+# otherwise mount(8) looks the mount point up in the host's /etc/fstab, and a
+# runner whose fstab names / by UUID fails the read-only root ("can't find UUID").
 flags_of() {
   local o keep="nosuid,nodev"
   for o in $(findmnt -rno VFS-OPTIONS -M "$1" | tr ',' ' '); do
@@ -57,15 +60,18 @@ bind() { # bind <ro|rw> <host path> <target>
   local f
   f=$(flags_of "$3")
   if [ "$1" = ro ]; then
-    mount -o "remount,bind,ro,$f" -- "$3" || fail "read-only $2"
+    mount -T "$nofstab" -o "remount,bind,ro,$f" -- "$3" || fail "read-only $2"
   else
-    mount -o "remount,bind,$f" -- "$3" || fail "nosuid $2"
+    mount -T "$nofstab" -o "remount,bind,$f" -- "$3" || fail "nosuid $2"
   fi
 }
 
 mount --make-rprivate / || fail "make-rprivate"
 mkdir -p -- "$root"
 mount -t tmpfs -o mode=755,nosuid,nodev,size=8m tmpfs "$root" || fail "tmpfs root"
+# The empty fstab for remounts (above): on the new root's tmpfs, so it is /.bp-nofstab after pivot_root.
+nofstab="$root/.bp-nofstab"
+: > "$nofstab" || fail "empty fstab"
 
 # The system, read-only. Merged-/usr links stay links.
 for d in /usr /bin /sbin /lib /lib32 /lib64 /libx32 /etc; do
@@ -134,7 +140,7 @@ mount -t proc -o nosuid,nodev,noexec proc "$root/proc" || fail "mount /proc"
 # (userns mode) a run could otherwise write some of them, e.g. its hostname.
 for p in "$root/proc/sys" "$root/proc/sysrq-trigger"; do
   [ -e "$p" ] || continue
-  mount --bind "$p" "$p" && mount -o remount,bind,ro,nosuid,nodev,noexec "$p" || fail "read-only ${p#"$root"}"
+  mount --bind "$p" "$p" && mount -T "$nofstab" -o remount,bind,ro,nosuid,nodev,noexec "$p" || fail "read-only ${p#"$root"}"
 done
 
 # PID 1 of the namespace is a small init (already unprivileged): the kernel
@@ -168,10 +174,11 @@ if pivot_root . .old 2>/dev/null; then
   cd /
   umount -l /.old || fail "detach the old root"
   rmdir /.old
-  mount -o remount,ro,nosuid,nodev / || fail "read-only root"
+  nofstab=/.bp-nofstab
+  mount -T "$nofstab" -o remount,ro,nosuid,nodev / || fail "read-only root"
   exec bash -c "$inside" bp-inside "$cwd" "${final[@]}"
 fi
 rmdir .old
 cd /
-mount -o remount,ro,nosuid,nodev "$root" || fail "read-only root"
+mount -T "$nofstab" -o remount,ro,nosuid,nodev "$root" || fail "read-only root"
 exec chroot "$root" bash -c "$inside" bp-inside "$cwd" "${final[@]}"

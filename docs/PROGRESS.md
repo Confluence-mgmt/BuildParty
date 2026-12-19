@@ -3222,7 +3222,12 @@ T-54e's PR; PR 93 is superseded by it.
   Godot binary (`toolEngine`). Verified on real Godot locally with GODOT
   unset: the old engine fails the preflight ("no engine binary"), the new one passes.
 - `infra_error` in SelfCheck; $0 tools preflight in `worker-eval run` (exit 70).
-- userns probe says why it failed and retries once (T-47 live run 2's refusal).
+- userns probe says why it failed and retries once. The $0 diagnostic run
+  50427840210 then printed T-47's real cause: `mount: /: can't find UUID=...`.
+  jail.sh's read-only remount looked `/` up in the runner's /etc/fstab.
+  Every jail.sh remount now passes `-T` with an empty fstab (confine.sh
+  already did). The test binds a UUID fstab over /etc; it failed on the old
+  jail.sh with that exact error.
 - Demo replayer: flags as 1/0, late nodes (real-Godot test, failed before the fix).
 - `demoEvidence` on in the eval and the party's real workers.
 
