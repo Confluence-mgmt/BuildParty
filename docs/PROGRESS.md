@@ -2617,9 +2617,11 @@ Screenshots: [lobby on a phone](screenshots/T-46/02-lobby-ana-phone.png), [game 
 - When T-38 lands: in `m5-group.test.ts` (or a browser step) let two friends
   pick Roblox in realize, then check the gallery's engine label and that a
   remix keeps `engine: "roblox"`.
-- When T-44 lands: the preflight step looks for `server/ops/src/cli.ts` or
-  `tools/ops/preflight.mjs`; point it at T-44's real entry point if it is
-  elsewhere, and drop the pending branch.
+- T-44 (PR 137): the preflight step runs `deploy/ops preflight --base <server>
+  --json` as soon as `deploy/ops` is on main (no FAIL; every SKIP names a
+  missing key or Mike-only setting). Checked locally with PR 137's files:
+  8 pass, 3 skip (R2 keys, ADMIN_ACCOUNT_IDS, ANTHROPIC_API_KEY). The e2e
+  server runs with backups on (preflight fails `BACKUP_EVERY_MINUTES=0`).
 - Seen here before T-37 (PR 101) merged: on a host with user namespaces the
   worker jail did not show `tools/roblox` or the Roblox tools ("check.sh: No
   such file or directory"); PR 101's read-only binds fix it, and this test

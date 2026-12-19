@@ -809,6 +809,7 @@ jobs:
             app/web/test-results/m5-e2e/metrics.txt
             app/web/test-results/m5-e2e/sentry-envelope.txt
             app/web/test-results/m5-e2e/app_build.vdf
+            app/web/test-results/m5-e2e/preflight.json
           if-no-files-found: warn
 
   # T-54: the worker eval suite's hidden verifiers, dry (no models): each must

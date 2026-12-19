@@ -90,8 +90,9 @@ function serverEnv(): NodeJS.ProcessEnv {
     SENTRY_DSN: `http://m5publickey@127.0.0.1:${sentryPort}/4242`,
     SENTRY_ENVIRONMENT: "m5-e2e",
     BACKUP_DIR: backups,
-    // The drill takes its backup by hand, mid-session (the schedule's own test is T-40's drill).
-    BACKUP_EVERY_MINUTES: "0",
+    // Backups on, as in production (preflight checks it); the hourly schedule does not fire in
+    // this run, so the drill takes its backup by hand, mid-session, and restores that one by id.
+    BACKUP_EVERY_MINUTES: "60",
     BP_GAME_HOST: "local",
     BP_GAME_PORTS: process.env.BP_M5_GAME_PORTS ?? "9380-9389",
     BP_GAME_MEMORY_MB: "0",
@@ -448,19 +449,22 @@ test("M5: a Godot group ships for desktop and Steam; backups, metrics, errors, l
   });
 
   await test.step("ops preflight: passes, or skips only the key-gated items", async () => {
-    const cli = [join(REPO, "server/ops/src/cli.ts"), join(REPO, "tools/ops/preflight.mjs")].find((f) => existsSync(f));
-    if (!cli) {
-      // Pending only while T-44 is not on main: once the Makefile has a preflight target, a missing entry point here fails.
-      expect(readFileSync(join(REPO, "Makefile"), "utf8"), "the Makefile has a preflight but this step found no `ops preflight` entry point: point it there").not.toMatch(/^[\w-]*preflight[\w-]*:/m);
-      // Pending, not passed: T-44 (launch readiness) adds `ops preflight`; this step runs it once it is on main.
+    // T-44's operator command (deploy/ops, the image's /app/deploy/ops). Pending, never passed, until it is on main.
+    const ops = join(REPO, "deploy/ops");
+    if (!existsSync(ops)) {
+      expect(existsSync(join(REPO, "server/app/src/preflight.ts")), "preflight.ts exists but deploy/ops does not: point this step at T-44's entry point").toBe(false);
       results.push({ step: "ops preflight", status: "pending", detail: "T-44 not on main yet" });
       test.info().annotations.push({ type: "pending", description: "ops preflight: T-44 not on main yet" });
       return;
     }
-    const r = run(process.execPath, ["--import", "tsx", cli, "preflight"], REPO);
+    const r = run("sh", [ops, "preflight", "--base", BASE, "--json"], REPO);
+    const report = JSON.parse(r.out.slice(r.out.indexOf("{"))) as { ok: boolean; checks: { id: string; status: string; detail: string }[] };
+    writeFileSync(join(OUT, "preflight.json"), JSON.stringify(report, null, 2));
+    expect(report.checks.filter((c) => c.status === "fail"), "no preflight check fails").toEqual([]);
+    for (const c of report.checks.filter((x) => x.status === "skip")) expect(c.detail, `${c.id} skips only for a missing key or Mike-only setting`).toMatch(/\bkeys?\b|\bno [A-Z][A-Z0-9_]{2,}/);
+    expect(report.ok).toBe(true);
     expect(r.code, r.out).toBe(0);
-    for (const line of r.out.split("\n").filter((l) => /\bSKIP\b/.test(l))) expect(line, "only key-gated items skip").toMatch(/key|secret|token|not set/i);
-    results.push({ step: "ops preflight", status: "passed" });
+    results.push({ step: "ops preflight", status: "passed", detail: report.checks.map((c) => `${c.id}:${c.status}`).join(" ") });
   });
 
   writeFileSync(join(OUT, "zips.json"), JSON.stringify(zips, null, 2));
