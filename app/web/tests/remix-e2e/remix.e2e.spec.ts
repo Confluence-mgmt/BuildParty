@@ -31,6 +31,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test, type Browser, type BrowserContext, type CDPSession, type Frame, type Page } from "@playwright/test";
 
+/** Realize votes: most questions are the "Group vote"; the art style is UI-3's hidden style vote ("Pick a look"). */
+const REALIZE_VOTE = /^(Group vote|Pick a look)$/;
+const REALIZE_PICK_A = /^(Vote a|Pick style a): /;
+
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
 const OUT = resolve("test-results/remix-e2e");
@@ -251,19 +255,19 @@ async function realizeAndApprove(people: Person[]) {
   for (const p of people) await expect(p.page.getByTestId("phase-banner")).toContainText("Realize together", { timeout: 60_000 });
   for (let i = 0; i < 12; i++) {
     await tab(host, "Board");
-    const vote = host.page.getByRole("region", { name: "Group vote" });
+    const vote = host.page.getByRole("region", { name: REALIZE_VOTE });
     const approve = host.page.getByRole("region", { name: /Lock in the plan/ });
     await expect(vote.or(approve)).toBeVisible({ timeout: 60_000 });
     if (await approve.isVisible()) break;
     const question = (await vote.locator(".question").innerText()).trim();
     for (const p of people) {
       await tab(p, "Board");
-      const v = p.page.getByRole("region", { name: "Group vote" });
-      if (!(await v.isVisible())) continue;
-      if ((await v.locator(".question").innerText()).trim() !== question) continue;
-      await v.getByRole("button", { name: /^Vote a: / }).click();
+      // Wait for this friend's page to reach the same question: the host's page can be one patch ahead.
+      const v = p.page.getByRole("region", { name: REALIZE_VOTE }).filter({ has: p.page.locator(".question", { hasText: question }) });
+      if (!(await v.waitFor({ timeout: 15_000 }).then(() => true, () => false))) continue;
+      await v.getByRole("button", { name: REALIZE_PICK_A }).click();
     }
-    await expect(host.page.getByRole("region", { name: "Group vote" }).locator(".question").filter({ hasText: question })).toHaveCount(0, { timeout: 30_000 });
+    await expect(host.page.getByRole("region", { name: REALIZE_VOTE }).locator(".question").filter({ hasText: question })).toHaveCount(0, { timeout: 30_000 });
   }
   await shot(host, "plan");
   // UI-4 ready-check: the friends are in, the host locks it in.
@@ -426,9 +430,9 @@ test("two groups: publish, discover, remix, change live, republish, credit, expo
     await pitch(ana, "A co-op platformer where we jump across glowing mushroom caves and stomp critters");
     await pitch(ben, "A platformer race where we jump over spikes and collect coins together");
     await expect(ana.page.getByTestId("phase-banner")).toContainText("Vote for the game", { timeout: 60_000 });
-    const merged = ana.page.locator("article.card-merged").first();
+    const merged = ana.page.locator('[data-testid="card"][data-kind="merged"]').first();
     const mergedId = await merged.getAttribute("data-card-id");
-    for (const p of [ana, ben]) await p.page.locator(`article[data-card-id="${mergedId}"]`).getByRole("button", { name: /^Vote up / }).click();
+    for (const p of [ana, ben]) await p.page.locator(`[data-card-id="${mergedId}"]`).getByTestId("vote-up").click();
     await realizeAndApprove([ana, ben]);
     expect(readFileSync(join(e2eDir, "kits.txt"), "utf8").trim(), "group A's game starts from the multiplayer platformer kit").toBe("mp-platformer");
     // The play link is the real Godot web export now, not the dry page.

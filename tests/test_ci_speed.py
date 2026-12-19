@@ -18,7 +18,7 @@ CI = WF / "ci.yml"
 SCRIPTS = ROOT / "scripts" / "ci"
 
 GAME_JOBS = ("godot-import", "godot-test", "web-export", "screenshot", "check-local")
-HEAVY_JOBS = ("image", "party-e2e", "world-e2e", "remix-e2e")
+HEAVY_JOBS = ("image", "party-e2e", "world-e2e", "remix-e2e", "m5-e2e")
 
 
 def job_block(text: str, job: str) -> str:
@@ -55,7 +55,7 @@ def gate(needs: dict, flags: dict[str, str]) -> subprocess.CompletedProcess:
 
 
 # Always run (never skippable), but still wait for the cheap jobs.
-OTHER_JOBS = ("test", "roblox", "desktop-export", "worker-eval")
+OTHER_JOBS = ("test", "persona", "roblox", "desktop-export", "worker-eval")
 ALL_JOBS = ("docs", "lint", "games") + OTHER_JOBS + GAME_JOBS + HEAVY_JOBS
 
 
@@ -131,14 +131,14 @@ class CacheTest(unittest.TestCase):
     def test_npm_cache_on_node_jobs(self) -> None:
         # test keeps the runner's own Node (no setup-node), so it caches ~/.npm directly.
         self.assertIn("path: ~/.npm", job_block(self.text, "test"))
-        for job in ("party-e2e", "world-e2e", "remix-e2e"):
+        for job in ("party-e2e", "world-e2e", "remix-e2e", "m5-e2e"):
             with self.subTest(job=job):
                 block = job_block(self.text, job)
                 self.assertIn("cache: npm", block)
                 self.assertIn("cache-dependency-path: '**/package-lock.json'", block)
 
     def test_playwright_browsers_cached(self) -> None:
-        for job in ("test", "party-e2e", "world-e2e", "remix-e2e"):
+        for job in ("test", "party-e2e", "world-e2e", "remix-e2e", "m5-e2e"):
             with self.subTest(job=job):
                 self.assertIn("~/.cache/ms-playwright", job_block(self.text, job))
 
@@ -148,7 +148,7 @@ class CacheTest(unittest.TestCase):
         self.assertIn("cache-to: type=gha", block)
 
     def test_godot_cached_on_godot_jobs(self) -> None:
-        for job in ("test",) + GAME_JOBS + ("world-e2e", "remix-e2e"):
+        for job in ("test",) + GAME_JOBS + ("world-e2e", "remix-e2e", "m5-e2e"):
             with self.subTest(job=job):
                 self.assertIn("~/.cache/buildparty/godot", job_block(self.text, job))
 

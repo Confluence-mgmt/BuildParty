@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client, type Room } from "@colyseus/sdk";
-import { ServerMessage, type BoardState, type PartyGame, type WorldReload } from "@buildparty/protocol";
+import { ServerMessage, type BoardState, type PartyGame, type Session, type WorldReload } from "@buildparty/protocol";
 import { applyPatch } from "../src/patch.ts";
 import { loadConfig, type Config } from "../src/config.ts";
 
@@ -57,6 +57,10 @@ export class Friend {
   world: WorldReload[] = [];
   /** T-22: the party's game world, newest. */
   game?: PartyGame | null;
+  /** UI-3: every state message as it came (to check what a patch carries). */
+  states: unknown[] = [];
+  /** UI-3: the newest session message's session. */
+  session?: Session;
 
   private constructor(readonly room: Room) {}
 
@@ -81,7 +85,9 @@ export class Friend {
     });
     room.onMessage("notice", (m: Notice) => f.notices.push(m));
     room.onMessage("buddy-say", (m: { memberId: string; text: string }) => f.buddy.push(m));
+    room.onMessage("session", (m: { session: Session }) => (f.session = m.session));
     room.onMessage("state", (m: { seq: number; full?: BoardState; patch?: never[] }) => {
+      f.states.push(m);
       if (m.full) {
         f.board = m.full;
         f.seq = m.seq;

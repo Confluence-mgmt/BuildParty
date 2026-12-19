@@ -13,7 +13,7 @@ import sys
 SKIPPABLE = {
     "godot-import": "godot", "godot-test": "godot", "web-export": "godot",
     "screenshot": "godot", "check-local": "godot",
-    "image": "heavy", "party-e2e": "heavy", "world-e2e": "heavy", "remix-e2e": "heavy",
+    "image": "heavy", "party-e2e": "heavy", "world-e2e": "heavy", "remix-e2e": "heavy", "m5-e2e": "heavy",
 }
 
 

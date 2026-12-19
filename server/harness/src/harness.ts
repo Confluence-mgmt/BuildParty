@@ -209,7 +209,7 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
         if (plan.acceptance.length === 0) throw new Error(`every lead criterion needed the run log or tests (dropped: ${dropped.join(" / ")})`);
       }
     }
-    log(`[lead] ${plan.summary} | acceptance: ${plan.acceptance.join(" / ")}`);
+    log(`[lead] ${plan.summary} | acceptance: ${plan.acceptance.join(" / ")}${plan.role ? ` | role: ${plan.role}` : ""}`);
     if (plan.acceptance.length === 0) throw new Error("lead returned no acceptance criteria");
 
     // T-95: the plan's contract, written now (before any worker) unless the caller gave one.

@@ -35,6 +35,9 @@ const ACTIONS = {
   releaseClaims: board.releaseClaims,
   pushStatus: board.pushStatus,
   setGameSlug: board.setGameSlug,
+  /** UI-3: the Director opens and (on its timer) ends hidden, timed votes. */
+  startVote: board.startVote,
+  endVote: board.endVote,
   /** A client message from a member: `{actorId, message}`. */
   client: (state: BoardState, input: unknown): ActionResult => {
     const { actorId, message } = (input ?? {}) as { actorId?: unknown; message?: unknown };

@@ -657,8 +657,8 @@ class RepoTest(unittest.TestCase):
         # docs feeds the required ci gate, so no ruleset change is needed; the
         # other gate inputs are unchanged.
         block = self.job_block("ci")
-        self.assertIn("needs: [docs, lint, test, games, godot-import, godot-test, web-export, "
-                      "screenshot, roblox, desktop-export, check-local, image, party-e2e, world-e2e, remix-e2e, worker-eval]", block)
+        self.assertIn("needs: [docs, lint, test, persona, games, godot-import, godot-test, web-export, "
+                      "screenshot, roblox, desktop-export, check-local, image, party-e2e, world-e2e, remix-e2e, m5-e2e, worker-eval]", block)
         docs_test = (ROOT / "tests/test_docs.py").read_text()
         self.assertIn("scripts/docs/docs.mjs", docs_test, "test_docs.py runs the docs check in ci")
 

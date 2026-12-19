@@ -50,6 +50,9 @@ fails or waits. `deploy/ops preflight` shows each as SKIP.
 | `ROBLOX_API_KEY` (+ universe and place ids) | `.rbxl` download only | Open Cloud publish |
 | `STEAM_APP_ID` (+ depots, builder) | SteamPipe layout is a dry run | real Steam uploads |
 
+M5 is proven end to end, dry, by [features/m5-e2e.md](features/m5-e2e.md)
+(T-46, CI job `m5-e2e`): what is left before an alpha is this page.
+
 ## Needs Mike
 
 Mike is always away: work never waits on these. Park new Mike-only items

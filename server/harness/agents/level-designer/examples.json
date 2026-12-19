@@ -1,0 +1,5 @@
+[
+  {"kit": "platformer", "task": "Add a row of three floating platforms over the first pit", "acceptance": ["the input demo shows the hero crossing the first pit on the new platforms"]},
+  {"kit": "platformer", "task": "Move the second critter further right so the start is easier", "acceptance": ["the second critter starts further right than before"]},
+  {"kit": "arena", "task": "Add two pillars in the middle of the arena that block enemies", "acceptance": ["two pillars are visible in the arena middle"]}
+]
