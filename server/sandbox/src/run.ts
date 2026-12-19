@@ -173,21 +173,52 @@ export function resetSandboxMode(): void {
   mode = undefined;
 }
 
-function usernsWorks(): boolean {
-  const root = mkdtempSync(join(tmpdir(), "bp-jail-probe-"));
-  try {
-    const plan: JailPlan = { kind: "import", cmd: "/bin/true", args: [], cwd: "/tmp", binds: [], noNetwork: true, limits: DEFAULT_LIMITS.import };
-    const [c, ...a] = jailArgv(plan, { root, cred: "-", userns: true });
-    return spawnSync(c!, a, { stdio: "ignore", timeout: 15_000, env: jailEnv({}) }).status === 0;
-  } catch {
-    return false;
-  } finally {
+/** What the last user-namespace probe printed when it failed (T-47b: the refusal says why). */
+let probeDetail = "";
+
+/** Why the user-namespace probe failed, in the probe's own words ("" when it passed or never ran). */
+export function sandboxProbeDetail(): string {
+  return probeDetail;
+}
+
+type ProbeSpawn = (cmd: string, args: string[], opts: { timeout: number; env: Record<string, string>; encoding: "utf8" }) => { status: number | null; signal?: NodeJS.Signals | null; stderr?: string | null; error?: Error };
+
+/**
+ * T-47b: one probe of the jail in user-namespace mode. Returns the probe's own
+ * error text when it fails, so a refusal can say why. Tried twice: a busy
+ * machine (three browsers and live game servers) can fail one attempt.
+ */
+export function probeUserns(run: ProbeSpawn = spawnSync as unknown as ProbeSpawn, tries = 2): { ok: boolean; detail: string } {
+  let detail = "";
+  for (let i = 0; i < tries; i++) {
+    let root: string | undefined;
     try {
-      rmdirSync(root);
-    } catch {
-      /* still mounted somewhere: harmless */
+      root = mkdtempSync(join(tmpdir(), "bp-jail-probe-"));
+      const plan: JailPlan = { kind: "import", cmd: "/bin/true", args: [], cwd: "/tmp", binds: [], noNetwork: true, limits: DEFAULT_LIMITS.import };
+      const [c, ...a] = jailArgv(plan, { root, cred: "-", userns: true });
+      const r = run(c!, a, { timeout: 15_000, env: jailEnv({}), encoding: "utf8" });
+      if (r.status === 0) return { ok: true, detail: "" };
+      const err = (r.stderr ?? "").trim().split("\n").slice(-3).join(" / ");
+      detail = r.error ? `could not start unshare: ${r.error.message}` : `probe exited ${r.status ?? r.signal}${err ? `: ${err}` : " with no output"}`;
+    } catch (e) {
+      detail = `probe failed: ${(e as Error).message}`;
+    } finally {
+      if (root) {
+        try {
+          rmdirSync(root);
+        } catch {
+          /* still mounted somewhere: harmless */
+        }
+      }
     }
   }
+  return { ok: false, detail: `${detail} (TMPDIR ${tmpdir()})` };
+}
+
+function usernsWorks(): boolean {
+  const r = probeUserns();
+  probeDetail = r.detail;
+  return r.ok;
 }
 
 // --- the launcher ----------------------------------------------------------------

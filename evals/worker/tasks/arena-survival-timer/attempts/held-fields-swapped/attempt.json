@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-target",
+  "note": "Puts the seconds in the minutes field and the minutes in the seconds field, so 0:42 shows as 42:00."
+}

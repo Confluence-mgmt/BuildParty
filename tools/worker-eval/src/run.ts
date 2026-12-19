@@ -11,6 +11,7 @@ import { BUILD_DIR, REPO_ROOT, RESULTS_DOC, SPEND_LOG } from "./paths.ts";
 import { RESULTS_HEADER, resultsRow, summaryMarkdown, sweepMetrics, type AttemptEval, type SweepMetrics, type TaskEval } from "./metrics.ts";
 import { acceptanceLines, loadBases, loadTasks, type Task } from "./tasks.ts";
 import { verify, type VerifierResult } from "./verify.ts";
+import { saveCopies } from "./replay.ts";
 import type { HarnessResult } from "./engine.ts";
 
 export interface SweepOptions {
@@ -151,6 +152,19 @@ export async function runSweep(o: SweepOptions, verifyFn: Verify = verify): Prom
   const taskUsd = o.taskUsd ?? 2;
   const evals: TaskEval[] = [];
   let spent = 0;
+  // INFRA_ERROR preflight ($0): the worker tools must reach the engine on this runner before any task spends.
+  if (tasks.length) {
+    const { realEngine: re, toolsPreflight, INFRA_EXIT } = await import("./engine.ts");
+    const first = tasks[0]!;
+    const pre = prepareBase(first, bases, join(out, "_preflight", "game", first.base));
+    const deps = await re(pre, { allowUnisolated: process.env.BP_ALLOW_UNISOLATED === "1" });
+    const why = await toolsPreflight(deps.engine, pre, join(out, "_preflight", "tools"));
+    if (why) {
+      process.stderr.write(`worker-eval run: infra_error (preflight, $0 spent): ${why}\n`);
+      return INFRA_EXIT;
+    }
+    console.log("[worker-eval] preflight: worker tools import and replay on this runner ($0)");
+  }
   for (const task of tasks) {
     if (spent >= maxUsd) {
       console.log(`[worker-eval] stop: spent $${spent.toFixed(2)} of the $${maxUsd} sweep cap; ${tasks.length - evals.length} task(s) not run`);
@@ -170,6 +184,9 @@ export async function runSweep(o: SweepOptions, verifyFn: Verify = verify): Prom
         deps,
       );
       te = await evaluateTask(task, result, (Date.now() - t0) / 1000, (n) => join(dir, "work", `attempt-${n}`, task.base), verifyFn);
+      // T-93: keep every attempt's copy (as a patch) in the artifact, for the $0 gate replay.
+      const kept = saveCopies(dir, task);
+      if (kept.skipped.length) console.log(`[worker-eval] ${task.id}: copies not stored: ${kept.skipped.join("; ")}`);
     } catch (e) {
       // The harness threw part way: its spend so far is unknown, so charge the
       // task's cap (the most it may spend) to the sweep cap and the spend log.

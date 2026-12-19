@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-target",
+  "note": "Halves the speed of patrolling drones only; a drone chasing an explorer still moves at 6 m/s.",
+  "demo_from": "reference"
+}

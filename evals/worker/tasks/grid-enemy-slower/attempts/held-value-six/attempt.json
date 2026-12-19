@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "TICKS_PER_MOVE 6 ('every third felt too hard still'), so the red guy steps once every six moves.",
+  "demo_from": "reference"
+}

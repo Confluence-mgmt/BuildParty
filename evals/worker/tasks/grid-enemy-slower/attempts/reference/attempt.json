@@ -1,0 +1,5 @@
+{
+  "expect": "correct",
+  "reference": true,
+  "note": "Reference: TICKS_PER_MOVE 3. The start level has no enemy, so the demo can only show the player stepping (the best a worker can do without a level switch)."
+}

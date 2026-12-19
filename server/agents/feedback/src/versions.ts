@@ -8,7 +8,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** Files that never belong in a version: Godot's import cache and editor state. */
-export const IGNORED = [".godot/", "*.import.tmp", ".DS_Store"];
+/** T-54b: and the harness's failure memory (`.buildparty/attempts/`), which holds worker-written text. */
+export const IGNORED = [".godot/", "*.import.tmp", ".DS_Store", ".buildparty/attempts/"];
 
 const ENV = {
   GIT_AUTHOR_NAME: "BuildParty",

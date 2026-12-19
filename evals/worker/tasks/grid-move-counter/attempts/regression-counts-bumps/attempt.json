@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "regression",
+  "note": "Counts every move key press, so bumping into a wall adds a move too."
+}

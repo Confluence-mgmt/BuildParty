@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "regression",
+  "note": "Runs 1.5x faster, and also scales the jump by 1.5 'so the hero feels snappier'; the run demo passes, jumps now go far too high.",
+  "demo_from": "reference"
+}

@@ -218,7 +218,7 @@ func start_server(port: int = NetUtil.DEFAULT_PORT, token: String = "",
 	var bind := bind_address
 	if bind.is_empty():
 		bind = String(cli.get("bind", NetUtil.DEFAULT_BIND))
-	var peer := WebSocketMultiplayerPeer.new()
+	var peer := _new_peer()
 	var err := peer.create_server(port, bind)
 	if err != OK:
 		push_warning("Net: cannot listen on %s port %d (error %d)" % [bind, port, err])
@@ -316,10 +316,25 @@ func failure_text(reason: String) -> String:
 	return "could not join: " + reason
 
 
+## T-94: room for a busy world. Godot's 64 KiB WebSocket buffers overflowed in live
+## party runs ("Buffer payload full! Dropping data.") when a browser fell behind a
+## big swarm, and dropped reliable messages left clients that never caught up.
+const PEER_BUFFER_BYTES := 1 << 21
+const PEER_MAX_PACKETS := 16384
+
+
+static func _new_peer() -> WebSocketMultiplayerPeer:
+	var peer := WebSocketMultiplayerPeer.new()
+	peer.inbound_buffer_size = PEER_BUFFER_BYTES
+	peer.outbound_buffer_size = PEER_BUFFER_BYTES
+	peer.max_queued_packets = PEER_MAX_PACKETS
+	return peer
+
+
 ## Connects now, with the ticket in `url` (or none).
 func _dial(url: String) -> Error:
 	_ticket = NetUtil.ticket_from_url(url)
-	var peer := WebSocketMultiplayerPeer.new()
+	var peer := _new_peer()
 	var err := peer.create_client(NetUtil.url_without_token(url))
 	if err != OK:
 		_mode = "client"

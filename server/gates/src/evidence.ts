@@ -18,6 +18,8 @@ export interface EvidenceSources {
   play: PlaytestReport;
   /** T-47: the mutant check's result (only when it ran and the change reached the reviewer). */
   mutant?: VerdictInput["mutant"];
+  /** T-54b fix: the worker demo failed but ran cleanly, under demoEvidence (evidence, not proof). */
+  demoNotProof?: boolean;
 }
 
 /** Label and source for each reviewer image: sheets are motion (never pixel-checked), the first play shot may be the start menu. */
@@ -48,7 +50,7 @@ export function verdictInputFor(s: EvidenceSources): VerdictInput {
     ...(s.gameSoul ? { gameSoul: s.gameSoul } : {}),
     ...(s.styleBible ? { styleBible: s.styleBible } : {}),
     frames: framesOf(s.images, demo, play),
-    ...(demo ? { demo: { results: demo.demo.results.map(({ label, ok, detail }) => ({ label, ok, detail })) } } : {}),
+    ...(demo ? { demo: { results: demo.demo.results.map(({ label, ok, detail }) => ({ label, ok, detail })), ...(s.demoNotProof ? { notProof: true } : {}) } } : {}),
     probes: play.probes.map((p) => ({
       action: p.action || "no input",
       detail: `held for ${p.seconds} s: the player moved ${p.distance} (${p.moved.join(", ")})`,
@@ -85,13 +87,15 @@ export function writeBundle(outDir: string, id: string, v: VerdictInput): string
 }
 
 /**
- * Which reviewer the live gates use. `BP_REVIEWER=code-first` turns on the
- * code-first verdict (a real Opus judge); anything else keeps the classic
- * reviewer until calibration passes (decision 0054c).
+ * Which reviewer the live gates use. Default (unset or `code-first`): the
+ * code-first verdict (a real Opus judge), the product default since Dec 19
+ * (T-95 set: code-first P100% R40% vs classic P80% R27%, and the classic
+ * reviewer rejected correct first versions 3 times in T-94's live runs).
+ * `BP_REVIEWER=classic` brings back the classic reviewer (decision 0054c).
  */
 export function codeFirstJudge(env: NodeJS.ProcessEnv = process.env): Judge | undefined {
-  const mode = env.BP_REVIEWER?.trim();
-  if (!mode || mode === "classic") return undefined;
+  const mode = env.BP_REVIEWER?.trim() || "code-first";
+  if (mode === "classic") return undefined;
   if (mode !== "code-first") throw new Error(`BP_REVIEWER=${JSON.stringify(mode)}: use "code-first" or "classic"`);
   return new ClaudeJudge();
 }

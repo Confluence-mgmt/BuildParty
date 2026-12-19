@@ -1,0 +1,13 @@
+diff --git a/kit/enemy.gd b/kit/enemy.gd
+index 4c2ad5b..54c1291 100644
+--- a/kit/enemy.gd
++++ b/kit/enemy.gd
+@@ -58,7 +58,7 @@ func take_damage(amount: float, from_pos: Vector2 = Vector2.INF) -> void:
+ 		var away := global_position - from_pos
+ 		if away.length() > 0.01:
+ 			_knockback = away.normalized() * KNOCK_STRENGTH
+-	if health <= 0.0:
++	if health < 0.0:
+ 		Sfx.play("enemy_death", 0.0, 40)
+ 		if is_instance_valid(last_hit_by) and last_hit_by.has_method("credit_kill"):
+ 			last_hit_by.credit_kill()

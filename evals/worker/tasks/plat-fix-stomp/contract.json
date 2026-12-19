@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "promise": "jumping on a critter squishes it (it counts as dead) and the hero is not hurt",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "drop onto the critter",
+      "duration_ms": 1800,
+      "setup": {
+        "spawn": [
+          784,
+          210
+        ]
+      },
+      "inputs": [],
+      "expect": [
+        {
+          "label": "the critter is dead",
+          "subject": "node",
+          "path": "Level/critter_25_8",
+          "property": "dead",
+          "t_ms": 1500,
+          "op": "eq",
+          "value": true
+        },
+        {
+          "subject": "player",
+          "label": "the hero keeps every heart",
+          "property": "hearts",
+          "t_ms": 1500,
+          "relative": true,
+          "op": "eq",
+          "value": 0
+        }
+      ]
+    }
+  ]
+}

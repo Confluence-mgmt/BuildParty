@@ -39,6 +39,12 @@ export interface Config {
   waits: { pitchMs: number; voteMs: number; reviewMs: number; questionMs: number };
   /** T-27: account ids that are admins (ADMIN_ACCOUNT_IDS, comma separated). Nothing else makes an admin. */
   adminIds: string[];
+  /**
+   * T-94: FIRST_PLAYABLE_TASKS=n publishes the game and opens its world once the
+   * plan's first n tasks are done (none failed); the rest keeps building and lands
+   * live. 0 (the default) publishes after the whole plan.
+   */
+  firstPlayableTasks?: number;
 }
 
 function int(name: string, raw: string | undefined, fallback: number): number {
@@ -77,6 +83,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       reviewMs: int("REVIEW_WAIT_MS", env.REVIEW_WAIT_MS, 5 * 60_000),
       questionMs: int("QUESTION_WAIT_MS", env.QUESTION_WAIT_MS, 60_000),
     },
+    firstPlayableTasks: int("FIRST_PLAYABLE_TASKS", env.FIRST_PLAYABLE_TASKS, 0),
     adminIds: (env.ADMIN_ACCOUNT_IDS ?? "")
       .split(",")
       .map((s) => s.trim())

@@ -75,8 +75,13 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0052b-licence-enforcement.md](0052b-licence-enforcement.md): 0052b: licence classes enforced at publish and remix; bring your own is private only
 - [0052c-models-and-hash-bound-licences.md](0052c-models-and-hash-bound-licences.md): 0052c: 3D models get a licence by hash; uploads are refused by hash anywhere
 - [0054-worker-eval.md](0054-worker-eval.md): 0054: measure workers with hidden verifiers before fixing them
+- [0054b-worker-eyes.md](0054b-worker-eyes.md): 0054b: the worker runs and watches its own change; repair, not restart
 - [0054c-code-first-reviewer.md](0054c-code-first-reviewer.md): 0054c: code decides first, the reviewer judges per criterion
+- [0054e-infra-error-demo-evidence.md](0054e-infra-error-demo-evidence.md): 0054e: infra_error never counts against a worker; a demo is evidence, not a gate
 - [0061-ui-design-system.md](0061-ui-design-system.md): 0061: design system and the Party Room shell
 - [0061b-room-codes-and-quick-replies.md](0061b-room-codes-and-quick-replies.md): 0061b: room codes and buddy quick replies
 - [0061d-ready-check.md](0061d-ready-check.md): 0061d: the plan ready-check (I'm in, Lock it in)
 - [0061f-landing-gallery.md](0061f-landing-gallery.md): 0061f: landing, gallery shelves, "% loved" and "friends played"
+- [0092-wrong-change-set.md](0092-wrong-change-set.md): 0092: the wrong-change eval set: verifier-labelled, worker-style, replayed through T-93
+- [0093-gates-replay.md](0093-gates-replay.md): 0093: gate changes are measured by a $0 replay on stored attempts
+- [0095-plan-contracts.md](0095-plan-contracts.md): 0095: the gate checks what the plan promised (contracts), not what the worker claims

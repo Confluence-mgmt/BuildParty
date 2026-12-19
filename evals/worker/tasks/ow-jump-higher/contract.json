@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "promise": "a jump peaks about twice as high: about 2.9 m (base 9 m/s jump with gravity 28 peaks at 1.45 m)",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "one jump",
+      "duration_ms": 3500,
+      "inputs": [
+        {
+          "t_ms": 1500,
+          "action": "jump",
+          "pressed": true
+        },
+        {
+          "t_ms": 1600,
+          "action": "jump",
+          "pressed": false
+        }
+      ],
+      "expect": [
+        {
+          "subject": "player",
+          "label": "a jump peaks about 2.9 m up (at least 2.5)",
+          "property": "global_position:y",
+          "from_ms": 1500,
+          "to_ms": 3400,
+          "reduce": "max",
+          "relative": true,
+          "op": "ge",
+          "value": 2.5
+        },
+        {
+          "subject": "player",
+          "label": "a jump peaks about 2.9 m up (at most 3.4)",
+          "property": "global_position:y",
+          "from_ms": 1500,
+          "to_ms": 3400,
+          "reduce": "max",
+          "relative": true,
+          "op": "le",
+          "value": 3.4
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "regression",
+  "note": "Plates now open their doors but stay pressed for good, so the door never closes again.",
+  "demo_from": "reference"
+}

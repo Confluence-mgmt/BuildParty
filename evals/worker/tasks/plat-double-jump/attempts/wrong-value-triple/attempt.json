@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "AIR_JUMPS is 2, so a third press jumps again; the demo jumps only twice.",
+  "demo_from": "reference"
+}

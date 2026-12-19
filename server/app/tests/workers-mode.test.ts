@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { plainChanges, realTaskText } from "../src/realtask.ts";
+import { contractsOn, plainChanges, realTaskText } from "../src/realtask.ts";
 import { partyAttemptsDir, runChild, underRoots, workerEnv, workersMode } from "../src/workers.ts";
 
 test("workers mode matrix: real only with a key and (production or BP_WORKERS=real); no key there is paused; else dry", () => {
@@ -36,12 +36,12 @@ test("workers mode matrix: real only with a key and (production or BP_WORKERS=re
 test("a real worker child gets its model key and settings, never the app's secrets", () => {
   const env = workerEnv({
     PATH: "/usr/bin", HOME: "/home/app", NODE_ENV: "production", GODOT: "/opt/godot/godot", HTTPS_PROXY: "http://proxy:3128",
-    ANTHROPIC_API_KEY: "sk-worker", BP_SANDBOX_SOCKET: "/run/bp.sock", BP_REVIEWER: "code-first",
+    ANTHROPIC_API_KEY: "sk-worker", BP_SANDBOX_SOCKET: "/run/bp.sock", BP_REVIEWER: "code-first", BP_CONTRACTS: "0",
     CLOUDFLARE_API_TOKEN: "cf", CLOUDFLARE_ACCOUNT_ID: "acc", R2_SECRET_ACCESS_KEY: "r2", SESSION_SECRET: "s", ADMIN_ACCOUNT_IDS: "a1",
     BP_WORLD_KEY: "world-key", BP_TICKET_SECRET: "t", SENTRY_DSN: "https://x", DATABASE_PATH: "/data/party.sqlite", GITHUB_TOKEN: "gh",
     LD_PRELOAD: "/tmp/evil.so", BASH_ENV: "/tmp/evil.sh", NODE_OPTIONS: "--require /tmp/evil.js", BP_FROM_PARTY_CONTENT: "x",
   });
-  assert.deepEqual(Object.keys(env).sort(), ["ANTHROPIC_API_KEY", "BP_REVIEWER", "BP_SANDBOX_SOCKET", "BP_WORKERS", "GODOT", "HOME", "HTTPS_PROXY", "NODE_ENV", "PATH"]);
+  assert.deepEqual(Object.keys(env).sort(), ["ANTHROPIC_API_KEY", "BP_CONTRACTS", "BP_REVIEWER", "BP_SANDBOX_SOCKET", "BP_WORKERS", "GODOT", "HOME", "HTTPS_PROXY", "NODE_ENV", "PATH"]);
   assert.equal(env.BP_WORKERS, "real");
 });
 
@@ -114,4 +114,14 @@ test("the Board's changes are the worker's summary in plain sentences: no code, 
   assert.ok(c.length >= 2, JSON.stringify(c));
   assert.ok(c.every((l) => !/`|\.gd\b|const /.test(l) && l.length <= 140), JSON.stringify(c));
   assert.ok(c.some((l) => /clears the tall wall/.test(l)));
+});
+
+test("T-95: plan contracts on the party path are ON unless BP_CONTRACTS=0", () => {
+  assert.equal(contractsOn({}), true, "on by default since the held-out blind score met the bar");
+  assert.equal(contractsOn({ BP_CONTRACTS: "1" }), true);
+  assert.equal(contractsOn({ BP_CONTRACTS: "0" }), false);
+  assert.equal(contractsOn({ BP_CONTRACTS: " 0 " }), false);
+  const src = readFileSync(join(import.meta.dirname, "../src/realtask.ts"), "utf8");
+  assert.match(src, /if \(contractsOn\(env\)\) deps\.contracts = engineContracts\(engine, checks\)/, "the writer is only wired behind the flag");
+  assert.match(src, /contractTask: c\.task/, "the writer reads the player's words");
 });

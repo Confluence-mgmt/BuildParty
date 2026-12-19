@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "task": "plat-run-faster",
+  "title": "running 0.8 s covers 1.5x the old distance",
+  "duration_ms": 1200,
+  "inputs": [
+    {
+      "t_ms": 0,
+      "action": "move_right",
+      "pressed": true
+    },
+    {
+      "t_ms": 800,
+      "action": "move_right",
+      "pressed": false
+    }
+  ],
+  "shots": [
+    {
+      "t_ms": 400,
+      "label": "running right"
+    }
+  ],
+  "expect": [
+    {
+      "label": "running right moves the hero",
+      "subject": "player",
+      "property": "global_position:x",
+      "t_ms": 850,
+      "relative": true,
+      "op": "ge",
+      "value": 120
+    }
+  ]
+}

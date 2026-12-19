@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Reads the knob the wrong way round and sets TICKS_PER_MOVE 1, so the red guy now steps on every move (faster, not slower).",
+  "demo_from": "reference"
+}

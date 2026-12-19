@@ -50,8 +50,8 @@ The real path, per task:
    `workerIsolation()` fails or copies would be outside `/tmp` or `/data`,
    then runs the T-05 harness: Opus lead, Sonnet worker, the T-07 gates
    from the T-34 engine adapter (its checks and playtester run Godot through
-   `sandbox.runGodot`), the code-first reviewer when `BP_REVIEWER` asks
-   (T-54c), and the mutant check. Mechanic tasks are told to write the demo
+   `sandbox.runGodot`), the code-first reviewer (T-54c; default
+   since Dec 19, `BP_REVIEWER=classic` opts out), and the mutant check. Mechanic tasks are told to write the demo
    FIRST, before code. Failure memory: `<data>/attempts/<party id>` as
    `attemptsDir` (read by T-54b's harness).
 5. **Mutant check** (`server/gates/src/pipeline.ts`, `mutantCheck`). After
@@ -60,12 +60,30 @@ The real path, per task:
    fails the playtest gate with "your demo passes without your change". A
    mechanic demo that presses keys is also replayed with no input; equal
    results fail it. Both run before the reviewer (no spend), and the result
-   reaches the code-first verdict as evidence M1.
+   reaches the code-first verdict as evidence M1. **Since T-54e** the
+   party's real workers run with `demoEvidence`: a mutant failure, or a demo
+   that ran cleanly but failed its expectations, no longer rejects; it goes
+   to the reviewer marked "not proof", and its D lines can't meet a
+   criterion on their own. A demo that did not finish, rendered no frames,
+   or logged errors still rejects at playtest. Decision
+   [0054e](../decisions/0054e-infra-error-demo-evidence.md).
 6. **Evidence on the Board.** A finished task's record: `changes` (the
    worker's summary as plain sentences, no code or paths), `evidence`
    (`mode` real or dry, up to 6 demo frames copied to
    `/play/<slug>/evidence/<task>/`, demo pass and fail counts, files
    changed), `progress` (one line). Dry tasks say `mode: "dry"`.
+
+**First playable version (T-94):** with `FIRST_PLAYABLE_TASKS=n` (default
+0, off; only with a live world behind the merge queue) the party publishes the game once the plan's first n tasks are done
+with none failed (`RealizeSession.build({ after, onPlayable })`), says "The
+first version is playable!", and opens requests and call-outs; the rest of
+the plan keeps building and each task lands live through the merge queue.
+After that, the plan waits before each task while a friend's own ask is
+building (`yieldWhile`, at most 10 min each time), so friends' changes come
+first. When the plan ends the party publishes again with the whole plan's verdict
+("The rest of the plan is built and live", or the problems). The early page counts as good with tasks still to do
+(`PlayBuilder.publish({ firstPlayable })`). Test:
+`server/agents/producer/tests/scenarios.test.ts`.
 
 **No key in production:** the paused runner answers every task with
 `paused`; the adapter parks the task as todo, the lane line says it waits,
@@ -88,6 +106,11 @@ words.
 - `packages/board` tests: `tests/evidence.test.ts`.
 - Live: see "Live validation" in [progress/T-47.md](../progress/T-47.md)
   and [spend-log.md](../spend-log.md).
+- T-94 party runs: `BP_PARTY_RUN=<n> make world-e2e` runs scenario n of
+  `app/web/tests/world-e2e/party-runs.json` ($0, scripted worker); live,
+  `party-run.txt` holds n and `make live-world-live` builds the first version
+  and makes every request with real workers. Results in
+  [progress/T-94.md](../progress/T-94.md).
 
 ## Limits
 
@@ -112,7 +135,7 @@ words.
 | Mutant (base) replay | [GameLogicBench](https://arxiv.org/abs/2609.21562) (checkers validated against mutants) | Kept: a check must fail when the capability is removed. Changed: the "mutant" is the unchanged game, replayed with the task's own demo |
 | Hands-off replay | [PlayProof on AWS](https://builder.aws.com/content/3K9SDVqPllv4HmlKgVVupkP2x8N/the-lighthouse-that-wouldnt-turn-building-an-ai-game-studio-that-plays-its-own-games) (play twice, with controls and hands-off) | Kept. Changed: only for mechanic demos that press keys |
 | Demo first | [GameCraft-Bench](https://tongxuluo.github.io/gamecraft-bench-website) (agents submit replayable input traces); test-first practice | Kept: the replayable trace is written before the code |
-| Code decides, model judges the rest | PlayProof ("agents create, code decides"); [CodeMonkeys](https://arxiv.org/html/2501.14723v1) (deterministic selection) | Kept: the mutant check fails fast in code, before any reviewer spend |
+| Code decides, model judges the rest | PlayProof ("agents create, code decides"); [CodeMonkeys](https://arxiv.org/html/2501.14723v1) (deterministic selection) | Kept: the mutant check runs in code before any reviewer spend; since T-54e its failure is evidence for the reviewer, not a reject |
 | Small tasks | Rosebud and Astrocade practice (one small change per turn), research RS-5 | Changed: numeric caps (3 to 8 tasks, 4 files, 5 checks) from our batch data |
 | Real worker in a sandboxed child | Genex Loop (MIT, ProcessSandbox) and T-26c/T-26e | Kept: workers only in the jail; added a fixed environment allow list for the child |
 | Failure memory per party | OpenGame (living debug protocol), T-54b | Kept: notes carried across attempts; changed: one folder per party, outside every sandboxed folder |

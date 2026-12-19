@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "promise": "a corner label 'Stomps: N' counts the critters this player stomped: 0 at the start, 1 after one stomp",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "at the start",
+      "duration_ms": 600,
+      "inputs": [],
+      "expect": [
+        {
+          "label": "it reads Stomps: 0",
+          "subject": "text",
+          "pattern": "Stomps:?\\s*(\\d+)",
+          "t_ms": 300,
+          "op": "eq",
+          "value": 0
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "title": "drop onto the critter",
+      "duration_ms": 1800,
+      "setup": {
+        "spawn": [
+          784,
+          210
+        ]
+      },
+      "inputs": [],
+      "expect": [
+        {
+          "label": "the critter is stomped",
+          "subject": "node",
+          "path": "Level/critter_25_8",
+          "property": "dead",
+          "t_ms": 1500,
+          "op": "eq",
+          "value": true
+        },
+        {
+          "label": "it reads Stomps: 1",
+          "subject": "text",
+          "pattern": "Stomps:?\\s*(\\d+)",
+          "t_ms": 1600,
+          "op": "eq",
+          "value": 1
+        }
+      ]
+    }
+  ]
+}

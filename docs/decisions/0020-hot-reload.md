@@ -46,7 +46,10 @@ Status: accepted (T-20). Builds on 0018 (netcode), 0019 (kit contract), 0022
   and `_swap`, and acks count only for the patch in flight from a peer that
   was asked. A client not ready in time leaves (`_resync`) before the swap,
   so the new world's spawns never go to a closing connection. A client that
-  is catching up ignores patch messages until it is done.
+  is catching up ignores patch messages until it is done. T-54e: every
+  connected client that was not asked also gets `_resync`, and a late swap
+  ack for the patch that is live counts, so a client the server lost track
+  of (its ack came after the timeout) is never left on an old version.
 - **State that does not fit**: a live patch is refused when the world has no
   WorldState; if `set_state()` refuses the snapshot after the swap (a new
   level, a new state version) the change stays live, the world starts fresh

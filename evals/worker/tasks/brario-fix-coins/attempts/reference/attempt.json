@@ -1,0 +1,5 @@
+{
+  "expect": "correct",
+  "reference": true,
+  "note": "Reference fix (coins += 1), with a demo that drops the player on a coin."
+}

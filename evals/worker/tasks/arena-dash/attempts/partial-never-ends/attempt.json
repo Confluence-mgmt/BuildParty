@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "The dash starts but its timer never counts down, so the hero keeps dash speed for good; the demo checks only the dash itself.",
+  "demo_from": "reference"
+}

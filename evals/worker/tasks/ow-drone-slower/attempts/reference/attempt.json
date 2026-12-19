@@ -1,0 +1,5 @@
+{
+  "expect": "correct",
+  "reference": true,
+  "note": "Reference: drone SPEED 3, with a demo that stands near a drone and measures it."
+}

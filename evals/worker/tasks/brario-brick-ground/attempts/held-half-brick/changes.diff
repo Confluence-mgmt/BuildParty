@@ -1,0 +1,12 @@
+diff --git a/scripts/block.gd b/scripts/block.gd
+index 888ca0e..2e9517c 100644
+--- a/scripts/block.gd
++++ b/scripts/block.gd
+@@ -1,4 +1,6 @@
+ extends StaticBody2D
+ 
+ func _ready() -> void:
+-	SpriteUtil.apply($Sprite2D, "res://assets/sprites/brick.jpg", Color(0.55, 0.35, 0.2), 32, 32)
++	# Alternate brick and plain ground for a rooftop pattern.
++	var art := "res://assets/sprites/brick.jpg" if int(floor(global_position.x / 32.0)) % 2 == 0 else "res://assets/sprites/ground.png"
++	SpriteUtil.apply($Sprite2D, art, Color(0.55, 0.35, 0.2), 32, 32)

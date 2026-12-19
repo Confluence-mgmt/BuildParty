@@ -7,7 +7,7 @@
  * dry path (src/agents.ts DryPlayBuilder plus `harness run --fake`) is never
  * imported (tests/workers-real.test.ts walks the imports).
  *
- * The gates run the code-first reviewer when BP_REVIEWER asks for it (T-54c)
+ * The gates run the code-first reviewer (T-54c; default, BP_REVIEWER=classic opts out)
  * and always the mutant check (this task, item 9). The task text tells the
  * worker to write its input demo first (item 8), and every check carries its
  * evidence type (src/planlint.ts in the producer).
@@ -21,6 +21,7 @@ import { codeFirstJudge } from "../../gates/src/evidence.ts";
 import { GatePipeline } from "../../gates/src/pipeline.ts";
 import { ClaudeReviewer } from "../../gates/src/reviewer.ts";
 import { ClaudeJudge, ClaudeLead, ClaudeWorker } from "../../harness/src/claude.ts";
+import { engineContracts } from "../../harness/src/contractwriter.ts";
 import { runHarness, type HarnessDeps, type HarnessOptions } from "../../harness/src/harness.ts";
 import { workerIsolation, type WorkerIsolation } from "../../harness/src/sandbox.ts";
 import type { HarnessResult } from "../../harness/src/types.ts";
@@ -39,18 +40,33 @@ export interface RealTaskDeps {
   roots?: string[];
 }
 
+/**
+ * T-95: plan contracts on the party path, ON by default (BP_CONTRACTS=0
+ * turns them off). The lead model writes the checks the gates replay (from
+ * the player's words and the unchanged game) before the worker starts; the
+ * worker never sees them. On since the blind held-out score met the bar
+ * (decision 0095: precision 96% >= 95%, recall 92% >= 90% on 52 wrong
+ * changes the prompt never saw).
+ */
+export function contractsOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.BP_CONTRACTS?.trim() !== "0";
+}
+
 /** The real roles and gates (T-34: the engine adapter supplies checks and playtester). */
-export function realHarnessDeps(gameDir: string): HarnessDeps {
+export function realHarnessDeps(gameDir: string, env: NodeJS.ProcessEnv = process.env): HarnessDeps {
   const engine = engineFor(gameDir);
   // Quick import mode, as the studio's task gates (server/e2e liveDeps): the web export runs once per build, not per attempt.
   const checks = engine.checks({ quick: true });
   checks.prepare?.(gameDir);
   if (!engine.playtester) throw new Error(`${engine.label} has no headless playtest, so its tasks can't pass the gates`);
   const gates = new GatePipeline(
-    { build: checks, playtest: engine.playtester(checks), reviewer: new ClaudeReviewer(), judge: codeFirstJudge() },
-    { mutantCheck: true },
+    { build: checks, playtest: engine.playtester(checks), reviewer: new ClaudeReviewer(), judge: codeFirstJudge(env) },
+    // T-54b fix: the worker's own demo is evidence for the reviewer, never a gate by itself.
+    { mutantCheck: true, demoEvidence: true },
   );
-  return { lead: new ClaudeLead(), worker: new ClaudeWorker(), judge: new ClaudeJudge(), checks, gates, engine };
+  const deps: HarnessDeps = { lead: new ClaudeLead(), worker: new ClaudeWorker(), judge: new ClaudeJudge(), checks, gates, engine };
+  if (contractsOn(env)) deps.contracts = engineContracts(engine, checks);
+  return deps;
 }
 
 /** The worker's task text: the demo comes first for mechanic tasks (item 8), and why (the mutant check). */
@@ -86,6 +102,8 @@ export async function runRealTask(t: RealTask, deps: RealTaskDeps = {}): Promise
     const opts: HarnessOptions & { attemptsDir?: string } = {
       gameDir: c.gameDir,
       task: realTaskText(c),
+      // T-95: the contract writer reads the player's words, not the worker's demo-first instructions.
+      contractTask: c.task,
       taskId: c.taskId,
       ...(typeof c.mechanic === "boolean" ? { mechanic: c.mechanic } : {}),
       acceptance: harnessAcceptance(c.acceptance),

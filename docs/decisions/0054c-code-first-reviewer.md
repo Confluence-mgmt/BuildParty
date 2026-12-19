@@ -23,11 +23,17 @@ provisional until calibrated on T-54's stored bundles (part 2).
 - **Look score 0 to 1**, a reject only under 0.25 or when marked gross.
 - **Output stays a harness `Verdict`**, so the harness, merge queue and
   `verdictPasses` need no change; one call site in `pipeline.ts` (part 2).
-- **Opt-in until calibrated (part 2).** `BP_REVIEWER=code-first` turns it
+- **Opt-in until calibrated (part 2; superseded Dec 19, see below).** `BP_REVIEWER=code-first` turns it
   on in live runs; the default stays the classic reviewer until T-54's
   re-judge shows precision and recall of at least 0.85, so the baseline
   sweep is not mixed with an uncalibrated reviewer. Every gate run stores
   an unlabelled evidence bundle either way.
+- **Default since Dec 19 (coordinator, T-95 follow-up).** Unset now means
+  code-first; `BP_REVIEWER=classic` opts out. The re-judge calibration
+  never ran (paused Dec 18), but two measurements replaced it: T-95's set
+  (code-first precision 100% / recall 40%, classic 80% / 27%, run
+  50447009851) and T-94's live runs, where the classic reviewer rejected
+  correct first versions 3 times. Thresholds stay provisional.
 
 ## Why
 

@@ -1,0 +1,13 @@
+diff --git a/kit/hud.gd b/kit/hud.gd
+index 6ecab5c..1d656ec 100644
+--- a/kit/hud.gd
++++ b/kit/hud.gd
+@@ -32,6 +32,8 @@ func show_player(p: Node, note: String, players: int) -> void:
+ 
+ ## Critters stomped so far (dead critters in the level).
+ func _process(_delta: float) -> void:
++	if not stomps.text.is_empty():
++		return  # counted once when the level loads
+ 	var n := 0
+ 	for c in get_tree().get_nodes_in_group(&"enemy"):
+ 		if c.get("dead") == true:
