@@ -62,6 +62,17 @@ const STOP = new Set(
   "the a an and or but to of in on at for with it its it's is was are be been this that these those i we you they he she my our your their me us them so too very really just more less much some any can could would should will make made feel feels felt like game play played playing thing things one bit lot kind sort way when then than also still even get got bit please maybe".split(" "),
 );
 
+/** UI-5: the fun card's tag ids in plain words ("too-hard" is "too hard"). */
+export const tagWords = (tag: string) => tag.replace(/-/g, " ");
+
+/** A note's words for clustering: what they typed plus their tags (UI-5). */
+const noteText = (n: Note) => [n.text, ...(n.tags ?? []).map(tagWords)].filter(Boolean).join(", ");
+
+/** One note as the model sees it (inside <notes>, escaped). */
+export function noteLine(n: Note, esc: (s: string) => string = (s) => s): string {
+  return JSON.stringify({ id: n.id, fun: n.fun ?? null, change: esc(n.text), ...(n.tags?.length ? { tags: n.tags.map(tagWords) } : {}) });
+}
+
 /** Content words of a note (lower case, 3+ letters, a crude plural/verb trim). */
 export function keywords(text: string): string[] {
   const out = new Set<string>();
@@ -122,7 +133,7 @@ const fit = (s: string, max: number) => {
  */
 export function builtinProposal(input: SprintInput): Proposal {
   const notes = input.notes;
-  const words = new Map(notes.map((n) => [n.id, keywords(n.text)]));
+  const words = new Map(notes.map((n) => [n.id, keywords(noteText(n))]));
   const parent = new Map(notes.map((n) => [n.id, n.id]));
   const find = (x: string): string => (parent.get(x) === x ? x : find(parent.get(x)!));
   const withText = notes.filter((n) => words.get(n.id)!.length);
@@ -149,7 +160,7 @@ export function builtinProposal(input: SprintInput): Proposal {
   const rest = clusters.slice(MAX_TASKS).flatMap((c) => c.notes);
   if (rest.length) keep[MAX_TASKS - 1] = { theme: "small fixes", noteIds: [...keep[MAX_TASKS - 1].noteIds, ...rest.map((n) => n.id)], notes: [...keep[MAX_TASKS - 1].notes, ...rest] };
   for (const c of keep) {
-    const asks = c.notes.map((n) => oneLine(n.text));
+    const asks = c.notes.map((n) => oneLine(noteText(n)));
     const lane = bestLane(c.notes.flatMap((n) => words.get(n.id)!), input.lanes);
     tasks.push({
       id: next(),
@@ -268,7 +279,7 @@ export class ClaudeSprintModel implements SprintModel {
             `Game: ${esc(input.pitch)}`,
             `Version played: ${input.version}`,
             `Lanes: ${JSON.stringify(input.lanes)}`,
-            `<notes>\n${input.notes.map((n) => JSON.stringify({ id: n.id, fun: n.fun ?? null, change: esc(n.text) })).join("\n")}\n</notes>`,
+            `<notes>\n${input.notes.map((n) => noteLine(n, esc)).join("\n")}\n</notes>`,
           ].join("\n"),
         },
       ],

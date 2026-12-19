@@ -71,6 +71,8 @@ const CLIENTS: Record<string, "spend-meter" | "meter-client" | "harness-result" 
   // harness result's cost, which meteredRunner records once per task.
   "server/harness/src/claude.ts": "harness-result",
   "server/gates/src/reviewer.ts": "harness-result",
+  // T-37 non-visual evidence reviewer (Roblox): its usage.costUsd joins the gate report like reviewer.ts.
+  "server/gates/src/nonvisual.ts": "harness-result",
   // T-54c code-first reviewer: its usage.costUsd joins the gate report like reviewer.ts.
   "server/gates/src/verdict.ts": "harness-result",
   // T-95 contract writer: its usage.costUsd goes back to the caller (the eval's spend row; the party's plan step when wired).
@@ -78,6 +80,9 @@ const CLIENTS: Record<string, "spend-meter" | "meter-client" | "harness-result" 
   // T-54b: the worker's self-check tools (an in-process MCP server). It calls no
   // model; the tools run inside the worker's query, whose usage is claude.ts's.
   "server/harness/src/workertools.ts": "tool-server",
+  // T-53: the role profiles' asset tools (an in-process MCP server). Keyword
+  // search only (model: null), so it calls no model itself.
+  "server/harness/src/roles.ts": "tool-server",
 };
 
 function walk(dir: string, out: string[] = []): string[] {

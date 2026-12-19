@@ -1,0 +1,15 @@
+{
+  "id": "host-and-friends",
+  "title": "A host and 3 friends on mixed devices; one joins late, one disagrees",
+  "start_path": "/",
+  "content_level": "everyone",
+  "max_steps": 45,
+  "max_minutes": 25,
+  "cost_cap_usd": 10,
+  "actors": [
+    { "as": "host", "persona": "party-host", "name": "Priya", "brief": "Start the party, share the invite link in the group chat, pitch a co-op platformer, and get the group to one decision." },
+    { "as": "ben", "persona": "party-friend", "name": "Ben", "device": "phone", "start": "invite", "brief": "You like the host's idea and add one twist: a double jump." },
+    { "as": "cy", "persona": "party-friend", "name": "Cy", "device": "desktop", "start": "invite", "brief": "You disagree with the pitch: you want a racing game. Say so, and see how the app settles it." },
+    { "as": "dee", "persona": "party-friend", "name": "Dee", "device": "tablet", "start": "invite", "join_delay_s": 180, "brief": "You join late, three minutes after the link arrives. Find out what you missed and join in." }
+  ]
+}

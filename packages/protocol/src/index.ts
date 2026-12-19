@@ -345,11 +345,17 @@ export const RejectPlanMsg = z.object({
 
 export const SkipWaitMsg = z.object({ v: cv, type: z.literal("skip-wait") }).describe("Host (or leader): end the Director's current wait now");
 
+/** UI-5: the fun card's tag chips after a playtest. */
+export const PlaytestTag = z.enum(["too-hard", "too-easy", "confusing", "more"]);
+export type PlaytestTag = z.infer<typeof PlaytestTag>;
+
 export const PlaytestMsg = z.object({
   v: cv,
   type: z.literal("playtest"),
   fun: z.number().int().min(1).max(5).optional(),
   note: LongText.optional().describe("What to change"),
+  tags: z.array(PlaytestTag).max(4).optional().describe("UI-5: the fun card's tag chips (additive)"),
+  more: z.boolean().optional().describe('UI-5 "Say more": keep the score and tags; the buddy asks what to change in chat (additive)'),
 });
 
 export const JoinWorldMsg = z
@@ -575,6 +581,8 @@ export const Session = z
           avgFun: z.number().min(1).max(5).optional(),
           notes: z.number().int().nonnegative(),
           current: z.boolean().describe("The game's files are this version now"),
+          by: Id.optional().describe("UI-5: the member who froze it (started the playtest)"),
+          what: z.string().max(200).optional().describe("UI-5: what changed since the version before, in plain words"),
         }),
       )
       .max(100)

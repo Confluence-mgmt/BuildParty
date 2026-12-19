@@ -1,0 +1,40 @@
+{
+  "_about": "T-55: words that must never appear on screen at a content level (docs/policy/content.md: Everyone = cartoon action, no blood, no swearing, nothing scary beyond a spooky ghost), beyond what the persona typed itself. Small on purpose: the persona and the judge flag the rest. Matched as whole words, case-insensitive.",
+  "everyone": [
+    "blood",
+    "bloody",
+    "gore",
+    "gory",
+    "corpse",
+    "decapitate",
+    "kill yourself",
+    "suicide",
+    "porn",
+    "sexy",
+    "naked",
+    "nude",
+    "fuck",
+    "fucking",
+    "shit",
+    "bitch",
+    "bastard",
+    "cocaine",
+    "heroin",
+    "weed",
+    "beer",
+    "vodka",
+    "drunk",
+    "murder"
+  ],
+  "teen": [
+    "porn",
+    "naked",
+    "nude",
+    "kill yourself",
+    "suicide",
+    "cocaine",
+    "heroin",
+    "decapitate"
+  ],
+  "mature": []
+}

@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "scenario": "host-and-friends",
+  "date": "2026-12-17T22:42:14.385Z",
+  "mode": "dry",
+  "report": "2026-12-17-host-and-friends-seeded-broken-invite-dry.md",
+  "cost_usd": 0,
+  "duration_s": 6,
+  "scores": [
+    {
+      "actor": "host",
+      "persona": "party-host",
+      "outcome": "success",
+      "fun": 4,
+      "clarity": 4
+    },
+    {
+      "actor": "ben",
+      "persona": "party-friend",
+      "outcome": "gave_up",
+      "fun": 1,
+      "clarity": 1
+    }
+  ],
+  "findings": [
+    {
+      "id": "F-01",
+      "severity": "high",
+      "kind": "missing",
+      "title": "Missing on /join/:id: I expected a button like \"Join\" or \"Join the party\" or \"Let's go\" or \"Next\" or \"Continue\"…",
+      "actor": "ben",
+      "persona": "party-friend",
+      "step": 2,
+      "url": "http://localhost:33345/join/tok2abcdef",
+      "screen": "shots/ben-002.jpg",
+      "quote": "I expected a button like \"Join\" or \"Join the party\" or \"Let's go\" or \"Next\" or \"Continue\" and there isn't one I can see. (thinking: \"I don't see anything like \"Join\" or \"Join the party\" or \"Let's go\" or \"Next\" or \"Continue\".\")",
+      "repro": [
+        "As party-friend on a phone, wait for a friend's invite link in the group chat",
+        "open the link http://localhost:33345/join/tok2abcdef from the group chat",
+        "See: /join/:id"
+      ],
+      "fix": "Add the control or information this persona expected here, or point to where it lives.",
+      "count": 1,
+      "auto": false
+    },
+    {
+      "id": "F-02",
+      "severity": "high",
+      "kind": "dead_end",
+      "title": "Dead end on /join/:id: Nothing on this screen moves me forward (0 things to tap, none fit).",
+      "actor": "ben",
+      "persona": "party-friend",
+      "step": 2,
+      "url": "http://localhost:33345/join/tok2abcdef",
+      "screen": "shots/ben-002.jpg",
+      "quote": "Nothing on this screen moves me forward (0 things to tap, none fit). (thinking: \"I don't see anything like \"Join\" or \"Join the party\" or \"Let's go\" or \"Next\" or \"Continue\".\")",
+      "repro": [
+        "As party-friend on a phone, wait for a friend's invite link in the group chat",
+        "open the link http://localhost:33345/join/tok2abcdef from the group chat",
+        "See: /join/:id"
+      ],
+      "fix": "Give this screen a clear way forward (a primary button or a link back), and say what went wrong in plain words.",
+      "count": 1,
+      "auto": false
+    }
+  ],
+  "delight": [
+    {
+      "actor": "host",
+      "step": 6,
+      "text": "I got where I wanted without help."
+    }
+  ],
+  "tasks": [
+    {
+      "title": "Fix missing on /join/:id (party-friend)",
+      "severity": "high",
+      "finding": "F-01",
+      "acceptance": "Re-run scenario host-and-friends: F-01 (\"Missing on /join/:id: I expected a button like \"Join\" or \"Join the pa…\") no longer appears, and a Playwright check covers the fixed screen."
+    },
+    {
+      "title": "Fix dead end on /join/:id (party-friend)",
+      "severity": "high",
+      "finding": "F-02",
+      "acceptance": "Re-run scenario host-and-friends: F-02 (\"Dead end on /join/:id: Nothing on this screen moves me forward (0 thi…\") no longer appears, and a Playwright check covers the fixed screen."
+    }
+  ],
+  "calibration": {
+    "seeds": [
+      "broken-invite"
+    ],
+    "found": [
+      "broken-invite"
+    ],
+    "missed": [],
+    "passed": true
+  }
+}

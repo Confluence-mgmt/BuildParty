@@ -119,9 +119,11 @@ engines-test:
 # install the pinned tools (SHA-256 checked, cached), run tools/roblox/check.sh
 # (Selene, StyLua, luau-lsp, Lune specs, rojo build -> build/ci/<name>/<name>.rbxl)
 # on every place under games/_roblox/, then the Roblox adapter's conformance
-# runtime checks and its own tests on the real tools, then T-38's party
-# scenario (a group picks Roblox, the obby kit, 2 lane tasks pass the real
-# Roblox build gate, the .rbxl downloads). The CI `roblox` job.
+# runtime checks and its own tests on the real tools, then (T-37) the
+# non-visual gates on the real tools (mocked models: tests/roblox in
+# server/gates), then T-38's party scenario (a group picks Roblox, the obby
+# kit, 2 lane tasks pass the real Roblox build gate, the .rbxl downloads).
+# The CI `roblox` job.
 .PHONY: roblox-test
 roblox-test: app-test-deps
 	for d in server/harness server/gates server/flow server/gamehost server/livereload server/mergequeue server/engines; do \
@@ -129,6 +131,7 @@ roblox-test: app-test-deps
 	export BP_ROBLOX_BIN=$$(tools/roblox/install.sh) && \
 	  for g in games/_roblox/*/; do test -f $$g/default.project.json || continue; tools/roblox/check.sh $$g || exit 1; done && \
 	  (cd server/engines && npm run test:roblox) && \
+	  (cd server/gates && npm run test:roblox) && \
 	  (cd server/app && npm run test:roblox)
 
 # T-45 Steam (tools/steam): SteamPipe layout (dry and real ids), VDF escaping,
@@ -311,6 +314,35 @@ web-test: packages-test
 	cd app/web && npm run typecheck && npm test && npm run build
 	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
 	cd app/web && npx playwright test
+
+# T-55 persona playtests, dry ($0): the persona driver on a scripted page with
+# mocked models (visible-only actions, refusals, wait and content detectors,
+# push-to-talk, concurrent host and friend), the report from a fixture
+# transcript, config validation, the spend stop, and the dry calibration
+# (3 seeded UX bugs, at least 2 found). Needs Playwright's Chromium. Runs as
+# its own CI job `persona` (not in `make test`, which is long enough).
+.PHONY: persona-test
+persona-test:
+	cd tools/persona-playtest && npm ci --no-audit --no-fund --loglevel=error
+	cd tools/persona-playtest && npm run typecheck && npx tsx src/cli.ts validate
+	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd tools/persona-playtest && npx playwright install --with-deps chromium >/dev/null; fi
+	cd tools/persona-playtest && npm test
+
+# T-55 live persona playtest (paid, about $5 to $10 a run; manual only, also
+# the persona-playtest workflow). Claude personas drive real browsers on the
+# stack at TARGET (default the compose app on http://localhost:2567).
+#   make persona-playtest SCENARIO=first-time-phone|host-and-friends|kid-everyone
+#   make persona-playtest SCENARIO=calibrate     the 3 seeded bugs, one run each
+#   make persona-playtest SCENARIO=<id> DRY=1    the free heuristic stand-in
+# Refuses without ANTHROPIC_API_KEY, and when docs/spend-log.md is within one
+# run's cap of the $180 stop. Reports land in docs/ux-findings/.
+.PHONY: persona-playtest
+persona-playtest:
+	@test -n "$(SCENARIO)" || { echo "usage: make persona-playtest SCENARIO=<id>|calibrate [TARGET=http://localhost:2567] [DRY=1]"; exit 2; }
+	test -d tools/persona-playtest/node_modules || (cd tools/persona-playtest && npm ci --no-audit --no-fund --loglevel=error)
+	cd tools/persona-playtest && PERSONA_LIVE=$(if $(DRY),0,1) npx tsx src/cli.ts \
+	  $(if $(filter calibrate,$(SCENARIO)),calibrate,run --scenario $(SCENARIO)) \
+	  --target $(or $(TARGET),http://localhost:2567) $(if $(DRY),,--live)
 
 # T-27 accounts (server/auth): passkeys with a software authenticator, cookie
 # sessions, CSRF, guest claim (with a race), isAdmin from config only, Discord
