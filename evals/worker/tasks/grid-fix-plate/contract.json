@@ -1,0 +1,121 @@
+{
+  "version": 1,
+  "promise": "in Two Crates a crate on the blue plate opens the blue door, and the door closes again when the plate is empty",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "Two Crates, crate on and off the blue plate",
+      "duration_ms": 4300,
+      "setup": {
+        "scene": "res://game.tscn",
+        "set": [
+          {
+            "path": "/root/LevelManager",
+            "property": "current_index",
+            "value": 2
+          }
+        ]
+      },
+      "inputs": [
+        {
+          "t_ms": 300,
+          "action": "move_down",
+          "pressed": true
+        },
+        {
+          "t_ms": 400,
+          "action": "move_down",
+          "pressed": false
+        },
+        {
+          "t_ms": 700,
+          "action": "move_right",
+          "pressed": true
+        },
+        {
+          "t_ms": 800,
+          "action": "move_right",
+          "pressed": false
+        },
+        {
+          "t_ms": 1100,
+          "action": "move_right",
+          "pressed": true
+        },
+        {
+          "t_ms": 1200,
+          "action": "move_right",
+          "pressed": false
+        },
+        {
+          "t_ms": 1500,
+          "action": "move_right",
+          "pressed": true
+        },
+        {
+          "t_ms": 1600,
+          "action": "move_right",
+          "pressed": false
+        },
+        {
+          "t_ms": 2500,
+          "action": "move_right",
+          "pressed": true
+        },
+        {
+          "t_ms": 2600,
+          "action": "move_right",
+          "pressed": false
+        },
+        {
+          "t_ms": 2900,
+          "action": "move_right",
+          "pressed": true
+        },
+        {
+          "t_ms": 3000,
+          "action": "move_right",
+          "pressed": false
+        }
+      ],
+      "expect": [
+        {
+          "label": "the crate sits on the blue plate",
+          "subject": "first",
+          "script": "res://scripts/box.gd",
+          "property": "grid_pos:x",
+          "t_ms": 2200,
+          "op": "eq",
+          "value": 5
+        },
+        {
+          "label": "the blue door is open while the crate is on the plate",
+          "subject": "first",
+          "script": "res://scripts/door.gd",
+          "property": "is_open",
+          "t_ms": 2300,
+          "op": "eq",
+          "value": true
+        },
+        {
+          "label": "the crate is pushed off the plate",
+          "subject": "first",
+          "script": "res://scripts/box.gd",
+          "property": "grid_pos:x",
+          "t_ms": 3900,
+          "op": "eq",
+          "value": 7
+        },
+        {
+          "label": "the blue door closes again once the plate is empty",
+          "subject": "first",
+          "script": "res://scripts/door.gd",
+          "property": "is_open",
+          "t_ms": 4000,
+          "op": "eq",
+          "value": false
+        }
+      ]
+    }
+  ]
+}

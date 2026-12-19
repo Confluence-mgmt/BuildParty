@@ -20,7 +20,7 @@ export interface ScenarioRun {
 }
 
 /** Runs one scenario on a prepared game (build first, as the gates do). */
-export type RunScenario = (gameDir: string, outDir: string, scenario: unknown) => Promise<ScenarioRun>;
+export type RunScenario = (gameDir: string, outDir: string, scenario: unknown, allow?: string[]) => Promise<ScenarioRun>;
 
 export interface ContractCheck {
   task: string;
@@ -30,28 +30,35 @@ export interface ContractCheck {
 }
 
 /** Pure: what is wrong with a contract given its runs on the base game and on the correct attempt. */
-export function contractProblems(base: ScenarioRun[], reference: ScenarioRun[]): string[] {
+export function contractProblems(base: ScenarioRun[], reference: ScenarioRun[], newActions: string[][] = []): string[] {
   const p: string[] = [];
-  const crashed = (r: ScenarioRun) => r.error !== undefined;
-  base.forEach((r, i) => crashed(r) && p.push(`scenario ${i + 1} did not run on the unchanged game: ${r.error}`));
-  if (base.length && base.every((r) => !crashed(r)) && base.every((r) => r.ok)) p.push("passes on the unchanged game: it checks nothing the change must do");
+  // A scenario that presses an input action the unchanged game lacks (the new mechanic's key) cannot run there: that is its failure on the base, not a broken contract.
+  const crashed = (r: ScenarioRun, i: number) => r.error !== undefined && !(newActions[i]?.length);
+  base.forEach((r, i) => crashed(r, i) && p.push(`scenario ${i + 1} did not run on the unchanged game: ${r.error}`));
+  if (base.length && base.every((r, i) => !crashed(r, i)) && base.every((r) => r.ok)) p.push("passes on the unchanged game: it checks nothing the change must do");
   reference.forEach((r, i) => !r.ok && p.push(`scenario ${i + 1} fails on the correct attempt: ${r.error ?? r.failed.join("; ")}`));
   return p;
+}
+
+/** Input action names in a project.godot's [input] section. */
+export function inputActions(projectGodot: string): Set<string> {
+  const sec = /^\[input\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(projectGodot)?.[1] ?? "";
+  return new Set([...sec.matchAll(/^([A-Za-z0-9_./ -]+?)\s*=/gm)].map((m) => m[1].trim()));
 }
 
 async function realRunner(): Promise<RunScenario> {
   const { evalGates } = await import("./engine.ts");
   const { StoredReviewer } = await import("./replay.ts");
-  return async (gameDir, outDir, scenario) => {
+  const { scenarioOutcome } = await import("../../../server/gates/src/contract.ts");
+  return async (gameDir, outDir, scenario, allow = []) => {
     const { engine, checks } = evalGates(gameDir, { allowUnisolated: process.env.BP_ALLOW_UNISOLATED === "1" }, new StoredReviewer(true));
     const build = await checks.run(gameDir, join(outDir, "build"));
     if (!build.ok) return { ok: false, failed: [], error: `build failed (${build.steps.filter((s) => !s.ok).map((s) => s.name).join(", ")})` };
     const pt = engine.playtester!(checks);
     const r = await pt.demo!(gameDir, outDir, scenario as never, join(outDir, "contract.json"));
-    const failed = r.demo.results.filter((x) => !x.ok).map((x) => `${x.label}: ${x.detail}`);
-    // Ran to its end with only expectations failing: a real "fail", not a broken scenario.
-    const onlyExpect = r.errors.length === 0 && r.demo.frames > 0 && r.checks.every((c) => c.ok || c.name === "demo");
-    return { ok: r.ok, failed, ...(r.ok || onlyExpect ? {} : { error: r.reason.replace(/\s+/g, " ").slice(0, 300) }) };
+    // The gate's own rule (allow_errors forgives the unchanged game's own error lines).
+    const o = scenarioOutcome(r, allow);
+    return { ok: o.ok, failed: o.failed.map((x) => `${x.label}: ${x.detail}`), ...(o.broken ? { error: o.broken.replace(/\s+/g, " ").slice(0, 300) } : {}) };
   };
 }
 
@@ -69,10 +76,13 @@ export async function checkTask(task: Task, run: RunScenario, scratch: string): 
   const base: ScenarioRun[] = [];
   const reference: ScenarioRun[] = [];
   for (const [i, s] of parsed.contract.scenarios.entries()) {
-    base.push(await run(baseGame, join(dir, "out", "base", `scenario-${i + 1}`), s));
-    if (refGame) reference.push(await run(refGame, join(dir, "out", "reference", `scenario-${i + 1}`), s));
+    const allow = parsed.contract.allow_errors ?? [];
+    base.push(await run(baseGame, join(dir, "out", "base", `scenario-${i + 1}`), s, allow));
+    if (refGame) reference.push(await run(refGame, join(dir, "out", "reference", `scenario-${i + 1}`), s, allow));
   }
-  const problems = contractProblems(base, reference);
+  const actions = inputActions(readFileSync(join(baseGame, "project.godot"), "utf8"));
+  const newActions = parsed.contract.scenarios.map((s) => [...new Set(s.inputs.map((x) => x.action))].filter((a) => !a.startsWith("ui_") && !actions.has(a)));
+  const problems = contractProblems(base, reference, newActions);
   if (!refGame) problems.push("no attempts/reference to check it against");
   return { task: task.id, problems, base, reference };
 }

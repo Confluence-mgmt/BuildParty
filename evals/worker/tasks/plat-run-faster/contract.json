@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "promise": "the hero runs at about 300 px/s (1.5x the base 200); a tapped jump stays as it was (about 100 px high, measured on the unchanged game)",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "run right",
+      "duration_ms": 1200,
+      "inputs": [
+        {
+          "t_ms": 0,
+          "action": "move_right",
+          "pressed": true
+        },
+        {
+          "t_ms": 1000,
+          "action": "move_right",
+          "pressed": false
+        }
+      ],
+      "expect": [
+        {
+          "subject": "player",
+          "label": "running tops out at about 300 px/s (at least 280)",
+          "property": "velocity:x",
+          "from_ms": 200,
+          "to_ms": 900,
+          "reduce": "max",
+          "op": "ge",
+          "value": 280
+        },
+        {
+          "subject": "player",
+          "label": "running tops out at about 300 px/s (at most 320)",
+          "property": "velocity:x",
+          "from_ms": 200,
+          "to_ms": 900,
+          "reduce": "max",
+          "op": "le",
+          "value": 320
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "title": "one jump",
+      "duration_ms": 1600,
+      "inputs": [
+        {
+          "t_ms": 300,
+          "action": "jump",
+          "pressed": true
+        },
+        {
+          "t_ms": 400,
+          "action": "jump",
+          "pressed": false
+        }
+      ],
+      "expect": [
+        {
+          "subject": "player",
+          "label": "a tapped jump still peaks about 100 px up (not higher than 115)",
+          "property": "global_position:y",
+          "from_ms": 300,
+          "to_ms": 1400,
+          "reduce": "min",
+          "relative": true,
+          "op": "ge",
+          "value": -115
+        },
+        {
+          "subject": "player",
+          "label": "a tapped jump still peaks about 100 px up (at least 85)",
+          "property": "global_position:y",
+          "from_ms": 300,
+          "to_ms": 1400,
+          "reduce": "min",
+          "relative": true,
+          "op": "le",
+          "value": -85
+        }
+      ]
+    }
+  ]
+}

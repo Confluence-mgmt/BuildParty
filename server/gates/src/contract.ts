@@ -17,6 +17,7 @@
 // nothing the change must do): `contractProblems` and `worker-eval contract-check`.
 import { z } from "zod";
 import { DemoSchema, type Demo } from "./demo.ts";
+import type { DemoReport } from "./types.ts";
 
 export const ContractSchema = z
   .object({
@@ -24,6 +25,12 @@ export const ContractSchema = z
     /** What the plan promised, in one plain sentence (shown in feedback). */
     promise: z.string().min(5).max(300),
     scenarios: z.array(DemoSchema).min(1).max(4),
+    /**
+     * Error lines the UNCHANGED game already logs in these scenarios (found at
+     * plan time, by running them on it): a substring of each. Only those are
+     * forgiven; any other error line fails the scenario.
+     */
+    allow_errors: z.array(z.string().min(10).max(200)).max(5).optional(),
   })
   .strict();
 
@@ -40,6 +47,25 @@ export function parseContract(raw: unknown): { ok: true; contract: Contract } | 
   const r = ContractSchema.safeParse(raw);
   if (r.success) return { ok: true, contract: r.data };
   return { ok: false, error: r.error.issues.slice(0, 5).map((i) => `${i.path.join(".") || "(top)"}: ${i.message}`).join("; ") };
+}
+
+/**
+ * Did one replayed scenario hold? Every expectation passed and the run was
+ * clean, where "clean" forgives only error lines the contract lists as the
+ * unchanged game's own (allow_errors).
+ */
+export function scenarioOutcome(r: DemoReport, allow: string[] = []): { ok: boolean; failed: { label: string; detail: string }[]; broken?: string } {
+  const failed = r.demo.results.filter((x) => !x.ok).map((x) => ({ label: x.label, detail: x.detail }));
+  const foreign = r.errors.filter((e) => !allow.some((a) => e.includes(a)));
+  const otherCheck = r.checks.find((c) => !c.ok && c.name !== "no-errors" && c.name !== "demo");
+  const broken = otherCheck
+    ? otherCheck.detail
+    : foreign.length
+      ? `error while playing: ${foreign[0].slice(0, 200)}`
+      : !r.demo.ok && !failed.length
+        ? "the scenario did not run to its end"
+        : undefined;
+  return { ok: !broken && !failed.length && r.demo.ok, failed, ...(broken ? { broken } : {}) };
 }
 
 /** The scenario's name for feedback. */

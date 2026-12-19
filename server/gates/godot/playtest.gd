@@ -118,6 +118,10 @@ func _initialize() -> void:
 		_demo.set("_out", _out)
 		if not _demo.scene().is_empty():
 			path = _demo.scene()
+		# T-95: setup.set (which level to start on) before the scene loads.
+		if _demo.has_method("presets"):
+			for why in _demo.presets(self):
+				_emit({"event": "error", "message": "demo: " + str(why)})
 	var packed := load(path) as PackedScene
 	if packed == null:
 		_emit({"event": "error", "message": "cannot load main scene '%s'" % path})

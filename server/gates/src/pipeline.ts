@@ -14,7 +14,7 @@ import { demoFile, describeDemo, isMechanicTask, loadDemo, missingDemoMessage, v
 import { describePlaytest, loadGateAgent, readStyleBible } from "./reviewer.ts";
 import { verdictInputFor, writeBundle } from "./evidence.ts";
 import { decide, type CodeFirstVerdict, type Judge } from "./verdict.ts";
-import { contractReason, parseContract, scenarioTitle, type ContractFailure } from "./contract.ts";
+import { contractReason, parseContract, scenarioOutcome, scenarioTitle, type ContractFailure } from "./contract.ts";
 import type { DemoReport, BuildGate, GateInput, GateName, GateOutcome, GateReport, GateRunner, PlaytestReport, Playtester, Reviewer } from "./types.ts";
 
 export interface PipelineOptions {
@@ -289,9 +289,9 @@ export class GatePipeline implements GateRunner {
     for (const [i, s] of parsed.contract.scenarios.entries()) {
       const dir = join(outDir, `scenario-${i + 1}`);
       const r = await playtest.demo(input.copyDir, dir, s, join(dir, "contract.json"));
-      if (r.ok) continue;
-      const failed = r.demo.results.filter((x) => !x.ok).map((x) => ({ label: x.label, detail: x.detail }));
-      if (!failed.length) failed.push({ label: "the scenario ran to its end without errors", detail: r.reason.slice(0, 200) });
+      const o = scenarioOutcome(r, parsed.contract.allow_errors);
+      if (o.ok) continue;
+      const failed = [...o.failed, ...(o.broken ? [{ label: "the scenario runs cleanly", detail: o.broken }] : [])];
       failures.push({ scenario: i + 1, title: scenarioTitle(s, i), failed });
       shots.push(...r.demo.screenshots);
       logTail ??= r.logTail;

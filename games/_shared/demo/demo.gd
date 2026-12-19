@@ -105,6 +105,28 @@ func setup(d: Dictionary, tree: SceneTree, out: String, emit: Callable, grab: Ca
 		_seq_times.append(duration_ms * float(i) / float(SEQ_FRAMES))
 
 
+## T-95: setup.set, autoload properties set before the first scene loads
+## (which level to start on). Returns what could not be set, in plain words.
+func presets(tree: SceneTree) -> Array:
+	var bad: Array = []
+	var list: Variant = (demo.get("setup", {}) as Dictionary).get("set", [])
+	if not (list is Array):
+		return bad
+	for p in list:
+		# Relative to root: before the first frame the root is not "in the tree" for absolute paths.
+		var node := tree.root.get_node_or_null(NodePath(str(p.get("path", "")).trim_prefix("/root/")))
+		var prop := str(p.get("property", ""))
+		if node == null or not (prop in node):
+			bad.append("cannot set %s.%s" % [p.get("path", ""), prop])
+			continue
+		var v: Variant = p.get("value")
+		var cur: Variant = node.get(prop)
+		if cur is int and (v is float or v is int):
+			v = int(v)
+		node.set(prop, v)
+	return bad
+
+
 ## The scene to load instead of the main scene, or "".
 func scene() -> String:
 	var s: Variant = (demo.get("setup", {}) as Dictionary).get("scene", "")
@@ -235,13 +257,22 @@ func _read(e: Dictionary) -> Dictionary:
 				shown += 1
 		return {"value": float(shown)}
 	var node: Node = null
-	if subject == "player":
+	if subject == "first":
+		node = _first(e)
+		if node == null:
+			return {"error": "no node matches %s" % JSON.stringify({"script": e.get("script", ""), "group": e.get("group", ""), "class": e.get("class", ""), "under": e.get("under", "")})}
+		if e.has("path"):
+			var child := node.get_node_or_null(NodePath(str(e.path)))
+			if child == null:
+				return {"error": "%s has no child %s" % [node.name, e.path]}
+			node = child
+	elif subject == "player":
 		if (_player == null or not is_instance_valid(_player) or not _player.is_inside_tree()) and _refind.is_valid():
 			_player = _refind.call()
 		node = _player if _player != null and is_instance_valid(_player) and _player.is_inside_tree() else null
 		if node == null:
 			return {"error": "no player in the scene"}
-	else:
+	elif subject == "node":
 		var path := str(e.get("path", ""))
 		var scene_root: Node = _tree.current_scene
 		if path.begins_with("/root/"):
@@ -255,6 +286,35 @@ func _read(e: Dictionary) -> Dictionary:
 		return {"error": "no property named"}
 	var v: Variant = node.get_indexed(NodePath(prop))
 	return _plain(v, prop)
+
+
+## T-95: the first node in tree order that is in `group`, runs `script` (by
+## resource path) or is a `class`; with `under`, only below that node (its
+## direct children, or every descendant with `deep`).
+func _first(e: Dictionary) -> Node:
+	var group := str(e.get("group", ""))
+	var script := str(e.get("script", ""))
+	var cls := str(e.get("class", ""))
+	var top: Node = _tree.root
+	if e.has("under"):
+		top = _node_at(str(e.under))
+		if top == null:
+			return null
+	var deep := bool(e.get("deep", false)) or not e.has("under")
+	var stack: Array[Node] = []
+	var kids0 := top.get_children()
+	for k in range(kids0.size() - 1, -1, -1):
+		stack.append(kids0[k])
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		var s: Variant = n.get_script()
+		if (group != "" and n.is_in_group(StringName(group))) or (script != "" and s is Script and (s as Script).resource_path == script) or (cls != "" and n.is_class(cls)):
+			return n
+		if deep:
+			var kids := n.get_children()
+			for k in range(kids.size() - 1, -1, -1):
+				stack.append(kids[k])
+	return null
 
 
 ## T-95: a node path from the running scene, or absolute from /root/.

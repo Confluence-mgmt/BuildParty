@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "promise": "a corner label shows the level number counting from 1 ('Level 1' on the first level, 'Level 2' after the first door)",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "the first level",
+      "duration_ms": 600,
+      "inputs": [],
+      "expect": [
+        {
+          "label": "the label reads Level 1",
+          "subject": "text",
+          "pattern": "Level (\\d+)",
+          "t_ms": 300,
+          "op": "eq",
+          "value": 1
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "title": "through the first door",
+      "duration_ms": 3500,
+      "setup": {
+        "spawn": [
+          1110,
+          300
+        ]
+      },
+      "inputs": [
+        {
+          "t_ms": 100,
+          "action": "move_right",
+          "pressed": true
+        },
+        {
+          "t_ms": 1500,
+          "action": "move_right",
+          "pressed": false
+        }
+      ],
+      "expect": [
+        {
+          "label": "the game is on the second level",
+          "subject": "node",
+          "path": "/root/GameManager",
+          "property": "current_level",
+          "t_ms": 3000,
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "label": "the label reads Level 2",
+          "subject": "text",
+          "pattern": "Level (\\d+)",
+          "t_ms": 3200,
+          "op": "eq",
+          "value": 2
+        }
+      ]
+    }
+  ],
+  "allow_errors": [
+    "Removing a CollisionObject node during a physics callback is not allowed"
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "promise": "floor tiles show art/tiles/plate_metal.png; walls keep their own art",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "Warmup at the start",
+      "duration_ms": 600,
+      "setup": {
+        "scene": "res://game.tscn",
+        "set": [
+          {
+            "path": "/root/LevelManager",
+            "property": "current_index",
+            "value": 0
+          }
+        ]
+      },
+      "inputs": [],
+      "expect": [
+        {
+          "label": "a floor tile shows plate_metal.png",
+          "subject": "first",
+          "class": "MeshInstance3D",
+          "under": "Level",
+          "property": "material_override:albedo_texture:resource_path",
+          "t_ms": 300,
+          "op": "eq",
+          "value": "res://art/tiles/plate_metal.png"
+        },
+        {
+          "label": "walls still show wall_metal.png",
+          "subject": "first",
+          "class": "MeshInstance3D",
+          "under": "Level",
+          "deep": true,
+          "property": "material_override:albedo_texture:resource_path",
+          "t_ms": 300,
+          "op": "eq",
+          "value": "res://art/tiles/wall_metal.png"
+        }
+      ]
+    }
+  ]
+}
