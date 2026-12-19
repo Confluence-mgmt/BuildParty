@@ -1,0 +1,107 @@
+{
+ "version": 1,
+ "promise": "Floor tiles use res://art/tiles/plate_metal.png instead of floor_stone.png on every level. Walls keep wall_metal.png, and crates and plates keep their own art.",
+ "scenarios": [
+  {
+   "version": 1,
+   "title": "Warmup floor is metal plate",
+   "seed": 1,
+   "duration_ms": 500,
+   "inputs": [],
+   "shots": [
+    {
+     "t_ms": 300,
+     "label": "Warmup board with metal plate floor"
+    }
+   ],
+   "expect": [
+    {
+     "label": "a floor tile shows the metal plate art",
+     "subject": "first",
+     "class": "MeshInstance3D",
+     "under": "Level",
+     "property": "material_override:albedo_texture:resource_path",
+     "t_ms": 300,
+     "op": "eq",
+     "value": "res://art/tiles/plate_metal.png"
+    },
+    {
+     "label": "walls keep their metal wall art",
+     "subject": "first",
+     "class": "MeshInstance3D",
+     "under": "Level",
+     "deep": true,
+     "property": "material_override:albedo_texture:resource_path",
+     "t_ms": 300,
+     "op": "eq",
+     "value": "res://art/tiles/wall_metal.png"
+    }
+   ]
+  },
+  {
+   "version": 1,
+   "title": "Two Crates floor is metal plate, crates and plates intact",
+   "seed": 1,
+   "duration_ms": 500,
+   "setup": {
+    "scene": "res://game.tscn",
+    "set": [
+     {
+      "path": "/root/LevelManager",
+      "property": "current_index",
+      "value": 2
+     }
+    ]
+   },
+   "inputs": [],
+   "shots": [
+    {
+     "t_ms": 300,
+     "label": "metal floor; crates, plates and walls keep their art"
+    }
+   ],
+   "expect": [
+    {
+     "label": "on the Two Crates level (player at cell 1,1)",
+     "subject": "player",
+     "property": "global_position:z",
+     "t_ms": 300,
+     "op": "eq",
+     "value": 1,
+     "tolerance": 0.1
+    },
+    {
+     "label": "a crate is still at cell (2,2)",
+     "subject": "first",
+     "script": "res://scripts/box.gd",
+     "property": "global_position:x",
+     "t_ms": 300,
+     "op": "eq",
+     "value": 2,
+     "tolerance": 0.1
+    },
+    {
+     "label": "a floor tile shows the metal plate art",
+     "subject": "first",
+     "class": "MeshInstance3D",
+     "under": "Level",
+     "property": "material_override:albedo_texture:resource_path",
+     "t_ms": 300,
+     "op": "eq",
+     "value": "res://art/tiles/plate_metal.png"
+    },
+    {
+     "label": "walls keep their metal wall art",
+     "subject": "first",
+     "class": "MeshInstance3D",
+     "under": "Level",
+     "deep": true,
+     "property": "material_override:albedo_texture:resource_path",
+     "t_ms": 300,
+     "op": "eq",
+     "value": "res://art/tiles/wall_metal.png"
+    }
+   ]
+  }
+ ]
+}

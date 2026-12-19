@@ -14,7 +14,7 @@
 //   make gates-replay-set                                       all three
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { FLAWS, loadAttempts, prepareAttempt, type Attempt, type Flaw } from "./attempts.ts";
+import { FLAWS, HELD_OUT, loadAttempts, prepareAttempt, type Attempt, type Flaw } from "./attempts.ts";
 import { ensureFetched, prepareBase } from "./bases.ts";
 import { agreement, type Agreement, type AttemptEval, type TaskEval } from "./metrics.ts";
 import { GATE_INPUT, saveCopies, type ReplayRow } from "./replay.ts";
@@ -99,10 +99,12 @@ export function labelMismatches(entries: SetEntry[]): string[] {
 
 /**
  * T-95 held-out test: keep only the attempts whose slug starts with one of
- * `prefixes` (e.g. `reference,held-`). No prefixes: every attempt.
+ * `prefixes` (e.g. `reference,held-`). No prefixes: every attempt except the
+ * held-out ones, so default replays (the gate acceptance test, tuning runs)
+ * never see them and their score stays blind.
  */
 export function pickAttempts<A extends { slug: string }>(list: A[], prefixes?: string[]): A[] {
-  if (!prefixes?.length) return list;
+  if (!prefixes?.length) return list.filter((a) => !a.slug.startsWith(HELD_OUT));
   return list.filter((a) => prefixes.some((p) => a.slug.startsWith(p)));
 }
 

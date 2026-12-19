@@ -76,7 +76,10 @@ what a planner's contract buys.
   default-on was precision >= 95% and recall >= 90% on wrong changes the
   prompt was not tuned on: 52 new wrong attempts (`attempts/held-*`, 2 per
   task, written after v2) scored v2's contracts at precision 96%, recall
-  92% ($0 replay). `BP_CONTRACTS=0` turns contracts off.
+  92% ($0 replay). `BP_CONTRACTS=0` turns contracts off. The price: at
+  92% recall about 1 correct change in 13 is rejected and retried, and
+  each task pays for the writer (about $0.08 to $0.15 plus a few minutes
+  of replays on the unchanged game).
   Next step there: a `kind` (changed / kept) on each check, with code
   refusing a contract whose kept checks fail on the unchanged game.
 

@@ -99,5 +99,6 @@ test("T-95 held-out set: 2 wrong attempts per task, every flaw kind used, and --
   }
   const held = sets.flatMap((s) => s.a.filter((x) => x.slug.startsWith(HELD_OUT)));
   for (const f of FLAWS) assert.ok(held.some((w) => w.flaw === f), `held-out flaw ${f} unused`);
-  assert.deepEqual(pickAttempts(sets[0]!.a, undefined), sets[0]!.a, "no prefixes: every attempt");
+  for (const { a } of sets)
+    assert.deepEqual(pickAttempts(a, undefined), a.filter((x) => !x.slug.startsWith(HELD_OUT)), "no prefixes: every attempt but the held-out ones (they stay blind)");
 });

@@ -149,8 +149,11 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   [T-95 progress](../progress/T-95.md).
 - **Held-out wrong attempts** (T-95, `attempts/held-*`, 2 per task, 52 in
   all): written after the v2 prompt and its contracts, so no contract
-  prompt or hand contract has seen them. `worker-eval wrong-set --attempts
-  reference,held-` exports only those plus the references (slug prefixes).
+  prompt or hand contract has seen them. Left out of every default export;
+  `worker-eval wrong-set --attempts reference,held-` (`make gates-replay-set
+  ATTEMPTS=reference,held-`) exports only those plus the references (slug
+  prefixes); `CONTRACTS_DIR=evals/worker/blind-contracts/v2` replays them
+  with the stored blind v2 contracts.
   Result (Dec 19, $0): v2 blind contracts precision 96%, recall 92% (51
   of 52 caught); the hand-written contracts 79% / 100% (overfit to T-92's
   flaws).
