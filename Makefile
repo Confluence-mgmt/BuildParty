@@ -704,3 +704,21 @@ gates-replay:
 	cd tools/worker-eval && node bin/worker-eval.mjs replay --run "$(abspath $(or $(RUN),build/gates-replay/sweep-$(SWEEP)))" \
 	  $(if $(REPEAT),--repeat "$(REPEAT)") $(if $(JUDGE),--judge "$(JUDGE)") $(if $(REVIEWER),--reviewer "$(REVIEWER)") \
 	  $(if $(TASKS),--tasks "$(TASKS)") $(if $(JOBS),--jobs "$(JOBS)") $(if $(OUT),--out "$(abspath $(OUT))")
+
+# T-92: the wrong-change set (evals/worker/tasks/<id>/attempts/: a correct
+# reference and 1 or 2 wrong changes per task) through the same $0 replay.
+# Labels each attempt with its hidden verifier (fails on a label mismatch),
+# writes it as a sweep folder, replays it with T-93's gates-replay, then scores
+# precision / recall and catches per flaw kind (set-summary.md). Real Godot,
+# about 45 min with JOBS=2. TASKS, REPEAT, JUDGE, REVIEWER, JOBS as above.
+.PHONY: gates-replay-set
+gates-replay-set:
+	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
+	cd server/gates && npm ci --no-audit --no-fund --loglevel=error
+	cd server/engines && npm ci --no-audit --no-fund --loglevel=error
+	cd tools/worker-eval && npm ci --no-audit --no-fund --loglevel=error
+	cd tools/worker-eval && node bin/worker-eval.mjs wrong-set --out "$(abspath build/gates-replay/set)" \
+	  $(if $(TASKS),--tasks "$(TASKS)") $(if $(JOBS),--jobs "$(JOBS)")
+	$(MAKE) gates-replay RUN=build/gates-replay/set OUT=$(or $(OUT),build/gates-replay/set-out)
+	cd tools/worker-eval && node bin/worker-eval.mjs wrong-set-score --run "$(abspath build/gates-replay/set)" \
+	  --replay "$(abspath $(or $(OUT),build/gates-replay/set-out))"

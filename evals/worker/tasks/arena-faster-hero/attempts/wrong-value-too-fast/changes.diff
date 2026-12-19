@@ -1,0 +1,13 @@
+diff --git a/kit/player.gd b/kit/player.gd
+index 0bdc823..32ddf38 100644
+--- a/kit/player.gd
++++ b/kit/player.gd
+@@ -10,7 +10,7 @@ extends "res://scripts/player.gd"
+ const KitBoot := preload("res://addons/bp_kit/kit_boot.gd")
+ const KitUtil := preload("res://addons/bp_kit/kit_util.gd")
+ ## Heroes walk 1.5x the template's speed.
+-const SPEED_BOOST := 1.5
++const SPEED_BOOST := 2.5
+ 
+ ## Synced from the server.
+ @export var display_name := "Player"

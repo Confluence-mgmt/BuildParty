@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "Shows a fixed 'Level 1' label that never changes."
+}

@@ -82,4 +82,5 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0061b-room-codes-and-quick-replies.md](0061b-room-codes-and-quick-replies.md): 0061b: room codes and buddy quick replies
 - [0061d-ready-check.md](0061d-ready-check.md): 0061d: the plan ready-check (I'm in, Lock it in)
 - [0061f-landing-gallery.md](0061f-landing-gallery.md): 0061f: landing, gallery shelves, "% loved" and "friends played"
+- [0092-wrong-change-set.md](0092-wrong-change-set.md): 0092: the wrong-change eval set: verifier-labelled, worker-style, replayed through T-93
 - [0093-gates-replay.md](0093-gates-replay.md): 0093: gate changes are measured by a $0 replay on stored attempts

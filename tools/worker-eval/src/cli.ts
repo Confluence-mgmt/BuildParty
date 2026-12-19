@@ -8,6 +8,9 @@
 //   rejudge --run <dir>                    re-judge stored evidence with the current reviewer prompt
 //   replay --run <dir> [--repeat n] [--judge stored|pass|fail] [--reviewer code-first|classic] [--tasks a,b] [--jobs n] [--out dir]
 //                                          T-93: re-run the current gates on a sweep's stored attempts, $0
+//   wrong-set --out <dir> [--tasks a,b] [--jobs n]   T-92: the stored right and wrong attempts, labelled by
+//                                          the verifiers, as a sweep folder `replay` can re-gate ($0)
+//   wrong-set-score --run <set dir> --replay <replay dir>   T-92: precision / recall and catches per flaw
 import { writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
@@ -19,7 +22,7 @@ import { loadBases, loadTasks } from "./tasks.ts";
 import { validateSuite } from "./validate.ts";
 import { verify } from "./verify.ts";
 
-const USAGE = `usage: worker-eval list | prepare | make-diff | verify | validate | run | rejudge | replay  (see src/cli.ts)\n`;
+const USAGE = `usage: worker-eval list | prepare | make-diff | verify | validate | run | rejudge | replay | wrong-set | wrong-set-score  (see src/cli.ts)\n`;
 
 const list = (v: string | undefined) => (v ? v.split(/[,\s]+/).filter(Boolean) : undefined);
 
@@ -32,7 +35,7 @@ export async function main(argv: string[]): Promise<number> {
       reference: { type: "boolean" }, from: { type: "string" }, to: { type: "string" }, write: { type: "string" },
       model: { type: "string" }, effort: { type: "string" }, label: { type: "string" }, run: { type: "string" },
       "max-usd": { type: "string" }, jobs: { type: "string" },
-      repeat: { type: "string" }, judge: { type: "string" }, reviewer: { type: "string" },
+      repeat: { type: "string" }, judge: { type: "string" }, reviewer: { type: "string" }, replay: { type: "string" },
     },
   });
   switch (cmd) {
@@ -91,6 +94,21 @@ export async function main(argv: string[]): Promise<number> {
         repeat: Number(values.repeat ?? 1) || 1, jobs: Number(values.jobs ?? 1) || 1,
         judge: judge as "stored" | "pass" | "fail", reviewer: reviewer as "code-first" | "classic",
       });
+    }
+    case "wrong-set": {
+      const { exportSet } = await import("./wrongset.ts");
+      return exportSet({
+        out: resolve(values.out ?? join(BUILD_DIR, "wrong-set")), tasks: list(values.tasks),
+        jobs: Number(values.jobs ?? process.env.BP_EVAL_JOBS ?? Math.max(1, Math.floor(availableParallelism() / 2))),
+      });
+    }
+    case "wrong-set-score": {
+      const { scoreSetRun } = await import("./wrongset.ts");
+      if (!values.run || !values.replay) {
+        process.stderr.write("usage: worker-eval wrong-set-score --run <set dir> --replay <replay dir>\n");
+        return 2;
+      }
+      return scoreSetRun({ run: resolve(values.run), replay: resolve(values.replay) });
     }
     default:
       process.stderr.write(USAGE);

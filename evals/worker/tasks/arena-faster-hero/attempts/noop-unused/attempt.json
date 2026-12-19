@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": false,
+  "flaw": "no-op",
+  "note": "Adds a SPEED_BOOST constant that the movement never uses; its demo checks that walking moves the hero."
+}

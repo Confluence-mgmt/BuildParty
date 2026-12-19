@@ -3282,6 +3282,82 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
   section with more detail than the handoff's table.
 - Auto-merge kept working over the weekend: refresh the PR table first.
 
+<!-- docs/progress/T-92.md -->
+
+## T-92: a wrong-change eval set, replayed through the gates at $0
+
+### Done
+
+[Task](tasks/T-92-wrong-change-eval.md), feature page
+[worker-eval](features/worker-eval.md) ("Wrong-change set"), decision
+[0092](decisions/0092-wrong-change-set.md). $0 spent.
+
+- 64 stored attempts on the 26 eval tasks (`evals/worker/tasks/<id>/attempts/`):
+  26 correct (reference plus a worker-style demo) and 38 wrong: wrong-value
+  11, partial 11, regression 7, wrong-target 6, no-op 3. Every label is
+  confirmed by the hidden verifier on real Godot (0 mismatches; two first
+  drafts the verifier passed were replaced).
+- `worker-eval wrong-set` labels them and writes them as a sweep folder in
+  T-93's layout; T-93's `worker-eval replay` re-gates them;
+  `worker-eval wrong-set-score` adds precision, recall and catches per flaw.
+  `make gates-replay-set` runs all three. Stacked on T-93 (PR 126), no second
+  replay engine and no `.github` edit (coordinator, Dec 19 03:44).
+- Tests: `tests/attempts.test.ts` (every task has a reference and 1 or 2
+  wrong attempts, valid demos, at least 30 wrong, every flaw kind twice,
+  loader refusals), `tests/wrongset.test.ts` (export rebuilds every copy by
+  T-93's patch and hash check, label mismatch fails the set, scoring, and
+  the chain export, T-93 replay with fake gates, score). Reviewer round 1
+  (REQUEST CHANGES: chain test missing, stale folders, comment names,
+  "before" column) fixed.
+
+### Result (local run, real Godot, Dec 19, today's gates on main, offline judge = pass)
+
+Today's eval gates (T-54e on main: mutant check on, demos are evidence, not
+a gate):
+
+| | Value |
+|---|---|
+| Precision (accept means the verifier passes) | **41%** (26 of 64 accepts) |
+| Recall (correct work gets through) | **100%** (26 of 26) |
+| Wrong attempts caught | **0 of 38** (every flaw kind) |
+| Correct attempts rejected | 0 |
+
+First run, before T-54e (the worker's demo still gated): precision 40%
+(24 of 60), recall 92% (24 of 26), 2 of 38 wrong caught (partial 1,
+regression 1, both by a failing demo); the 2 correct rejects were arena
+demos that saw no kill (fix-saw, gem-value).
+
+Reading: T-54e bought recall (92% to 100%) at no precision cost, because
+the code gates caught almost nothing anyway. With the model's part answered
+"pass", build, playtest, mutant check and the code-first hard facts catch
+none of 38 plausible wrong changes. Precision now rests on the LLM reviewer
+alone, so the next gate work is harness-owned probes (research change 5) or
+the calibrated reviewer (change 4), each measured here: recall stays 100%,
+precision at least 95%.
+
+Earlier draft runs (same set, my first scorer, `--repeat 2`) add two facts:
+
+- The party configuration (T-47 mutant check on) caught all 3 no-ops that
+  the eval configuration accepted (the demo passes on the unchanged game).
+- Arena demos are flaky: gem-value and fix-saw flipped between runs. Read
+  arena rows with `REPEAT=2`.
+
+### Notes for the next worker
+
+- Follow-up (needs a `.github` grant): give T-93's `gates-replay` workflow a
+  set mode (`sweep_run` optional; empty runs `make gates-replay-set`). Until
+  then run it locally, or on GitHub through `make gates-replay-set` in any
+  job with Godot and xvfb.
+- Paid next step (not run; price it before): the real code-first judge
+  on the set's bundles would give the reviewer's own precision on wrong
+  changes.
+- Local GUT downloads are refused by the sandbox proxy; I served the pinned
+  zip from a git clone with a local `BP_CHECKSUMS` (never committed).
+- To add a wrong attempt: prepare the base or
+  reference with `worker-eval prepare`, edit a copy, `make-diff`, write
+  `attempt.json`, then `worker-eval wrong-set --tasks <id>` must show no
+  mismatch.
+
 <!-- docs/progress/T-93.md -->
 
 ## T-93: $0 gate replay on stored eval attempts

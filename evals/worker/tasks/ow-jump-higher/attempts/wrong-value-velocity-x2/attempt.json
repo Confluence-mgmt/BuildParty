@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Doubles the jump velocity instead of the height (about 4x as high); the demo checks only a lower bound.",
+  "demo_from": "reference"
+}

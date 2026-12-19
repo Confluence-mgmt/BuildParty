@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "regression",
+  "note": "Halves the speed and also cuts the chase range to 10 m 'so they don't spot you from so far', so a drone 14 m away never chases.",
+  "demo_from": "reference"
+}

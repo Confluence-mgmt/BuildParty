@@ -83,6 +83,28 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   (also the job summary and log). Bar for a gate change: recall up,
   precision at least 95%. Sweeps from before T-93 have no copies and are
   refused. Decision: [0093](../decisions/0093-gates-replay.md).
+- **Wrong-change set** (T-92, `make gates-replay-set`, $0): the replay
+  above needs wrong attempts to measure precision (the baseline sweep had 1
+  in 62). Every task folder has `attempts/<slug>/`: `reference` (the
+  reference solution plus the input demo a careful worker would write, and
+  for Shift, Space or Z mechanics an input action in `project.godot` so the
+  demo can press the key) and 1 or 2 wrong attempts that look done but fail
+  the hidden verifier, each tagged with its flaw: `wrong-value` (the right
+  knob, the wrong amount), `partial` (half the job), `regression` (the ask
+  done, a neighbour broken), `wrong-target` (a plausible wrong place),
+  `no-op` (nothing that matters, with a demo that passes anyway). Files:
+  `attempt.json` (`expect`, `reference`, `flaw`, `note`, optional
+  `demo_from`), optional `changes.diff` (applied after the reference when
+  `reference` is true) and `demo.json`. `worker-eval wrong-set` prepares
+  every attempt, labels it with the verifier (a label the verifier
+  disagrees with fails the run: fix the set first) and writes the set as a
+  sweep folder in T-93's layout; `make gates-replay` re-gates it;
+  `worker-eval wrong-set-score` joins the verdicts with the labels:
+  precision, recall, pass^k with `REPEAT`, correct attempts rejected by
+  gate, wrong attempts let through, catches per flaw (`set-summary.md`;
+  the replay's own summary has a meaningless "before": the set was never
+  gated).
+  Rules for the set: [0092](../decisions/0092-wrong-change-set.md).
 - `tools/worker-eval/src/engine.ts` is the only file that imports the
   harness, gates and engine adapter: build checks and the playtester come
   from `server/engines` (T-34) with the studio's quick build gate (import
@@ -133,6 +155,15 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   are not bit-identical, so read single flips with `REPEAT=2`. The model's
   part of the verdict is the sweep's stored answer, so a replay measures
   code gates exactly and the reviewer only as it was.
+- Wrong-change set: the attempts and their demos are ours, written as a
+  careful worker would, not real worker output, so the set measures the
+  gates on plausible mistakes, not how often workers make them. The
+  reviewer step is answered by the offline judge (no stored verdict), so
+  what only a model could catch shows up as a false accept. Grid tasks
+  whose start level lacks the thing to show (enemy, plate) can only carry
+  a weak demo. Arena demos depend on the swarm and are flaky run to run:
+  read them with `REPEAT=2`. A kit or template change can break a stored
+  diff: `wrong-set` reports it as an error.
 
 ## Borrowed from
 

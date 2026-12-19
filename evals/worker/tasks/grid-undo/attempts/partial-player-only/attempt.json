@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "Undo puts the player back but snapshots only the player, so a pushed crate is not restored (and drops off the grid's books).",
+  "demo_from": "reference"
+}
