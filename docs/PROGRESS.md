@@ -3304,6 +3304,7 @@ gate. Docs only, $0 ([task](tasks/T-91-reliability-research.md)).
 - Every gate change in the list is accepted only when the $0 replay (change 2)
   shows recall up and precision at least 95%; build that first.
 - Rosebud and Astrocade publish no verification detail; don't spend time there.
+
 <!-- docs/progress/T-92.md -->
 
 ## T-92: a wrong-change eval set, replayed through the gates at $0
