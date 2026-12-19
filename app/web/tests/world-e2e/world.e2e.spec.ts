@@ -19,7 +19,7 @@
 //   7. The server restarts: the world comes back with every change, and
 //      everyone rejoins where they stood.
 // Videos, screenshots and timings in test-results/world-e2e/.
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -777,24 +777,6 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
   // second client waited 2.5 min for its WebGL context behind the first one's frames (software GL on the CI
   // runner). A browser each gives each friend their own GPU process, as separate machines do.
   const own = await Promise.all([0, 1, 2].map(() => browser.browserType().launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] })));
-  // T-94 series 3 runs 3 and 6: on the 4-core runner three software-rendered 3D clients took the CPU from the
-  // real workers (open-world tasks took ~5 min before the friends joined, then each ran out of its 12-min wall).
-  // In real play the friends' browsers run on their own devices, so the runner's browsers get the lowest CPU
-  // priority and the studio (workers, gates, world server) goes first.
-  const lowPriority = () => {
-    try {
-      const pids = execFileSync("ps", ["-eo", "pid=,args="], { encoding: "utf8" })
-        .split("\n")
-        .filter((l) => /(chrome|chromium|headless_shell)/.test(l) && !/node /.test(l))
-        .map((l) => l.trim().split(/\s+/)[0]!)
-        .filter(Boolean);
-      if (pids.length) execFileSync("renice", ["-n", "19", "-p", ...pids], { stdio: "ignore" });
-    } catch {
-      /* best effort */
-    }
-  };
-  const nicer = setInterval(lowPriority, 15_000);
-  lowPriority();
   const ana = await person(own[0]!, "Ana", false);
   const ben = await person(own[1]!, "Ben", true);
   const cy = await person(own[2]!, "Cy", false);
@@ -948,6 +930,5 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
     writeFileSync(join(OUT, "party-run.json"), JSON.stringify(result, null, 2) + "\n");
     for (const p of all) await p.ctx.close().catch(() => undefined);
     for (const b of own) await b.close().catch(() => undefined);
-    clearInterval(nicer);
   }
 });

@@ -3516,6 +3516,7 @@ runs the same 10 scenarios with every fix.
 | 6 | open-world | more beacons; drones slower | fail (runner capacity) | 3 of 3, $1.36, 17.3 min | - | ~$2.80 est. | test harness, same as run 3 with video off: after the 3 software-rendered 3D clients joined, plan task 4 ran out of its 12-min wall and the first request missed 10 min. Browsers now get the lowest CPU priority (renice 19). |
 | 7 | platformer | jumps much higher vs a bit lower (clash) | **pass** | 3 of 3, $1.18, 7.2 min | 5.0; 5.0 | $1.58 | - (13.6 min) |
 | 8 | arena | hero blue; game less hard | **pass** | 3 of 3, $1.22, 10.4 min | 3.8; 4.3 | $2.03 | - (21.5 min) |
+| 9 | open-world | exploring more exciting; hero walks faster | fail (runner capacity) | 3 of 3, $1.63, 20.7 min | - | $1.63 | test harness: browsers at lowest CPU priority (tried after runs 3 and 6) starved the clients instead: the third friend joined after 71 s and a screenshot timed out at 60 s before any request. Reverted. Open-world on this runner is 0 of 3: the game builds and friends join every time, but 3 software-rendered 3D clients and the studio do not fit on 4 cores. |
 
 ### Next
 
