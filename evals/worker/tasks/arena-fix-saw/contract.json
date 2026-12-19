@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "promise": "the saw kills enemies again and each kill is credited to the hero",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "walk two squares through the swarm",
+      "duration_ms": 14000,
+      "inputs": [
+        {
+          "t_ms": 0,
+          "action": "move_up",
+          "pressed": true
+        },
+        {
+          "t_ms": 1500,
+          "action": "move_up",
+          "pressed": false
+        },
+        {
+          "t_ms": 1500,
+          "action": "move_right",
+          "pressed": true
+        },
+        {
+          "t_ms": 3000,
+          "action": "move_right",
+          "pressed": false
+        },
+        {
+          "t_ms": 3000,
+          "action": "move_down",
+          "pressed": true
+        },
+        {
+          "t_ms": 4500,
+          "action": "move_down",
+          "pressed": false
+        },
+        {
+          "t_ms": 4500,
+          "action": "move_left",
+          "pressed": true
+        },
+        {
+          "t_ms": 6000,
+          "action": "move_left",
+          "pressed": false
+        },
+        {
+          "t_ms": 6000,
+          "action": "move_up",
+          "pressed": true
+        },
+        {
+          "t_ms": 7500,
+          "action": "move_up",
+          "pressed": false
+        },
+        {
+          "t_ms": 7500,
+          "action": "move_right",
+          "pressed": true
+        },
+        {
+          "t_ms": 9000,
+          "action": "move_right",
+          "pressed": false
+        },
+        {
+          "t_ms": 9000,
+          "action": "move_down",
+          "pressed": true
+        },
+        {
+          "t_ms": 10500,
+          "action": "move_down",
+          "pressed": false
+        },
+        {
+          "t_ms": 10500,
+          "action": "move_left",
+          "pressed": true
+        },
+        {
+          "t_ms": 12000,
+          "action": "move_left",
+          "pressed": false
+        }
+      ],
+      "expect": [
+        {
+          "subject": "player",
+          "label": "the hero gets at least one kill",
+          "property": "kills",
+          "from_ms": 0,
+          "to_ms": 13900,
+          "reduce": "max",
+          "relative": true,
+          "op": "ge",
+          "value": 1
+        }
+      ]
+    }
+  ]
+}
