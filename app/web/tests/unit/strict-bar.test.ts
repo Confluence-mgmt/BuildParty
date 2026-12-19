@@ -42,6 +42,8 @@ describe("strict bar: a request changes what it asked for", () => {
     expect(h.green).toBeCloseTo(1 / 8);
     expect(h.blue).toBeCloseTo(1 / 8);
     expect(h.yellow).toBeCloseTo(1 / 8);
+    // A dark navy ground still reads as blue (strict run 4); near-black does not.
+    expect(hueShare([[5, 8, 25], [2, 2, 4]]).blue).toBeCloseTo(1 / 2);
   });
 });
 

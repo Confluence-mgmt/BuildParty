@@ -60,7 +60,7 @@ export function effectOk(e: Expect, before: Measure, after: Measure): { ok: bool
 
 const BUCKETS: [Hue, number][] = [["red", 15], ["orange", 40], ["yellow", 65], ["green", 170], ["cyan", 200], ["blue", 255], ["purple", 320], ["pink", 345], ["red", 360]];
 
-/** Share of the pixels in each hue bucket; greys, near-black and near-white pixels count in no bucket. */
+/** Share of the pixels in each hue bucket; greys and near-black pixels count in no bucket. */
 export function hueShare(px: [number, number, number][]): Record<string, number> {
   const out: Record<string, number> = {};
   for (const [r, g, b] of px) {
@@ -68,7 +68,8 @@ export function hueShare(px: [number, number, number][]): Record<string, number>
     const min = Math.min(r, g, b);
     const v = max / 255;
     const s = max ? (max - min) / max : 0;
-    if (s < 0.35 || v < 0.15) continue;
+    // T-96 strict run 4: a "dark blue" ground read as no colour at v < 0.15; only near-black is out now.
+    if (s < 0.35 || v < 0.06) continue;
     const d = max - min;
     let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
     h = (h * 60 + 360) % 360;
