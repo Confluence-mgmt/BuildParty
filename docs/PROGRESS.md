@@ -3131,6 +3131,29 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
   section with more detail than the handoff's table.
 - Auto-merge kept working over the weekend: refresh the PR table first.
 
+<!-- docs/progress/T-91.md -->
+
+## T-91: research how AI game agents get reliable results
+
+### Done
+
+T-91 (T-91 PR): [research/reliability-best-practices.md](research/reliability-best-practices.md)
+compares our gates, worker and eval with published practice (Anthropic eval
+and harness posts, SWE-bench Verified, agent-written-test study, GameDevBench,
+GameCraft-Bench, GameLogicBench, SWE-Game, VideoGameQA-Bench, self-repair
+study, Summer's harness). Finding: the worker is not the bottleneck (solved
+100%); worker-written demo checks used as a gate, an uncalibrated LLM
+reviewer and infra failures scored as worker failures are. Eight ranked
+changes; top three: separate infra failures with a shared $0 preflight, a $0
+gate replay loop scored against the verifier, worker demos as evidence not a
+gate. Docs only, $0 ([task](tasks/T-91-reliability-research.md)).
+
+### Notes for the next worker
+
+- Every gate change in the list is accepted only when the $0 replay (change 2)
+  shows recall up and precision at least 95%; build that first.
+- Rosebud and Astrocade publish no verification detail; don't spend time there.
+
 <!-- docs/progress/UI-1.md -->
 
 ## UI-1: design system + Party Room shell
