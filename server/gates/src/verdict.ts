@@ -49,7 +49,7 @@ export interface VerdictInput {
   styleBible?: string;
   frames: VerdictFrame[];
   /** The input demo's expectation results, measured by the playtester. */
-  demo?: { results: { label: string; ok: boolean; detail: string }[] };
+  demo?: { results: { label: string; ok: boolean; detail: string }[]; /** T-54b fix: a failing worker demo under demoEvidence: a note, not a hard fact. */ notProof?: boolean };
   /** T-47's mutant check: did the demo already pass on the unchanged game, and did it equal a no-input replay? */
   mutant?: { baseAllPass: boolean; handsOffSame: boolean; detail?: string };
   /** Movement probes, in plain words. */
@@ -140,12 +140,12 @@ export function hardFacts(input: VerdictInput, rubric: Rubric): Facts {
   const results = input.demo?.results ?? [];
   if (results.length) {
     const failed = results.filter((r) => !r.ok);
-    add("demo", "must", !failed.length, failed.length ? `Input demo expectation failed: "${failed[0].label}" (${failed[0].detail})${failed.length > 1 ? ` and ${failed.length - 1} more` : ""}.` : `All ${results.length} demo expectations pass.`);
+    add("demo", input.demo?.notProof ? "should" : "must", !failed.length, failed.length ? `Input demo expectation failed: "${failed[0].label}" (${failed[0].detail})${failed.length > 1 ? ` and ${failed.length - 1} more` : ""}.` : `All ${results.length} demo expectations pass.`);
   }
 
   if (input.mutant) {
-    add("mutant", "must", !input.mutant.baseAllPass, input.mutant.baseAllPass ? "Your demo passes without your change (on the unchanged game); check something only the new mechanic does." : "The demo fails on the unchanged game.");
-    add("hands-off", "must", !input.mutant.handsOffSame, input.mutant.handsOffSame ? "Your demo's results equal a replay with no input; the expectations must depend on the inputs." : "The demo's results differ from a no-input replay.");
+    add("mutant", input.demo?.notProof ? "should" : "must", !input.mutant.baseAllPass, input.mutant.baseAllPass ? "Your demo passes without your change (on the unchanged game); check something only the new mechanic does." : "The demo fails on the unchanged game.");
+    add("hands-off", input.demo?.notProof ? "should" : "must", !input.mutant.handsOffSame, input.mutant.handsOffSame ? "Your demo's results equal a replay with no input; the expectations must depend on the inputs." : "The demo's results differ from a no-input replay.");
   }
 
   let palette: Facts["palette"];

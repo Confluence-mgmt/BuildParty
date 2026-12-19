@@ -34,7 +34,21 @@ export interface PipelineOptions {
    * workers turn it on; the dry fakes and older callers keep today's gates).
    */
   mutantCheck?: boolean;
+  /**
+   * T-54b fix (research PR 124, item 3): the worker's own demo is evidence, not
+   * a gate. A demo whose game ran cleanly but whose expectations failed no
+   * longer rejects at playtest: the reviewer judges the change from the frames
+   * and random play, told the demo is not proof. A demo counts as proof only
+   * when it passes and differs from the base and hands-off replays (mutant
+   * check). Errors or a crash during the demo still reject. Default off; the
+   * eval sweep and the party's real workers turn it on.
+   */
+  demoEvidence?: boolean;
 }
+
+/** What the reviewer is told about a failing worker demo under demoEvidence. */
+export const DEMO_NOT_PROOF =
+  "The worker's own input demo FAILED some of its expectations (worker-written expectations are often wrong: a wrong node path, a total instead of a change).";
 
 export const MUTANT_BASE_REASON =
   "Your demo passes without your change (replayed on the unchanged game, every expectation already passed): check something only the new mechanic does.";
@@ -104,6 +118,8 @@ export class GatePipeline implements GateRunner {
     }
     const demo = d.report;
     const mutant = "mutant" in d ? d.mutant : undefined;
+    const notProof = "notProof" in d ? d.notProof : undefined;
+    const demoNotProof = !!notProof;
 
     // 2b. Playtest: probes plus seeded random play (with a demo: the crash and soak check).
     const play = await this.gates.playtest.run(input.copyDir, join(input.outDir, "playtest"));
@@ -135,7 +151,7 @@ export class GatePipeline implements GateRunner {
     const gameSoul = readGameSoul(input.gameDir);
     const styleBible = readStyleBible(input.gameDir);
     // Always stored, whichever reviewer runs, so a sweep can re-judge it (make reviewer-rejudge).
-    const evidence = verdictInputFor({ input, gameSoul, styleBible, images, demo, play, ...(mutant ? { mutant } : {}) });
+    const evidence = verdictInputFor({ input, gameSoul, styleBible, images, demo, play, ...(mutant ? { mutant } : {}), ...(demoNotProof ? { demoNotProof } : {}) });
     writeBundle(input.outDir, input.taskId ?? "gates", evidence);
     if (this.gates.judge) {
       const v = await decide(evidence, this.gates.judge);
@@ -162,7 +178,7 @@ export class GatePipeline implements GateRunner {
       // Only the error lines the playtester extracted, not raw game output: the
       // game writes stdout and could print its own source or instructions.
       runLog: [...new Set([...(demo?.errors ?? []), ...play.errors])].join("\n"),
-      ...(demo ? { demo: describeDemo(demo.demo) } : {}),
+      ...(demo ? { demo: notProof ? `NOTE: ${notProof} So the worker's demo is NOT proof either way: judge the change from the frames and the random play.\n\n${describeDemo(demo.demo)}` : describeDemo(demo.demo) } : {}),
     });
     usage.costUsd += rv.usage.costUsd;
     usage.turns += rv.usage.turns;
@@ -181,7 +197,7 @@ export class GatePipeline implements GateRunner {
    * mechanic task: fail with "add an input demo".
    */
   private async demo(input: GateInput): Promise<
-    { report?: DemoReport; mutant?: { baseAllPass: boolean; handsOffSame: boolean; detail?: string } } | { reason: string; feedback?: string; screenshots: string[]; logTail?: string; summary?: GateReport["demo"] }
+    { report?: DemoReport; mutant?: { baseAllPass: boolean; handsOffSame: boolean; detail?: string }; notProof?: string } | { reason: string; feedback?: string; screenshots: string[]; logTail?: string; summary?: GateReport["demo"] }
   > {
     const id = input.taskId;
     if (!id) return {};
@@ -205,6 +221,7 @@ export class GatePipeline implements GateRunner {
       const m = await this.mutant(input, loaded.demo, rel, report);
       mutant = m.result;
       const why = m.why;
+      if (why && this.opts.demoEvidence) return { report, mutant: m.result!, notProof: why };
       if (why) {
         return {
           reason: why,
@@ -214,6 +231,10 @@ export class GatePipeline implements GateRunner {
           summary: summary(report),
         };
       }
+    }
+    // Evidence, not a gate: the game ran cleanly (every playtest check but the expectations passed, no error lines).
+    if (!report.ok && this.opts.demoEvidence && !report.errors.length && report.checks.every((c) => c.ok || c.name === "demo") && report.demo.results.length) {
+      return { report, notProof: DEMO_NOT_PROOF };
     }
     if (!report.ok) {
       const errs = report.errors.length ? `Errors during the demo:\n- ${report.errors.slice(0, 8).join("\n- ")}` : "";

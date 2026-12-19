@@ -89,7 +89,7 @@ export interface EngineOptions {
   allowUnisolated?: boolean;
 }
 
-/** The real studio harness with the real gates, the reviewer recorded. */
+/** The real studio harness with the real gates (as the party's real workers: mutant check, demos as evidence), the reviewer recorded. */
 export async function realEngine(gameDir: string, o: EngineOptions) {
   const full = o.buildMode === "check";
   const engine = engineFor(gameDir);
@@ -97,7 +97,7 @@ export async function realEngine(gameDir: string, o: EngineOptions) {
   const checks = engine.checks({ allowUnisolated: o.allowUnisolated, quick: !full });
   checks.prepare?.(gameDir, { templates: full });
   const reviewer = new RecordingReviewer(new ClaudeReviewer());
-  const gates = new RecordingGates(new GatePipeline({ build: checks, playtest: engine.playtester(checks), reviewer }), reviewer);
+  const gates = new RecordingGates(new GatePipeline({ build: checks, playtest: engine.playtester(checks), reviewer }, { mutantCheck: true, demoEvidence: true }), reviewer);
   let worker = new ClaudeWorker();
   if (o.model || o.effort) {
     const q = await sdkQuery();

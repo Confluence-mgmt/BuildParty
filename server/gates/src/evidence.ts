@@ -18,6 +18,8 @@ export interface EvidenceSources {
   play: PlaytestReport;
   /** T-47: the mutant check's result (only when it ran and the change reached the reviewer). */
   mutant?: VerdictInput["mutant"];
+  /** T-54b fix: the worker demo failed but ran cleanly, under demoEvidence (evidence, not proof). */
+  demoNotProof?: boolean;
 }
 
 /** Label and source for each reviewer image: sheets are motion (never pixel-checked), the first play shot may be the start menu. */
@@ -48,7 +50,7 @@ export function verdictInputFor(s: EvidenceSources): VerdictInput {
     ...(s.gameSoul ? { gameSoul: s.gameSoul } : {}),
     ...(s.styleBible ? { styleBible: s.styleBible } : {}),
     frames: framesOf(s.images, demo, play),
-    ...(demo ? { demo: { results: demo.demo.results.map(({ label, ok, detail }) => ({ label, ok, detail })) } } : {}),
+    ...(demo ? { demo: { results: demo.demo.results.map(({ label, ok, detail }) => ({ label, ok, detail })), ...(s.demoNotProof ? { notProof: true } : {}) } } : {}),
     probes: play.probes.map((p) => ({
       action: p.action || "no input",
       detail: `held for ${p.seconds} s: the player moved ${p.distance} (${p.moved.join(", ")})`,

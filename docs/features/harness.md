@@ -96,6 +96,21 @@ Decision: [0054b](../decisions/0054b-worker-eyes.md).
   runs record verified fixes (`gates run` now defaults to `--record-fixes`;
   the studio's live pipeline sets it).
 
+### infra_error and the tools engine (T-54e)
+
+A worker tool (check, run_demo, screenshot) that throws, or a check that
+fails with no error line, is an `infra_error`: logged as
+`[tools] check: infra_error: ...`, shown to the worker as "not your code",
+and never blocks the finish; the gates judge with their own checks. The
+tools get the Godot binary and isolation setting the gates' checks resolved
+(`toolEngine` in `tools/worker-eval/src/engine.ts`), because a bare
+`engineFor(gameDir)` had no binary in the eval runner (sweep 50231179263:
+0/26 with 26/26 verified). `worker-eval run` preflights the tools at $0 on
+an untouched base and exits 70 before any spend when they can't run. The
+sandbox's user-namespace probe now returns its own error text, shown in a
+real worker's refusal, and retries once. Decision
+[0054e](../decisions/0054e-infra-error-demo-evidence.md).
+
 ## How to test it
 
 - `make harness-test` (fake models, real sandbox). `make studio` and the

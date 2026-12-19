@@ -219,3 +219,15 @@ test("unreadable or missing frames are a failed check, not a crash; sheet-only f
   const sheets = await decide(input({ frames: [{ path: ON, label: "sheet", source: "sheet" }] }), allMet());
   assert.equal(sheets.checks.find((c) => c.kind === "blank")!.ok, true);
 });
+
+// T-54b fix: under demoEvidence a failing worker demo is a note, not a hard fact; the judge decides.
+test("a failed worker demo marked notProof reaches the judge (should tier), and the judge still decides", async () => {
+  const demo = { results: [{ label: "second jump rises", ok: false, detail: "y moved -60 (want < -100)" }], notProof: true };
+  const j = allMet();
+  const v = await decide(input({ demo }), j);
+  assert.equal(v.decidedBy, "reviewer", "not rejected by code first");
+  assert.equal(j.calls.length, 1);
+  assert.ok(v.checks.some((c) => c.kind === "demo" && c.tier === "should" && !c.ok));
+  const strict = await decide(input({ demo: { results: demo.results } }), allMet());
+  assert.equal(strict.decidedBy, "code", "without notProof it is still a hard fact");
+});

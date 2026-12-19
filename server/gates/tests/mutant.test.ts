@@ -54,7 +54,7 @@ function demoReport(out: string, demo: Demo, ok: boolean): DemoReport {
 
 type Rule = "change-and-input" | "always" | "change-only";
 
-function setup(name: string, rule: Rule, o: { mutant?: boolean; demo?: Demo } = {}) {
+function setup(name: string, rule: Rule | "never", o: { mutant?: boolean; demo?: Demo; demoEvidence?: boolean; crash?: boolean } = {}) {
   const game = join(root, name, "game");
   mkdirSync(join(game, "scripts"), { recursive: true });
   writeFileSync(join(game, "project.godot"), "config_version=5\n");
@@ -73,12 +73,13 @@ function setup(name: string, rule: Rule, o: { mutant?: boolean; demo?: Demo } = 
     (dir, out, d) => {
       const changed = readFileSync(join(dir, "scripts/player.gd"), "utf8").includes("-700") && existsSync(join(dir, "scripts/new_power.gd"));
       runs.push({ dir, inputs: d.inputs.length, changed });
-      const ok = rule === "always" ? true : rule === "change-only" ? changed : changed && d.inputs.length > 0;
-      return demoReport(out, d, ok);
+      const ok = rule === "never" ? false : rule === "always" ? true : rule === "change-only" ? changed : changed && d.inputs.length > 0;
+      const rep = demoReport(out, d, ok);
+      return o.crash ? { ...rep, errors: ["SCRIPT ERROR: Invalid call. Nonexistent function 'jump'."], checks: [{ name: "no-errors", ok: false, detail: "1 error line" }] } : rep;
     },
   );
   const reviewer = new FakeReviewer();
-  const pipeline = new GatePipeline({ build: new FakeChecks(), playtest, reviewer }, { mutantCheck: o.mutant ?? true });
+  const pipeline = new GatePipeline({ build: new FakeChecks(), playtest, reviewer }, { mutantCheck: o.mutant ?? true, ...(o.demoEvidence ? { demoEvidence: true } : {}) });
   const input = {
     task: "make the jump higher", taskId: "P-02", mechanic: true,
     acceptance: ["demo: the jump goes higher than before"], gameDir: game, copyDir: copy, outDir: join(root, name, "out"),
@@ -135,4 +136,50 @@ test("mutant check: off by default, so older callers keep today's gates", async 
   const r = await s.pipeline.run(s.input);
   assert.equal(r.accepted, true);
   assert.equal(s.runs.length, 1);
+});
+
+// T-54b fix (coordinator, research PR 124 item 3): with demoEvidence on, the
+// worker's own demo is evidence, not a gate. 8 of 13 baseline false rejections
+// were correct changes whose worker-written expectations were wrong.
+test("demo as evidence: a failed worker expectation no longer rejects; the reviewer judges, told it is not proof", async () => {
+  const s = setup("evidence-fail", "never", { demoEvidence: true });
+  const r = await s.pipeline.run(s.input);
+  assert.equal(r.accepted, true, r.reason);
+  assert.equal(s.reviewer.calls.length, 1, "the reviewer judges it");
+  assert.match(s.reviewer.calls[0]!.demo ?? "", /not proof/i, "the reviewer is told the failing demo proves nothing");
+  assert.equal(s.runs.length, 1, "no mutant replays for a demo that proves nothing");
+});
+
+test("demo as evidence: a demo that passes on the unchanged game is not proof; the reviewer is told so and judges", async () => {
+  const s = setup("evidence-base-pass", "always", { demoEvidence: true });
+  const r = await s.pipeline.run(s.input);
+  assert.equal(r.accepted, true, r.reason);
+  assert.equal(s.reviewer.calls.length, 1);
+  assert.match(s.reviewer.calls[0]!.demo ?? "", /passes without your change[\s\S]*NOT proof/);
+  const bundle = JSON.parse(readFileSync(join(s.input.outDir, "bundle.json"), "utf8"));
+  assert.equal(bundle.mutant.baseAllPass, true, "the mutant result is still recorded as evidence");
+  assert.equal(bundle.demo.notProof, true);
+});
+
+test("demo as evidence: a reviewer that rejects still rejects (evidence, not a free pass)", async () => {
+  const s = setup("evidence-reject", "never", { demoEvidence: true });
+  (s.reviewer as unknown as { decide: () => boolean }).decide = () => false;
+  const r = await s.pipeline.run(s.input);
+  assert.equal(r.accepted, false);
+  assert.equal(r.failedGate, "reviewer");
+});
+
+test("demo as evidence: errors during the demo still reject (a crash is never just evidence)", async () => {
+  const s = setup("evidence-crash", "never", { demoEvidence: true, crash: true });
+  const r = await s.pipeline.run(s.input);
+  assert.equal(r.accepted, false);
+  assert.equal(r.failedGate, "playtest");
+  assert.equal(s.reviewer.calls.length, 0);
+});
+
+test("demo as evidence is off by default: a failed expectation rejects at playtest as before", async () => {
+  const s = setup("evidence-off", "never");
+  const r = await s.pipeline.run(s.input);
+  assert.equal(r.accepted, false);
+  assert.equal(r.failedGate, "playtest");
 });
