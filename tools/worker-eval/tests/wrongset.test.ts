@@ -10,6 +10,8 @@ import { loadBases, loadTasks } from "../src/tasks.ts";
 import type { VerifierResult } from "../src/verify.ts";
 import { exportSet, MANIFEST, scoreSet, setSummary, type SetManifest } from "../src/wrongset.ts";
 
+// The T-92 attempts of plat-run-faster (the T-95 held-out ones are scored on their own).
+const T92 = ["reference", "noop-", "regression-"];
 const verdict = (pass: boolean): VerifierResult => ({ pass, reason: pass ? "all checks passed" : "1 check failed", passed: 1, failed: pass ? 0 : 1, results: [], exit: 0, timedOut: false, errors: [], ms: 1 });
 // The fake verifier passes the reference only: every other attempt folder of plat-run-faster is a wrong one.
 const byFolder = (refAttempt: number) => async (_t: unknown, game: string) => verdict(game.includes(`/attempt-${refAttempt}/`));
@@ -17,7 +19,7 @@ const byFolder = (refAttempt: number) => async (_t: unknown, game: string) => ve
 test("export: a sweep folder the replay reads, every copy stored as a patch that rebuilds it", async () => {
   const out = mkdtempSync(join(tmpdir(), "bp-set-"));
   const lines: string[] = [];
-  const code = await exportSet({ out, tasks: ["plat-run-faster"], verify: byFolder(1), log: (l) => lines.push(l) });
+  const code = await exportSet({ out, tasks: ["plat-run-faster"], attempts: T92, verify: byFolder(1), log: (l) => lines.push(l) });
   assert.equal(code, 0, lines.join("\n"));
   const m = JSON.parse(readFileSync(join(out, MANIFEST), "utf8")) as SetManifest;
   assert.deepEqual(m.entries.map((e) => [e.attempt, e.slug, e.expect, e.verifierPass]), [
@@ -44,7 +46,7 @@ test("export: a sweep folder the replay reads, every copy stored as a patch that
 test("export: a verifier that disagrees with a label fails the set", async () => {
   const out = mkdtempSync(join(tmpdir(), "bp-set-"));
   const lines: string[] = [];
-  assert.equal(await exportSet({ out, tasks: ["plat-run-faster"], verify: async () => verdict(true), log: (l) => lines.push(l) }), 1);
+  assert.equal(await exportSet({ out, tasks: ["plat-run-faster"], attempts: T92, verify: async () => verdict(true), log: (l) => lines.push(l) }), 1);
   const m = JSON.parse(readFileSync(join(out, MANIFEST), "utf8")) as SetManifest;
   assert.equal(m.labelMismatches.length, 2);
   assert.ok(lines.some((l) => /LABEL MISMATCH plat-run-faster\/noop-unused/.test(l)));
@@ -85,7 +87,7 @@ test("the chain: export, T-93's replay with fake gates, then the set's score", a
   const { replayRun } = await import("../src/replay.ts");
   const { scoreSetRun } = await import("../src/wrongset.ts");
   const run = mkdtempSync(join(tmpdir(), "bp-set-chain-"));
-  assert.equal(await exportSet({ out: run, tasks: ["plat-run-faster"], verify: byFolder(1), log: () => {} }), 0);
+  assert.equal(await exportSet({ out: run, tasks: ["plat-run-faster"], attempts: T92, verify: byFolder(1), log: () => {} }), 0);
   const seen: { demo: boolean; taskId?: string; mechanic?: boolean; acceptance: string[] }[] = [];
   const gatesFor = () => ({
     run: async (input: { copyDir: string; taskId?: string; mechanic?: boolean; acceptance: string[] }) => {
@@ -124,6 +126,6 @@ test("the chain: export, T-93's replay with fake gates, then the set's score", a
 test("export never clears a folder that is not an earlier export", async () => {
   const out = mkdtempSync(join(tmpdir(), "bp-set-guard-"));
   writeFileSync(join(out, "keep.txt"), "not a set");
-  assert.equal(await exportSet({ out, tasks: ["plat-run-faster"], verify: byFolder(1), log: () => {} }), 2);
+  assert.equal(await exportSet({ out, tasks: ["plat-run-faster"], attempts: T92, verify: byFolder(1), log: () => {} }), 2);
   assert.ok(existsSync(join(out, "keep.txt")));
 });

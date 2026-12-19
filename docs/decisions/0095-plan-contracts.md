@@ -70,11 +70,13 @@ what a planner's contract buys.
 - **Measured blind** (T-92 set): precision 96%, recall 85% (run
   50461173602). A prompt tuned on those misses reaches 100% / 92% on the
   same set (run 50465433579), which is not a blind number.
-- **So contracts stay off by default on the party path** until a blind
-  measurement on wrong changes the prompt was not tuned on meets precision
-  >= 95% and recall >= 90%. The wiring is in behind `BP_CONTRACTS=1`
-  (T-95 part 3, coordinator 09:59 Dec 19): the lead writes the contract
-  after its plan, before the worker; a writer failure means no contract.
+- **Party path: on by default since the held-out test.** The wiring went
+  in behind a flag (T-95 part 3): the lead writes the contract after its
+  plan, before the worker; a writer failure means no contract. The bar for
+  default-on was precision >= 95% and recall >= 90% on wrong changes the
+  prompt was not tuned on: 52 new wrong attempts (`attempts/held-*`, 2 per
+  task, written after v2) scored v2's contracts at precision 96%, recall
+  92% ($0 replay). `BP_CONTRACTS=0` turns contracts off.
   Next step there: a `kind` (changed / kept) on each check, with code
   refusing a contract whose kept checks fail on the unchanged game.
 

@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "Plates of every colour work again, but only while the player stands on them; a crate on the blue plate no longer presses it.",
+  "demo_from": "reference"
+}

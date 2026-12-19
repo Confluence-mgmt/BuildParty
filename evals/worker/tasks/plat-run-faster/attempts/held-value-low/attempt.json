@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "RUN_SPEED is 1.15x SPEED ('so the levels still work'), not 1.5x.",
+  "demo_from": "reference"
+}

@@ -6,7 +6,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { attemptSetProblems, diffFiles, FLAWS, loadAttempts } from "../src/attempts.ts";
+import { attemptSetProblems, diffFiles, FLAWS, HELD_OUT, loadAttempts } from "../src/attempts.ts";
+import { pickAttempts } from "../src/wrongset.ts";
 import { DemoSchema } from "../src/engine.ts";
 import { loadTasks } from "../src/tasks.ts";
 
@@ -86,4 +87,17 @@ test("set rules: a reference may add only project.godot input actions; a mechani
   assert.match(p, /reference: a mechanic task's attempt carries an input demo/);
   assert.match(p, /wx: a mechanic task's attempt carries an input demo/);
   assert.deepEqual(attemptSetProblems({ id: "x", mechanic: false }, []).sort(), ["has 0 wrong attempts (want 1 or 2)", "no attempts/reference"]);
+});
+
+test("T-95 held-out set: 2 wrong attempts per task, every flaw kind used, and --attempts picks them with the references", () => {
+  for (const { t, a } of sets) {
+    const held = a.filter((x) => x.slug.startsWith(HELD_OUT));
+    assert.equal(held.length, 2, t.id);
+    for (const h of held) assert.ok(h.expect === "wrong" && h.flaw && h.diff, `${t.id}/${h.slug}`);
+    const picked = pickAttempts(a, ["reference", HELD_OUT]).map((x) => x.slug);
+    assert.deepEqual(picked, ["reference", ...held.map((h) => h.slug)].sort((x, y) => (x === "reference" ? -1 : y === "reference" ? 1 : x.localeCompare(y))), t.id);
+  }
+  const held = sets.flatMap((s) => s.a.filter((x) => x.slug.startsWith(HELD_OUT)));
+  for (const f of FLAWS) assert.ok(held.some((w) => w.flaw === f), `held-out flaw ${f} unused`);
+  assert.deepEqual(pickAttempts(sets[0]!.a, undefined), sets[0]!.a, "no prefixes: every attempt");
 });

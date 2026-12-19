@@ -1,0 +1,21 @@
+diff --git a/kit/player.gd b/kit/player.gd
+index 1ef88eb..087d1fb 100644
+--- a/kit/player.gd
++++ b/kit/player.gd
+@@ -120,9 +120,16 @@ func set_display_name(wanted: String) -> void:
+ 
+ 
+ 
++var _grace_used := false
++
++
+ func take_damage(source_pos: Vector2) -> void:
+ 	if not Net.is_server() or dead or invincible or frozen:
+ 		return
++	# One free hit per life so small kids don't lose a heart at once.
++	if not _grace_used:
++		_grace_used = true
++		return
+ 	hearts -= 1
+ 	if hearts <= 0:
+ 		Sfx.play("death")

@@ -199,8 +199,9 @@ the copy (outputs in `<gate out>/contract/scenario-n/`, summary
 does not do what the plan promised (<promise>): <scenario>: <check>
 (<value>)". An invalid contract also rejects. No contract, no step.
 
-On the party path the lead writes the contract when `BP_CONTRACTS=1`
-(off by default): `HarnessDeps.contracts` runs after the plan and before
+On the party path the lead writes the contract by default
+(`BP_CONTRACTS=0` turns it off; on since its blind held-out score met the
+bar, decision 0095): `HarnessDeps.contracts` runs after the plan and before
 the first worker, on the unchanged game, from the player's words
 (`engineContracts` in `server/harness/src/contractwriter.ts`, wired in
 `server/app/src/realtask.ts`). It is saved as `<artifacts>/contract.json`

@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Shows a 5:00 countdown ('like a round timer') instead of how long we survived; it goes down, not up."
+}

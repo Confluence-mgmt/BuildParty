@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Shows 100 points per stomp under the Stomps label ('Stomps: 100' after one), not the number of stomps."
+}

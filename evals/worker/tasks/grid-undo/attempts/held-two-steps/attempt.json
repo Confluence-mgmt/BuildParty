@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Z takes back two steps at once ('a full turn'), so after down then a push the player lands back on the start cell (1,1).",
+  "demo_from": "reference"
+}

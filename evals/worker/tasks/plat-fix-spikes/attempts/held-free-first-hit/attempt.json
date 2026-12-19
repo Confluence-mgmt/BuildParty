@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "Restores the damage but adds a free first hit, so the first spike touched costs no heart.",
+  "demo_from": "reference"
+}

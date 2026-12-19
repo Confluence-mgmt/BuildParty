@@ -97,7 +97,16 @@ export function labelMismatches(entries: SetEntry[]): string[] {
     .map((e) => `${e.task}/${e.slug}: labelled ${e.expect}, the verifier says ${e.verifierPass ? "pass" : "fail"} (${e.verifierReason ?? ""})`);
 }
 
-export async function exportSet(o: { out: string; tasks?: string[]; jobs?: number; verify?: Verify; log?: (l: string) => void; contracts?: boolean; contractsDir?: string }): Promise<number> {
+/**
+ * T-95 held-out test: keep only the attempts whose slug starts with one of
+ * `prefixes` (e.g. `reference,held-`). No prefixes: every attempt.
+ */
+export function pickAttempts<A extends { slug: string }>(list: A[], prefixes?: string[]): A[] {
+  if (!prefixes?.length) return list;
+  return list.filter((a) => prefixes.some((p) => a.slug.startsWith(p)));
+}
+
+export async function exportSet(o: { out: string; tasks?: string[]; jobs?: number; verify?: Verify; log?: (l: string) => void; contracts?: boolean; contractsDir?: string; attempts?: string[] }): Promise<number> {
   const log = o.log ?? ((l: string) => console.log(l));
   const tasks = loadTasks(o.tasks);
   const bases = loadBases();
@@ -116,7 +125,7 @@ export async function exportSet(o: { out: string; tasks?: string[]; jobs?: numbe
     while (next < tasks.length) {
       const i = next++;
       const t = tasks[i];
-      all[i] = await exportTask(t, loadAttempts(t), bases, o.out, o.verify, o.contractsDir ?? o.contracts !== false);
+      all[i] = await exportTask(t, pickAttempts(loadAttempts(t), o.attempts), bases, o.out, o.verify, o.contractsDir ?? o.contracts !== false);
       for (const e of all[i]) log(`[wrong-set] ${e.task}/${e.slug} (attempt-${e.attempt}, ${e.expect}${e.flaw ? `, ${e.flaw}` : ""}): ${e.error ? `ERROR ${e.error}` : `verifier ${e.verifierPass ? "pass" : "fail"}`}`);
     }
   }));

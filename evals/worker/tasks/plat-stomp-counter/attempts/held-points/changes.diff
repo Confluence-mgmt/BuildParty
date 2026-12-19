@@ -1,0 +1,10 @@
+diff --git a/kit/hud.gd b/kit/hud.gd
+index 6ecab5c..84eecc3 100644
+--- a/kit/hud.gd
++++ b/kit/hud.gd
+@@ -36,4 +36,4 @@ func _process(_delta: float) -> void:
+ 	for c in get_tree().get_nodes_in_group(&"enemy"):
+ 		if c.get("dead") == true:
+ 			n += 1
+-	stomps.text = "Stomps: %d" % n
++	stomps.text = "Stomps: %d" % (n * 100)  # 100 points a stomp

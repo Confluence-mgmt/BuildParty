@@ -1,0 +1,13 @@
+diff --git a/scripts/hud.gd b/scripts/hud.gd
+index 688e891..31a37e7 100644
+--- a/scripts/hud.gd
++++ b/scripts/hud.gd
+@@ -9,7 +9,7 @@ var level_label: Label
+ func _ready() -> void:
+ 	level_label = Label.new()
+ 	level_label.name = "LevelLabel"
+-	level_label.text = "Level %d" % (GameManager.current_level + 1)
++	level_label.text = "Level %d" % (GameManager.current_level + 2)
+ 	level_label.add_theme_font_size_override("font_size", 18)
+ 	level_label.add_theme_color_override("font_outline_color", Color(0.1, 0.1, 0.15))
+ 	level_label.add_theme_constant_override("outline_size", 5)

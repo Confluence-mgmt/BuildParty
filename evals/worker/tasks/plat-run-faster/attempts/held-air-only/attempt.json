@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-target",
+  "note": "Uses RUN_SPEED only in the air ('for longer jumps'); on the ground the hero runs at the old speed.",
+  "demo_from": "reference"
+}

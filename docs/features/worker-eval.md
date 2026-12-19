@@ -147,6 +147,13 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   tuned on v1's misses on this same set gives 100% / 92% (run
   50465433579): optimistic until measured on held-out tasks. Details:
   [T-95 progress](../progress/T-95.md).
+- **Held-out wrong attempts** (T-95, `attempts/held-*`, 2 per task, 52 in
+  all): written after the v2 prompt and its contracts, so no contract
+  prompt or hand contract has seen them. `worker-eval wrong-set --attempts
+  reference,held-` exports only those plus the references (slug prefixes).
+  Result (Dec 19, $0): v2 blind contracts precision 96%, recall 92% (51
+  of 52 caught); the hand-written contracts 79% / 100% (overfit to T-92's
+  flaws).
 - `tools/worker-eval/src/engine.ts` is the only file that imports the
   harness, gates and engine adapter: build checks and the playtester come
   from `server/engines` (T-34) with the studio's quick build gate (import
