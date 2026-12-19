@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "regression",
+  "note": "Uses plate_metal.png for the floor and also for the walls 'so it all matches'."
+}

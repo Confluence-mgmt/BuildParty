@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Slows drones by a quarter (4.5 m/s), not by half; its demo's upper bound matches what it built."
+}

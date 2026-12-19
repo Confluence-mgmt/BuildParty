@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "task": "plat-coin-value",
+  "title": "one coin counts 2",
+  "duration_ms": 1200,
+  "setup": {
+    "spawn": [
+      304,
+      240
+    ]
+  },
+  "inputs": [],
+  "shots": [
+    {
+      "t_ms": 300,
+      "label": "on the coin"
+    }
+  ],
+  "expect": [
+    {
+      "label": "the hero's coin total goes up by two",
+      "subject": "player",
+      "property": "coins",
+      "t_ms": 800,
+      "relative": true,
+      "op": "eq",
+      "value": 2
+    }
+  ]
+}

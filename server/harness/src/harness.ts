@@ -16,7 +16,7 @@ import { allChanged, assertInside, changedFiles, changedSymlinks, createWorkerCo
 import { engineFor } from "../../engines/registry.ts";
 import type { EngineAdapter } from "../../engines/types.ts";
 import type {
-  AttemptRecord, BudgetCaps, CheckRunner, GateName, GateReport, GateRunner, HarnessResult, JudgeAgent, LeadAgent, Plan, Verdict, WorkerAgent,
+  AttemptRecord, BudgetCaps, CheckRunner, GateName, GateReport, GateRunner, HarnessResult, JudgeAgent, LeadAgent, Plan, Usage, Verdict, WorkerAgent,
 } from "./types.ts";
 
 export interface HarnessOptions {
@@ -62,6 +62,14 @@ export interface HarnessOptions {
    */
   submit?: HarnessSubmit;
   /**
+   * T-95: the plan's checkable contract (server/gates/src/contract.ts), given
+   * by the caller. Unset: `deps.contracts` may write one at plan time. The
+   * worker never sees it; the gates replay it on every attempt.
+   */
+  contract?: unknown;
+  /** The request the contract writer sees (default `task`): the player's words, without the worker's instructions. */
+  contractTask?: string;
+  /**
    * T-54b failure memory folder (.buildparty/attempts/<task>.json records).
    * Default: <gameDir>/.buildparty/attempts, except with `submit` (a live
    * party game: the party wiring, T-47, passes a folder of its own so the
@@ -106,6 +114,14 @@ export interface HarnessDeps {
   gates?: GateRunner;
   /** T-34: the game's engine (default: the one its plan.json or GameSoul names, Godot for older games). */
   engine?: EngineAdapter;
+  /**
+   * T-95: writes the plan's contract at plan time, after the lead's plan and
+   * before any worker, from the request and the plan's acceptance lines,
+   * measuring the unchanged game (`baseDir`, a scratch copy). Off unless the
+   * caller sets it (the party's BP_CONTRACTS flag). No contract (an error or
+   * none written) means today's gates.
+   */
+  contracts?: (input: { baseDir: string; task: string; acceptance: string[]; kitCard?: string; scratch: string; log: (l: string) => void }) => Promise<{ contract?: unknown; usage: Usage; error?: string }>;
 }
 
 /**
@@ -195,6 +211,32 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
     }
     log(`[lead] ${plan.summary} | acceptance: ${plan.acceptance.join(" / ")}`);
     if (plan.acceptance.length === 0) throw new Error("lead returned no acceptance criteria");
+
+    // T-95: the plan's contract, written now (before any worker) unless the caller gave one.
+    let contract: unknown = opts.contract;
+    if (contract === undefined && deps.contracts && deps.gates) {
+      const scratch = join(workRoot, "contract");
+      try {
+        mkdirSync(scratch, { recursive: true });
+        // As attempt bases: with the merge queue, copyBase fills the folder (it returns the live version, not a path).
+        let baseDir = join(scratch, "base", basename(gameDir));
+        if (opts.submit) {
+          mkdirSync(join(scratch, "base"), { recursive: true });
+          await opts.submit.copyBase(baseDir);
+        } else baseDir = createWorkerCopy(gameDir, join(scratch, "base"));
+        const w = await deps.contracts({ baseDir, task: opts.contractTask ?? opts.task, acceptance: plan.acceptance, ...(kitCard ? { kitCard } : {}), scratch, log });
+        budget.add("lead", w.usage);
+        if (w.contract !== undefined) {
+          contract = w.contract;
+          writeFileSync(join(artifactsDir, "contract.json"), JSON.stringify(w.contract, null, 2) + "\n");
+          log(`[contract] written ($${w.usage.costUsd.toFixed(3)}): ${JSON.stringify((w.contract as { promise?: string }).promise ?? "")}`);
+        } else log(`[contract] none (${w.error ?? "no contract"}): today's gates`);
+      } catch (e) {
+        log(`[contract] none (${(e as Error).message.slice(0, 200)}): today's gates`);
+      } finally {
+        rmSync(scratch, { recursive: true, force: true });
+      }
+    }
 
     // T-54b failure memory (RS-4): what earlier attempts and sprints tried.
     const memDir = opts.attemptsDir === null ? undefined : (opts.attemptsDir ?? (opts.submit ? undefined : join(gameDir, ATTEMPTS_DIR)));
@@ -386,7 +428,7 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
 
       if (deps.gates) {
         // Gate order: build check, playtest, reviewer; merge only when all pass.
-        const g = await deps.gates.run({ task: opts.task, taskId: opts.taskId, mechanic: opts.mechanic, acceptance: plan.acceptance, gameDir: baseDir, copyDir, outDir: join(attemptDir, "gates") });
+        const g = await deps.gates.run({ task: opts.task, taskId: opts.taskId, mechanic: opts.mechanic, acceptance: plan.acceptance, gameDir: baseDir, copyDir, outDir: join(attemptDir, "gates"), ...(contract !== undefined ? { contract } : {}) });
         budget.add("reviewer", g.usage);
         rec.gates = g.gates;
         if (g.verdict) rec.verdict = verdict = g.verdict;

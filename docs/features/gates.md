@@ -159,7 +159,10 @@ keys, with no input. A demo that passes on the base, or gives the same
 results hands-off, fails the playtest gate before the reviewer with "your
 demo passes without your change; check something only the new mechanic
 does". Notes go in `<gate out>/mutant/mutant.txt`; the result reaches the
-code-first verdict as evidence M1. Details: [AI workers](ai-workers.md).
+code-first verdict as evidence M1. A base replay whose only failure is a
+`setup.set` preset the base cannot take (a property the change adds) is
+judged on its expectations (T-95), so such a demo still counts as passing
+without the change. Details: [AI workers](ai-workers.md).
 
 ### Demos as evidence (T-54e)
 
@@ -179,10 +182,60 @@ frames without the node. Why: 8 of the 13 baseline misses (run
 50216997114) were correct changes with wrong worker expectations. Research
 basis: PR 124. Decision [0054e](../decisions/0054e-infra-error-demo-evidence.md).
 
+### Plan contracts (T-95)
+
+`GateInput.contract` (optional): what the plan promised, as checks the
+gate owns. `ContractSchema` in `server/gates/src/contract.ts`: `promise`
+(one line), 1 to 4 `scenarios` in the demo format, optional
+`allow_errors` (error lines the base game already prints, at most 5). After
+the worker demo and mutant check, the pipeline replays every scenario on
+the copy (outputs in `<gate out>/contract/scenario-n/`, summary
+`contract.json`). A failed expectation, a crash, or an error line outside
+`allow_errors` rejects at `playtest` with the measured values: "The change
+does not do what the plan promised (<promise>): <scenario>: <check>
+(<value>)". An invalid contract also rejects. No contract, no step.
+
+On the party path the lead writes the contract when `BP_CONTRACTS=1`
+(off by default): `HarnessDeps.contracts` runs after the plan and before
+the first worker, on the unchanged game, from the player's words
+(`engineContracts` in `server/harness/src/contractwriter.ts`, wired in
+`server/app/src/realtask.ts`). It is saved as `<artifacts>/contract.json`
+and passed to every attempt's gates. A writer failure means no contract,
+so today's gates.
+
+Demo probes added for contracts (`server/gates/src/demo.ts`, replayed by
+`games/_shared/demo/demo.gd`): `text` (first shown Label, RichTextLabel or
+Label3D matching `pattern`; capture group 1 read as a number when it is
+one), `children` (number of shown children of `node`), `first` (first node
+in a `group`, with a `script`, or of a Godot `class` under `under`, direct
+children unless `deep`), and `setup.set` (up to 4 autoload properties set
+before the scene starts, e.g. `LevelManager.current_index`). Exact amounts
+use `eq` with `tolerance`. Inputs may name a `key` (`Shift`, `Z`) instead of
+an action, sent as a key event, so a contract need not guess the action
+name a worker will pick. A preset the game cannot take fails the demo
+(check `demo-setup`, "could not be set up"), for worker demos too.
+
+Why the mutant check misses wrong changes: it asks whether the worker's
+demo behaves differently on the unchanged game or hands-off. Any change
+that moves something passes that, and the worker's expectations encode its
+own belief, so a wrong value or half a job passes its own demo. A contract
+is the plan's claim, checked by code. Measured on T-92's set with the
+eval contracts: precision 41% to 100%, recall 100% (see
+[worker-eval](worker-eval.md)). Decision
+[0095](../decisions/0095-plan-contracts.md).
+
 ## How to test it
 
 - `make gates-test` (mocked reviewer, request snapshot); input demos on real
   Godot in `server/gates/tests/godot/demos.test.ts`. Live: `make gates-live` (paid).
+
+Contracts: `server/gates/tests/contract.test.ts` (schema refusals, outcome with
+allowed errors, reasons, the pipeline rejects at playtest with the measured
+value and skips the step without a contract). Real Godot:
+`server/gates/tests/godot/demos.test.ts` "T-95 probes" (`text` with a
+capture group, `children` counting shown children only, `first` by script,
+group and class with `under` and `deep`, `setup.set`, and a preset the game
+cannot take failing the run).
 
 Code-first verdict:
 
@@ -227,6 +280,8 @@ records each calibration round in `docs/worker-eval-results.md`.
 
 ## Limits
 
+- The merge queue's re-gate after a rebase does not replay the plan
+  contract (T-95); only the task's own gate run does.
 - The reviewer sees pictures and measured findings, never code, so it cannot
   judge code quality or docs.
 - Live runs showed tasks failing the reviewer even after build and playtest

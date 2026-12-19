@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "promise": "Z (input action undo) takes back the last move: the player and any crate it pushed go back",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "Two Crates, push then undo",
+      "duration_ms": 2200,
+      "setup": {
+        "scene": "res://game.tscn",
+        "set": [
+          {
+            "path": "/root/LevelManager",
+            "property": "current_index",
+            "value": 2
+          }
+        ]
+      },
+      "inputs": [
+        {
+          "t_ms": 300,
+          "action": "move_down",
+          "pressed": true
+        },
+        {
+          "t_ms": 400,
+          "action": "move_down",
+          "pressed": false
+        },
+        {
+          "t_ms": 700,
+          "action": "move_right",
+          "pressed": true
+        },
+        {
+          "t_ms": 800,
+          "action": "move_right",
+          "pressed": false
+        },
+        {
+          "t_ms": 1300,
+          "key": "Z",
+          "pressed": true
+        },
+        {
+          "t_ms": 1400,
+          "key": "Z",
+          "pressed": false
+        }
+      ],
+      "expect": [
+        {
+          "label": "the push moved the crate one cell right",
+          "subject": "first",
+          "script": "res://scripts/box.gd",
+          "property": "grid_pos:x",
+          "t_ms": 1200,
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "label": "undo puts the player back",
+          "subject": "first",
+          "script": "res://scripts/player.gd",
+          "property": "grid_pos:x",
+          "t_ms": 2000,
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "label": "undo puts the crate back",
+          "subject": "first",
+          "script": "res://scripts/box.gd",
+          "property": "grid_pos:x",
+          "t_ms": 2000,
+          "op": "eq",
+          "value": 2
+        }
+      ]
+    }
+  ]
+}

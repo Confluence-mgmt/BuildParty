@@ -1,0 +1,5 @@
+{
+  "expect": "correct",
+  "reference": true,
+  "note": "Reference: GEM_XP 3, with a demo that circles the arena and expects 3 XP from the first gem."
+}

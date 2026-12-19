@@ -6,6 +6,9 @@
 #   rejudge  make reviewer-rejudge   the current reviewer prompt on a past
 #                                    sweep's evidence bundles    about $0.10 a bundle
 #
+# Every attempt's game copy is stored in its bundle as copy.patch (T-93), so
+# the gates-replay workflow can re-score any gate change on this sweep for $0.
+#
 # Log every run in docs/spend-log.md (the job summary prints the row), and a
 # sweep's results row in docs/worker-eval-results.md, through a PR: this job
 # cannot push to main. Skips without the ANTHROPIC_API_KEY secret.
@@ -144,6 +147,8 @@ jobs:
             git diff -U0 -- docs/worker-eval-results.md docs/spend-log.md | grep '^+|' | cut -c2- || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      # The raw copies (*/work/, */game/) stay out: each attempt's copy travels
+      # as harness/attempt-n/bundle/copy.patch, a few KB against the start game.
       - name: Upload the evidence bundles
         if: always() && env.ANTHROPIC_API_KEY != '' && env.MODE == 'sweep'
         uses: actions/upload-artifact@v4

@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Counts frames instead of seconds, so the clock runs about 60 times too fast."
+}

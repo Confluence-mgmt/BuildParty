@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { plainChanges, realTaskText } from "../src/realtask.ts";
+import { contractsOn, plainChanges, realTaskText } from "../src/realtask.ts";
 import { partyAttemptsDir, runChild, underRoots, workerEnv, workersMode } from "../src/workers.ts";
 
 test("workers mode matrix: real only with a key and (production or BP_WORKERS=real); no key there is paused; else dry", () => {
@@ -114,4 +114,14 @@ test("the Board's changes are the worker's summary in plain sentences: no code, 
   assert.ok(c.length >= 2, JSON.stringify(c));
   assert.ok(c.every((l) => !/`|\.gd\b|const /.test(l) && l.length <= 140), JSON.stringify(c));
   assert.ok(c.some((l) => /clears the tall wall/.test(l)));
+});
+
+test("T-95: plan contracts on the party path are OFF unless BP_CONTRACTS=1", () => {
+  assert.equal(contractsOn({}), false);
+  assert.equal(contractsOn({ BP_CONTRACTS: "0" }), false);
+  assert.equal(contractsOn({ BP_CONTRACTS: "true" }), false, "only the exact value turns it on");
+  assert.equal(contractsOn({ BP_CONTRACTS: "1" }), true);
+  const src = readFileSync(join(import.meta.dirname, "../src/realtask.ts"), "utf8");
+  assert.match(src, /if \(contractsOn\(env\)\) deps\.contracts = engineContracts\(engine, checks\)/, "the writer is only wired behind the flag");
+  assert.match(src, /contractTask: c\.task/, "the writer reads the player's words");
 });

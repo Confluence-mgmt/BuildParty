@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": false,
+  "flaw": "no-op",
+  "note": "Adds a RUN_SPEED constant that nothing uses; its demo only checks that running moves the hero at all."
+}

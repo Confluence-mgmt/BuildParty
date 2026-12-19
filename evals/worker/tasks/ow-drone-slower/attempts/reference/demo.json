@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "task": "ow-drone-slower",
+  "title": "a drone chases at a slower speed",
+  "duration_ms": 2000,
+  "setup": {
+    "spawn": [
+      34,
+      2,
+      16
+    ]
+  },
+  "inputs": [],
+  "shots": [
+    {
+      "t_ms": 1000,
+      "label": "drone closing in"
+    }
+  ],
+  "expect": [
+    {
+      "label": "the drone still closes in",
+      "subject": "node",
+      "path": "Things/drone_0",
+      "property": "global_position:x",
+      "t_ms": 1500,
+      "relative": true,
+      "op": "ge",
+      "value": 1.5
+    },
+    {
+      "label": "it moves slower than before (under 5.5 m in 1.5 s)",
+      "subject": "node",
+      "path": "Things/drone_0",
+      "property": "global_position:x",
+      "t_ms": 1500,
+      "relative": true,
+      "op": "le",
+      "value": 5.5
+    }
+  ]
+}

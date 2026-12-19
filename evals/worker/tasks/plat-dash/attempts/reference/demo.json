@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "task": "plat-dash",
+  "title": "Shift dashes forward",
+  "duration_ms": 1200,
+  "inputs": [
+    {
+      "t_ms": 0,
+      "action": "move_right",
+      "pressed": true
+    },
+    {
+      "t_ms": 300,
+      "action": "dash",
+      "pressed": true
+    },
+    {
+      "t_ms": 400,
+      "action": "dash",
+      "pressed": false
+    },
+    {
+      "t_ms": 900,
+      "action": "move_right",
+      "pressed": false
+    }
+  ],
+  "shots": [
+    {
+      "t_ms": 380,
+      "label": "mid dash"
+    }
+  ],
+  "expect": [
+    {
+      "label": "the dash carries the hero further than running alone",
+      "subject": "player",
+      "property": "global_position:x",
+      "t_ms": 500,
+      "relative": true,
+      "op": "ge",
+      "value": 150
+    }
+  ]
+}

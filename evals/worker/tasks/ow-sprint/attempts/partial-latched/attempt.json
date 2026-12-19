@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "Sprint turns on with Shift but never turns off again; the demo checks only that holding Shift is fast.",
+  "demo_from": "reference"
+}

@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "SPEED_BOOST 2.5 ('they keep catching us'); the demo checks a lower bound only.",
+  "demo_from": "reference"
+}

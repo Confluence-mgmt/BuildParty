@@ -42,6 +42,8 @@ var _refind: Callable
 var _inputs: Array = []
 var _next_input := 0
 var _held: Dictionary = {}
+## Keys (T-95 key inputs) still down, released at the end like held actions.
+var _held_keys: Dictionary = {}
 var _shots: Array = []
 var _shot_paths: Array = []
 var _expect: Array = []
@@ -75,6 +77,10 @@ static func load_file(path: String) -> Dictionary:
 	if not d.get("inputs", []) is Array or not d.get("expect", []) is Array or (d.get("expect", []) as Array).is_empty():
 		return {"error": "a demo needs an inputs list and at least one expectation"}
 	for i in d.get("inputs", []):
+		if i is Dictionary and i.has("key"):
+			if OS.find_keycode_from_string(str(i.key)) == KEY_NONE:
+				return {"error": "unknown key %s" % JSON.stringify(i.key)}
+			continue
 		if not i is Dictionary or not InputMap.has_action(StringName(str(i.get("action", "")))):
 			return {"error": "unknown input action %s (not in the game's input map)" % JSON.stringify(i.get("action", null) if i is Dictionary else i)}
 	return {"demo": d}
@@ -103,6 +109,28 @@ func setup(d: Dictionary, tree: SceneTree, out: String, emit: Callable, grab: Ca
 		_state.append({"done": false, "ok": false, "actual": null, "detail": "", "have": false, "acc": null, "base": null, "err": ""})
 	for i in SEQ_FRAMES:
 		_seq_times.append(duration_ms * float(i) / float(SEQ_FRAMES))
+
+
+## T-95: setup.set, autoload properties set before the first scene loads
+## (which level to start on). Returns what could not be set, in plain words.
+func presets(tree: SceneTree) -> Array:
+	var bad: Array = []
+	var list: Variant = (demo.get("setup", {}) as Dictionary).get("set", [])
+	if not (list is Array):
+		return bad
+	for p in list:
+		# Relative to root: before the first frame the root is not "in the tree" for absolute paths.
+		var node := tree.root.get_node_or_null(NodePath(str(p.get("path", "")).trim_prefix("/root/")))
+		var prop := str(p.get("property", ""))
+		if node == null or not (prop in node):
+			bad.append("cannot set %s.%s" % [p.get("path", ""), prop])
+			continue
+		var v: Variant = p.get("value")
+		var cur: Variant = node.get(prop)
+		if cur is int and (v is float or v is int):
+			v = int(v)
+		node.set(prop, v)
+	return bad
 
 
 ## The scene to load instead of the main scene, or "".
@@ -141,6 +169,20 @@ func step(t_ms: float, frame: int) -> bool:
 	while _next_input < _inputs.size() and float(_inputs[_next_input].get("t_ms", 0)) <= t_ms:
 		var ev: Dictionary = _inputs[_next_input]
 		_next_input += 1
+		if ev.has("key"):
+			# T-95: a key by name, as a key event, so a contract need not know the change's action names.
+			var code := OS.find_keycode_from_string(str(ev.key))
+			var k := InputEventKey.new()
+			k.keycode = code
+			k.physical_keycode = code
+			k.pressed = bool(ev.get("pressed", true))
+			Input.parse_input_event(k)
+			if k.pressed:
+				_held_keys[code] = true
+			else:
+				_held_keys.erase(code)
+			_emit.call({"event": "demo_input", "t_ms": snappedf(t_ms, 0.1), "frame": frame, "key": str(ev.key), "pressed": k.pressed})
+			continue
 		var action := str(ev.get("action", ""))
 		if bool(ev.get("pressed", true)):
 			_press.call(action)
@@ -223,14 +265,34 @@ func _read(e: Dictionary) -> Dictionary:
 	var subject := str(e.get("subject", "player"))
 	if subject == "group":
 		return {"value": float(_tree.get_nodes_in_group(StringName(str(e.get("group", "")))).size())}
+	if subject == "text":
+		return _read_text(str(e.get("pattern", "")))
+	if subject == "children":
+		var holder := _node_at(str(e.get("path", "")))
+		if holder == null:
+			return {"error": "node %s not found" % str(e.get("path", ""))}
+		var shown := 0
+		for c in holder.get_children():
+			if _shown(c):
+				shown += 1
+		return {"value": float(shown)}
 	var node: Node = null
-	if subject == "player":
+	if subject == "first":
+		node = _first(e)
+		if node == null:
+			return {"error": "no node matches %s" % JSON.stringify({"script": e.get("script", ""), "group": e.get("group", ""), "class": e.get("class", ""), "under": e.get("under", "")})}
+		if e.has("path"):
+			var child := node.get_node_or_null(NodePath(str(e.path)))
+			if child == null:
+				return {"error": "%s has no child %s" % [node.name, e.path]}
+			node = child
+	elif subject == "player":
 		if (_player == null or not is_instance_valid(_player) or not _player.is_inside_tree()) and _refind.is_valid():
 			_player = _refind.call()
 		node = _player if _player != null and is_instance_valid(_player) and _player.is_inside_tree() else null
 		if node == null:
 			return {"error": "no player in the scene"}
-	else:
+	elif subject == "node":
 		var path := str(e.get("path", ""))
 		var scene_root: Node = _tree.current_scene
 		if path.begins_with("/root/"):
@@ -239,11 +301,92 @@ func _read(e: Dictionary) -> Dictionary:
 			node = scene_root.get_node_or_null(NodePath(path))
 		if node == null:
 			return {"error": "node %s not found" % path}
+	else:
+		return {"error": "unknown subject %s" % subject}
 	var prop := str(e.get("property", ""))
 	if prop.is_empty():
 		return {"error": "no property named"}
 	var v: Variant = node.get_indexed(NodePath(prop))
 	return _plain(v, prop)
+
+
+## T-95: the first node in tree order that is in `group`, runs `script` (by
+## resource path) or is a `class`; with `under`, only below that node (its
+## direct children, or every descendant with `deep`).
+func _first(e: Dictionary) -> Node:
+	var group := str(e.get("group", ""))
+	var script := str(e.get("script", ""))
+	var cls := str(e.get("class", ""))
+	var top: Node = _tree.root
+	if e.has("under"):
+		top = _node_at(str(e.under))
+		if top == null:
+			return null
+	var deep := bool(e.get("deep", false)) or not e.has("under")
+	var stack: Array[Node] = []
+	var kids0 := top.get_children()
+	for k in range(kids0.size() - 1, -1, -1):
+		stack.append(kids0[k])
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		var s: Variant = n.get_script()
+		if (group != "" and n.is_in_group(StringName(group))) or (script != "" and s is Script and (s as Script).resource_path == script) or (cls != "" and n.is_class(cls)):
+			return n
+		if deep:
+			var kids := n.get_children()
+			for k in range(kids.size() - 1, -1, -1):
+				stack.append(kids[k])
+	return null
+
+
+## T-95: a node path from the running scene, or absolute from /root/.
+func _node_at(path: String) -> Node:
+	if path.begins_with("/root/"):
+		return _tree.root.get_node_or_null(NodePath(path))
+	var scene_root: Node = _tree.current_scene
+	return scene_root.get_node_or_null(NodePath(path)) if scene_root != null else null
+
+
+## Shown to the player: visible all the way up (nodes that cannot hide count as shown).
+func _shown(n: Node) -> bool:
+	if n is CanvasItem:
+		return (n as CanvasItem).is_visible_in_tree()
+	if n is Node3D:
+		return (n as Node3D).is_visible_in_tree()
+	return true
+
+
+## T-95: the first shown label whose text matches the pattern, in tree order.
+## Its first capture group (else the whole match); a number when it reads as one.
+func _read_text(pattern: String) -> Dictionary:
+	var re := RegEx.create_from_string(pattern)
+	if re == null or not re.is_valid():
+		return {"error": "pattern %s is not a valid regular expression" % pattern}
+	var stack: Array[Node] = [_tree.root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		var kids := n.get_children()
+		for k in range(kids.size() - 1, -1, -1):
+			stack.append(kids[k])
+		var text := ""
+		if n is Label:
+			text = (n as Label).text
+		elif n is RichTextLabel:
+			text = (n as RichTextLabel).get_parsed_text()
+		elif n is Label3D:
+			text = (n as Label3D).text
+		else:
+			continue
+		if not _shown(n):
+			continue
+		var m := re.search(text)
+		if m == null:
+			continue
+		var got := m.get_string(1) if m.get_group_count() >= 1 else m.get_string()
+		if got.is_valid_float():
+			return {"value": got.to_float()}
+		return {"value": got}
+	return {"error": "no shown text matches %s" % pattern}
 
 
 ## Numbers become float; text that holds a number ("Score: 3") counts as that
@@ -345,6 +488,13 @@ func finish(t_ms: float) -> Dictionary:
 		for a in _held.keys():
 			_release.call(str(a))
 		_held.clear()
+		for code in _held_keys.keys():
+			var up := InputEventKey.new()
+			up.keycode = code
+			up.physical_keycode = code
+			up.pressed = false
+			Input.parse_input_event(up)
+		_held_keys.clear()
 		for i in _expect.size():
 			var st: Dictionary = _state[i]
 			if st.done:

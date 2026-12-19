@@ -28,6 +28,10 @@ Mike's line: **$300 total** of Anthropic API credits for live testing (raised fr
 | 2026-12-19 | world (T-47 live test 2, run 50431727919, 0b4394f) | T-54e | 1.07 | 4 of 4 real changes passed every gate (build, playtest, reviewer, merge) and went live on the server and 2 of 3 friends; Ben's client stayed 2 patches behind (live-patch sync bug, fixed in T-54e) so the e2e timed out |
 | 2026-12-19 | world (T-47 live test 2 re-run, run 50436015136, 925b289) | T-54e | 0.90 | **PASSED**: three friends, 4 of 4 real worker changes live on the server and every client (about 2 min each from request to live), playtest round and server restart kept every change |
 | 2026-12-19 | worker-eval (sweep run 50430840567, 0b4394f, $15 cap) | T-54e | 9.91 | pass@1 **96%** (25 of 26, baseline 50%); gates precision 96%, recall 81%; 1 false accept (brario-brick-ground) |
+| 2026-12-19 | worker-eval (set-judge run 50447009851, T-95 branch, $5 cap) | T-95 | 5.17 | real reviewers on the 64-attempt wrong-change set (40 judged, cap hit): classic precision 80% recall 27%, code-first precision 100% recall 40%; no reviewer meets the bar |
+| 2026-12-19 | worker-eval (blind contract smoke run 50456092279, $0.60 cap) | T-95 | 0.24 | 2 contracts (the cap skipped the rest: bug, fixed); pipeline checked end to end |
+| 2026-12-19 | worker-eval (blind contracts v1, run 50461173602, $4.70 cap) | T-95 | 3.55 | 26 of 26 contracts by the lead model from the request alone; set replay precision 96%, recall 85% |
+| 2026-12-19 | worker-eval (blind contracts v2 prompt, run 50465433579, $5 cap) | T-95 | 3.69 | 26 of 26; set replay precision 100%, recall 92% (2 arena references rejected); prompt tuned on v1's misses. Step 4 total $7.48, over the task's $5; blind-contract budget raised to $15 by the coordinator at 08:03 UTC |
 | 2026-12-19 | world (T-94 party run 1 try 1, run 50443800680, f79fd7a) | T-94 | 0.80 | not counted: the first version built (2 of 2 real tasks passed) and all three friends joined, then the test missed the buddy's question (a live call-out model words it its own way); test fixed |
 | 2026-12-19 | world (T-94 party run 1, run 50445336320, 5dc9dea) | T-94 | 0.78 | FAIL: both real build tasks passed their gates, but the party marked "Core loop" failed after them (not merged), so the build stopped at 1 of 8 and the world took no requests |
 | 2026-12-19 | world (T-94 party run 2, run 50446531510, a1b7b0e) | T-94 | 5.47 | PASS (arena): 8 of 8 real build tasks merged ($4.45, 34.5 min); "enemies slower" live in 4.8 min, heart pickup in 10.8 min; over the $4 cap, so from run 3 the first version is published after 4 tasks |
@@ -51,9 +55,9 @@ Mike's line: **$300 total** of Anthropic API credits for live testing (raised fr
 | 2026-12-19 | world (T-94 series 2 run 10, run 50497273725, a19442e) | T-94 | 2.78 | PASS (platformer): score counter and big coin live; series 2 = 5 of 10 |
 | 2026-12-19 | world (T-94 series 3 run 1, run 50500086516, ae7f8ad) | T-94 | 2.32 | PASS (platformer): 17.9 min idea to both changes live |
 
-**Total metered: $150.14** over 41 paid runs (from [PROGRESS.md](PROGRESS.md),
+**Total metered: $162.79** over 45 paid runs (from [PROGRESS.md](PROGRESS.md),
 T-08b notes), plus about $16.50 unmetered or estimated. Treat cumulative spend as about
-**$167** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
+**$179** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
 
 Paid studio batches are **paused** (coordinator, 23:00 UTC Dec 17): resume
 only after T-54b (worker eyes) and T-54c (code-first reviewer) merge, and

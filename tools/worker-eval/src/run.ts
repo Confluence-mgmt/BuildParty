@@ -11,6 +11,7 @@ import { BUILD_DIR, REPO_ROOT, RESULTS_DOC, SPEND_LOG } from "./paths.ts";
 import { RESULTS_HEADER, resultsRow, summaryMarkdown, sweepMetrics, type AttemptEval, type SweepMetrics, type TaskEval } from "./metrics.ts";
 import { acceptanceLines, loadBases, loadTasks, type Task } from "./tasks.ts";
 import { verify, type VerifierResult } from "./verify.ts";
+import { saveCopies } from "./replay.ts";
 import type { HarnessResult } from "./engine.ts";
 
 export interface SweepOptions {
@@ -183,6 +184,9 @@ export async function runSweep(o: SweepOptions, verifyFn: Verify = verify): Prom
         deps,
       );
       te = await evaluateTask(task, result, (Date.now() - t0) / 1000, (n) => join(dir, "work", `attempt-${n}`, task.base), verifyFn);
+      // T-93: keep every attempt's copy (as a patch) in the artifact, for the $0 gate replay.
+      const kept = saveCopies(dir, task);
+      if (kept.skipped.length) console.log(`[worker-eval] ${task.id}: copies not stored: ${kept.skipped.join("; ")}`);
     } catch (e) {
       // The harness threw part way: its spend so far is unknown, so charge the
       // task's cap (the most it may spend) to the sweep cap and the spend log.

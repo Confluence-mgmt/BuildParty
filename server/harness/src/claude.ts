@@ -67,7 +67,7 @@ export type QueryFn = typeof query;
 type Guard = (tool: string, input: Record<string, unknown>) => { allow: true } | { allow: false; reason: string };
 
 /** A PreToolUse hook that runs the guard on every tool call (second line behind canUseTool). */
-function guardHooks(guard: Guard, log: (l: string) => void = () => {}): Options["hooks"] {
+export function guardHooks(guard: Guard, log: (l: string) => void = () => {}): Options["hooks"] {
   return {
     PreToolUse: [
       {
@@ -105,9 +105,10 @@ export const PLAN_TAIL_CHARS = 32_000;
  * The last plan-shaped {...} (summary, steps, acceptance) in a text: fenced
  * blocks first, then bare objects. Other JSON (a quoted file) is skipped.
  */
-export function lastJsonObject(text: string): unknown {
+export function lastJsonObject(text: string, wanted?: (v: unknown) => boolean): unknown {
   const tailText = text.slice(-PLAN_TAIL_CHARS);
-  const isPlan = (v: unknown) => PlanSchema.safeParse(v).success;
+  // T-95: callers other than the lead (the contract writer) say which shape they want.
+  const isPlan = wanted ?? ((v: unknown) => PlanSchema.safeParse(v).success);
   const fenced = [...tailText.matchAll(/```(?:json)?\s*\n([\s\S]*?)```/g)].map((m) => m[1]);
   for (const c of fenced.reverse()) {
     try {
