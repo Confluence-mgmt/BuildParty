@@ -14,6 +14,7 @@ import {
   DESKTOP_PLATFORMS,
   DESKTOP_TEMPLATES,
   enableEtc2Astc,
+  cleanTitle,
   gameSoulTitle,
   godotSteamSetting,
   godotVersion,
@@ -257,6 +258,15 @@ describe("desktop builds carry the game's name, not the kit's (T-46)", () => {
     writeFileSync(join(tmp, "outside.md"), "# Not the game\n");
     symlinkSync(join(tmp, "outside.md"), join(c, ".buildparty/GameSoul.md"));
     assert.equal(gameSoulTitle(c), undefined);
+    // A linked folder (review of PR 138): recipe/ pointing at another game's private folder.
+    const other = join(tmp, "other-game");
+    mkdirSync(other, { recursive: true });
+    writeFileSync(join(other, "GameSoul.md"), "# Secret Other Game\n");
+    const d = join(tmp, "d");
+    mkdirSync(d, { recursive: true });
+    symlinkSync(other, join(d, "recipe"));
+    symlinkSync(other, join(d, ".buildparty"));
+    assert.equal(gameSoulTitle(d), undefined);
     assert.equal(gameSoulTitle(join(tmp, "missing")), undefined);
   });
 
@@ -268,4 +278,13 @@ describe("desktop builds carry the game's name, not the kit's (T-46)", () => {
     assert.equal(projectTitle(withProjectTitle("[rendering]\nx=1\n", "Solo"), "x"), "Solo");
     assert.equal(projectTitle(withProjectTitle("[application]\nrun/main_scene=\"a\"\n", "Added"), "x"), "Added");
   });
+
+  it("cuts a long title by characters, never through an emoji, so project.godot stays valid", () => {
+    const t = cleanTitle("a".repeat(119) + "\u{1F680}\u{1F680}");
+    assert.equal(Array.from(t).length, 120);
+    assert.ok(t.endsWith("\u{1F680}"));
+    assert.ok(!/[\ud800-\udfff]/.test(t.replace(/\u{1F680}/gu, "")), "no lone surrogate");
+    assert.ok(!withProjectTitle("[application]\n", t).includes("\\ud"), "no escaped half pair in project.godot");
+  });
+
 });

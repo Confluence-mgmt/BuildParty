@@ -14,7 +14,7 @@
 //      macOS zips, which download; the published project's export zip is laid
 //      out for SteamPipe (dry) and the upload step skips without Steam keys.
 //   3. /metrics: refused without the token; with it, it shows this run.
-//   4. ErrorReporter: an injected crash reaches the mock Sentry, redacted.
+//   4. ErrorReporter: an injected crash (outside any request) reaches the mock Sentry, redacted.
 //   5. Legal pages and the licence page render.
 //   6. Rate limits: auth class 429 with Retry-After, 413, 411.
 //   7. Backup mid-session, stop, wipe, restore, start: the party continues.
@@ -242,9 +242,9 @@ async function get(url: string, init?: RequestInit): Promise<Response> {
 test("M5: a Godot group ships for desktop and Steam; backups, metrics, errors, legal, onboarding and limits hold in one session", async ({ browser }) => {
   const seed = JSON.parse(readFileSync(seedFile, "utf8")) as { partyId: string; hostToken: string; slug: string };
   const ana = await person(browser, "Ana", true, async (ctx) =>
+    // Every tap, kept across page loads in this tab (sessionStorage), so a flow that reloads cannot reset the count.
     ctx.addInitScript(() => {
-      (window as unknown as { taps: number }).taps = 0;
-      window.addEventListener("click", () => ((window as unknown as { taps: number }).taps += 1), true);
+      window.addEventListener("click", () => sessionStorage.setItem("bp-e2e-taps", String(Number(sessionStorage.getItem("bp-e2e-taps") ?? 0) + 1)), true);
     }),
   );
   const ben = await person(browser, "Ben", false);
@@ -255,11 +255,11 @@ test("M5: a Godot group ships for desktop and Steam; backups, metrics, errors, l
     await expect(ana.page.getByRole("heading", { level: 1, name: "Make games with your friends and your AI buddies" })).toBeVisible();
     await shot(ana, "01-landing");
     await ana.page.getByRole("button", { name: "Start a party" }).tap();
+    // The name is prefilled: a new visitor types nothing.
     await expect(ana.page.getByLabel("Your name")).not.toHaveValue("");
-    await ana.page.getByLabel("Your name").fill("Ana");
     await ana.page.getByRole("button", { name: "Open my lobby" }).tap();
     await expect(ana.page).toHaveURL(/\/party\/p_\w+$/);
-    expect(await ana.page.evaluate(() => (window as unknown as { taps: number }).taps), "taps from landing to lobby").toBe(2);
+    expect(await ana.page.evaluate(() => Number(sessionStorage.getItem("bp-e2e-taps") ?? 0)), "taps from landing to lobby").toBe(2);
     party = new URL(ana.page.url()).pathname;
     await shot(ana, "02-lobby");
     // On a phone the invite link is on the Party tab.
@@ -450,6 +450,8 @@ test("M5: a Godot group ships for desktop and Steam; backups, metrics, errors, l
   await test.step("ops preflight: passes, or skips only the key-gated items", async () => {
     const cli = [join(REPO, "server/ops/src/cli.ts"), join(REPO, "tools/ops/preflight.mjs")].find((f) => existsSync(f));
     if (!cli) {
+      // Pending only while T-44 is not on main: once its progress note exists, a missing command fails here.
+      expect(existsSync(join(REPO, "docs/progress/T-44.md")), "T-44 is on main but no `ops preflight` entry point was found: point this step at it").toBe(false);
       // Pending, not passed: T-44 (launch readiness) adds `ops preflight`; this step runs it once it is on main.
       results.push({ step: "ops preflight", status: "pending", detail: "T-44 not on main yet" });
       test.info().annotations.push({ type: "pending", description: "ops preflight: T-44 not on main yet" });

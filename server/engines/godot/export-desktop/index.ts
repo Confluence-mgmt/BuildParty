@@ -59,7 +59,7 @@ export interface DesktopManifest {
   format: 1;
   /** The game's id (file names are made from it). */
   slug: string;
-  /** The game's name from project.godot. */
+  /** The game's name: the `title` option, else its GameSoul.md title, else project.godot's config/name (T-46). */
   title: string;
   /** The version the caller named (a tag or commit), if any. */
   version?: string;
@@ -208,14 +208,25 @@ export function projectTitle(projectGodot: string, fallback: string): string {
   return fallback;
 }
 
-/** The first `# ` heading of the game's GameSoul.md (a regular file, never a link), if any (T-46). */
+/** A title as builds carry it: no control characters, at most 120 characters (code points, never half an emoji). */
+export function cleanTitle(raw: string): string {
+  return Array.from(raw.replace(/[\u0000-\u001f\u007f]/g, "").trim()).slice(0, 120).join("").replace(/\p{Cs}/gu, "").trim();
+}
+
+/**
+ * The first `# ` heading of the game's GameSoul.md, if any (T-46). Only a regular file reached
+ * through real folders: neither the file nor `.buildparty/` / `recipe/` may be a link. The
+ * exporter calls it on its own scratch copy, after the link refusal and the file list.
+ */
 export function gameSoulTitle(gameDir: string): string | undefined {
   for (const rel of [".buildparty/GameSoul.md", "recipe/GameSoul.md"]) {
+    const dir = lstatSync(join(gameDir, dirname(rel)), { throwIfNoEntry: false });
+    if (!dir?.isDirectory()) continue;
     const f = join(gameDir, rel);
     const st = lstatSync(f, { throwIfNoEntry: false });
     if (!st?.isFile() || st.size > 256 * 1024) continue;
     const m = /^#[ \t]+(.+)$/m.exec(readFileSync(f, "utf8"));
-    const t = m?.[1]?.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 120);
+    const t = m?.[1] ? cleanTitle(m[1]) : "";
     if (t) return t;
   }
   return undefined;
@@ -287,7 +298,8 @@ export async function exportDesktop(godot: string, gameDir: string, out: string,
     const projectFile = join(src, "project.godot");
     const projectText = readFileSync(projectFile, "utf8");
     // T-46: the game's own name, not the kit's (a party game's project.godot keeps the kit's config/name).
-    const asked = (o.title ?? "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 120) || gameSoulTitle(gameDir);
+    // From the scratch copy: links were refused and only the version's files were copied.
+    const asked = cleanTitle(o.title ?? "") || gameSoulTitle(src);
     const title = asked ?? projectTitle(projectText, slug);
     let text = asked && asked !== projectTitle(projectText, "") ? withProjectTitle(projectText, asked) : projectText;
     if (platforms.includes("macos")) text = enableEtc2Astc(text);

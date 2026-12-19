@@ -11,13 +11,13 @@ test (T-46) and runs in `ci` on every heavy change.
 |---|---|---|
 | Roblox group | `server/engines/roblox/m5-group.test.ts`, `roblox` CI job (`make roblox-test`) | A game from the obby kit (plan engine `roblox`); Ana's lane task (a new finish pad) and Ben's (a hazard on it) each run through the studio harness with T-37's Roblox gates (build = Selene, StyLua, luau-lsp, Lune specs, Rojo build; playtest skipped; code-evidence reviewer; merge) and merge; a jump out of reach stops at the build gate, is not merged, and the adapter's own check names the Lune specs; the `.rbxl` download opens in Lune's `roblox` library with both changes and without the refused one |
 | Godot group | `app/web/tests/m5-e2e/m5.e2e.spec.ts`, `m5-e2e` CI job (`make m5-e2e`) | The host saves her stuff (passkey) and publishes the platformer game; the game page shows "Desktop download"; logged out, the Windows, Linux and macOS zips build with real Godot and download; the published project's export zip goes through the desktop exporter to a dry SteamPipe layout (Preview, placeholder ids, the game's own name) and `upload.sh` says SKIP |
-| Onboarding | same | Landing to lobby in exactly 2 counted taps on a phone; a friend joins from the invite link |
+| Onboarding | same | Landing to lobby in exactly 2 taps on a phone (counted across page loads, name left prefilled); a friend joins from the invite link |
 | Metrics | same | `/metrics` is 401 without `METRICS_TOKEN`; with it, 2 parties, 3 members, the desktop route's requests, uptime |
 | Error reports | same | SIGUSR2 to the server throws outside any request; a mock Sentry endpoint (`SENTRY_DSN`) gets the envelope with the token and email redacted |
 | Legal | same | The six legal pages with the DRAFT note, `/legal/licenses` lists Godot |
 | Rate limits | same | One address flooding `POST /parties/:id/ticket` (auth class) gets 429 with `Retry-After`; a 4 MB `Content-Length` gets 413; a chunked write gets 411; the party's own friends are untouched |
 | Backup drill | same | `backup run` mid-session, server stopped, data dir deleted, `backup restore --at <that id>`, server started: both browsers reload into the same party, 2 seats filled, Ben's buddy answers him, the published game is back |
-| Preflight | same | `ops preflight` (T-44) passes, or skips only key-gated items. Until T-44 is on main the step is recorded as **pending** in `results.json` and as a test annotation, never as a pass |
+| Preflight | same | `ops preflight` (T-44) passes, or skips only key-gated items. Until T-44 is on main the step is recorded as **pending** in `results.json` and as a test annotation, never as a pass; once `docs/progress/T-44.md` exists, a missing command fails it |
 
 Artifacts (CI artifact `m5-e2e`): a video per browser, screenshots,
 `results.json` (every step: passed, pending or failed; also in the job
