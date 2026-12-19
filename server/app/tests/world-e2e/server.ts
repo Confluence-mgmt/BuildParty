@@ -112,17 +112,18 @@ class ProbedBuilder implements PlayBuilder {
 /** The live variant: real Claude workers for the asked changes, logged like the scripted ones. */
 function liveAgent(): (call: HarnessCall) => Promise<HarnessOutcome> {
   // T-47: the party's own real path (src/workers.ts): a fixed-environment worker child, the
-  // T-05 harness with the engine adapter's gates and the mutant check, at most $2 and 2 attempts each.
+  // T-05 harness with the engine adapter's gates and the mutant check, at most $2 and 3 attempts each (the product default is 5).
   const realAsked = realHarnessRunner({
-    partyId: "world-e2e-live", attemptsRoot: join(DIR!, "attempts"), caps: { attempts: 2, taskUsd: 2 },
+    partyId: "world-e2e-live", attemptsRoot: join(DIR!, "attempts"), caps: { attempts: 3, taskUsd: 2 },
     // The live job has 60 minutes for four changes: a change that can't land in 12 is reported, not waited on.
     wallMs: 12 * 60_000,
     log: (l) => console.log(l),
   });
-  // T-94: with BP_WORLD_REAL_BUILD the plan's tasks (the first version) go to real workers too, at most $0.75 each.
+  // T-94: with BP_WORLD_REAL_BUILD the plan's tasks (the first version) go to real workers too, at most $1.20
+  // and 3 attempts each (run 8: "Core loop" ran out of its 2 attempts on reviewer notes a third round could fix).
   const realBuild = process.env.BP_WORLD_REAL_BUILD === "1";
   const planReal = realBuild
-    ? realHarnessRunner({ partyId: "world-e2e-live", attemptsRoot: join(DIR!, "attempts"), caps: { attempts: 2, taskUsd: 0.75 }, wallMs: 12 * 60_000, log: (l) => console.log(l) })
+    ? realHarnessRunner({ partyId: "world-e2e-live", attemptsRoot: join(DIR!, "attempts"), caps: { attempts: 3, taskUsd: 1.2 }, wallMs: 12 * 60_000, log: (l) => console.log(l) })
     : undefined;
   return async (call) => {
     const asked = call.taskId.startsWith("t-");
