@@ -402,6 +402,10 @@ export const ConflictUndoMsg = z
   .object({ v: cv, type: z.literal("conflict-undo"), decisionId: Id })
   .describe("T-51b: one-tap Undo of the Director's pick (either owner, the host or the leader)");
 
+export const PublishRobloxMsg = z
+  .object({ v: cv, type: z.literal("publish-roblox"), confirm: z.literal(true).describe("The host confirmed in the client") })
+  .describe("T-38: host only: publish the party's built .rbxl to the host's Roblox place (T-37 Open Cloud; refused while its keys are missing)");
+
 export const ClientMessage = z
   .discriminatedUnion("type", [
     JoinMsg,
@@ -423,6 +427,7 @@ export const ClientMessage = z
     RollbackMsg,
     ConflictPickMsg,
     ConflictUndoMsg,
+    PublishRobloxMsg,
   ])
   .describe("Client to server");
 export type ClientMessage = z.infer<typeof ClientMessage>;
@@ -601,7 +606,13 @@ export const Session = z
           .optional()
           .describe("T-38: a Roblox build's place file, opened in Roblox Studio"),
         publish: z
-          .object({ on: z.boolean(), reason: z.string().max(400) })
+          .object({
+            on: z.boolean(),
+            reason: z.string().max(400),
+            busy: z.boolean().optional().describe("A publish is running"),
+            url: z.string().max(2048).optional().describe("The published place on roblox.com, after a publish"),
+            version: z.number().int().positive().optional().describe("The place version the last publish made"),
+          })
           .optional()
           .describe("T-38: whether \"Publish to Roblox\" is on (the host's Open Cloud key, T-37) and why not"),
       })

@@ -1,6 +1,6 @@
 // T-38: a Roblox game in the party page: the target badge, the download card
 // with the 3-step guide, publish only with the key, no live-world controls.
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { GamePage } from "../../party/src/components/GalleryPages";
@@ -42,9 +42,31 @@ describe("T-38 Roblox game", () => {
     expect(within(card).getByTestId("roblox-publish")).toHaveTextContent(/turns on once the host's Roblox key/);
   });
 
-  it("says publish is on when the key exists", () => {
-    renderParty({ board: playBoard(), view: { session: { ...built, build: { ...built.build!, publish: { on: true, reason: "on" } } } } });
-    expect(screen.getByTestId("roblox-publish")).toHaveTextContent("Publish to Roblox is on");
+  it("with the key, the host gets Publish to Roblox and it sends publish-roblox", () => {
+    const board = playBoard();
+    const on = { ...built, build: { ...built.build!, publish: { on: true, reason: "Publishing to Roblox is on." } } };
+    const { send } = renderParty({ board, me: board.party.hostId, view: { session: on } });
+    expect(screen.getByTestId("roblox-publish")).toHaveTextContent("Publishing to Roblox is on");
+    fireEvent.click(screen.getByRole("button", { name: "Publish to Roblox" }));
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: "publish-roblox", confirm: true }));
+  });
+
+  it("only the host sees the button; it is off without the key, busy while publishing, and links the place after", () => {
+    const board = playBoard();
+    const guest = board.members.find((m) => m.id !== board.party.hostId)!.id;
+    const on = { ...built, build: { ...built.build!, publish: { on: true, reason: "on" } } };
+    const a = renderParty({ board, me: guest, view: { session: on } });
+    expect(screen.queryByTestId("roblox-publish-button")).toBeNull();
+    a.unmount();
+    const b = renderParty({ board, me: board.party.hostId, view: { session: built } });
+    expect(screen.queryByTestId("roblox-publish-button")).toBeNull();
+    b.update({ view: { session: { ...built, build: { ...built.build!, publish: { on: true, reason: "on", busy: true } } } } });
+    expect(screen.getByTestId("roblox-publish-button")).toBeDisabled();
+    expect(screen.getByTestId("roblox-publish-button")).toHaveTextContent("Publishing");
+    const done = { on: true, reason: "Published version 3 to Roblox.", url: "https://www.roblox.com/games/123", version: 3 };
+    b.update({ view: { session: { ...built, build: { ...built.build!, publish: done } } } });
+    expect(screen.getByTestId("roblox-publish")).toHaveTextContent("Published version 3");
+    expect(screen.getByTestId("roblox-place-link").getAttribute("href")).toBe("https://www.roblox.com/games/123");
   });
 
   it("hides the live-world controls for a Roblox game", () => {

@@ -15,11 +15,12 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSyn
 import { basename, dirname, join } from "node:path";
 import type { BoardState } from "@buildparty/protocol";
 import { robloxEngine, type RobloxAdapterOptions } from "../../engines/roblox/adapter.ts";
+import { openCloudStatus, publishPlace, PUBLISH_KEYS, type PublishResult } from "../../engines/roblox/opencloud/index.ts";
 import { gameEngine } from "../../engines/registry.ts";
 import type { PlayBuilder } from "./agents.ts";
 
-/** T-37's place-publish keys (server/engines/roblox/opencloud/config.ts PUBLISH_KEYS on T-37's branch). */
-export const ROBLOX_PUBLISH_KEYS = ["ROBLOX_API_KEY", "ROBLOX_UNIVERSE_ID", "ROBLOX_PLACE_ID"] as const;
+/** T-37's place-publish keys (server/engines/roblox/opencloud/config.ts). */
+export const ROBLOX_PUBLISH_KEYS = PUBLISH_KEYS;
 
 export interface RobloxPublishStatus {
   on: boolean;
@@ -29,11 +30,13 @@ export interface RobloxPublishStatus {
 
 /** Whether "Publish to Roblox" is on: every publish key set. No network. */
 export function robloxPublishStatus(env: NodeJS.ProcessEnv = process.env): RobloxPublishStatus {
-  const missing = ROBLOX_PUBLISH_KEYS.filter((k) => !env[k]?.trim());
-  return missing.length
-    ? { on: false, reason: `Publishing to Roblox turns on once the host's Roblox key is added (missing ${missing.join(", ")}).` }
-    : { on: true, reason: "Publishing to Roblox is on." };
+  const s = openCloudStatus(env).publish;
+  return s.on ? { on: true, reason: "Publishing to Roblox is on." } : { on: false, reason: `Publishing to Roblox turns on once the host's Roblox key is added. ${s.reason}` };
 }
+
+/** Publishes a place file (T-37's publishPlace: off without keys, never throws). */
+export type RobloxPublisher = (placeFile: string) => Promise<PublishResult>;
+export const defaultRobloxPublisher: RobloxPublisher = (placeFile) => publishPlace(placeFile);
 
 /** What a friend hears when they ask for the live world of a Roblox game. */
 export const NO_LIVE_WORLD = "Roblox games have no live shared world here yet: download the .rbxl from the play link and open it in Roblox Studio, or play the published place.";
@@ -116,7 +119,13 @@ export class RobloxPlayBuilder implements PlayBuilder {
     const place = join(dir, placeName(slug));
     if (built.ok) {
       // Swap the new place in whole: a download never sees half a file.
-      renameSync(built.file, place + ".new");
+      // A copy when the build folder is on another mount (rename gives EXDEV).
+      try {
+        renameSync(built.file, place + ".new");
+      } catch {
+        cpSync(built.file, place + ".new");
+        rmSync(built.file, { force: true });
+      }
       renameSync(place + ".new", place);
       this.o.log?.(`roblox place of ${slug}: ${statSync(place).size} bytes`);
     } else {

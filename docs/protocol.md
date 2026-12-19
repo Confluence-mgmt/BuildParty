@@ -2917,6 +2917,21 @@ Agent state outside the Board (not saved; rebuilt by the server)
             "reason": {
               "type": "string",
               "maxLength": 400
+            },
+            "busy": {
+              "description": "A publish is running",
+              "type": "boolean"
+            },
+            "url": {
+              "description": "The published place on roblox.com, after a publish",
+              "type": "string",
+              "maxLength": 2048
+            },
+            "version": {
+              "description": "The place version the last publish made",
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
             }
           },
           "required": [
@@ -4110,6 +4125,48 @@ Client to server
       ],
       "additionalProperties": false,
       "description": "T-51b: one-tap Undo of the Director's pick (either owner, the host or the leader)"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
+            },
+            {
+              "type": "number",
+              "const": 4
+            }
+          ],
+          "description": "Protocol version (1 to 4)"
+        },
+        "type": {
+          "type": "string",
+          "const": "publish-roblox"
+        },
+        "confirm": {
+          "type": "boolean",
+          "const": true,
+          "description": "The host confirmed in the client"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "confirm"
+      ],
+      "additionalProperties": false,
+      "description": "T-38: host only: publish the party's built .rbxl to the host's Roblox place (T-37 Open Cloud; refused while its keys are missing)"
     }
   ],
   "description": "Client to server"
@@ -5896,6 +5953,21 @@ Server to client
                     "reason": {
                       "type": "string",
                       "maxLength": 400
+                    },
+                    "busy": {
+                      "description": "A publish is running",
+                      "type": "boolean"
+                    },
+                    "url": {
+                      "description": "The published place on roblox.com, after a publish",
+                      "type": "string",
+                      "maxLength": 2048
+                    },
+                    "version": {
+                      "description": "The place version the last publish made",
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [

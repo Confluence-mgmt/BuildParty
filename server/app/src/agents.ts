@@ -67,7 +67,7 @@ import type { Store } from "./db.ts";
 import { admitted } from "../../budget/src/registry.ts";
 import type { HarnessOutcome, TaskRecord } from "../../agents/producer/src/adapter.ts";
 import { copyFrames } from "./workers.ts";
-import { isRobloxGame, placeName, RobloxPlayBuilder, robloxPublishStatus } from "./robloxbuild.ts";
+import { defaultRobloxPublisher, isRobloxGame, placeName, RobloxPlayBuilder, robloxPublishStatus, type RobloxPublisher } from "./robloxbuild.ts";
 import { PAUSED_CODE, PAUSED_TEXT, pausedRunner, realHarnessRunner, workersMode, type WorkersSetting } from "./workers.ts";
 
 /** T-38: the kit a Roblox game's plan.json names (a remix keeps it). */
@@ -179,6 +179,8 @@ export interface AgentDeps {
   builder?: PlayBuilder;
   /** T-38: the builder for Roblox games (default RobloxPlayBuilder: the kit through the Roblox adapter, a .rbxl download page). */
   robloxBuilder?: PlayBuilder;
+  /** T-38: "Publish to Roblox" (default T-37's publishPlace; off without the Open Cloud keys). */
+  robloxPublisher?: RobloxPublisher;
   /** Where a frozen playtest version is served; default: a copy under the party server's /play/ (T-16). */
   preview?: PreviewDeployer;
   /**
@@ -650,6 +652,7 @@ export class PartyAgents implements BuddyGateway {
       case "rollback":
       case "conflict-pick":
       case "conflict-undo":
+      case "publish-roblox":
         return true;
       case "playtest":
         // Without a built game the room keeps the protocol 1/2 behaviour (a logged Board note).
@@ -714,6 +717,8 @@ export class PartyAgents implements BuddyGateway {
         if (!r.ok) tell("warn", r.note ?? "The playtest did not start.", "not-allowed");
         break;
       }
+      case "publish-roblox":
+        return this.publishRoblox(memberId, tell);
       case "playtest-end": {
         if (!this.playtest) return tell("warn", "No playtest is running.", "not-allowed");
         const r = await this.playtest.end(memberId);
@@ -830,6 +835,49 @@ export class PartyAgents implements BuddyGateway {
   }
 
   // ------------------------------------------------------------ realize
+
+  /**
+   * T-38: the host publishes the built .rbxl to their Roblox place (T-37's
+   * Open Cloud publish). Refused while the keys are missing, during a build,
+   * or while a publish runs; the result lands on the session and in chat.
+   */
+  private async publishRoblox(memberId: string, tell: (level: "info" | "warn", text: string, code: string) => void): Promise<void> {
+    const st = this.link.board();
+    const b = this.build;
+    if (memberId !== st.party.hostId) return tell("warn", "Only the host can publish to Roblox.", "not-allowed");
+    if (!b || b.engine !== "roblox" || !b.download || !st.party.gameSlug) return tell("warn", "There is no built Roblox game to publish yet.", "not-allowed");
+    if (b.status === "running" || b.status === "queued") return tell("warn", "Wait for the build to finish before publishing.", "not-allowed");
+    if (b.publish?.busy) return tell("warn", "A publish is already running.", "not-allowed");
+    const status = robloxPublishStatus();
+    if (!status.on) {
+      b.publish = { ...b.publish, ...status };
+      this.changed();
+      return tell("warn", status.reason, "not-allowed");
+    }
+    const slug = st.party.gameSlug;
+    const file = join(this.deps.config.playDir, slug, placeName(slug));
+    b.publish = { ...status, busy: true };
+    this.changed();
+    let line: string;
+    try {
+      const r = await (this.deps.robloxPublisher ?? defaultRobloxPublisher)(file);
+      if (r.status === "skipped" || r.status === "failed") {
+        b.publish = { ...status, reason: `The last publish did not go through: ${r.reason}`.slice(0, 400) };
+        line = `Publishing to Roblox didn't work: ${r.reason}`;
+      } else {
+        b.publish = { on: true, reason: `Published version ${r.version} to Roblox.`, url: r.url, version: r.version };
+        line = `It's live on Roblox (version ${r.version}): ${r.url}`;
+      }
+    } catch (e) {
+      b.publish = { ...status, reason: `The last publish did not go through: ${(e as Error).message}`.slice(0, 400) };
+      line = `Publishing to Roblox didn't work: ${(e as Error).message}`;
+    }
+    this.log(`[roblox] publish ${slug}: ${b.publish.reason}`);
+    if (this.build === b) {
+      for (const m of this.link.board().members) this.link.say(m.id, line.slice(0, 500));
+    }
+    this.changed();
+  }
 
   /** Drops the current game's realize session, build and answers (a new ideate, or a new winner). */
   private resetRound(): void {

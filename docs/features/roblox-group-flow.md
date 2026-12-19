@@ -19,9 +19,12 @@ for Roblox in M5. Task: [T-38](../tasks/T-38-roblox-group-flow.md), decision
   `server/agents/producer/src/producer.ts`), split by the Producer rules and
   the model prompt (`ROBLOX_RULES`).
 - **Play:** the Now panel shows a "Roblox build" card instead of the live world:
-  a **Download .rbxl** link, a 3-step "how to open it" guide and the Publish to
-  Roblox status (off until the T-37 keys are set). Live-world controls are
-  hidden and a join-world request gets the `no-live-world` notice.
+  a **Download .rbxl** link, a 3-step "how to open it" guide and, for the host,
+  a **Publish to Roblox** button once T-37's Open Cloud keys are set (until
+  then the card says which keys are missing). A publish uploads the built
+  `.rbxl` with T-37's `publishPlace`, then the card links the place and every
+  buddy says it is live. Live-world controls are hidden and a join-world
+  request gets the `no-live-world` notice.
 - **Gallery and recipe:** every card and recipe carries `engine`
   (`godot` or `roblox`); Roblox cards show a Roblox tag.
 - **Remix** keeps the engine: the realize vote auto-settles target and kit
@@ -38,6 +41,14 @@ for Roblox in M5. Task: [T-38](../tasks/T-38-roblox-group-flow.md), decision
 - Gates: Roblox games run the real Roblox checks as the build gate; the
   playtest gate is `skipped` (new `GateResult`), which the Board accepts as done
   when build and reviewer pass.
+- Real workers (`BP_WORKERS=real`): `realHarnessDeps` in
+  `server/app/src/realtask.ts` gives an engine with no playtester T-37's
+  `nonVisualGates` (Opus reviewer on code evidence) and the
+  `agents/roblox-programmer` worker role (`ENGINE_WORKER_ROLES`); no plan
+  contracts (they replay scenarios). The harness keeps the lead's test
+  criteria for such engines, since that reviewer reads tests by name.
+- Publish: client message `publish-roblox` (host only, `confirm: true`),
+  handled in `agents.ts` `publishRoblox`; status from T-37's `openCloudStatus`.
 - Party server: `server/app/src/robloxbuild.ts` (`RobloxPlayBuilder` writes the
   `.rbxl` and a download page; builds live outside `/tmp` because the Roblox
   sandbox has a private `/tmp`). `agents.ts` routes Roblox tasks straight to the
@@ -49,7 +60,9 @@ for Roblox in M5. Task: [T-38](../tasks/T-38-roblox-group-flow.md), decision
 - `make roblox-test` (CI job `roblox`) runs `server/app/tests/roblox/`:
   a two-friend party with fake models picks Roblox and the obby kit, two lane
   tasks pass the real Roblox build gate and the reviewer, the `.rbxl` download
-  works; plus the export zip test.
+  works, the host's Publish to Roblox is refused without keys and publishes the
+  built place with them (stand-in publisher); plus the export zip test and
+  `roblox-workers.test.ts` (real deps use non-visual gates and the Roblox role).
 - Unit tests: `server/flow/tests/roblox.test.ts`,
   `server/agents/producer/tests/roblox.test.ts`,
   `packages/board/tests/skipped-gate.test.ts`,
@@ -59,10 +72,9 @@ for Roblox in M5. Task: [T-38](../tasks/T-38-roblox-group-flow.md), decision
 ## Limits
 
 - No live shared world and no call-outs for Roblox.
-- The Publish button only shows status until T-37's Open Cloud publish lands
-  on main; then it calls `publishPlace`.
-- Real in-party workers (`BP_WORKERS=real`) need T-37's non-visual gates for
-  Roblox; until then Roblox tasks use the scripted harness.
+- Publishing is untested against the real Roblox API until Mike adds the keys
+  (docs/launch.md "Needs Mike"); the tests use a stand-in publisher.
+- Real workers on Roblox have not had a paid live run yet.
 
 ## Borrowed from
 

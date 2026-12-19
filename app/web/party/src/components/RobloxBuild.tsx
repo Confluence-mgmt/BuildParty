@@ -1,5 +1,5 @@
 import { useId } from "react";
-import type { Session } from "@buildparty/protocol";
+import { PROTOCOL_VERSION, type BoardState, type ClientMessage, type Session } from "@buildparty/protocol";
 import { playHref } from "./PlaytestPanel";
 import { ROBLOX_OPEN_STEPS } from "../lib/roblox";
 
@@ -9,10 +9,13 @@ import { ROBLOX_OPEN_STEPS } from "../lib/roblox";
  * is on (the host's Open Cloud key, T-37). No live world: Roblox games are
  * played in Studio or a published place.
  */
-export function RobloxBuild({ session }: { session: Session }) {
+export function RobloxBuild({ session, board, me, send }: { session: Session; board?: BoardState; me?: string; send?: (m: ClientMessage) => void }) {
   const id = useId();
   const b = session.build;
   if (!b || b.engine !== "roblox") return null;
+  const host = !!me && me === board?.party.hostId;
+  const p = b.publish;
+  const canPublish = host && !!send && !!p?.on && !!b.download && b.status !== "running" && b.status !== "queued";
   return (
     <section className="section roblox-build" aria-labelledby={id} data-testid="roblox-build">
       <h2 id={id}>Your Roblox game</h2>
@@ -31,8 +34,29 @@ export function RobloxBuild({ session }: { session: Session }) {
           <li key={s}>{s}</li>
         ))}
       </ol>
+      {canPublish && (
+        <p>
+          <button
+            type="button"
+            className="secondary"
+            disabled={!!p?.busy}
+            data-testid="roblox-publish-button"
+            onClick={() => send!({ v: PROTOCOL_VERSION, type: "publish-roblox", confirm: true })}
+          >
+            {p?.busy ? "Publishing…" : "Publish to Roblox"}
+          </button>
+        </p>
+      )}
       <p className="hint" data-testid="roblox-publish">
-        {b.publish?.on ? "Publish to Roblox is on for this party." : (b.publish?.reason ?? "Publishing to Roblox turns on once the host's Roblox key is added.")}
+        {p?.reason ?? "Publishing to Roblox turns on once the host's Roblox key is added."}
+        {p?.url && (
+          <>
+            {" "}
+            <a href={p.url} target="_blank" rel="noreferrer" data-testid="roblox-place-link">
+              Open the place on Roblox
+            </a>
+          </>
+        )}
       </p>
       <p className="hint">Roblox games have no live shared world here yet.</p>
     </section>

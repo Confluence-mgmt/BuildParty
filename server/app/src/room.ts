@@ -382,6 +382,7 @@ export class PartyRoom extends Room {
       case "rollback":
       case "conflict-pick":
       case "conflict-undo":
+      case "publish-roblox":
         if (this.gateway.routes?.(msg) && this.gateway.onClientMessage) {
           void Promise.resolve(this.gateway.onClientMessage(memberId, msg)).catch((e) => {
             console.error(`gateway ${msg.type}`, e);

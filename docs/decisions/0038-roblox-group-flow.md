@@ -25,8 +25,13 @@ Roblox world (Roblox servers can't host our world server).
   the built `.rbxl` beside the Rojo project.
 - Remix of a Roblox game keeps the engine and kit by auto-settling those votes.
 
+- Real workers pick their gates and worker role by whether the engine has a
+  playtester: none means T-37's non-visual gates, the engine's repo-level
+  role (`agents/roblox-programmer`) and no plan contracts.
+- Publishing is a host-only client message (`publish-roblox`, confirmed),
+  not an automatic step: a publish changes a public Roblox place.
+
 ## Consequences
 
-Publish to Roblox and real workers for Roblox wait on T-37 (Open Cloud and
-non-visual gates); both plug into the same places (`robloxPublishStatus`,
-the harness router in `agents.ts`).
+The first paid real-worker run and the first keyed publish are still to come;
+both run through the code paths the tests cover with stand-ins.

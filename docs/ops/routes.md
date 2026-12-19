@@ -153,3 +153,4 @@ Every message counts against the room limit (per connection and per member). Ext
 | `rollback` | room limit |
 | `conflict-pick` | room limit (T-51b) |
 | `conflict-undo` | room limit (T-51b) |
+| `publish-roblox` | room limit (T-38) |

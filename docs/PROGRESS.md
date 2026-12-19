@@ -2480,14 +2480,18 @@ T-37 (T-37 PR): M5 wave 3: AI workers can change Roblox games and the gates judg
 
 ### Done
 
-T-38 (T-38 PR): M5: a party can pick Roblox in the realize vote, choose an obby, arena or tycoon kit, split work into gameplay, world, UI and data lanes, and get a downloadable `.rbxl` with a 3-step open guide instead of a live world ([task](tasks/T-38-roblox-group-flow.md), [decision 0038](decisions/0038-roblox-group-flow.md), [feature page](features/roblox-group-flow.md)). New `skipped` gate result for the Roblox playtest; gallery and recipes carry the engine; remix keeps it; export adds the `.rbxl`. `make roblox-test` runs a mocked-model two-friend scenario where two lane tasks pass the real Roblox build gate. Godot flows unchanged
+T-38 (T-38 PR): M5: a party can pick Roblox in the realize vote, choose an obby, arena or tycoon kit, split work into gameplay, world, UI and data lanes, and get a downloadable `.rbxl` with a 3-step open guide instead of a live world ([task](tasks/T-38-roblox-group-flow.md), [decision 0038](decisions/0038-roblox-group-flow.md), [feature page](features/roblox-group-flow.md)). New `skipped` gate result for the Roblox playtest; gallery and recipes carry the engine; remix keeps it; export adds the `.rbxl`. `make roblox-test` runs a mocked-model two-friend scenario where two lane tasks pass the real Roblox build gate. After T-37: real workers use its non-visual gates and the roblox-programmer role, and the host can Publish to Roblox (T-37 Open Cloud, off without keys). Godot flows unchanged
 
 ### Notes for the next worker
 
-- After PR 101 (T-37) is on main: wire its non-visual gates into
-  `server/app/src/realtask.ts` for Roblox (real workers still throw there),
-  and make the Publish button call `publishPlace` (status comes from
-  `robloxPublishStatus` in `robloxbuild.ts`, which mirrors T-37's key names).
+- After T-37 landed: real workers on a Roblox game use its non-visual gates
+  and the `roblox-programmer` role (`realtask.ts`), and the host's Publish to
+  Roblox button sends `publish-roblox`, which calls `publishPlace`. Neither has
+  had a paid or keyed live run yet.
+- Review round 1 notes kept open: the Board accepts a `skipped` playtest for
+  any engine (only Roblox gates ever produce one); a Roblox export builds the
+  place inside the request; a Godot game whose group later votes Roblox gets
+  the kit copied over its folder.
 - Locally the Roblox jail can't see `tools/roblox/check.sh`, so
   `server/app/tests/roblox/` fails outside CI unless the checks run
   unisolated; the CI `roblox` job runs them jailed.

@@ -106,13 +106,19 @@ test("a group picks Roblox, then the obby kit; 2 lane tasks pass the gates; the 
     return r as unknown as HarnessOutcome;
   };
 
+  // "Publish to Roblox": T-37's publishPlace stands in here (no network); it records the place file.
+  const published: string[] = [];
+  const robloxPublisher = async (file: string) => {
+    published.push(file);
+    return { status: "published" as const, universeId: "1", placeId: "123", version: 7, url: "https://www.roblox.com/games/123" };
+  };
   const config = await testConfig({
     gamesDir: join(root, "games"), playDir: join(root, "play"), models: "fake",
     waits: { pitchMs: 60_000, voteMs: 60_000, reviewMs: 60_000, questionMs: 60_000 },
   });
   const base = `http://127.0.0.1:${config.port}`;
   const app = createPartyServer(config, {
-    agents: (store) => partyAgents({ config, store, publicUrl: base, harness, robloxBuilder: new RobloxPlayBuilder({ workRoot: join(root, "rbxl") }), log: () => undefined }),
+    agents: (store) => partyAgents({ config, store, publicUrl: base, harness, robloxBuilder: new RobloxPlayBuilder({ workRoot: join(root, "rbxl") }), robloxPublisher, log: () => undefined }),
     chatRate: { perSecond: 100, burst: 100 },
     rate: { perSecond: 100, burst: 100 },
   });
@@ -202,6 +208,27 @@ test("a group picks Roblox, then the obby kit; 2 lane tasks pass the gates; the 
     // No live world for a Roblox game.
     ben.send({ type: "join-world" });
     assert.equal((await ben.lastNotice("no-live-world")).text, NO_LIVE_WORLD);
+
+    // Publish to Roblox: host only, refused without the Open Cloud keys, then publishes the built .rbxl.
+    ben.notices.length = 0;
+    ben.send({ type: "publish-roblox", confirm: true });
+    assert.match((await ben.lastNotice("not-allowed")).text, /Only the host/);
+    ana.notices.length = 0;
+    ana.send({ type: "publish-roblox", confirm: true });
+    assert.match((await ana.lastNotice("not-allowed")).text, /missing ROBLOX_API_KEY/);
+    assert.equal(published.length, 0, "nothing is sent without the keys");
+    const keys = { ROBLOX_API_KEY: "test-key", ROBLOX_UNIVERSE_ID: "1", ROBLOX_PLACE_ID: "123" };
+    Object.assign(process.env, keys);
+    try {
+      ana.send({ type: "publish-roblox", confirm: true });
+      const pub = await until(() => (ana.session?.build?.publish?.url ? ana.session.build.publish : undefined), "the publish", 10_000);
+      assert.equal(pub.version, 7);
+      assert.equal(pub.url, "https://www.roblox.com/games/123");
+      assert.deepEqual(published, [join(config.playDir, slug, `${slug}.rbxl`)]);
+      await until(() => friends.every((f) => f.buddy.some((b) => /live on Roblox \(version 7\)/.test(b.text))), "everyone hears it is live");
+    } finally {
+      for (const k of Object.keys(keys)) delete process.env[k];
+    }
     assert.equal(friends.reduce((k, f) => k + f.invalid.length, 0), 0, "every server message is protocol-valid");
   } finally {
     for (const f of friends) await f.room.leave().catch(() => undefined);

@@ -253,6 +253,7 @@ export const WS_MESSAGES: Record<string, string> = {
   rollback: "room limit",
   "conflict-pick": "room limit (T-51b)",
   "conflict-undo": "room limit (T-51b)",
+  "publish-roblox": "room limit (T-38)",
 };
 
 /** Express-style path to a RegExp (`:x` one segment, trailing `*` the rest). */

@@ -190,7 +190,7 @@ export function NowPanel({ board, me, session, send, usage }: { board: BoardStat
       {session.question && <RealizeVote board={board} me={me} session={session} send={send} />}
       <PlaytestPanel board={board} me={me} session={session} send={send} />
       <PlanView board={board} me={me} session={session} send={send} usage={usage} />
-      <RobloxBuild session={session} />
+      <RobloxBuild session={session} board={board} me={me} send={send} />
       {BUILD_STAGES.has(session.stage) && <BuildLanes board={board} session={session} />}
       {session.answers && session.answers.length > 0 && !session.question && session.stage === "questions" && <p className="hint">Settling the answers…</p>}
       <VersionHistory board={board} me={me} session={session} send={send} />
