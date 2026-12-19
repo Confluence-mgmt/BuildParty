@@ -3618,6 +3618,11 @@ local replay (no CI runners while T-94 series 2 runs) with
   rejected and retried (here an idle hero's saw that never kills in 10 to
   14 s), plus the writer's spend per task.
 
+PR 133 committed a local `node_modules` symlink by mistake
+(`tools/worker-eval/node_modules`, pointing at a path on the authoring
+machine): `.gitignore` had `node_modules/`, which matches directories only.
+Removed, and `.gitignore` now says `node_modules` so a symlink is ignored too.
+
 ### Handoff
 
 Branch `claude/project-thread-1tu470`. Local replay needs the GUT shim
