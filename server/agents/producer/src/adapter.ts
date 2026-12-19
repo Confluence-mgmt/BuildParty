@@ -133,6 +133,8 @@ export class HarnessAdapter {
       record?: (taskId: string, r: HarnessOutcome) => TaskRecord | undefined;
       /** T-47 item 5: AI building is paused (no key in production): told once per paused run. */
       onPaused?: (r: HarnessOutcome) => void;
+      /** T-94: awaited before each task starts (the party lets friends' own asks go first). */
+      beforeTask?: () => Promise<void>;
     },
   ) {}
 
@@ -220,6 +222,7 @@ export class HarnessAdapter {
         this.opts.emit?.({ type: "run", taskId: id, status: "skipped", detail: `${blocker} failed` });
         continue;
       }
+      await this.opts.beforeTask?.();
       this.act("setTaskStatus", { taskId: id, status: "doing", progress: { pct: 0, line: `Building ${t.title}`.slice(0, 140) } });
       this.status(t.laneId, `${lane.name}: building ${t.title}`, pct(finished, total));
       this.opts.emit?.({ type: "run", taskId: id, status: "doing" });

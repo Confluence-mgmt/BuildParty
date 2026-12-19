@@ -811,7 +811,8 @@ func _download(info: Dictionary) -> String:
 	var path := dir.path_join("%s.pck" % str(info.id).validate_filename())
 	var req := HTTPRequest.new()
 	req.download_file = path
-	req.timeout = 20.0
+	# T-94: 20 s timed out on a busy machine (live party run, every client at once); a patch is small.
+	req.timeout = 60.0
 	add_child(req)
 	# T-20b: the party server serves patches to members only; the party's
 	# game token (what Net joined with) says so.

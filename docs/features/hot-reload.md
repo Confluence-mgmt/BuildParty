@@ -43,6 +43,10 @@ host's crash restart, a restart path, or T-20c's rollback of a build that
 listened and then died. The game client's `Net` autoload
 (`games/_shared/net/net.gd`, synced to every kit) does it:
 
+- **Room for a busy world (T-94).** Every Net peer, server and client,
+  gets 2 MiB WebSocket buffers and 16384 queued packets (`_new_peer`), not
+  Godot's 64 KiB: a browser that fell behind a big swarm overflowed them
+  ("Buffer payload full! Dropping data.") and lost reliable messages.
 - **Lost** means the connection closed without a goodbye, or 5 heartbeats
   in a row went unanswered (the client asks every 2 s; `_ping`/`_pong` on the
   Net autoload, counted only once the server has answered one). Misses are

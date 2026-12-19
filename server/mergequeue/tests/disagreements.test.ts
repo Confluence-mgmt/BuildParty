@@ -624,3 +624,28 @@ test("untilLive with the real queue: a decision that comes after the queue stopp
     r.done();
   }
 });
+
+test("T-94: a friend's call-out that clashes with the plan's own task is redone on top, nobody is asked", async () => {
+  // Live party run 10: "add a big coin" (a call-out) touched files a plan task had just merged; the clash
+  // went to the owners, nobody answered, and the request was parked. Both are wanted: redo it on top.
+  const r = rig({ party: leader("cy") });
+  try {
+    assert.equal((await r.first()).status, "merged");
+    const out = await r.q.enqueue(change(r.v0, "v0", "t-co_bigcoin", "callouts", { "scripts/player.gd": speed(150) }, { ownerId: "ben", title: "Big coin", kind: "callout" }));
+    assert.equal(out.status, "rework", JSON.stringify(out));
+    assert.deepEqual(r.asked, [], "no owner was asked");
+    assert.equal(r.director.decisions.length, 0, "no decision, nothing parked");
+    assert.match(read(r.live, "scripts/player.gd"), /SPEED := 260/, "the plan's change stays live");
+    // Two people's asks on the same line are still a disagreement for the owners.
+    const r2 = rig({ party: leader("cy"), answers: { ana: "theirs", ben: "mine" } });
+    try {
+      assert.equal((await r2.first()).status, "merged");
+      assert.equal((await r2.ben()).status, "merged", "feature vs feature still goes to the owners");
+      assert.equal(r2.asked.length, 2);
+    } finally {
+      r2.done();
+    }
+  } finally {
+    r.done();
+  }
+});

@@ -50,6 +50,27 @@ const want = {
   critter2: (t: Tuning) => (LIVE ? (t.critter_speed ?? 99) < critterAfterFirst : t.critter_speed === 13.8),
   run: (t: Tuning) => (LIVE ? (t.player_speed ?? 0) > 200 : t.player_speed === 260),
 };
+/**
+ * T-94: a varied party run (tests/world-e2e/party-runs.json): BP_PARTY_RUN=<n>
+ * (1-based), or, for `make live-world-live`, party-run.txt next to this file.
+ * It replaces the main test: its own kit, pitches and requests, and (live,
+ * realBuild) the first version built by real workers.
+ */
+interface PartyRun {
+  kit: string;
+  pitches: [string, string, string];
+  requests: { who: "Ana" | "Ben" | "Cy"; text: string; kind: string }[];
+  /** Both requests at once (two friends, one moment). */
+  together?: boolean;
+  /** How many friends open the world (default 3; the 3D kit runs with 2 on the shared CI runner). */
+  inWorld?: number;
+  realBuild?: boolean;
+}
+const RUN_N = Number(process.env.BP_PARTY_RUN || (process.env.BP_WORLD_LIVE === "1" && existsSync(resolve("tests/world-e2e/party-run.txt")) ? readFileSync(resolve("tests/world-e2e/party-run.txt"), "utf8").trim() : "") || 0);
+const RUN: PartyRun | undefined = RUN_N
+  ? { realBuild: true, ...(JSON.parse(readFileSync(resolve("tests/world-e2e/party-runs.json"), "utf8")) as { runs: PartyRun[] }).runs[RUN_N - 1]! }
+  : undefined;
+if (RUN_N && !RUN?.kit) throw new Error(`no party run ${RUN_N} in party-runs.json`);
 const SERVER_DIR = resolve("../../server/app");
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(SHOTS, { recursive: true });
@@ -57,6 +78,8 @@ mkdirSync(SHOTS, { recursive: true });
 const data = mkdtempSync(join(tmpdir(), "bp-world-e2e-"));
 const e2eDir = join(data, "e2e");
 const log: string[] = [];
+/** T-94: each friend's own game lines (Net, Reload, errors), repeats folded, printed when a party run ends. */
+const gameLines: Record<string, string[]> = {};
 let server: ChildProcess | undefined;
 
 // ------------------------------------------------------------------ server
@@ -79,6 +102,15 @@ async function startServer(): Promise<void> {
       // Only the live variant spends: real workers for the asked changes (the party chat stays scripted).
       ANTHROPIC_API_KEY: LIVE ? (process.env.ANTHROPIC_API_KEY ?? "") : "",
       BP_WORLD_LIVE: LIVE ? "1" : "",
+      // T-94: the party run's first version goes to the real workers too (live only).
+      BP_WORLD_REAL_BUILD: LIVE && RUN?.realBuild ? "1" : "",
+      BP_PARTY_RUN: RUN ? String(RUN_N) : "",
+      // T-94: the first version is playable once its first 3 tasks (kit, core loop, a mechanic) are in.
+      FIRST_PLAYABLE_TASKS: RUN ? "3" : "",
+      // T-94 (from series 2 run 4): the code-first reviewer. On T-95's labelled set it rejected fewer correct
+      // changes than the classic one (9 vs 11 of 15) and accepted no wrong one; the classic reviewer rejected
+      // correct first-version work in 3 live runs (style nits, a demo's own number).
+      BP_REVIEWER: process.env.BP_REVIEWER ?? (RUN ? "code-first" : ""),
       BP_GAME_HOST: "local",
       BP_GAME_PORTS: process.env.BP_WORLD_GAME_PORTS ?? "9300-9319",
       BP_GAME_DATA_DIR: join(data, "game-data"),
@@ -101,6 +133,8 @@ async function startServer(): Promise<void> {
       log.push(line);
       // T-47: the live variant's worker lines go straight to the job log.
       if (LIVE && WORKER_LINE.test(line)) console.log(line);
+      // T-94: what the party did with a request or the build, in the job log too (the artifact can be hard to reach).
+      else if (RUN && ((/call-out|change request|realize|build|park|paused|usage|sprint|startPhase|mergequeue|rejected|refused|conflict|crash|signal|SCRIPT ERROR|ERROR:|livereload|reload/i.test(line) && !/"route":/.test(line)) || /"route":"\/patches\//.test(line) || /"stream":"stderr"/.test(line))) console.log(`[server] ${line.slice(0, 400)}`);
     }
   };
   child.stdout!.on("data", keep);
@@ -149,7 +183,16 @@ test.afterAll(async () => {
   }
   writeFileSync(join(OUT, "server.log"), log.join("\n") + "\n");
   for (const f of ["harness.jsonl", "kit.txt"]) if (existsSync(join(e2eDir, f))) writeFileSync(join(OUT, f), readFileSync(join(e2eDir, f)));
-  if (!process.env.KEEP) rmSync(data, { recursive: true, force: true });
+  // A real worker's child can still be writing in the data folder for a moment
+  // after the server stops (series 3 run 2 failed here, ENOTEMPTY, after the
+  // party run itself passed): retry, and never fail the run on temp cleanup.
+  if (!process.env.KEEP) {
+    try {
+      rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    } catch (e) {
+      console.log(`[world-e2e] could not remove ${data}: ${(e as Error).message}`);
+    }
+  }
 });
 
 // ------------------------------------------------------------------ people
@@ -168,7 +211,11 @@ async function person(browser: Browser, name: string, phone: boolean): Promise<P
   const ctx = await browser.newContext({
     viewport: phone ? PHONE : DESKTOP,
     ...(phone ? { hasTouch: true, isMobile: true } : {}),
-    recordVideo: { dir: VIDEOS, size: phone ? PHONE : DESKTOP },
+    // T-94 party runs: no video. Three software-rendered clients plus their
+    // video encoders starved the real workers on the 4-core runner (series 3
+    // run 3: open-world tasks took ~5 min before the friends joined, then two
+    // ran out of their 12-min wall). Screenshots and game logs stay.
+    ...(RUN ? {} : { recordVideo: { dir: VIDEOS, size: phone ? PHONE : DESKTOP } }),
   });
   return { name, phone, ctx, page: await ctx.newPage() };
 }
@@ -285,17 +332,28 @@ async function joinWorld(p: Person): Promise<void> {
   const [game] = await Promise.all([p.ctx.waitForEvent("page"), link.click()]);
   p.game = game;
   game.on("console", (m) => {
-    if (/Reload:|SCRIPT ERROR|ERROR/.test(m.text())) log.push(`[${p.name} game] ${m.text()}`);
+    // T-94: Net's own lines say why a join failed (refused, unreachable, an auth timeout).
+    const important = /Reload:|SCRIPT ERROR|ERROR|^Net:|^Kit:/.test(m.text());
+    if (important) log.push(`[${p.name} game] ${m.text()}`);
+    if (important || (RUN && m.text().trim())) {
+      const mine = (gameLines[p.name] ??= []);
+      if (!mine.at(-1)?.endsWith(m.text())) mine.push(`${new Date().toISOString().slice(11, 19)} ${m.text()}`);
+      if (mine.length > 200) mine.splice(0, mine.length - 200);
+    }
   });
-  const end = Date.now() + 120_000;
+  // T-94: on the shared CI runner a 3D world's web client (software WebGL, next to the other friends'
+  // tabs, the world server and a busy worker) took about two minutes to boot: live runs wait 4.
+  const t0 = Date.now();
+  const end = t0 + (LIVE ? 240_000 : 120_000);
   while ((await probe(p))?.players[p.name] === undefined) {
     if (Date.now() > end) {
       // Everything that says why, for a CI run nobody watched.
       const title = await game.title().catch(() => "?");
-      throw new Error(`${p.name}'s hero never showed up in the world\npage: ${game.url()} (${title})\n${p.name} sees: ${JSON.stringify(await probe(p))}\nserver: ${JSON.stringify(serverProbe())}\n${log.slice(-40).join("\n")}`);
+      throw new Error(`${p.name}'s hero never showed up in the world\npage: ${game.url()} (${title})\n${p.name} sees: ${JSON.stringify(await probe(p))}\nserver: ${JSON.stringify(serverProbe())}\n${log.filter((l) => !/"route":"\/(parties\/:id\/(budget|code)|party-worlds\/)/.test(l)).slice(-40).join("\n")}`);
     }
     await game.waitForTimeout(500);
   }
+  if (RUN) console.log(`[world-e2e] ${p.name}'s hero is in the world after ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   // A mark that only survives while the page is not reloaded: "without leaving".
   await game.evaluate(() => ((window as unknown as { __bpStayed?: boolean }).__bpStayed = true));
 }
@@ -465,6 +523,7 @@ function step<T>(name: string, body: () => Promise<T>): Promise<T> {
 // ------------------------------------------------------------------ the test
 
 test("three friends build live: request, call-out, two lanes at once, playtest, restart", async ({ browser }) => {
+  test.skip(!!RUN, "a T-94 party run replaces the main test");
   const ana = await person(browser, "Ana", false);
   const ben = await person(browser, "Ben", true);
   const cy = await person(browser, "Cy", false);
@@ -683,4 +742,193 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
   writeFileSync(join(OUT, "timings.json"), JSON.stringify({ changes: timings, requestToVisibleMs: { median, worst: all_ms.at(-1), samples: all_ms.length } }, null, 2) + "\n");
   await expectNoCalloutDrops(all);
   for (const p of all) await p.ctx.close();
+});
+
+// ------------------------------------------------------------------ T-94 party runs
+
+interface RequestResult {
+  who: string;
+  text: string;
+  kind: string;
+  status?: string;
+  failedGate?: string;
+  usd?: number;
+  attempts?: number;
+  /** Request ("yes") to the change live in the last friend's world. */
+  liveMs?: number;
+  why?: string;
+}
+
+/** The harness line of an asked change, found by its words. */
+const runFor = (text: string) => harnessRuns().find((r) => r.taskId.startsWith("t-") && r.task.includes(text)) as (ReturnType<typeof harnessRuns>[number] & { status?: string; failedGate?: string; usd?: number; attempts?: number; why?: string }) | undefined;
+
+const samePatches = (v: Probe, atLeast: number) => {
+  const s = serverProbe();
+  const mine = v.version.patches ?? [];
+  return !!s && mine.length >= atLeast && mine.join() === (s.version.patches ?? []).join() && v.version.base === s.version.base && v.overlay === "";
+};
+
+test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends' requests`, async ({ browser }) => {
+  test.skip(!RUN, "set BP_PARTY_RUN=<n> or tests/world-e2e/party-run.txt");
+  test.setTimeout(57 * 60_000);
+  const run = RUN!;
+  const realBuild = LIVE && run.realBuild !== false;
+  // T-94: each friend on their own machine: in one browser every tab shares one GPU process, and a 3D world's
+  // second client waited 2.5 min for its WebGL context behind the first one's frames (software GL on the CI
+  // runner). A browser each gives each friend their own GPU process, as separate machines do.
+  const own = await Promise.all([0, 1, 2].map(() => browser.browserType().launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] })));
+  const ana = await person(own[0]!, "Ana", false);
+  const ben = await person(own[1]!, "Ben", true);
+  const cy = await person(own[2]!, "Cy", false);
+  const all = [ana, ben, cy];
+  // T-94: the friends with a game tab. A 3D world runs with two on the shared CI runner (each friend has their
+  // own machine in real play; three software-WebGL 3D clients next to the studio lost a friend at join 3 times).
+  const players = all.slice(0, RUN?.inWorld ?? 3);
+  const by = { Ana: ana, Ben: ben, Cy: cy };
+  const result: Record<string, unknown> & { requests: RequestResult[] } = { run: RUN_N, kit: run.kit, realBuild, stage: "party", requests: [] };
+  const started = Date.now();
+  const usd = () => harnessRuns().reduce((a, r) => a + ((r as { usd?: number }).usd ?? 0), 0);
+  try {
+    await step(`run ${RUN_N}: a party pitches, votes, realizes and locks in a ${run.kit} game`, async () => {
+      await ana.page.goto(BASE + "/");
+      await ana.page.getByRole("button", { name: "Start a party" }).click();
+      await ana.page.getByLabel("Your name").fill("Ana");
+      await ana.page.getByText(/How will you decide\?/).click();
+      await ana.page.getByRole("radio", { name: /Everyone pitches/ }).check();
+      await ana.page.getByRole("button", { name: "Open my lobby" }).click();
+      await expect(ana.page).toHaveURL(/\/party\/p_\w+$/);
+      const invite = await ana.page.getByLabel("Invite link").inputValue();
+      for (const f of [ben, cy]) {
+        await f.page.goto(invite);
+        await f.page.getByLabel("Your name").fill(f.name);
+        await f.page.getByRole("button", { name: "Join" }).click();
+        await expect(f.page.getByRole("log", { name: /Chat with/ }).or(f.page.getByRole("tablist")).first()).toBeVisible();
+      }
+      await expect(ana.page.getByTestId("seat-filled")).toHaveCount(3);
+      await ana.page.getByTestId("start-phase").click();
+      for (const [i, p] of all.entries()) await pitch(p, run.pitches[i]!);
+      await expect(ana.page.getByTestId("phase-banner")).toContainText("Vote for the game", { timeout: 60_000 });
+      const mergedId = await ana.page.locator("article.card-merged").first().getAttribute("data-card-id");
+      for (const p of all) {
+        await tab(p, "Board");
+        await p.page.locator(`article[data-card-id="${mergedId}"]`).getByRole("button", { name: /^Vote up / }).click();
+      }
+      for (const p of all) await expect(p.page.getByTestId("phase-banner")).toContainText("Realize together", { timeout: 60_000 });
+      for (let i = 0; i < 12; i++) {
+        const vote = ana.page.getByRole("region", { name: "Group vote" });
+        const approve = ana.page.getByRole("region", { name: /Lock in the plan/ });
+        await expect(vote.or(approve)).toBeVisible({ timeout: 60_000 });
+        if (await approve.isVisible()) break;
+        const question = (await vote.locator(".question").innerText()).trim();
+        for (const p of all) {
+          await tab(p, "Board");
+          const v = p.page.getByRole("region", { name: "Group vote" });
+          if (!(await v.isVisible())) continue;
+          if ((await v.locator(".question").innerText()).trim() !== question) continue;
+          await v.getByRole("button", { name: /^Vote a: / }).click();
+        }
+        await expect(ana.page.getByRole("region", { name: "Group vote" }).locator(".question").filter({ hasText: question })).toHaveCount(0, { timeout: 30_000 });
+      }
+      await shot(ana, "01-plan");
+      for (const p of [ben, cy]) {
+        await tab(p, "Board");
+        await p.page.getByTestId("plan-view").getByTestId("im-in").click();
+      }
+      await tab(ana, "Board");
+      await expect(ana.page.getByTestId("lock-in")).toBeEnabled({ timeout: 15_000 });
+      await ana.page.getByTestId("lock-in").click();
+      result.stage = "build";
+      const t0 = Date.now();
+      for (const p of all) await expect(p.page.getByRole("link", { name: "Play the game" })).toBeVisible({ timeout: realBuild ? 25 * 60_000 : 300_000 });
+      const build = harnessRuns().filter((r) => !r.taskId.startsWith("t-")) as { status?: string; error?: string; usd?: number; taskId: string; task: string; why?: string }[];
+      const failed = build.filter((r) => (r.status ? r.status !== "passed" : !!r.error));
+      // A task can pass its own gates and still be refused at the party's merge queue (the rebase check).
+      const refused = log.map((l) => /\[mergequeue [^\]]+\] (P-\d+): rejected \((.*)/.exec(l)).filter((m): m is RegExpExecArray => !!m);
+      for (const m of refused) failed.push({ taskId: m[1]!, task: `${m[1]} at the merge queue`, why: m[2]!.slice(0, 300) });
+      result.build = { tasks: build.length, passed: build.length - failed.length, usd: build.reduce((a, r) => a + (r.usd ?? 0), 0), min: (Date.now() - t0) / 60_000, failed: failed.map((r) => `${r.task.slice(0, 80)}: ${(r.why ?? r.error ?? r.status ?? "").slice(0, 200)}`) };
+      result.kitUsed = readFileSync(join(e2eDir, "kit.txt"), "utf8").trim();
+      expect(result.kitUsed, "the pitches picked the run's kit").toBe(run.kit);
+      expect(failed, "every task of the first version passed its gates").toEqual([]);
+      await shot(ana, "02-built");
+    });
+
+    await step(`run ${RUN_N}: ${players.length === 3 ? "all three play" : `${players.map((p) => p.name).join(" and ")} play`} in the party's live world`, async () => {
+      result.stage = "world";
+      await tab(ana, "Party");
+      await ana.page.getByRole("button", { name: "Join world" }).click();
+      for (const p of players) await joinWorld(p);
+      await everyone(players, "every hero everywhere", (v) => players.every((p) => v.players[p.name]));
+      for (const p of players) await shot(p, "03-in-world", p.game);
+    });
+
+    const ask = async (r: PartyRun["requests"][number]): Promise<{ r: PartyRun["requests"][number]; at: number }> => {
+      const p = by[r.who];
+      await tab(p, "Buddy chat");
+      const before = await chatLog(p).getByTestId("chat-msg").count();
+      await say(p, r.text);
+      // The buddy asks back before the change goes to the studio: the built-in wording is
+      // 'Send "<text>" to the studio?', a live call-out model words its own yes/no question.
+      const asked = async () => {
+        const texts = await chatLog(p).getByTestId("chat-msg").allInnerTexts();
+        return texts.length > before + 1 && /\?\s*$/.test(texts.at(-1)!.trim());
+      };
+      await expect.poll(asked, { timeout: 60_000 }).toBe(true).catch(async (e: Error) => {
+        const lines = (await chatLog(p).getByTestId("chat-msg").allInnerTexts().catch(() => [] as string[])).slice(-6);
+        throw new Error(`${p.name}'s buddy never asked back about "${r.text}"; the chat ends: ${JSON.stringify(lines)}\n${e.message.split("\n")[0]}`);
+      });
+      return { r, at: await say(p, "yes") };
+    };
+    /** Waits for the asked change's worker, then for its patch in every world. */
+    const land = async ({ r, at }: { r: PartyRun["requests"][number]; at: number }, patchesAtLeast: () => number): Promise<RequestResult> => {
+      const out: RequestResult = { who: r.who, text: r.text, kind: r.kind };
+      result.requests.push(out);
+      await expect.poll(() => !!runFor(r.text), { timeout: LIVE ? 10 * 60_000 : 180_000, intervals: [1000] }).toBe(true);
+      const h = runFor(r.text)!;
+      Object.assign(out, { status: h.status ?? ((h as { error?: string }).error ? "failed" : "passed"), failedGate: h.failedGate, usd: h.usd, attempts: h.attempts, why: h.why?.slice(0, 300) });
+      if (out.status !== "passed") throw new Error(`"${r.text}" did not pass: ${h.failedGate ?? h.status ?? "failed"}: ${h.why ?? (h as { error?: string }).error ?? ""}`);
+      // The merge queue says "merged mN: <task> (live in ...)" once the patch is live on the server; the rest
+      // of the plan may land live patches meanwhile, so every friend must then catch up to at least that many.
+      const merged = new RegExp(`\\] (?:merged m\\d+: ${h.taskId}\\b|${h.taskId}: rejected \\((.*))`);
+      await expect.poll(() => log.some((l) => merged.test(l)), { timeout: 5 * 60_000, intervals: [1000] }).toBe(true);
+      const refusal = log.map((l) => merged.exec(l)).find((m) => m?.[1]);
+      if (refusal) throw new Error(`"${r.text}" passed its gates but the merge queue refused it: ${refusal[1]!.slice(0, 300)}`);
+      const atMerge = Math.max(patchesAtLeast(), (serverProbe()?.version.patches ?? []).length);
+      const seen = await everyone(players, `"${r.text}" live in every world`, (v) => samePatches(v, atMerge), LIVE ? 5 * 60_000 : 120_000);
+      out.liveMs = Math.max(...Object.values(seen)) - at;
+      timed(r.text, r.who, at, seen);
+      return out;
+    };
+
+    result.stage = "requests";
+    const base = (serverProbe()?.version.patches ?? []).length;
+    if (run.together) {
+      await step(`run ${RUN_N}: two friends ask at once: ${run.requests.map((r) => `"${r.text}"`).join(" and ")}`, async () => {
+        const asked = await Promise.all(run.requests.map(ask));
+        for (const [i, a] of asked.entries()) await land(a, () => base + i + 1);
+      });
+    } else {
+      for (const [i, r] of run.requests.entries()) {
+        await step(`run ${RUN_N}: ${r.who} asks "${r.text}" (${r.kind})`, async () => {
+          await land(await ask(r), () => base + i + 1);
+        });
+      }
+    }
+    for (const p of players) expect(await stayed(p), `${p.name} never left the world`).toBe(true);
+    for (const p of players) await shot(p, "04-after-requests", p.game);
+    result.stage = "done";
+    result.passed = true;
+  } catch (e) {
+    result.passed = false;
+    result.error = (e as Error).message.split("\n").slice(0, 4).join(" | ").slice(0, 600);
+    throw e;
+  } finally {
+    result.usd = Number(usd().toFixed(2));
+    result.min = Number(((Date.now() - started) / 60_000).toFixed(1));
+    const line = JSON.stringify(result);
+    console.log(`[party-run] ${line}`);
+    for (const [who, lines] of Object.entries(gameLines)) for (const l of lines.slice(-25)) console.log(`[game ${who}] ${l.slice(0, 300)}`);
+    writeFileSync(join(OUT, "party-run.json"), JSON.stringify(result, null, 2) + "\n");
+    for (const p of all) await p.ctx.close().catch(() => undefined);
+    for (const b of own) await b.close().catch(() => undefined);
+  }
 });

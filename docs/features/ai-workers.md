@@ -73,6 +73,18 @@ The real path, per task:
    `/play/<slug>/evidence/<task>/`, demo pass and fail counts, files
    changed), `progress` (one line). Dry tasks say `mode: "dry"`.
 
+**First playable version (T-94):** with `FIRST_PLAYABLE_TASKS=n` (default
+0, off; only with a live world behind the merge queue) the party publishes the game once the plan's first n tasks are done
+with none failed (`RealizeSession.build({ after, onPlayable })`), says "The
+first version is playable!", and opens requests and call-outs; the rest of
+the plan keeps building and each task lands live through the merge queue.
+After that, the plan waits before each task while a friend's own ask is
+building (`yieldWhile`, at most 10 min each time), so friends' changes come
+first. When the plan ends the party publishes again with the whole plan's verdict
+("The rest of the plan is built and live", or the problems). The early page counts as good with tasks still to do
+(`PlayBuilder.publish({ firstPlayable })`). Test:
+`server/agents/producer/tests/scenarios.test.ts`.
+
 **No key in production:** the paused runner answers every task with
 `paused`; the adapter parks the task as todo, the lane line says it waits,
 the host gets one notice (code `ai-paused`), call-outs answer with the same
@@ -94,6 +106,11 @@ words.
 - `packages/board` tests: `tests/evidence.test.ts`.
 - Live: see "Live validation" in [progress/T-47.md](../progress/T-47.md)
   and [spend-log.md](../spend-log.md).
+- T-94 party runs: `BP_PARTY_RUN=<n> make world-e2e` runs scenario n of
+  `app/web/tests/world-e2e/party-runs.json` ($0, scripted worker); live,
+  `party-run.txt` holds n and `make live-world-live` builds the first version
+  and makes every request with real workers. Results in
+  [progress/T-94.md](../progress/T-94.md).
 
 ## Limits
 

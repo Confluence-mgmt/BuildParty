@@ -3401,6 +3401,141 @@ code-first (`REVIEWER=classic` reproduces the sweep).
 - Not replayable here: the platformer, arena and open-world kits need GUT,
   which the sandbox cannot download (403); the workflow on GitHub can.
 
+<!-- docs/progress/T-94.md -->
+
+## T-94: ten varied live party runs, idea to a live game
+
+### Done
+
+- Party runs in the world e2e (`BP_PARTY_RUN=<n>`, or `party-run.txt` for
+  `make live-world-live`): 10 scenarios over the three kits; live runs build
+  the first version with real workers too.
+- Found by the first dry arena run: every arena change was rejected at merge.
+  The queue's parse check copied only the class cache, and arena's
+  `kit/world.gd` preloads weapons whose `.tres` use textures that a fresh copy
+  has not imported. The check now imports the copy and checks again when a
+  preload fails (real-Godot test in server/app/tests/godot/rebase-gate.test.ts:
+  failed before, passes after).
+- Found by live run 4: the merge queue refused a first-version task because
+  the worker updated the kit's GUT test (`tests/*.gd`, `extends GutTest`) and
+  a party game has no `addons/gut`. The queue's parse check now skips GUT
+  tests in a game without GUT (test in rebase-gate.test.ts: fails before,
+  passes after; a broken game script is still caught).
+- Found by live runs 5 and 7: clients logged "Buffer payload full! Dropping
+  data." (Godot's 64 KiB WebSocket buffers) when a browser fell behind, and a
+  dropped reliable message can leave a client unable to catch up on live
+  patches (run 5). Net's peers now get 2 MiB buffers and 16384 queued
+  packets (`games/_shared/net/net.gd` `_new_peer`, synced into the kits; test
+  `games/mp-smoke/tests/test_net_buffers.gd`).
+- The world probe skips tuning constants a kit lacks (arena, open-world).
+- Dry runs pass locally: run 2 (arena), 3 (open-world), 7 (platformer, two
+  friends at once).
+- CI-runner capacity (coordinator, 12:40): open-world runs lost a friend at
+  join 4 times. First tried two friends in the world (`inWorld`, still
+  available); run 9 lost one anyway, which pointed at the real cause: all
+  friends' tabs were in one browser and shared one GPU process (software
+  GL), so a second 3D client waited minutes for its WebGL context. Each
+  friend now gets their own browser (as separate machines), and three
+  friends stay in the world. No larger runner needed.
+- Found by series 2 run 5: a request built beside the background plan took
+  over 10 minutes. Once the first version is out, the plan now waits before
+  each task while a friend's call-out or request is building (at most 10 min
+  each time; `RealizeSession` `yieldWhile`, test in scenarios.test.ts).
+- Found by live run 10: with the first version out early, a friend's
+  call-out can clash with a plan task still landing. The queue now redoes
+  the later one on top instead of asking the owners (see merge-queue.md).
+- From run 3 (after run 2 took 54 min and $5.47): the party publishes a
+  **first playable version after the first 4 plan tasks** (3 from run 7, after run 6 hit the 25-min cap) (`FIRST_PLAYABLE_TASKS`,
+  default 0 = off; the e2e sets 3). It counts only if the world starts on that
+  build and every friend spawns and plays; the rest of the plan keeps building
+  and lands live through the merge queue. Caps: 25 min to the first version,
+  10 min per request, 5 min from gates to the merge-queue line, about $3 a run.
+- A request counts as live only when the merge queue logs its own merge (a
+  background plan task's patch can no longer pass for it).
+
+- Independent review (round 1, CHANGES REQUESTED) fixed: the party
+  publishes again when the plan ends, so the status follows the final game
+  (an early export failure or a later failed task); the first playable
+  version only with a live world behind the merge queue; the plan's wait
+  for friends' asks ends with the round; the GUT-test skip needs a tests/
+  path and `extends GutTest` as the first statement. Test:
+  server/app/tests/webbuild.test.ts ("T-94: ..."). Not done: a PartyAgents
+  test of the early publish with a live world (the live e2e covers it).
+- Spend line: Mike raised it to $300 (hard stop $290) on Dec 19 08:02 UTC,
+  through the coordinator; CLAUDE.md still says $180 of $200 (the
+  coordinator owns that file's rules).
+
+### Results
+
+| Run | Kit | Requests | Result | Build (tasks passed, $) | Request to live (min) | Cost | Cause of a failure |
+|---|---|---|---|---|---|---|---|
+| 1 (try 1, not counted) | platformer | run faster; gold coins | test bug | 2 of 2, $0.80 | - | $0.80 | the test waited for the built-in confirm wording; live, the call-out model words its own question. Fixed: wait for any yes/no question |
+| 1 | platformer | run faster; gold coins | **fail** | 2 of 2 passed their gates, then "Core loop" was marked failed at merge; build stopped at 1 of 8 | - | $0.78 | first-version task refused after its gates (cause not in the job log; queue lines now echoed) |
+| 2 | arena | enemies slower; heart pickup | **pass** | 8 of 8, $4.45, 34.5 min | 4.8; 10.8 (2 attempts) | $5.47 | - (over the $4 cap: the full 8-task first build took 34.5 min) |
+| 3 | open-world | jumps higher; orange sky | **fail** | 4 of 4 (first version), $2.51, 23.8 min | - | $2.51 | the first version was published and Ana joined, but Ben's client never joined the world (Net mode "none" after 124 s, no hero on the server); its Net lines were not logged, so the cause is unread. The game tabs' Net lines now reach the log |
+| 4 | platformer | spring pad; "make it more fun" | **fail** | 1 of 2, $0.93, 5.3 min | - | $0.93 | "Core loop" passed its gates, then the merge queue refused it: the worker had updated the kit's GUT test, and the party game has no GUT, so "Could not find base class GutTest". Product bug (most likely run 1's cause too), fixed: the queue skips GUT tests in a game without addons/gut (test fails before, passes after) |
+| 5 | arena (together) | swarm bigger vs game easier | **fail** | 4 of 4 (first version), $1.98, 15.4 min | "swarm bigger" passed its gates and merged, then Ben's client never caught up | $3.10 | the rest of the plan (P-05) and two call-out fixes went live while friends played; Ben's client failed to catch up 4 times and gave up ("could not update the world: reload the game"), so the request never reached every world. Cy's client also logged "Buffer payload full! Dropping data" after the bigger swarm. Ben's Reload lines were crowded out of the error; each friend's game lines are now printed at the end of a run |
+| 6 | open-world | more beacons; slower drones | **fail** | 3 of 4 when the 25-min cap hit (P-04 still running), $1.61 | - | $1.61 | too slow: the first 4 real tasks took 6, 9, 5 and 7+ min. From run 7 the first version is published after 3 tasks (kit made yours, core loop, first mechanic) |
+| 7 | platformer (together) | jumps much higher vs a bit lower | **fail** | 3 of 3, $1.64, 10.0 min | "much higher" 5.9; "a bit lower" rejected | $2.91 | the reviewer rejected "a bit lower" twice: the worker's demo passed on the unchanged game too, so nothing showed the jump got lower (weak evidence, not a wrong call). Ben's client also logged "Buffer payload full! Dropping data." |
+| 8 | arena | blue hero; "less hard" | **fail** | 1 of 2, $1.21, 8.5 min | - | $1.21 | "Core loop" (level-ups with an upgrade panel) was rejected by the reviewer on both attempts (score 6/10: the panel showed, but the demo's own level check read 1, not 2). The e2e capped tasks at 2 attempts (product default 5); from run 9: 3 attempts, $1.20 a plan task |
+| 9 | open-world | "more exciting"; walk faster | **fail** | 3 of 3, $1.61, 18.6 min | - | $1.61 | as run 3: Ben's 3D client was not in the world within the test's 2 minutes (no Net line at all: still booting). Locally each extra 3D tab boots slower (11, 24, 44 s); the CI runner is about 3x slower and also runs the world server and a worker. Live joins now wait 4 minutes and log each friend's join time and full game console |
+| 10 | platformer | score counter; big coin worth 5 | **fail** | 3 of 3, $1.89, 12.6 min | score counter 3.0; big coin passed its gates, then parked | $3.68 | the big coin (a call-out) touched files a background plan task (P-04) had just merged; the queue treated it as a disagreement, asked the owners, nobody answered, and it was parked. Fixed: plan vs a friend's ask is redone on top, nobody asked (test fails before, passes after) |
+
+**Series 1: 1 of 10 passed** (run 2). Every failure cause is fixed or has its cap or diagnostics changed; series 2 runs the same 10 scenarios with those fixes.
+
+#### Series 2
+
+| Run | Kit | Requests | Result | Build (tasks passed, $, min) | Request to live (min) | Cost | Cause of a failure |
+|---|---|---|---|---|---|---|---|
+| 1 | platformer | run faster; gold coins | **pass** | 3 of 3, $1.54, 10.4 min | 3.1; 4.7 (2 attempts) | $2.27 | - (21.8 min idea to both changes live) |
+| 2 | arena | enemies slower; heart pickup | **fail** | 3 of 3, $1.58, 13.9 min | "enemies slower" merged; never reached the clients | $2.46 | every client's download of the live patch timed out (Reload's 20 s, result 13) while the runner was saturated (two workers' gates, a pack export, the world server, three clients); then the world server crashed applying the next plan task (crash line not echoed). Reload now waits 60 s; the job log echoes the world server's stderr, crash lines and patch requests |
+| 3 | open-world | jumps higher; orange sky | **fail** | 1 of 2, $1.51, 13.8 min | - | $1.51 | the classic reviewer rejected "Core loop" on all 3 attempts (score 5/10) although "the loop plays end to end and all four demo checks pass": new objects in pastel colours against the style bible. Third live run where the classic reviewer turned down correct first-version work; from run 4 the party runs use the code-first reviewer (T-95's set: it rejected fewer correct changes, 9 vs 11 of 15, and accepted no wrong one) |
+| 4 | platformer | spring pad; "make it more fun" | **pass** | 3 of 3, $1.30, 9.0 min | 4.4; 2.2 | $2.99 | - (code-first reviewer; 18.3 min idea to both changes live) |
+| 5 | arena (together) | swarm bigger vs game easier | **fail** | 3 of 3, $1.68, 12.1 min | "swarm bigger" still building at 10 min; "game easier" never started | $2.54 | too slow: the request's worker ran beside two background plan tasks (P-04, P-05) and their gates on the shared runner, and call-outs run one at a time, so the second ask waited. Fixed: once the first version is out, the rest of the plan waits while a friend's ask is building (at most 10 min each time) |
+| 6 | open-world | more beacons; slower drones | **fail** | 3 of 3, $1.49, 20.1 min | - | $1.49 | Ben's 3D client took 2 min 16 s just to start its renderer and was not in the world after 4 min (Ana in 26 s), while a background plan task's worker and gates ran on the same 4-core runner. Third open-world run lost this way: the shared CI runner can't host a 3D world, three software-WebGL clients and the studio at once. Freezing joined tabs while the next one boots did not shorten local joins, so it was not kept |
+| 7 | platformer (together) | jumps much higher vs a bit lower | **pass** | 3 of 3, $1.35, 8.5 min | 6.1; 6.2 (2 attempts) | $2.35 | - (17.6 min; both asks landed in order, the second on top of the first) |
+| 8 | arena | blue hero; "less hard" | **pass** | 3 of 3, $1.80, 17.7 min | 6.3; 5.2 | $2.87 | - (33 min) |
+| 9 | open-world (two in the world) | "more exciting"; walk faster | **fail** | 3 of 3, $1.58, 21.3 min | - | $1.58 | test harness: with only two friends in the world Ben's 3D client still waited 2.5 min for its WebGL context (Ana's took 1 s). Cause found: every friend's tab ran in one browser, so all shared one GPU process (software GL), and the second 3D client queued behind the first one's frames. Fixed: a browser per friend (as separate machines); local 3D joins went from 11/23/43 s to 10/8/11 s, so three friends stay in the world |
+| 10 | platformer | score counter; big coin worth 5 | **pass** | 3 of 3, $1.42, 10.0 min | 9.5 (3 attempts); 3.6 | $2.78 | - (25 min; joins 11, 6, 8 s with a browser each) |
+
+**Series 2: 5 of 10 passed** (runs 1, 4, 7, 8, 10). Failures: product 3
+(run 2 patch download timeout and a world-server crash; run 3 classic
+reviewer on style; run 5 a request built beside the plan, too slow), all
+fixed; test harness 2 (runs 6 and 9: shared GPU process), fixed. Series 3
+runs the same 10 scenarios with every fix.
+
+#### Series 3
+
+| Run | Kit | Requests | Result | Build (tasks passed, $, min) | Request to live (min) | Cost | Cause of a failure |
+|---|---|---|---|---|---|---|---|
+| 1 | platformer | run faster; gold coins | **pass** | 3 of 3, $1.45, 10.1 min | 3.1; 2.6 | $2.32 | - (17.9 min) |
+| 2 | arena | enemies slower; heart pickup | **pass** (product; test teardown ENOTEMPTY on temp dir, fixed) | 3 of 3, $1.60, 14.6 min | 6.1; 7.5 | $3.13 | - (31.3 min; requests waited beside plan tasks 4-5) |
+| 3 | open-world | jumps higher; orange sky | fail (runner capacity) | 3 of 3, $1.36, 14.5 min | - | ~$3.40 est. | test harness: after 3 software-rendered 3D clients (with video) joined, plan task 4 and the first request both ran out of the 12-min worker wall (tasks before the join took ~5 min). Video off in party runs. |
+| 4 | platformer | spring pad; make it more fun | **pass** | 3 of 3, $0.95, 6.0 min | 2.2; 5.5 | $2.51 | - (15.1 min) |
+| 5 | arena | swarm bigger vs game easier (clash) | **pass** | 3 of 3, $1.66, 13.1 min | 7.9; 8.0 | $2.53 | - (22.9 min) |
+| 6 | open-world | more beacons; drones slower | fail (runner capacity) | 3 of 3, $1.36, 17.3 min | - | ~$2.80 est. | test harness, same as run 3 with video off: after the 3 software-rendered 3D clients joined, plan task 4 ran out of its 12-min wall and the first request missed 10 min. Browsers now get the lowest CPU priority (renice 19). |
+| 7 | platformer | jumps much higher vs a bit lower (clash) | **pass** | 3 of 3, $1.18, 7.2 min | 5.0; 5.0 | $1.58 | - (13.6 min) |
+| 8 | arena | hero blue; game less hard | **pass** | 3 of 3, $1.22, 10.4 min | 3.8; 4.3 | $2.03 | - (21.5 min) |
+| 9 | open-world | exploring more exciting; hero walks faster | fail (runner capacity) | 3 of 3, $1.63, 20.7 min | - | $1.63 | test harness: browsers at lowest CPU priority (tried after runs 3 and 6) starved the clients instead: the third friend joined after 71 s and a screenshot timed out at 60 s before any request. Reverted. Open-world on this runner is 0 of 3: the game builds and friends join every time, but 3 software-rendered 3D clients and the studio do not fit on 4 cores. |
+| 10 | platformer | score counter; big coin worth 5 | **pass** | 3 of 3, $1.19, 8.0 min | 2.8; 2.9 | $1.66 | - (15.2 min) |
+
+**Series 3 result: 7 of 10 (done bar met).** Platformer 4 of 4 and arena 3 of 3
+passed, with idea to first playable in 6 to 15 min and each friend's request
+live in 2 to 8 min. Product failures: none. Harness failures: all 3 were
+open-world (runs 3, 6 and 9), and in each one the game built and the friends
+joined. The 4-core CI runner cannot fit 3 software-rendered 3D clients next to
+the studio. With video off (run 6) the workers still ran out of time, and with
+the browsers at the lowest CPU priority (run 9, reverted) the clients starved
+instead. Also fixed in series 3: temp-folder cleanup no longer fails a passed run.
+Series 3 spend: $23.59 (2 runs estimated), about $201 overall.
+
+### Next
+
+- Open-world party runs need a bigger runner (8 cores) or clients off the
+  runner. Real friends run their own devices, so this is a test-capacity limit.
+- Real Director, Producer and buddy models in a party run (the chat and the
+  planner are still fake models here, so "idea to plan" is rule-based).
+
 <!-- docs/progress/T-95.md -->
 
 ## T-95: make the gates catch wrong changes
