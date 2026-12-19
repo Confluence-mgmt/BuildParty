@@ -73,6 +73,15 @@ The real path, per task:
    `/play/<slug>/evidence/<task>/`, demo pass and fail counts, files
    changed), `progress` (one line). Dry tasks say `mode: "dry"`.
 
+**First playable version (T-94):** with `FIRST_PLAYABLE_TASKS=n` (default
+0, off) the party publishes the game once the plan's first n tasks are done
+with none failed (`RealizeSession.build({ after, onPlayable })`), says "The
+first version is playable!", and opens requests and call-outs; the rest of
+the plan keeps building and each task lands live through the merge queue.
+The early page counts as good with tasks still to do
+(`PlayBuilder.publish({ firstPlayable })`). Test:
+`server/agents/producer/tests/scenarios.test.ts`.
+
 **No key in production:** the paused runner answers every task with
 `paused`; the adapter parks the task as todo, the lane line says it waits,
 the host gets one notice (code `ai-paused`), call-outs answer with the same

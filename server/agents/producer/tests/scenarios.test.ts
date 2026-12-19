@@ -79,6 +79,21 @@ describe("realize together scenarios", () => {
     assert.ok(link.state.status.some((l) => /done/.test(l.text)));
   });
 
+  it("T-94: a first playable version fires after the first tasks, while the rest keeps building", async () => {
+    const link = new TestLink(FRIENDS);
+    const { s, runner } = newSession(link);
+    await s.start();
+    await allVote(s, link, "ok");
+    await s.approve("m2");
+    await s.approve("m3");
+    const total = s.plan!.tasks.length;
+    assert.ok(total > 2, "the plan has more than two tasks");
+    let callsAtPlayable = -1;
+    await s.build({ after: 2, onPlayable: () => (callsAtPlayable = runner.calls.length) });
+    assert.equal(callsAtPlayable, 2, "playable right after the second task, not at the end");
+    assert.equal(runner.calls.length, total, "the rest of the plan still built");
+  });
+
   it("a timeout takes the default, and the host can lock an answer", async () => {
     const link = new TestLink(FRIENDS);
     const { s, gameDir, clock } = newSession(link);

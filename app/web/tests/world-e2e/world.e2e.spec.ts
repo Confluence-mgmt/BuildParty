@@ -101,6 +101,8 @@ async function startServer(): Promise<void> {
       // T-94: the party run's first version goes to the real workers too (live only).
       BP_WORLD_REAL_BUILD: LIVE && RUN?.realBuild ? "1" : "",
       BP_PARTY_RUN: RUN ? String(RUN_N) : "",
+      // T-94: the first version is playable once its first 4 tasks (kit, core loop, two mechanics) are in.
+      FIRST_PLAYABLE_TASKS: RUN ? "4" : "",
       BP_GAME_HOST: "local",
       BP_GAME_PORTS: process.env.BP_WORLD_GAME_PORTS ?? "9300-9319",
       BP_GAME_DATA_DIR: join(data, "game-data"),
@@ -798,7 +800,7 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
       await ana.page.getByTestId("lock-in").click();
       result.stage = "build";
       const t0 = Date.now();
-      for (const p of all) await expect(p.page.getByRole("link", { name: "Play the game" })).toBeVisible({ timeout: realBuild ? 35 * 60_000 : 300_000 });
+      for (const p of all) await expect(p.page.getByRole("link", { name: "Play the game" })).toBeVisible({ timeout: realBuild ? 25 * 60_000 : 300_000 });
       const build = harnessRuns().filter((r) => !r.taskId.startsWith("t-")) as { status?: string; error?: string; usd?: number; taskId: string; task: string; why?: string }[];
       const failed = build.filter((r) => (r.status ? r.status !== "passed" : !!r.error));
       // A task can pass its own gates and still be refused at the party's merge queue (the rebase check).
@@ -841,11 +843,18 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
     const land = async ({ r, at }: { r: PartyRun["requests"][number]; at: number }, patchesAtLeast: () => number): Promise<RequestResult> => {
       const out: RequestResult = { who: r.who, text: r.text, kind: r.kind };
       result.requests.push(out);
-      await expect.poll(() => !!runFor(r.text), { timeout: LIVE ? 14 * 60_000 : 180_000, intervals: [1000] }).toBe(true);
+      await expect.poll(() => !!runFor(r.text), { timeout: LIVE ? 10 * 60_000 : 180_000, intervals: [1000] }).toBe(true);
       const h = runFor(r.text)!;
       Object.assign(out, { status: h.status ?? ((h as { error?: string }).error ? "failed" : "passed"), failedGate: h.failedGate, usd: h.usd, attempts: h.attempts, why: h.why?.slice(0, 300) });
       if (out.status !== "passed") throw new Error(`"${r.text}" did not pass: ${h.failedGate ?? h.status ?? "failed"}: ${h.why ?? (h as { error?: string }).error ?? ""}`);
-      const seen = await everyone(all, `"${r.text}" live in every world`, (v) => samePatches(v, patchesAtLeast()), LIVE ? 10 * 60_000 : 120_000);
+      // The merge queue says "merged mN: <task> (live in ...)" once the patch is live on the server; the rest
+      // of the plan may land live patches meanwhile, so every friend must then catch up to at least that many.
+      const merged = new RegExp(`\\] (?:merged m\\d+: ${h.taskId}\\b|${h.taskId}: rejected \\((.*))`);
+      await expect.poll(() => log.some((l) => merged.test(l)), { timeout: 5 * 60_000, intervals: [1000] }).toBe(true);
+      const refusal = log.map((l) => merged.exec(l)).find((m) => m?.[1]);
+      if (refusal) throw new Error(`"${r.text}" passed its gates but the merge queue refused it: ${refusal[1]!.slice(0, 300)}`);
+      const atMerge = Math.max(patchesAtLeast(), (serverProbe()?.version.patches ?? []).length);
+      const seen = await everyone(all, `"${r.text}" live in every world`, (v) => samePatches(v, atMerge), LIVE ? 5 * 60_000 : 120_000);
       out.liveMs = Math.max(...Object.values(seen)) - at;
       timed(r.text, r.who, at, seen);
       return out;

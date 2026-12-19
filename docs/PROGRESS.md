@@ -3300,6 +3300,14 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
 - The world probe skips tuning constants a kit lacks (arena, open-world).
 - Dry runs pass locally: run 2 (arena), 3 (open-world), 7 (platformer, two
   friends at once).
+- From run 3 (after run 2 took 54 min and $5.47): the party publishes a
+  **first playable version after the first 4 plan tasks** (`FIRST_PLAYABLE_TASKS`,
+  default 0 = off; the e2e sets 4). It counts only if the world starts on that
+  build and every friend spawns and plays; the rest of the plan keeps building
+  and lands live through the merge queue. Caps: 25 min to the first version,
+  10 min per request, 5 min from gates to the merge-queue line, about $3 a run.
+- A request counts as live only when the merge queue logs its own merge (a
+  background plan task's patch can no longer pass for it).
 
 ### Results
 
@@ -3307,6 +3315,7 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
 |---|---|---|---|---|---|---|---|
 | 1 (try 1, not counted) | platformer | run faster; gold coins | test bug | 2 of 2, $0.80 | - | $0.80 | the test waited for the built-in confirm wording; live, the call-out model words its own question. Fixed: wait for any yes/no question |
 | 1 | platformer | run faster; gold coins | **fail** | 2 of 2 passed their gates, then "Core loop" was marked failed at merge; build stopped at 1 of 8 | - | $0.78 | first-version task refused after its gates (cause not in the job log; queue lines now echoed) |
+| 2 | arena | enemies slower; heart pickup | **pass** | 8 of 8, $4.45, 34.5 min | 4.8; 10.8 (2 attempts) | $5.47 | - (over the $4 cap: the full 8-task first build took 34.5 min) |
 
 ### Next
 

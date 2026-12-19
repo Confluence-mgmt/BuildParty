@@ -129,7 +129,7 @@ export class RealizeSession {
         this.o.link.act("pushStatus", { agent: laneAgent(c.laneId), text: `${lane?.name ?? c.laneId}: paused until building resumes`.slice(0, 280), pct: 0 });
       });
       this.adapter = new HarnessAdapter(o.link, {
-        gameDir: o.gameDir, outDir: o.harness.outDir, runner, emit: (e) => this.emit(e), paused: (laneId) => this.paused.has(laneId),
+        gameDir: o.gameDir, outDir: o.harness.outDir, runner, emit: (e) => (this.onRun(e), this.emit(e)), paused: (laneId) => this.paused.has(laneId),
         ...(o.harness.record ? { record: o.harness.record } : {}), ...(o.harness.onPaused ? { onPaused: o.harness.onPaused } : {}),
       });
     }
@@ -741,10 +741,30 @@ export class RealizeSession {
 
   // ---------------------------------------------------------------- build
 
-  /** Runs the queued harness tasks in order (T-15 calls it after approval). */
-  async build(): Promise<void> {
+  /** T-94: the first playable version (see build()). */
+  private playable?: { after: number; done: number; failed: boolean; fired: boolean; cb: () => void };
+
+  private onRun(e: RealizeEvent): void {
+    const p = this.playable;
+    if (!p || p.fired || e.type !== "run") return;
+    if (e.status === "failed" || e.status === "skipped") p.failed = true;
+    if (e.status === "done") p.done++;
+    if (!p.failed && p.done >= p.after) {
+      p.fired = true;
+      p.cb();
+    }
+  }
+
+  /**
+   * Runs the queued harness tasks in order (T-15 calls it after approval).
+   * T-94: with `firstPlayable`, `onPlayable` fires once the first `after`
+   * tasks are done with none failed (the core loop is in: friends can play),
+   * while the rest of the plan keeps building and lands live as it merges.
+   */
+  async build(firstPlayable?: { after: number; onPlayable: () => void }): Promise<void> {
     if (!this.adapter || this.stage !== "approved") throw new Error("nothing to build: approve the plan with a harness attached");
     this.stage = "building";
+    this.playable = firstPlayable && firstPlayable.after > 0 ? { after: firstPlayable.after, done: 0, failed: false, fired: false, cb: firstPlayable.onPlayable } : undefined;
     try {
       // T-32b: a big job asks the host first (T-48: in plain words, no money).
       await this.cost(() => this.confirmCost(this.adapter!.pending.length));

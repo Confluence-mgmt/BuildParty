@@ -108,7 +108,7 @@ export interface PlayBuilder {
    */
   prepare(gameDir: string, opts?: { kit?: string }): Promise<void>;
   /** Writes the playable page into `<playDir>/<slug>/` after the harness ran; returns its path under /play. */
-  publish(input: { gameDir: string; slug: string; board: BoardState; playDir: string }): Promise<{ path: string; ok: boolean; detail?: string }>;
+  publish(input: { gameDir: string; slug: string; board: BoardState; playDir: string; firstPlayable?: boolean }): Promise<{ path: string; ok: boolean; detail?: string }>;
 }
 
 /**
@@ -129,7 +129,7 @@ export class DryPlayBuilder implements PlayBuilder {
     if (!r.ok) throw new Error(r.detail);
   }
 
-  async publish({ slug, board, playDir }: { gameDir: string; slug: string; board: BoardState; playDir: string }) {
+  async publish({ slug, board, playDir, firstPlayable }: { gameDir: string; slug: string; board: BoardState; playDir: string; firstPlayable?: boolean }) {
     const dir = join(playDir, slug);
     mkdirSync(dir, { recursive: true });
     const tasks = board.tasks.filter((t) => t.status !== "failed" || t.gate);
@@ -154,7 +154,9 @@ ${card ? `<p>${esc(card.oneLine)}</p>` : ""}
 </body></html>
 `,
     );
-    return { path: `/play/${slug}/`, ok: tasks.length > 0 && done === tasks.length, detail: `${done} of ${tasks.length} tasks done (dry run)` };
+    // T-94: a first playable version is good once its first tasks are done and none failed; the rest is still building.
+    const ok = firstPlayable ? done > 0 && !tasks.some((t) => t.status === "failed") : tasks.length > 0 && done === tasks.length;
+    return { path: `/play/${slug}/`, ok, detail: `${done} of ${tasks.length} tasks done${firstPlayable ? ", the rest still building" : ""} (dry run)` };
   }
 }
 
@@ -484,7 +486,8 @@ export class PartyAgents implements BuddyGateway {
       waitForWorld: this.deps.live !== undefined,
       // T-26: the merge queue is the game folder's one writer, so lanes' call-outs run side by side.
       parallelLanes: this.deps.live !== undefined && this.deps.mergeQueue !== false,
-      ready: () => !!link.board().party.gameSlug && this.build?.status !== "running" && this.realize?.stage !== "building",
+      // T-94: once a first playable version is out, call-outs and requests go ahead while the rest of the plan builds.
+      ready: () => !!link.board().party.gameSlug && (this.build?.status === "done" || (this.build?.status !== "running" && this.realize?.stage !== "building")),
       pitch: () => this.realize?.soul?.pitch,
       file: join(dir, "callouts.json"),
       onChange: () => this.changed(),
@@ -950,18 +953,29 @@ export class PartyAgents implements BuddyGateway {
     if (!phase.ok) this.log(`startPhase implement refused: ${phase.error.code}`);
     try {
       await this.builder.prepare(gameDir, { kit: realize.soul?.kit?.slug });
-      await realize.build();
+      const publish = async (early: boolean): Promise<void> => {
+        if (!current()) return;
+        const out = await this.builder.publish({ gameDir, slug, board: this.link.board(), playDir: this.deps.config.playDir, ...(early ? { firstPlayable: true } : {}) });
+        if (!current()) return;
+        this.build = { status: out.ok ? "done" : "failed", playUrl: out.path, ...(out.detail ? { detail: out.detail.slice(0, 1000) } : {}) };
+        if (!this.playtest) this.playtest = this.newPlaytest(slug, gameDir);
+        const play = this.link.act("startPhase", { actorId: host, phase: "play" });
+        if (!play.ok) this.log(`startPhase play refused: ${play.error.code}`);
+        // T-21: call-out tasks that waited for this build go to their lanes' agents now.
+        this.callouts?.kick();
+        const built = early ? `The first version is playable! Open the play link to try it together: ${out.path} The rest of the plan keeps building and shows up live.` : `It's built! Open the play link to try it together: ${out.path}`;
+        for (const m of this.link.board().members) {
+          this.link.say(m.id, out.ok ? built : `The build finished with problems (${out.detail ?? "see the Board"}). You can still open it: ${out.path}`);
+        }
+        this.changed();
+      };
+      // T-94: a fast first version: publish once the first tasks (the core loop) are in; the rest lands live.
+      const after = this.deps.config.firstPlayableTasks ?? 0;
+      let early: Promise<void> | undefined;
+      await realize.build(after > 0 ? { after, onPlayable: () => (early = publish(true).catch((e) => this.log(`first playable publish: ${(e as Error).message}`))) } : undefined);
       if (!current()) return;
-      const out = await this.builder.publish({ gameDir, slug, board: this.link.board(), playDir: this.deps.config.playDir });
-      this.build = { status: out.ok ? "done" : "failed", playUrl: out.path, ...(out.detail ? { detail: out.detail.slice(0, 1000) } : {}) };
-      if (!this.playtest) this.playtest = this.newPlaytest(slug, gameDir);
-      const play = this.link.act("startPhase", { actorId: host, phase: "play" });
-      if (!play.ok) this.log(`startPhase play refused: ${play.error.code}`);
-      // T-21: call-out tasks that waited for this build go to their lanes' agents now.
-      this.callouts?.kick();
-      for (const m of this.link.board().members) {
-        this.link.say(m.id, out.ok ? `It's built! Open the play link to try it together: ${out.path}` : `The build finished with problems (${out.detail ?? "see the Board"}). You can still open it: ${out.path}`);
-      }
+      if (early) await early;
+      else await publish(false);
     } catch (e) {
       if (!current()) return;
       this.build = { status: "failed", detail: `the build stopped: ${(e as Error).message}`.slice(0, 1000) };
