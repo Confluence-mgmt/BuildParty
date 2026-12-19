@@ -283,7 +283,13 @@ func _serve_patch(p: Variant) -> Dictionary:
 	# said hello on the old version while this patch was being prepared: they
 	# were never asked, and would stay on the old version for good.
 	var resync := _present(peers).filter(func(id: int) -> bool: return _ready_peers.get(id, false) != true)
-	for peer_id in _present(_current.keys()):
+	# T-54e: so does every other client in the world that was not asked. One
+	# the server lost track of (its swap ack came after SWAP_ACK_TIMEOUT on a
+	# busy machine) is connected, not current and not catching up: without
+	# this it would stay on the old version for good (live test 2, Dec 19:
+	# Ben stayed two patches behind while the server and two friends moved on).
+	# A client still catching up ignores _resync and joins again on its own.
+	for peer_id in _client_peers():
 		if not peers.has(peer_id) and not resync.has(peer_id):
 			resync.append(peer_id)
 	for peer_id in resync:
@@ -630,10 +636,16 @@ func _prepared_ack(id: String, ok: bool) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _swapped_ack(id: String, ok: bool) -> void:
-	if Net.is_server() and id == _inflight and _asked.has(Net.sender()) and not _swapped_peers.has(Net.sender()):
+	if not Net.is_server():
+		return
+	if id == _inflight and _asked.has(Net.sender()) and not _swapped_peers.has(Net.sender()):
 		_swapped_peers[Net.sender()] = ok
 		if ok:
 			_current[Net.sender()] = true
+	elif ok and _inflight.is_empty() and not patches.is_empty() and str(patches.back().get("id", "")) == id:
+		# T-54e: a late ack for the patch that is live now: that client runs
+		# our version, so it is current again (it gets the next patch).
+		_current[Net.sender()] = true
 
 
 # --- client side ----------------------------------------------------------------

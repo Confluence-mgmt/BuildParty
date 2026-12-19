@@ -3234,11 +3234,22 @@ T-54e's PR; PR 93 is superseded by it.
   read-only inside the jail.
 - Demo replayer: flags as 1/0, late nodes (real-Godot test, failed before the fix).
 - `demoEvidence` on in the eval and the party's real workers.
+- Live-patch sync (found by live test 2): a connected client the server no
+  longer counted as current (late swap ack) was never asked again and stayed
+  behind. Now every client that was not asked gets `_resync`, and a late ack
+  for the live patch counts. New real-Godot test in
+  server/livereload/tests/godot/reload.test.ts: 11 of 12 without the fix,
+  12 of 12 with it.
 
 ### Measurement
 
-Pending: one sweep (~$15) and harness-live `world` (≤ $10). Rows go in
-docs/worker-eval-results.md and docs/spend-log.md.
+- Live test 2 (run 50431727919, 0b4394f, $1.07): real workers started
+  (the T-47 refusal is gone). 4 of 4 changes ("make jumps higher", critter
+  slower twice, hero faster) passed build, playtest, reviewer and merge, 5
+  attempts in all, 2 to 3 minutes each, and went live on the server and on
+  2 of 3 friends' clients. The e2e timed out because Ben's client stayed on
+  patch 2 of 4 (the sync bug above, fixed here). Re-run after this lands.
+- Eval sweep (run 50430840567): pending.
 
 <!-- docs/progress/T-90.md -->
 

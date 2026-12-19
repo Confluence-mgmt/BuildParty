@@ -22,10 +22,14 @@ Mike's line: **$200 total** of Anthropic API credits for live testing.
 | 2026-12-18 | world (run 50241843087, T-47 live run 2, head 787b5de) | T-47 | 0 | the worker child refused (isolation probe failed on the runner), no model call; see docs/progress/T-47.md |
 | 2026-12-18 | worker-eval (branch sweep run 50217187185, cancelled after ~13 min) | T-54b | 2.50 | estimate (no metered total; cancelled to add demo traps before measuring); re-run as 50231179263 |
 | 2026-12-18 | worker-eval (branch sweep run 50231179263, 8760a71) | T-54b | 14.53 | T-54b worker eyes: pass@1 0% of 26 (every task blocked at self_check_failed: the worker's check() could not find Godot in the runner; the verifier says 26/26 solved) |
+| 2026-12-19 | world (diagnostic run 50427840210, T-54e) | T-54e | 0 | refused before any model call: the probe said `mount: /: can't find UUID=...` (jail.sh read the runner's /etc/fstab); fixed with `mount -T <empty fstab>` |
+| 2026-12-19 | world (run 50430526856, cancelled) | T-54e | 0 | cancelled before any worker started (superseded by the read-only bind remount fix) |
+| 2026-12-19 | worker-eval (sweep run 50430524889) | T-54e | 0 | stopped by the $0 tools preflight (infra_error, exit 70): `mount: /: mount point not mounted or bad option`; fixed with `remount,bind,ro` |
+| 2026-12-19 | world (T-47 live test 2, run 50431727919, 0b4394f) | T-54e | 1.07 | 4 of 4 real changes passed every gate (build, playtest, reviewer, merge) and went live on the server and 2 of 3 friends; Ben's client stayed 2 patches behind (live-patch sync bug, fixed in T-54e) so the e2e timed out |
 
-**Total metered: $88.49** over 16 paid runs (from [PROGRESS.md](PROGRESS.md),
+**Total metered: $89.56** over 17 paid runs (from [PROGRESS.md](PROGRESS.md),
 T-08b notes), plus about $16.50 unmetered or estimated. Treat cumulative spend as about
-**$105** against the $200 line.
+**$106** against the $200 line.
 
 Paid studio batches are **paused** (coordinator, 23:00 UTC Dec 17): resume
 only after T-54b (worker eyes) and T-54c (code-first reviewer) merge, and
