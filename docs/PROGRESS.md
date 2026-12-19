@@ -2565,6 +2565,7 @@ T-44 (T-44 PR): M5 wave 5: everything for going hosted is in the repo and OFF un
 - The task file's config, workflow and checklist checks live in `tests/test_launch.py` (new file, not `tests/test_deploy.py`, to keep T-17's tests apart).
 - Review round 1 (PR 137): `deploy/ops` drops root to `node` (flyctl ssh logs in as root and would leave root-owned folders on `/data`), the probe removes only its own object and empty folders it made (never recursive: round 2); shutdown's closing steps time out 5 s before the deadline so the backup always runs, drain holds 2 s; `Store` runs the baseline only on an unmigrated database; boot tests for both a failing migration and a newer database.
 - T-46 (M5 end to end) can run the staging smoke once a token exists; until then it runs dry.
+- Review round 3 (PR 137): approved (independent reviewer session).
 
 <!-- docs/progress/T-45.md -->
 
