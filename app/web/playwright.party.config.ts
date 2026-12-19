@@ -7,7 +7,10 @@ import { defineConfig } from "@playwright/test";
 // (server/app with the real agents and scripted fake models, $0), serving the
 // built client from the same origin, as the Docker image does.
 const PORT = Number(process.env.BP_PARTY_PORT ?? 2577);
-const BASE = `http://localhost:${PORT}`;
+// T-44: BP_E2E_BASE_URL runs the specs against a deployed server (staging,
+// .github/workflows/staging-smoke.yml) instead of starting one here.
+const REMOTE = process.env.BP_E2E_BASE_URL?.replace(/\/+$/, "");
+const BASE = REMOTE || `http://localhost:${PORT}`;
 const data = mkdtempSync(join(tmpdir(), "bp-party-e2e-"));
 // T-29: the gallery test's seed (a hosted game with a playtest version) lands here.
 export const GALLERY_SEED = resolve("test-results/party-e2e/gallery-seed.json");
@@ -23,7 +26,7 @@ export default defineConfig({
   reporter: [["list"]],
   outputDir: "test-results/party-e2e",
   use: { baseURL: BASE, trace: "off" },
-  webServer: {
+  webServer: REMOTE ? undefined : {
     command: `npx vite build && cd ../../server/app && npx tsx tests/gallery-e2e-seed.ts && npx tsx tests/remix-e2e-seed.ts && npx tsx src/main.ts`,
     env: {
       VITE_PARTY_SERVER: "",

@@ -1,0 +1,87 @@
+# Fly.io config for the BuildParty app, STAGING (T-44). Production is
+# deploy/fly.toml; keep the two in step except for the lines marked STAGING.
+# Deployed only by the manual .github/workflows/staging-smoke.yml, which
+# then runs the party e2e against it (fake models, $0). Off until the
+# FLY_API_TOKEN secret exists in the `staging` environment. By hand:
+# `BP_FLY_CONFIG=deploy/fly.staging.toml deploy/fly-deploy.sh`.
+#
+# One machine, SQLite on a volume, stops when idle (about $0 when nobody plays).
+
+app = "buildparty-staging"
+# Same region as production.
+primary_region = "gru"
+# T-40: give the shutdown backup time to finish (it gives up after 25 s).
+kill_timeout = 30
+# T-44: SIGTERM starts the graceful shutdown (server/app/src/shutdown.ts):
+# /health drains, worlds save, then the final backup.
+kill_signal = "SIGTERM"
+
+# T-44: boot runs the database migrations first (server/app/src/migrate.ts)
+# and exits on a failed one, so that machine never passes /health and the
+# deploy fails instead of serving. One volume, so one machine: rolling stops
+# the old machine, starts the new one and waits for its checks.
+[deploy]
+  strategy = "rolling"
+  wait_timeout = "5m"
+
+[env]
+  HOST = "0.0.0.0"
+  PORT = "2567"
+  DATABASE_PATH = "/data/buildparty.sqlite"
+  # REQUIRED (T-27b): the site's public origin. The server refuses to start
+  # in production without it. Placeholder: keep in step with `app` above, or
+  # set your custom domain (e.g. https://play.example.com) here.
+  PUBLIC_URL = "https://buildparty-staging.fly.dev"
+  # Fly's proxy reaches the machine over the private network, so trust
+  # X-Forwarded-* only from private addresses. See docs/deploy.md.
+  TRUSTED_PROXY = "private"
+  # T-40 backups (docs/ops/backup.md): every 15 min and on shutdown. Local
+  # copies share this volume; set the R2 keys as Fly secrets for off-site.
+  BACKUP_EVERY_MINUTES = "15"
+  BACKUP_DIR = "/data/backups"
+  # Skip a local backup when the volume has less free space than this.
+  BACKUP_MIN_FREE_MB = "200"
+  # STAGING: scripted models, so the smoke and the party e2e cost $0 and no
+  # Anthropic key lives on staging. Waits as in the CI party e2e.
+  BUILDPARTY_MODELS = "fake"
+  PITCH_WAIT_MS = "120000"
+  VOTE_WAIT_MS = "120000"
+  REVIEW_WAIT_MS = "120000"
+  QUESTION_WAIT_MS = "90000"
+
+# T-26c (decision 0026c): party game code runs through the sandbox
+# supervisor the entrypoint starts as root: one bpgame uid and fresh mount,
+# PID and network namespaces per run. Fly Machines are Firecracker VMs whose
+# entrypoint runs as root with every capability, so nothing needs turning on
+# here (docker-compose.yml needs CAP_SYS_ADMIN and no AppArmor profile).
+# BP_SANDBOX=off would run party code unisolated: never set it here.
+
+[[mounts]]
+  source = "buildparty_staging_data"
+  destination = "/data"
+  initial_size = "1gb"
+
+[http_service]
+  internal_port = 2567
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  # SQLite on one volume: never scale past one machine.
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 200
+    hard_limit = 250
+
+  [[http_service.checks]]
+    grace_period = "30s"
+    interval = "30s"
+    method = "GET"
+    path = "/health"
+    timeout = "5s"
+
+[[vm]]
+  # Godot exports in the harness want memory; 1 GB is the guess, raise if
+  # builds get killed.
+  size = "shared-cpu-1x"
+  memory = "1gb"

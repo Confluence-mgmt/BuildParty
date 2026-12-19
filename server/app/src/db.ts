@@ -117,6 +117,20 @@ CREATE TABLE IF NOT EXISTS buddy_memory (
 );
 `;
 
+/**
+ * The party store's tables (T-10), idempotent. T-44: migration 1 of
+ * migrate.ts; a later schema change is a new numbered migration there.
+ */
+export function ensureSchema(sqlite: Database.Database): void {
+  sqlite.exec(DDL);
+  // T-32a: member_tokens from before devices get the new columns.
+  const cols = new Set((sqlite.prepare("PRAGMA table_info(member_tokens)").all() as { name: string }[]).map((c) => c.name));
+  for (const [c, type] of [["device_id", "TEXT"], ["label", "TEXT"], ["last_used_at", "INTEGER"]] as const) {
+    if (!cols.has(c)) sqlite.exec(`ALTER TABLE member_tokens ADD COLUMN ${c} ${type}`);
+  }
+  sqlite.exec("CREATE INDEX IF NOT EXISTS member_tokens_member ON member_tokens (party_id, member_id)");
+}
+
 export function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
@@ -191,13 +205,11 @@ export class Store {
     this.sqlite = new Database(path);
     this.sqlite.pragma("journal_mode = WAL");
     this.sqlite.pragma("synchronous = NORMAL");
-    this.sqlite.exec(DDL);
-    // T-32a: member_tokens from before devices get the new columns.
-    const cols = new Set((this.sqlite.prepare("PRAGMA table_info(member_tokens)").all() as { name: string }[]).map((c) => c.name));
-    for (const [c, type] of [["device_id", "TEXT"], ["label", "TEXT"], ["last_used_at", "INTEGER"]] as const) {
-      if (!cols.has(c)) this.sqlite.exec(`ALTER TABLE member_tokens ADD COLUMN ${c} ${type}`);
-    }
-    this.sqlite.exec("CREATE INDEX IF NOT EXISTS member_tokens_member ON member_tokens (party_id, member_id)");
+    // T-44: boot runs this as migration 1 first (migrate.ts). A Store opened on a
+    // database that never migrated (tests, tools, :memory:) makes the baseline itself;
+    // a migrated one is left to its migrations, so a later one is never undone here.
+    const migrated = this.sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").get();
+    if (!migrated) ensureSchema(this.sqlite);
     this.db = drizzle(this.sqlite);
     this.ticketKey = ticketKey(this.sqlite);
     this.tickets = new Tickets(this.ticketKey, now, worldSigningKey(this.sqlite));

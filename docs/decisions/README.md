@@ -63,6 +63,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0040-backups.md](0040-backups.md): 0040: backups and the restore drill
 - [0041-rate-limits.md](0041-rate-limits.md): 0041: one limiter in front of every route (T-41)
 - [0042-legal-and-licences.md](0042-legal-and-licences.md): 0042: legal pages and the licence check
+- [0044-boot-migrations.md](0044-boot-migrations.md): 0044: database migrations on boot, behind a lock, refusing on failure
 - [0045-steam-desktop-exports.md](0045-steam-desktop-exports.md): 0045: desktop exports and the SteamPipe layout (T-45)
 - [0046-m5-e2e.md](0046-m5-e2e.md): 0046: the M5 e2e boots the production wiring, not docker compose
 - [0047-real-workers.md](0047-real-workers.md): 0047: real workers in the party (BP_WORKERS, evidence contract, mutant check)

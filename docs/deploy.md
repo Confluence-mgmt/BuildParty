@@ -140,6 +140,56 @@ action could swap the flyctl binary that receives it, so use an app-scoped
 deploy token (step 3) in a main-only environment (step 4). Pin the action to
 a commit SHA, or install a fixed flyctl version, for stricter control.
 
+## Staging and production (T-44)
+
+Two Fly apps from one image, each with its own volume and token:
+
+| | Production | Staging |
+|---|---|---|
+| Config | `deploy/fly.toml` | `deploy/fly.staging.toml` |
+| App, volume | `buildparty`, `buildparty_data` | `buildparty-staging`, `buildparty_staging_data` |
+| `PUBLIC_URL` | `https://buildparty.fly.dev` (the domain later) | `https://buildparty-staging.fly.dev` |
+| `TRUSTED_PROXY` | `private` | `private` |
+| Models | live with `ANTHROPIC_API_KEY`, else paused | `fake` (scripted, $0) |
+| Deployed by | `deploy-app.yml` on every main push | `staging-smoke.yml`, by hand only |
+| Token | `FLY_API_TOKEN` in the `production` environment | `FLY_API_TOKEN` in the `staging` environment |
+
+`deploy/fly-deploy.sh` takes the config from `BP_FLY_CONFIG` (default
+production). Create staging once like production:
+
+```sh
+flyctl apps create buildparty-staging
+flyctl volumes create buildparty_staging_data --app buildparty-staging --region gru --size 1 --yes
+fly tokens create deploy --app buildparty-staging --expiry 8760h   # into the staging environment
+```
+
+What a deploy does, in order:
+
+1. **Migrations on boot** (`server/app/src/migrate.ts`, decision
+   [0044](decisions/0044-boot-migrations.md)): after a requested restore and
+   before anything opens the data, numbered migrations run inside one
+   exclusive SQLite transaction (the lock; a second process waits
+   `MIGRATION_LOCK_TIMEOUT_MS`, default 15 s, then refuses). A failure rolls
+   the whole run back and the server exits 1 with `refusing to start: ...`;
+   a database newer than the image refuses the same way.
+2. **Health gates traffic**: `[deploy] strategy = "rolling"`,
+   `wait_timeout = "5m"`: Fly starts the new machine and routes to it only
+   once `GET /health` answers 200. A machine that refused to start never
+   does, so the deploy fails with the data untouched.
+3. **Graceful shutdown** (`server/app/src/shutdown.ts`): on SIGTERM
+   (`kill_signal`), `/health` answers 503 (`{"ok":false,"draining":true}`),
+   the party server closes and each running game server saves its world and
+   quits, the world store closes, then the final backup runs with what is
+   left of 27 s, inside `kill_timeout = 30`.
+4. **Preflight**: `flyctl ssh console --app <app> -C "/app/deploy/ops preflight"`
+   ([features/launch.md](features/launch.md)).
+
+**Rolling back.** `flyctl releases --app buildparty --image` lists the
+images; `flyctl deploy --app buildparty --config deploy/fly.toml --image <previous image>`
+puts one back. If the newer image ran a migration, the older one refuses
+the database ("newer than this code"): restore the backup taken at shutdown
+first (`BACKUP_RESTORE_AT`, [ops/backup.md](ops/backup.md)).
+
 ## Render
 
 New, Web Service, from this repo with runtime Docker (it finds the root
