@@ -25,6 +25,7 @@ for Roblox in M5. Task: [T-38](../tasks/T-38-roblox-group-flow.md), decision
   `.rbxl` with T-37's `publishPlace`, then the card links the place and every
   buddy says it is live. Live-world controls are hidden and a join-world
   request gets the `no-live-world` notice.
+  Screenshot: [the download page of a real obby build](../screenshots/T-38/roblox-download-page.png).
 - **Gallery and recipe:** every card and recipe carries `engine`
   (`godot` or `roblox`); Roblox cards show a Roblox tag.
 - **Remix** keeps the engine: the realize vote auto-settles target and kit
