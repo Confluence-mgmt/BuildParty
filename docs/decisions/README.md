@@ -76,6 +76,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0052-asset-licences.md](0052-asset-licences.md): 0052: asset licence classes and the library-first catalog
 - [0052b-licence-enforcement.md](0052b-licence-enforcement.md): 0052b: licence classes enforced at publish and remix; bring your own is private only
 - [0052c-models-and-hash-bound-licences.md](0052c-models-and-hash-bound-licences.md): 0052c: 3D models get a licence by hash; uploads are refused by hash anywhere
+- [0053-role-profiles.md](0053-role-profiles.md): 0053: specialist role profiles ship off, and stay only if they win a live A/B
 - [0054-worker-eval.md](0054-worker-eval.md): 0054: measure workers with hidden verifiers before fixing them
 - [0054b-worker-eyes.md](0054b-worker-eyes.md): 0054b: the worker runs and watches its own change; repair, not restart
 - [0054c-code-first-reviewer.md](0054c-code-first-reviewer.md): 0054c: code decides first, the reviewer judges per criterion

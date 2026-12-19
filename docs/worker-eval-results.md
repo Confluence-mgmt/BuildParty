@@ -52,3 +52,10 @@ reviewer) must beat it.
 ## Re-judge runs
 
 None yet.
+
+## T-53 role profiles A/B (pending)
+
+Not run yet (coordinator hold, Dec 19 22:13: T-96 holds the runners and
+budget). Plan: 6 role-shaped tasks on platformer and arena, generic worker
+against `BP_ROLES=1`, about $10 to $15; keep a profile only if it beats
+generic on pass@1 at a similar cost. Steps: [roles](features/roles.md) "A/B".

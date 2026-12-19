@@ -1,0 +1,5 @@
+[
+  {"kit": "platformer", "task": "Make the hero a knight instead of the blob", "acceptance": ["the hero sprite is a knight from the asset library"]},
+  {"kit": "arena", "task": "Put some wooden crates around the arena edge", "acceptance": ["wooden crates are visible near the arena edge"]},
+  {"kit": "open-world", "task": "Swap the trees for low-poly pine trees", "acceptance": ["the trees are low-poly pines"]}
+]

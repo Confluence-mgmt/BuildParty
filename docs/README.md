@@ -51,6 +51,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [Remix](features/remix.md)
 - [Roblox agents, review and publishing](features/roblox-agents.md)
 - [Roblox starter kits](features/roblox-kits.md)
+- [Role profiles (specialist workers)](features/roles.md)
 - [Safety](features/safety.md)
 - [Steam and desktop builds](features/steam.md)
 - [UI: design system and Party Room shell](features/ui.md)

@@ -3053,6 +3053,48 @@ T-52c (T-52c PR): M7: library 3D models publish, licences bound to bytes ([task]
   publish result on the publish page.
 - Ledger per server: carry it in the T-40 backups.
 
+<!-- docs/progress/T-53.md -->
+
+## T-53: specialist role profiles
+
+### Done (dry, $0)
+
+[Task](tasks/T-53-role-profiles.md), decision
+[0053](decisions/0053-role-profiles.md), feature page
+[roles](features/roles.md).
+
+- Four profiles in `server/harness/agents/`: asset-scout, level-designer,
+  audio-designer, network-programmer. Each extends the generic worker and
+  adds skills, tools, a checklist, required evidence, a `when:` hint for the
+  lead and 3 dry example tasks. Game Designer folded into the lead's role
+  block.
+- The lead's plan has an optional `role`; the worker loads that profile and
+  its tools (asset tools as an in-process MCP server for asset-scout and
+  audio-designer). Off by default: `BP_ROLES=1` turns it on; off, prompts,
+  plan schema and tools are byte-identical to before.
+- Tests: `server/harness/tests/roles.test.ts` (6 tests: level task loads
+  level-designer and its tools, asset task gets the asset tools, no role
+  falls back to generic, lead role step only with the flag, profile
+  completeness, asset import confined to the copy). Harness suite 129/129
+  locally.
+
+### Not done: the live A/B (needs scheduling by the coordinator)
+
+Held by the coordinator (Dec 19 22:13): T-96 holds the CI runners and the
+budget line. The $0 gates replay cannot measure worker profiles (it replays
+stored worker copies, never a worker prompt). The A/B needs, in a follow-up
+task: 6 role-shaped eval tasks with verifiers on platformer and arena, a
+`roles` input on the worker-eval workflow (protected path), then two runs of
+the same 6 tasks, generic and `BP_ROLES=1`, about $10 to $15. Steps and the
+keep rule are in [roles](features/roles.md) "A/B". T-53 is fully done
+only when that result is recorded and losing profiles are deleted.
+
+- CI fix: the budget gap test lists `server/harness/src/roles.ts` as a tool
+  server; its asset search runs keyword-only (`model: null`), so it never
+  calls a model outside the harness result's metered cost.
+
+No spend: nothing paid ran, so no spend-log line.
+
 <!-- docs/progress/T-54.md -->
 
 ## T-54: worker eval suite (measure before spending)
