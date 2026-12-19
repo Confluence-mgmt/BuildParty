@@ -19,6 +19,9 @@ function names(zip: Buffer, dir: string): string[] {
   return spawnSync("unzip", ["-Z1", join(dir, "x.zip")], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
 }
 
+// Like the T-35/T-37 Roblox suites: CI runners have no user namespaces, so the checks run unisolated here.
+const allowUnisolated = true;
+
 test("a Roblox game's export holds the Rojo project and the .rbxl; a Godot game's does not", { timeout: 120_000 }, async () => {
   mkdirSync(join(REPO_ROOT, "build"), { recursive: true });
   const work = mkdtempSync(join(REPO_ROOT, "build", "t38-export-"));
@@ -33,7 +36,7 @@ test("a Roblox game's export holds the Rojo project and the .rbxl; a Godot game'
   store.create("glow-caves", { fromKit: join(REPO_ROOT, "games/smoke"), kitName: "smoke" }, { credits: ["Ben"] });
 
   const app = express();
-  mountExport(app, { store: {} as Store, games: store, ensureRoom: async () => undefined, allow: () => true, robloxWorkRoot: join(work, "rbxl") });
+  mountExport(app, { store: {} as Store, games: store, ensureRoom: async () => undefined, allow: () => true, robloxWorkRoot: join(work, "rbxl"), robloxOptions: { allowUnisolated } });
   const server = app.listen(0);
   try {
     const port = (server.address() as { port: number }).port;

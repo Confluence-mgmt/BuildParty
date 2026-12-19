@@ -66,7 +66,8 @@ const REAL: Record<string, { lane: string; files: Record<string, string> }> = {
 };
 
 test("a group picks Roblox, then the obby kit; 2 lane tasks pass the gates; the .rbxl download works", { timeout: 300_000 }, async () => {
-  const engine = robloxEngine();
+  // Like the T-35/T-37 Roblox suites: CI runners have no user namespaces, so the checks run unisolated here.
+  const engine = robloxEngine({ allowUnisolated: true });
   assert.ok(engine.available(), "needs the Roblox tools: run under make roblox-test (BP_ROBLOX_BIN)");
   // The flow's Roblox kits are the adapter's multiplayer kits.
   assert.deepEqual(ROBLOX_KITS.map((k) => k.slug).sort(), engine.kits().filter((k) => k.multiplayer).map((k) => k.slug).sort());
@@ -118,7 +119,7 @@ test("a group picks Roblox, then the obby kit; 2 lane tasks pass the gates; the 
   });
   const base = `http://127.0.0.1:${config.port}`;
   const app = createPartyServer(config, {
-    agents: (store) => partyAgents({ config, store, publicUrl: base, harness, robloxBuilder: new RobloxPlayBuilder({ workRoot: join(root, "rbxl") }), robloxPublisher, log: () => undefined }),
+    agents: (store) => partyAgents({ config, store, publicUrl: base, harness, robloxBuilder: new RobloxPlayBuilder({ workRoot: join(root, "rbxl"), allowUnisolated: true }), robloxPublisher, log: () => undefined }),
     chatRate: { perSecond: 100, burst: 100 },
     rate: { perSecond: 100, burst: 100 },
   });

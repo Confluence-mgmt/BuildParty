@@ -17,6 +17,7 @@
  * that version with every Roblox check (header `x-roblox-place`: "included",
  * or why not, e.g. a server without the Roblox tools).
  */
+import type { RobloxAdapterOptions } from "../../engines/roblox/adapter.ts";
 import type express from "express";
 import type { Request, Response } from "express";
 import { exportGame, GAME_ID, NotFoundError, VERSION, type ExportOptions, type GameStore } from "../../gamestore/src/index.ts";
@@ -43,6 +44,8 @@ export interface ExportDeps {
   concurrent?: number;
   /** T-38: where a Roblox game's .rbxl is built (default `<store root>/../roblox-builds`; never /tmp: the check's sandbox has its own). */
   robloxWorkRoot?: string;
+  /** T-38: options for the Roblox build (tests pass allowUnisolated on runners without user namespaces). */
+  robloxOptions?: RobloxAdapterOptions;
 }
 
 /** T-38: the engine of a game at a version (its plan.json), godot when it says none. */
@@ -112,7 +115,7 @@ export function mountExport(app: express.Application, d: ExportDeps): void {
       const extra =
         engineAt(d.games, id, version) === "roblox"
           ? async (project: string) => {
-              const b = await buildPlace(project, d.robloxWorkRoot ?? join(d.games.root, "..", "roblox-builds"), { name: id });
+              const b = await buildPlace(project, d.robloxWorkRoot ?? join(d.games.root, "..", "roblox-builds"), { ...d.robloxOptions, name: id });
               if (!b.ok) {
                 place = `not built: ${b.detail}`.slice(0, 200);
                 return [];
