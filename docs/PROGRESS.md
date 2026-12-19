@@ -3306,7 +3306,7 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
 - Dry runs pass locally: run 2 (arena), 3 (open-world), 7 (platformer, two
   friends at once).
 - From run 3 (after run 2 took 54 min and $5.47): the party publishes a
-  **first playable version after the first 4 plan tasks** (`FIRST_PLAYABLE_TASKS`,
+  **first playable version after the first 4 plan tasks** (3 from run 7, after run 6 hit the 25-min cap) (`FIRST_PLAYABLE_TASKS`,
   default 0 = off; the e2e sets 4). It counts only if the world starts on that
   build and every friend spawns and plays; the rest of the plan keeps building
   and lands live through the merge queue. Caps: 25 min to the first version,
@@ -3324,6 +3324,7 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
 | 3 | open-world | jumps higher; orange sky | **fail** | 4 of 4 (first version), $2.51, 23.8 min | - | $2.51 | the first version was published and Ana joined, but Ben's client never joined the world (Net mode "none" after 124 s, no hero on the server); its Net lines were not logged, so the cause is unread. The game tabs' Net lines now reach the log |
 | 4 | platformer | spring pad; "make it more fun" | **fail** | 1 of 2, $0.93, 5.3 min | - | $0.93 | "Core loop" passed its gates, then the merge queue refused it: the worker had updated the kit's GUT test, and the party game has no GUT, so "Could not find base class GutTest". Product bug (most likely run 1's cause too), fixed: the queue skips GUT tests in a game without addons/gut (test fails before, passes after) |
 | 5 | arena (together) | swarm bigger vs game easier | **fail** | 4 of 4 (first version), $1.98, 15.4 min | "swarm bigger" passed its gates and merged, then Ben's client never caught up | $3.10 | the rest of the plan (P-05) and two call-out fixes went live while friends played; Ben's client failed to catch up 4 times and gave up ("could not update the world: reload the game"), so the request never reached every world. Cy's client also logged "Buffer payload full! Dropping data" after the bigger swarm. Ben's Reload lines were crowded out of the error; each friend's game lines are now printed at the end of a run |
+| 6 | open-world | more beacons; slower drones | **fail** | 3 of 4 when the 25-min cap hit (P-04 still running), $1.61 | - | $1.61 | too slow: the first 4 real tasks took 6, 9, 5 and 7+ min. From run 7 the first version is published after 3 tasks (kit made yours, core loop, first mechanic) |
 
 ### Next
 

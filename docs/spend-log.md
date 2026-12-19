@@ -3,8 +3,8 @@
 Every paid live run (real Anthropic models) goes here: date, suite, task,
 cost, result. `ci` stays dry with mocked models and costs $0.
 
-Mike's line: **$200 total** of Anthropic API credits for live testing.
-**Stop at $180** and tell the coordinator.
+Mike's line: **$300 total** of Anthropic API credits for live testing (raised from $200 on Dec 19, 08:02 UTC; hard stop $290).
+**Stop at $290** and tell the coordinator (was $180 under the $200 line).
 
 | Date | Suite | Task | Cost (USD) | Result |
 |---|---|---|---|---|
@@ -34,10 +34,11 @@ Mike's line: **$200 total** of Anthropic API credits for live testing.
 | 2026-12-19 | world (T-94 party run 3, run 50453417140, 3795e55) | T-94 | 2.51 | FAIL (open-world): first version after 4 real tasks (4 of 4 merged, 23.8 min) published, Ana joined, Ben's client never joined the world (cause unread; Net lines now logged) |
 | 2026-12-19 | world (T-94 party run 4, run 50456359308, 701f92c) | T-94 | 0.93 | FAIL (platformer): "Core loop" passed its gates, merge queue refused it (worker edited the kit's GUT test; the game has no GUT). Queue fixed |
 | 2026-12-19 | world (T-94 party run 5, run 50457207622, 19a3592) | T-94 | 3.10 | FAIL (arena, together): first version 4 of 4 in 15.4 min ($1.98); "swarm bigger" merged, but one friend's client gave up catching up on live patches |
+| 2026-12-19 | world (T-94 party run 6, run 50460511033, 1740e21) | T-94 | 1.61 | FAIL (open-world): 3 of 4 first-version tasks merged when the 25-min cap hit |
 
-**Total metered: $113.96** over 25 paid runs (from [PROGRESS.md](PROGRESS.md),
+**Total metered: $115.57** over 26 paid runs (from [PROGRESS.md](PROGRESS.md),
 T-08b notes), plus about $16.50 unmetered or estimated. Treat cumulative spend as about
-**$131** against the $200 line.
+**$133** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
 
 Paid studio batches are **paused** (coordinator, 23:00 UTC Dec 17): resume
 only after T-54b (worker eyes) and T-54c (code-first reviewer) merge, and

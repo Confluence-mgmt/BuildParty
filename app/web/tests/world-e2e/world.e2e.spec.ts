@@ -104,7 +104,7 @@ async function startServer(): Promise<void> {
       BP_WORLD_REAL_BUILD: LIVE && RUN?.realBuild ? "1" : "",
       BP_PARTY_RUN: RUN ? String(RUN_N) : "",
       // T-94: the first version is playable once its first 4 tasks (kit, core loop, two mechanics) are in.
-      FIRST_PLAYABLE_TASKS: RUN ? "4" : "",
+      FIRST_PLAYABLE_TASKS: RUN ? "3" : "",
       BP_GAME_HOST: "local",
       BP_GAME_PORTS: process.env.BP_WORLD_GAME_PORTS ?? "9300-9319",
       BP_GAME_DATA_DIR: join(data, "game-data"),
