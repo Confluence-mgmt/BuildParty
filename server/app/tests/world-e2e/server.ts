@@ -84,7 +84,9 @@ async function laneAgent(call: HarnessCall): Promise<HarnessOutcome> {
   // live steps (T-23's copyLive), and a live patch takes about 9 s.
   await new Promise((r) => setTimeout(r, call.taskId.startsWith("t-") ? 8000 : 1500));
   appendFileSync(join(DIR!, "harness.jsonl"), JSON.stringify({ taskId: call.taskId, laneId: call.laneId, task: call.task, files, start: t0, end: Date.now() }) + "\n");
-  return { status: "passed", attempts: [{ gates: [{ gate: "build", ok: true }, { gate: "playtest", ok: true }, { gate: "reviewer", ok: true }] }] };
+  // T-94 (dry): a party run's scripted worker reports what a real one costs, so the party's usage meter runs as live.
+  const cost = process.env.BP_PARTY_RUN ? { cost: { usd: 0.4 } } : {};
+  return { status: "passed", attempts: [{ gates: [{ gate: "build", ok: true }, { gate: "playtest", ok: true }, { gate: "reviewer", ok: true }] }], ...cost };
 }
 
 /** The kit, as production copies it, plus the probe autoload (after Reload). */

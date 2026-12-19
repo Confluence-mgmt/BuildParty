@@ -3305,6 +3305,7 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
 
 | Run | Kit | Requests | Result | Build (tasks passed, $) | Request to live (min) | Cost | Cause of a failure |
 |---|---|---|---|---|---|---|---|
+| 1 (try 1, not counted) | platformer | run faster; gold coins | test bug | 2 of 2, $0.80 | - | $0.80 | the test waited for the built-in confirm wording; live, the call-out model words its own question. Fixed: wait for any yes/no question |
 
 ### Next
 

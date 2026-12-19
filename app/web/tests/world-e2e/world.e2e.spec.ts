@@ -123,6 +123,8 @@ async function startServer(): Promise<void> {
       log.push(line);
       // T-47: the live variant's worker lines go straight to the job log.
       if (LIVE && WORKER_LINE.test(line)) console.log(line);
+      // T-94: what the party did with a request or the build, in the job log too (the artifact can be hard to reach).
+      else if (RUN && /call-out|change request|realize|build|park|paused|usage|sprint|startPhase/i.test(line) && !/"route":/.test(line)) console.log(`[server] ${line.slice(0, 400)}`);
     }
   };
   child.stdout!.on("data", keep);
@@ -817,8 +819,19 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
 
     const ask = async (r: PartyRun["requests"][number]): Promise<{ r: PartyRun["requests"][number]; at: number }> => {
       const p = by[r.who];
+      await tab(p, "Buddy chat");
+      const before = await chatLog(p).getByTestId("chat-msg").count();
       await say(p, r.text);
-      await heard(p, `Send "${r.text}" to the studio?`);
+      // The buddy asks back before the change goes to the studio: the built-in wording is
+      // 'Send "<text>" to the studio?', a live call-out model words its own yes/no question.
+      const asked = async () => {
+        const texts = await chatLog(p).getByTestId("chat-msg").allInnerTexts();
+        return texts.length > before + 1 && /\?\s*$/.test(texts.at(-1)!.trim());
+      };
+      await expect.poll(asked, { timeout: 60_000 }).toBe(true).catch(async (e: Error) => {
+        const lines = (await chatLog(p).getByTestId("chat-msg").allInnerTexts().catch(() => [] as string[])).slice(-6);
+        throw new Error(`${p.name}'s buddy never asked back about "${r.text}"; the chat ends: ${JSON.stringify(lines)}\n${e.message.split("\n")[0]}`);
+      });
       return { r, at: await say(p, "yes") };
     };
     /** Waits for the asked change's worker, then for its patch in every world. */
