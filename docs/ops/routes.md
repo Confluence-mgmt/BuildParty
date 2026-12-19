@@ -153,3 +153,5 @@ Every message counts against the room limit (per connection and per member). Ext
 | `rollback` | room limit |
 | `conflict-pick` | room limit (T-51b) |
 | `conflict-undo` | room limit (T-51b) |
+| `vote-done` | room limit (UI-3) |
+| `vote-reveal` | room limit; host or leader only (UI-3) |

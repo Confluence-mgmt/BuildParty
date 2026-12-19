@@ -123,6 +123,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-95-gates-catch-wrong.md](T-95-gates-catch-wrong.md): T-95: make the gates catch wrong changes (M)
 - [UI-1-design-system.md](UI-1-design-system.md): UI-1: design system + Party Room shell
 - [UI-2-lobby-chat.md](UI-2-lobby-chat.md): UI-2: invite, lobby, buddy chat
+- [UI-3-board-style-vote.md](UI-3-board-style-vote.md): UI-3: Board + style vote (hidden, timed votes)
 - [UI-4-plan-build-lanes.md](UI-4-plan-build-lanes.md): UI-4: plan approval + build lanes
 - [UI-5-play-world.md](UI-5-play-world.md): UI-5: play, feedback, live world
 - [UI-6-landing-gallery.md](UI-6-landing-gallery.md): UI-6: landing, gallery, remix pages, admin restyle

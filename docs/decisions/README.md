@@ -84,6 +84,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0055-persona-playtests.md](0055-persona-playtests.md): 0055: persona playtests see only the screen, and findings are made by code first
 - [0061-ui-design-system.md](0061-ui-design-system.md): 0061: design system and the Party Room shell
 - [0061b-room-codes-and-quick-replies.md](0061b-room-codes-and-quick-replies.md): 0061b: room codes and buddy quick replies
+- [0061c-hidden-votes.md](0061c-hidden-votes.md): 0061c: hidden, timed vote sessions
 - [0061d-ready-check.md](0061d-ready-check.md): 0061d: the plan ready-check (I'm in, Lock it in)
 - [0061f-landing-gallery.md](0061f-landing-gallery.md): 0061f: landing, gallery shelves, "% loved" and "friends played"
 - [0065-play-stage-save-points.md](0065-play-stage-save-points.md): 0065: play-first stage, save points and world toasts (UI-5)
