@@ -970,12 +970,18 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
         await expect(vote.or(approve)).toBeVisible({ timeout: 60_000 });
         if (await approve.isVisible()) break;
         const question = (await vote.locator(".question").innerText()).trim();
+        // T-96: friends take the recommended answer (the buddies recommend from the pitch), as a group that agrees
+        // would; option a was only right while the scripted flow listed the recommended answer first.
+        const options = await vote.getByRole("button", { name: /^Vote [a-z]: / }).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label") ?? ""));
+        const pick = options.find((o) => / \(recommended\)$/.test(o)) ?? options[0] ?? "";
+        const letter = /^Vote ([a-z]):/.exec(pick)?.[1] ?? "a";
+        if (RUN) console.log(`[world-e2e] realize: ${question.slice(0, 120)} -> ${pick.slice(0, 120)}`);
         for (const p of all) {
           await tab(p, "Board");
           const v = p.page.getByRole("region", { name: "Group vote" });
           if (!(await v.isVisible())) continue;
           if ((await v.locator(".question").innerText()).trim() !== question) continue;
-          await v.getByRole("button", { name: /^Vote a: / }).click();
+          await v.getByRole("button", { name: new RegExp(`^Vote ${letter}: `) }).click();
         }
         await expect(ana.page.getByRole("region", { name: "Group vote" }).locator(".question").filter({ hasText: question })).toHaveCount(0, { timeout: 30_000 });
       }
