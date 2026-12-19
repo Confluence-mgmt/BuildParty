@@ -193,8 +193,15 @@ the copy (outputs in `<gate out>/contract/scenario-n/`, summary
 `contract.json`). A failed expectation, a crash, or an error line outside
 `allow_errors` rejects at `playtest` with the measured values: "The change
 does not do what the plan promised (<promise>): <scenario>: <check>
-(<value>)". An invalid contract also rejects. No contract, no step: the
-party path is unchanged until the lead writes contracts.
+(<value>)". An invalid contract also rejects. No contract, no step.
+
+On the party path the lead writes the contract when `BP_CONTRACTS=1`
+(off by default): `HarnessDeps.contracts` runs after the plan and before
+the first worker, on the unchanged game, from the player's words
+(`engineContracts` in `server/harness/src/contractwriter.ts`, wired in
+`server/app/src/realtask.ts`). It is saved as `<artifacts>/contract.json`
+and passed to every attempt's gates. A writer failure means no contract,
+so today's gates.
 
 Demo probes added for contracts (`server/gates/src/demo.ts`, replayed by
 `games/_shared/demo/demo.gd`): `text` (first shown Label, RichTextLabel or
@@ -273,6 +280,8 @@ records each calibration round in `docs/worker-eval-results.md`.
 
 ## Limits
 
+- The merge queue's re-gate after a rebase does not replay the plan
+  contract (T-95); only the task's own gate run does.
 - The reviewer sees pictures and measured findings, never code, so it cannot
   judge code quality or docs.
 - Live runs showed tasks failing the reviewer even after build and playtest
