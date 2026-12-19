@@ -26,10 +26,11 @@ Mike's line: **$200 total** of Anthropic API credits for live testing.
 | 2026-12-19 | world (run 50430526856, cancelled) | T-54e | 0 | cancelled before any worker started (superseded by the read-only bind remount fix) |
 | 2026-12-19 | worker-eval (sweep run 50430524889) | T-54e | 0 | stopped by the $0 tools preflight (infra_error, exit 70): `mount: /: mount point not mounted or bad option`; fixed with `remount,bind,ro` |
 | 2026-12-19 | world (T-47 live test 2, run 50431727919, 0b4394f) | T-54e | 1.07 | 4 of 4 real changes passed every gate (build, playtest, reviewer, merge) and went live on the server and 2 of 3 friends; Ben's client stayed 2 patches behind (live-patch sync bug, fixed in T-54e) so the e2e timed out |
+| 2026-12-19 | world (T-47 live test 2 re-run, run 50436015136, 925b289) | T-54e | 0.90 | **PASSED**: three friends, 4 of 4 real worker changes live on the server and every client (about 2 min each from request to live), playtest round and server restart kept every change |
 
-**Total metered: $89.56** over 17 paid runs (from [PROGRESS.md](PROGRESS.md),
+**Total metered: $90.46** over 18 paid runs (from [PROGRESS.md](PROGRESS.md),
 T-08b notes), plus about $16.50 unmetered or estimated. Treat cumulative spend as about
-**$106** against the $200 line.
+**$107** against the $200 line.
 
 Paid studio batches are **paused** (coordinator, 23:00 UTC Dec 17): resume
 only after T-54b (worker eyes) and T-54c (code-first reviewer) merge, and
