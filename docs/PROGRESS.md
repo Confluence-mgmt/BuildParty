@@ -3131,6 +3131,45 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
   section with more detail than the handoff's table.
 - Auto-merge kept working over the weekend: refresh the PR table first.
 
+<!-- docs/progress/T-93.md -->
+
+## T-93: $0 gate replay on stored eval attempts
+
+### Done
+
+T-93 (T-93 PR): research change 2's replay loop. Every worker-eval sweep now
+stores each attempt's game copy in its uploaded bundle as `copy.patch` (a
+git binary patch against the task's start game, a few KB instead of a 12 to
+45 MB kit), `copy.json` (tree hashes) and `gate-input.json` (the exact gate
+question). `make gates-replay RUN=<dir>` / `SWEEP=<run id>` and the manual
+workflow `gates-replay.yml` rebuild each gated attempt, prove the rebuild by
+hash, run the current gates with no model (API key removed, workflow has no
+secrets; code-first verdict with an offline judge answering with the
+sweep's stored reviewer verdict), and print gates precision / recall vs the
+verifier before and now, flips, and flaky attempts with `REPEAT=n`. The
+sweep and the replay build their gates in one place, `evalGates()` in
+`tools/worker-eval/src/engine.ts`. No gate logic changed. $0 spent.
+
+Feature page: [worker-eval.md](features/worker-eval.md) "Gate replay".
+Decision: [0093](decisions/0093-gates-replay.md).
+
+Checked locally on real Godot: a hand-made sweep of two brario tasks (a
+correct and an unchanged attempt each), `--repeat 2`, replayed in 31 s;
+it already shows a real gap: the gates accept the unchanged game on
+brario-more-lives (a false accept the verifier catches).
+
+### Notes for the next worker
+
+- Old sweeps (before this PR, including 50216997114 and 50231179263) have no
+  copies: the replay refuses them. The first sweep after this merges is the
+  first replayable one.
+- PR 125 (T-54e) also edits `realEngine` in `tools/worker-eval/src/engine.ts`
+  (pipeline options `mutantCheck`, `demoEvidence`, and `toolEngine`). Whoever
+  merges second: put those pipeline options into `evalGates()` so the replay
+  runs the same gates as the sweep.
+- Not replayable here: the platformer, arena and open-world kits need GUT,
+  which the sandbox cannot download (403); the workflow on GitHub can.
+
 <!-- docs/progress/UI-1.md -->
 
 ## UI-1: design system + Party Room shell

@@ -6,6 +6,8 @@
 //   validate [--tasks a,b] [--jobs n]      every verifier: passes on reference, fails on base (dry)
 //   run [--tasks a,b] [--model m] [--effort e] [--label l]   the sweep (real models, costs money)
 //   rejudge --run <dir>                    re-judge stored evidence with the current reviewer prompt
+//   replay --run <dir> [--repeat n] [--judge stored|pass|fail] [--reviewer code-first|classic] [--tasks a,b] [--jobs n] [--out dir]
+//                                          T-93: re-run the current gates on a sweep's stored attempts, $0
 import { writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
@@ -17,7 +19,7 @@ import { loadBases, loadTasks } from "./tasks.ts";
 import { validateSuite } from "./validate.ts";
 import { verify } from "./verify.ts";
 
-const USAGE = `usage: worker-eval list | prepare | make-diff | verify | validate | run | rejudge  (see src/cli.ts)\n`;
+const USAGE = `usage: worker-eval list | prepare | make-diff | verify | validate | run | rejudge | replay  (see src/cli.ts)\n`;
 
 const list = (v: string | undefined) => (v ? v.split(/[,\s]+/).filter(Boolean) : undefined);
 
@@ -30,6 +32,7 @@ export async function main(argv: string[]): Promise<number> {
       reference: { type: "boolean" }, from: { type: "string" }, to: { type: "string" }, write: { type: "string" },
       model: { type: "string" }, effort: { type: "string" }, label: { type: "string" }, run: { type: "string" },
       "max-usd": { type: "string" }, jobs: { type: "string" },
+      repeat: { type: "string" }, judge: { type: "string" }, reviewer: { type: "string" },
     },
   });
   switch (cmd) {
@@ -74,6 +77,20 @@ export async function main(argv: string[]): Promise<number> {
     case "rejudge": {
       const { rejudgeRun } = await import("./rejudge.ts");
       return rejudgeRun(resolve(values.run!));
+    }
+    case "replay": {
+      const { replayRun } = await import("./replay.ts");
+      const judge = values.judge ?? "stored";
+      const reviewer = values.reviewer ?? "code-first";
+      if (!values.run || !["stored", "pass", "fail"].includes(judge) || !["code-first", "classic"].includes(reviewer)) {
+        process.stderr.write("usage: worker-eval replay --run <sweep dir> [--repeat n] [--judge stored|pass|fail] [--reviewer code-first|classic] [--tasks a,b] [--jobs n] [--out dir]\n");
+        return 2;
+      }
+      return replayRun({
+        run: resolve(values.run), out: values.out ? resolve(values.out) : undefined, tasks: list(values.tasks),
+        repeat: Number(values.repeat ?? 1) || 1, jobs: Number(values.jobs ?? 1) || 1,
+        judge: judge as "stored" | "pass" | "fail", reviewer: reviewer as "code-first" | "classic",
+      });
     }
     default:
       process.stderr.write(USAGE);

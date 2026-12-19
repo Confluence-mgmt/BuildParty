@@ -685,3 +685,22 @@ reviewer-rejudge:
 	cd server/engines && npm ci --no-audit --no-fund --loglevel=error
 	cd tools/worker-eval && npm ci --no-audit --no-fund --loglevel=error
 	cd tools/worker-eval && node bin/worker-eval.mjs rejudge --run "$(abspath $(RUN))"
+
+# T-93: the $0 gate replay. Re-runs the current gates (build, playtest, the
+# code-first verdict with an offline judge) on a sweep's stored attempt copies
+# and prints precision / recall against the hidden verifiers. No model calls.
+#   make gates-replay RUN=build/worker-eval/run        a sweep folder
+#   make gates-replay SWEEP=<Actions run id>           downloads its worker-eval-run artifact (gh)
+# REPEAT=n reruns each attempt (flaky, pass^n); JUDGE=stored|pass|fail;
+# REVIEWER=code-first|classic; TASKS=a,b; JOBS=n; OUT=dir.
+.PHONY: gates-replay
+gates-replay:
+	@test -n "$(RUN)$(SWEEP)" || { echo "usage: make gates-replay RUN=<sweep dir> | SWEEP=<Actions run id>"; exit 2; }
+	$(if $(SWEEP),rm -rf build/gates-replay/sweep-$(SWEEP) && gh run download $(SWEEP) -n worker-eval-run -D build/gates-replay/sweep-$(SWEEP))
+	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
+	cd server/gates && npm ci --no-audit --no-fund --loglevel=error
+	cd server/engines && npm ci --no-audit --no-fund --loglevel=error
+	cd tools/worker-eval && npm ci --no-audit --no-fund --loglevel=error
+	cd tools/worker-eval && node bin/worker-eval.mjs replay --run "$(abspath $(or $(RUN),build/gates-replay/sweep-$(SWEEP)))" \
+	  $(if $(REPEAT),--repeat "$(REPEAT)") $(if $(JUDGE),--judge "$(JUDGE)") $(if $(REVIEWER),--reviewer "$(REVIEWER)") \
+	  $(if $(TASKS),--tasks "$(TASKS)") $(if $(JOBS),--jobs "$(JOBS)") $(if $(OUT),--out "$(abspath $(OUT))")
