@@ -34,7 +34,8 @@ import {
   type StyleFrameProvider,
 } from "../../agents/producer/src/index.ts";
 import { partyScoped } from "../../budget/src/registry.ts";
-import { AssetBudget, AssetRouter, AssetStyleFrames } from "../../assets/src/index.ts";
+import { AssetBudget, AssetRouter, AssetStyleFrames, KitbashStyleFrames } from "../../assets/src/index.ts";
+import { openLibrary } from "./library.ts";
 import { SafetyStore } from "../../safety/src/store.ts";
 import { ClaudeConsentClassifier, type ConsentClassifier } from "../../agents/buddy/src/index.ts";
 import {
@@ -851,19 +852,26 @@ export class PartyAgents implements BuddyGateway {
     this.intoStore(result.slug, result.gameDir);
     const models = this.models;
     const base = (this.deps.publicUrl ?? config.publicUrl ?? `http://localhost:${config.port}`).replace(/\/+$/, "");
-    const frames: StyleFrameProvider = new AssetStyleFrames({
+    // T-32a: a signed link: style frames are the party's until the game is shown in the gallery.
+    const frameUrl = (file: string) => {
+      const path = `/game-files/${encodeURIComponent(result.slug)}/${file.split("/").map(encodeURIComponent).join("/")}`;
+      return `${base}${path}?sig=${this.deps.store.tickets.signForever(path)}`;
+    };
+    const generated: StyleFrameProvider = new AssetStyleFrames({
       router: new AssetRouter({
         gameDir: result.gameDir,
         budget: new AssetBudget(Math.max(0, st.party.budgetUsd * ASSET_SHARE)),
         contentLevel: () => this.safety.partyLevel(this.partyId),
       }),
       gameDir: result.gameDir,
-      // T-32a: a signed link: style frames are the party's until the game is shown in the gallery.
-      urlFor: (f) => {
-        const path = `/game-files/${encodeURIComponent(result.slug)}/${f.file.split("/").map(encodeURIComponent).join("/")}`;
-        return `${base}${path}?sig=${this.deps.store.tickets.signForever(path)}`;
-      },
+      urlFor: (f) => frameUrl(f.file),
     });
+    // UI-8 / AL-4: real frames kitbashed from free library packs in Godot ($0); the router only for an option no pack fits.
+    const library = await openLibrary((l) => this.log(l));
+    if (round !== this.round || this.closed) return;
+    const frames: StyleFrameProvider = library
+      ? new KitbashStyleFrames({ catalog: library, gameDir: result.gameDir, godot: this.deps.godot ?? process.env.GODOT ?? process.env.BP_GODOT, fallback: generated, urlFor: frameUrl, log: (l) => this.log(l) })
+      : generated;
     const realize = new RealizeSession({
       link: this.link,
       gameDir: result.gameDir,

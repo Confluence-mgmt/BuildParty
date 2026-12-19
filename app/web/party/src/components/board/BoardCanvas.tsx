@@ -10,7 +10,7 @@ import "./board.css";
 const v = PROTOCOL_VERSION;
 type Send = (msg: ClientMessage) => void;
 
-const KIND_LABEL: Record<Card["kind"], string> = { pitch: "pitch", idea: "idea", objection: "objection", merged: "merged pitch" };
+const KIND_LABEL: Record<Card["kind"], string> = { pitch: "pitch", idea: "idea", objection: "objection", merged: "merged pitch", asset: "start from this" };
 /** A swipe this far sideways (px) picks (right) or un-picks (left) a card on a phone. */
 const SWIPE = 60;
 

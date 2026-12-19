@@ -88,6 +88,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0061d-ready-check.md](0061d-ready-check.md): 0061d: the plan ready-check (I'm in, Lock it in)
 - [0061f-landing-gallery.md](0061f-landing-gallery.md): 0061f: landing, gallery shelves, "% loved" and "friends played"
 - [0065-play-stage-save-points.md](0065-play-stage-save-points.md): 0065: play-first stage, save points and world toasts (UI-5)
+- [0068-asset-browser-kitbash-frames.md](0068-asset-browser-kitbash-frames.md): 0068: asset browser, asset cards and kitbash style frames
 - [0092-wrong-change-set.md](0092-wrong-change-set.md): 0092: the wrong-change eval set: verifier-labelled, worker-style, replayed through T-93
 - [0093-gates-replay.md](0093-gates-replay.md): 0093: gate changes are measured by a $0 replay on stored attempts
 - [0095-plan-contracts.md](0095-plan-contracts.md): 0095: the gate checks what the plan promised (contracts), not what the worker claims

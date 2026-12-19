@@ -12,7 +12,7 @@ tools. Four specialists exist:
 
 | Role | Picked for | Extra tools | Skills | Required evidence |
 |---|---|---|---|---|
-| `asset-scout` | new or different sprites, models, textures, fonts | asset `search`, `get`, `import` (T-52) | art-direction | a frame showing the asset; library credits |
+| `asset-scout` | new or different sprites, models, textures, fonts | asset `search`, `get`, `import` (T-52), `recolour` (UI-8) | art-direction | a frame showing the asset; library credits |
 | `level-designer` | layout, platforms, encounters, pacing | none | game-feel | a reachability demo across the changed stretch; a frame |
 | `audio-designer` | sound effects, music, volume, mix | asset `search`, `get`, `import` | audio-direction | a demo check on the sound node's `playing`; credits |
 | `network-programmer` | what other friends see, sync, authority, rejoin | none | multiplayer (authority ideas only) | an offline demo on the authority's node; a sync note |

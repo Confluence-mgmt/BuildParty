@@ -24,6 +24,10 @@ scratch".
 - `import(id)`: copies the asset into `assets/library/...` with Godot import
   settings and records its licence and credit line. Use the `res://` paths
   it returns. Never copy library files by hand: the credit would be lost.
+- `recolour(id, swaps)`: a recoloured copy of an imported asset (UI-8). A
+  party's "change these things" task names the colours: pass them as
+  `[{from, to}]`. PNG sprites get a palette remap, GLB/glTF models new
+  material colours. Use the `res://` path it returns where the original was.
 
 ## Checklist
 

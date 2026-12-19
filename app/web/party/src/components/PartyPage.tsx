@@ -9,6 +9,7 @@ import { useLayout, type Layout } from "../shell/useLayout";
 import { httpWorldsApi } from "../net/worlds";
 import { httpPartyLevelApi } from "../net/safety";
 import { httpCalloutsApi } from "../net/callouts";
+import { httpLibraryApi } from "../assets-browser/api";
 import { httpWorldTicket } from "../net/tickets";
 import { serveWorldTickets, useWorldBackHint } from "../lib/worldTickets";
 import { httpRemixApi } from "../net/remix";
@@ -128,6 +129,8 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
   useWorldBackHint(partyId, view.game);
   // T-21: call-outs post with the same token.
   const callouts = useMemo(() => (worldsToken ? httpCalloutsApi(partyId, worldsToken) : undefined), [partyId, worldsToken]);
+  // UI-8: the asset browser reads the free library with the same token.
+  const library = useMemo(() => (worldsToken ? httpLibraryApi(partyId, worldsToken) : undefined), [partyId, worldsToken]);
   // T-31: the host picks the party's content level (host token).
   const level = useMemo(() => (seat.hostToken ? httpPartyLevelApi(partyId, seat.hostToken) : undefined), [partyId, seat.hostToken]);
 
@@ -202,6 +205,7 @@ function Connected({ partyId, seat, connect, layout }: { partyId: string; seat: 
       inviteUrl={seat.inviteUrl}
       worlds={worlds}
       callouts={callouts}
+      library={library}
       remix={remixApi}
       level={level}
       budget={budget}

@@ -20,6 +20,8 @@ const WORLD_WORDS = /\b(world|look|style|map|level|cave|forest|city|island|art|c
 export function frameOf(card: Card): FrameId {
   if (card.kind === "pitch" || card.kind === "merged") return "idea";
   if (card.kind === "objection") return "rules";
+  // UI-8: a pinned library asset is a look: the World frame.
+  if (card.kind === "asset") return "world";
   if (card.imageUrl || card.id.startsWith("style-") || (card.links ?? []).some((l) => l.kind === "vibe" || l.kind === "image")) return "world";
   return WORLD_WORDS.test(`${card.title} ${card.oneLine}`) ? "world" : "rules";
 }

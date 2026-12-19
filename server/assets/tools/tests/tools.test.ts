@@ -162,9 +162,9 @@ test("class C (private only) is refused for a gallery, public, link or remixable
   assert.equal(ok.licenceClass, "C");
 });
 
-test("tool spec and tool object: search, get, import, credits", async () => {
+test("tool spec and tool object: search, get, import, recolour (UI-8), credits", async () => {
   const names = ASSET_TOOL_SPECS.map((s) => s.name);
-  assert.deepEqual(names, ["assets_search", "assets_get", "assets_import"]);
+  assert.deepEqual(names, ["assets_search", "assets_get", "assets_import", "assets_recolour"]);
   for (const s of ASSET_TOOL_SPECS) assert.ok(s.input_schema.required.length > 0 && s.description.length > 40);
   const tools = assetTools(await cat(), { model: null });
   const g = game();

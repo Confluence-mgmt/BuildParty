@@ -9,6 +9,8 @@ import { PartyPanel } from "./PartyPanel";
 import type { WorldsApi } from "../net/worlds";
 import type { PartyLevelApi } from "../net/safety";
 import type { CalloutsApi } from "../net/callouts";
+import type { LibraryApi } from "../assets-browser/api";
+import { AssetBrowser } from "../assets-browser/AssetBrowser";
 import { calloutIsOurs, listenForCallouts, type GameCallout } from "../lib/callout";
 import { withoutTicket } from "../lib/world";
 import { CalloutSheet } from "./CalloutSheet";
@@ -55,10 +57,12 @@ export interface PartyScreenProps {
   roomCode?: string;
   /** UI-2: the host's off/on switch for the room code. */
   roomCodeControl?: RoomCodeControl;
+  /** UI-8: the free asset library (pick a character, then change it); omitted in unit tests. */
+  library?: LibraryApi;
 }
 
 /** The lobby: Board, buddy chat and party panel; pure over the view. */
-export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds, callouts, remix, level, budget, admin, roomCode, roomCodeControl }: PartyScreenProps) {
+export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, onRetry, worlds, callouts, remix, level, budget, admin, roomCode, roomCodeControl, library }: PartyScreenProps) {
   // UI-1: a phone opens on the buddy while the group is still at the start, on the Stage after.
   // Picked once, when the Board first arrives, so a phase change never moves a friend mid-sentence.
   const [picked, setTab] = useState<ShellTab>();
@@ -193,6 +197,12 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
           <ConflictsPanel board={board} me={me} conflicts={view.session?.conflicts} send={send} />
           <CalloutsPanel board={board} callouts={view.session?.callouts} />
           <BoardPanel board={board} me={me} send={send} onChat={onChat} session={view.session} />
+          {library && (
+            <AssetBrowser
+              api={library}
+              onShowCard={(cardId) => setTimeout(() => document.querySelector(`[data-card-id="${CSS.escape(cardId)}"]`)?.scrollIntoView?.({ block: "center" }), 50)}
+            />
+          )}
         </>
         )
       }

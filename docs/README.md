@@ -22,6 +22,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 
 - [Accounts](features/accounts.md)
 - [AI workers in the party](features/ai-workers.md)
+- [Asset browser ("pick a character, then change it")](features/asset-browser.md)
 - [Assets](features/assets.md)
 - [Backups](features/backups.md)
 - [Board](features/board.md)

@@ -32,4 +32,22 @@ export const ASSET_TOOL_SPECS = [
       required: ["id"],
     },
   },
+  {
+    name: "assets_recolour",
+    description:
+      "Recolour a library asset already imported into this game (UI-8 \"change these things\"): a deterministic palette remap for PNG sprites (pixels near each 'from' colour shift to its 'to' colour, shading kept) or new material base colours for GLB/glTF models. Writes a copy next to the original with its licence; returns its res:// path to use instead.",
+    input_schema: {
+      type: "object",
+      properties: {
+        id: { type: "string" },
+        swaps: {
+          type: "array",
+          minItems: 1,
+          maxItems: 6,
+          items: { type: "object", properties: { from: { type: "string", description: "#rrggbb the asset uses now" }, to: { type: "string", description: "#rrggbb it becomes" } }, required: ["from", "to"] },
+        },
+      },
+      required: ["id", "swaps"],
+    },
+  },
 ] as const;
