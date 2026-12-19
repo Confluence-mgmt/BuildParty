@@ -1,7 +1,9 @@
-// T-46 (M5 end to end, Roblox group): two friends' lane changes on the obby
-// kit go through the RobloxAdapter gate (every check.sh step: Selene, StyLua,
-// luau-lsp, the Lune specs, the Rojo build), a broken change is refused by the
-// same gate, and the download is a real .rbxl place.
+// T-46 (M5 end to end, Roblox group): two friends' lane tasks on the obby kit
+// run through the studio harness with the Roblox gates (T-37's non-visual
+// gates over the RobloxAdapter checks: Selene, StyLua, luau-lsp, the Lune
+// specs, the Rojo build, then the code-evidence reviewer and the merge), a
+// broken change is stopped at the build gate and never merged, and the
+// download is a real .rbxl place.
 //
 // Runs on the real tools only (BP_ENGINE_RUNTIME=roblox, the `roblox` CI job,
 // `make roblox-test`); elsewhere it skips. The lane changes are scripted (dry,
@@ -14,6 +16,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
+import { FakeJudge, FakeLead, FakeWorker } from "../../harness/src/fake.ts";
+import { runHarness } from "../../harness/src/harness.ts";
+import { nonVisualGates, RemoteTrustReviewer } from "../../gates/src/nonvisual.ts";
 import { engineFor } from "../registry.ts";
 import { robloxEngine } from "./adapter.ts";
 
@@ -23,12 +28,11 @@ after(() => rmSync(tmp, { recursive: true, force: true }));
 
 const CONFIG = "src/shared/Config.luau";
 
-/** A lane's change: one edit of the obby's Config.luau (the kit's "Where to add features"). */
-function edit(game: string, from: string, to: string): void {
-  const f = join(game, CONFIG);
-  const before = readFileSync(f, "utf8");
+/** A lane's change: Config.luau with one edit (the kit's "Where to add features"), as the worker writes it. */
+function edit(game: string, from: string, to: string): string {
+  const before = readFileSync(join(game, CONFIG), "utf8");
   assert.ok(before.includes(from), `Config.luau has ${JSON.stringify(from)}`);
-  writeFileSync(f, before.replace(from, to));
+  return before.replace(from, to);
 }
 
 const LAST_STAGE = "\t{ position = Vector3.new(0, 7, -61), size = Vector3.new(12, 1, 12) },\n";
@@ -43,7 +47,7 @@ const brokenStage = (g: string) =>
   edit(g, "\t{ position = Vector3.new(0, 8, -75), size = Vector3.new(12, 1, 12) },\n", "\t{ position = Vector3.new(0, 8, -75), size = Vector3.new(12, 1, 12) },\n\t{ position = Vector3.new(0, 9, -114), size = Vector3.new(12, 1, 12) },\n");
 
 describe("T-46 Roblox group: obby kit, two lanes through the RobloxAdapter gate, .rbxl download", { skip: runtime ? false : "needs the Roblox tools (BP_ENGINE_RUNTIME=roblox)" }, () => {
-  const game = join(tmp, "sky-steps");
+  const game = join(tmp, "games", "sky-steps");
   // Unisolated like the adapter's own runtime tests: CI runners have no sandbox for check.sh (T-35).
   const adapter = robloxEngine({ allowUnisolated: true });
 
@@ -64,26 +68,48 @@ describe("T-46 Roblox group: obby kit, two lanes through the RobloxAdapter gate,
     assert.ok(r.ok, `the kit as copied passes every step:\n${r.logTail ?? ""}`);
   });
 
-  it("lane 1 (Ana: a new finish pad) passes the gate", async () => {
-    anaStage(game);
-    const r = await adapter.build(game, join(tmp, "gate-1"));
-    assert.ok(r.ok, `Ana's change passes:\n${r.logTail ?? ""}`);
+  /** One lane task through the harness: a scripted worker (no model) writes the change, the Roblox gates judge it. */
+  const lane = async (n: string, task: string, text: string) => {
+    const checks = adapter.checks({ allowUnisolated: true });
+    const reviewer = new RemoteTrustReviewer();
+    const worker = new FakeWorker([(t) => t.write(CONFIG, text)]);
+    const r = await runHarness(
+      { gameDir: game, task, acceptance: [task], artifactsDir: join(tmp, `out-${n}`), workRoot: join(tmp, `work-${n}`), maxAttempts: 1 },
+      { lead: new FakeLead(), worker, judge: new FakeJudge(), checks, gates: nonVisualGates(checks, { reviewer, engineLabel: adapter.label }) },
+    );
+    return { r, gates: r.attempts[0].gates!.map((x) => `${x.gate}:${x.skipped ? "skip" : x.ok}`) };
+  };
+
+  it("lane 1 (Ana: a new finish pad) passes every Roblox gate and merges", async () => {
+    const { r, gates } = await lane("ana", "add a finish pad past the last one", anaStage(game));
+    assert.equal(r.status, "passed", r.failureReport);
+    assert.equal(r.merged, true);
+    assert.deepEqual(gates, ["build:true", "playtest:skip", "reviewer:true", "merge:true"]);
+    assert.ok(readFileSync(join(game, CONFIG), "utf8").includes("Vector3.new(0, 8, -75)"), "merged into the game");
   });
 
-  it("lane 2 (Ben: a hazard on the new pad) passes the gate", async () => {
-    benHazard(game);
-    const r = await adapter.build(game, join(tmp, "gate-2"));
-    assert.ok(r.ok, `Ben's change passes:\n${r.logTail ?? ""}`);
+  it("lane 2 (Ben: a hazard on the new pad) passes every Roblox gate and merges", async () => {
+    const { r, gates } = await lane("ben", "add a hazard block on the finish pad", benHazard(game));
+    assert.equal(r.status, "passed", r.failureReport);
+    assert.equal(r.merged, true);
+    assert.deepEqual(gates, ["build:true", "playtest:skip", "reviewer:true", "merge:true"]);
   });
 
-  it("a broken change (a jump out of reach) is refused by the same gate, at the test step", async () => {
+  it("a broken change (a jump out of reach) stops at the build gate and is not merged", async () => {
     const good = readFileSync(join(game, CONFIG), "utf8");
-    brokenStage(game);
-    const r = await adapter.build(game, join(tmp, "gate-broken"));
-    writeFileSync(join(game, CONFIG), good);
-    assert.equal(r.ok, false, "the gate refuses a course that cannot be finished");
-    const failed = (r.steps ?? []).filter((s: { ok: boolean }) => !s.ok).map((s: { name: string }) => s.name);
-    assert.ok(failed.includes("roblox-test"), `the Lune specs catch it (failed: ${failed.join(", ")})`);
+    const { r } = await lane("broken", "add another pad further on", brokenStage(game));
+    assert.equal(r.status, "failed");
+    assert.equal(r.merged, false);
+    assert.equal(r.failedGate, "build", r.failureReport);
+    assert.equal(readFileSync(join(game, CONFIG), "utf8"), good, "the game is unchanged");
+    // The same refusal from the adapter's own full check, at the Lune specs.
+    writeFileSync(join(tmp, "broken-config.luau"), brokenStage(game));
+    const copy = join(tmp, "broken-copy");
+    await adapter.newGame(undefined, copy, { standIn: game });
+    writeFileSync(join(copy, CONFIG), readFileSync(join(tmp, "broken-config.luau"), "utf8"));
+    const direct = await adapter.build(copy, join(tmp, "gate-broken"));
+    assert.equal(direct.ok, false);
+    assert.ok(direct.steps.filter((x) => !x.ok).some((x) => x.name === "roblox-test"), JSON.stringify(direct.steps));
   });
 
   it("the download is a real .rbxl place with both lanes in it", async () => {

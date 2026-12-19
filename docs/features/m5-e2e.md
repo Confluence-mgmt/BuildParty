@@ -9,7 +9,7 @@ test (T-46) and runs in `ci` on every heavy change.
 
 | Part | Where | What it checks |
 |---|---|---|
-| Roblox group | `server/engines/roblox/m5-group.test.ts`, `roblox` CI job (`make roblox-test`) | A game from the obby kit (plan engine `roblox`); Ana's lane (a new finish pad) and Ben's lane (a hazard on it) each pass the RobloxAdapter gate (Selene, StyLua, luau-lsp, Lune specs, Rojo build); a jump out of reach is refused at the test step; the `.rbxl` download opens in Lune's `roblox` library with both changes and without the refused one |
+| Roblox group | `server/engines/roblox/m5-group.test.ts`, `roblox` CI job (`make roblox-test`) | A game from the obby kit (plan engine `roblox`); Ana's lane task (a new finish pad) and Ben's (a hazard on it) each run through the studio harness with T-37's Roblox gates (build = Selene, StyLua, luau-lsp, Lune specs, Rojo build; playtest skipped; code-evidence reviewer; merge) and merge; a jump out of reach stops at the build gate, is not merged, and the adapter's own check names the Lune specs; the `.rbxl` download opens in Lune's `roblox` library with both changes and without the refused one |
 | Godot group | `app/web/tests/m5-e2e/m5.e2e.spec.ts`, `m5-e2e` CI job (`make m5-e2e`) | The host saves her stuff (passkey) and publishes the platformer game; the game page shows "Desktop download"; logged out, the Windows, Linux and macOS zips build with real Godot and download; the published project's export zip goes through the desktop exporter to a dry SteamPipe layout (Preview, placeholder ids, the game's own name) and `upload.sh` says SKIP |
 | Onboarding | same | Landing to lobby in exactly 2 counted taps on a phone; a friend joins from the invite link |
 | Metrics | same | `/metrics` is 401 without `METRICS_TOKEN`; with it, 2 parties, 3 members, the desktop route's requests, uptime |
@@ -60,11 +60,11 @@ desktop exports); the Roblox group about 20 s.
 
 - **Pending until their tasks land** (each turns into a real check then):
   picking Roblox in realize and the gallery's engine label and remix
-  keeping the engine (T-38, T-37); `ops preflight` (T-44). The Roblox
+  keeping the engine (T-38); `ops preflight` (T-44). The Roblox
   group's lane changes are scripted, like the M3/M4 e2es' lane agent.
-- The Roblox gate runs unisolated, as the adapter's own runtime tests do:
-  on a machine with user namespaces the worker jail does not show
-  `tools/roblox` yet (T-37's PR 101 adds those read-only binds).
+- The Roblox checks allow an unisolated fallback, as T-35's and T-37's
+  runtime tests do (CI runners have no unprivileged namespaces); where the
+  jail exists they run in it (T-37 binds `tools/roblox` read-only).
 - The injected error is a process-level crash; route errors are covered by
   `make obs-test`.
 - The desktop builds are checked as zips (signature, size, the Linux
