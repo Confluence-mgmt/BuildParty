@@ -17,8 +17,9 @@ schema changes that are safe to deploy unattended.
   Never edit or renumber a shipped migration; add the next number.
 - **Migration 1 is the baseline** (`ensureSchema` in `db.ts`, the old
   constructor code, idempotent), so every database from before T-44 is
-  adopted without a special path. `Store` still calls `ensureSchema` so
-  tests and tools that open a store directly keep working.
+  adopted without a special path. `Store` calls `ensureSchema` only on a
+  database with no `schema_migrations` table (tests, tools, `:memory:`), so
+  it can never undo a later migration.
 - **The lock is SQLite's own**: the whole run is one `BEGIN EXCLUSIVE`
   transaction with `busy_timeout = MIGRATION_LOCK_TIMEOUT_MS` (15 s). A
   second process waits, then refuses (`locked`). No lock file to go stale.

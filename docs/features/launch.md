@@ -28,11 +28,14 @@ deploys until `FLY_API_TOKEN` exists.
   databases from before T-44 are adopted.
 - **Health gates traffic**: Fly's `[[http_service.checks]]` on `/health` and
   `[deploy] strategy = "rolling"`, `wait_timeout = "5m"`. `server.drain()`
-  makes `/health` answer 503 `{"ok":false,"draining":true}`.
+  makes `/health` answer 503 `{"ok":false,"draining":true}`; shutdown keeps
+  the listener open 2 s after that, for probes already on their way (Fly
+  itself stops routing on the kill signal).
 - **Shutdown** (`server/app/src/shutdown.ts`): SIGTERM, then drain, close the
   party server (each game server saves its world and quits), close the world
   store, final backup with what is left of 27 s (at least 1 s), even when an
-  earlier step failed; `kill_timeout = 30`.
+  earlier step failed or hung (the closing steps time out 5 s before the
+  deadline); `kill_timeout = 30`.
 - **Preflight** (`server/app/src/preflight.ts`, run as `deploy/ops preflight
   [--base <url>] [--strict] [--json]`): PUBLIC_URL (https origin, or
   localhost), TRUSTED_PROXY (needed behind https), data folder writable,
@@ -40,7 +43,9 @@ deploys until `FLY_API_TOKEN` exists.
   trip, admin account, Anthropic key, the five legal pages (files in
   `docs/legal` and served at `/legal/<page>`), `/metrics` refusing anonymous
   requests (and opening with `METRICS_TOKEN` when set), `/health`. FAIL exits
-  1; SKIP means "off until Mike's key"; `--strict` fails on a SKIP.
+  1; SKIP means "off until Mike's key"; `--strict` fails on a SKIP. Started
+  as root (`flyctl ssh console`), `deploy/ops` switches to the `node` user
+  first, like the entrypoint, and the probe removes the folders it made.
 - **CI**: the `image` job (`deploy/ci-image.sh`) runs `ops preflight` inside
   the compose stack after the smoke; it passes with three SKIPs (admin,
   Anthropic key, R2).
@@ -69,6 +74,9 @@ deploys until `FLY_API_TOKEN` exists.
   ([deploy.md](../deploy.md#staging-and-production-t-44)).
 - Migrations cover the party store's database. The world index (`server/worlds`)
   keeps its own `CREATE TABLE IF NOT EXISTS` schema.
+- `setup-flyctl@master` is unpinned in `staging-smoke.yml`, as in
+  `deploy-app.yml`; the staging token is app-scoped to limit the damage
+  ([deploy.md](../deploy.md#flyio-automatic-needs-one-secret)).
 - Preflight's legal check sees that the pages exist and are served, not
   that a lawyer read them.
 - The staging smoke runs only the party spec, not the gallery and remix

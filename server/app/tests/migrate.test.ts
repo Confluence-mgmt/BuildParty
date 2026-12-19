@@ -80,11 +80,7 @@ test("a held lock refuses after its timeout instead of migrating alongside", () 
   assert.deepEqual(migrateFile(path).applied, []);
 });
 
-test("boot refuses to start on a failed migration (exit code 1, nothing listens)", async () => {
-  const path = tmpDb();
-  const db = new Database(path);
-  migrate(db, [...MIGRATIONS, { id: latest + 1, name: "from the future", up: () => {} }]);
-  db.close();
+async function bootExit(path: string): Promise<{ code: number | null; out: string }> {
   const child = spawn(process.execPath, ["--import", "tsx", "src/main.ts"], {
     cwd: appDir,
     env: { ...process.env, PORT: "0", HOST: "127.0.0.1", DATABASE_PATH: path, BACKUP_EVERY_MINUTES: "0" },
@@ -94,7 +90,42 @@ test("boot refuses to start on a failed migration (exit code 1, nothing listens)
   child.stdout!.on("data", (d) => (out += d));
   child.stderr!.on("data", (d) => (out += d));
   const code = await new Promise<number | null>((r) => child.on("exit", (c) => r(c)));
+  return { code, out };
+}
+
+test("boot refuses to start on a failed migration (exit code 1, nothing listens)", async () => {
+  // member_tokens as a view: migration 1's ALTER TABLE fails.
+  const path = tmpDb();
+  const db = new Database(path);
+  db.exec("CREATE VIEW member_tokens AS SELECT 1 AS token_hash");
+  db.close();
+  const { code, out } = await bootExit(path);
   assert.equal(code, 1, out);
-  assert.match(out, /refusing to start/);
+  assert.match(out, /refusing to start: migration 1 .* failed/);
   assert.doesNotMatch(out, /party server on/);
+  const after = new Database(path);
+  assert.equal(schemaVersion(after), 0, "nothing recorded");
+  after.close();
+});
+
+test("boot refuses to start on a database newer than the code", async () => {
+  const path = tmpDb();
+  const db = new Database(path);
+  migrate(db, [...MIGRATIONS, { id: latest + 1, name: "from the future", up: () => {} }]);
+  db.close();
+  const { code, out } = await bootExit(path);
+  assert.equal(code, 1, out);
+  assert.match(out, /refusing to start: the database is at migration/);
+  assert.doesNotMatch(out, /party server on/);
+});
+
+test("a migrated database is left to its migrations when a Store opens it", () => {
+  const path = tmpDb();
+  const db = new Database(path);
+  migrate(db, [...MIGRATIONS, { id: latest + 1, name: "drop buddy_memory", up: (d) => d.exec("DROP TABLE buddy_memory") }]);
+  db.close();
+  new Store(path).close();
+  const check = new Database(path);
+  assert.equal(check.prepare("SELECT 1 FROM sqlite_master WHERE name = 'buddy_memory'").get(), undefined, "the baseline did not re-create it");
+  check.close();
 });

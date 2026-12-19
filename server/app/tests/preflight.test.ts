@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,6 +46,8 @@ test("a keyless local stack passes, skipping only the items that need keys", asy
       assert.equal(c.status, "skip", formatReport(r));
       assert.match(c.detail, new RegExp(key));
     }
+    // The object-store probe leaves no folders on the data volume.
+    assert.equal(existsSync(join(dataDir, "objects", "preflight")), false);
     // --strict: a skip fails the run (the "go hosted" bar).
     assert.equal((await preflight({ env, base, root, strict: true })).ok, false);
     assert.match(formatReport(r), /^PASS {2}public-url/m);

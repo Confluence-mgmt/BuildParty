@@ -12,6 +12,12 @@ case "$cmd" in
   preflight)
     shift
     [ -x "$tsx" ] || { echo "ops: $tsx is missing (cd server/app && npm ci)" >&2; exit 2; }
+    # As root (flyctl ssh console logs in as root), run as the app's user, as
+    # deploy/entrypoint.sh does: root would leave root-owned files on /data
+    # and see every folder as writable.
+    if [ "$(id -u)" = "0" ] && id node >/dev/null 2>&1 && command -v setpriv >/dev/null; then
+      exec setpriv --reuid=node --regid=node --init-groups env HOME=/home/node "$tsx" "$root/server/app/src/preflight.ts" "$@"
+    fi
     exec "$tsx" "$root/server/app/src/preflight.ts" "$@"
     ;;
   *)

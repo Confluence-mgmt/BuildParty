@@ -205,8 +205,11 @@ export class Store {
     this.sqlite = new Database(path);
     this.sqlite.pragma("journal_mode = WAL");
     this.sqlite.pragma("synchronous = NORMAL");
-    // T-44: boot runs this as migration 1 first (migrate.ts); kept here, idempotent, for tests and tools that open a Store directly.
-    ensureSchema(this.sqlite);
+    // T-44: boot runs this as migration 1 first (migrate.ts). A Store opened on a
+    // database that never migrated (tests, tools, :memory:) makes the baseline itself;
+    // a migrated one is left to its migrations, so a later one is never undone here.
+    const migrated = this.sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").get();
+    if (!migrated) ensureSchema(this.sqlite);
     this.db = drizzle(this.sqlite);
     this.ticketKey = ticketKey(this.sqlite);
     this.tickets = new Tickets(this.ticketKey, now, worldSigningKey(this.sqlite));

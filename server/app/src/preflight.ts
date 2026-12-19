@@ -105,19 +105,25 @@ export async function preflight(opts: PreflightOptions): Promise<Report> {
 
   // ObjectStore (T-28): a real round trip, R2 or the local folder.
   let probeDir: string | undefined;
+  let cleanupLocal = () => {};
   try {
     const localDir = existsSync(dataDir) ? join(dataDir, "objects") : (probeDir = mkdtempSync(join("/tmp", "bp-preflight-")));
+    const hadLocalDir = existsSync(localDir);
+    cleanupLocal = () => { if (!hadLocalDir && !r2) rmSync(localDir, { recursive: true, force: true }); };
     const store = objectStoreFromEnv(env as NodeJS.ProcessEnv, localDir);
     const key = `preflight/${randomBytes(6).toString("hex")}`;
     const body = Buffer.from("preflight");
     await store.put(key, body);
     const back = await store.get(key);
     await store.delete(key);
+    // Leave nothing behind on the data volume (the local store makes folders for a key).
+    if (!r2) rmSync(join(localDir, "preflight"), { recursive: true, force: true });
     if (back && back.equals(body)) checks.push(pass("object-store", `${store.describe}: put, get, delete ok${r2 ? "" : " (R2 off until its keys exist)"}`));
     else checks.push(fail("object-store", `${store.describe}: read back a different object`));
   } catch (e) {
     checks.push(fail("object-store", `not reachable: ${(e as Error).message}`));
   } finally {
+    cleanupLocal();
     if (probeDir) rmSync(probeDir, { recursive: true, force: true });
   }
 
