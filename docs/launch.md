@@ -5,6 +5,9 @@ T-44 owns this page except the "Needs Mike" section.
 Paused Dec 18 (Mike's plan usage); resume from
 [handoff/2026-12-18-resume.md](handoff/2026-12-18-resume.md).
 
+M5 is proven end to end, dry, by [features/m5-e2e.md](features/m5-e2e.md)
+(T-46, CI job `m5-e2e`): what is left before an alpha is this page.
+
 ## Needs Mike
 
 Mike is always away: work never waits on these. Park new Mike-only items

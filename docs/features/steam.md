@@ -27,7 +27,14 @@ then every Steam step is a dry run and the upload step says SKIP.
   - `out/desktop.json`: title, version, Godot version, files with sizes and
     SHA-256, `signed: false`.
   CLI: `node --import tsx godot/export-desktop/cli.ts <game> <out>` in
-  `server/engines`.
+  `server/engines` (`--title <name>` to name the game).
+  - **The game's name** (T-46): the builds, `desktop.json` and the
+    SteamPipe `Desc` carry the game's own name: the `title` option, else the
+    first top-level heading (`# Title`) of the game's GameSoul.md (`.buildparty/` in a party
+    game, `recipe/` in a project export; a regular file, never a link), else
+    project.godot's `config/name`. A party game's project.godot keeps its
+    kit's name ("BuildParty kit: platformer"), so the export's copy gets the
+    game's name written into `config/name` (window title).
 - **SteamPipe layout** (`tools/steam/steampipe.mjs layout --builds <out>
   --out <dir>`): `content/<platform>/`, `scripts/app_build.vdf`,
   `scripts/depot_build_<platform>.vdf`, `output/`, `layout.json`. Dry by

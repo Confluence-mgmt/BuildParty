@@ -764,6 +764,70 @@ jobs:
               await github.rest.issues.createComment({ owner, repo, issue_number, body });
             }
 
+  # T-46 (M5 done, dry, $0): the Godot group publishes and ships for desktop
+  # and Steam (real Godot desktop exports, SteamPipe layout, upload skipped),
+  # then the pre-launch checks in one session: 2-tap onboarding on a phone,
+  # /metrics, an injected error at a mock Sentry, legal pages, rate limits,
+  # a backup mid-session with wipe and restore, ops preflight (T-44). The
+  # Roblox group runs in the roblox job (server/engines/roblox/m5-group.test.ts).
+  m5-e2e:
+    name: m5-e2e
+    needs: [docs, lint, games]
+    if: needs.games.outputs.heavy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('app/web/package-lock.json', 'tests/mp/package-lock.json') }}
+          restore-keys: playwright-${{ runner.os }}-
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/godot
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-desktop-templates-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      - run: make m5-e2e
+      - name: M5 e2e steps in the job summary
+        if: always()
+        run: |
+          f=app/web/test-results/m5-e2e/results.json
+          [ -f "$f" ] || exit 0
+          python3 - "$f" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          print("### M5 e2e (dry): steps\n")
+          print("| Step | Result |")
+          print("|---|---|")
+          for r in json.load(open(sys.argv[1])):
+              extra = f" ({r['detail']})" if r.get("detail") else ""
+              print(f"| {r['step']} | {r['status']}{extra} |")
+          PY
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m5-e2e
+          path: |
+            app/web/test-results/m5-e2e/screens/
+            app/web/test-results/m5-e2e/videos/
+            app/web/test-results/m5-e2e/results.json
+            app/web/test-results/m5-e2e/server.log
+            app/web/test-results/m5-e2e/metrics.txt
+            app/web/test-results/m5-e2e/sentry-envelope.txt
+            app/web/test-results/m5-e2e/app_build.vdf
+            app/web/test-results/m5-e2e/preflight.json
+          if-no-files-found: warn
+
   # T-54: the worker eval suite's hidden verifiers, dry (no models): each must
   # pass on its task's reference solution and fail on the base game.
   worker-eval:
@@ -814,7 +878,7 @@ jobs:
     name: ci
     if: always()
     # yamllint disable-line rule:line-length
-    needs: [docs, lint, test, persona, games, godot-import, godot-test, web-export, screenshot, roblox, desktop-export, check-local, image, party-e2e, world-e2e, remix-e2e, worker-eval]
+    needs: [docs, lint, test, persona, games, godot-import, godot-test, web-export, screenshot, roblox, desktop-export, check-local, image, party-e2e, world-e2e, remix-e2e, m5-e2e, worker-eval]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

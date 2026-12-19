@@ -59,7 +59,7 @@ export interface DesktopManifest {
   format: 1;
   /** The game's id (file names are made from it). */
   slug: string;
-  /** The game's name from project.godot. */
+  /** The game's name: the `title` option, else its GameSoul.md title, else project.godot's config/name (T-46). */
   title: string;
   /** The version the caller named (a tag or commit), if any. */
   version?: string;
@@ -74,6 +74,12 @@ export interface DesktopExportOptions {
   /** The game's id; default the folder's name. */
   slug?: string;
   version?: string;
+  /**
+   * The game's name in the builds (window title, manifest, SteamPipe Desc). Default: the
+   * game's GameSoul.md title (`.buildparty/` or an export's `recipe/`), else project.godot's
+   * config/name (a kit copy's is the kit's own name, T-46).
+   */
+  title?: string;
   /** Per platform. Default 300 s. */
   timeoutMs?: number;
   logFile?: string;
@@ -202,6 +208,51 @@ export function projectTitle(projectGodot: string, fallback: string): string {
   return fallback;
 }
 
+/** A title as builds carry it: no control characters, at most 120 characters (code points, never half an emoji). */
+export function cleanTitle(raw: string): string {
+  return Array.from(raw.replace(/[\u0000-\u001f\u007f]/g, "").trim()).slice(0, 120).join("").replace(/\p{Cs}/gu, "").trim();
+}
+
+/**
+ * The first `# ` heading of the game's GameSoul.md, if any (T-46). Only a regular file reached
+ * through real folders: neither the file nor `.buildparty/` / `recipe/` may be a link. The
+ * exporter calls it on its own scratch copy, after the link refusal and the file list.
+ */
+export function gameSoulTitle(gameDir: string): string | undefined {
+  for (const rel of [".buildparty/GameSoul.md", "recipe/GameSoul.md"]) {
+    const dir = lstatSync(join(gameDir, dirname(rel)), { throwIfNoEntry: false });
+    if (!dir?.isDirectory()) continue;
+    const f = join(gameDir, rel);
+    const st = lstatSync(f, { throwIfNoEntry: false });
+    if (!st?.isFile() || st.size > 256 * 1024) continue;
+    const m = /^#[ \t]+(.+)$/m.exec(readFileSync(f, "utf8"));
+    const t = m?.[1] ? cleanTitle(m[1]) : "";
+    if (t) return t;
+  }
+  return undefined;
+}
+
+/** project.godot with application/config/name set to `title` (added to [application] when missing). */
+export function withProjectTitle(projectGodot: string, title: string): string {
+  const value = `config/name=${JSON.stringify(title)}`;
+  const lines = projectGodot.split(/\r?\n/);
+  let section = "";
+  let appAt = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const head = /^\s*\[([^\]]+)\]\s*$/.exec(lines[i]!);
+    if (head) {
+      section = head[1]!.trim();
+      if (section === "application") appAt = i;
+    } else if (section === "application" && /^\s*config\/name\s*=/.test(lines[i]!)) {
+      lines[i] = value;
+      return lines.join("\n");
+    }
+  }
+  if (appAt >= 0) lines.splice(appAt + 1, 0, value);
+  else lines.push("", "[application]", "", value);
+  return lines.join("\n");
+}
+
 /**
  * Exports `gameDir` for desktop into `out` (see the file comment). Scratch
  * folders sit next to `out` with a leading dot, like the Web export.
@@ -246,8 +297,13 @@ export async function exportDesktop(godot: string, gameDir: string, out: string,
     writeFileSync(presets, serverDesktopPresets(slug, platforms), { flag: "wx" });
     const projectFile = join(src, "project.godot");
     const projectText = readFileSync(projectFile, "utf8");
-    const title = projectTitle(projectText, slug);
-    if (platforms.includes("macos")) writeFileSync(projectFile, enableEtc2Astc(projectText));
+    // T-46: the game's own name, not the kit's (a party game's project.godot keeps the kit's config/name).
+    // From the scratch copy: links were refused and only the version's files were copied.
+    const asked = cleanTitle(o.title ?? "") || gameSoulTitle(src);
+    const title = asked ?? projectTitle(projectText, slug);
+    let text = asked && asked !== projectTitle(projectText, "") ? withProjectTitle(projectText, asked) : projectText;
+    if (platforms.includes("macos")) text = enableEtc2Astc(text);
+    if (text !== projectText) writeFileSync(projectFile, text);
     if (steam.on && "dir" in steam) cpSync(steam.dir, join(src, "addons", "godotsteam"), { recursive: true });
 
     mkdirSync(join(scratch, "home"), { recursive: true });
