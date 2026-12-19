@@ -3517,9 +3517,22 @@ runs the same 10 scenarios with every fix.
 | 7 | platformer | jumps much higher vs a bit lower (clash) | **pass** | 3 of 3, $1.18, 7.2 min | 5.0; 5.0 | $1.58 | - (13.6 min) |
 | 8 | arena | hero blue; game less hard | **pass** | 3 of 3, $1.22, 10.4 min | 3.8; 4.3 | $2.03 | - (21.5 min) |
 | 9 | open-world | exploring more exciting; hero walks faster | fail (runner capacity) | 3 of 3, $1.63, 20.7 min | - | $1.63 | test harness: browsers at lowest CPU priority (tried after runs 3 and 6) starved the clients instead: the third friend joined after 71 s and a screenshot timed out at 60 s before any request. Reverted. Open-world on this runner is 0 of 3: the game builds and friends join every time, but 3 software-rendered 3D clients and the studio do not fit on 4 cores. |
+| 10 | platformer | score counter; big coin worth 5 | **pass** | 3 of 3, $1.19, 8.0 min | 2.8; 2.9 | $1.66 | - (15.2 min) |
+
+**Series 3 result: 7 of 10 (done bar met).** Platformer 4 of 4 and arena 3 of 3
+passed, with idea to first playable in 6 to 15 min and each friend's request
+live in 2 to 8 min. Product failures: none. Harness failures: all 3 were
+open-world (runs 3, 6 and 9), and in each one the game built and the friends
+joined. The 4-core CI runner cannot fit 3 software-rendered 3D clients next to
+the studio. With video off (run 6) the workers still ran out of time, and with
+the browsers at the lowest CPU priority (run 9, reverted) the clients starved
+instead. Also fixed in series 3: temp-folder cleanup no longer fails a passed run.
+Series 3 spend: $22.71 (3 estimated), about $201 overall.
 
 ### Next
 
+- Open-world party runs need a bigger runner (8 cores) or clients off the
+  runner. Real friends run their own devices, so this is a test-capacity limit.
 - Real Director, Producer and buddy models in a party run (the chat and the
   planner are still fake models here, so "idea to plan" is rule-based).
 
