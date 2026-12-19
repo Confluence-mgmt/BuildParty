@@ -128,7 +128,7 @@ async function startServer(): Promise<void> {
       // T-47: the live variant's worker lines go straight to the job log.
       if (LIVE && WORKER_LINE.test(line)) console.log(line);
       // T-94: what the party did with a request or the build, in the job log too (the artifact can be hard to reach).
-      else if (RUN && /call-out|change request|realize|build|park|paused|usage|sprint|startPhase|mergequeue|rejected|refused|conflict/i.test(line) && !/"route":/.test(line)) console.log(`[server] ${line.slice(0, 400)}`);
+      else if (RUN && ((/call-out|change request|realize|build|park|paused|usage|sprint|startPhase|mergequeue|rejected|refused|conflict|crash|signal|SCRIPT ERROR|ERROR:|livereload|reload/i.test(line) && !/"route":/.test(line)) || /"route":"\/patches\//.test(line) || /"stream":"stderr"/.test(line))) console.log(`[server] ${line.slice(0, 400)}`);
     }
   };
   child.stdout!.on("data", keep);
