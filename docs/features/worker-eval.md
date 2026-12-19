@@ -63,6 +63,26 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   recall next to the classic reviewer's; the spend row and
   `rejudge-*.json` carry both. Sweeps from before PR 97 have no such
   bundles.
+- **Gate replay** (T-93, `make gates-replay RUN=<dir>` or `SWEEP=<run id>`,
+  or the manual workflow `.github/workflows/gates-replay.yml`, $0): the
+  acceptance test for any gate change. Since T-93 every sweep stores each
+  attempt's copy as `harness/attempt-n/bundle/copy.patch` (a binary patch
+  against the start game, a few KB), `copy.json` (tree hashes) and
+  `gate-input.json` (the exact gate question). The replay rebuilds each
+  gated attempt, proves the rebuild by hash, runs the current gates (real
+  Godot build and playtest, then the code-first verdict with an offline
+  judge: no model, no API key in the process or workflow), and prints gates
+  precision / recall against the verifier labels before and now, the
+  attempts whose verdict flipped, and with `REPEAT=n` the flaky attempts and
+  pass^n. `JUDGE=stored` (default) answers the model's part with the
+  sweep's own reviewer verdict, `pass` / `fail` give bounds. Sweeps run the
+  classic reviewer, so the default (code-first) replay swaps that step;
+  `REVIEWER=classic` reproduces the sweep on an unchanged branch (the
+  baseline to compare a gate change with). Patches are made with git's
+  config ignored and checked by a rebuild at sweep time. Output: `replay.json` and `summary.md`
+  (also the job summary and log). Bar for a gate change: recall up,
+  precision at least 95%. Sweeps from before T-93 have no copies and are
+  refused. Decision: [0093](../decisions/0093-gates-replay.md).
 - `tools/worker-eval/src/engine.ts` is the only file that imports the
   harness, gates and engine adapter: build checks and the playtester come
   from `server/engines` (T-34) with the studio's quick build gate (import
@@ -79,6 +99,16 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   judge, $0): the code-first re-judge finds gates bundles, rejects a neon
   frame without a model call, skips sweeps without gates bundles, and
   leaves unloadable bundles and judge failures out of the agreement.
+- `tools/worker-eval/tests/replay.test.ts` (T-93, $0): a patch rebuilds the
+  exact tree (edits, binary adds, deletes; caches left out), a changed start
+  game is reported stale, the sweep records the gate input, the replay
+  removes the API key and re-gates the rebuilt copy, and its numbers equal
+  `sweepMetrics` on unchanged verdicts. `tests/test_gates_replay.py`: the
+  workflow is manual, has no secrets and a read-only token.
+- A real replay on a hand-made sweep (no GUT needed: the brario tasks):
+  build `build/worker-eval/<dir>` with copies via `saveCopies`, then
+  `node bin/worker-eval.mjs replay --run <dir> --repeat 2` (about 4 s an
+  attempt run on 4 cores).
 - One task: `cd tools/worker-eval && node bin/worker-eval.mjs validate --tasks plat-dash`.
 - Write a task: see `evals/worker/README.md`.
 
@@ -96,6 +126,13 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   differences under about 10 points as noise.
 - The arena and open-world verifiers check simulation state, not pixels; UI
   and asset tasks check the label text and texture path.
+
+- Gate replay: the start game comes from the current checkout; if a kit,
+  eval file or task setup changed since the sweep, its attempts are
+  reported stale (run the replay workflow on the sweep's commit). Godot runs
+  are not bit-identical, so read single flips with `REPEAT=2`. The model's
+  part of the verdict is the sweep's stored answer, so a replay measures
+  code gates exactly and the reviewer only as it was.
 
 ## Borrowed from
 
@@ -122,3 +159,7 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
 - **CodeMonkeys** ([arXiv 2501.14723](https://arxiv.org/html/2501.14723v1)):
   measure selection (which attempt to accept) apart from generation. Kept as
   the split between Solved and pass@1.
+- **Anthropic, demystifying evals for AI agents**
+  ([post](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)):
+  keep transcripts and outcomes so graders can be re-run and checked against
+  them. Kept as the stored attempt copies and the $0 gate replay (T-93).

@@ -66,6 +66,9 @@ export class RecordingGates implements GateRunner {
     const dir = bundleDirOf(input.outDir);
     mkdirSync(dir, { recursive: true });
     this.reviewer.bundleDir = dir;
+    // T-93: the exact gate input, so `worker-eval replay` can re-gate this attempt for $0.
+    const { task, taskId, mechanic, acceptance } = input;
+    writeFileSync(join(dir, "gate-input.json"), JSON.stringify({ task, taskId, mechanic, acceptance }, null, 2) + "\n");
     const report = await this.inner.run(input);
     writeFileSync(join(dir, "gate-report.json"), JSON.stringify(report, null, 2) + "\n");
     return report;
@@ -89,15 +92,26 @@ export interface EngineOptions {
   allowUnisolated?: boolean;
 }
 
-/** The real studio harness with the real gates (as the party's real workers: mutant check, demos as evidence), the reviewer recorded. */
-export async function realEngine(gameDir: string, o: EngineOptions) {
+/**
+ * The eval's gates for a game: its engine's checks (prepared) and the gate
+ * pipeline. The sweep and the $0 replay (T-93, src/replay.ts) both build them
+ * here, so a replay re-runs exactly the gates a sweep would.
+ */
+export function evalGates(gameDir: string, o: EngineOptions, reviewer: Reviewer, judge?: CodeFirstJudgeT) {
   const full = o.buildMode === "check";
   const engine = engineFor(gameDir);
   if (!engine.playtester) throw new Error(`${engine.label} has no headless playtest`);
   const checks = engine.checks({ allowUnisolated: o.allowUnisolated, quick: !full });
   checks.prepare?.(gameDir, { templates: full });
+  const pipeline = new GatePipeline({ build: checks, playtest: engine.playtester(checks), reviewer, ...(judge ? { judge } : {}) }, { mutantCheck: true, demoEvidence: true });
+  return { engine, checks, pipeline };
+}
+
+/** The real studio harness with the real gates (as the party's real workers: mutant check, demos as evidence), the reviewer recorded. */
+export async function realEngine(gameDir: string, o: EngineOptions) {
   const reviewer = new RecordingReviewer(new ClaudeReviewer());
-  const gates = new RecordingGates(new GatePipeline({ build: checks, playtest: engine.playtester(checks), reviewer }, { mutantCheck: true, demoEvidence: true }), reviewer);
+  const { engine, checks, pipeline } = evalGates(gameDir, o, reviewer);
+  const gates = new RecordingGates(pipeline, reviewer);
   let worker = new ClaudeWorker();
   if (o.model || o.effort) {
     const q = await sdkQuery();
