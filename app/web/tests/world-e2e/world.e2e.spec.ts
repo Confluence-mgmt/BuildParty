@@ -20,11 +20,12 @@
 //      everyone rejoins where they stood.
 // Videos, screenshots and timings in test-results/world-e2e/.
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { partyRunMarker, roleModels } from "./party-run-marker";
+import { builtInAskBack, effectOk, hueShare, pitchKept, type Expect, type Measure } from "./strict-bar";
 import { CLICK_MARGIN_PX, critterTarget, disagreeing, everyInstanceAgrees, type ProbeCritters } from "./probe-check";
 
 const PHONE = { width: 390, height: 844 };
@@ -60,7 +61,8 @@ const want = {
 interface PartyRun {
   kit: string;
   pitches: [string, string, string];
-  requests: { who: "Ana" | "Ben" | "Cy"; text: string; kind: string }[];
+  /** T-96 (strict set): `expect` is what the world must measurably show after the request. */
+  requests: { who: "Ana" | "Ben" | "Cy"; text: string; kind: string; expect?: Expect }[];
   /** Both requests at once (two friends, one moment). */
   together?: boolean;
   /** How many friends open the world (default 3; the 3D kit runs with 2 on the shared CI runner). */
@@ -71,10 +73,15 @@ interface PartyRun {
 const MARKER = partyRunMarker(process.env.BP_PARTY_RUN || (process.env.BP_WORLD_LIVE === "1" && existsSync(resolve("tests/world-e2e/party-run.txt")) ? readFileSync(resolve("tests/world-e2e/party-run.txt"), "utf8") : ""));
 const RUN_N = MARKER.n;
 const MODELS = roleModels({ live: LIVE, marker: MARKER.models });
+// T-96: `s<n>` is the stricter set (party-runs-strict.json); T-94's ten stay as a regression set.
+const RUNS_FILE = MARKER.set === "strict" ? "party-runs-strict.json" : "party-runs.json";
+const STRICT = MARKER.set === "strict";
+/** BP_STRICT_RECORD=1: measure and record every strict check but fail none (a $0 dry check of the bar itself). */
+const STRICT_RECORD = process.env.BP_STRICT_RECORD === "1";
 const RUN: PartyRun | undefined = RUN_N
-  ? { realBuild: true, ...(JSON.parse(readFileSync(resolve("tests/world-e2e/party-runs.json"), "utf8")) as { runs: PartyRun[] }).runs[RUN_N - 1]! }
+  ? { realBuild: true, ...(JSON.parse(readFileSync(resolve(`tests/world-e2e/${RUNS_FILE}`), "utf8")) as { runs: PartyRun[] }).runs[RUN_N - 1]! }
   : undefined;
-if (RUN_N && !RUN?.kit) throw new Error(`no party run ${RUN_N} in party-runs.json`);
+if (RUN_N && !RUN?.kit) throw new Error(`no party run ${RUN_N} in ${RUNS_FILE}`);
 const SERVER_DIR = resolve("../../server/app");
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(SHOTS, { recursive: true });
@@ -110,8 +117,12 @@ async function startServer(): Promise<void> {
       // T-94: the party run's first version goes to the real workers too (live only).
       BP_WORLD_REAL_BUILD: LIVE && RUN?.realBuild ? "1" : "",
       BP_PARTY_RUN: RUN ? String(RUN_N) : "",
-      // T-94: the first version is playable once its first 3 tasks (kit, core loop, a mechanic) are in.
-      FIRST_PLAYABLE_TASKS: RUN ? "3" : "",
+      // T-96: strict runs; the dry scripted worker then makes the real edit for tweaks it knows (a $0 check of the bar's pass path).
+      BP_PARTY_SET: RUN ? MARKER.set : "",
+      // T-94: the first version is playable once its first tasks are in. T-96: 2 (kit, core loop): the strict bar now
+      // checks playability itself (each friend moves and scores), and in live-model run 3 a big third task (an upgrade
+      // screen) hit the worker wall and held back a core loop that already played.
+      FIRST_PLAYABLE_TASKS: RUN ? (STRICT ? "2" : "3") : "",
       // T-94 (from series 2 run 4): the code-first reviewer. On T-95's labelled set it rejected fewer correct
       // changes than the classic one (9 vs 11 of 15) and accepted no wrong one; the classic reviewer rejected
       // correct first-version work in 3 live runs (style nits, a demo's own number).
@@ -138,6 +149,8 @@ async function startServer(): Promise<void> {
       log.push(line);
       // T-47: the live variant's worker lines go straight to the job log.
       if (LIVE && WORKER_LINE.test(line)) console.log(line);
+      // T-96: proof the plan contracts ran (the worker child's "[contract] written/none" lines).
+      else if (RUN && /^\[contract(-writer)?\]/.test(line)) console.log(line.slice(0, 400));
       // T-94: what the party did with a request or the build, in the job log too (the artifact can be hard to reach).
       else if (RUN && ((/call-out|change request|realize|build|park|paused|usage|sprint|startPhase|mergequeue|rejected|refused|conflict|crash|signal|SCRIPT ERROR|ERROR:|livereload|reload/i.test(line) && !/"route":/.test(line)) || /"route":"\/patches\//.test(line) || /"stream":"stderr"/.test(line))) console.log(`[server] ${line.slice(0, 400)}`);
     }
@@ -276,7 +289,10 @@ async function pitch(p: Person, idea: string) {
 interface Probe {
   version: { base?: string; patches?: string[] };
   overlay: string;
-  players: Record<string, { pos: [number, number]; vel: [number, number]; coins: number; member: string }>;
+  players: Record<string, { pos: [number, number]; vel: [number, number]; coins: number; member: string; score?: number; size?: number }>;
+  /** T-96: nodes in the world by name/script token, and the moving non-hero bodies. */
+  census?: Record<string, number>;
+  others?: { count: number; mean: number };
   tuning: { player_speed?: number; jump_velocity?: number; critter_speed?: number };
   /** T-26b: each hero's and critter's own tuning; `tuning` is set only where they all agree. */
   instances?: { player_speed?: number[]; jump_velocity?: number[]; critter_speed?: number[] };
@@ -762,6 +778,8 @@ interface RequestResult {
   /** Request ("yes") to the change live in the last friend's world. */
   liveMs?: number;
   why?: string;
+  /** T-96: the measured effect against the request's `expect`. */
+  effect?: { expect: Expect; ok: boolean; saw: string };
 }
 
 /** The harness line of an asked change, found by its words. */
@@ -772,6 +790,101 @@ const samePatches = (v: Probe, atLeast: number) => {
   const mine = v.version.patches ?? [];
   return !!s && mine.length >= atLeast && mine.join() === (s.version.patches ?? []).join() && v.version.base === s.version.base && v.overlay === "";
 };
+
+// ------------------------------------------------------------------ T-96 stricter bar
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Holds `input` on p's hero for `ms`, sampling the server's view of that hero every 100 ms. */
+async function drive(p: Person, input: [number, number], ms: number): Promise<{ pos: [number, number]; vel: [number, number]; score: number }[]> {
+  const out: { pos: [number, number]; vel: [number, number]; score: number }[] = [];
+  await hold(p, input);
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const h = serverProbe()?.players[p.name];
+    if (h) out.push({ pos: h.pos, vel: h.vel, score: h.score ?? h.coins ?? 0 });
+    await sleep(100);
+  }
+  await hold(p, null);
+  return out;
+}
+
+/** One client's screen as hue shares (the probe hands over a 48x27 RGB copy when asked). */
+async function screenHues(p: Person): Promise<Record<string, number>> {
+  const ask = Date.now();
+  await p.game!.evaluate((a) => ((window as unknown as { __bpPixelAsk?: number }).__bpPixelAsk = a), ask);
+  for (let i = 0; i < 50; i++) {
+    // The probe assigns an object literal (JSON text evaluated as JS).
+    const px = await p.game!.evaluate(() => (window as unknown as { __bpPixels?: { ask: number; rgb: number[] } }).__bpPixels).catch(() => undefined);
+    if (px?.ask === ask) {
+      const rgb: [number, number, number][] = [];
+      for (let k = 0; k + 2 < px.rgb.length; k += 3) rgb.push([px.rgb[k]!, px.rgb[k + 1]!, px.rgb[k + 2]!]);
+      return hueShare(rgb);
+    }
+    await sleep(200);
+  }
+  return {};
+}
+
+/** What the stricter bar compares before and after a request: Ana's hero, the other bodies, the world, her screen. */
+async function measure(p: Person, kit: string): Promise<Measure> {
+  const speedOf = (v: [number, number]) => Math.hypot(v[0], v[1]);
+  const right = await drive(p, [1, 0], 2500);
+  await drive(p, [-1, 0], 2500);
+  const heroSpeed = Math.max(0, ...right.map((x) => (kit === "mp-platformer" ? Math.abs(x.vel[0]) : speedOf(x.vel))));
+  let heroJump = 0;
+  if (kit === "mp-platformer") {
+    await sleep(800);
+    const up = await drive(p, [0, -1], 1200);
+    heroJump = Math.max(0, ...up.map((x) => -x.vel[1]));
+    await sleep(1200);
+  }
+  const others: number[] = [];
+  for (let i = 0; i < 15; i++) {
+    const o = serverProbe()?.others;
+    if (o?.count) others.push(o.mean);
+    await sleep(200);
+  }
+  const sp = serverProbe();
+  return {
+    heroSpeed,
+    heroJump,
+    othersSpeed: others.length ? others.reduce((a, b) => a + b, 0) / others.length : 0,
+    heroSize: sp?.players[p.name]?.size ?? 0,
+    census: sp?.census ?? {},
+    hues: await screenHues(p),
+  };
+}
+
+/** "Playable" means each friend moves and scores once, not only that a hero appeared. */
+async function movesAndScores(p: Person, kit: string): Promise<{ moved: number; scored: boolean; s: number }> {
+  const t0 = Date.now();
+  const start = serverProbe()?.players[p.name];
+  const s0 = start?.score ?? start?.coins ?? 0;
+  const walk = await drive(p, [1, 0], 1500);
+  const moved = start && walk.length ? Math.hypot(walk.at(-1)!.pos[0] - start.pos[0], walk.at(-1)!.pos[1] - start.pos[1]) : 0;
+  const pattern: [number, number][][] = kit === "mp-platformer" ? [[[1, -1], [1, 0]], [[-1, -1], [-1, 0]]] : [[[1, 0], [0, 1], [-1, 0], [0, -1]]];
+  for (let round = 0; Date.now() - t0 < 75_000; round++) {
+    const steps = kit === "mp-platformer" ? pattern[Math.floor((Date.now() - t0) / 30_000) % 2]! : pattern[0]!;
+    for (const step of steps) {
+      const got = await drive(p, step, kit === "mp-platformer" ? (step[1] < 0 ? 350 : 650) : 900);
+      if (got.some((x) => x.score > s0)) return { moved: Math.round(moved), scored: true, s: Math.round((Date.now() - t0) / 1000) };
+    }
+  }
+  return { moved: Math.round(moved), scored: false, s: Math.round((Date.now() - t0) / 1000) };
+}
+
+/** The game the party built: name and pitch from its GameSoul. */
+function builtSoul(): { name: string; pitch: string } | undefined {
+  const games = join(data, "games");
+  for (const d of existsSync(games) ? readdirSync(games) : []) {
+    const f = join(games, d, ".buildparty", "GameSoul.md");
+    if (!existsSync(f)) continue;
+    const t = readFileSync(f, "utf8");
+    return { name: /^# (.+)$/m.exec(t)?.[1]?.trim() ?? "", pitch: /\*\*Pitch:\*\*\s*(.+)$/m.exec(t)?.[1]?.trim() ?? "" };
+  }
+  return undefined;
+}
 
 test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends' requests`, async ({ browser }) => {
   test.skip(!RUN, "set BP_PARTY_RUN=<n> or tests/world-e2e/party-run.txt");
@@ -799,6 +912,15 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
     r.json().then((j: typeof meter) => (meter = j), () => undefined);
   });
   const usd = () => harnessRuns().reduce((a, r) => a + ((r as { usd?: number }).usd ?? 0), 0);
+  // T-96: a strict check that fails is recorded in the result line, then fails the run (unless BP_STRICT_RECORD).
+  const misses: string[] = [];
+  const strict = (ok: boolean, what: string) => {
+    if (ok) return;
+    misses.push(what.slice(0, 300));
+    result.misses = misses;
+    console.log(`[world-e2e] STRICT MISS: ${what.slice(0, 300)}`);
+    if (!STRICT_RECORD) throw new Error(`strict bar: ${what}`);
+  };
   // T-96: with live models the party estimates a task at $1, so the plan is a "big job" that waits for the host's
   // go-ahead on the usage card (Party panel, "Yes, go ahead"), as a real host would answer it. Ana says yes to each.
   let answering = MODELS === "live";
@@ -877,6 +999,11 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
       result.kitUsed = readFileSync(join(e2eDir, "kit.txt"), "utf8").trim();
       expect(result.kitUsed, "the pitches picked the run's kit").toBe(run.kit);
       expect(failed, "every task of the first version passed its gates").toEqual([]);
+      // T-96: the game must be the friends' game, not a canned title and plan.
+      const soul = builtSoul();
+      const kept = pitchKept(soul ?? { name: "", pitch: "" }, run.pitches);
+      result.soul = { name: soul?.name, shared: kept.shared, ...(kept.canned ? { canned: kept.canned } : {}) };
+      if (STRICT) strict(kept.ok, `the game must keep the friends' pitch, got "${soul?.name}": ${soul?.pitch} (a canned title and plan)`);
       await shot(ana, "02-built");
     });
 
@@ -887,6 +1014,15 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
       for (const p of players) await joinWorld(p);
       await everyone(players, "every hero everywhere", (v) => players.every((p) => v.players[p.name]));
       for (const p of players) await shot(p, "03-in-world", p.game);
+      // T-96: playable = every friend moves and scores once (points of any kind), checked through the probe.
+      if (STRICT) {
+        const play = await Promise.all(players.map((p) => movesAndScores(p, run.kit)));
+        result.play = Object.fromEntries(players.map((p, i) => [p.name, play[i]]));
+        for (const [i, p] of players.entries()) {
+          strict(play[i]!.moved > 8, `${p.name}'s hero did not move when they held a direction (${play[i]!.moved} px)`);
+          strict(play[i]!.scored, `${p.name} did not score once in 75 s of play`);
+        }
+      }
     });
 
     const ask = async (r: PartyRun["requests"][number]): Promise<{ r: PartyRun["requests"][number]; at: number }> => {
@@ -904,6 +1040,12 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
         const lines = (await chatLog(p).getByTestId("chat-msg").allInnerTexts().catch(() => [] as string[])).slice(-6);
         throw new Error(`${p.name}'s buddy never asked back about "${r.text}"; the chat ends: ${JSON.stringify(lines)}\n${e.message.split("\n")[0]}`);
       });
+      // T-96: the call-out router's built-in wording means no model worded the ask-back (hidden fallback).
+      const askBack = (await chatLog(p).getByTestId("chat-msg").allInnerTexts()).at(-1)!.trim();
+      if (builtInAskBack(askBack)) {
+        result.fallbacks = ((result.fallbacks as number | undefined) ?? 0) + 1;
+        if (STRICT && MODELS === "live") strict(false, `${p.name}'s buddy used the built-in wording, not the call-out model: ${askBack}`);
+      }
       return { r, at: await say(p, "yes") };
     };
     /** Waits for the asked change's worker, then for its patch in every world. */
@@ -929,15 +1071,31 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
 
     result.stage = "requests";
     const base = (serverProbe()?.version.patches ?? []).length;
+    // T-96: each request must change what it asked for, measured in the live world (Ana's hero and screen).
+    const tester = players[0]!;
+    const checkEffect = (r: PartyRun["requests"][number], out: RequestResult, before?: Measure, after?: Measure) => {
+      if (!r.expect || !before || !after) return;
+      const e = effectOk(r.expect, before, after);
+      out.effect = { expect: r.expect, ok: e.ok, saw: e.saw };
+      console.log(`[world-e2e] effect of "${r.text}": ${e.ok ? "ok" : "MISSING"} (${e.saw})`);
+      strict(e.ok, `"${r.text}" did not change what it asked for (${e.saw})`);
+    };
+    const measureNow = () => (STRICT ? measure(tester, run.kit) : Promise.resolve(undefined));
     if (run.together) {
       await step(`run ${RUN_N}: two friends ask at once: ${run.requests.map((r) => `"${r.text}"`).join(" and ")}`, async () => {
+        const before = await measureNow();
         const asked = await Promise.all(run.requests.map(ask));
-        for (const [i, a] of asked.entries()) await land(a, () => base + i + 1);
+        const outs: RequestResult[] = [];
+        for (const [i, a] of asked.entries()) outs.push(await land(a, () => base + i + 1));
+        const after = await measureNow();
+        for (const [i, r] of run.requests.entries()) checkEffect(r, outs[i]!, before, after);
       });
     } else {
       for (const [i, r] of run.requests.entries()) {
         await step(`run ${RUN_N}: ${r.who} asks "${r.text}" (${r.kind})`, async () => {
-          await land(await ask(r), () => base + i + 1);
+          const before = await measureNow();
+          const out = await land(await ask(r), () => base + i + 1);
+          checkEffect(r, out, before, await measureNow());
         });
       }
     }

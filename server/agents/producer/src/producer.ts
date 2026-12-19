@@ -219,7 +219,7 @@ export class ClaudeProducerModel implements ProducerModel {
             `Split the game into ${MIN_LANES} to ${MAX_LANES} lanes (lowercase ids like "player", "world") and ${LIMITS.minTasks} to ${LIMITS.maxTasks} tasks in build order. The first task makes the starter kit the group's game; every other task depends on it.`,
             `ownerId: the friend id whose interest fits the lane best, or "${DIRECTOR}" if nobody fits. A friend may own several lanes.`,
             "Each task: one change a worker can finish in one sitting. dependsOn: 1-based positions of earlier tasks.",
-            'Task 2 is the starter plan\'s "Core loop" task (keep that title): the core loop playable end to end. The friends play the game once the first 3 tasks are in, so the third task is the one mechanic that matters most.',
+            'Task 2 is the starter plan\'s "Core loop" task (keep that title): the core loop playable end to end. The friends play the game as soon as the core loop is in, so keep tasks 1 and 2 small and put the biggest features last.',
             ...PRODUCER_RULES,
             "Never name a commercial game, character, studio or brand.",
           ]

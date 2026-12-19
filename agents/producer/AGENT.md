@@ -28,8 +28,8 @@ about.
 - 3 to 12 tasks in build order. The first task always turns the starter kit
   into the group's game; every other task depends on it.
 - Task 2 is the starter plan's "Core loop" task (keep that title): the core
-  loop playable from start to finish. Friends play once the first 3 tasks
-  are in, so task 3 is the mechanic that matters most.
+  loop playable from start to finish. Friends play as soon as the core loop
+  is in, so keep tasks 1 and 2 small and put the biggest features last.
 - One change per task, small enough for one worker sitting.
 - 1 to 5 acceptance checks per task that a screenshot or the run log can show
   ("The first screen shows the title"), never "it feels fun".

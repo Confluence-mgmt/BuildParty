@@ -1,0 +1,87 @@
+{
+  "about": "T-96: ten new party runs for the stricter bar (platformer and arena only until a bigger runner exists). Each request carries `expect`: the change the world must measurably show (tests/world-e2e/strict-bar.ts). Run n with party-run.txt holding `s<n>` (add `live-models` for the real role models). T-94's ten (party-runs.json) stay as a regression set.",
+  "runs": [
+    {
+      "kit": "mp-platformer",
+      "pitches": ["A platformer where we bounce through a foggy swamp at night", "Hop between lily pads and dodge swamp bugs together", "A swamp platformer where we stomp bugs and grab coins"],
+      "requests": [
+        { "who": "Ben", "text": "make the hero run faster", "kind": "tweak", "expect": { "hero": "faster" } },
+        { "who": "Ana", "text": "make the sky dark purple", "kind": "visual", "expect": { "colour": "purple" } }
+      ]
+    },
+    {
+      "kit": "mp-arena",
+      "pitches": ["An arena where we hold off a swarm of angry bees", "Survive the hive together in a tiny meadow", "Bees keep coming and the meadow keeps shrinking"],
+      "requests": [
+        { "who": "Cy", "text": "make the enemies slower", "kind": "tweak", "expect": { "others": "slower" } },
+        { "who": "Ben", "text": "add a shield pickup that blocks one hit", "kind": "object", "expect": { "adds": "shield" } }
+      ]
+    },
+    {
+      "kit": "mp-platformer",
+      "pitches": ["A platformer on rooftops in a rainy neon city", "Jump across rooftops and grab glowing batteries", "A side-scrolling platformer over the city at night"],
+      "requests": [
+        { "who": "Cy", "text": "make jumps much higher", "kind": "tweak", "expect": { "hero": "higher-jump" } },
+        { "who": "Ben", "text": "add a star pickup that gives points", "kind": "object", "expect": { "adds": "star" } }
+      ]
+    },
+    {
+      "kit": "mp-arena",
+      "pitches": ["A desert arena where we fight off sand scorpions", "Back to back in the dunes against a scorpion swarm", "Survive the sandstorm horde together"],
+      "requests": [
+        { "who": "Ana", "text": "make the hero move faster", "kind": "tweak", "expect": { "hero": "faster" } },
+        { "who": "Cy", "text": "make the ground dark blue", "kind": "visual", "expect": { "colour": "blue" } }
+      ]
+    },
+    {
+      "kit": "mp-platformer",
+      "pitches": ["A platformer through a candy factory with conveyor belts", "Collect sweets and dodge the factory robots", "A side-scrolling platformer to the end of the factory"],
+      "requests": [
+        { "who": "Ana", "text": "make the critters move faster", "kind": "tweak", "expect": { "others": "faster" } },
+        { "who": "Cy", "text": "make the hero twice as big", "kind": "visual", "expect": { "hero": "bigger" } }
+      ]
+    },
+    {
+      "kit": "mp-arena",
+      "pitches": ["A haunted graveyard arena full of wandering ghosts", "Hold the crypt together until sunrise", "Ghosts swarm from every grave and we fight back"],
+      "requests": [
+        { "who": "Ben", "text": "make the enemies faster", "kind": "tweak", "expect": { "others": "faster" } },
+        { "who": "Ana", "text": "make the hero twice as big", "kind": "visual", "expect": { "hero": "bigger" } }
+      ]
+    },
+    {
+      "kit": "mp-platformer",
+      "pitches": ["A platformer in a frozen ice cave with slippery floors", "Slide over ice and collect frozen gems together", "A side-scrolling platformer out of the ice cave"],
+      "together": true,
+      "requests": [
+        { "who": "Ben", "text": "make the critters slower", "kind": "tweak", "expect": { "others": "slower" } },
+        { "who": "Ana", "text": "add a spring pad that bounces the hero up", "kind": "object", "expect": { "adds": "spring" } }
+      ]
+    },
+    {
+      "kit": "mp-arena",
+      "pitches": ["A space station arena where we fight off alien slime", "Survive the blob swarm in the reactor room together", "Slime keeps leaking in and we hold the line"],
+      "together": true,
+      "requests": [
+        { "who": "Ana", "text": "add a bomb pickup that clears nearby enemies", "kind": "object", "expect": { "adds": "bomb" } },
+        { "who": "Ben", "text": "make the hero faster", "kind": "tweak", "expect": { "hero": "faster" } }
+      ]
+    },
+    {
+      "kit": "mp-platformer",
+      "pitches": ["A volcano platformer where we hop over lava rivers", "Grab fire gems and jump over lava together", "A side-scrolling platformer up the volcano"],
+      "requests": [
+        { "who": "Cy", "text": "make the background bright orange", "kind": "visual", "expect": { "colour": "orange" } },
+        { "who": "Ana", "text": "make the hero walk slower so it is easier", "kind": "tweak", "expect": { "hero": "slower" } }
+      ]
+    },
+    {
+      "kit": "mp-arena",
+      "pitches": ["A jungle arena where we fight off swarms of beetles", "Survive the jungle night together", "Beetles pour out of the trees and keep growing"],
+      "requests": [
+        { "who": "Cy", "text": "make the ground green like grass", "kind": "visual", "expect": { "colour": "green" } },
+        { "who": "Ben", "text": "make the enemies slower", "kind": "tweak", "expect": { "others": "slower" } }
+      ]
+    }
+  ]
+}
