@@ -520,6 +520,9 @@ test("infra: a check() that fails with no error lines does not block the finish 
   assert.equal(d.ok, false);
   assert.match(d.error ?? "", /no Godot binary/);
   assert.equal(sc.finishBlock(), undefined, "an infra failure never blocks the finish");
+  const shot = await sc.screenshot(400);
+  assert.equal(shot.ok, false);
+  assert.match(shot.error ?? "", /screenshot could not run: no Godot binary/);
   assert.ok(logs.some((l) => /infra/.test(l)), "the run log names the infra failure");
 });
 

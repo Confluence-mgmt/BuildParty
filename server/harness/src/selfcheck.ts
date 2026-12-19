@@ -259,7 +259,14 @@ export class SelfCheck {
     };
     if (this.lastCheck?.tree !== treeHash(this.o.copyDir)) await this.runCheck();
     const out = this.dir("screenshot");
-    const report = await this.o.engine.runDemo!(this.o.copyDir, join(out, "run"), demo, join(out, "screenshot.json"));
+    let report: DemoReport;
+    try {
+      report = await this.o.engine.runDemo!(this.o.copyDir, join(out, "run"), demo, join(out, "screenshot.json"));
+    } catch (e) {
+      const why = `the screenshot could not run: ${(e as Error).message}`;
+      this.log(`[tools] screenshot: infra_error: ${why}`);
+      return { ok: false, error: `${why} (an infrastructure failure, not your code)`, calls: this.left() };
+    }
     const shot = report.demo.screenshots.find((p) => p !== report.demo.sequence && existsSync(p));
     if (!shot) return { ok: false, error: report.reason || "No frame was written (the game did not render).", calls: this.left() };
     this.shots++;

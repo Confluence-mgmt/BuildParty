@@ -48,13 +48,17 @@ function demoReport(out: string, demo: Demo, ok: boolean): DemoReport {
   const results = demo.expect.map((e, index) => ({ index, label: e.label, ok, detail: ok ? "change -200 lt -150" : "change -90 lt -150" }));
   return {
     ...playReport(out), ok, reason: ok ? "The demo's checks passed." : "A demo check failed.",
+    checks: [
+      { name: "no-crash", ok: true, detail: "no crash" },
+      ok ? { name: "demo", ok: true, detail: "The input demo passed all expectation(s)." } : { name: "demo", ok: false, detail: `The input demo .buildparty/demos/P-02.json failed ${results.length} of ${results.length} expectation(s): "${results[0]?.label}".` },
+    ],
     demo: { ok, file: ".buildparty/demos/P-02.json", passed: ok ? results.length : 0, failed: ok ? 0 : results.length, results, durationMs: demo.duration_ms, frames: 60, screenshots: [shot], inputs: "" },
   };
 }
 
 type Rule = "change-and-input" | "always" | "change-only";
 
-function setup(name: string, rule: Rule | "never", o: { mutant?: boolean; demo?: Demo; demoEvidence?: boolean; crash?: boolean } = {}) {
+function setup(name: string, rule: Rule | "never", o: { mutant?: boolean; demo?: Demo; demoEvidence?: boolean; crash?: boolean; variant?: "unfinished" | "noframes" } = {}) {
   const game = join(root, name, "game");
   mkdirSync(join(game, "scripts"), { recursive: true });
   writeFileSync(join(game, "project.godot"), "config_version=5\n");
@@ -75,6 +79,13 @@ function setup(name: string, rule: Rule | "never", o: { mutant?: boolean; demo?:
       runs.push({ dir, inputs: d.inputs.length, changed });
       const ok = rule === "never" ? false : rule === "always" ? true : rule === "change-only" ? changed : changed && d.inputs.length > 0;
       const rep = demoReport(out, d, ok);
+      if (o.variant === "unfinished") {
+        const res = d.expect.map((e, index) => ({ index, label: e.label, ok: false, detail: "no result: the demo did not finish" }));
+        return { ...rep, ok: false, checks: [{ name: "no-crash", ok: true, detail: "no crash" }, { name: "demo", ok: false, detail: `The input demo x failed ${res.length} of ${res.length} expectation(s).` }], demo: { ...rep.demo, ok: false, results: res, passed: 0, failed: res.length } };
+      }
+      if (o.variant === "noframes") {
+        return { ...rep, ok: false, checks: [{ name: "no-crash", ok: true, detail: "no crash" }, { name: "demo", ok: false, detail: "The input demo ran but produced no frames (rendering failed)." }], demo: { ...rep.demo, ok: true, failed: 0, passed: rep.demo.results.length, results: rep.demo.results.map((r) => ({ ...r, ok: true })), screenshots: [], frames: 0 } };
+      }
       return o.crash ? { ...rep, errors: ["SCRIPT ERROR: Invalid call. Nonexistent function 'jump'."], checks: [{ name: "no-errors", ok: false, detail: "1 error line" }] } : rep;
     },
   );
@@ -182,4 +193,20 @@ test("demo as evidence is off by default: a failed expectation rejects at playte
   const r = await s.pipeline.run(s.input);
   assert.equal(r.accepted, false);
   assert.equal(r.failedGate, "playtest");
+});
+
+test("demo as evidence only for failed expectations: a demo that did not finish still rejects at playtest", async () => {
+  const s = setup("evidence-unfinished", "never", { demoEvidence: true, variant: "unfinished" });
+  const r = await s.pipeline.run(s.input);
+  assert.equal(r.accepted, false);
+  assert.equal(r.failedGate, "playtest");
+  assert.equal(s.reviewer.calls.length, 0);
+});
+
+test("demo as evidence only for failed expectations: a demo that rendered no frames still rejects at playtest", async () => {
+  const s = setup("evidence-noframes", "always", { demoEvidence: true, variant: "noframes" });
+  const r = await s.pipeline.run(s.input);
+  assert.equal(r.accepted, false);
+  assert.equal(r.failedGate, "playtest");
+  assert.equal(s.reviewer.calls.length, 0);
 });

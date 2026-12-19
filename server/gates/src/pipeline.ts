@@ -46,6 +46,19 @@ export interface PipelineOptions {
   demoEvidence?: boolean;
 }
 
+/**
+ * T-54e: the demo ran to its end, rendered frames, logged no error, and the
+ * only failing check is its expectations (not "did not run to its end", not
+ * "no frames"). Only then is a failing worker demo evidence instead of a reject.
+ */
+export function onlyExpectationsFailed(r: DemoReport): boolean {
+  const res = r.demo.results;
+  if (!res.length || !res.some((x) => !x.ok) || r.errors.length) return false;
+  if (res.some((x) => x.detail.startsWith("no result:"))) return false;
+  if (!r.demo.frames || !r.demo.screenshots.length) return false;
+  return r.checks.every((c) => c.ok || (c.name === "demo" && / failed \d+ of \d+ expectation/.test(c.detail)));
+}
+
 /** What the reviewer is told about a failing worker demo under demoEvidence. */
 export const DEMO_NOT_PROOF =
   "The worker's own input demo FAILED some of its expectations (worker-written expectations are often wrong: a wrong node path, a total instead of a change).";
@@ -233,7 +246,7 @@ export class GatePipeline implements GateRunner {
       }
     }
     // Evidence, not a gate: the game ran cleanly (every playtest check but the expectations passed, no error lines).
-    if (!report.ok && this.opts.demoEvidence && !report.errors.length && report.checks.every((c) => c.ok || c.name === "demo") && report.demo.results.length) {
+    if (!report.ok && this.opts.demoEvidence && onlyExpectationsFailed(report)) {
       return { report, notProof: DEMO_NOT_PROOF };
     }
     if (!report.ok) {

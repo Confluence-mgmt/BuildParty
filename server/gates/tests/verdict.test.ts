@@ -231,3 +231,25 @@ test("a failed worker demo marked notProof reaches the judge (should tier), and 
   const strict = await decide(input({ demo: { results: demo.results } }), allMet());
   assert.equal(strict.decidedBy, "code", "without notProof it is still a hard fact");
 });
+
+test("judge request under notProof: says the demo is not proof, marks D lines, and D ids alone can't meet a criterion", async () => {
+  const demo = { results: [{ label: "second jump rises", ok: true, detail: "y moved -140 (want < -100)" }], notProof: true };
+  const vin = input({ demo, mutant: { baseAllPass: true, handsOffSame: false } });
+  const req = buildJudgeRequest(vin, buildRubric({ acceptance: vin.acceptance, styleBible: vin.styleBible, evidence: collectEvidence(vin), mutant: true }));
+  assert.match(req.text, /input demo is NOT proof here/);
+  assert.match(req.text, /D1 demo expectation "second jump rises": PASS.*\(worker-written, NOT proof\)/);
+  // A judge citing only D1 for the demo-mapped criterion does not meet it.
+  const onlyD = new MockJudge((r) => ({
+    criteria: r.rubric.criteria.map((c) => ({ id: c.id, met: true, evidence: c.evidence.length ? c.evidence : ["F1"], reason: "seen" })),
+    look: { score: 0.8, gross: false, reason: "ok" }, font: { matches: true, reason: "ok" },
+  }));
+  const v = await decide(vin, onlyD);
+  assert.equal(v.pass, false);
+  assert.match(v.reasons.join(" "), /without valid evidence ids/);
+  // Citing a frame for it is judged on that frame.
+  const withFrame = new MockJudge((r) => ({
+    criteria: r.rubric.criteria.map((c) => ({ id: c.id, met: true, evidence: ["F1"], reason: "seen in the frame" })),
+    look: { score: 0.8, gross: false, reason: "ok" }, font: { matches: true, reason: "ok" },
+  }));
+  assert.equal((await decide(vin, withFrame)).pass, true);
+});

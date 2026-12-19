@@ -169,7 +169,10 @@ cleanly but whose expectations failed, or that fails the mutant check,
 goes to the reviewer with a "not proof" note (a `should` fact in the
 code-first verdict, `demo.notProof` in the bundle). A demo is proof only
 when it passes and differs from the base and hands-off replays. Error lines
-or a crash during the demo still reject at playtest. The replayer
+or a crash during the demo, a demo that did not run to its end, or one
+that rendered no frames still reject at playtest (`onlyExpectationsFailed`).
+On the code-first path the judge is told the demo is not proof, and D ids
+alone can't meet a criterion. The replayer
 (`games/_shared/demo/demo.gd`) also compares flags as 1/0, retries a point
 check for 1 s when its node has not spawned yet, and skips range-check
 frames without the node. Why: 8 of the 13 baseline misses (run
