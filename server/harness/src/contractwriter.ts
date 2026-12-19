@@ -13,7 +13,10 @@ import { DemoSchema, type Demo } from "../../gates/src/demo.ts";
 import { loadAgent } from "./agents.ts";
 import { guardHooks, lastJsonObject, MODELS, OUTPUT_TOOL, sdkJsonSchema, type QueryFn } from "./claude.ts";
 import { makeWorkerGuard } from "./guard.ts";
-import type { Usage } from "./types.ts";
+import type { CheckRunner, Usage } from "./types.ts";
+import type { EngineAdapter } from "../../engines/types.ts";
+import { scenarioOutcome } from "../../gates/src/contract.ts";
+import { join } from "node:path";
 
 export const MEASURE_SERVER = "bpc";
 export const MEASURE_TOOL = `mcp__${MEASURE_SERVER}__measure`;
@@ -146,11 +149,41 @@ export class ClaudeContractWriter {
       });
       for await (const m of it) if (m.type === "result") result = m;
     } catch (err) {
-      return { error: `session failed: ${(err as Error).message.slice(0, 300)}`, usage: { costUsd: 0, turns: 0 }, measures: counter.n };
+      // The SDK reports no cost for a session that died partway: count its cap, so a task budget never under-counts.
+      return { error: `session failed: ${(err as Error).message.slice(0, 300)}`, usage: { costUsd: this.maxUsd, turns: 0 }, measures: counter.n };
     }
-    if (!result) return { error: "session ended without a result", usage: { costUsd: 0, turns: 0 }, measures: counter.n };
+    if (!result) return { error: "session ended without a result", usage: { costUsd: this.maxUsd, turns: 0 }, measures: counter.n };
     const usage: Usage = { costUsd: result.total_cost_usd ?? 0, turns: result.num_turns ?? 0 };
     if (result.subtype !== "success") return { error: `contract writer stopped: ${result.subtype}`, usage, measures: counter.n };
     return { ...contractFrom(result.structured_output, result.result), usage, measures: counter.n };
   }
+}
+
+/**
+ * T-95: the harness's plan-time contract step (HarnessDeps.contracts) for a
+ * real engine: build the unchanged copy once with the engine's checks, then
+ * measure scenarios on it with the engine's playtester, and ask the writer.
+ * Any failure gives no contract (today's gates), never a failed task.
+ */
+export function engineContracts(engine: EngineAdapter, checks: CheckRunner, writer: Pick<ClaudeContractWriter, "write"> = new ClaudeContractWriter()) {
+  return async (i: { baseDir: string; task: string; acceptance: string[]; kitCard?: string; scratch: string; log: (l: string) => void }) => {
+    if (!engine.playtester) return { usage: { costUsd: 0, turns: 0 }, error: `${engine.label} has no headless playtest` };
+    const build = await checks.run(i.baseDir, join(i.scratch, "build"));
+    if (!build.ok) return { usage: { costUsd: 0, turns: 0 }, error: "the unchanged game did not build" };
+    const pt = engine.playtester(checks);
+    if (!pt.demo) return { usage: { costUsd: 0, turns: 0 }, error: `${engine.label} cannot replay scenarios` };
+    const measure: MeasureFn = async (scenario, n) => {
+      const out = join(i.scratch, `measure-${n}`);
+      const r = await pt.demo!(i.baseDir, out, scenario, join(out, "scenario.json"));
+      const o = scenarioOutcome(r);
+      return {
+        ok: o.ok,
+        results: r.demo.results.map((x) => ({ label: x.label, ok: x.ok, detail: x.detail })),
+        errors: r.errors.slice(0, 5).map((e) => e.slice(0, 200)),
+        ...(o.broken ? { broken: o.broken.slice(0, 300) } : {}),
+      };
+    };
+    const w = await writer.write({ gameDir: i.baseDir, task: i.task, acceptance: i.acceptance, ...(i.kitCard ? { kitCard: i.kitCard } : {}), measure, log: i.log });
+    return { ...(w.contract ? { contract: w.contract } : {}), usage: w.usage, ...(w.error ? { error: w.error } : {}) };
+  };
 }

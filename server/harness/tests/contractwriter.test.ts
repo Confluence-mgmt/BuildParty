@@ -86,3 +86,47 @@ test("measure tool: validates the scenario, runs it, counts runs and stops at th
   const boom = await measureCall(async () => { throw new Error("godot gone"); }, SCENARIO, 2);
   assert.match(boom.text, /measure failed: godot gone/);
 });
+
+// T-95 part 3: engineContracts, the party path's writer step (fake engine, checks and writer).
+test("engineContracts: builds the unchanged game, measures on it, and returns the writer's contract", async () => {
+  const { engineContracts } = await import("../src/contractwriter.ts");
+  const built: string[] = [];
+  const replayed: string[] = [];
+  const checks = { run: async (dir: string) => { built.push(dir); return { ok: true } as never; } };
+  const report = { checks: [], errors: [], demo: { ok: true, results: [{ label: "faster", ok: false, detail: "max 120 < 300" }] } };
+  const engine = { label: "Fake", playtester: () => ({ run: async () => ({}) as never, demo: async (dir: string) => { replayed.push(dir); return report as never; } }) };
+  let measured: unknown;
+  const writer = {
+    write: async (i: { gameDir: string; task: string; measure: MeasureFn }) => {
+      measured = await i.measure(SCENARIO as never, 1);
+      return { contract: CONTRACT as never, usage: { costUsd: 0.12, turns: 4 } };
+    },
+  };
+  const w = await engineContracts(engine as never, checks as never, writer as never)({ baseDir: "/tmp/base", task: "dash", acceptance: ["dash"], scratch: "/tmp/s", log: () => {} });
+  assert.deepEqual(built, ["/tmp/base"]);
+  assert.deepEqual(replayed, ["/tmp/base"], "measures run on the unchanged game");
+  assert.deepEqual(measured, { ok: false, results: [{ label: "faster", ok: false, detail: "max 120 < 300" }], errors: [] });
+  assert.deepEqual(w, { contract: CONTRACT, usage: { costUsd: 0.12, turns: 4 } });
+});
+
+test("engineContracts: no contract when the unchanged game does not build or the engine cannot replay", async () => {
+  const { engineContracts } = await import("../src/contractwriter.ts");
+  let wrote = 0;
+  const writer = { write: async () => { wrote++; return { contract: CONTRACT as never, usage: { costUsd: 0, turns: 0 } }; } };
+  const input = { baseDir: "/tmp/base", task: "dash", acceptance: [], scratch: "/tmp/s", log: () => {} };
+  const bad = await engineContracts({ label: "Fake", playtester: () => ({ demo: async () => ({}) }) } as never, { run: async () => ({ ok: false }) } as never, writer as never)(input);
+  assert.match(bad.error ?? "", /did not build/);
+  const noReplay = await engineContracts({ label: "Fake", playtester: () => ({ run: async () => ({}) }) } as never, { run: async () => ({ ok: true }) } as never, writer as never)(input);
+  assert.match(noReplay.error ?? "", /cannot replay/);
+  const noPlay = await engineContracts({ label: "Fake" } as never, { run: async () => ({ ok: true }) } as never, writer as never)(input);
+  assert.match(noPlay.error ?? "", /no headless playtest/);
+  assert.equal(wrote, 0);
+  assert.ok(!("contract" in bad) && !("contract" in noReplay) && !("contract" in noPlay));
+});
+
+test("a writer session that dies partway counts its cap, so the task budget never under-counts", async () => {
+  const throwing = (() => (async function* () { throw new Error("socket closed"); })()) as unknown as QueryFn;
+  const r = await new ClaudeContractWriter(30, 0.5, throwing).write({ gameDir: "/tmp/g", task: "dash", acceptance: [], measure: async () => ({ ok: true, results: [], errors: [] }) } as never);
+  assert.match(r.error ?? "", /session failed/);
+  assert.equal(r.usage.costUsd, 0.5);
+});

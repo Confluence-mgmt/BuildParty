@@ -35,10 +35,23 @@ measured it on wrong changes.
    party path behind a flag as a separate PR, without disturbing T-94's
    live runs; otherwise report where they miss and stop.
 
-Do not touch the live party run path or anything T-94 runs on (read
-docs/progress/T-94.md only). No paid sweep. No `.github` edit.
+5. Party path behind a flag (coordinator, Dec 19 09:59, overriding the
+   stop in step 4): wire plan-time contracts (v2 prompt) into the real
+   party path behind `BP_CONTRACTS=1`, OFF by default, so T-94's series 2
+   is unchanged. Default-on only once a blind score on held-out wrong
+   variants the v2 prompt never saw meets precision >= 95% and recall
+   >= 90%.
+
+Steps 1 to 4: do not touch the live party run path. Never touch anything
+T-94 runs on (read docs/progress/T-94.md only). No paid sweep. No `.github` edit.
 
 ## Acceptance
+
+- Step 5 (dry): with the flag unset the party deps are unchanged; with it
+  set the lead writes the contract after the plan and before the first
+  worker, on the unchanged game (also through the merge queue's copy),
+  from the player's words; every attempt's gates get it; a writer failure
+  or throw means no contract; its spend counts against the task.
 
 - Unit tests: set-judge (fake reviewers: both asked on every code-accepted
   attempt, the cap stops asking and unjudged attempts are left out, a judge
