@@ -175,10 +175,10 @@ if pivot_root . .old 2>/dev/null; then
   umount -l /.old || fail "detach the old root"
   rmdir /.old
   nofstab=/.bp-nofstab
-  mount -T "$nofstab" -o remount,ro,nosuid,nodev / || fail "read-only root"
+  mount -T "$nofstab" -o remount,bind,ro,nosuid,nodev / || fail "read-only root"
   exec bash -c "$inside" bp-inside "$cwd" "${final[@]}"
 fi
 rmdir .old
 cd /
-mount -T "$nofstab" -o remount,ro,nosuid,nodev "$root" || fail "read-only root"
+mount -T "$nofstab" -o remount,bind,ro,nosuid,nodev "$root" || fail "read-only root"
 exec chroot "$root" bash -c "$inside" bp-inside "$cwd" "${final[@]}"

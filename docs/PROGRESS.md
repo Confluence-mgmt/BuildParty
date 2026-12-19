@@ -3227,7 +3227,11 @@ T-54e's PR; PR 93 is superseded by it.
   jail.sh's read-only remount looked `/` up in the runner's /etc/fstab.
   Every jail.sh remount now passes `-T` with an empty fstab (confine.sh
   already did). The test binds a UUID fstab over /etc; it failed on the old
-  jail.sh with that exact error.
+  jail.sh with that exact error. The next runner probe (sweep 50430524889's
+  $0 preflight) then failed `remount,ro /` with EINVAL on the runner's kernel,
+  so the read-only root is now a bind remount (`remount,bind,ro`, per-mount
+  flags, as confine.sh does); checked that /, /usr and /.bp-nofstab are
+  read-only inside the jail.
 - Demo replayer: flags as 1/0, late nodes (real-Godot test, failed before the fix).
 - `demoEvidence` on in the eval and the party's real workers.
 
