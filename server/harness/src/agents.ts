@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 export const AGENTS_DIR = resolve(fileURLToPath(new URL("../agents", import.meta.url)));
 export const SKILLS_DIR = resolve(fileURLToPath(new URL("../../../.claude/skills", import.meta.url)));
 
-export type Role = "lead" | "gameplay-programmer" | "judge";
+export type Role = "lead" | "gameplay-programmer" | "judge" | "contract-writer";
 
 export interface AgentProfile {
   role: Role;

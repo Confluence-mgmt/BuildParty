@@ -231,6 +231,20 @@ test("T-95 probes: text, children, first (script, group, class, under, deep) and
   assert.equal(r.demo.failed, 0);
 });
 
+test("T-95 key inputs: a key pressed by name moves the player through whatever action is bound to it", { skip, timeout: 10 * 60_000 }, async () => {
+  const copy = createWorkerCopy(game, join(root, "work", "keys", "platformer"));
+  assert.equal((await checks.run(copy, join(root, "out", "keys-build"))).ok, true, "the copy imports");
+  const demo = DemoSchema.parse({
+    version: 1, task: "P-06", title: "Right arrow by key name", duration_ms: 1500,
+    inputs: [{ t_ms: 200, key: "Right", pressed: true }, { t_ms: 1000, key: "Right", pressed: false }],
+    expect: [{ label: "holding the Right key walks right", subject: "player", property: "global_position:x", from_ms: 200, to_ms: 1400, reduce: "max", relative: true, op: "gt", value: 60 }],
+  });
+  const r = await new GodotPlaytester(checks).demo(copy, join(root, "out", "keys"), demo, join(copy, "keys.json"));
+  assert.equal(r.ok, true, r.reason);
+  const bad = await new GodotPlaytester(checks).demo(copy, join(root, "out", "keys-bad"), { ...demo, inputs: [{ t_ms: 200, key: "NoSuchKey", pressed: true }] }, join(copy, "keys-bad.json"));
+  assert.equal(bad.ok, false, "an unknown key name is refused");
+});
+
 test("T-95 probes: a setup.set the game cannot take is an error line, so a contract scenario fails", { skip, timeout: 10 * 60_000 }, async () => {
   const copy = createWorkerCopy(game, join(root, "work", "probes-bad", "platformer"));
   assert.equal((await checks.run(copy, join(root, "out", "probes-bad-build"))).ok, true, "the copy imports");

@@ -14,12 +14,12 @@
         },
         {
           "t_ms": 300,
-          "action": "dash",
+          "key": "Shift",
           "pressed": true
         },
         {
           "t_ms": 400,
-          "action": "dash",
+          "key": "Shift",
           "pressed": false
         },
         {

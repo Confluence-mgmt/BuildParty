@@ -102,18 +102,22 @@
             "description": "When, in ms of demo time (0 = the game is in play, after any start menu)."
           },
           "action": {
+            "description": "An action from the game's input map, e.g. jump or move_right.",
             "type": "string",
-            "pattern": "^[A-Za-z0-9_./ -]{1,64}$",
-            "description": "An action from the game's input map, e.g. jump or move_right."
+            "pattern": "^[A-Za-z0-9_./ -]{1,64}$"
+          },
+          "key": {
+            "description": "Instead of action (T-95): a key by its Godot name, like Shift, Space or Z, sent as a key event (any action bound to it fires).",
+            "type": "string",
+            "pattern": "^[A-Za-z0-9]{1,16}$"
           },
           "pressed": {
             "type": "boolean",
-            "description": "true presses the action (and its bound keys), false releases it."
+            "description": "true presses the action (and its bound keys) or the key, false releases it."
           }
         },
         "required": [
           "t_ms",
-          "action",
           "pressed"
         ],
         "additionalProperties": false

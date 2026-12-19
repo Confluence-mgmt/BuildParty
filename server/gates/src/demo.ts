@@ -23,13 +23,21 @@ const ACTION = /^[A-Za-z0-9_./ -]{1,64}$/;
 const LABEL = z.string().min(1).max(120);
 const ms = z.number().int().min(0).max(MAX_DEMO_MS);
 
+const KEY = /^[A-Za-z0-9]{1,16}$/;
+
 const Input = z
   .object({
     t_ms: ms.describe("When, in ms of demo time (0 = the game is in play, after any start menu)."),
-    action: z.string().regex(ACTION).describe("An action from the game's input map, e.g. jump or move_right."),
-    pressed: z.boolean().describe("true presses the action (and its bound keys), false releases it."),
+    action: z.string().regex(ACTION).optional().describe("An action from the game's input map, e.g. jump or move_right."),
+    key: z
+      .string()
+      .regex(KEY)
+      .optional()
+      .describe("Instead of action (T-95): a key by its Godot name, like Shift, Space or Z, sent as a key event (any action bound to it fires)."),
+    pressed: z.boolean().describe("true presses the action (and its bound keys) or the key, false releases it."),
   })
-  .strict();
+  .strict()
+  .refine((i) => (i.action === undefined) !== (i.key === undefined), { message: "an input needs exactly one of action or key" });
 
 const Shot = z.object({ t_ms: ms, label: LABEL.describe("What the frame shows, in a few words.") }).strict();
 
@@ -247,7 +255,7 @@ export interface DemoResult {
 
 /** Inputs in plain words: "500 ms press jump, 600 ms release jump". */
 export function describeInputs(d: Demo): string {
-  const steps = [...d.inputs].sort((a, b) => a.t_ms - b.t_ms).map((i) => `${i.t_ms} ms ${i.pressed ? "press" : "release"} ${i.action}`);
+  const steps = [...d.inputs].sort((a, b) => a.t_ms - b.t_ms).map((i) => `${i.t_ms} ms ${i.pressed ? "press" : "release"} ${i.action ?? `key ${i.key}`}`);
   const where = d.setup?.spawn ? ` The player starts at (${d.setup.spawn.join(", ")}).` : "";
   return (steps.length ? steps.join(", ") : "no inputs (the demo watches the game run)") + `.${where}`;
 }

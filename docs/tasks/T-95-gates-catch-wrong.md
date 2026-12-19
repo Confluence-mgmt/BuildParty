@@ -28,6 +28,13 @@ measured it on wrong changes.
 3. Make the acceptance rule executable: `wrong-set-score --bar` fails unless
    recall is 100% and precision at least 95%; a test pins the rule.
 
+4. Blind test (coordinator, Dec 19 06:00): the lead model writes the 26
+   contracts from the request alone (no flaw notes, no reference), at most
+   $5; replay the set with them at $0 and report precision and recall. If
+   precision >= 95% and recall >= 90%, wire plan-time contracts into the
+   party path behind a flag as a separate PR, without disturbing T-94's
+   live runs; otherwise report where they miss and stop.
+
 Do not touch the live party run path or anything T-94 runs on (read
 docs/progress/T-94.md only). No paid sweep. No `.github` edit.
 
