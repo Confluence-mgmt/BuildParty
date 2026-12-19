@@ -1,9 +1,54 @@
 # Launch
 
-T-44 owns this page except the "Needs Mike" section.
+T-44 owns this page except the "Needs Mike" section. Nothing here is bought
+or switched on yet (Mike, Dec 17: no hosting or domain until the roadmap is
+done). Every deploy step skips until `FLY_API_TOKEN` exists, so this page is
+the whole "go hosted" session: Mike adds keys in the order below; the code,
+config and checks are already in the repo ([deploy.md](deploy.md),
+[features/launch.md](features/launch.md)).
 
-Paused Dec 18 (Mike's plan usage); resume from
-[handoff/2026-12-18-resume.md](handoff/2026-12-18-resume.md).
+## Go-hosted checklist
+
+Do these in order; each line says how long it takes Mike. The ready bar is
+`deploy/ops preflight --strict` passing on production (item 12).
+
+1. **Anthropic API key spend limits** (~10 min): in the Anthropic Console, put a monthly spend limit on the key the hosted server will use (a separate key from the CI one), then add it as the Fly secret `ANTHROPIC_API_KEY`. Without it hosted parties show "AI building is paused".
+2. **Fly account and tokens** (~20 min): sign up at fly.io (a card is required), create both apps and their 1 GB volumes once (`buildparty` with `buildparty_data`, `buildparty-staging` with `buildparty_staging_data`), make one app-scoped deploy token per app, and save each as `FLY_API_TOKEN` in its GitHub environment: `production` (main branch only) and `staging`. Exact commands: [deploy.md](deploy.md#flyio-automatic-needs-one-secret) and [deploy.md](deploy.md#staging-and-production-t-44).
+3. **Staging smoke** (~20 min, mostly waiting): run the `staging-smoke` workflow by hand (Actions tab). It deploys `buildparty-staging`, smokes it, runs `ops preflight` on the machine and the three-browser party e2e against it with fake models ($0). Green = production is safe to turn on.
+4. **Domain** (~30 min plus DNS wait): buy it on Cloudflare, point `play.<domain>` at Fly (`flyctl certs add play.<domain> --app buildparty`), then set `PUBLIC_URL = "https://play.<domain>"` in `deploy/fly.toml` (one-line PR). Passkeys bind to this hostname, so pick it once. A second domain for game builds (T-26d) is optional.
+5. **R2 bucket and keys** (~15 min): in Cloudflare, create an R2 bucket and an API token scoped to it; add `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` as Fly secrets (`flyctl secrets set ... --app buildparty`). Backups and game builds then leave the data volume ([ops/backup.md](ops/backup.md)).
+6. **Admin account** (~5 min): sign in on the hosted site with a passkey, copy the account id from My account, set `ADMIN_ACCOUNT_IDS` as a Fly secret. This opens `/admin` (moderation queue, health page).
+7. **First production deploy** (~15 min): merge anything to main (or run `deploy-app` by hand). Check the logs show `database at migration N` and the sandbox's "egress locked" line (T-26g).
+8. **Lawyer review** (~1 to 2 weeks, outside the repo): send [legal/](legal/README.md) and [legal/QUESTIONS.md](legal/QUESTIONS.md); drop the DRAFT banners after. Mike: ignored for the beta.
+9. **Optional keys** (~10 min each, any order; each is a Fly secret and stays off without it):
+   Sentry (`SENTRY_DSN`, error reports), a metrics scraper (`METRICS_TOKEN`),
+   Discord login (`DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`), an image API key
+   (`OPENAI_API_KEY` or `FAL_KEY`; Mike: free libraries first), hosted voices
+   (`DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY`), game servers at scale (`EDGEGAP_TOKEN`).
+10. **Roblox keys** (~20 min): a Roblox account, an Open Cloud API key with place publish rights, and the universe and place ids (`ROBLOX_API_KEY`, used by T-37's publish adapter). Until then groups download the `.rbxl`.
+11. **Steam app id and builder** (~1 h plus days of Valve review): pay the Steam Direct fee, create the app and three depots, a builder account with a saved login token (`STEAM_APP_ID`, `STEAM_DEPOT_WINDOWS`, `STEAM_DEPOT_LINUX`, `STEAM_DEPOT_MACOS`, `STEAM_BUILDER_USER`, `STEAM_CONFIG_VDF`; [tools/steam](../tools/steam/README.md)). An Apple developer account signs macOS builds.
+12. **Preflight** (~5 min): `flyctl ssh console --app buildparty -C "/app/deploy/ops preflight --strict"`. Every line PASS = ready; a SKIP names the key still missing.
+13. **Guild alpha plan** (~1 h to plan, then 1 to 2 weeks): Mike's WoW guild is the first group. Invite 2 or 3 parties of 3 to 5 friends for one evening each week; the host pays (Anthropic key, item 1), friends join free by invite link. Watch the `/admin` health page and the spend log; collect one "what broke, what was fun" note per party; fix between sessions; widen to the whole guild when 2 evenings in a row have no blocker.
+
+## Off until its key exists
+
+Every adapter checks for its key at boot and stays off without it; nothing
+fails or waits. `deploy/ops preflight` shows each as SKIP.
+
+| Key (where) | Off without it | With it |
+|---|---|---|
+| `FLY_API_TOKEN` (GitHub environments `production`, `staging`) | `deploy-app` and `staging-smoke` print a notice and deploy nothing | deploys on every main push; staging by hand |
+| `ANTHROPIC_API_KEY` (Fly secret) | hosted parties say "AI building is paused"; buddies use built-in wording | real buddies, Director and workers |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | builds and backups stay on the data volume | off-site backups, builds in R2 |
+| `ADMIN_ACCOUNT_IDS` | `/admin` and `/api/admin/health` have no admin | moderation queue and health page |
+| `SENTRY_DSN` | errors go to the logs only | Sentry reports |
+| `METRICS_TOKEN` | `/metrics` for admins only | a scraper reads `/metrics` |
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | passkeys and guest only | Discord sign-in |
+| `OPENAI_API_KEY` or `FAL_KEY` | free asset libraries and drawn placeholders | generated images |
+| `DEEPGRAM_API_KEY`, `ELEVENLABS_API_KEY` | the browser's own voice | hosted voices |
+| `EDGEGAP_TOKEN` | game worlds run on the app machine | game servers at scale |
+| `ROBLOX_API_KEY` (+ universe and place ids) | `.rbxl` download only | Open Cloud publish |
+| `STEAM_APP_ID` (+ depots, builder) | SteamPipe layout is a dry run | real Steam uploads |
 
 ## Needs Mike
 

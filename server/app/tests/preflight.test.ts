@@ -10,7 +10,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { preflight, formatReport, type Check } from "../../../deploy/preflight.ts";
+import { preflight, formatReport, type Check } from "../src/preflight.ts";
 import { createPartyServer } from "../src/server.ts";
 import { freePort, testConfig } from "./helpers.ts";
 

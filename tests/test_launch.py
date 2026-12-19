@@ -135,7 +135,7 @@ class LaunchChecklistTest(unittest.TestCase):
         self.assertGreaterEqual(len(items), 10)
         self.assertEqual([int(n) for n, _ in items], list(range(1, len(items) + 1)), "numbered in order")
         for _, line in items:
-            self.assertRegex(line, r"\(~?\d+ (min|h|hours|days?|weeks?)\b", f"time estimate missing: {line}")
+            self.assertRegex(line, r"\(~?\d+( to \d+)? (min|h|hours|days?|weeks?)\b", f"time estimate missing: {line}")
         text = body.lower()
         for must in ("fly", "domain", "r2", "admin", "lawyer", "sentry", "discord", "image",
                      "roblox", "steam", "spend limit", "guild"):

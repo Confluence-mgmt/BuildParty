@@ -106,6 +106,8 @@ export interface PartyServer {
   ensureRoom(partyId: string): Promise<PartyRoom | undefined>;
   /** T-31: publish checks, content levels, reports, moderation (T-29's gallery calls it). */
   safety: Safety;
+  /** T-44: /health answers 503 from now on, so the proxy stops routing here (shutdown's first step). */
+  drain(): void;
   close(): Promise<void>;
 }
 
@@ -184,6 +186,8 @@ export interface PartyServerOptions {
 }
 
 export function createPartyServer(config: Config, opts: PartyServerOptions = {}): PartyServer {
+  /** T-44: set by drain() when shutdown starts; /health then answers 503. */
+  let draining = false;
   const store = new Store(config.databasePath);
   let games: GameManager | undefined;
   if (opts.games !== undefined) games = opts.games ?? undefined;
@@ -497,6 +501,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       if (gallery) app.use(gallery.router as unknown as express.RequestHandler);
 
       app.get("/health", (_req, res) => {
+        // T-44: Fly's health check gates traffic; a draining server says no.
+        if (draining) return void res.status(503).json({ ok: false, draining: true });
         res.json({ ok: true, protocol: PROTOCOL_VERSION, parties: store.partyIds().length });
       });
 
@@ -780,6 +786,9 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
 
   let closed = false;
   return {
+    drain() {
+      draining = true;
+    },
     server,
     store,
     gallery,

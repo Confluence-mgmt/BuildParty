@@ -17,6 +17,11 @@ import { adoptFolders, GameStore, objectStoreFromEnv, storeProjects } from "../.
 import { pathsFromEnv, restoreOnBoot, startBackupsFromEnv } from "../../backup/src/index.ts";
 import type { AgentDeps } from "./agents.ts";
 import { workersMode } from "./workers.ts";
+import { migrateFile, MigrationError } from "./migrate.ts";
+import { gracefulShutdown } from "./shutdown.ts";
+
+/** T-44: boot refuses to start on a failed migration (main.ts exits 1; on Fly the deploy fails its health check, data untouched). */
+export class BootRefused extends Error {}
 
 export interface AppOverrides {
   /** The harness the party's agents run (default: `harness run`, fake with BUILDPARTY_MODELS=fake). */
@@ -30,6 +35,16 @@ export async function startApp(overrides: AppOverrides = {}): Promise<{ port: nu
   const config = loadConfig();
   // T-40: BACKUP_RESTORE_AT=<backup id or time> restores a backup before anything opens the data (docs/ops/backup.md).
   if (config.databasePath !== ":memory:") await restoreOnBoot(process.env, pathsFromEnv(process.env));
+  // T-44: migrations before anything opens the data, under an exclusive lock (decision 0044).
+  if (config.databasePath !== ":memory:") {
+    try {
+      const m = migrateFile(config.databasePath, undefined, { lockTimeoutMs: Number(process.env.MIGRATION_LOCK_TIMEOUT_MS) || 15_000 });
+      console.log(`[buildparty] database at migration ${m.to}${m.applied.length ? ` (applied ${m.applied.join(", ")})` : ""}`);
+    } catch (e) {
+      const why = e instanceof MigrationError ? e.message : `migration error: ${(e as Error).message}`;
+      throw new BootRefused(`refusing to start: ${why}`);
+    }
+  }
   // T-28: every party game is its own git repo (<gamesDir>/<slug>.git) with its
   // workspace at <gamesDir>/<slug>/; builds in R2 when R2 keys exist, else on disk.
   const gameStore = new GameStore({
@@ -111,22 +126,14 @@ export async function startApp(overrides: AppOverrides = {}): Promise<{ port: nu
     process.on(sig, () => {
       if (stopping) return;
       stopping = true;
-      // T-40: the whole stop, shutdown backup included, stays under Fly's kill_timeout (30 s).
-      const deadline = Date.now() + 27_000;
-      const backupTimeout = () => Math.max(1_000, deadline - Date.now());
       console.log(`[buildparty] ${sig}: shutting down`);
-      app.close().then(
-        async () => {
-          worlds.close();
-          await backups?.stop({ final: true, timeoutMs: backupTimeout() });
-          process.exit(0);
-        },
-        async (e) => {
-          console.error(e);
-          await backups?.stop({ final: true, timeoutMs: backupTimeout() });
-          process.exit(1);
-        },
-      );
+      // T-44: drain health, close (worlds save), close worlds, final backup; all under Fly's kill_timeout (30 s).
+      void gracefulShutdown({
+        drain: () => app.drain(),
+        closeApp: () => app.close(),
+        closeWorlds: () => worlds.close(),
+        finalBackup: async (timeoutMs) => void (await backups?.stop({ final: true, timeoutMs })),
+      }).then(({ ok }) => process.exit(ok ? 0 : 1));
     });
   }
   return { port, close };
