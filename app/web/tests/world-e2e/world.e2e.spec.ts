@@ -311,14 +311,15 @@ async function joinWorld(p: Person): Promise<void> {
   const [game] = await Promise.all([p.ctx.waitForEvent("page"), link.click()]);
   p.game = game;
   game.on("console", (m) => {
-    if (/Reload:|SCRIPT ERROR|ERROR/.test(m.text())) log.push(`[${p.name} game] ${m.text()}`);
+    // T-94: Net's own lines say why a join failed (refused, unreachable, an auth timeout).
+    if (/Reload:|SCRIPT ERROR|ERROR|^Net:|^Kit:/.test(m.text())) log.push(`[${p.name} game] ${m.text()}`);
   });
   const end = Date.now() + 120_000;
   while ((await probe(p))?.players[p.name] === undefined) {
     if (Date.now() > end) {
       // Everything that says why, for a CI run nobody watched.
       const title = await game.title().catch(() => "?");
-      throw new Error(`${p.name}'s hero never showed up in the world\npage: ${game.url()} (${title})\n${p.name} sees: ${JSON.stringify(await probe(p))}\nserver: ${JSON.stringify(serverProbe())}\n${log.slice(-40).join("\n")}`);
+      throw new Error(`${p.name}'s hero never showed up in the world\npage: ${game.url()} (${title})\n${p.name} sees: ${JSON.stringify(await probe(p))}\nserver: ${JSON.stringify(serverProbe())}\n${log.filter((l) => !/"route":"\/(parties\/:id\/(budget|code)|party-worlds\/)/.test(l)).slice(-40).join("\n")}`);
     }
     await game.waitForTimeout(500);
   }
