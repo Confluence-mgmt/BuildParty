@@ -3306,6 +3306,7 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
 | Run | Kit | Requests | Result | Build (tasks passed, $) | Request to live (min) | Cost | Cause of a failure |
 |---|---|---|---|---|---|---|---|
 | 1 (try 1, not counted) | platformer | run faster; gold coins | test bug | 2 of 2, $0.80 | - | $0.80 | the test waited for the built-in confirm wording; live, the call-out model words its own question. Fixed: wait for any yes/no question |
+| 1 | platformer | run faster; gold coins | **fail** | 2 of 2 passed their gates, then "Core loop" was marked failed at merge; build stopped at 1 of 8 | - | $0.78 | first-version task refused after its gates (cause not in the job log; queue lines now echoed) |
 
 ### Next
 

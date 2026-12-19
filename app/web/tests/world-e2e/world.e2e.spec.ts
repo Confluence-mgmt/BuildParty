@@ -124,7 +124,7 @@ async function startServer(): Promise<void> {
       // T-47: the live variant's worker lines go straight to the job log.
       if (LIVE && WORKER_LINE.test(line)) console.log(line);
       // T-94: what the party did with a request or the build, in the job log too (the artifact can be hard to reach).
-      else if (RUN && /call-out|change request|realize|build|park|paused|usage|sprint|startPhase/i.test(line) && !/"route":/.test(line)) console.log(`[server] ${line.slice(0, 400)}`);
+      else if (RUN && /call-out|change request|realize|build|park|paused|usage|sprint|startPhase|mergequeue|rejected|refused|conflict/i.test(line) && !/"route":/.test(line)) console.log(`[server] ${line.slice(0, 400)}`);
     }
   };
   child.stdout!.on("data", keep);
@@ -801,6 +801,9 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
       for (const p of all) await expect(p.page.getByRole("link", { name: "Play the game" })).toBeVisible({ timeout: realBuild ? 35 * 60_000 : 300_000 });
       const build = harnessRuns().filter((r) => !r.taskId.startsWith("t-")) as { status?: string; error?: string; usd?: number; taskId: string; task: string; why?: string }[];
       const failed = build.filter((r) => (r.status ? r.status !== "passed" : !!r.error));
+      // A task can pass its own gates and still be refused at the party's merge queue (the rebase check).
+      const refused = log.map((l) => /\[mergequeue [^\]]+\] (P-\d+): rejected \((.*)/.exec(l)).filter((m): m is RegExpExecArray => !!m);
+      for (const m of refused) failed.push({ taskId: m[1]!, task: `${m[1]} at the merge queue`, why: m[2]!.slice(0, 300) });
       result.build = { tasks: build.length, passed: build.length - failed.length, usd: build.reduce((a, r) => a + (r.usd ?? 0), 0), min: (Date.now() - t0) / 60_000, failed: failed.map((r) => `${r.task.slice(0, 80)}: ${(r.why ?? r.error ?? r.status ?? "").slice(0, 200)}`) };
       result.kitUsed = readFileSync(join(e2eDir, "kit.txt"), "utf8").trim();
       expect(result.kitUsed, "the pitches picked the run's kit").toBe(run.kit);
