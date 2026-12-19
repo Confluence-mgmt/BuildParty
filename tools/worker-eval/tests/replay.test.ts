@@ -242,3 +242,38 @@ test("an attempt whose sweep gates threw (input, no report) still counts as gate
   rmSync(join(s.bundle, "gate-report.json"));
   assert.equal(findReplayAttempts(s.run)[0].gated, true);
 });
+
+test("a patch that does not rebuild at sweep time is marked skipped and never replayed", () => {
+  const s = sweepTask(coinEdit, { verifierPass: true, accepted: true });
+  // An untracked change git can't express in our copy (a file the patch misses): simulate by a copy tree mismatch.
+  const realTree = gameTree(s.copy);
+  writeFileSync(join(s.copy, "kit", "late.gd"), "extends Node\n");
+  const patch = attemptPatch(s.start, s.copy);
+  rmSync(join(s.copy, "kit", "late.gd"));
+  assert.ok(patch.includes("late.gd") && realTree === gameTree(s.copy));
+  // Tamper: write a patch whose result differs from the copy, then check it the way saveCopies does.
+  mkdirSync(s.bundle, { recursive: true });
+  const saved = saveCopies(s.dir, task);
+  assert.deepEqual(saved.saved, [1]);
+  writeFileSync(join(s.bundle, PATCH_FILE), patch);
+  const out = mkdtempSync(join(tmpdir(), "bp-replay-tamper-"));
+  const r = rebuildCopy(task, bases, s.bundle, join(out, "start", task.base), join(out, "copy", task.base));
+  assert.match(r.error ?? "", /differs from the one the verifier judged/);
+  const meta = JSON.parse(readFileSync(join(s.bundle, COPY_META), "utf8"));
+  writeFileSync(join(s.bundle, COPY_META), JSON.stringify({ ...meta, skipped: "the patch does not rebuild the copy: x" }));
+  assert.match(rebuildCopy(task, bases, s.bundle, join(out, "s2", task.base), join(out, "c2", task.base)).error ?? "", /copy not stored/);
+});
+
+test("replayRun: attempts of a task this checkout doesn't have are reported, not silently dropped", async () => {
+  const s = sweepTask(coinEdit, { verifierPass: true, accepted: false, failedGate: "playtest" });
+  saveCopies(s.dir, task);
+  const { renameSync } = await import("node:fs");
+  renameSync(s.dir, join(s.run, "gone-task"));
+  const ev = join(s.run, "gone-task", "eval.json");
+  writeFileSync(ev, readFileSync(ev, "utf8").replace(`"id":"${task.id}"`, '"id":"gone-task"'));
+  const out = mkdtempSync(join(tmpdir(), "bp-replay-unknown-"));
+  assert.equal(await replayRun({ run: s.run, out, gatesFor: () => { throw new Error("no"); } }), 1);
+  const res = JSON.parse(readFileSync(join(out, "replay.json"), "utf8"));
+  assert.match(res.rows[0].error, /unknown task gone-task/);
+  assert.match(readFileSync(join(out, "summary.md"), "utf8"), /Not replayed: 1 \(unknown task gone-task/);
+});

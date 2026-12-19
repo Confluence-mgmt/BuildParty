@@ -434,7 +434,12 @@ export async function replayRun(o: ReplayOptions & { jobs?: number }): Promise<n
     for (const r of rows.filter((x) => x.task === task.id && x.gated)) {
       const bundle = join(o.run, task.id, "harness", `attempt-${r.attempt}`, "bundle");
       const copy = join(out, "games", task.id, `attempt-${r.attempt}`, task.base);
-      const rb = gatesError ? { error: gatesError } : rebuildCopy(task, bases, bundle, start, copy);
+      let rb: { error?: string };
+      try {
+        rb = gatesError ? { error: gatesError } : rebuildCopy(task, bases, bundle, start, copy);
+      } catch (e) {
+        rb = { error: `rebuild failed: ${(e as Error).message.replace(/\s+/g, " ").slice(0, 200)}` };
+      }
       if (!rb.error && !gates) {
         try {
           gates = await gatesFor(start, reviewer, judge);
