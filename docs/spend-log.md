@@ -31,7 +31,7 @@ Mike's line: **$200 total** of Anthropic API credits for live testing.
 | 2026-12-19 | worker-eval (set-judge run 50447009851, T-95 branch, $5 cap) | T-95 | 5.17 | real reviewers on the 64-attempt wrong-change set (40 judged, cap hit): classic precision 80% recall 27%, code-first precision 100% recall 40%; no reviewer meets the bar |
 | 2026-12-19 | worker-eval (blind contract smoke run 50456092279, $0.60 cap) | T-95 | 0.24 | 2 contracts (the cap skipped the rest: bug, fixed); pipeline checked end to end |
 | 2026-12-19 | worker-eval (blind contracts v1, run 50461173602, $4.70 cap) | T-95 | 3.55 | 26 of 26 contracts by the lead model from the request alone; set replay precision 96%, recall 85% |
-| 2026-12-19 | worker-eval (blind contracts v2 prompt, run 50465433579, $5 cap) | T-95 | 3.69 | 26 of 26; set replay precision 100%, recall 92% (2 arena references rejected) |
+| 2026-12-19 | worker-eval (blind contracts v2 prompt, run 50465433579, $5 cap) | T-95 | 3.69 | 26 of 26; set replay precision 100%, recall 92% (2 arena references rejected); prompt tuned on v1's misses. Step 4 total $7.48, over the task's $5; blind-contract budget raised to $15 by the coordinator at 08:03 UTC |
 
 **Total metered: $113.02** over 23 paid runs (from [PROGRESS.md](PROGRESS.md),
 T-08b notes), plus about $16.50 unmetered or estimated. Treat cumulative spend as about

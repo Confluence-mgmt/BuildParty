@@ -45,6 +45,8 @@ export async function writeContracts(o: {
   capUsd: number;
   jobs?: number;
   estUsd?: number;
+  /** The most one task may spend (the writer's own budget): never reserve less than this. */
+  maxTaskUsd?: number;
   write: WriteFn;
   measureFor: MeasureFor;
   prepare?: (task: Task, dest: string) => string;
@@ -60,7 +62,8 @@ export async function writeContracts(o: {
   let reserved = 0;
   let inFlight = 0;
   // The dearest task seen so far, or the default guess until one has finished.
-  let est = o.estUsd ?? 0.3;
+  const floor = o.maxTaskUsd ?? 0;
+  let est = Math.max(o.estUsd ?? 0.3, floor);
   let seen = false;
   let next = 0;
   await Promise.all(Array.from({ length: Math.max(1, Math.min(o.jobs ?? 2, queue.length)) }, async () => {
@@ -86,7 +89,7 @@ export async function writeContracts(o: {
           row.costUsd = r.usage.costUsd;
           row.measures = r.measures;
           spent += r.usage.costUsd;
-          est = seen ? Math.max(est, r.usage.costUsd) : r.usage.costUsd || est;
+          est = Math.max(floor, seen ? Math.max(est, r.usage.costUsd) : r.usage.costUsd || est);
           seen = true;
           if (r.contract) {
             row.ok = true;
@@ -144,11 +147,12 @@ export async function contractWriteRun(o: { out: string; tasks?: string[]; capUs
   for (const t of tasks) ensureFetched(bases[t.base]);
   const { ClaudeContractWriter } = await import("../../../server/harness/src/contractwriter.ts");
   const { formatCard, kitCardFor } = await import("../../../server/harness/src/kitcards.ts");
-  const writer = new ClaudeContractWriter(30, 0.45);
+  const perTask = 0.45;
+  const writer = new ClaudeContractWriter(30, perTask);
   const capUsd = o.capUsd ?? 5;
   mkdirSync(o.out, { recursive: true });
   const res = await writeContracts({
-    tasks, out: o.out, capUsd, jobs: o.jobs ?? 2, write: (i) => writer.write(i), measureFor: await realMeasureFor(),
+    tasks, out: o.out, capUsd, jobs: o.jobs ?? 2, maxTaskUsd: perTask, write: (i) => writer.write(i), measureFor: await realMeasureFor(),
     kitCard: (g) => formatCard(kitCardFor(g)) || undefined, log,
   });
   const written = res.rows.filter((r) => r.ok).length;

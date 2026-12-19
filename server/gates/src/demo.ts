@@ -33,7 +33,7 @@ const Input = z
       .string()
       .regex(KEY)
       .optional()
-      .describe("Instead of action (T-95): a key by its Godot name, like Shift, Space or Z, sent as a key event (any action bound to it fires)."),
+      .describe("Instead of action (T-95): a key by its engine name, like Shift, Space or Z, sent as a key event (any action bound to it fires)."),
     pressed: z.boolean().describe("true presses the action (and its bound keys) or the key, false releases it."),
   })
   .strict()

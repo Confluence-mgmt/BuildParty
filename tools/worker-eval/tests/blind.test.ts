@@ -80,3 +80,12 @@ test("writeContracts: a task waits for calls in flight instead of giving up whil
   assert.ok(n >= 5, `0.1 each: at least five fit under 0.6 once the estimate is known (got ${n})`);
   assert.ok(r.costUsd <= 0.6);
 });
+
+test("writeContracts: with a per-task budget, a cheap first task never lowers the reservation below it (review of PR 130)", async () => {
+  const out = mkdtempSync(join(tmpdir(), "bp-blind-floor-"));
+  let n = 0;
+  // The first call is cheap, the rest spend their whole budget (0.45).
+  const write: WriteFn = async () => (await new Promise((r) => setTimeout(r, 5)), { contract: CONTRACT as never, usage: { costUsd: n++ === 0 ? 0.02 : 0.45, turns: 5 }, measures: 0 });
+  const r = await writeContracts({ tasks: loadTasks().slice(0, 10), out, capUsd: 1.5, jobs: 3, maxTaskUsd: 0.45, write, prepare: fakePrepare, measureFor: async () => async () => ({ ok: false, results: [], errors: [] }), log: () => {} });
+  assert.ok(r.costUsd <= 1.5 + 1e-9, `spent ${r.costUsd} of 1.5`);
+});

@@ -54,8 +54,26 @@ proves the change did *something*, never that it did *what was asked*.
 
 The 26 eval contracts were written by the same session that had read the
 set's flaw notes, so the set replay with them is an **upper bound** on
-what a planner's contract buys. The real test is lead-written contracts
-(a small paid run) scored on the same set; that is the follow-up.
+what a planner's contract buys.
+
+## Who writes the contract (T-95 part 2)
+
+- **The lead model, from the request alone** (`ClaudeContractWriter`,
+  `server/harness/src/contractwriter.ts`, prompt
+  `server/harness/agents/contract-writer/AGENT.md`): it reads only the
+  unchanged game and has a `measure` tool that replays a scenario there,
+  so its numbers are measured, not guessed. It never sees the worker's
+  output, a reference or the eval's flaw notes.
+- **Keys by name**: a scenario may press `key: "Shift"` instead of an
+  action, so the contract does not depend on the action name the worker
+  picks.
+- **Measured blind** (T-92 set): precision 96%, recall 85% (run
+  50461173602). A prompt tuned on those misses reaches 100% / 92% on the
+  same set (run 50465433579), which is not a blind number.
+- **So contracts stay off the party path** until a blind measurement on
+  tasks the prompt was not tuned on meets precision >= 95% and recall
+  >= 90%. Next step there: a `kind` (changed / kept) on each check, with
+  code refusing a contract whose kept checks fail on the unchanged game.
 
 ## Rejected
 

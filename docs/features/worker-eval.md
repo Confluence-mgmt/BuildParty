@@ -142,10 +142,11 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   the $0 replay scores it. Dollar cap as set-judge (tasks started only
   while spent plus in-flight fit), tasks interleaved by kit, one
   `BLINDCONTRACT` log line per task.
-  Result (Dec 19, 26 of 26 written, about $0.14 each): v1 prompt precision
-  96% recall 85% (run 50461173602), v2 prompt precision 100% recall 92%
-  (run 50465433579; v2's rules were written after v1's misses on this
-  set). Details: [T-95 progress](../progress/T-95.md).
+  Result (Dec 19, 26 of 26 written, about $0.14 each): the blind run (v1
+  prompt, run 50461173602) gives precision 96%, recall 85%. A v2 prompt
+  tuned on v1's misses on this same set gives 100% / 92% (run
+  50465433579): optimistic until measured on held-out tasks. Details:
+  [T-95 progress](../progress/T-95.md).
 - `tools/worker-eval/src/engine.ts` is the only file that imports the
   harness, gates and engine adapter: build checks and the playtester come
   from `server/engines` (T-34) with the studio's quick build gate (import
