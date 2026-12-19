@@ -3527,7 +3527,7 @@ joined. The 4-core CI runner cannot fit 3 software-rendered 3D clients next to
 the studio. With video off (run 6) the workers still ran out of time, and with
 the browsers at the lowest CPU priority (run 9, reverted) the clients starved
 instead. Also fixed in series 3: temp-folder cleanup no longer fails a passed run.
-Series 3 spend: $22.71 (3 estimated), about $201 overall.
+Series 3 spend: $23.59 (2 runs estimated), about $201 overall.
 
 ### Next
 
