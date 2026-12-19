@@ -183,7 +183,16 @@ test.afterAll(async () => {
   }
   writeFileSync(join(OUT, "server.log"), log.join("\n") + "\n");
   for (const f of ["harness.jsonl", "kit.txt"]) if (existsSync(join(e2eDir, f))) writeFileSync(join(OUT, f), readFileSync(join(e2eDir, f)));
-  if (!process.env.KEEP) rmSync(data, { recursive: true, force: true });
+  // A real worker's child can still be writing in the data folder for a moment
+  // after the server stops (series 3 run 2 failed here, ENOTEMPTY, after the
+  // party run itself passed): retry, and never fail the run on temp cleanup.
+  if (!process.env.KEEP) {
+    try {
+      rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
+    } catch (e) {
+      console.log(`[world-e2e] could not remove ${data}: ${(e as Error).message}`);
+    }
+  }
 });
 
 // ------------------------------------------------------------------ people
