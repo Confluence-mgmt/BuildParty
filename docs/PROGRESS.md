@@ -3311,6 +3311,12 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
 - The world probe skips tuning constants a kit lacks (arena, open-world).
 - Dry runs pass locally: run 2 (arena), 3 (open-world), 7 (platformer, two
   friends at once).
+- CI-runner capacity (coordinator, 12:40): open-world runs lost a friend at
+  join 3 times because three software-WebGL 3D clients, the world server and
+  the studio share one 4-core runner. Cheapest fix, from series 3: the 3D kit
+  runs with two friends in the world (`inWorld: 2` in party-runs.json); the
+  third still pitches, votes and asks from the party page. Larger runners
+  need a paid plan and a workflow change; boots were already one at a time.
 - Found by series 2 run 5: a request built beside the background plan took
   over 10 minutes. Once the first version is out, the plan now waits before
   each task while a friend's call-out or request is building (at most 10 min
