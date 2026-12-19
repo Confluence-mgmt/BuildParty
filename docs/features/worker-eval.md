@@ -75,8 +75,11 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   precision / recall against the verifier labels before and now, the
   attempts whose verdict flipped, and with `REPEAT=n` the flaky attempts and
   pass^n. `JUDGE=stored` (default) answers the model's part with the
-  sweep's own reviewer verdict, `pass` / `fail` give bounds; `REVIEWER=classic`
-  replays the classic reviewer. Output: `replay.json` and `summary.md`
+  sweep's own reviewer verdict, `pass` / `fail` give bounds. Sweeps run the
+  classic reviewer, so the default (code-first) replay swaps that step;
+  `REVIEWER=classic` reproduces the sweep on an unchanged branch (the
+  baseline to compare a gate change with). Patches are made with git's
+  config ignored and checked by a rebuild at sweep time. Output: `replay.json` and `summary.md`
   (also the job summary and log). Bar for a gate change: recall up,
   precision at least 95%. Sweeps from before T-93 have no copies and are
   refused. Decision: [0093](../decisions/0093-gates-replay.md).

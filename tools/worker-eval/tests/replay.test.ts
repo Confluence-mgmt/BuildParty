@@ -4,7 +4,7 @@
 // verifier labels. Dry ($0, fakes for Godot): the real-Godot path is the
 // gates-replay workflow.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -210,4 +210,35 @@ test("replayRun: a sweep without stored copies says so and fails", async () => {
   const s = sweepTask(coinEdit, { verifierPass: true, accepted: true });
   const code = await replayRun({ run: s.run, out: mkdtempSync(join(tmpdir(), "bp-replay-none-")), gatesFor: () => { throw new Error("must not build gates"); } });
   assert.equal(code, 1);
+});
+
+test("patches ignore the user's git config (noprefix, mnemonic prefixes, external diff)", () => {
+  const s = sweepTask(coinEdit, { verifierPass: true, accepted: true });
+  const cfg = join(mkdtempSync(join(tmpdir(), "bp-replay-gitcfg-")), "gitconfig");
+  writeFileSync(cfg, "[diff]\n\tnoprefix = true\n\tmnemonicPrefix = true\n\texternal = /bin/false\n");
+  const saved = process.env.GIT_CONFIG_GLOBAL;
+  process.env.GIT_CONFIG_GLOBAL = cfg;
+  try {
+    assert.match(attemptPatch(s.start, s.copy), /^diff --git a\/kit\/coin\.gd b\/kit\/coin\.gd$/m);
+    assert.deepEqual(saveCopies(s.dir, task), { saved: [1], skipped: [] });
+  } finally {
+    if (saved === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+    else process.env.GIT_CONFIG_GLOBAL = saved;
+  }
+});
+
+test("the tree hash sees a symlink's target", () => {
+  const d = mkdtempSync(join(tmpdir(), "bp-replay-link-"));
+  writeFileSync(join(d, "a.txt"), "a");
+  symlinkSync("a.txt", join(d, "l"));
+  const one = gameTree(d);
+  unlinkSync(join(d, "l"));
+  symlinkSync("b.txt", join(d, "l"));
+  assert.notEqual(gameTree(d), one);
+});
+
+test("an attempt whose sweep gates threw (input, no report) still counts as gated", () => {
+  const s = sweepTask(coinEdit, { verifierPass: true, accepted: false, failedGate: "error" });
+  rmSync(join(s.bundle, "gate-report.json"));
+  assert.equal(findReplayAttempts(s.run)[0].gated, true);
 });

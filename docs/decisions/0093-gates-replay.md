@@ -28,9 +28,14 @@ change 2 (`docs/research/reliability-best-practices.md`, PR 124).
   `pass` / `fail` for bounds. Attempts where the answer had to be assumed
   are counted in the summary. `--reviewer classic` replays the classic
   reviewer the same way.
-- **Same gates as the sweep.** `evalGates()` in `tools/worker-eval/src/engine.ts`
-  builds the checks and the pipeline for both; a gate change on a branch is
-  replayed exactly as its next sweep would run it.
+- **Same build and playtest gates as the sweep.** `evalGates()` in
+  `tools/worker-eval/src/engine.ts` builds the checks and the pipeline for
+  both. The reviewer step differs by default: sweeps run the classic
+  reviewer (the eval default until calibration), the replay runs the
+  code-first verdict (research change 4), so a default replay of an
+  unchanged branch can flip attempts from that switch alone.
+  `REVIEWER=classic` reproduces the sweep on an unchanged branch; compare a
+  gate change against that baseline, or against a code-first replay of main.
 - **Scores are comparable with the sweep's.** Ungated attempts (worker
   stopped, no changes) keep their outcome; attempts that cannot be replayed
   leave both the before and now numbers. On unchanged verdicts the replay's

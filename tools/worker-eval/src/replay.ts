@@ -14,7 +14,8 @@
 // runs. No model is ever called: the API key is removed from the process.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { IGNORED, COPY_ONLY } from "../../../server/harness/src/workspace.ts";
 import type { GateInput, GateReport, GateRunner, Usage, Verdict } from "../../../server/harness/src/types.ts";
@@ -67,7 +68,7 @@ export function gameTree(root: string): string {
     const abs = join(root, f);
     const st = lstatSync(abs);
     h.update(f).update("\0").update(st.isSymbolicLink() ? "link" : st.mode & 0o111 ? "x" : "-").update("\0");
-    h.update(st.isSymbolicLink() ? Buffer.from("") : readFileSync(abs)).update("\n");
+    h.update(st.isSymbolicLink() ? Buffer.from(readlinkSync(abs)) : readFileSync(abs)).update("\n");
   }
   return h.digest("hex");
 }
@@ -95,8 +96,10 @@ export function attemptPatch(startDir: string, copyDir: string): string {
   for (const f of changed) {
     const from = a.has(f) ? `${S}/${f}` : "/dev/null";
     const to = b.has(f) ? `${C}/${f}` : "/dev/null";
-    const r = spawnSync("git", ["diff", "--no-index", "--binary", "--no-color", "--no-renames", "--", from, to], {
-      cwd: "/", encoding: "utf8", maxBuffer: 256 * 1024 * 1024, env: { ...process.env, GIT_DIR: "/nonexistent" },
+    // Fixed prefixes and no user or system git config (diff.noprefix, diff.external, ...): the patch must apply anywhere.
+    const r = spawnSync("git", ["diff", "--no-index", "--binary", "--no-color", "--no-renames", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "--", from, to], {
+      cwd: "/", encoding: "utf8", maxBuffer: 256 * 1024 * 1024,
+      env: { ...process.env, GIT_DIR: "/nonexistent", GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
     });
     if (r.status !== 0 && r.status !== 1) throw new Error(`git diff failed on ${f}: ${r.stderr}`);
     out += r.stdout
@@ -148,7 +151,12 @@ export function saveCopies(taskDir: string, task: Task): { saved: number[]; skip
         res.skipped.push(`attempt ${n}: ${meta.skipped}`);
       } else {
         writeFileSync(join(bundle, PATCH_FILE), patch);
-        res.saved.push(n);
+        // Prove the patch rebuilds the copy now, while the copy still exists, not at replay time.
+        const why = checkPatch(start, join(bundle, PATCH_FILE), meta.copyTree);
+        if (why) {
+          meta.skipped = `the patch does not rebuild the copy: ${why}`;
+          res.skipped.push(`attempt ${n}: ${meta.skipped}`);
+        } else res.saved.push(n);
       }
       writeFileSync(join(bundle, COPY_META), JSON.stringify(meta, null, 2) + "\n");
     } catch (e) {
@@ -156,6 +164,20 @@ export function saveCopies(taskDir: string, task: Task): { saved: number[]; skip
     }
   }
   return res;
+}
+
+/** Apply a patch to a scratch copy of the start game: why it fails to rebuild `want`, or undefined. */
+function checkPatch(start: string, patch: string, want: string): string | undefined {
+  const scratch = mkdtempSync(join(tmpdir(), "bp-copy-check-"));
+  try {
+    const dest = copyGame(start, join(scratch, "game"));
+    if (statSync(patch).size > 0) applyDiff(dest, patch);
+    return gameTree(dest) === want ? undefined : "rebuilt tree differs";
+  } catch (e) {
+    return (e as Error).message.replace(/\s+/g, " ").slice(0, 200);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
 }
 
 /** The start game again, then the attempt's patch on a copy of it; both trees checked against the sweep's. */
@@ -294,10 +316,12 @@ export function findReplayAttempts(runDir: string): ReplayRow[] {
     if (!existsSync(ev)) continue;
     const te = JSON.parse(readFileSync(ev, "utf8")) as TaskEval;
     for (const a of te.attempts) {
-      const report = join(runDir, id, "harness", `attempt-${a.attempt}`, "bundle", "gate-report.json");
+      const bundle = join(runDir, id, "harness", `attempt-${a.attempt}`, "bundle");
+      const report = join(bundle, "gate-report.json");
       let storedReviewer: boolean | undefined;
-      const gated = existsSync(report);
-      if (gated) {
+      // A gate input with no report: the sweep's gates started and threw. Still a gated attempt.
+      const gated = existsSync(report) || existsSync(join(bundle, GATE_INPUT));
+      if (existsSync(report)) {
         const g = JSON.parse(readFileSync(report, "utf8")) as GateReport;
         const rv = g.gates?.find((x) => x.gate === "reviewer" && !x.skipped);
         if (rv) storedReviewer = rv.ok;
@@ -354,7 +378,7 @@ export function replaySummary(m: ReplayMetrics, o: { run: string; judge: JudgeMo
     "",
     `- Gates vs verifier on ${m.compared} attempts: precision ${pct(m.before.precision)} -> ${pct(m.now.precision)}, recall ${pct(m.before.recall)} -> ${pct(m.now.recall)} (now tp ${m.now.tp}, fp ${m.now.fp}, fn ${m.now.fn}, tn ${m.now.tn}).`,
     o.repeat > 1 ? `- pass^${o.repeat} (accepted in every run): precision ${pct(m.passAll.precision)}, recall ${pct(m.passAll.recall)}; ${m.flaky.length} flaky: ${m.flaky.join(", ") || "none"}.` : "- One run per attempt (REPEAT=2 or more reports flaky attempts).",
-    `- Reviewer step: ${o.reviewer}, judge ${o.judge}; answer assumed (no stored verdict) on ${m.judgeAssumed} attempt(s).`,
+    `- Reviewer step: sweep ran the classic reviewer (the eval default); this replay ran ${o.reviewer}${o.reviewer === "code-first" ? " (flips can come from that switch: REVIEWER=classic reproduces the sweep on an unchanged branch)" : ""}, judge ${o.judge}; answer assumed (no stored verdict) on ${m.judgeAssumed} attempt(s).`,
     `- Rejected at now: ${Object.entries(m.rejectedAt).map(([g, n]) => `${g} ${n}`).join(", ") || "none"}.`,
     `- Not replayed: ${m.notReplayed}${o.errors.length ? ` (${[...new Set(o.errors)].slice(0, 5).join("; ")})` : ""}.`,
     `- Acceptance bar for a gate change (research change 2): recall up, precision at least 95%.`,
@@ -390,12 +414,16 @@ export async function replayRun(o: ReplayOptions & { jobs?: number }): Promise<n
     process.stderr.write(`worker-eval replay: no stored attempt copies under ${o.run} (${rows.length} attempts found). Sweeps before T-93 did not keep them; run a new sweep.\n`);
     return 1;
   }
+  const errors: string[] = [];
   const taskIds = [...new Set(rows.map((r) => r.task))];
   const known = new Set(loadTasks().map((t) => t.id));
   const tasks = loadTasks(taskIds.filter((id) => known.has(id)));
+  for (const r of rows.filter((x) => x.gated && !known.has(x.task))) {
+    r.error = `unknown task ${r.task} (not in evals/worker/tasks on this checkout)`;
+    errors.push(r.error);
+  }
   const bases = loadBases();
   const gatesFor = o.gatesFor ?? realGatesFor;
-  const errors: string[] = [];
   await pool(tasks, o.jobs ?? 1, async (task) => {
     const start = join(out, "games", task.id, "start", task.base);
     // One gate set per task (its checks' prepare runs once); the reviewer step's answer is set per attempt.

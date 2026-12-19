@@ -3158,6 +3158,13 @@ correct and an unchanged attempt each), `--repeat 2`, replayed in 31 s;
 it already shows a real gap: the gates accept the unchanged game on
 brario-more-lives (a false accept the verifier catches).
 
+Reviewer round 1 (REQUEST CHANGES) fixed: patches ignore git config
+(`--src-prefix`, `--no-ext-diff`, no global/system config) and are checked by
+a rebuild at sweep time; the tree hash includes symlink targets; attempts
+whose sweep gates threw count as gated; unknown tasks are reported; docs and
+the summary say the default replay swaps the sweep's classic reviewer for
+code-first (`REVIEWER=classic` reproduces the sweep).
+
 ### Notes for the next worker
 
 - Old sweeps (before this PR, including 50216997114 and 50231179263) have no
