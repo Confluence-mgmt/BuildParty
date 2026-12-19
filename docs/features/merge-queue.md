@@ -14,7 +14,9 @@ then the leader or a vote decides.
 0. **Plan vs a friend's ask (T-94).** When one side is the plan's own task
    and the other a friend's call-out or request, nobody disagrees: both are
    wanted, so the later change is redone on top of the live one (`rework`)
-   and nobody is asked. Only two people's asks go to the owners. Test:
+   and nobody is asked (one rerun, the queue's default; a plan task that
+   merges again during it can still fail that rerun). Only two people's asks
+   go to the owners. Test:
    `server/mergequeue/tests/disagreements.test.ts` ("T-94: ...").
 1. **Clean merge.** If the two changes touch the same file in separate
    places, the Director merges them and nobody is asked.

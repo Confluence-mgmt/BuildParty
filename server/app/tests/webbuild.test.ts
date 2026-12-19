@@ -239,3 +239,16 @@ test("an export that leaves a child holding its output is killed at the timeout,
   const next = await new WebPlayBuilder({ godot: fakeGodot(root, "ok") }).publish({ gameDir: game(mkdtempSync(join(tmpdir(), "bp-webbuild-"))), slug: "t", board, playDir: join(root, "play") });
   assert.equal(next.ok, true);
 });
+
+test("T-94: a first playable page is good with tasks still to do, not with one failed; the final page needs them all", async () => {
+  const playDir = mkdtempSync(join(tmpdir(), "bp-first-playable-"));
+  // A failed task that reached the gates carries its gate record (the dry page lists only those).
+  const tasks = (...s: string[]) => ({ tasks: s.map((status, i) => ({ id: `t${i}`, title: `T${i}`, status, ...(status === "failed" ? { gate: { build: "pass", playtest: "fail", reviewer: "skip" } } : {}) })), cards: [] }) as unknown as BoardState;
+  const dry = new DryPlayBuilder();
+  const pub = (b: BoardState, firstPlayable?: boolean) => dry.publish({ gameDir: playDir, slug: "g", board: b, playDir, ...(firstPlayable ? { firstPlayable } : {}) });
+  assert.equal((await pub(tasks("done", "done", "todo", "doing"), true)).ok, true, "early: the rest still building");
+  assert.match((await pub(tasks("done", "done", "todo"), true)).detail ?? "", /the rest still building/);
+  assert.equal((await pub(tasks("done", "failed", "todo"), true)).ok, false, "early: a failed task is not playable");
+  assert.equal((await pub(tasks("done", "done", "todo"))).ok, false, "final: every task must be done");
+  assert.equal((await pub(tasks("done", "done", "done"))).ok, true);
+});

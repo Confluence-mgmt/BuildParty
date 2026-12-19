@@ -74,13 +74,14 @@ The real path, per task:
    changed), `progress` (one line). Dry tasks say `mode: "dry"`.
 
 **First playable version (T-94):** with `FIRST_PLAYABLE_TASKS=n` (default
-0, off) the party publishes the game once the plan's first n tasks are done
+0, off; only with a live world behind the merge queue) the party publishes the game once the plan's first n tasks are done
 with none failed (`RealizeSession.build({ after, onPlayable })`), says "The
 first version is playable!", and opens requests and call-outs; the rest of
 the plan keeps building and each task lands live through the merge queue.
 After that, the plan waits before each task while a friend's own ask is
 building (`yieldWhile`, at most 10 min each time), so friends' changes come
-first. The early page counts as good with tasks still to do
+first. When the plan ends the party publishes again with the whole plan's verdict
+("The rest of the plan is built and live", or the problems). The early page counts as good with tasks still to do
 (`PlayBuilder.publish({ firstPlayable })`). Test:
 `server/agents/producer/tests/scenarios.test.ts`.
 

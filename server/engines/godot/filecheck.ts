@@ -43,8 +43,10 @@ export async function checkChangedScripts(godot: string | undefined, copyDir: st
       // T-94: a GUT test (extends GutTest) in a game without addons/gut (test-only addons stay with the
       // kit) never runs in the world and cannot parse here; a worker that updates a kit test must not be refused.
       const noGut = ![...copy.keys()].some((f) => f.startsWith("addons/gut/"));
-      const gutTest = (d: Buffer | null | undefined) => noGut && !!d && /^\s*extends\s+GutTest\b/m.test(d.toString("utf8"));
-      const scripts = [...copy].filter(([f, d]) => f.endsWith(".gd") && !(live.get(f)?.equals(d!) ?? false) && !gutTest(d)).map(([f]) => f);
+      // Only under tests/, and only when the script's first statement is the extends line.
+      const firstStatement = (d: Buffer) => d.toString("utf8").split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith("#") && !l.startsWith("@")) ?? "";
+      const gutTest = (f: string, d: Buffer | null | undefined) => noGut && /(^|\/)tests\//.test(f) && !!d && /^extends\s+GutTest\b/.test(firstStatement(d));
+      const scripts = [...copy].filter(([f, d]) => f.endsWith(".gd") && !(live.get(f)?.equals(d!) ?? false) && !gutTest(f, d)).map(([f]) => f);
       const errors: string[] = [];
       // T-26b: refuse editor code (plugins, @tool, GDExtension) before Godot opens the copy.
       const safe = checkPartyProject(copyDir);

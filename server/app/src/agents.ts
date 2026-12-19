@@ -568,8 +568,9 @@ export class PartyAgents implements BuddyGateway {
     if (!slug) return { ok: false, detail: "there is no game yet" };
     const out = join(this.deps.config.gamesDir, "..", "builds", slug, job.taskId);
     mkdirSync(out, { recursive: true });
-    // The router checked ready() in this same tick, so no build is running; a build that starts
-    // later waits for these runs (calloutRuns) before it touches the game folder.
+    // The router checked ready() in this same tick, so no build is running, or (T-94) only the rest of the
+    // plan after a first playable version, which goes through the merge queue like this run; a build that
+    // starts later waits for these runs (calloutRuns) before it touches the game folder.
     // T-47: real call-out fixes go through the party's usage guard like plan tasks (at 100% they wait, never fail).
     const harness = this.workers.mode === "real" && !this.workers.paused ? admitted(this.harness, this.partyId) : this.harness;
     const run = harness({ gameDir: join(this.deps.config.gamesDir, slug), task: job.task, acceptance: job.acceptance, out, taskId: job.taskId, laneId: job.laneId });
@@ -953,7 +954,8 @@ export class PartyAgents implements BuddyGateway {
     if (!phase.ok) this.log(`startPhase implement refused: ${phase.error.code}`);
     try {
       await this.builder.prepare(gameDir, { kit: realize.soul?.kit?.slug });
-      const publish = async (early: boolean): Promise<void> => {
+      // early: the first version (T-94); rest: the plan's last tasks after an early one (status and a short note).
+      const publish = async (early: boolean, rest = false): Promise<void> => {
         if (!current()) return;
         const out = await this.builder.publish({ gameDir, slug, board: this.link.board(), playDir: this.deps.config.playDir, ...(early ? { firstPlayable: true } : {}) });
         if (!current()) return;
@@ -963,19 +965,36 @@ export class PartyAgents implements BuddyGateway {
         if (!play.ok) this.log(`startPhase play refused: ${play.error.code}`);
         // T-21: call-out tasks that waited for this build go to their lanes' agents now.
         this.callouts?.kick();
-        const built = early ? `The first version is playable! Open the play link to try it together: ${out.path} The rest of the plan keeps building and shows up live.` : `It's built! Open the play link to try it together: ${out.path}`;
+        const built = early
+          ? `The first version is playable! Open the play link to try it together: ${out.path} The rest of the plan keeps building and shows up live.`
+          : rest
+            ? "The rest of the plan is built and live."
+            : `It's built! Open the play link to try it together: ${out.path}`;
         for (const m of this.link.board().members) {
           this.link.say(m.id, out.ok ? built : `The build finished with problems (${out.detail ?? "see the Board"}). You can still open it: ${out.path}`);
         }
         this.changed();
       };
       // T-94: a fast first version: publish once the first tasks (the core loop) are in; the rest lands live.
-      const after = this.deps.config.firstPlayableTasks ?? 0;
+      // Only with a live world behind the merge queue: it is then the game folder's one writer, so call-outs
+      // and the rest of the plan can run side by side.
+      const after = this.deps.live && this.deps.mergeQueue !== false ? (this.deps.config.firstPlayableTasks ?? 0) : 0;
       let early: Promise<void> | undefined;
-      await realize.build(after > 0 ? { after, onPlayable: () => (early = publish(true).catch((e) => this.log(`first playable publish: ${(e as Error).message}`))), yieldWhile: () => this.calloutRuns.size > 0 } : undefined);
+      await realize.build(
+        after > 0
+          ? {
+              after,
+              onPlayable: () => (early = publish(true).catch((e) => this.log(`first playable publish: ${(e as Error).message}`))),
+              // Friends' own asks first, while this round lasts.
+              yieldWhile: () => current() && this.calloutRuns.size > 0,
+            }
+          : undefined,
+      );
       if (!current()) return;
+      // After an early version, publish again with the whole plan's verdict (a later task failed, or the early
+      // export did), so the status and the play page follow the final game.
       if (early) await early;
-      else await publish(false);
+      await publish(false, !!early);
     } catch (e) {
       if (!current()) return;
       this.build = { status: "failed", detail: `the build stopped: ${(e as Error).message}`.slice(0, 1000) };
