@@ -330,13 +330,14 @@ export async function studioNew(opts: StudioOptions, deps: StudioDeps): Promise<
       minutes: round((now() - t0) / 60000),
       attempts: r?.attempts.length ?? 0,
       failedGate: r?.failedGate,
-      gates: r?.attempts.at(-1)?.gates?.map((g) => `${g.gate}:${g.skipped ? "skip" : g.ok ? "pass" : "fail"}`).join(" "),
+      gates: lastJudged(r?.attempts)?.gates?.map((g) => `${g.gate}:${g.skipped ? "skip" : g.ok ? "pass" : "fail"}`).join(" "),
       screenshot: shot,
       artifacts: r?.artifacts.dir,
     };
     if (!passed) {
       // The whole report (each attempt, gate and reason) goes to the run log; the summary keeps one line.
-      const last = r?.attempts.at(-1);
+      // T-54b: a repair round that changed nothing is not re-gated, so report the last round the gates judged.
+      const last = lastJudged(r?.attempts);
       log(`[studio] ${t.id} failure report:\n${err ?? r?.failureReport ?? r?.error ?? ""}` +
         (last?.gates?.length ? `\n[studio] ${t.id} gates: ${last.gates.map((g) => `${g.gate} ${g.skipped ? "skip" : g.ok ? "pass" : `FAIL (${g.reason ?? ""})`}`).join("; ")}` : "") +
         (last?.feedback ? `\n[studio] ${t.id} last feedback:\n${feedbackHead(last.feedback)}` : ""));
@@ -396,4 +397,11 @@ export function renderSummary(s: StudioSummary, repo = REPO_ROOT): string {
   lines.push("", `Web export: ${s.export.ok ? "ok" : "not built"}.`);
   if (s.screenshots.length) lines.push(`Screenshots: ${s.screenshots.map((p) => `\`${rel(p)}\``).join(", ")}.`);
   return lines.join("\n") + "\n";
+}
+
+/** T-54b: the last attempt the gates judged (a repair round that changed nothing is not re-gated), else the last one. */
+function lastJudged<T extends { gates?: unknown[] }>(attempts: T[] | undefined): T | undefined {
+  if (!attempts) return undefined;
+  for (let i = attempts.length - 1; i >= 0; i--) if (attempts[i].gates?.length) return attempts[i];
+  return attempts.at(-1);
 }

@@ -161,6 +161,24 @@ demo passes without your change; check something only the new mechanic
 does". Notes go in `<gate out>/mutant/mutant.txt`; the result reaches the
 code-first verdict as evidence M1. Details: [AI workers](ai-workers.md).
 
+### Demos as evidence (T-54e)
+
+With `demoEvidence` (the eval sweep and the party's real workers), the
+worker's own input demo is evidence, not a gate. A demo whose game ran
+cleanly but whose expectations failed, or that fails the mutant check,
+goes to the reviewer with a "not proof" note (a `should` fact in the
+code-first verdict, `demo.notProof` in the bundle). A demo is proof only
+when it passes and differs from the base and hands-off replays. Error lines
+or a crash during the demo, a demo that did not run to its end, or one
+that rendered no frames still reject at playtest (`onlyExpectationsFailed`).
+On the code-first path the judge is told the demo is not proof, and D ids
+alone can't meet a criterion. The replayer
+(`games/_shared/demo/demo.gd`) also compares flags as 1/0, retries a point
+check for 1 s when its node has not spawned yet, and skips range-check
+frames without the node. Why: 8 of the 13 baseline misses (run
+50216997114) were correct changes with wrong worker expectations. Research
+basis: PR 124. Decision [0054e](../decisions/0054e-infra-error-demo-evidence.md).
+
 ## How to test it
 
 - `make gates-test` (mocked reviewer, request snapshot); input demos on real

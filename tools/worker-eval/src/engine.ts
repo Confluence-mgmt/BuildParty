@@ -5,7 +5,9 @@ import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { engineFor } from "../../../server/engines/registry.ts";
+import { engineFor, gameEngine } from "../../../server/engines/registry.ts";
+import { godotEngine } from "../../../server/engines/godot/adapter.ts";
+import type { EngineAdapter } from "../../../server/engines/types.ts";
 import { ClaudeJudge, ClaudeLead, ClaudeWorker, type QueryFn } from "../../../server/harness/src/claude.ts";
 import { runHarness, verdictPasses } from "../../../server/harness/src/harness.ts";
 import type { GateInput, GateReport, GateRunner, HarnessResult } from "../../../server/harness/src/types.ts";
@@ -87,7 +89,7 @@ export interface EngineOptions {
   allowUnisolated?: boolean;
 }
 
-/** The real studio harness with the real gates, the reviewer recorded. */
+/** The real studio harness with the real gates (as the party's real workers: mutant check, demos as evidence), the reviewer recorded. */
 export async function realEngine(gameDir: string, o: EngineOptions) {
   const full = o.buildMode === "check";
   const engine = engineFor(gameDir);
@@ -95,7 +97,7 @@ export async function realEngine(gameDir: string, o: EngineOptions) {
   const checks = engine.checks({ allowUnisolated: o.allowUnisolated, quick: !full });
   checks.prepare?.(gameDir, { templates: full });
   const reviewer = new RecordingReviewer(new ClaudeReviewer());
-  const gates = new RecordingGates(new GatePipeline({ build: checks, playtest: engine.playtester(checks), reviewer }), reviewer);
+  const gates = new RecordingGates(new GatePipeline({ build: checks, playtest: engine.playtester(checks), reviewer }, { mutantCheck: true, demoEvidence: true }), reviewer);
   let worker = new ClaudeWorker();
   if (o.model || o.effort) {
     const q = await sdkQuery();
@@ -103,5 +105,46 @@ export async function realEngine(gameDir: string, o: EngineOptions) {
       q({ ...args, options: { ...args.options, ...(o.model ? { model: o.model } : {}), ...(o.effort ? { effort: o.effort as never } : {}) } })) as QueryFn;
     worker = new ClaudeWorker(wrapped);
   }
-  return { lead: new ClaudeLead(), worker, judge: new ClaudeJudge(), checks, gates, engine };
+  // The worker's own tools (SelfCheck) get the same Godot and isolation setting as the gates' checks.
+  return { lead: new ClaudeLead(), worker, judge: new ClaudeJudge(), checks, gates, engine: toolEngine(gameDir, checks, o) };
+}
+
+/**
+ * The engine the worker's self-check tools use: for Godot, the binary the
+ * gates' checks resolved (prepare() installs it; GODOT is often unset in the
+ * eval runner) and the same allowUnisolated. Sweep 50231179263 used a bare
+ * engineFor(gameDir): "no Godot binary", every attempt self_check_failed.
+ */
+export function toolEngine(gameDir: string, checks: unknown, o: Pick<EngineOptions, "allowUnisolated"> = {}): EngineAdapter {
+  if (gameEngine(gameDir) !== "godot") return engineFor(gameDir);
+  const bin = (checks as { godotBin?: string }).godotBin;
+  return godotEngine({ ...(bin ? { godot: bin } : {}), ...(o.allowUnisolated ? { allowUnisolated: true } : {}) });
+}
+
+/** INFRA_ERROR exit code: the machine, not a worker (as the sandbox's setup exit). */
+export const INFRA_EXIT = 70;
+
+/**
+ * $0 preflight before any paid task: the worker tools' engine must import a
+ * base game cleanly and replay a no-op demo on this runner. Returns why not, or
+ * undefined when the tools work.
+ */
+export async function toolsPreflight(engine: EngineAdapter, gameDir: string, outDir: string): Promise<string | undefined> {
+  if (!engine.available()) return `${engine.label}: no engine binary for the worker tools`;
+  try {
+    const c = await engine.check(gameDir, join(outDir, "check"));
+    if (!c.ok) return `the tools' check() fails on an untouched base game (steps: ${c.steps.filter((s) => !s.ok).map((s) => s.name).join(", ") || "none"}; log ${c.logPath})`;
+    if (engine.supports.runHeadless && engine.runDemo) {
+      // The screenshot tool's own demo: one frame and a count that is always true.
+      const demo = { version: 1, duration_ms: 600, inputs: [], shots: [{ t_ms: 500, label: "preflight" }], expect: [{ label: "frame taken", subject: "group", group: "bp_screenshot_only", t_ms: 500, op: "ge", value: 0 }] };
+      mkdirSync(outDir, { recursive: true });
+      const file = join(outDir, "preflight-demo.json");
+      writeFileSync(file, JSON.stringify(demo));
+      const d = await engine.runDemo(gameDir, join(outDir, "demo"), demo as never, file);
+      if (!d.ok || !d.frames) return `the tools' run_demo() did not replay on an untouched base game (${d.reason})`;
+    }
+  } catch (e) {
+    return `the tools could not run: ${(e as Error).message}`;
+  }
+  return undefined;
 }

@@ -113,6 +113,11 @@ listened and then died. The game client's `Net` autoload
   retry, a kick, a deliberate leave, and a world that stays down (limit 8 s).
   Unit: `games/mp-smoke/tests/test_net_util.gd` (backoff schedule) and
   `app/web/tests/unit/worldTickets.test.tsx` (the world-back hint).
+- T-54e (live test 2, Dec 19): a client whose swap ack came late stayed two
+  patches behind for good while everyone else moved on. The real-Godot test
+  "a friend the server lost track of (a late swap ack) still gets the next
+  patch" makes the server forget Ben (driver command `{"forget": "Ben"}`)
+  and checks the next patch reaches every view; it failed before the fix.
 - `server/livereload/tests/restart.test.ts` (no Godot, about 10 s): a mocked
   host that says running while the readiness probe never answers, a build
   that dies or hangs inside the settle window, a healthy build, a player who
