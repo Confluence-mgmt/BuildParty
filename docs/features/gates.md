@@ -58,6 +58,10 @@ The output is a harness `Verdict` with one criterion per acceptance item, so
 `verdictPasses` and the merge path work unchanged. It also carries `notes`,
 `checks`, `decidedBy` (`code` or `reviewer`), `look` and the palette facts.
 
+Engines with no headless playtest (Roblox) use the non-visual gates
+instead: build, playtest skipped, reviewer on code evidence
+([roblox-agents.md](roblox-agents.md), T-37).
+
 ## How it works
 
 - `server/gates/src/`: `pipeline.ts` (gate order), `playtest.ts` plus

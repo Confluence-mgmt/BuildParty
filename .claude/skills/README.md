@@ -20,6 +20,7 @@ A test fails if this folder drifts from `vendor/`.
 | `verification-before-completion` | Summer (from obra/superpowers) | Prove it works before saying done |
 | `godot` | Genex | Godot 4 build rules and the check, run, screenshot loop |
 | `godot-multiplayer` | Genex | Genex's Colyseus-based multiplayer addon (hosted-service stub) |
+| `roblox` | BuildParty (T-37, not vendored; the generator leaves it alone) | Roblox games: Rojo layout, strict Luau, server-authoritative remotes, testable modules, DataStores, community standards |
 
 Each skill starts with a "Borrowed" header naming the source, commit and
 license. Skills with a "BuildParty stub" note mention services hosted by
