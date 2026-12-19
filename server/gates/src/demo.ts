@@ -51,7 +51,7 @@ const Expect = z
       .regex(/^res:\/\/[A-Za-z0-9_./-]+\.gd$/)
       .optional()
       .describe("subject first: the script the node runs, like res://scripts/block.gd."),
-    class: z.string().regex(/^[A-Z][A-Za-z0-9]{1,40}$/).optional().describe("subject first: a Godot class the node is, like MeshInstance3D (needs `under`)."),
+    class: z.string().regex(/^[A-Z][A-Za-z0-9]{1,40}$/).optional().describe("subject first: the engine class the node is, like MeshInstance3D (needs `under`)."),
     under: z.string().min(1).max(200).optional().describe("subject first: look only under this node (path from the scene root): its direct children, or every descendant with `deep`."),
     deep: z.boolean().optional().describe("subject first with `under`: search every descendant (tree order), not only direct children."),
     pattern: z

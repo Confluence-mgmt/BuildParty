@@ -200,7 +200,8 @@ one), `children` (number of shown children of `node`), `first` (first node
 in a `group`, with a `script`, or of a Godot `class` under `under`, direct
 children unless `deep`), and `setup.set` (up to 4 autoload properties set
 before the scene starts, e.g. `LevelManager.current_index`). Exact amounts
-use `eq` with `tolerance`.
+use `eq` with `tolerance`. A preset the game cannot take fails the demo
+(check `demo-setup`, "could not be set up"), for worker demos too.
 
 Why the mutant check misses wrong changes: it asks whether the worker's
 demo behaves differently on the unchanged game or hands-off. Any change
@@ -218,7 +219,11 @@ eval contracts: precision 41% to 100%, recall 100% (see
 
 Contracts: `server/gates/tests/contract.test.ts` (schema refusals, outcome with
 allowed errors, reasons, the pipeline rejects at playtest with the measured
-value and skips the step without a contract).
+value and skips the step without a contract). Real Godot:
+`server/gates/tests/godot/demos.test.ts` "T-95 probes" (`text` with a
+capture group, `children` counting shown children only, `first` by script,
+group and class with `under` and `deep`, `setup.set`, and a preset the game
+cannot take failing the run).
 
 Code-first verdict:
 

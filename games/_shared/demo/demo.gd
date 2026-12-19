@@ -281,6 +281,8 @@ func _read(e: Dictionary) -> Dictionary:
 			node = scene_root.get_node_or_null(NodePath(path))
 		if node == null:
 			return {"error": "node %s not found" % path}
+	else:
+		return {"error": "unknown subject %s" % subject}
 	var prop := str(e.get("property", ""))
 	if prop.is_empty():
 		return {"error": "no property named"}

@@ -61,7 +61,7 @@ export interface SetJudgeResult {
 const order = (e: SetEntry) => createHash("sha256").update(`${e.task}/${e.slug}`).digest("hex");
 
 /** Pure but for `ask`: judge every attempt that reached the reviewer step, both reviewers in turn, until the cap. */
-export async function judgeSet(o: { manifest: SetManifest; rows: Pick<ReplayRow, "task" | "attempt" | "runs">[]; replay: string; ask: AskFn; capUsd: number; jobs?: number; log?: (l: string) => void }): Promise<SetJudgeResult> {
+export async function judgeSet(o: { manifest: SetManifest; rows: Pick<ReplayRow, "task" | "attempt" | "runs">[]; replay: string; ask: AskFn; capUsd: number; jobs?: number; estUsd?: number; log?: (l: string) => void }): Promise<SetJudgeResult> {
   const log = o.log ?? (() => {});
   const out: JudgedRow[] = [];
   for (const e of [...o.manifest.entries].sort((a, b) => order(a).localeCompare(order(b)))) {
@@ -74,6 +74,11 @@ export async function judgeSet(o: { manifest: SetManifest; rows: Pick<ReplayRow,
     });
   }
   let spent = 0;
+  // A call is only started when the spend so far, the calls in flight and this
+  // one (each counted at the dearest call seen yet) stay within the cap, so
+  // parallel jobs cannot overshoot it the way run 50447009851 did ($5.17 of 5).
+  let reserved = 0;
+  let est = o.estUsd ?? 0.15;
   const queue = out.filter((r) => r.codeGates === "accept");
   let next = 0;
   await Promise.all(Array.from({ length: Math.max(1, Math.min(o.jobs ?? 4, queue.length)) }, async () => {
@@ -81,13 +86,16 @@ export async function judgeSet(o: { manifest: SetManifest; rows: Pick<ReplayRow,
       const row = queue[next++];
       const dir = join(o.replay, "gates", row.task, `attempt-${row.attempt}`, "run-1");
       for (const who of REVIEWERS) {
-        if (spent >= o.capUsd) {
+        if (spent + reserved + est > o.capUsd) {
           row.verdicts[who] = { error: `cap $${o.capUsd} reached` };
           continue;
         }
+        const hold = est;
+        reserved += hold;
         try {
-          const v = await o.ask(who, dir);
+          const v = await o.ask(who, dir).finally(() => (reserved -= hold));
           spent += v.costUsd;
+          est = Math.max(est, v.costUsd);
           row.verdicts[who] = v;
           log(`[set-judge] ${row.task}/${row.slug} ${who}: ${v.pass ? "pass" : "fail"}, verifier ${row.correct ? "pass" : "fail"} ($${v.costUsd.toFixed(3)})${v.pass ? "" : `: ${v.reason.replace(/\s+/g, " ").slice(0, 200)}`}`);
         } catch (err) {

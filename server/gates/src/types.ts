@@ -11,7 +11,7 @@ export interface BuildGate {
 }
 
 export interface PlaytestCheck {
-  name: "report-intact" | "started" | "no-crash" | "no-errors" | "main-loop" | "player-moves" | "demo";
+  name: "report-intact" | "started" | "no-crash" | "no-errors" | "main-loop" | "player-moves" | "demo" | "demo-setup";
   ok: boolean;
   detail: string;
   /** Not applicable to this game (no player node, no movement actions). */

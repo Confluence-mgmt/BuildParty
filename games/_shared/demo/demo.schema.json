@@ -188,7 +188,7 @@
             "pattern": "^res:\\/\\/[A-Za-z0-9_./-]+\\.gd$"
           },
           "class": {
-            "description": "subject first: a Godot class the node is, like MeshInstance3D (needs `under`).",
+            "description": "subject first: the engine class the node is, like MeshInstance3D (needs `under`).",
             "type": "string",
             "pattern": "^[A-Z][A-Za-z0-9]{1,40}$"
           },
