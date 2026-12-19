@@ -47,7 +47,7 @@ export interface SetManifest {
 type Verify = (task: Task, gameDir: string, outDir: string) => Promise<VerifierResult>;
 
 /** One task: start game, one work copy per attempt, verifier labels, then T-93's stored patches. */
-export async function exportTask(task: Task, attempts: Attempt[], bases: ReturnType<typeof loadBases>, out: string, verifyFn: Verify = verify): Promise<SetEntry[]> {
+export async function exportTask(task: Task, attempts: Attempt[], bases: ReturnType<typeof loadBases>, out: string, verifyFn: Verify = verify, withContract = true): Promise<SetEntry[]> {
   const dir = join(out, task.id);
   rmSync(dir, { recursive: true, force: true });
   prepareBase(task, bases, join(dir, "game", task.base));
@@ -64,7 +64,9 @@ export async function exportTask(task: Task, attempts: Attempt[], bases: ReturnT
       e.verifierReason = v.reason;
       // What the gates are told, as a sweep's RecordingGates stores it (the eval's own lines: the set has no lead plan).
       mkdirSync(bundle, { recursive: true });
-      writeFileSync(join(bundle, GATE_INPUT), JSON.stringify({ task: task.request, taskId: task.id, mechanic: task.mechanic, acceptance: acceptanceLines(task) }, null, 2) + "\n");
+      // T-95: with the task's plan-time contract when it has one (what a lead would hand the gates).
+      const contract = withContract && task.contract ? { contract: JSON.parse(readFileSync(task.contract, "utf8")) } : {};
+      writeFileSync(join(bundle, GATE_INPUT), JSON.stringify({ task: task.request, taskId: task.id, mechanic: task.mechanic, acceptance: acceptanceLines(task), ...contract }, null, 2) + "\n");
     } catch (err) {
       e.error = (err as Error).message.slice(0, 300);
     }
@@ -91,7 +93,7 @@ export function labelMismatches(entries: SetEntry[]): string[] {
     .map((e) => `${e.task}/${e.slug}: labelled ${e.expect}, the verifier says ${e.verifierPass ? "pass" : "fail"} (${e.verifierReason ?? ""})`);
 }
 
-export async function exportSet(o: { out: string; tasks?: string[]; jobs?: number; verify?: Verify; log?: (l: string) => void }): Promise<number> {
+export async function exportSet(o: { out: string; tasks?: string[]; jobs?: number; verify?: Verify; log?: (l: string) => void; contracts?: boolean }): Promise<number> {
   const log = o.log ?? ((l: string) => console.log(l));
   const tasks = loadTasks(o.tasks);
   const bases = loadBases();
@@ -110,7 +112,7 @@ export async function exportSet(o: { out: string; tasks?: string[]; jobs?: numbe
     while (next < tasks.length) {
       const i = next++;
       const t = tasks[i];
-      all[i] = await exportTask(t, loadAttempts(t), bases, o.out, o.verify);
+      all[i] = await exportTask(t, loadAttempts(t), bases, o.out, o.verify, o.contracts !== false);
       for (const e of all[i]) log(`[wrong-set] ${e.task}/${e.slug} (attempt-${e.attempt}, ${e.expect}${e.flaw ? `, ${e.flaw}` : ""}): ${e.error ? `ERROR ${e.error}` : `verifier ${e.verifierPass ? "pass" : "fail"}`}`);
     }
   }));
@@ -181,6 +183,20 @@ export function scoreSet(manifest: SetManifest, rows: Pick<ReplayRow, "task" | "
   return s;
 }
 
+/**
+ * T-95: the acceptance rule for every gate change (decision 0092, research
+ * change 2), executable: every correct attempt gets through (recall 100%) and
+ * at least 95% of accepted attempts are correct. Null-safe: no attempts never passes.
+ */
+export const BAR = { recall: 1, precision: 0.95 } as const;
+export function barProblems(s: Pick<SetScore, "gates" | "notReplayed">): string[] {
+  const p: string[] = [];
+  if (s.gates.recall === null || s.gates.recall < BAR.recall) p.push(`recall ${pct(s.gates.recall)} (bar 100%: every correct change must pass)`);
+  if (s.gates.precision === null || s.gates.precision < BAR.precision) p.push(`precision ${pct(s.gates.precision)} (bar 95%)`);
+  if (s.notReplayed.length) p.push(`${s.notReplayed.length} attempt(s) not replayed`);
+  return p;
+}
+
 const pct = (x: number | null) => (x === null ? "n/a" : `${Math.round(x * 100)}%`);
 const counts = (m: Record<string, number>) => Object.entries(m).map(([k, n]) => `${k} ${n}`).join(", ") || "none";
 
@@ -204,7 +220,7 @@ export function setSummary(s: SetScore, title = "Wrong-change set: gates vs the 
   ].join("\n");
 }
 
-export function scoreSetRun(o: { run: string; replay: string; log?: (l: string) => void }): number {
+export function scoreSetRun(o: { run: string; replay: string; bar?: boolean; log?: (l: string) => void }): number {
   const log = o.log ?? ((l: string) => console.log(l));
   const mf = join(o.run, MANIFEST);
   const rf = join(o.replay, "replay.json");
@@ -219,5 +235,10 @@ export function scoreSetRun(o: { run: string; replay: string; log?: (l: string) 
   writeFileSync(join(o.replay, "set-summary.md"), md);
   writeFileSync(join(o.replay, "set-score.json"), JSON.stringify(s, null, 2) + "\n");
   log(md);
+  if (o.bar) {
+    const p = barProblems(s);
+    log(p.length ? `BAR FAILED: ${p.join("; ")}.` : "BAR MET: recall 100%, precision at least 95%.");
+    if (p.length) return 1;
+  }
   return manifest.labelMismatches.length || s.notReplayed.length ? 1 : 0;
 }

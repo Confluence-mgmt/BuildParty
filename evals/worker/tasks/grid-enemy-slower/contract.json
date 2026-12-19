@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "promise": "in The Chase (turn-based) the red enemy steps once every third player move instead of every second",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "The Chase, six moves",
+      "duration_ms": 3200,
+      "setup": {
+        "scene": "res://game.tscn",
+        "set": [
+          {
+            "path": "/root/LevelManager",
+            "property": "current_index",
+            "value": 4
+          }
+        ]
+      },
+      "inputs": [
+        {
+          "t_ms": 300,
+          "action": "move_right",
+          "pressed": true
+        },
+        {
+          "t_ms": 400,
+          "action": "move_right",
+          "pressed": false
+        },
+        {
+          "t_ms": 700,
+          "action": "move_left",
+          "pressed": true
+        },
+        {
+          "t_ms": 800,
+          "action": "move_left",
+          "pressed": false
+        },
+        {
+          "t_ms": 1100,
+          "action": "move_right",
+          "pressed": true
+        },
+        {
+          "t_ms": 1200,
+          "action": "move_right",
+          "pressed": false
+        },
+        {
+          "t_ms": 1500,
+          "action": "move_left",
+          "pressed": true
+        },
+        {
+          "t_ms": 1600,
+          "action": "move_left",
+          "pressed": false
+        },
+        {
+          "t_ms": 1900,
+          "action": "move_right",
+          "pressed": true
+        },
+        {
+          "t_ms": 2000,
+          "action": "move_right",
+          "pressed": false
+        },
+        {
+          "t_ms": 2300,
+          "action": "move_left",
+          "pressed": true
+        },
+        {
+          "t_ms": 2400,
+          "action": "move_left",
+          "pressed": false
+        }
+      ],
+      "expect": [
+        {
+          "label": "the player made its moves (back where it started)",
+          "subject": "first",
+          "script": "res://scripts/player.gd",
+          "property": "grid_pos:x",
+          "t_ms": 3000,
+          "relative": true,
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "label": "after 3 moves the enemy has stepped once",
+          "subject": "first",
+          "script": "res://scripts/enemy.gd",
+          "property": "grid_pos:x",
+          "t_ms": 1350,
+          "relative": true,
+          "op": "eq",
+          "value": -1
+        },
+        {
+          "label": "after 6 moves the enemy has stepped twice",
+          "subject": "first",
+          "script": "res://scripts/enemy.gd",
+          "property": "grid_pos:x",
+          "t_ms": 3000,
+          "relative": true,
+          "op": "eq",
+          "value": -2
+        }
+      ]
+    }
+  ]
+}

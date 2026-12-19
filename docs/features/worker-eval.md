@@ -105,6 +105,29 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   the replay's own summary has a meaningless "before": the set was never
   gated).
   Rules for the set: [0092](../decisions/0092-wrong-change-set.md).
+- **Real reviewers on the set** (T-95, `make worker-eval TASKS=wrong-set
+  MAX_USD=5` in the worker-eval workflow, paid): exports the set, replays it
+  with `--record` (each run keeps `reviewer/reviewer-input.json`, the exact
+  reviewer input, images copied beside it), then `worker-eval set-judge`
+  asks the classic and the code-first reviewer on every code-accepted
+  attempt (spread order, 4 jobs, dollar cap; unjudged attempts are left
+  out; a judge error counts against one reviewer only). Output
+  `set-judge.json` / `.md`, `SETJUDGE` log rows, a spend row. Result, run
+  50447009851 ($5.17, 40 of 64 judged by each before the cap; contracts
+  off): classic precision 80% recall 27%, code-first precision 100% recall
+  40%. Both catch every wrong-value and partial change but reject most
+  correct ones: the reviewers are not the fix.
+- **Contracts** (T-95): `evals/worker/tasks/<id>/contract.json` (plan
+  contract, decision [0095](../decisions/0095-plan-contracts.md)) is passed
+  to the gates as `GateInput.contract` by `wrong-set` (`--no-contracts` to
+  leave it out). `worker-eval contract-check [--tasks ...]` proves each
+  contract fails on the base game and passes on the reference (real Godot;
+  a base crash is allowed only when a scenario presses an action the base
+  lacks). `wrong-set-score --bar` (`make gates-replay-set BAR=1`) exits 1
+  unless recall is 100% and precision is at least 95%. Set replay with
+  contracts (local, real Godot, Dec 19, one run each): **precision 100%,
+  recall 100%**, 38 of 38 wrong caught at playtest, 0 correct rejected
+  (without contracts: 41% / 100%, 0 of 38).
 - `tools/worker-eval/src/engine.ts` is the only file that imports the
   harness, gates and engine adapter: build checks and the playtester come
   from `server/engines` (T-34) with the studio's quick build gate (import
@@ -164,6 +187,11 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   a weak demo. Arena demos depend on the swarm and are flaky run to run:
   read them with `REPEAT=2`. A kit or template change can break a stored
   diff: `wrong-set` reports it as an error.
+
+- Contracts: the 26 eval contracts were written by a session that had read
+  the set's flaw notes, so 100% is an upper bound; contracts written by the
+  lead from the request alone are the real test (T-95 follow-up). The live
+  party path passes no contract yet.
 
 ## Borrowed from
 

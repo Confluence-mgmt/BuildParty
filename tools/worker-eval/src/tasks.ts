@@ -47,6 +47,8 @@ export type Task = z.infer<typeof TaskSchema> & {
   check: string;
   reference: string;
   setup?: string;
+  /** T-95: contract.json, the plan-time checkable contract the gates replay (server/gates/src/contract.ts). */
+  contract?: string;
 };
 
 export function loadBases(file = BASES_FILE): Record<string, Base> {
@@ -70,7 +72,8 @@ export function loadTasks(only?: string[], dir = TASKS_DIR, bases = loadBases())
       const setup = existsSync(join(tdir, "setup.diff")) ? join(tdir, "setup.diff") : undefined;
       if (raw.kind === "bugfix" && !setup) throw new Error("a bugfix task needs setup.diff (the bug)");
       if (!/func run\(v\b/.test(readFileSync(check, "utf8"))) throw new Error("verifier/check.gd has no func run(v)");
-      tasks.push({ ...raw, dir: tdir, check, reference, setup });
+      const contract = existsSync(join(tdir, "contract.json")) ? join(tdir, "contract.json") : undefined;
+      tasks.push({ ...raw, dir: tdir, check, reference, setup, ...(contract ? { contract } : {}) });
     } catch (e) {
       problems.push(`${id}: ${(e as Error).message}`);
     }

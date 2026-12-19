@@ -14,6 +14,7 @@ import { demoFile, describeDemo, isMechanicTask, loadDemo, missingDemoMessage, v
 import { describePlaytest, loadGateAgent, readStyleBible } from "./reviewer.ts";
 import { verdictInputFor, writeBundle } from "./evidence.ts";
 import { decide, type CodeFirstVerdict, type Judge } from "./verdict.ts";
+import { contractReason, parseContract, scenarioOutcome, scenarioTitle, type ContractFailure } from "./contract.ts";
 import type { DemoReport, BuildGate, GateInput, GateName, GateOutcome, GateReport, GateRunner, PlaytestReport, Playtester, Reviewer } from "./types.ts";
 
 export interface PipelineOptions {
@@ -130,6 +131,14 @@ export class GatePipeline implements GateRunner {
       return finish({ accepted: false, failedGate: "playtest", reason: d.reason, screenshots: d.screenshots, feedback: d.feedback, logTail: d.logTail, demo: d.summary });
     }
     const demo = d.report;
+    // 2a'. T-95: the plan's contract, replayed on the copy (owned by the gate, not the worker).
+    if (input.contract !== undefined) {
+      const c = await this.contract(input);
+      if (c) {
+        outcomes.push({ gate: "playtest", ok: false, reason: c.reason });
+        return finish({ accepted: false, failedGate: "playtest", reason: c.reason, screenshots: c.screenshots, feedback: c.feedback, logTail: c.logTail, ...(demo ? { demo: summary(demo) } : {}) });
+      }
+    }
     const mutant = "mutant" in d ? d.mutant : undefined;
     const notProof = "notProof" in d ? d.notProof : undefined;
     const demoNotProof = !!notProof;
@@ -263,6 +272,41 @@ export class GatePipeline implements GateRunner {
   }
 
   /**
+   * T-95: replay every scenario of the plan's contract on the copy. Returns why
+   * the change fails it, or undefined when every check passes. An invalid
+   * contract or a playtester without demo support is the plan's (or the
+   * machine's) fault, never a pass: it rejects with that reason.
+   */
+  private async contract(input: GateInput): Promise<{ reason: string; feedback?: string; screenshots: string[]; logTail?: string } | undefined> {
+    const parsed = parseContract(input.contract);
+    if (!parsed.ok) return { reason: `The plan's contract is invalid: ${parsed.error}.`, screenshots: [] };
+    const playtest = this.gates.playtest;
+    if (!playtest.demo) return { reason: "The plan's contract can't be replayed: this playtester has no demo support.", screenshots: [] };
+    const failures: ContractFailure[] = [];
+    const shots: string[] = [];
+    let logTail: string | undefined;
+    const outDir = join(input.outDir, "contract");
+    for (const [i, s] of parsed.contract.scenarios.entries()) {
+      const dir = join(outDir, `scenario-${i + 1}`);
+      const r = await playtest.demo(input.copyDir, dir, s, join(dir, "contract.json"));
+      const o = scenarioOutcome(r, parsed.contract.allow_errors);
+      if (o.ok) continue;
+      const failed = [...o.failed, ...(o.broken ? [{ label: "the scenario runs cleanly", detail: o.broken }] : [])];
+      failures.push({ scenario: i + 1, title: scenarioTitle(s, i), failed });
+      shots.push(...r.demo.screenshots);
+      logTail ??= r.logTail;
+    }
+    writeFileSync(join(input.outDir, "contract.json"), JSON.stringify({ promise: parsed.contract.promise, failures }, null, 2) + "\n");
+    if (!failures.length) return undefined;
+    const reason = contractReason(parsed.contract, failures);
+    const feedback = [
+      reason,
+      "The plan's checks were written before you coded, from the request and the unchanged game; they are replayed on your copy exactly as listed. Make the game do what they measure (the request's numbers, every part of it, nothing else broken).",
+    ].join("\n\n");
+    return { reason, feedback, screenshots: shots.slice(0, 5), ...(logTail ? { logTail } : {}) };
+  }
+
+  /**
    * T-47 mutant check. The base replay runs on a copy of the worker's copy
    * with every changed file put back as it was (same imports, same CI addon:
    * only the change is gone), plus the demo file. Returns why the demo proves
@@ -290,8 +334,13 @@ export class GatePipeline implements GateRunner {
       mkdirSync(dirname(baseFile), { recursive: true });
       copyFileSync(join(input.copyDir, rel), baseFile);
       const b = await playtest.demo(base, join(outDir, "base"), demo, baseFile);
-      notes.push(`base: ${b.ok ? "passed" : `failed (${b.demo.failed} of ${b.demo.results.length} expectations)`}`);
-      if (b.ok) return { why: MUTANT_BASE_REASON, result: { baseAllPass: true, handsOffSame: false, detail: notes.join("; ") } };
+      // A preset (setup.set) of a property only the change adds cannot be set on
+      // the base; that alone is no proof the demo needs the change: judge the
+      // base run on its expectations then (T-95).
+      const onlySetup = !b.ok && b.demo.ok && b.checks.filter((c) => !c.ok).every((c) => c.name === "demo-setup");
+      const basePass = b.ok || onlySetup;
+      notes.push(`base: ${basePass ? `passed${onlySetup ? " (a preset could not be set there)" : ""}` : `failed (${b.demo.failed} of ${b.demo.results.length} expectations)`}`);
+      if (basePass) return { why: MUTANT_BASE_REASON, result: { baseAllPass: true, handsOffSame: false, detail: notes.join("; ") } };
       const mechanic = input.mechanic ?? isMechanicTask(input.task);
       // A demo with no inputs is a passive check (a slower critter): the base replay is its whole mutant test.
       if (mechanic && demo.inputs.length) {

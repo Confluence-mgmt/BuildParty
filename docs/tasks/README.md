@@ -114,6 +114,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-90-sunday-handoff.md](T-90-sunday-handoff.md): T-90: write the Sunday resume handoff (docs only, S)
 - [T-92-wrong-change-eval.md](T-92-wrong-change-eval.md): T-92: a wrong-change eval set and a $0 gates replay (M)
 - [T-93-gates-replay.md](T-93-gates-replay.md): T-93: $0 gate replay on stored eval attempts (S to M)
+- [T-95-gates-catch-wrong.md](T-95-gates-catch-wrong.md): T-95: make the gates catch wrong changes (M)
 - [UI-1-design-system.md](UI-1-design-system.md): UI-1: design system + Party Room shell
 - [UI-2-lobby-chat.md](UI-2-lobby-chat.md): UI-2: invite, lobby, buddy chat
 - [UI-4-plan-build-lanes.md](UI-4-plan-build-lanes.md): UI-4: plan approval + build lanes

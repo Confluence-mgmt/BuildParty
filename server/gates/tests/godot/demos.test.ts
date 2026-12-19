@@ -15,6 +15,7 @@ import { before, test } from "node:test";
 import { createHash as hash } from "node:crypto";
 import { GodotChecks } from "../../../harness/src/checks.ts";
 import { createWorkerCopy } from "../../../harness/src/workspace.ts";
+import { scenarioOutcome } from "../../src/contract.ts";
 import { DemoSchema, type Demo } from "../../src/demo.ts";
 import { FakeReviewer } from "../../src/fake.ts";
 import { GatePipeline } from "../../src/pipeline.ts";
@@ -200,6 +201,47 @@ for (const c of CASES) {
     });
   }
 }
+
+// T-95: the contract probes (text, children, first, setup.set) on real Godot,
+// on the unchanged kit: walk into the coin, read the HUD label, count the
+// level's shown children (the coin hides, it is not freed), find nodes by
+// script, group and class, and preset an autoload before the scene starts.
+const PROBES = DemoSchema.parse({
+  version: 1, task: "P-05", title: "Contract probes", duration_ms: 2200,
+  setup: { set: [{ path: "/root/GameManager", property: "lives", value: 7 }] },
+  inputs: [{ t_ms: 300, action: "move_right", pressed: true }, { t_ms: 1600, action: "move_right", pressed: false }],
+  expect: [
+    { label: "the HUD coin label reads 0 before the coin", subject: "text", pattern: "^x (\\d+)$", t_ms: 200, op: "eq", value: 0 },
+    { label: "and 1 after it", subject: "text", pattern: "^x (\\d+)$", t_ms: 2000, op: "eq", value: 1 },
+    { label: "the level shows one child fewer once the coin hides", subject: "children", path: "Level", t_ms: 2000, relative: true, op: "eq", value: -1 },
+    { label: "the first node running critter.gd is alive", subject: "first", script: "res://kit/critter.gd", property: "dead", t_ms: 0, op: "eq", value: false },
+    { label: "the first freezable node is that critter", subject: "first", group: "kit_freezable", property: "dead", t_ms: 0, op: "eq", value: false },
+    { label: "the first Area2D directly under the level is the coin, used up", subject: "first", class: "Area2D", under: "Level", property: "collected", t_ms: 2000, op: "eq", value: true },
+    { label: "a deep search finds the coin's sprite", subject: "first", class: "Sprite2D", under: "Level", deep: true, property: "visible", t_ms: 0, op: "eq", value: true },
+    { label: "setup.set preset the autoload", subject: "node", path: "/root/GameManager", property: "lives", t_ms: 0, op: "eq", value: 7 },
+  ],
+});
+
+test("T-95 probes: text, children, first (script, group, class, under, deep) and setup.set read the real game", { skip, timeout: 10 * 60_000 }, async () => {
+  const copy = createWorkerCopy(game, join(root, "work", "probes", "platformer"));
+  assert.equal((await checks.run(copy, join(root, "out", "probes-build"))).ok, true, "the copy imports");
+  const r = await new GodotPlaytester(checks).demo(copy, join(root, "out", "probes"), PROBES, join(copy, "probes.json"));
+  console.log(`probes: ${JSON.stringify(r.demo.results).slice(0, 1500)}`);
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(r.demo.failed, 0);
+});
+
+test("T-95 probes: a setup.set the game cannot take is an error line, so a contract scenario fails", { skip, timeout: 10 * 60_000 }, async () => {
+  const copy = createWorkerCopy(game, join(root, "work", "probes-bad", "platformer"));
+  assert.equal((await checks.run(copy, join(root, "out", "probes-bad-build"))).ok, true, "the copy imports");
+  const bad = DemoSchema.parse({ ...PROBES, setup: { set: [{ path: "/root/GameManager", property: "no_such_thing", value: 1 }] }, expect: [PROBES.expect[0]] });
+  const r = await new GodotPlaytester(checks).demo(copy, join(root, "out", "probes-bad"), bad, join(copy, "probes.json"));
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /could not be set up: cannot set \/root\/GameManager\.no_such_thing/);
+  const o = scenarioOutcome(r);
+  assert.equal(o.ok, false, "a contract scenario with a bad preset fails");
+  assert.match(o.broken ?? "", /cannot set/);
+});
 
 test("determinism: the same demo on the same build gives the same result 5 times in a row", { skip, timeout: 10 * 60_000 }, async () => {
   const copy = copyFor("determinism", doubleJump(1), "P-01");

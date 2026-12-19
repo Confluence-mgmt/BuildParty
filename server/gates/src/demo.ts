@@ -37,10 +37,30 @@ const Expect = z
   .object({
     label: LABEL.describe("What this proves, in plain words: 'the second jump goes higher than one jump'."),
     subject: z
-      .enum(["player", "node", "group"])
-      .describe("player: the player node the playtester found; node: `path` from the scene root (or /root/...); group: the number of nodes in `group`."),
-    path: z.string().min(1).max(200).optional().describe("subject node: a node path relative to the running scene, or absolute from /root/."),
-    group: z.string().min(1).max(64).optional().describe("subject group: the group whose node count is the value."),
+      .enum(["player", "node", "group", "text", "children", "first"])
+      .describe(
+        "player: the player node the playtester found; node: `path` from the scene root (or /root/...); group: the number of nodes in `group`; " +
+          "text (T-95): the first visible label whose text matches `pattern` (its first capture group, else the match; a number when it is one); " +
+          "children (T-95): the number of visible children of the node at `path`; " +
+          "first (T-95): the first node (tree order) running `script`, in `group`, or of `class` under `under`, or its child at `path`, then `property`.",
+      ),
+    path: z.string().min(1).max(200).optional().describe("subject node or children: a node path relative to the running scene, or absolute from /root/."),
+    group: z.string().min(1).max(64).optional().describe("subject group: the group whose node count is the value; subject first: the group to look in."),
+    script: z
+      .string()
+      .regex(/^res:\/\/[A-Za-z0-9_./-]+\.gd$/)
+      .optional()
+      .describe("subject first: the script the node runs, like res://scripts/block.gd."),
+    class: z.string().regex(/^[A-Z][A-Za-z0-9]{1,40}$/).optional().describe("subject first: the engine class the node is, like MeshInstance3D (needs `under`)."),
+    under: z.string().min(1).max(200).optional().describe("subject first: look only under this node (path from the scene root): its direct children, or every descendant with `deep`."),
+    deep: z.boolean().optional().describe("subject first with `under`: search every descendant (tree order), not only direct children."),
+    pattern: z
+      .string()
+      .min(1)
+      .max(200)
+      .refine((p) => { try { new RegExp(p); return true; } catch { return false; } }, "pattern is not a valid regular expression")
+      .optional()
+      .describe("subject text: a regular expression matched against every visible Label, RichTextLabel and Label3D text, like 'Moves: (\\d+)'."),
     property: z
       .string()
       .min(1)
@@ -60,12 +80,20 @@ const Expect = z
   .strict()
   .superRefine((e, ctx) => {
     const bad = (message: string) => ctx.addIssue({ code: "custom", message });
-    if (e.subject === "node" && !e.path) bad("subject node needs a path");
-    if (e.subject !== "node" && e.path) bad("path is only for subject node");
+    const pathed = e.subject === "node" || e.subject === "children";
+    const counted = e.subject === "group" || e.subject === "children" || e.subject === "text";
+    if (pathed && !e.path) bad(`subject ${e.subject} needs a path`);
+    if (!pathed && e.subject !== "first" && e.path) bad("path is only for subject node, children or first");
     if (e.subject === "group" && !e.group) bad("subject group needs a group");
-    if (e.subject !== "group" && e.group) bad("group is only for subject group");
-    if (e.subject === "group" && e.property) bad("subject group counts nodes: no property");
-    if (e.subject !== "group" && !e.property) bad(`subject ${e.subject} needs a property`);
+    if (e.subject !== "group" && e.subject !== "first" && e.group) bad("group is only for subject group or first");
+    if (e.subject === "first" && [e.group, e.script, e.class].filter(Boolean).length !== 1) bad("subject first needs one of script, group or class");
+    if (e.subject === "first" && e.class && !e.under) bad("subject first with a class needs `under`");
+    if (e.subject !== "first" && (e.script || e.class || e.under || e.deep !== undefined)) bad("script, class, under and deep are only for subject first");
+    if (e.deep !== undefined && !e.under) bad("deep needs `under`");
+    if (e.subject === "text" && !e.pattern) bad("subject text needs a pattern");
+    if (e.subject !== "text" && e.pattern) bad("pattern is only for subject text");
+    if (counted && e.property) bad(`subject ${e.subject} reads no property`);
+    if (!counted && !e.property) bad(`subject ${e.subject} needs a property`);
     const point = e.t_ms !== undefined;
     const window = e.from_ms !== undefined || e.to_ms !== undefined;
     if (point === window) bad("give either t_ms, or from_ms and to_ms");
@@ -91,6 +119,19 @@ export const DemoSchema = z
           .optional()
           .describe("A scene to load instead of the main scene."),
         spawn: z.array(z.number()).min(2).max(3).optional().describe("Where to put the player at demo time 0: [x, y] or [x, y, z]."),
+        set: z
+          .array(
+            z
+              .object({
+                path: z.string().regex(/^\/root\/[A-Za-z0-9_]+$/).describe("An autoload, like /root/LevelManager."),
+                property: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/),
+                value: z.union([z.number(), z.string().max(200), z.boolean()]),
+              })
+              .strict(),
+          )
+          .max(4)
+          .optional()
+          .describe("T-95: autoload properties to set before the first scene loads (which level to start on), like {path: /root/LevelManager, property: current_index, value: 4}."),
       })
       .strict()
       .optional(),

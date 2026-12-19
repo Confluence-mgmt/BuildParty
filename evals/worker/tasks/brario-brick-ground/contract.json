@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "promise": "the ground blocks show the brick art (assets/sprites/brick.jpg); the crumbling blocks keep their own art",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "level 1 at the start",
+      "duration_ms": 600,
+      "inputs": [],
+      "expect": [
+        { "label": "a ground block shows brick.jpg", "subject": "first", "script": "res://scripts/block.gd", "path": "Sprite2D", "property": "texture:resource_path", "t_ms": 300, "op": "eq", "value": "res://assets/sprites/brick.jpg" },
+        { "label": "a crumbling block still shows crumble.png", "subject": "first", "script": "res://scripts/crumble_block.gd", "path": "Sprite2D", "property": "texture:resource_path", "t_ms": 300, "op": "eq", "value": "res://assets/sprites/crumble.png" }
+      ]
+    }
+  ]
+}

@@ -14,9 +14,9 @@
 // runs. No model is ever called: the API key is removed from the process.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, sep } from "node:path";
+import { basename, join, relative, sep } from "node:path";
 import { IGNORED, COPY_ONLY } from "../../../server/harness/src/workspace.ts";
 import type { GateInput, GateReport, GateRunner, Usage, Verdict } from "../../../server/harness/src/types.ts";
 import type { Reviewer, ReviewerInput } from "../../../server/gates/src/types.ts";
@@ -231,15 +231,31 @@ export class OfflineJudge implements Judge {
 /** The classic reviewer, answered by code (its stored verdict, or an assumption). */
 export class StoredReviewer implements Reviewer {
   calls = 0;
+  /** T-95: when set, the exact input the reviewer got is written here (REVIEWER_INPUT, images/), so `set-judge` can ask the real reviewer later. */
+  recordDir?: string;
   constructor(public answer: boolean) {}
   async review(input: ReviewerInput): Promise<{ verdict: Verdict; usage: Usage }> {
     this.calls++;
+    if (this.recordDir) recordReviewerInput(this.recordDir, input);
     const reason = `replay: reviewer verdict ${this.answer ? "pass" : "fail"} (no model)`;
     return {
       verdict: { pass: this.answer, score: this.answer ? 8 : 2, reasons: [reason], criteria: input.acceptance.map((criterion) => ({ criterion, pass: this.answer, reason })) },
       usage: { ...ZERO },
     };
   }
+}
+
+export const REVIEWER_INPUT = "reviewer-input.json";
+
+/** The classic reviewer's input with its images copied next to it (paths relative to `dir`). */
+export function recordReviewerInput(dir: string, input: ReviewerInput): void {
+  mkdirSync(join(dir, "images"), { recursive: true });
+  const screenshots = input.screenshots.map((p, i) => {
+    const name = `images/${String(i + 1).padStart(2, "0")}-${basename(p)}`;
+    if (existsSync(p)) copyFileSync(p, join(dir, name));
+    return name;
+  });
+  writeFileSync(join(dir, REVIEWER_INPUT), JSON.stringify({ ...input, screenshots }, null, 2) + "\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -352,6 +368,8 @@ export interface ReplayOptions {
   /** code-first (default, research change 4) or the classic reviewer. */
   reviewer?: ReviewerMode;
   tasks?: string[];
+  /** T-95: record what the reviewer step was given (classic input, beside the code-first bundle.json the pipeline always writes) in each run's folder. */
+  record?: boolean;
   /** Test hook: the gates for a start game. Default: the eval's real gates (engine.ts evalGates). */
   gatesFor?: (startDir: string, reviewer: Reviewer, judge: Judge | undefined) => GateRunner | Promise<GateRunner>;
 }
@@ -462,7 +480,9 @@ export async function replayRun(o: ReplayOptions & { jobs?: number }): Promise<n
       for (let k = 1; k <= repeat; k++) {
         const calls = (judge?.calls ?? 0) + reviewer.calls;
         try {
-          const rep = await gates!.run({ ...gateInputOf(o.run, task, r.attempt), gameDir: start, copyDir: copy, outDir: join(out, "gates", task.id, `attempt-${r.attempt}`, `run-${k}`) });
+          const runDir = join(out, "gates", task.id, `attempt-${r.attempt}`, `run-${k}`);
+          reviewer.recordDir = o.record ? join(runDir, "reviewer") : undefined;
+          const rep = await gates!.run({ ...gateInputOf(o.run, task, r.attempt), gameDir: start, copyDir: copy, outDir: runDir });
           const reached = (judge?.calls ?? 0) + reviewer.calls > calls;
           r.runs.push({ accepted: rep.accepted, ...(rep.failedGate ? { failedGate: rep.failedGate } : {}), ...(rep.reason ? { reason: rep.reason } : {}), judgeAssumed: assumed && reached });
         } catch (e) {

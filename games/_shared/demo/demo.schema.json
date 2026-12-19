@@ -46,6 +46,45 @@
           "items": {
             "type": "number"
           }
+        },
+        "set": {
+          "description": "T-95: autoload properties to set before the first scene loads (which level to start on), like {path: /root/LevelManager, property: current_index, value: 4}.",
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "pattern": "^\\/root\\/[A-Za-z0-9_]+$",
+                "description": "An autoload, like /root/LevelManager."
+              },
+              "property": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "path",
+              "property",
+              "value"
+            ],
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false
@@ -124,21 +163,50 @@
             "enum": [
               "player",
               "node",
-              "group"
+              "group",
+              "text",
+              "children",
+              "first"
             ],
-            "description": "player: the player node the playtester found; node: `path` from the scene root (or /root/...); group: the number of nodes in `group`."
+            "description": "player: the player node the playtester found; node: `path` from the scene root (or /root/...); group: the number of nodes in `group`; text (T-95): the first visible label whose text matches `pattern` (its first capture group, else the match; a number when it is one); children (T-95): the number of visible children of the node at `path`; first (T-95): the first node (tree order) running `script`, in `group`, or of `class` under `under`, or its child at `path`, then `property`."
           },
           "path": {
-            "description": "subject node: a node path relative to the running scene, or absolute from /root/.",
+            "description": "subject node or children: a node path relative to the running scene, or absolute from /root/.",
             "type": "string",
             "minLength": 1,
             "maxLength": 200
           },
           "group": {
-            "description": "subject group: the group whose node count is the value.",
+            "description": "subject group: the group whose node count is the value; subject first: the group to look in.",
             "type": "string",
             "minLength": 1,
             "maxLength": 64
+          },
+          "script": {
+            "description": "subject first: the script the node runs, like res://scripts/block.gd.",
+            "type": "string",
+            "pattern": "^res:\\/\\/[A-Za-z0-9_./-]+\\.gd$"
+          },
+          "class": {
+            "description": "subject first: the engine class the node is, like MeshInstance3D (needs `under`).",
+            "type": "string",
+            "pattern": "^[A-Z][A-Za-z0-9]{1,40}$"
+          },
+          "under": {
+            "description": "subject first: look only under this node (path from the scene root): its direct children, or every descendant with `deep`.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "deep": {
+            "description": "subject first with `under`: search every descendant (tree order), not only direct children.",
+            "type": "boolean"
+          },
+          "pattern": {
+            "description": "subject text: a regular expression matched against every visible Label, RichTextLabel and Label3D text, like 'Moves: (\\d+)'.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
           },
           "property": {
             "description": "A property path like global_position:y, coins, dead or text (not for subject group).",

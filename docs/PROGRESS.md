@@ -3401,6 +3401,81 @@ code-first (`REVIEWER=classic` reproduces the sweep).
 - Not replayable here: the platformer, arena and open-world kits need GUT,
   which the sandbox cannot download (403); the workflow on GitHub can.
 
+<!-- docs/progress/T-95.md -->
+
+## T-95: make the gates catch wrong changes
+
+### Done
+
+[Task](tasks/T-95-gates-catch-wrong.md), decision
+[0095](decisions/0095-plan-contracts.md), feature pages
+[gates](features/gates.md) ("Plan contracts") and
+[worker-eval](features/worker-eval.md) ("Real reviewers on the set",
+"Contracts"). Spend $5.17 (one set-judge run, logged).
+
+- **Real reviewers measured** (`worker-eval set-judge`, run 50447009851,
+  $5.17 of a $5 cap, 40 of 64 attempts judged by each reviewer before the
+  cap, contracts off):
+
+  | Reviewer | Precision | Recall | tp / fp / fn / tn | Cost |
+  |---|---|---|---|---|
+  | code gates only (reviewer stubbed pass) | 41% | 100% | | $0 |
+  | classic | 80% | 27% | 4 / 1 / 11 / 24 | $3.75 |
+  | code-first | 100% | 40% | 6 / 0 / 9 / 25 | $1.42 |
+
+  Both catch every wrong-value (9/9) and partial (8/8) change judged, but
+  reject most correct ones (classic 11 of 15, code-first 9 of 15), because
+  their evidence is the worker's own weak demo. No reviewer setting meets
+  the bar.
+  The run went $0.17 over its $5 cap: four parallel jobs each checked the
+  cap before a call and added the cost after it. Fixed after review: calls
+  in flight are now reserved at the dearest cost seen, at least $0.25
+  (test with 4 jobs). The cap holds as long as no single call costs more
+  than that estimate.
+- **Why the mutant check misses the 38**: it asks whether the worker's demo
+  differs on the unchanged game or hands-off. Every wrong change but a
+  no-op differs, and the worker's expectations encode its own belief, so
+  the change passes its own demo; since T-54e a mutant miss is only a note,
+  so the 3 no-ops pass too.
+- **Plan contracts** (research items 5 and 7): `GateInput.contract`
+  (`server/gates/src/contract.ts`), scenarios in the demo format replayed
+  by the gate on the copy, reject at playtest with measured values. New
+  probes `text`, `children`, `first`, `setup.set` and contract
+  `allow_errors`. Contracts for all 26 eval tasks in
+  `evals/worker/tasks/<id>/contract.json`, each proven by
+  `worker-eval contract-check` (fails on base, passes on reference).
+- **Set replay with contracts** (local, real Godot, $0, one run each,
+  offline judge = pass): **precision 100%, recall 100%** (tp 26, fp 0,
+  fn 0, tn 38); every flaw kind caught (wrong-value 11/11, partial 11/11,
+  regression 7/7, wrong-target 6/6, no-op 3/3), all at playtest.
+- **Bar is executable**: `wrong-set-score --bar` / `make gates-replay-set
+  BAR=1` exits 1 unless recall 100% and precision >= 95%.
+- Tests: `server/gates/tests/contract.test.ts` (6),
+  `tools/worker-eval/tests/setjudge.test.ts` (5),
+  `tools/worker-eval/tests/contracts.test.ts` (6: every task has a valid
+  contract, base-crash rule, export carries the contract, the bar).
+
+### Caveat
+
+The 26 contracts were written by this session after reading the set's flaw
+notes, so 100% is an upper bound on what contracts buy. The party path
+passes no contract yet; no live code changed.
+
+### Next
+
+1. Lead writes the contract at plan time from the request alone (small paid
+   run): score lead contracts on the same set with `BAR=1`.
+2. Feed contract results into the code-first verdict as evidence, so
+   contract-proven criteria are met by code and the reviewer only judges
+   look (should lift reviewer recall from 40%).
+3. Wire contracts into sweeps and the party path after T-94 finishes.
+
+### Handoff
+
+Branch `claude/project-thread-1tu470`. Local replay needs the GUT shim
+(T-92 note in the worker-eval memory) for kit tasks; brario and grid tasks
+replay without it.
+
 <!-- docs/progress/UI-1.md -->
 
 ## UI-1: design system + Party Room shell
