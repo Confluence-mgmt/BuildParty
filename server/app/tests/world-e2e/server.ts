@@ -14,7 +14,8 @@
  * BP_WORLD_LIVE=1 (`make live-world-live`, manual, Mike-funded): the asked
  * changes (requests and call-outs) go to the party's real worker path (T-47:
  * src/workers.ts, the harness with gates and the mutant check), at most $2
- * each; plan tasks stay scripted (no spend).
+ * each; plan tasks stay scripted (no spend) unless BP_WORLD_REAL_BUILD=1 (T-94
+ * party runs: the first version is built by real workers too, at most $0.75 a task).
  *
  * Settings come from the environment (the Playwright test sets them).
  * BP_E2E_DIR: where the probe's files and the harness log go. Writes
@@ -65,7 +66,9 @@ async function laneAgent(call: HarnessCall): Promise<HarnessOutcome> {
   try {
     // Requests and call-outs (Board task ids "t-..."); plan tasks never retune the game here.
     const asked = call.taskId.startsWith("t-");
-    if (asked && /\bjump/.test(text)) files.push(edit(call.gameDir, "scripts/player.gd", scale("JUMP_VELOCITY", 1.25)));
+    // T-94 party runs (dry, any kit): every asked change is a note in the kit's world script, so a patch still goes live.
+    if (asked && process.env.BP_PARTY_RUN) files.push(edit(call.gameDir, "kit/world.gd", (s) => `${s.trimEnd()}\n\n# ${call.taskId}: ${call.task.replace(/\s+/g, " ").slice(0, 120)}\n`));
+    else if (asked && /\bjump/.test(text)) files.push(edit(call.gameDir, "scripts/player.gd", scale("JUMP_VELOCITY", 1.25)));
     else if (asked && /critter|enemy|slime/.test(text)) files.push(edit(call.gameDir, "scripts/critter.gd", scale("SPEED", 0.5)));
     else if (asked && /\b(run|faster|speed)\b/.test(text)) files.push(edit(call.gameDir, "scripts/player.gd", scale("SPEED", 1.3)));
     else if (call.laneId === critterLane() && !touchedCritter.has(call.laneId)) {
@@ -108,14 +111,21 @@ class ProbedBuilder implements PlayBuilder {
 function liveAgent(): (call: HarnessCall) => Promise<HarnessOutcome> {
   // T-47: the party's own real path (src/workers.ts): a fixed-environment worker child, the
   // T-05 harness with the engine adapter's gates and the mutant check, at most $2 and 2 attempts each.
-  const real = realHarnessRunner({
+  const realAsked = realHarnessRunner({
     partyId: "world-e2e-live", attemptsRoot: join(DIR!, "attempts"), caps: { attempts: 2, taskUsd: 2 },
     // The live job has 60 minutes for four changes: a change that can't land in 12 is reported, not waited on.
     wallMs: 12 * 60_000,
     log: (l) => console.log(l),
   });
+  // T-94: with BP_WORLD_REAL_BUILD the plan's tasks (the first version) go to real workers too, at most $0.75 each.
+  const realBuild = process.env.BP_WORLD_REAL_BUILD === "1";
+  const planReal = realBuild
+    ? realHarnessRunner({ partyId: "world-e2e-live", attemptsRoot: join(DIR!, "attempts"), caps: { attempts: 2, taskUsd: 0.75 }, wallMs: 12 * 60_000, log: (l) => console.log(l) })
+    : undefined;
   return async (call) => {
-    if (!call.taskId.startsWith("t-")) return laneAgent(call);
+    const asked = call.taskId.startsWith("t-");
+    if (!asked && !planReal) return laneAgent(call);
+    const real = asked ? realAsked : planReal!;
     const t0 = Date.now();
     const r = await real(call);
     const files = (r.attempts?.at(-1) as { changedFiles?: string[] } | undefined)?.changedFiles ?? [];

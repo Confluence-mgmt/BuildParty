@@ -94,6 +94,11 @@ words.
 - `packages/board` tests: `tests/evidence.test.ts`.
 - Live: see "Live validation" in [progress/T-47.md](../progress/T-47.md)
   and [spend-log.md](../spend-log.md).
+- T-94 party runs: `BP_PARTY_RUN=<n> make world-e2e` runs scenario n of
+  `app/web/tests/world-e2e/party-runs.json` ($0, scripted worker); live,
+  `party-run.txt` holds n and `make live-world-live` builds the first version
+  and makes every request with real workers. Results in
+  [progress/T-94.md](../progress/T-94.md).
 
 ## Limits
 
