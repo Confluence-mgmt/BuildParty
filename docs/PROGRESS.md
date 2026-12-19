@@ -3007,6 +3007,109 @@ demo), reviewer recall 68%. Details in
   compare with the baseline row; use `make reviewer-rejudge` for reviewer
   changes.
 
+<!-- docs/progress/T-54b.md -->
+
+## T-54b: give the worker eyes, repair instead of restart, kit cards
+
+### In progress (awaiting the eval sweep)
+
+T-54b (T-54b PR): M7: the worker runs, plays and looks at its own change
+before it may finish ([task](tasks/T-54b-worker-eyes.md), decision 0054b,
+[feature page](features/harness.md)). `server/harness/src/selfcheck.ts`:
+`check()`, `run_demo(on?)` and `screenshot(t_ms, inputs?)` through the engine
+adapter (so the sandbox: T-26c launcher, T-26e worker jail), 12 calls per
+attempt, a ledger of what each tool saw on which tree; `workertools.ts`: the
+tools as an in-process Agent SDK MCP server and a Stop hook that refuses a
+finish (3 times) until `check` is clean and the demo passes on the current
+files, then the harness records `self_check_failed`. `harness.ts`: 5 rounds
+(at most 3 from the base), demo/playtest/reviewer/self-check failures
+repaired from the failed copy with structured feedback (failing gate,
+measured against expected, reviewer criteria) and up to 4 frames the worker
+may read. Kit cards `games/_kits/{platformer,arena,open-world}/KIT-CARD.md`
+and `games/_shared/kit-cards/{2d-brario-platformer,2d-grid-puzzle}.md`
+(`kitcards.ts`, picked by `template.json`, read from the repo) in the lead's
+and the worker's prompts. Failure memory `.buildparty/attempts/<task>.json`
+(`attempts.ts`; labels `build_fail`, `demo_fail`, `review_fail`, ...) in
+every later prompt and sprint, never part of a change. Debug-log entries
+ranked by shared words fed before attempt 1 (`prefeed.ts`); `gates run`
+records fixes by default (`--no-record-fixes`), the studio's live pipeline
+too. `workerTurns` 60, `taskTurns` 300. Worker prompt (`AGENT.md`) rewritten
+around the tools. Tests: `tests/selfcheck.test.ts` (13 dry) and
+`tests/godot/selfcheck.test.ts` (real Godot through the sandbox on the
+platformer kit). The T-05 stuck-rule test now expects 5 rounds (1 start, 4
+repairs) instead of 3 restarts, as the brief asks.
+
+Review round 1 fixes: the in-run memory also grows on the merge-queue path
+(no file there), so round 2 always sees round 1's label; a repair round is
+the base plus the failed round's frozen snapshot (not the copy as the gates
+left it); a repair after a gate rejection that changes nothing is
+`no_changes` without re-running the gates; a self-checking worker that runs
+out of turns keeps its change for a repair round; the game store
+(`DEFAULT_IGNORE`) and version history (`IGNORED` in
+`server/agents/feedback/src/versions.ts`) ignore `.buildparty/attempts/`.
+
+**CI fix (round 2).** An unchanged repair round is no longer re-gated, so two tests that made the worker write the same file every round now change it each round (the assertions are unchanged). The studio summary now names the last round the gates judged, not the "changed nothing" note. The budget gap test lists `workertools.ts` as a tool server, and it asserts that file makes no model calls.
+
+**Demo traps (after the T-54 baseline).** Most of the baseline's playtest rejections came from the worker's own demo, not its change. Its checks looked for a node before the hero spawned, compared a bool with a number, or read an absolute count. The worker guide (`server/harness/agents/gameplay-programmer/AGENT.md`) now lists those traps before the worker writes a demo.
+
+### Measurement
+
+Pending: T-54 sweep (`worker-eval.yml`) on main and on this branch, results
+in `docs/worker-eval-results.md`, spend in `docs/spend-log.md`. The change
+stays only if pass@1 improves.
+
+### Notes for the next worker
+
+- T-47: call `runHarness` with `attemptsDir` (a folder outside the live game)
+  when using `submit`; the gate-side mutant check is yours. The worker's
+  `run_demo(on: "base")` already tells it when a demo proves nothing.
+- T-53 / T-52 follow-up: `ASSET_TOOL_SPECS` (server/assets/tools) can join the
+  same `bp` MCP server in `workertools.ts`; not done here (out of scope).
+- Tool outputs go under the run's `workRoot` (a temp folder), which the
+  image's sandbox supervisor allows; keep them there.
+
+### Handoff (Dec 18)
+
+**State at 06:50 UTC.** PR 93 is open at f0e6077, with CI green (44/44). The independent reviewer approved round 2 at 3c736e8; the later commits are only main merges, the demo-traps docs and the spend row. Auto-merge is **off** and held for the measurement. The branch sweep is Actions run **50231179263** (worker-eval.yml, label "T-54b worker eyes", commit 8760a71, $15 cap). It was still running at handoff (job 154921327719, started 05:37). An earlier branch run, 50217187185, was cancelled after about 13 minutes; its estimated $2.50 is logged.
+
+**Baseline to beat** (T-54, PR 113): run 50216997114 on main 887c7af, $10.95, **pass@1 50% (13 of 26)**, solved 100%. Gates precision is 100% but recall only 21%. Rejections: playtest 10, reviewer 3. Two of the playtest rejections, ow-drone-slower and ow-sprint, are the playtester bug "player can't move… /root/World/Players", now task T-54d. They hit every sweep equally.
+
+**How to read the result.** Artifact downloads are blocked from cloud sessions (the blob host isn't allowlisted). Read the job log instead: `gh api repos/Confluence-mgmt/BuildParty/actions/jobs/154921327719/logs`. It has lines `[worker-eval] <task>: pass=… gate=… $…`, then a summary and a per-task table. pass@1 counts only the tasks that ran, so if the $15 cap stopped the sweep early, compare against the baseline on that same subset.
+
+**Merge rule** (brief item 7). Merge only if pass@1 improves by **at least 5 points**, to 55% or more (15+ of 26) on the same task set. If it does:
+
+1. Add the branch row to `docs/worker-eval-results.md`.
+2. Add the metered spend row to `docs/spend-log.md`. The workflow writes both only inside the runner, so add them by hand.
+3. Fill in the Measurement section and set the status to Done.
+4. Run `make docs-fix`, merge main, and push.
+5. Turn on auto-merge: `gh api -X PUT repos/Confluence-mgmt/BuildParty/pulls/93/ccr/auto_merge -f merge_method=squash`.
+
+If the gain is under 5 points, record it anyway and report per-task diffs to the coordinator. Don't merge. A second sweep comes only after a change, and the brief says stop and report if 2 sweeps move pass@1 by less than 5 points. Spend so far for T-54b: about $2.50 plus this sweep (at most $15), against a $20 approval.
+
+**Gotchas.**
+
+- A PR with a merge conflict ("dirty") runs no CI. After merging main, check `mergeable_state`.
+- Worker-eval runs one sweep at a time, so a new dispatch queues behind a running one.
+- A local `budget-test` can fail on a stale `packages/protocol` build. Fix it with `cd packages/protocol && npm run build`.
+- Locally, the engines and feedback tests fail on the GUT download (403) and on `@buildparty/board`. These are environment issues; CI is the reference.
+
+**First step on resume.** Read run 50231179263's log and apply the merge rule above. If PR 93 is otherwise untouched and pass@1 ≥ 55%, push the results docs and turn on auto-merge.
+
+**Sweep result (09:04 UTC, after handoff).** Run 50231179263 finished: **pass@1 0% (0 of 26)**, $14.53, 178 min. Every attempt (130) stopped at `self_check_failed`. The hidden verifier says **26 of 26 solved**, so the workers' changes were right, but the finish rule blocked every one. In the eval runner, the worker's `check()` fails at the import step with an empty error, and `run_demo()`/`screenshot()` report "the sandbox has no Godot binary". The gates' own checks on the same runner did work in the baseline. So the bug is in how SelfCheck reaches Godot in CI, not in the worker. Likely cause: `harness.ts:169` uses `deps.engine ?? engineFor(gameDir)`, and that engine's `check()`/`runDemo()` doesn't get the sandbox or Godot-path setup that the eval's `checks` gets (`engine.checks({allowUnisolated, quick})` plus `checks.prepare()` in `tools/worker-eval/src/engine.ts`). The tools may need to run through the same configured checks object. The local real-Godot tools test passed because GODOT is resolved locally.
+
+**Do not merge.** Next step:
+
+1. Reproduce with `tools/worker-eval` on one task locally or in a dry CI job.
+2. Make SelfCheck use the configured checks.
+3. Add a test in which the tools run through the eval's `realEngine` deps.
+4. Re-sweep. This needs a new spend approval: T-54b has spent about $17 of its $20.
+
+Also worth adding: when `check()` fails with no error lines, the finish guard should treat it as an infrastructure failure and let the gates judge, instead of blocking the finish.
+
+**Resumed Dec 19 as [T-54e](progress/T-54e.md).** The fix (tools engine, infra_error,
+preflight) and demos-as-evidence ship together with this branch's code in
+T-54e's PR; PR 93 is superseded by it.
+
 <!-- docs/progress/T-54c.md -->
 
 ## T-54c: "code decides" reviewer, calibrated on eval data
@@ -3106,6 +3209,54 @@ demo), reviewer recall 68%. Details in
   `PlayerInput` children is still the player at frame 2.
 - A late setup pulls its offset back so every probe window ends in the run.
 - Dry, $0. The next T-54 sweep should show both tasks judged on the worker's change.
+
+<!-- docs/progress/T-54e.md -->
+
+## T-54e: real workers pass their self-check: infra_error, shared engine config, demos as evidence
+
+### Done
+
+[Task](tasks/T-54e-infra-error-demo-evidence.md), decision [0054e](decisions/0054e-infra-error-demo-evidence.md), feature pages [harness](features/harness.md#infra_error-and-the-tools-engine-t-54e) and [gates](features/gates.md#demos-as-evidence-t-54e).
+
+- Carries T-54b (PR 93) to main with its fix: the worker tools get the gates'
+  Godot binary (`toolEngine`). Verified on real Godot locally with GODOT
+  unset: the old engine fails the preflight ("no engine binary"), the new one passes.
+- `infra_error` in SelfCheck; $0 tools preflight in `worker-eval run` (exit 70).
+- userns probe says why it failed and retries once. The $0 diagnostic run
+  50427840210 then printed T-47's real cause: `mount: /: can't find UUID=...`.
+  jail.sh's read-only remount looked `/` up in the runner's /etc/fstab.
+  Every jail.sh remount now passes `-T` with an empty fstab (confine.sh
+  already did). The test binds a UUID fstab over /etc; it failed on the old
+  jail.sh with that exact error. The next runner probe (sweep 50430524889's
+  $0 preflight) then failed `remount,ro /` with EINVAL on the runner's kernel,
+  so the read-only root is now a bind remount (`remount,bind,ro`, per-mount
+  flags, as confine.sh does); checked that /, /usr and /.bp-nofstab are
+  read-only inside the jail.
+- Demo replayer: flags as 1/0, late nodes (real-Godot test, failed before the fix).
+- `demoEvidence` on in the eval and the party's real workers.
+- Live-patch sync (found by live test 2): a connected client the server no
+  longer counted as current (late swap ack) was never asked again and stayed
+  behind. Now every client that was not asked gets `_resync`, and a late ack
+  for the live patch counts. New real-Godot test in
+  server/livereload/tests/godot/reload.test.ts: 11 of 12 without the fix,
+  12 of 12 with it.
+
+### Measurement
+
+- Live test 2 (run 50431727919, 0b4394f, $1.07): real workers started
+  (the T-47 refusal is gone). 4 of 4 changes ("make jumps higher", critter
+  slower twice, hero faster) passed build, playtest, reviewer and merge, 5
+  attempts in all, 2 to 3 minutes each, and went live on the server and on
+  2 of 3 friends' clients. The e2e timed out because Ben's client stayed on
+  patch 2 of 4 (the sync bug above, fixed here).
+- Live test 2 re-run (run 50436015136, 925b289, $0.90): **passed**. 4 of 4
+  real changes live on the server and all three friends, about 2 minutes
+  each from request to live; the playtest round and server restart kept
+  every change. First green real-worker party run.
+- Eval sweep (run 50430840567, 0b4394f, $9.91): pass@1 **96%** (25 of 26;
+  baseline 50%), solved 96%, gates precision 96% and recall 81% (was 100% /
+  21%). The one miss, brario-brick-ground, was a false accept by the gates.
+  Above the 55% bar: PR 125 merges.
 
 <!-- docs/progress/T-90.md -->
 

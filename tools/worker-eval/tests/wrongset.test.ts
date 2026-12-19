@@ -120,3 +120,10 @@ test("the chain: export, T-93's replay with fake gates, then the set's score", a
   writeFileSync(rf, JSON.stringify(r));
   assert.equal(scoreSetRun({ run, replay, log: () => {} }), 1);
 });
+
+test("export never clears a folder that is not an earlier export", async () => {
+  const out = mkdtempSync(join(tmpdir(), "bp-set-guard-"));
+  writeFileSync(join(out, "keep.txt"), "not a set");
+  assert.equal(await exportSet({ out, tasks: ["plat-run-faster"], verify: byFolder(1), log: () => {} }), 2);
+  assert.ok(existsSync(join(out, "keep.txt")));
+});

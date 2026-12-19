@@ -27,7 +27,8 @@ import { ClaudeReviewer, type ReviewerClient } from "../../gates/src/reviewer.ts
 import type { Demo } from "../../gates/src/demo.ts";
 import type { DemoReport, PlaytestReport, Playtester } from "../../gates/src/types.ts";
 import { ClaudeJudge, ClaudeLead, ClaudeWorker, type QueryFn } from "../../harness/src/claude.ts";
-import type { CheckResult, CheckRunner } from "../../harness/src/types.ts";
+import type { CheckResult, CheckRunner, WorkerInput } from "../../harness/src/types.ts";
+import type { EngineAdapter } from "../../engines/types.ts";
 import { PartyAgents } from "../src/agents.ts";
 import { Store } from "../src/db.ts";
 import { LiveWorlds } from "../src/live.ts";
@@ -87,6 +88,44 @@ function godotDoubles(seen: { builds: string[]; demos: { dir: string; inputs: nu
     },
   };
   return { build, playtest };
+}
+
+/**
+ * T-54b's worker tools (check, run_demo) on a test engine of their own, so the
+ * gates' replays counted in `seen.demos` stay exactly the gates'.
+ */
+function toolEngineDouble(): EngineAdapter {
+  return {
+    id: "godot", label: "Godot (test double)", exportTargets: ["web"],
+    supports: { newGame: false, check: true, test: false, build: true, runHeadless: true, screenshot: true, export: false, kits: false, liveReload: false },
+    available: () => true,
+    isGameDir: (d: string) => existsSync(join(d, "project.godot")),
+    notGameReason: (d: string) => `${d} is not a game`,
+    async check(_dir: string, out: string): Promise<CheckResult> {
+      mkdirSync(out, { recursive: true });
+      return { ok: true, steps: [{ name: "import", ok: true }], logPath: join(out, "check.log"), logTail: "", durationMs: 1 };
+    },
+    async runDemo(dir: string, out: string, demo: Demo): Promise<DemoReport> {
+      const ok = readFileSync(join(dir, "scripts/player.gd"), "utf8").includes("-700");
+      const shot = png(out, "tool-demo-1.png");
+      const results = demo.expect.map((e, index) => ({ index, label: e.label, ok, detail: ok ? "change -210 lt -150" : "change -120 lt -150" }));
+      return {
+        ok, reason: ok ? "passed" : "failed", seconds: 2, frames: 60, errors: [], screenshots: [shot], probes: [], checks: [], logPath: join(out, "demo.log"), logTail: "",
+        demo: { ok, file: ".buildparty/demos/P-02.json", passed: ok ? 1 : 0, failed: ok ? 0 : 1, results, durationMs: demo.duration_ms, frames: 60, screenshots: [shot], inputs: "press jump" },
+      };
+    },
+  } as unknown as EngineAdapter;
+}
+
+/** A real ClaudeWorker that, like a T-54b worker, runs its own check and demo before it finishes. */
+class ToolUsingWorker extends ClaudeWorker {
+  override async run(input: WorkerInput) {
+    const out = await super.run(input);
+    assert.ok(input.selfCheck, "the real worker gets the self-check tools");
+    assert.equal((await input.selfCheck.check()).ok, true);
+    assert.equal((await input.selfCheck.runDemo()).ok, true);
+    return out;
+  }
 }
 
 /** The Agent SDK's query(), mocked: the lead returns a plan; the worker edits its copy like Claude Code would. */
@@ -175,9 +214,10 @@ test("real mode: an approved lane task runs lead, worker in a sandbox copy, gate
         isolation: () => ({ ok: true, mode: "userns" }),
         harness: () => ({
           lead: new ClaudeLead(15, 1, q),
-          worker: new ClaudeWorker(q),
+          worker: new ToolUsingWorker(q),
           judge: new ClaudeJudge({ parse: async () => assert.fail("the gates' reviewer judges, not the T-05 judge") } as never),
           checks: godot.build,
+          engine: toolEngineDouble(),
           gates: new GatePipeline({ build: godot.build, playtest: godot.playtest, reviewer: new ClaudeReviewer(mockReviewer(seen)) }, { mutantCheck: true }),
         }),
       });

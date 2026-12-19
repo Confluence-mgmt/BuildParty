@@ -107,8 +107,10 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-52b-licence-enforcement.md](T-52b-licence-enforcement.md): T-52b: licence enforcement at publish and remix + bring your own assets
 - [T-52c-library-models-publish.md](T-52c-library-models-publish.md): T-52c: library models pass the publish licence check
 - [T-54-worker-eval.md](T-54-worker-eval.md): T-54: worker eval suite (measure before spending)
+- [T-54b-worker-eyes.md](T-54b-worker-eyes.md): T-54b: give the worker eyes, repair instead of restart, kit cards
 - [T-54c.md](T-54c.md): T-54c: "code decides" reviewer, calibrated on eval data
 - [T-54d-playtest-player-lookup.md](T-54d-playtest-player-lookup.md): T-54d: the playtest gate finds a late-spawning player, never its container
+- [T-54e-infra-error-demo-evidence.md](T-54e-infra-error-demo-evidence.md): T-54e: real workers pass their self-check (infra_error, shared engine config, demos as evidence)
 - [T-90-sunday-handoff.md](T-90-sunday-handoff.md): T-90: write the Sunday resume handoff (docs only, S)
 - [T-92-wrong-change-eval.md](T-92-wrong-change-eval.md): T-92: a wrong-change eval set and a $0 gates replay (M)
 - [T-93-gates-replay.md](T-93-gates-replay.md): T-93: $0 gate replay on stored eval attempts (S to M)

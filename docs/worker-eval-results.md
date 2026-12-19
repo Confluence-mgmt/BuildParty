@@ -17,6 +17,7 @@ reviewer) must beat it.
 | Date | Run | Label | Worker model / effort | Commit | Tasks | pass@1 | Solved (verifier, any gate verdict) | Gates precision / recall | Reviewer precision / recall | Cost |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 2026-12-18 | [50216997114](https://github.com/Confluence-mgmt/BuildParty/actions/runs/50216997114) | baseline | default / default | 887c7af | 26 | **50%** | 100% | 100% / 21% | 100% / 68% | $10.95 |
+| 2026-12-19 | [50430840567](https://github.com/Confluence-mgmt/BuildParty/actions/runs/50430840567) | T-54e infra_error + demo evidence (with T-54b tools) | default / default | 0b4394f | 26 | **96%** | 96% | 96% / 81% | 96% / 81% | $9.91 |
 
 ## What the baseline says (2026-12-18)
 
@@ -37,6 +38,16 @@ reviewer) must beat it.
 - Next: T-54b (worker sees and runs its own demo) and T-54c (code-first
   reviewer) should mostly raise gate recall; a fix to the demo checker
   (wait for nodes, number vs bool) and the 3D movement probe would too.
+
+## What the T-54e sweep says (2026-12-19)
+
+- pass@1 went from 50% to 96% (25 of 26) for $9.91. The gates now accept
+  81% of correct attempts (was 21%): worker demos are evidence, not a gate,
+  and the worker checks its own change with the gates' Godot.
+- One false accept: brario-brick-ground (asset kind) passed every gate but
+  failed the hidden verifier; asset tasks are 1 of 2. The eval still has
+  almost no wrong changes (tn 0), so precision is not really measured: the
+  wrong-change set (T-92) is the fix.
 
 ## Re-judge runs
 

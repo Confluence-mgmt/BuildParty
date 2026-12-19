@@ -12,7 +12,7 @@
 //   worker-eval replay --run <dir> --out <replay dir>          (T-93)
 //   worker-eval wrong-set-score --run <dir> --replay <replay dir>
 //   make gates-replay-set                                       all three
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FLAWS, loadAttempts, prepareAttempt, type Attempt, type Flaw } from "./attempts.ts";
 import { ensureFetched, prepareBase } from "./bases.ts";
@@ -97,6 +97,11 @@ export async function exportSet(o: { out: string; tasks?: string[]; jobs?: numbe
   const bases = loadBases();
   for (const t of tasks) ensureFetched(bases[t.base]);
   // A fresh folder: a task left from an earlier export would be re-gated by the replay.
+  // Only an earlier export (or an empty folder) is ever cleared: a mistyped --out never wipes anything else.
+  if (existsSync(o.out) && readdirSync(o.out).length && !existsSync(join(o.out, MANIFEST))) {
+    process.stderr.write(`worker-eval wrong-set: ${o.out} is not empty and holds no ${MANIFEST}; refusing to clear it\n`);
+    return 2;
+  }
   rmSync(o.out, { recursive: true, force: true });
   mkdirSync(o.out, { recursive: true });
   const all: SetEntry[][] = new Array(tasks.length);
