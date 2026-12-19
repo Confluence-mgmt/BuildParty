@@ -1058,7 +1058,9 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
     const land = async ({ r, at }: { r: PartyRun["requests"][number]; at: number }, patchesAtLeast: () => number): Promise<RequestResult> => {
       const out: RequestResult = { who: r.who, text: r.text, kind: r.kind };
       result.requests.push(out);
-      await expect.poll(() => !!runFor(r.text), { timeout: LIVE ? 10 * 60_000 : 180_000, intervals: [1000] }).toBe(true);
+      // T-96: up to the worker's own 12-min wall plus a minute, so a slow change ends with its real outcome
+      // (strict run 3 timed out at 10 min with the worker still going, and the reason was lost).
+      await expect.poll(() => !!runFor(r.text), { timeout: LIVE ? 13 * 60_000 : 180_000, intervals: [1000] }).toBe(true);
       const h = runFor(r.text)!;
       Object.assign(out, { status: h.status ?? ((h as { error?: string }).error ? "failed" : "passed"), failedGate: h.failedGate, usd: h.usd, attempts: h.attempts, why: h.why?.slice(0, 300) });
       if (out.status !== "passed") throw new Error(`"${r.text}" did not pass: ${h.failedGate ?? h.status ?? "failed"}: ${h.why ?? (h as { error?: string }).error ?? ""}`);
