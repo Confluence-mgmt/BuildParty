@@ -211,7 +211,11 @@ async function person(browser: Browser, name: string, phone: boolean): Promise<P
   const ctx = await browser.newContext({
     viewport: phone ? PHONE : DESKTOP,
     ...(phone ? { hasTouch: true, isMobile: true } : {}),
-    recordVideo: { dir: VIDEOS, size: phone ? PHONE : DESKTOP },
+    // T-94 party runs: no video. Three software-rendered clients plus their
+    // video encoders starved the real workers on the 4-core runner (series 3
+    // run 3: open-world tasks took ~5 min before the friends joined, then two
+    // ran out of their 12-min wall). Screenshots and game logs stay.
+    ...(RUN ? {} : { recordVideo: { dir: VIDEOS, size: phone ? PHONE : DESKTOP } }),
   });
   return { name, phone, ctx, page: await ctx.newPage() };
 }
