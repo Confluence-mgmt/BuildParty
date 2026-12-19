@@ -760,9 +760,13 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
   test.setTimeout(57 * 60_000);
   const run = RUN!;
   const realBuild = LIVE && run.realBuild !== false;
-  const ana = await person(browser, "Ana", false);
-  const ben = await person(browser, "Ben", true);
-  const cy = await person(browser, "Cy", false);
+  // T-94: each friend on their own machine: in one browser every tab shares one GPU process, and a 3D world's
+  // second client waited 2.5 min for its WebGL context behind the first one's frames (software GL on the CI
+  // runner). A browser each gives each friend their own GPU process, as separate machines do.
+  const own = await Promise.all([0, 1, 2].map(() => browser.browserType().launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] })));
+  const ana = await person(own[0]!, "Ana", false);
+  const ben = await person(own[1]!, "Ben", true);
+  const cy = await person(own[2]!, "Cy", false);
   const all = [ana, ben, cy];
   // T-94: the friends with a game tab. A 3D world runs with two on the shared CI runner (each friend has their
   // own machine in real play; three software-WebGL 3D clients next to the studio lost a friend at join 3 times).
@@ -912,5 +916,6 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
     for (const [who, lines] of Object.entries(gameLines)) for (const l of lines.slice(-25)) console.log(`[game ${who}] ${l.slice(0, 300)}`);
     writeFileSync(join(OUT, "party-run.json"), JSON.stringify(result, null, 2) + "\n");
     for (const p of all) await p.ctx.close().catch(() => undefined);
+    for (const b of own) await b.close().catch(() => undefined);
   }
 });

@@ -59,8 +59,7 @@
           "text": "make the sky orange like a sunset",
           "kind": "visual"
         }
-      ],
-      "inWorld": 2
+      ]
     },
     {
       "kit": "mp-platformer",
@@ -121,8 +120,7 @@
           "text": "make the drones slower",
           "kind": "tweak"
         }
-      ],
-      "inWorld": 2
+      ]
     },
     {
       "kit": "mp-platformer",
@@ -183,8 +181,7 @@
           "text": "make the hero walk faster",
           "kind": "tweak"
         }
-      ],
-      "inWorld": 2
+      ]
     },
     {
       "kit": "mp-platformer",

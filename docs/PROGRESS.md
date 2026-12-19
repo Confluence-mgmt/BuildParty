@@ -3312,11 +3312,12 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
 - Dry runs pass locally: run 2 (arena), 3 (open-world), 7 (platformer, two
   friends at once).
 - CI-runner capacity (coordinator, 12:40): open-world runs lost a friend at
-  join 3 times because three software-WebGL 3D clients, the world server and
-  the studio share one 4-core runner. Cheapest fix, from series 3: the 3D kit
-  runs with two friends in the world (`inWorld: 2` in party-runs.json); the
-  third still pitches, votes and asks from the party page. Larger runners
-  need a paid plan and a workflow change; boots were already one at a time.
+  join 4 times. First tried two friends in the world (`inWorld`, still
+  available); run 9 lost one anyway, which pointed at the real cause: all
+  friends' tabs were in one browser and shared one GPU process (software
+  GL), so a second 3D client waited minutes for its WebGL context. Each
+  friend now gets their own browser (as separate machines), and three
+  friends stay in the world. No larger runner needed.
 - Found by series 2 run 5: a request built beside the background plan took
   over 10 minutes. Once the first version is out, the plan now waits before
   each task while a friend's call-out or request is building (at most 10 min
@@ -3363,6 +3364,7 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
 | 6 | open-world | more beacons; slower drones | **fail** | 3 of 3, $1.49, 20.1 min | - | $1.49 | Ben's 3D client took 2 min 16 s just to start its renderer and was not in the world after 4 min (Ana in 26 s), while a background plan task's worker and gates ran on the same 4-core runner. Third open-world run lost this way: the shared CI runner can't host a 3D world, three software-WebGL clients and the studio at once. Freezing joined tabs while the next one boots did not shorten local joins, so it was not kept |
 | 7 | platformer (together) | jumps much higher vs a bit lower | **pass** | 3 of 3, $1.35, 8.5 min | 6.1; 6.2 (2 attempts) | $2.35 | - (17.6 min; both asks landed in order, the second on top of the first) |
 | 8 | arena | blue hero; "less hard" | **pass** | 3 of 3, $1.80, 17.7 min | 6.3; 5.2 | $2.87 | - (33 min) |
+| 9 | open-world (two in the world) | "more exciting"; walk faster | **fail** | 3 of 3, $1.58, 21.3 min | - | $1.58 | test harness: with only two friends in the world Ben's 3D client still waited 2.5 min for its WebGL context (Ana's took 1 s). Cause found: every friend's tab ran in one browser, so all shared one GPU process (software GL), and the second 3D client queued behind the first one's frames. Fixed: a browser per friend (as separate machines); local 3D joins went from 11/23/43 s to 10/8/11 s, so three friends stay in the world |
 
 ### Next
 
