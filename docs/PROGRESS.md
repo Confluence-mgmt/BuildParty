@@ -3764,6 +3764,34 @@ Branch `claude/project-thread-1tu470`. Local replay needs the GUT shim
 (T-92 note in the worker-eval memory) for kit tasks; brario and grid tasks
 replay without it.
 
+<!-- docs/progress/T-96.md -->
+
+## T-96: real role models in the party runs
+
+### In progress
+
+[Task](tasks/T-96-real-role-models.md), research
+[role-models.md](research/role-models.md).
+
+- **Flag:** party-run marker `<n> live-models` (tests/world-e2e/party-run.txt)
+  starts the party server with `BUILDPARTY_MODELS=live` in the live variant
+  (real Director, Art Director, Producer, realize flow, call-out wording and
+  buddies). Parsing and the live-only rule are in
+  `app/web/tests/world-e2e/party-run-marker.ts`, tested by
+  `app/web/tests/unit/party-run-marker.test.ts`. The `[party-run]` line
+  records `models` and `meter` (the party meter's spend per role, read from
+  the host page's own usage polls), so a run shows what the role models cost
+  next to the workers.
+
+### Series 1 (live models, platformer + arena)
+
+| Run | Scenario | Kit | Result | Min | Workers $ | Roles $ | Notes |
+|---|---|---|---|---|---|---|---|
+
+### Next
+
+1. Run the 10 measured runs; fix only what they show.
+
 <!-- docs/progress/UI-1.md -->
 
 ## UI-1: design system + Party Room shell

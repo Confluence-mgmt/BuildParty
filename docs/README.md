@@ -56,6 +56,12 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [Voice buddies](features/voice.md)
 - [Worker eval](features/worker-eval.md)
 
+## Research
+
+Short notes on what shipped products do, written before a task builds on it.
+
+- [research/role-models.md](research/role-models.md): role models (Director, Producer, buddies) in shipped products (T-96)
+
 ## Work records
 
 - [tasks/README.md](tasks/README.md): every task file

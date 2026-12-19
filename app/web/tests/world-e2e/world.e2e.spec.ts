@@ -24,6 +24,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
+import { partyRunMarker, roleModels } from "./party-run-marker";
 import { CLICK_MARGIN_PX, critterTarget, disagreeing, everyInstanceAgrees, type ProbeCritters } from "./probe-check";
 
 const PHONE = { width: 390, height: 844 };
@@ -66,7 +67,10 @@ interface PartyRun {
   inWorld?: number;
   realBuild?: boolean;
 }
-const RUN_N = Number(process.env.BP_PARTY_RUN || (process.env.BP_WORLD_LIVE === "1" && existsSync(resolve("tests/world-e2e/party-run.txt")) ? readFileSync(resolve("tests/world-e2e/party-run.txt"), "utf8").trim() : "") || 0);
+// T-96: `<n> live-models` in the marker runs the party's real role models (live variant only).
+const MARKER = partyRunMarker(process.env.BP_PARTY_RUN || (process.env.BP_WORLD_LIVE === "1" && existsSync(resolve("tests/world-e2e/party-run.txt")) ? readFileSync(resolve("tests/world-e2e/party-run.txt"), "utf8") : ""));
+const RUN_N = MARKER.n;
+const MODELS = roleModels({ live: LIVE, marker: MARKER.models });
 const RUN: PartyRun | undefined = RUN_N
   ? { realBuild: true, ...(JSON.parse(readFileSync(resolve("tests/world-e2e/party-runs.json"), "utf8")) as { runs: PartyRun[] }).runs[RUN_N - 1]! }
   : undefined;
@@ -98,8 +102,9 @@ async function startServer(): Promise<void> {
       PLAY_DIR: join(data, "play"),
       WORLDS_DIR: join(data, "worlds"),
       WEB_DIR: resolve("dist"),
-      BUILDPARTY_MODELS: "fake",
-      // Only the live variant spends: real workers for the asked changes (the party chat stays scripted).
+      // T-96: "live" (party-run marker `<n> live-models`) runs the real Director, Producer, flow, call-out and buddy models.
+      BUILDPARTY_MODELS: MODELS,
+      // Only the live variant spends: real workers for the asked changes (the party chat stays scripted unless MODELS is live).
       ANTHROPIC_API_KEY: LIVE ? (process.env.ANTHROPIC_API_KEY ?? "") : "",
       BP_WORLD_LIVE: LIVE ? "1" : "",
       // T-94: the party run's first version goes to the real workers too (live only).
@@ -785,8 +790,14 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
   // own machine in real play; three software-WebGL 3D clients next to the studio lost a friend at join 3 times).
   const players = all.slice(0, RUN?.inWorld ?? 3);
   const by = { Ana: ana, Ben: ben, Cy: cy };
-  const result: Record<string, unknown> & { requests: RequestResult[] } = { run: RUN_N, kit: run.kit, realBuild, stage: "party", requests: [] };
+  const result: Record<string, unknown> & { requests: RequestResult[] } = { run: RUN_N, kit: run.kit, realBuild, models: MODELS, stage: "party", requests: [] };
   const started = Date.now();
+  // T-96: the party's own meter (the host page polls it): what each role spent, role models included.
+  let meter: { spentUsd?: number; perAgent?: { agent: string; usd: number }[] } | undefined;
+  ana.page.on("response", (r) => {
+    if (r.request().method() !== "GET" || !/\/parties\/[^/]+\/budget$/.test(new URL(r.url()).pathname) || !r.ok()) return;
+    r.json().then((j: typeof meter) => (meter = j), () => undefined);
+  });
   const usd = () => harnessRuns().reduce((a, r) => a + ((r as { usd?: number }).usd ?? 0), 0);
   try {
     await step(`run ${RUN_N}: a party pitches, votes, realizes and locks in a ${run.kit} game`, async () => {
@@ -923,6 +934,7 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
     throw e;
   } finally {
     result.usd = Number(usd().toFixed(2));
+    if (meter) result.meter = { spentUsd: meter.spentUsd, perAgent: Object.fromEntries((meter.perAgent ?? []).map((a) => [a.agent, a.usd])) };
     result.min = Number(((Date.now() - started) / 60_000).toFixed(1));
     const line = JSON.stringify(result);
     console.log(`[party-run] ${line}`);
