@@ -3513,6 +3513,7 @@ runs the same 10 scenarios with every fix.
 | 3 | open-world | jumps higher; orange sky | fail (runner capacity) | 3 of 3, $1.36, 14.5 min | - | ~$3.40 est. | test harness: after 3 software-rendered 3D clients (with video) joined, plan task 4 and the first request both ran out of the 12-min worker wall (tasks before the join took ~5 min). Video off in party runs. |
 | 4 | platformer | spring pad; make it more fun | **pass** | 3 of 3, $0.95, 6.0 min | 2.2; 5.5 | $2.51 | - (15.1 min) |
 | 5 | arena | swarm bigger vs game easier (clash) | **pass** | 3 of 3, $1.66, 13.1 min | 7.9; 8.0 | $2.53 | - (22.9 min) |
+| 6 | open-world | more beacons; drones slower | fail (runner capacity) | 3 of 3, $1.36, 17.3 min | - | ~$2.80 est. | test harness, same as run 3 with video off: after the 3 software-rendered 3D clients joined, plan task 4 ran out of its 12-min wall and the first request missed 10 min. Browsers now get the lowest CPU priority (renice 19). |
 
 ### Next
 
