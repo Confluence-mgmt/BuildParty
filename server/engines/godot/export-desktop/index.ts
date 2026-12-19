@@ -74,6 +74,12 @@ export interface DesktopExportOptions {
   /** The game's id; default the folder's name. */
   slug?: string;
   version?: string;
+  /**
+   * The game's name in the builds (window title, manifest, SteamPipe Desc). Default: the
+   * game's GameSoul.md title (`.buildparty/` or an export's `recipe/`), else project.godot's
+   * config/name (a kit copy's is the kit's own name, T-46).
+   */
+  title?: string;
   /** Per platform. Default 300 s. */
   timeoutMs?: number;
   logFile?: string;
@@ -202,6 +208,40 @@ export function projectTitle(projectGodot: string, fallback: string): string {
   return fallback;
 }
 
+/** The first `# ` heading of the game's GameSoul.md (a regular file, never a link), if any (T-46). */
+export function gameSoulTitle(gameDir: string): string | undefined {
+  for (const rel of [".buildparty/GameSoul.md", "recipe/GameSoul.md"]) {
+    const f = join(gameDir, rel);
+    const st = lstatSync(f, { throwIfNoEntry: false });
+    if (!st?.isFile() || st.size > 256 * 1024) continue;
+    const m = /^#[ \t]+(.+)$/m.exec(readFileSync(f, "utf8"));
+    const t = m?.[1]?.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 120);
+    if (t) return t;
+  }
+  return undefined;
+}
+
+/** project.godot with application/config/name set to `title` (added to [application] when missing). */
+export function withProjectTitle(projectGodot: string, title: string): string {
+  const value = `config/name=${JSON.stringify(title)}`;
+  const lines = projectGodot.split(/\r?\n/);
+  let section = "";
+  let appAt = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const head = /^\s*\[([^\]]+)\]\s*$/.exec(lines[i]!);
+    if (head) {
+      section = head[1]!.trim();
+      if (section === "application") appAt = i;
+    } else if (section === "application" && /^\s*config\/name\s*=/.test(lines[i]!)) {
+      lines[i] = value;
+      return lines.join("\n");
+    }
+  }
+  if (appAt >= 0) lines.splice(appAt + 1, 0, value);
+  else lines.push("", "[application]", "", value);
+  return lines.join("\n");
+}
+
 /**
  * Exports `gameDir` for desktop into `out` (see the file comment). Scratch
  * folders sit next to `out` with a leading dot, like the Web export.
@@ -246,8 +286,12 @@ export async function exportDesktop(godot: string, gameDir: string, out: string,
     writeFileSync(presets, serverDesktopPresets(slug, platforms), { flag: "wx" });
     const projectFile = join(src, "project.godot");
     const projectText = readFileSync(projectFile, "utf8");
-    const title = projectTitle(projectText, slug);
-    if (platforms.includes("macos")) writeFileSync(projectFile, enableEtc2Astc(projectText));
+    // T-46: the game's own name, not the kit's (a party game's project.godot keeps the kit's config/name).
+    const asked = (o.title ?? "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 120) || gameSoulTitle(gameDir);
+    const title = asked ?? projectTitle(projectText, slug);
+    let text = asked && asked !== projectTitle(projectText, "") ? withProjectTitle(projectText, asked) : projectText;
+    if (platforms.includes("macos")) text = enableEtc2Astc(text);
+    if (text !== projectText) writeFileSync(projectFile, text);
     if (steam.on && "dir" in steam) cpSync(steam.dir, join(src, "addons", "godotsteam"), { recursive: true });
 
     mkdirSync(join(scratch, "home"), { recursive: true });

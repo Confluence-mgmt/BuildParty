@@ -2563,6 +2563,35 @@ T-45 (T-45 PR): M5 wave 3: Godot games build for the desktop and are laid out fo
   - Never copy `.godot`, and refuse links.
 - **First step on resume:** check that PR 102 merged. If it did not, merge `origin/main`, resolve the conflicts as above, run `make docs-fix` and `python3 -m pytest tests/`, then push.
 
+<!-- docs/progress/T-46.md -->
+
+## T-46: M5 end to end (dry, no spend)
+
+### Done
+
+T-46 (T-46 PR): M5 wave 6: the M5 end-to-end test, dry ([task](tasks/T-46-m5-e2e.md), [decision 0046](decisions/0046-m5-e2e.md), [feature page](features/m5-e2e.md)). Roblox group (`server/engines/roblox/m5-group.test.ts`, in the `roblox` job): obby kit, two lane changes through the RobloxAdapter gate, a jump out of reach refused at the Lune specs, the `.rbxl` read back with Lune. Godot group and pre-launch (`app/web/tests/m5-e2e/`, new CI job `m5-e2e` required by `ci`, `make m5-e2e`): passkey, publish, "Desktop download" on the game page, Windows/Linux/macOS zips built by real Godot and downloaded logged out, the published project's export laid out for SteamPipe (dry) with the upload skipped; 2-tap onboarding on a phone; `/metrics` with and without the token; an injected crash at a mock Sentry, redacted; legal and licence pages; rate-limit spot checks (429 + Retry-After, 413, 411); backup mid-session, wipe, restore, and the party continues. Video per browser, screenshots and `results.json` in the CI artifact. Bug found and fixed: desktop builds and the Steam `Desc` were named after the kit, not the game (debug log D-009).
+
+**M5 status:** every M5 piece on main passes this run. Pending (recorded as pending, never passed): picking Roblox in realize, the gallery's engine label and remix keeping the engine (T-38, T-37), and `ops preflight` (T-44). When those land, the T-46 follow-up turns each into a real step; then M5 is done and the next step for Mike is the [launch checklist](launch.md) (keys, a domain, lawyer review, then a guild alpha).
+
+Screenshots: [lobby on a phone](screenshots/T-46/02-lobby-ana-phone.png), [game page with desktop downloads](screenshots/T-46/04-game-page-desktop-downloads-anadesk-desktop.png), [the party after the restore](screenshots/T-46/06-after-restore-ben-desktop.png).
+
+### Notes for the next worker
+
+- When T-38 lands: in `m5-group.test.ts` (or a browser step) let two friends
+  pick Roblox in realize, then check the gallery's engine label and that a
+  remix keeps `engine: "roblox"`.
+- When T-44 lands: the preflight step looks for `server/ops/src/cli.ts` or
+  `tools/ops/preflight.mjs`; point it at T-44's real entry point if it is
+  elsewhere, and drop the pending branch.
+- Found here, fixed by T-37 (PR 101): on a host with user namespaces the
+  worker jail does not show `tools/roblox` or the Roblox tools, so every
+  Roblox check fails with "check.sh: No such file or directory". CI's
+  `roblox` job does not hit it today; the M5 test runs unisolated like the
+  adapter's own runtime tests.
+- The spec's `get()` retries a fetch once: `spawnSync` steps block the
+  runner's event loop, so a kept-alive socket the server closed meanwhile
+  fails on reuse ("other side closed").
+
 <!-- docs/progress/T-47.md -->
 
 ## T-47: real AI workers build the game inside a party

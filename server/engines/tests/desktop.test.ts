@@ -14,6 +14,7 @@ import {
   DESKTOP_PLATFORMS,
   DESKTOP_TEMPLATES,
   enableEtc2Astc,
+  gameSoulTitle,
   godotSteamSetting,
   godotVersion,
   missingDesktopTemplates,
@@ -21,6 +22,7 @@ import {
   projectTitle,
   safeName,
   serverDesktopPresets,
+  withProjectTitle,
   writeZip,
 } from "../godot/export-desktop/index.ts";
 
@@ -232,5 +234,38 @@ describe("desktop exporter refusals (T-45)", () => {
     assert.match(r.detail, /tool/i);
     assert.match(readFileSync(join(tmp, "tool.log"), "utf8"), /tool/i);
     assert.throws(() => readFileSync(join(out, "desktop.json")));
+  });
+});
+
+// T-46 (found by the M5 e2e): a party game's project.godot keeps its kit's config/name, so every
+// desktop build and Steam Desc was called "BuildParty kit: platformer". The game's own name wins.
+describe("desktop builds carry the game's name, not the kit's (T-46)", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "bp-desktop-title-"));
+  after(() => rmSync(tmp, { recursive: true, force: true }));
+
+  it("reads the GameSoul title from .buildparty/ or an export's recipe/, never through a link", () => {
+    const a = join(tmp, "a");
+    mkdirSync(join(a, ".buildparty"), { recursive: true });
+    writeFileSync(join(a, ".buildparty/GameSoul.md"), "# Rooftop Relay\n\n**Pitch:** pass the baton\n");
+    assert.equal(gameSoulTitle(a), "Rooftop Relay");
+    const b = join(tmp, "b");
+    mkdirSync(join(b, "recipe"), { recursive: true });
+    writeFileSync(join(b, "recipe/GameSoul.md"), "intro\n#  Glow Garden \u0007\n");
+    assert.equal(gameSoulTitle(b), "Glow Garden");
+    const c = join(tmp, "c");
+    mkdirSync(join(c, ".buildparty"), { recursive: true });
+    writeFileSync(join(tmp, "outside.md"), "# Not the game\n");
+    symlinkSync(join(tmp, "outside.md"), join(c, ".buildparty/GameSoul.md"));
+    assert.equal(gameSoulTitle(c), undefined);
+    assert.equal(gameSoulTitle(join(tmp, "missing")), undefined);
+  });
+
+  it("sets config/name in [application], quoting it as Godot reads it", () => {
+    const kit = '[application]\n\nconfig/name="BuildParty kit: platformer"\nrun/main_scene="res://main.tscn"\n';
+    const out = withProjectTitle(kit, 'Say "hi"');
+    assert.equal(projectTitle(out, "x"), 'Say "hi"');
+    assert.ok(out.includes('run/main_scene="res://main.tscn"'));
+    assert.equal(projectTitle(withProjectTitle("[rendering]\nx=1\n", "Solo"), "x"), "Solo");
+    assert.equal(projectTitle(withProjectTitle("[application]\nrun/main_scene=\"a\"\n", "Added"), "x"), "Added");
   });
 });

@@ -62,6 +62,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0041-rate-limits.md](0041-rate-limits.md): 0041: one limiter in front of every route (T-41)
 - [0042-legal-and-licences.md](0042-legal-and-licences.md): 0042: legal pages and the licence check
 - [0045-steam-desktop-exports.md](0045-steam-desktop-exports.md): 0045: desktop exports and the SteamPipe layout (T-45)
+- [0046-m5-e2e.md](0046-m5-e2e.md): 0046: the M5 e2e boots the production wiring, not docker compose
 - [0047-real-workers.md](0047-real-workers.md): 0047: real workers in the party (BP_WORKERS, evidence contract, mutant check)
 - [0048-usage-not-budget.md](0048-usage-not-budget.md): 0048: usage, not budget (T-48)
 - [0049-docs-rule.md](0049-docs-rule.md): 0049: Documentation is a repo rule
