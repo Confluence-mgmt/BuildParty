@@ -107,6 +107,8 @@ const Expect = z
     if (point === window) bad("give either t_ms, or from_ms and to_ms");
     if (window && (e.from_ms === undefined || e.to_ms === undefined || e.from_ms > e.to_ms)) bad("from_ms and to_ms must both be set, from_ms first");
     if (!window && e.reduce) bad("reduce is only for a window (from_ms, to_ms)");
+    // T-95: the replayer takes the min or max of a window, so a text value there can never be measured.
+    if (window && typeof e.value === "string") bad("a window (from_ms..to_ms) takes a min or max: compare text at one t_ms");
     if (typeof e.value !== "number" && !["eq", "ne"].includes(e.op)) bad("text and true/false values only compare with eq or ne");
     if (e.relative && typeof e.value !== "number") bad("relative checks compare numbers");
   });

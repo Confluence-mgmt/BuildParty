@@ -158,3 +158,10 @@ test("demo schema (T-95 probes): text, children, first and setup.set validate th
   assert.ok(withSet([{ path: "/root/LevelManager", property: "current_index", value: 4 }]));
   assert.ok(!withSet([{ path: "Level/Thing", property: "x", value: 1 }]), "autoloads only");
 });
+
+test("demo schema (T-95 blind smoke): a window cannot compare text (min/max need numbers), a point check can", () => {
+  const e = { label: "brick art", subject: "node", path: "Ground", property: "texture:resource_path", op: "eq", value: "res://brick.jpg" };
+  const demo = (x: Record<string, unknown>) => ({ version: 1, duration_ms: 800, inputs: [], expect: [{ ...e, ...x }] });
+  assert.equal(DemoSchema.safeParse(demo({ from_ms: 100, to_ms: 700, reduce: "min" })).success, false);
+  assert.equal(DemoSchema.safeParse(demo({ t_ms: 500 })).success, true);
+});

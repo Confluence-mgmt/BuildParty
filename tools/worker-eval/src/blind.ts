@@ -58,7 +58,10 @@ export async function writeContracts(o: {
   const rows: BlindRow[] = [];
   let spent = 0;
   let reserved = 0;
+  let inFlight = 0;
+  // The dearest task seen so far, or the default guess until one has finished.
   let est = o.estUsd ?? 0.3;
+  let seen = false;
   let next = 0;
   await Promise.all(Array.from({ length: Math.max(1, Math.min(o.jobs ?? 2, queue.length)) }, async () => {
     while (next < queue.length) {
@@ -67,11 +70,14 @@ export async function writeContracts(o: {
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
       const row: BlindRow = { task: task.id, base: task.base, costUsd: 0, measures: 0, ok: false };
+      // Calls in flight may still come in under their reservation: wait for them before giving up on a task.
+      while (inFlight > 0 && spent + reserved + est > o.capUsd) await new Promise((r) => setTimeout(r, 200));
       if (spent + reserved + est > o.capUsd) {
         row.error = `cap $${o.capUsd} reached`;
       } else {
         const hold = est;
         reserved += hold;
+        inFlight++;
         try {
           const game = prepare(task, join(o.out, ".work", task.id, task.base));
           const measure = await o.measureFor(game, join(o.out, ".work", task.id, "measure"));
@@ -80,7 +86,8 @@ export async function writeContracts(o: {
           row.costUsd = r.usage.costUsd;
           row.measures = r.measures;
           spent += r.usage.costUsd;
-          est = Math.max(est, r.usage.costUsd);
+          est = seen ? Math.max(est, r.usage.costUsd) : r.usage.costUsd || est;
+          seen = true;
           if (r.contract) {
             row.ok = true;
             writeFileSync(join(dir, "contract.json"), JSON.stringify(r.contract, null, 2) + "\n");
@@ -90,6 +97,7 @@ export async function writeContracts(o: {
           row.error = (err as Error).message.replace(/\s+/g, " ").slice(0, 300);
         } finally {
           reserved -= hold;
+          if (--inFlight === 0) reserved = 0; // no float residue once nothing is in flight
         }
       }
       writeFileSync(join(dir, "result.json"), JSON.stringify(row, null, 2) + "\n");

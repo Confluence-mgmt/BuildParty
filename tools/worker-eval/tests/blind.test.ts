@@ -71,3 +71,12 @@ test("wrong-set --contracts-dir: the blind contract when there is one, none othe
   assert.equal(gi("brario-more-lives").contract.promise, "lives start at 5");
   assert.equal(gi("brario-fix-coins").contract, undefined, "no blind contract: none, not the task's own");
 });
+
+test("writeContracts: a task waits for calls in flight instead of giving up while they may still fit (smoke run 50456092279 skipped 24 tasks)", async () => {
+  const out = mkdtempSync(join(tmpdir(), "bp-blind-wait-"));
+  const write: WriteFn = async () => (await new Promise((r) => setTimeout(r, 5)), { contract: CONTRACT as never, usage: { costUsd: 0.1, turns: 5 }, measures: 0 });
+  const r = await writeContracts({ tasks: loadTasks().slice(0, 6), out, capUsd: 0.6, jobs: 2, estUsd: 0.3, write, prepare: fakePrepare, measureFor: async () => async () => ({ ok: false, results: [], errors: [] }), log: () => {} });
+  const n = r.rows.filter((x) => x.ok).length;
+  assert.ok(n >= 5, `0.1 each: at least five fit under 0.6 once the estimate is known (got ${n})`);
+  assert.ok(r.costUsd <= 0.6);
+});

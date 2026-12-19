@@ -27,7 +27,13 @@ contracts go wrong.
 3. `measure` the current behaviour (positions, speeds, counts, label text)
    with the scenario you plan to use. Compute the target from the request
    ("1.5x faster", "worth 3", "twice as high").
-4. Write the contract. Every scenario must **fail on the unchanged game**
+4. Read every measured `detail`. A detail that is an error ("min and max
+   need a number", "node ... not found", "no node matches") is a **broken
+   check**, not a failing one: it will also fail on a correct change. Fix
+   it (another subject, path or property) and measure again. A check only
+   counts as failing on the unchanged game when its detail shows a real
+   measured value on the wrong side.
+5. Write the contract. Every scenario must **fail on the unchanged game**
    (check that with `measure`: the checks that matter must fail there) and
    **pass on a correct change**.
 
@@ -84,7 +90,8 @@ contracts go wrong.
 - `expect` items: `label` (what it proves), `subject`, then either `t_ms`
   (one frame) or `from_ms`..`to_ms` with `reduce` `min` or `max`; `op` lt,
   le, gt, ge, eq, ne; `value`; optional `tolerance` (for eq) and
-  `relative` (compare the change since time 0).
+  `relative` (compare the change since time 0). Windows compare numbers
+  (or true/false); compare text (a texture path, a label) at one `t_ms`.
   - `player`: the player node; `property` is a property path (`coins`,
     `hearts`, `global_position:y`, `velocity:x`).
   - `node`: `path` from the scene root or `/root/...`, plus `property`.
