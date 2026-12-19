@@ -3345,6 +3345,7 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
 
 | Run | Kit | Requests | Result | Build (tasks passed, $, min) | Request to live (min) | Cost | Cause of a failure |
 |---|---|---|---|---|---|---|---|
+| 1 | platformer | run faster; gold coins | **pass** | 3 of 3, $1.54, 10.4 min | 3.1; 4.7 (2 attempts) | $2.27 | - (21.8 min idea to both changes live) |
 
 ### Next
 
