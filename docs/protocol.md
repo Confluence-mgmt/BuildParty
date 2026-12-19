@@ -516,8 +516,10 @@ One unit of work in a lane, built by the studio harness
           "enum": [
             "pending",
             "pass",
-            "fail"
-          ]
+            "fail",
+            "skipped"
+          ],
+          "description": "\"skipped\" (T-38): the engine has no headless playtest (Roblox), so the playtest gate did not run; only the playtest gate can be skipped"
         },
         "reviewer": {
           "type": "string",
@@ -727,8 +729,10 @@ Gate results (T-07): build check, headless playtest, Reviewer judge
       "enum": [
         "pending",
         "pass",
-        "fail"
-      ]
+        "fail",
+        "skipped"
+      ],
+      "description": "\"skipped\" (T-38): the engine has no headless playtest (Roblox), so the playtest gate did not run; only the playtest gate can be skipped"
     },
     "reviewer": {
       "type": "string",
@@ -1893,8 +1897,10 @@ Everything on the shared Board; the party server holds one per party
                 "enum": [
                   "pending",
                   "pass",
-                  "fail"
-                ]
+                  "fail",
+                  "skipped"
+                ],
+                "description": "\"skipped\" (T-38): the engine has no headless playtest (Roblox), so the playtest gate did not run; only the playtest gate can be skipped"
               },
               "reviewer": {
                 "type": "string",
@@ -3206,12 +3212,81 @@ Agent state outside the Board (not saved; rebuilt by the server)
           "description": "Where everyone plays the build (absolute, or a path on the party server)",
           "type": "string",
           "maxLength": 2048
+        },
+        "engine": {
+          "description": "T-38: the engine the build is for; absent: godot",
+          "type": "string",
+          "enum": [
+            "godot",
+            "roblox"
+          ]
+        },
+        "download": {
+          "description": "T-38: a Roblox build's place file, opened in Roblox Studio",
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "maxLength": 2048,
+              "description": "The .rbxl on the party server"
+            },
+            "file": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "url",
+            "file"
+          ],
+          "additionalProperties": false
+        },
+        "publish": {
+          "description": "T-38: whether \"Publish to Roblox\" is on (the host's Open Cloud key, T-37) and why not",
+          "type": "object",
+          "properties": {
+            "on": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string",
+              "maxLength": 400
+            },
+            "busy": {
+              "description": "A publish is running",
+              "type": "boolean"
+            },
+            "url": {
+              "description": "The published place on roblox.com, after a publish",
+              "type": "string",
+              "maxLength": 2048
+            },
+            "version": {
+              "description": "The place version the last publish made",
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "on",
+            "reason"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
         "status"
       ],
       "additionalProperties": false
+    },
+    "engine": {
+      "description": "T-38: the game's engine once realize settled it (the target badge); absent: godot",
+      "type": "string",
+      "enum": [
+        "godot",
+        "roblox"
+      ]
     }
   },
   "required": [
@@ -4540,6 +4615,52 @@ Client to server
       ],
       "additionalProperties": false,
       "description": "UI-3: host (or leader): reveal the open vote now (the Board's session, else the hidden style question; version 5)"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
+            },
+            {
+              "type": "number",
+              "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
+            }
+          ],
+          "description": "Protocol version (1 to 5)"
+        },
+        "type": {
+          "type": "string",
+          "const": "publish-roblox"
+        },
+        "confirm": {
+          "type": "boolean",
+          "const": true,
+          "description": "The host confirmed in the client"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "confirm"
+      ],
+      "additionalProperties": false,
+      "description": "T-38: host only: publish the party's built .rbxl to the host's Roblox place (T-37 Open Cloud; refused while its keys are missing)"
     }
   ],
   "description": "Client to server"
@@ -4975,8 +5096,10 @@ Server to client
                         "enum": [
                           "pending",
                           "pass",
-                          "fail"
-                        ]
+                          "fail",
+                          "skipped"
+                        ],
+                        "description": "\"skipped\" (T-38): the engine has no headless playtest (Roblox), so the playtest gate did not run; only the playtest gate can be skipped"
                       },
                       "reviewer": {
                         "type": "string",
@@ -6465,12 +6588,81 @@ Server to client
                   "description": "Where everyone plays the build (absolute, or a path on the party server)",
                   "type": "string",
                   "maxLength": 2048
+                },
+                "engine": {
+                  "description": "T-38: the engine the build is for; absent: godot",
+                  "type": "string",
+                  "enum": [
+                    "godot",
+                    "roblox"
+                  ]
+                },
+                "download": {
+                  "description": "T-38: a Roblox build's place file, opened in Roblox Studio",
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "maxLength": 2048,
+                      "description": "The .rbxl on the party server"
+                    },
+                    "file": {
+                      "type": "string",
+                      "maxLength": 128
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "file"
+                  ],
+                  "additionalProperties": false
+                },
+                "publish": {
+                  "description": "T-38: whether \"Publish to Roblox\" is on (the host's Open Cloud key, T-37) and why not",
+                  "type": "object",
+                  "properties": {
+                    "on": {
+                      "type": "boolean"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "maxLength": 400
+                    },
+                    "busy": {
+                      "description": "A publish is running",
+                      "type": "boolean"
+                    },
+                    "url": {
+                      "description": "The published place on roblox.com, after a publish",
+                      "type": "string",
+                      "maxLength": 2048
+                    },
+                    "version": {
+                      "description": "The place version the last publish made",
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "on",
+                    "reason"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
                 "status"
               ],
               "additionalProperties": false
+            },
+            "engine": {
+              "description": "T-38: the game's engine once realize settled it (the target badge); absent: godot",
+              "type": "string",
+              "enum": [
+                "godot",
+                "roblox"
+              ]
             }
           },
           "required": [

@@ -7,7 +7,7 @@ import { query, type Options, type SDKMessage, type SDKResultMessage } from "@an
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
-import { loadAgent, SKILLS_DIR } from "./agents.ts";
+import { loadAgent, SKILLS_DIR, type AgentProfile } from "./agents.ts";
 import { makeWorkerGuard, WORKER_TOOLS } from "./guard.ts";
 import { finishGuard, SELF_CHECK_TOOLS, selfCheckServer, TOOL_SERVER } from "./workertools.ts";
 import { leadRoleBlock, rolesEnabled, roleSetup, type WorkerAssetTools } from "./roles.ts";
@@ -249,12 +249,18 @@ export class ClaudeWorker implements WorkerAgent {
   constructor(
     private q: QueryFn = query,
     /** T-53: BP_ROLES and the asset catalog, injectable for the dry tests. */
-    private o: { env?: NodeJS.ProcessEnv; assets?: () => Promise<WorkerAssetTools> } = {},
+    private o: {
+      env?: NodeJS.ProcessEnv;
+      assets?: () => Promise<WorkerAssetTools>;
+      /** T-38: a fixed profile for every task (the Roblox games' roblox-programmer); no role step, no extra tools. */
+      profile?: AgentProfile;
+    } = {},
   ) {}
 
   async run(input: WorkerInput): Promise<WorkerOutput> {
     // T-53: the plan's role picks the profile and its extra tools (generic unless BP_ROLES=1).
-    const setup = roleSetup(input.plan, input.copyDir, this.o);
+    const fixed = this.o.profile;
+    const setup = fixed ? { role: fixed.role, why: "fixed by the engine", profile: fixed, tools: [] as string[], servers: {} } : roleSetup(input.plan, input.copyDir, this.o);
     const profile = setup.profile;
     input.log(`[worker] role ${setup.role}${setup.role === "gameplay-programmer" && input.plan.role ? ` (${setup.why})` : ""}`);
     const base = makeWorkerGuard(input.copyDir, [SKILLS_DIR, ...(input.readRoots ?? [])]);

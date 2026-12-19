@@ -24,6 +24,8 @@ export interface GameCard {
   kit?: string;
   /** UI-6: started from a shared-world kit. */
   multiplayer?: boolean;
+  /** T-38: the engine (older servers send none: godot). */
+  engine?: "godot" | "roblox";
   /** UI-6: signed in only: how many friends (accounts you shared a party with) played it. */
   friendsPlayed?: number;
   makers: string[];

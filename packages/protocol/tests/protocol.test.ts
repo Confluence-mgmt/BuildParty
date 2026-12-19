@@ -105,12 +105,14 @@ test("every client message type parses", () => {
     { type: "conflict-undo", decisionId: "decision-1" },
     { type: "vote-done" },
     { type: "vote-reveal" },
+    { type: "publish-roblox", confirm: true },
   ];
   for (const m of msgs) {
     const r = parseClientMessage({ v: PROTOCOL_VERSION, ...m });
     assert.ok(r.success, `${m.type}: ${r.error?.message}`);
   }
-  assert.equal(ClientMessage.options.length, 21);
+  assert.equal(ClientMessage.options.length, 22);
+  assert.equal(parseClientMessage({ v: PROTOCOL_VERSION, type: "publish-roblox" }).success, false, "publish needs the host's confirm");
 });
 
 test("client messages need the current version and a known type", () => {

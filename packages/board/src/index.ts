@@ -917,7 +917,9 @@ export function setTaskStatus(state: BoardState, input: z.input<typeof TaskStatu
   const merged: z.infer<typeof Gate> | undefined = gate || kept
     ? { build: "pending", playtest: "pending", reviewer: "pending", ...kept, ...gate }
     : undefined;
-  if (status === "done" && !(merged && merged.build === "pass" && merged.playtest === "pass" && merged.reviewer === "pass")) {
+  // T-38: an engine with no headless playtest (Roblox) skips that gate; build and reviewer must still pass.
+  const played = merged && (merged.playtest === "pass" || merged.playtest === "skipped");
+  if (status === "done" && !(merged && merged.build === "pass" && played && merged.reviewer === "pass")) {
     return fail("gates-not-passed", "a task is done only when build, playtest and reviewer all pass", { gate: merged });
   }
   const next = copy(state);

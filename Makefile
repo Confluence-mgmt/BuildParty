@@ -121,15 +121,18 @@ engines-test:
 # on every place under games/_roblox/, then the Roblox adapter's conformance
 # runtime checks and its own tests on the real tools, then (T-37) the
 # non-visual gates on the real tools (mocked models: tests/roblox in
-# server/gates). The CI `roblox` job.
+# server/gates), then T-38's party scenario (a group picks Roblox, the obby
+# kit, 2 lane tasks pass the real Roblox build gate, the .rbxl downloads).
+# The CI `roblox` job.
 .PHONY: roblox-test
-roblox-test:
+roblox-test: app-test-deps
 	for d in server/harness server/gates server/flow server/gamehost server/livereload server/mergequeue server/engines; do \
 	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
 	export BP_ROBLOX_BIN=$$(tools/roblox/install.sh) && \
 	  for g in games/_roblox/*/; do test -f $$g/default.project.json || continue; tools/roblox/check.sh $$g || exit 1; done && \
 	  (cd server/engines && npm run test:roblox) && \
-	  (cd server/gates && npm run test:roblox)
+	  (cd server/gates && npm run test:roblox) && \
+	  (cd server/app && npm run test:roblox)
 
 # T-45 Steam (tools/steam): SteamPipe layout (dry and real ids), VDF escaping,
 # upload.sh skipping without the Steam variables and running a fake steamcmd.

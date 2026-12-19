@@ -52,6 +52,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [Realize](features/realize.md)
 - [Remix](features/remix.md)
 - [Roblox agents, review and publishing](features/roblox-agents.md)
+- [Roblox in the group flow](features/roblox-group-flow.md)
 - [Roblox starter kits](features/roblox-kits.md)
 - [Role profiles (specialist workers)](features/roles.md)
 - [Safety](features/safety.md)

@@ -2474,6 +2474,29 @@ T-37 (T-37 PR): M5 wave 3: AI workers can change Roblox games and the gates judg
 - Gotchas: the T-26e worker jail shows only the generic toolchain, so `server/engines/roblox/run.ts` binds tools/roblox plus the real folder of every tool in the bin folder read-only. Stand-in bins in tests link to the real tools. CI runners lack unprivileged namespaces, so the Roblox gates tests use allowUnisolated. Every test that copies a game needs its own copy name, because shared names collide. Run Roblox tests with `BP_ENGINE_RUNTIME=roblox`; the tools install in about 3 s with `tools/roblox/install.sh`.
 - First step on resume: check PR 101's state (`gh api repos/Confluence-mgmt/BuildParty/pulls/101`). If it hasn't merged, read the failed job's log, fix only what failed, then merge main again only if the PR shows `dirty`.
 
+<!-- docs/progress/T-38.md -->
+
+## T-38: Roblox in the group flow
+
+### Done
+
+T-38 (T-38 PR): M5: a party can pick Roblox in the realize vote, choose an obby, arena or tycoon kit, split work into gameplay, world, UI and data lanes, and get a downloadable `.rbxl` with a 3-step open guide instead of a live world ([task](tasks/T-38-roblox-group-flow.md), [decision 0038](decisions/0038-roblox-group-flow.md), [feature page](features/roblox-group-flow.md)). New `skipped` gate result for the Roblox playtest; gallery and recipes carry the engine; remix keeps it; export adds the `.rbxl`. `make roblox-test` runs a mocked-model two-friend scenario where two lane tasks pass the real Roblox build gate. After T-37: real workers use its non-visual gates and the roblox-programmer role, and the host can Publish to Roblox (T-37 Open Cloud, off without keys). Godot flows unchanged
+
+### Notes for the next worker
+
+- After T-37 landed: real workers on a Roblox game use its non-visual gates
+  and the `roblox-programmer` role (`realtask.ts`), and the host's Publish to
+  Roblox button sends `publish-roblox`, which calls `publishPlace`. Neither has
+  had a paid or keyed live run yet.
+- Review round 1 notes kept open: the Board accepts a `skipped` playtest for
+  any engine (only Roblox gates ever produce one); a Roblox export builds the
+  place inside the request; a Godot game whose group later votes Roblox gets
+  the kit copied over its folder.
+- `server/app/tests/roblox/` builds with `allowUnisolated` (like the T-35 and
+  T-37 Roblox suites): CI runners have no unprivileged user namespaces, so the
+  jailed checks refuse there. Production keeps the sandbox.
+- Call-outs on Roblox (BPIds from each `KIT.md`) are not wired yet.
+
 <!-- docs/progress/T-39.md -->
 
 ## T-39: observability

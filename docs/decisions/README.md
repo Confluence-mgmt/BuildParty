@@ -59,6 +59,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0036-roblox-kits.md](0036-roblox-kits.md): 0036: Roblox starter kits (T-36)
 - [0036b-one-session-per-user.md](0036b-one-session-per-user.md): 0036b: one live session per user in the Roblox kits; a test gate that needs a result file (T-35b)
 - [0037-roblox-review-and-open-cloud.md](0037-roblox-review-and-open-cloud.md): 0037: Roblox review without visuals, Open Cloud off until keys (T-37)
+- [0038-roblox-group-flow.md](0038-roblox-group-flow.md): 0038: Roblox in the group flow (T-38)
 - [0039-observability.md](0039-observability.md): 0039: observability
 - [0040-backups.md](0040-backups.md): 0040: backups and the restore drill
 - [0041-rate-limits.md](0041-rate-limits.md): 0041: one limiter in front of every route (T-41)

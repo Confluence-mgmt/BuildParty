@@ -13,13 +13,16 @@
  * evidence type (src/planlint.ts in the producer).
  */
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { HarnessCall, HarnessOutcome, TaskRecord } from "../../agents/producer/src/adapter.ts";
 import { harnessAcceptance } from "../../agents/producer/src/planlint.ts";
 import { engineFor } from "../../engines/registry.ts";
 import { codeFirstJudge } from "../../gates/src/evidence.ts";
+import { nonVisualGates } from "../../gates/src/nonvisual.ts";
 import { GatePipeline } from "../../gates/src/pipeline.ts";
 import { ClaudeReviewer } from "../../gates/src/reviewer.ts";
+import { loadAgent, SKILLS_DIR, type AgentProfile, type Role } from "../../harness/src/agents.ts";
 import { ClaudeJudge, ClaudeLead, ClaudeWorker } from "../../harness/src/claude.ts";
 import { engineContracts } from "../../harness/src/contractwriter.ts";
 import { runHarness, type HarnessDeps, type HarnessOptions } from "../../harness/src/harness.ts";
@@ -58,7 +61,14 @@ export function realHarnessDeps(gameDir: string, env: NodeJS.ProcessEnv = proces
   // Quick import mode, as the studio's task gates (server/e2e liveDeps): the web export runs once per build, not per attempt.
   const checks = engine.checks({ quick: true });
   checks.prepare?.(gameDir);
-  if (!engine.playtester) throw new Error(`${engine.label} has no headless playtest, so its tasks can't pass the gates`);
+  if (!engine.playtester) {
+    // T-38: no headless play (Roblox): T-37's non-visual gates (build, playtest
+    // skipped, Opus reviewer on code evidence) and the engine's own worker role.
+    // No plan contracts: they replay scenarios, which this engine can't.
+    const gates = nonVisualGates(checks, { engineLabel: engine.label });
+    const worker = new ClaudeWorker(undefined, { env, profile: engineWorkerProfile(engine.id) });
+    return { lead: new ClaudeLead(), worker, judge: new ClaudeJudge(), checks, gates, engine };
+  }
   const gates = new GatePipeline(
     { build: checks, playtest: engine.playtester(checks), reviewer: new ClaudeReviewer(), judge: codeFirstJudge(env) },
     // T-54b fix: the worker's own demo is evidence for the reviewer, never a gate by itself.
@@ -67,6 +77,17 @@ export function realHarnessDeps(gameDir: string, env: NodeJS.ProcessEnv = proces
   const deps: HarnessDeps = { lead: new ClaudeLead(), worker: new ClaudeWorker(), judge: new ClaudeJudge(), checks, gates, engine };
   if (contractsOn(env)) deps.contracts = engineContracts(engine, checks);
   return deps;
+}
+
+/** T-38: repo-level worker roles per engine (agents/<role>/AGENT.md, T-37). */
+export const ENGINE_WORKER_ROLES: Record<string, string> = { roblox: "roblox-programmer" };
+const REPO_AGENTS = resolve(fileURLToPath(new URL("../../../agents", import.meta.url)));
+
+/** The worker profile for an engine without a playtester; throws for an engine with no role. */
+export function engineWorkerProfile(engineId: string): AgentProfile {
+  const role = ENGINE_WORKER_ROLES[engineId];
+  if (!role) throw new Error(`no worker role for the ${engineId} engine`);
+  return loadAgent(role as Role, { agents: REPO_AGENTS, skills: SKILLS_DIR });
 }
 
 /** The worker's task text: the demo comes first for mechanic tasks (item 8), and why (the mutant check). */

@@ -28,7 +28,8 @@ export interface GameSoul {
   later: string[];
 }
 
-export type Platform = "web" | "mobile-web" | "desktop";
+/** T-38: "roblox" = a Roblox place (.rbxl), played in Roblox Studio or a published place. */
+export type Platform = "web" | "mobile-web" | "desktop" | "roblox";
 
 export interface StyleBible {
   name: string;

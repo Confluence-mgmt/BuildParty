@@ -28,7 +28,7 @@ const IP: [RegExp, string][] = [
   [/angry birds/, "A physics launcher where you knock down wobbly towers with your own odd projectiles."],
   [/flappy bird/, "A one-button flyer weaving through gaps, with a creature and theme you invent."],
   [/stardew( valley)?|animal crossing/, "A cozy little village where you grow, gather and help neighbours you invent over a few short days."],
-  [/hollow knight|celeste\b|cuphead|undertale|terraria|geometry dash|subway surfers|fall guys|rocket league|plants vs\.? zombies|vampire survivors|slay the spire|elden ring|dark souls|grand theft auto|\bgta\b|red dead|the sims|roblox|crossy road|temple run/, "An original game in the same genre, with your own hero, world and one mechanic no one else has."],
+  [/hollow knight|celeste\b|cuphead|undertale|terraria|geometry dash|subway surfers|fall guys|rocket league|plants vs\.? zombies|vampire survivors|slay the spire|elden ring|dark souls|grand theft auto|\bgta\b|red dead|the sims|crossy road|temple run/, "An original game in the same genre, with your own hero, world and one mechanic no one else has."],
   [/harry potter|hogwarts|star wars|jedi|lord of the rings|hobbit|marvel|spider-?man|batman|superman|avengers|disney|mickey mouse|frozen elsa|barbie|shrek|naruto|one piece|dragon ball|godzilla|transformers|lego|nintendo|sega|hello kitty|peppa pig|paw patrol|sponge\s?bob|minions/, "An original world with heroes you invent, keeping the feel you liked and none of the names, characters or art."],
 ];
 

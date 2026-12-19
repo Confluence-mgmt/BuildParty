@@ -6,7 +6,7 @@
 //
 // State is plain JSON so the web API can store it between requests.
 import { cap, findCreep, findIp, laterOf, oneLine, splitList, trimCreep } from "./guard.ts";
-import { DEFAULT_GENRE, GENRES, detectGenre, genreById, kitBySlug, kitFor, kitOptions, KITS, type Genre, type Kit } from "./kits.ts";
+import { DEFAULT_GENRE, GENRES, detectGenre, genreById, kitBySlug, kitFor, kitOptions, KITS, ROBLOX_KITS, robloxKitBySlug, robloxKitFor, type Genre, type Kit } from "./kits.ts";
 import type { FlowModel } from "./model.ts";
 import { buildOutputs } from "./outputs.ts";
 import { nearestStyle, styleById, stylesFor } from "./style.ts";
@@ -15,15 +15,17 @@ import type { FlowOutputs } from "./types.ts";
 export type Phase = "ideate" | "realize";
 export type StepId =
   | "pitch" | "vibe" | "genre" | "coreLoop" | "mechanics" | "tone" | "scope"
-  | "kit" | "controls" | "artStyle" | "audioMood" | "players" | "target";
+  | "kit" | "controls" | "artStyle" | "audioMood" | "players" | "target"
+  /** T-38: asked only after the target question picked Roblox. */
+  | "robloxKit";
 
 export const STEP_ORDER: StepId[] = [
   "pitch", "vibe", "genre", "coreLoop", "mechanics", "tone", "scope",
-  "kit", "controls", "artStyle", "audioMood", "players", "target",
+  "kit", "controls", "artStyle", "audioMood", "players", "target", "robloxKit",
 ];
 const PHASE: Record<StepId, Phase> = {
   pitch: "ideate", vibe: "ideate", genre: "ideate", coreLoop: "ideate", mechanics: "ideate", tone: "ideate", scope: "ideate",
-  kit: "realize", controls: "realize", artStyle: "realize", audioMood: "realize", players: "realize", target: "realize",
+  kit: "realize", controls: "realize", artStyle: "realize", audioMood: "realize", players: "realize", target: "realize", robloxKit: "realize",
 };
 
 export interface Option {
@@ -144,11 +146,18 @@ export const PLAYERS: Option[] = [
   { id: "online", label: "Online with friends" },
 ];
 
-export const TARGETS: (Option & { platforms: ("web" | "mobile-web" | "desktop")[] })[] = [
+export const TARGETS: (Option & { platforms: ("web" | "mobile-web" | "desktop" | "roblox")[] })[] = [
   { id: "web", label: "Web: plays in a browser, on computers and phones", platforms: ["web"] },
   { id: "mobile", label: "Web, phone first: big touch buttons", platforms: ["web", "mobile-web"] },
   { id: "desktop", label: "Desktop download too (Steam comes later; web build first)", platforms: ["web", "desktop"] },
+  // T-38: no headless Roblox, so no live shared world in BuildParty (M5).
+  { id: "roblox", label: "Roblox: builds and tests here, then you play it in Roblox Studio or a published place (no live shared world yet)", platforms: ["roblox"] },
 ];
+
+/** T-38: the group picked Roblox as the target. */
+export function isRoblox(st: FlowState): boolean {
+  return st.answers.target === "roblox";
+}
 
 // ---------------------------------------------------------------- answers
 
@@ -231,6 +240,7 @@ export class FlowSession {
 
 function nextStep(st: FlowState, from: StepId): StepId | null {
   if (from === "pitch") return st.stuck ? "vibe" : "genre";
+  if (from === "target") return isRoblox(st) ? "robloxKit" : null;
   const i = STEP_ORDER.indexOf(from);
   return STEP_ORDER[i + 1] ?? null;
 }
@@ -243,8 +253,16 @@ export function genreOf(st: FlowState): Genre {
 }
 
 export function kitOf(st: FlowState): Kit {
+  // T-38: a Roblox game starts from a Roblox kit (the Godot kit answer only shaped the earlier questions).
+  if (isRoblox(st)) return robloxKitOf(st);
   const k = st.answers.kit;
   return (typeof k === "string" && kitBySlug(k)) || kitFor(genreOf(st).id, { party: st.party });
+}
+
+/** T-38: the Roblox kit answer, else the genre's Roblox kit. */
+export function robloxKitOf(st: FlowState): Kit {
+  const k = st.answers.robloxKit;
+  return (typeof k === "string" && robloxKitBySlug(k)) || robloxKitFor(genreOf(st).id);
 }
 
 export function toneOf(st: FlowState): string {
@@ -268,7 +286,7 @@ function label(options: Option[], id: string): string {
 
 function baseQuestion(st: FlowState): Question {
   const step = st.current!;
-  const visible = STEP_ORDER.filter((s) => s !== "vibe" || st.stuck);
+  const visible = STEP_ORDER.filter((s) => (s !== "vibe" || st.stuck) && (s !== "robloxKit" || isRoblox(st)));
   const common = { step, phase: PHASE[step], number: visible.indexOf(step) + 1, total: visible.length };
   const p = st.pending?.step === step ? st.pending : undefined;
   const q = ((): Omit<Question, "step" | "phase" | "number" | "total"> => {
@@ -390,6 +408,16 @@ function baseQuestion(st: FlowState): Question {
           why: "A web build gives you a link to play on any phone or computer within minutes.",
           allowFree: true,
         };
+      case "robloxKit": {
+        const rec = robloxKitFor(genreOf(st).id);
+        const opts = ROBLOX_KITS.map((k) => ({ id: k.slug, label: k.label }));
+        return {
+          text: "Which Roblox starter kit do we build on? Each is a working Roblox place with tested Luau.",
+          options: opts, recommended: rec.slug, recommendedLabel: rec.label,
+          why: "It's the Roblox kit closest to your genre, and every kit already plays with many players in one server.",
+          allowFree: false,
+        };
+      }
     }
   })();
   if (p) return { ...common, ...q, recommended: p.recommended, recommendedLabel: undefined, recommendedList: undefined, why: p.why, note: p.note };
@@ -600,8 +628,14 @@ function handle(st: FlowState, q: Question, raw: string, useDefault: boolean): R
     case "target": {
       if (useDefault) return dflt();
       const o = matchOption(raw, TARGETS);
-      a.target = o?.id ?? (/phone|mobile|touch|ios|android/i.test(raw) ? "mobile" : /steam|desktop|pc|mac|windows|linux/i.test(raw) ? "desktop" : "web");
+      a.target = o?.id ?? (/roblox|rbxl|\bobby\b/i.test(raw) ? "roblox" : /phone|mobile|touch|ios|android/i.test(raw) ? "mobile" : /steam|desktop|pc|mac|windows|linux/i.test(raw) ? "desktop" : "web");
       return { step, value: a.target, usedDefault: false };
+    }
+    case "robloxKit": {
+      if (useDefault) return dflt();
+      const o = matchOption(raw, q.options ?? []) ?? ROBLOX_KITS.map((k) => ({ id: k.slug, label: k.label })).find((k) => new RegExp(`\\b${k.id}\\b`, "i").test(raw));
+      a.robloxKit = o?.id ?? q.recommended;
+      return { step, value: a.robloxKit, usedDefault: !o };
     }
   }
 }

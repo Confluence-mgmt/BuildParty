@@ -4,8 +4,8 @@
 // read them back into objects that are checked against ../schema/.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { AUDIO, genreOf, kitOf, SCOPES, TARGETS, TONES, type FlowState } from "./engine.ts";
-import { kitBySlug, kitFolder, type Kit, type KitPolicy } from "./kits.ts";
+import { AUDIO, genreOf, isRoblox, kitOf, SCOPES, TARGETS, TONES, type FlowState } from "./engine.ts";
+import { kitBySlug, kitFolder, robloxKitBySlug, type Kit, type KitPolicy } from "./kits.ts";
 import { cap, findCreep, findIp, oneLine, type ScopeContext } from "./guard.ts";
 import type { BriefRewrite, FlowModel } from "./model.ts";
 import { validate } from "./schema.ts";
@@ -25,11 +25,13 @@ export function draftGameSoul(st: FlowState): GameSoul {
   const a = st.answers;
   const g = genreOf(st);
   const kit = kitOf(st);
-  const online = a.players === "online" && kit.policy === "multiplayer";
+  const roblox = isRoblox(st);
+  // T-38: a Roblox kit is a many-player Roblox server from the first build.
+  const online = roblox || (a.players === "online" && kit.policy === "multiplayer");
   const scope = SCOPES.find((s) => s.id === a.scope) ?? SCOPES[0];
   const artId = String(a.artStyle);
   return {
-    engine: DEFAULT_ENGINE,
+    engine: roblox ? "roblox" : DEFAULT_ENGINE,
     name: titleFromGame(st.game),
     pitch: oneLine(String(a.pitch)),
     genre: g.id === a.genre ? g.label : oneLine(String(a.genre ?? g.label)),
@@ -40,7 +42,9 @@ export function draftGameSoul(st: FlowState): GameSoul {
     audioMood: pick(AUDIO, a.audioMood),
     scope: { size: scope.id === "tiny" ? "tiny" : "one-sitting", playMinutes: scope.minutes, summary: scope.summary || SCOPES[0].summary },
     winCondition: g.winCondition,
-    notThis: online
+    notThis: roblox
+      ? "Not a long game: one place, one sitting; friends play together in one Roblox server."
+      : online
       ? "Not a long game: one shared level, one sitting; friends drop in and out."
       : "Not a long or online game: one player, one level, one sitting.",
     kit: { slug: kit.slug, label: kit.label },
@@ -146,6 +150,7 @@ export function mergeBrief(soul: GameSoul, style: StyleBible, r: BriefRewrite | 
 // ---------------------------------------------------------------- plan
 
 export function buildPlan(game: string, soul: GameSoul, style: StyleBible, policy: KitPolicy): BuildPlan {
+  if (soul.engine === "roblox") return robloxPlan(game, soul, style);
   const slug = soul.kit.slug;
   const folder = kitFolder(kitBySlug(slug) ?? { slug, policy } as Kit);
   const copy = `cp -r ${folder ?? `vendor/summer/templates/${slug}`}/. ${game}/`;
@@ -202,6 +207,63 @@ export function buildPlan(game: string, soul: GameSoul, style: StyleBible, polic
     true,
   );
   return { version: 1, engine: soul.engine ?? DEFAULT_ENGINE, game, gameSoul: ".buildparty/GameSoul.md", styleBible: ".buildparty/style-bible.md", kit: { slug, policy, setup }, tasks };
+}
+
+/**
+ * T-38: a Roblox game's plan. There is no headless Roblox, so there are no
+ * screenshots or input demos: every check is a named Lune spec the build gate
+ * runs (tools/roblox/check.sh), and the reviewer judges the code and the spec
+ * results (T-37's non-visual gates). Tasks follow the Roblox lanes: gameplay,
+ * world, UI and data (the Producer's ROBLOX_LANES).
+ */
+export function robloxPlan(game: string, soul: GameSoul, style: StyleBible): BuildPlan {
+  const slug = soul.kit.slug;
+  const kit = robloxKitBySlug(slug);
+  if (!kit) throw new Error(`no Roblox kit ${slug}`);
+  const tasks: PlanTask[] = [];
+  const add = (title: string, task: string, acceptance: string[], dependsOn: string[]) => {
+    const id = `P-${String(tasks.length + 1).padStart(2, "0")}`;
+    tasks.push({ id, title, task: oneLine(task).slice(0, 600), acceptance, dependsOn, mechanic: false });
+    return id;
+  };
+  const rules = "Read KIT.md first (\"Where to add features\"): every rule goes in a pure module or Game.luau with a Lune spec in tests/, never only in a server script; keep Save.luau, MemoryStore.luau and Sessions.luau unchanged unless the task says so.";
+  const start = add(
+    "Make the kit yours",
+    `Turn the Roblox starter kit (${soul.kit.label}) into "${soul.name}": put the title "${soul.name}" in the kit's shared config module and show it in the HUD. ${rules} Read .buildparty/GameSoul.md first.`,
+    [`test: "Title.spec.luau" checks the game's title is "${soul.name}"`, "test: \"Save.spec.luau\" and every other kit spec still pass"],
+    [],
+  );
+  const loop = add(
+    "Core loop",
+    `Make the core loop work from start to finish in the game's modules: ${soul.coreLoop} Pitch: ${soul.pitch} ${rules}`,
+    [`test: "CoreLoop.spec.luau" plays one round of the core loop through the game's modules: ${soul.coreLoop}`],
+    [start],
+  );
+  const mech = soul.mechanics.map((m, i) =>
+    add(`Mechanic ${i + 1}`, `Add this mechanic and make it matter in the core loop: ${m} ${rules}`, [`test: "Mechanic${i + 1}.spec.luau" shows this mechanic working: ${m}`], [loop]),
+  );
+  const world = add(
+    "World layout",
+    `Shape the place for the core loop and the look: ${style.look}. Palette: ${style.palette.map((p) => `${p.hex} ${p.role}`).join(", ")}. Build new parts in the kit's layout module named in KIT.md, each with a stable name and a unique BPId attribute.`,
+    ["test: \"BPIds.spec.luau\" checks every key part has a unique BPId attribute"],
+    [loop],
+  );
+  add(
+    "HUD and win screen",
+    `Add the win condition and the end of a round: ${soul.winCondition} Show it in a client UI module (title, goal, a win message with a play-again prompt), with the logic in a pure module.`,
+    [`test: "Win.spec.luau" checks the win condition ends the round: ${soul.winCondition}`],
+    [...mech, world],
+  );
+  add(
+    "Save progress",
+    `Save each player's progress for this game through Save.luau (DataStore behind the kit's MemoryStore fake in specs): add the new fields with a data version bump and a migration from the kit's version.`,
+    ["test: \"Save.spec.luau\" round-trips the new progress fields and migrates data saved by the kit's version"],
+    [loop],
+  );
+  return {
+    version: 1, engine: "roblox", game, gameSoul: ".buildparty/GameSoul.md", styleBible: ".buildparty/style-bible.md",
+    kit: { slug, policy: "vendored", setup: `cp -r ${kitFolder(kit)}/. ${game}/` }, tasks,
+  };
 }
 
 // ---------------------------------------------------------------- render and parse

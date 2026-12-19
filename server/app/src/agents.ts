@@ -9,7 +9,7 @@
  * and rejection, lane claims during realize, the host's skip).
  */
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import type { BoardEvent } from "@buildparty/board";
@@ -67,7 +67,18 @@ import type { Store } from "./db.ts";
 import { admitted } from "../../budget/src/registry.ts";
 import type { HarnessOutcome, TaskRecord } from "../../agents/producer/src/adapter.ts";
 import { copyFrames } from "./workers.ts";
+import { defaultRobloxPublisher, isRobloxGame, placeName, RobloxPlayBuilder, robloxPublishStatus, type RobloxPublisher } from "./robloxbuild.ts";
 import { PAUSED_CODE, PAUSED_TEXT, pausedRunner, realHarnessRunner, workersMode, type WorkersSetting } from "./workers.ts";
+
+/** T-38: the kit a Roblox game's plan.json names (a remix keeps it). */
+function keptKit(gameDir: string): { kit?: string } {
+  try {
+    const slug = JSON.parse(readFileSync(join(gameDir, ".buildparty/plan.json"), "utf8"))?.kit?.slug;
+    return typeof slug === "string" && /^[a-z][a-z0-9-]*$/.test(slug) ? { kit: slug } : {};
+  } catch {
+    return {};
+  }
+}
 
 /** Repo root (for the stand-in kit and the harness CLI). */
 export const REPO_ROOT = resolve(import.meta.dirname, "../../..");
@@ -166,6 +177,10 @@ export interface AgentDeps {
   /** The harness; default: `harness run --fake` (the dry run). */
   harness?: HarnessRunner;
   builder?: PlayBuilder;
+  /** T-38: the builder for Roblox games (default RobloxPlayBuilder: the kit through the Roblox adapter, a .rbxl download page). */
+  robloxBuilder?: PlayBuilder;
+  /** T-38: "Publish to Roblox" (default T-37's publishPlace; off without the Open Cloud keys). */
+  robloxPublisher?: RobloxPublisher;
   /** Where a frozen playtest version is served; default: a copy under the party server's /play/ (T-16). */
   preview?: PreviewDeployer;
   /**
@@ -282,6 +297,7 @@ export class PartyAgents implements BuddyGateway {
   readonly workers: WorkersSetting | { mode: "custom"; paused: false; reason: string };
   private pausedSaid = false;
   private readonly builder: PlayBuilder;
+  private readonly robloxBuilder: PlayBuilder;
   private readonly safety: SafetyStore;
 
   constructor(
@@ -301,9 +317,12 @@ export class PartyAgents implements BuddyGateway {
       dir: join(config.gamesDir, "..", "conflicts", partyId), ...deps.conflicts, log: (l) => this.log(l),
     });
     // T-26: with hot reload, every run goes through the game's merge queue (T-23), which puts it live.
-    const run = deps.live && deps.mergeQueue !== false ? this.withQueue(inner, deps.live) : this.withLive(inner);
+    const live = deps.live && deps.mergeQueue !== false ? this.withQueue(inner, deps.live) : this.withLive(inner);
+    // T-38: a Roblox game has no live world, so its runs merge straight into the folder (no queue, no reload).
+    const run: HarnessRunner = (call) => (isRobloxGame(call.gameDir) ? inner(call) : live(call));
     this.harness = storeCommits(run, deps.gameStore, (l) => this.log(l));
     this.builder = deps.builder ?? new DryPlayBuilder();
+    this.robloxBuilder = deps.robloxBuilder ?? new RobloxPlayBuilder({ log: (l) => this.log(l) });
     // T-31: buddies and images follow the party's content level (set by the host at /safety/levels/party/:id).
     this.safety = new SafetyStore(deps.store.sqlite as unknown as ConstructorParameters<typeof SafetyStore>[0]);
     const contentLevel = () => this.safety.partyLevel(partyId);
@@ -633,6 +652,7 @@ export class PartyAgents implements BuddyGateway {
       case "rollback":
       case "conflict-pick":
       case "conflict-undo":
+      case "publish-roblox":
         return true;
       case "vote-reveal":
         // UI-3: the hidden style question (a Board vote session is revealed by the room first).
@@ -700,6 +720,8 @@ export class PartyAgents implements BuddyGateway {
         if (!r.ok) tell("warn", r.note ?? "The playtest did not start.", "not-allowed");
         break;
       }
+      case "publish-roblox":
+        return this.publishRoblox(memberId, tell);
       case "playtest-end": {
         if (!this.playtest) return tell("warn", "No playtest is running.", "not-allowed");
         const r = await this.playtest.end(memberId);
@@ -754,6 +776,8 @@ export class PartyAgents implements BuddyGateway {
   session(): Session {
     const st = this.link.board();
     const s: Session = { stage: this.stage(st) };
+    // T-38: the target badge (a Godot game sends nothing, as before).
+    if (this.realize?.soul?.engine === "roblox") s.engine = "roblox";
     if (this.director) {
       const stage = this.director.stage;
       s.director = { stage, canSkip: ["collect", "review", "vibes", "vote", "failed"].includes(stage) };
@@ -823,6 +847,49 @@ export class PartyAgents implements BuddyGateway {
 
   // ------------------------------------------------------------ realize
 
+  /**
+   * T-38: the host publishes the built .rbxl to their Roblox place (T-37's
+   * Open Cloud publish). Refused while the keys are missing, during a build,
+   * or while a publish runs; the result lands on the session and in chat.
+   */
+  private async publishRoblox(memberId: string, tell: (level: "info" | "warn", text: string, code: string) => void): Promise<void> {
+    const st = this.link.board();
+    const b = this.build;
+    if (memberId !== st.party.hostId) return tell("warn", "Only the host can publish to Roblox.", "not-allowed");
+    if (!b || b.engine !== "roblox" || !b.download || !st.party.gameSlug) return tell("warn", "There is no built Roblox game to publish yet.", "not-allowed");
+    if (b.status === "running" || b.status === "queued") return tell("warn", "Wait for the build to finish before publishing.", "not-allowed");
+    if (b.publish?.busy) return tell("warn", "A publish is already running.", "not-allowed");
+    const status = robloxPublishStatus();
+    if (!status.on) {
+      b.publish = { ...b.publish, ...status };
+      this.changed();
+      return tell("warn", status.reason, "not-allowed");
+    }
+    const slug = st.party.gameSlug;
+    const file = join(this.deps.config.playDir, slug, placeName(slug));
+    b.publish = { ...status, busy: true };
+    this.changed();
+    let line: string;
+    try {
+      const r = await (this.deps.robloxPublisher ?? defaultRobloxPublisher)(file);
+      if (r.status === "skipped" || r.status === "failed") {
+        b.publish = { ...status, reason: `The last publish did not go through: ${r.reason}`.slice(0, 400) };
+        line = `Publishing to Roblox didn't work: ${r.reason}`;
+      } else {
+        b.publish = { on: true, reason: `Published version ${r.version} to Roblox.`, url: r.url, version: r.version };
+        line = `It's live on Roblox (version ${r.version}): ${r.url}`;
+      }
+    } catch (e) {
+      b.publish = { ...status, reason: `The last publish did not go through: ${(e as Error).message}`.slice(0, 400) };
+      line = `Publishing to Roblox didn't work: ${(e as Error).message}`;
+    }
+    this.log(`[roblox] publish ${slug}: ${b.publish.reason}`);
+    if (this.build === b) {
+      for (const m of this.link.board().members) this.link.say(m.id, line.slice(0, 500));
+    }
+    this.changed();
+  }
+
   /** Drops the current game's realize session, build and answers (a new ideate, or a new winner). */
   private resetRound(): void {
     this.round++;
@@ -874,6 +941,8 @@ export class PartyAgents implements BuddyGateway {
       producer: models.producer,
       frames,
       timeoutMs: config.waits.questionMs,
+      // T-38: a remix of a Roblox game stays a Roblox game (its folder is already the Rojo project).
+      ...(isRobloxGame(result.gameDir) ? { keep: { engine: "roblox" as const, ...keptKit(result.gameDir) } } : {}),
       harness: {
         runner: this.harness, outDir: join(config.gamesDir, "..", "builds", result.slug),
         record: (taskId, r) => this.boardRecord(taskId, r), onPaused: () => this.sayPaused(),
@@ -963,20 +1032,31 @@ export class PartyAgents implements BuddyGateway {
     if (!current()) return;
     const phase = this.link.act("startPhase", { actorId: host, phase: "implement" });
     if (!phase.ok) this.log(`startPhase implement refused: ${phase.error.code}`);
+    // T-38: a Roblox game builds on the Roblox adapter and is played from a downloaded .rbxl.
+    const roblox = realize.soul?.engine === "roblox";
+    const builder = roblox ? this.robloxBuilder : this.builder;
     try {
-      await this.builder.prepare(gameDir, { kit: realize.soul?.kit?.slug });
+      await builder.prepare(gameDir, { kit: realize.soul?.kit?.slug });
       // early: the first version (T-94); rest: the plan's last tasks after an early one (status and a short note).
       const publish = async (early: boolean, rest = false): Promise<void> => {
         if (!current()) return;
-        const out = await this.builder.publish({ gameDir, slug, board: this.link.board(), playDir: this.deps.config.playDir, ...(early ? { firstPlayable: true } : {}) });
+        const out = await builder.publish({ gameDir, slug, board: this.link.board(), playDir: this.deps.config.playDir, ...(early ? { firstPlayable: true } : {}) });
         if (!current()) return;
         this.build = { status: out.ok ? "done" : "failed", playUrl: out.path, ...(out.detail ? { detail: out.detail.slice(0, 1000) } : {}) };
+        if (roblox) {
+          const place = existsSync(join(this.deps.config.playDir, slug, placeName(slug)));
+          this.build.engine = "roblox";
+          if (place) this.build.download = { url: `${out.path}${placeName(slug)}`, file: placeName(slug) };
+          this.build.publish = robloxPublishStatus();
+        }
         if (!this.playtest) this.playtest = this.newPlaytest(slug, gameDir);
         const play = this.link.act("startPhase", { actorId: host, phase: "play" });
         if (!play.ok) this.log(`startPhase play refused: ${play.error.code}`);
         // T-21: call-out tasks that waited for this build go to their lanes' agents now.
         this.callouts?.kick();
-        const built = early
+        const built = roblox
+          ? `It's built for Roblox! Download the .rbxl from the play link and open it in Roblox Studio: ${out.path}`
+          : early
           ? `The first version is playable! Open the play link to try it together: ${out.path} The rest of the plan keeps building and shows up live.`
           : rest
             ? "The rest of the plan is built and live."
@@ -989,7 +1069,7 @@ export class PartyAgents implements BuddyGateway {
       // T-94: a fast first version: publish once the first tasks (the core loop) are in; the rest lands live.
       // Only with a live world behind the merge queue: it is then the game folder's one writer, so call-outs
       // and the rest of the plan can run side by side.
-      const after = this.deps.live && this.deps.mergeQueue !== false ? (this.deps.config.firstPlayableTasks ?? 0) : 0;
+      const after = !roblox && this.deps.live && this.deps.mergeQueue !== false ? (this.deps.config.firstPlayableTasks ?? 0) : 0;
       let early: Promise<void> | undefined;
       await realize.build(
         after > 0
