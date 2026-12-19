@@ -2,9 +2,11 @@ import type { BudgetCaps, Usage, WorkerCaps } from "./types.ts";
 
 export const DEFAULT_CAPS: BudgetCaps = {
   taskUsd: 5,
-  taskTurns: 200,
+  // T-54b: 5 rounds (repairs included) of up to 60 turns; the spend caps still bind first.
+  taskTurns: 300,
   workerUsd: 1.5,
-  workerTurns: 40,
+  // T-54b (research R2): 40 to 60, room for check, run_demo and a look at the frames.
+  workerTurns: 60,
 };
 
 /**

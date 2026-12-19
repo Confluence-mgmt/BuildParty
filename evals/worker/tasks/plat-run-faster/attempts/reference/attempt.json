@@ -1,0 +1,5 @@
+{
+  "expect": "correct",
+  "reference": true,
+  "note": "Reference: RUN_SPEED is 1.5x SPEED, with a demo that runs right 0.8 s."
+}

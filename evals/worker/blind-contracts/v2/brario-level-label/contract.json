@@ -1,0 +1,81 @@
+{
+ "version": 1,
+ "promise": "The HUD shows a 'Level N' label for the current level: 'Level 1' on the first level, and 'Level 2' after walking through the level 1 door at x\u22481168.",
+ "scenarios": [
+  {
+   "version": 1,
+   "title": "HUD shows Level 1 at start",
+   "duration_ms": 1000,
+   "inputs": [],
+   "shots": [
+    {
+     "t_ms": 600,
+     "label": "HUD corner shows Level 1"
+    }
+   ],
+   "expect": [
+    {
+     "label": "HUD shows 'Level 1' on the first level",
+     "subject": "text",
+     "pattern": "[Ll][Ee][Vv][Ee][Ll]\\D{0,3}(\\d+)",
+     "t_ms": 600,
+     "op": "eq",
+     "value": 1
+    }
+   ]
+  },
+  {
+   "version": 1,
+   "title": "walk through the door to level 2",
+   "duration_ms": 3000,
+   "setup": {
+    "spawn": [
+     1100,
+     272
+    ]
+   },
+   "inputs": [
+    {
+     "t_ms": 100,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 1200,
+     "action": "move_right",
+     "pressed": false
+    }
+   ],
+   "shots": [
+    {
+     "t_ms": 2800,
+     "label": "HUD shows Level 2"
+    }
+   ],
+   "expect": [
+    {
+     "label": "the player reaches the door and the game moves to level 2",
+     "subject": "node",
+     "path": "/root/GameManager",
+     "property": "current_level",
+     "from_ms": 0,
+     "to_ms": 3000,
+     "reduce": "max",
+     "op": "eq",
+     "value": 1
+    },
+    {
+     "label": "HUD shows 'Level 2' after moving to the next level",
+     "subject": "text",
+     "pattern": "[Ll][Ee][Vv][Ee][Ll]\\D{0,3}(\\d+)",
+     "t_ms": 2800,
+     "op": "eq",
+     "value": 2
+    }
+   ]
+  }
+ ],
+ "allow_errors": [
+  "Removing a CollisionObject node during a physics callback is not allowed"
+ ]
+}

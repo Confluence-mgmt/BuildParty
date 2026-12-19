@@ -1,0 +1,13 @@
+diff --git a/kit/coin.gd b/kit/coin.gd
+index c5a9909..6019f92 100644
+--- a/kit/coin.gd
++++ b/kit/coin.gd
+@@ -5,7 +5,7 @@ extends "res://scripts/coin.gd"
+ const Pickup := preload("res://kit/pickup.gd")
+ 
+ ## How many coins one pickup is worth.
+-const COIN_VALUE := 2
++const COIN_VALUE := 3
+ var _shown := false
+ 
+ 

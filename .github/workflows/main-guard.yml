@@ -1,0 +1,91 @@
+name: main-guard
+
+# T-15i (docs/features/ci.md "Main guard and priority", decision 0015i).
+# A red main makes every open PR's ci run fail, and those doomed runs hold
+# the 20 runners the fix PR needs. On every push to main this runs the fast
+# checks; when they fail, or when the full ci on main fails twice (one
+# re-run of the failed jobs rules out a flake), it cancels every open PR's
+# ci run and opens one "main is red" issue (label main-red). When main is
+# green again it closes the issue and starts a fresh ci run on each held PR.
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: write # cancel, re-run and dispatch ci runs
+  issues: write # the main-red issue and its label
+  pull-requests: read
+
+# One group per trigger. A newer push replaces an older pending check (its
+# commit contains the older one); a running check is never cancelled.
+concurrency:
+  group: main-guard-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  fast:
+    name: main-guard fast checks
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
+      # Same Godot cache as ci's test job, in case a python test needs it.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/godot
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      - run: pip install yamllint==1.35.1
+      - id: checks
+        name: docs, lint, test shard py
+        continue-on-error: true
+        run: scripts/ci/main_guard_checks.sh build/main-guard.log
+      - name: "Main is red: hold PR CI"
+        if: steps.checks.outcome == 'failure'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python3 scripts/ci/ci_hold.py red --source fast --sha "$GITHUB_SHA"
+          --run-url "$RUN_URL" --log build/main-guard.log
+      - name: "Main is green: release held PR CI"
+        if: steps.checks.outcome == 'success'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/ci_hold.py green --source fast --sha "$GITHUB_SHA"
+      - name: Fail when main is red
+        if: steps.checks.outcome == 'failure'
+        run: exit 1
+
+  # The full ci on main finished: green releases a hold opened by a full ci
+  # failure; a failure re-runs the failed jobs once and waits (up to 45 min)
+  # before it counts as red, so a flake never cancels 19 PR runs.
+  ci-done:
+    name: main-guard full ci
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: python3 scripts/ci/ci_hold.py ci-completed --run-id "$RUN_ID"

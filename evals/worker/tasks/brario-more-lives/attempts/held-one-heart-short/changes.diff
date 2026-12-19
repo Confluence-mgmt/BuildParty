@@ -1,0 +1,13 @@
+diff --git a/scripts/hud.gd b/scripts/hud.gd
+index 9118c41..3f915db 100644
+--- a/scripts/hud.gd
++++ b/scripts/hud.gd
+@@ -6,7 +6,7 @@ extends CanvasLayer
+ 
+ func _ready() -> void:
+ 	# One heart per life: copy the first heart until there are MAX_LIVES.
+-	while hearts.get_child_count() < GameManager.MAX_LIVES:
++	while hearts.get_child_count() < GameManager.MAX_LIVES - 1:
+ 		var h := hearts.get_child(0).duplicate()
+ 		h.name = "Heart%d" % (hearts.get_child_count() + 1)
+ 		hearts.add_child(h)

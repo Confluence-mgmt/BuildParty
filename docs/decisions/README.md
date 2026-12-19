@@ -20,6 +20,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0014-realize-together.md](0014-realize-together.md): 0014: Realize together
 - [0015-m2-wiring.md](0015-m2-wiring.md): 0015: M2 wiring (one party, every agent)
 - [0015e-ci-speed.md](0015e-ci-speed.md): 0015e: CI speed (superseded runs, fail-fast order, change filter, shards)
+- [0015i-main-guard.md](0015i-main-guard.md): 0015i: Red main holds PR CI; priority PRs get every runner
 - [0016-playtest-feedback.md](0016-playtest-feedback.md): 0016: playtest feedback and consent replies
 - [0018-m3-live-world.md](0018-m3-live-world.md): 0018: M3 live world netcode and game-server hosting
 - [0019-kit-contract.md](0019-kit-contract.md): 0019: Multiplayer game kits and their contract
@@ -41,6 +42,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0026d-build-origin.md](0026d-build-origin.md): 0026d: the server owns the export preset; party builds never run on the app origin
 - [0026e-harness-sandbox.md](0026e-harness-sandbox.md): 0026e: the studio harness's worker tool processes see only their workspace
 - [0026f-world-models.md](0026f-world-models.md): 0026f: licensed 3D models run in live party worlds, checked before Godot sees them
+- [0026g-sandbox-env-network.md](0026g-sandbox-env-network.md): 0026g: the jail's root steps never see a run's env; game servers open no connections
 - [0027-m4-keep-share-remix.md](0027-m4-keep-share-remix.md): Decision: M4 identity, game storage and sharing (made by orchestrator, reversible)
 - [0028-game-store.md](0028-game-store.md): 0028: game store, builds and export (T-28)
 - [0029-gallery.md](0029-gallery.md): 0029: gallery, publishing and recipes (T-29)
@@ -60,10 +62,13 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0040-backups.md](0040-backups.md): 0040: backups and the restore drill
 - [0041-rate-limits.md](0041-rate-limits.md): 0041: one limiter in front of every route (T-41)
 - [0042-legal-and-licences.md](0042-legal-and-licences.md): 0042: legal pages and the licence check
+- [0045-steam-desktop-exports.md](0045-steam-desktop-exports.md): 0045: desktop exports and the SteamPipe layout (T-45)
+- [0047-real-workers.md](0047-real-workers.md): 0047: real workers in the party (BP_WORKERS, evidence contract, mutant check)
 - [0048-usage-not-budget.md](0048-usage-not-budget.md): 0048: usage, not budget (T-48)
 - [0049-docs-rule.md](0049-docs-rule.md): 0049: Documentation is a repo rule
 - [0049b-docs-indexes.md](0049b-docs-indexes.md): 0049b: progress files per task, sorted indexes, a generated PROGRESS.md
 - [0049c-progress-note-gate.md](0049c-progress-note-gate.md): 0049c: CI requires each PR's own progress note
+- [0050-voice.md](0050-voice.md): 0050: voice buddies on the browser's Web Speech API, hosted voice behind keys (T-50)
 - [0051-lane-disagreements.md](0051-lane-disagreements.md): 0051: lane disagreements: owners, then leader or vote
 - [0051b-live-conflicts.md](0051b-live-conflicts.md): 0051b: lane conflicts in the live party (T-51b)
 - [0051c-conflict-edge-cases.md](0051c-conflict-edge-cases.md): 0051c: conflict edge cases: undoable default picks, ownerless sides, restart (T-51c)
@@ -71,8 +76,13 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0052b-licence-enforcement.md](0052b-licence-enforcement.md): 0052b: licence classes enforced at publish and remix; bring your own is private only
 - [0052c-models-and-hash-bound-licences.md](0052c-models-and-hash-bound-licences.md): 0052c: 3D models get a licence by hash; uploads are refused by hash anywhere
 - [0054-worker-eval.md](0054-worker-eval.md): 0054: measure workers with hidden verifiers before fixing them
+- [0054b-worker-eyes.md](0054b-worker-eyes.md): 0054b: the worker runs and watches its own change; repair, not restart
 - [0054c-code-first-reviewer.md](0054c-code-first-reviewer.md): 0054c: code decides first, the reviewer judges per criterion
+- [0054e-infra-error-demo-evidence.md](0054e-infra-error-demo-evidence.md): 0054e: infra_error never counts against a worker; a demo is evidence, not a gate
 - [0061-ui-design-system.md](0061-ui-design-system.md): 0061: design system and the Party Room shell
 - [0061b-room-codes-and-quick-replies.md](0061b-room-codes-and-quick-replies.md): 0061b: room codes and buddy quick replies
 - [0061d-ready-check.md](0061d-ready-check.md): 0061d: the plan ready-check (I'm in, Lock it in)
 - [0061f-landing-gallery.md](0061f-landing-gallery.md): 0061f: landing, gallery shelves, "% loved" and "friends played"
+- [0092-wrong-change-set.md](0092-wrong-change-set.md): 0092: the wrong-change eval set: verifier-labelled, worker-style, replayed through T-93
+- [0093-gates-replay.md](0093-gates-replay.md): 0093: gate changes are measured by a $0 replay on stored attempts
+- [0095-plan-contracts.md](0095-plan-contracts.md): 0095: the gate checks what the plan promised (contracts), not what the worker claims

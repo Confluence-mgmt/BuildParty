@@ -57,6 +57,66 @@ T-15e ([decision 0015e](../decisions/0015e-ci-speed.md)):
   every `package-lock.json`), Playwright browsers (`~/.cache/ms-playwright`,
   keyed on the `app/web` and `tests/mp` lockfiles).
 
+## Main guard and priority (T-15i)
+
+When `main` is red, every open PR's `ci` run fails too, and those doomed
+runs hold the 20 runners the fix PR needs. On Dec 18 the fix waited about
+45 minutes behind 19 such runs. Now GitHub Actions handles it by itself
+([decision 0015i](../decisions/0015i-main-guard.md)):
+
+- **`main-guard.yml`, on every push to `main`:** runs the fast checks
+  (`scripts/ci/main_guard_checks.sh`: `make docs-check`, `make lint`,
+  `scripts/ci/test_shard.py py`; about 2-4 minutes, the checks that broke
+  main both times tonight). On failure it cancels every queued or running
+  `ci` run of an open PR (never a `main` run, never a PR labelled
+  `priority`) and opens one issue, "main is red: CI on open PRs is held",
+  labelled `main-red`, with the failing check and a log excerpt. A second
+  red push updates the same issue.
+- **The full `ci` on `main`:** when it fails, main-guard re-runs its failed
+  jobs once and waits for them (up to 45 minutes), so a real-Godot flake
+  never cancels 19 PR runs. A second failure holds the same way, with the
+  failed job names and the end of their logs in the issue.
+- **Green again:** the next main-guard pass (or, if the hold came from the
+  full `ci`, the next green `ci` on `main`) on a commit that contains the
+  red one closes the issue and starts a fresh `ci` run on every held PR and
+  every PR whose run failed while main was red.
+- **Restart = fresh merge commit.** A plain "re-run" tests the PR's old
+  merge commit, the one with the red main in it, and fails again. So
+  `scripts/ci/ci_hold.py` waits until GitHub has recomputed the PR's merge
+  commit on top of the current `main`, then dispatches `ci.yml` on the PR's
+  branch with inputs `pr`, `sha` (that merge commit), `pr_branch`,
+  `pr_title`, `pr_labels`. Every checkout in `ci.yml` takes `inputs.sha`,
+  the change filter and the docs PR check treat the run as a PR run, and
+  the `ci` check lands on the PR head, where auto-merge sees it. Fork PRs,
+  PRs with a conflict and PRs that already have a run going are skipped
+  and listed in the closing comment.
+- **Priority switch (`ci-priority.yml`):** label a PR `priority` and every
+  other PR's running `ci` run is cancelled (issue "CI held for priority PR
+  #n", label `ci-priority`). When that PR merges, closes or loses the
+  label, the held PRs restart; if main is red at that moment they join the
+  `main-red` issue instead and restart when main is green. It runs on
+  `pull_request_target` from `main`'s copy and never checks out PR code.
+- **Workers:** an open issue labelled `main-red` means main is red
+  (`gh api 'repos/Confluence-mgmt/BuildParty/issues?labels=main-red&state=open'`).
+  Do not push to restart a held PR; it restarts by itself.
+
+### Runbook: main is red
+
+1. Nothing to do to stop the others: main-guard already cancelled their
+   runs (check the `main-red` issue).
+2. Open the fix PR and label it `priority` (or, from anywhere with gh:
+   `gh api -X POST repos/Confluence-mgmt/BuildParty/actions/workflows/ci-priority.yml/dispatches -f ref=main -f 'inputs[pr]=N' -f 'inputs[action]=priority'`).
+   It now has every runner.
+3. The fix merges (auto-merge). main-guard runs on that push, passes,
+   closes the issue and restarts every held PR. Nobody pushes.
+4. If a PR is listed as not restarted (conflict, fork, merge commit not
+   ready), merge main into it or run
+   `python3 scripts/ci/ci_hold.py restart --pr N` (needs a token with
+   `actions: write`, from `GITHUB_TOKEN`, `GH_TOKEN` or `gh auth token`).
+5. A red full `ci` on `main` that main-guard missed (the fast checks
+   passed): the issue opens after the failed jobs fail twice; the same
+   steps apply, and only a green full `ci` closes it.
+
 ## Rules for every PR (T-15h)
 
 Green PRs were going stale from merge conflicts, not from main moving:
@@ -142,6 +202,9 @@ and [limits](https://docs.github.com/en/actions/reference/limits) pages, and
 
 ## How to test it
 
+- `python3 -m unittest tests.test_main_guard` (T-15i: holds, restarts,
+  flake re-run, priority hand-over against a fake GitHub API, and the
+  workflow wiring).
 - `python3 -m unittest tests.test_ci_speed` (graph, concurrency, caches,
   filter rules, gate verdicts, shard coverage), plus the existing workflow
   tests in `tests/test_godot_ci.py`, `tests/test_ci_followups.py`,
@@ -152,6 +215,14 @@ and [limits](https://docs.github.com/en/actions/reference/limits) pages, and
 
 ## Limits
 
+- T-15i: a cancelled PR run still posts a red `ci` check (the gate job runs
+  `if: always()`); the restart's green `ci` on the same head commit is newer
+  and is the one the ruleset reads.
+- T-15i: a PR pushed while main is red still starts its own run (it may be
+  the fix); if it fails it restarts on green main with the others.
+- T-15i: the fast checks catch docs, lint and python-suite breaks only; a
+  red real-Godot suite on `main` holds after the full `ci` and one re-run
+  (about 20-30 minutes).
 - The 5 per-game jobs (25 jobs for 5 games) stay separate because tests pin
   their names; folding them into one would cut 20 jobs per run.
 - A docs-only PR still takes one runner for about 2 minutes (shard `py`).
@@ -160,6 +231,17 @@ and [limits](https://docs.github.com/en/actions/reference/limits) pages, and
 
 ## Borrowed from
 
+- T-15i: GitHub's [merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merge-queue-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
+  and the "keep main green" practice behind Bors and Zuul (stop the queue
+  when the target branch breaks, run the fix first, re-test everything on
+  the fixed base). This repo is user-owned, so no merge queue: main-guard
+  rebuilds the part that matters with the REST API
+  ([cancel](https://docs.github.com/en/rest/actions/workflow-runs#cancel-a-workflow-run),
+  [re-run failed jobs](https://docs.github.com/en/rest/actions/workflow-runs#re-run-failed-jobs-from-a-workflow-run),
+  [workflow dispatch](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event),
+  [`workflow_run`](https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#workflow_run)).
+  Re-running a failed job once before calling main red is the retry rule of
+  flaky-test tooling such as GitHub's own re-run and Bazel's `--flaky_test_attempts`.
 - GNU make manual: [appending to variables](https://www.gnu.org/software/make/manual/html_node/Appending.html)
   (`TEST_SUITES +=` per suite, the pattern of Linux's kbuild `obj-y +=`
   lists) and [secondary expansion](https://www.gnu.org/software/make/manual/html_node/Secondary-Expansion.html)

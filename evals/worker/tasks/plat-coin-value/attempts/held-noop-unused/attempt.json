@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "no-op",
+  "note": "Adds COIN_VALUE 2 but the pickup still adds 1, so nothing changes.",
+  "demo_from": "reference"
+}

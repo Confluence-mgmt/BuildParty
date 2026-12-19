@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Hard-codes the total as 10 ('Beacons 0/10')."
+}

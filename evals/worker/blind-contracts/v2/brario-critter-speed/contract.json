@@ -1,0 +1,102 @@
+{
+ "version": 1,
+ "promise": "Critters walk about twice as fast (level 1 critter covers ~110 px in 1 s instead of 55) and still turn around at the wall about 128 px to their left.",
+ "scenarios": [
+  {
+   "version": 1,
+   "title": "critter walks twice as fast and still turns at the wall",
+   "seed": 1,
+   "duration_ms": 3000,
+   "inputs": [],
+   "expect": [
+    {
+     "label": "critter walks left about 110 px in the first second (2x the old 55)",
+     "subject": "node",
+     "path": "Entities/Critter",
+     "property": "global_position:x",
+     "t_ms": 1000,
+     "relative": true,
+     "op": "le",
+     "value": -97
+    },
+    {
+     "label": "critter is not much faster than 2x (under ~124 px in 1 s)",
+     "subject": "node",
+     "path": "Entities/Critter",
+     "property": "global_position:x",
+     "t_ms": 1000,
+     "relative": true,
+     "op": "ge",
+     "value": -124
+    },
+    {
+     "label": "critter turns at the wall instead of walking through it",
+     "subject": "node",
+     "path": "Entities/Critter",
+     "property": "global_position:x",
+     "from_ms": 0,
+     "to_ms": 3000,
+     "reduce": "min",
+     "relative": true,
+     "op": "ge",
+     "value": -145
+    },
+    {
+     "label": "after turning, the faster critter has walked back right",
+     "subject": "node",
+     "path": "Entities/Critter",
+     "property": "global_position:x",
+     "from_ms": 2400,
+     "to_ms": 3000,
+     "reduce": "max",
+     "relative": true,
+     "op": "ge",
+     "value": -60
+    }
+   ]
+  },
+  {
+   "version": 1,
+   "title": "critter still turns around at walls",
+   "seed": 1,
+   "duration_ms": 5000,
+   "inputs": [],
+   "expect": [
+    {
+     "label": "critter never passes the wall on its left",
+     "subject": "node",
+     "path": "Entities/Critter",
+     "property": "global_position:x",
+     "from_ms": 0,
+     "to_ms": 5000,
+     "reduce": "min",
+     "relative": true,
+     "op": "ge",
+     "value": -145
+    },
+    {
+     "label": "critter reached the wall (walked at least 115 px left)",
+     "subject": "node",
+     "path": "Entities/Critter",
+     "property": "global_position:x",
+     "from_ms": 0,
+     "to_ms": 5000,
+     "reduce": "min",
+     "relative": true,
+     "op": "le",
+     "value": -115
+    },
+    {
+     "label": "critter turned and walked back right",
+     "subject": "node",
+     "path": "Entities/Critter",
+     "property": "global_position:x",
+     "t_ms": 5000,
+     "relative": true,
+     "op": "ge",
+     "value": -60
+    }
+   ]
+  }
+ ]
+}

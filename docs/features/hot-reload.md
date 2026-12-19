@@ -43,6 +43,10 @@ host's crash restart, a restart path, or T-20c's rollback of a build that
 listened and then died. The game client's `Net` autoload
 (`games/_shared/net/net.gd`, synced to every kit) does it:
 
+- **Room for a busy world (T-94).** Every Net peer, server and client,
+  gets 2 MiB WebSocket buffers and 16384 queued packets (`_new_peer`), not
+  Godot's 64 KiB: a browser that fell behind a big swarm overflowed them
+  ("Buffer payload full! Dropping data.") and lost reliable messages.
 - **Lost** means the connection closed without a goodbye, or 5 heartbeats
   in a row went unanswered (the client asks every 2 s; `_ping`/`_pong` on the
   Net autoload, counted only once the server has answered one). Misses are
@@ -113,6 +117,11 @@ listened and then died. The game client's `Net` autoload
   retry, a kick, a deliberate leave, and a world that stays down (limit 8 s).
   Unit: `games/mp-smoke/tests/test_net_util.gd` (backoff schedule) and
   `app/web/tests/unit/worldTickets.test.tsx` (the world-back hint).
+- T-54e (live test 2, Dec 19): a client whose swap ack came late stayed two
+  patches behind for good while everyone else moved on. The real-Godot test
+  "a friend the server lost track of (a late swap ack) still gets the next
+  patch" makes the server forget Ben (driver command `{"forget": "Ben"}`)
+  and checks the next patch reaches every view; it failed before the fix.
 - `server/livereload/tests/restart.test.ts` (no Godot, about 10 s): a mocked
   host that says running while the readiness probe never answers, a build
   that dies or hangs inside the settle window, a healthy build, a player who

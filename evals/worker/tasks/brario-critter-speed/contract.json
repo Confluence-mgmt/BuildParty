@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "promise": "critters walk twice as fast: 110 px/s instead of the base game's 55 px/s",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "a critter walking",
+      "duration_ms": 2500,
+      "inputs": [],
+      "expect": [
+        { "label": "the critter's walking speed is at most about 2x (125 px/s)", "subject": "first", "group": "enemy", "property": "velocity:x", "from_ms": 300, "to_ms": 2400, "reduce": "min", "op": "ge", "value": -125 },
+        { "label": "the critter's walking speed is at least about 2x (95 px/s)", "subject": "first", "group": "enemy", "property": "velocity:x", "from_ms": 300, "to_ms": 2400, "reduce": "min", "op": "le", "value": -95 }
+      ]
+    }
+  ]
+}

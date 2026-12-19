@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "task": "ow-jump-higher",
+  "title": "a jump goes twice as high",
+  "duration_ms": 3500,
+  "inputs": [
+    {
+      "t_ms": 1500,
+      "action": "jump",
+      "pressed": true
+    },
+    {
+      "t_ms": 1600,
+      "action": "jump",
+      "pressed": false
+    }
+  ],
+  "shots": [
+    {
+      "t_ms": 1900,
+      "label": "top of the jump"
+    }
+  ],
+  "expect": [
+    {
+      "label": "the jump rises well above the old 1.45 m",
+      "subject": "player",
+      "property": "global_position:y",
+      "from_ms": 1500,
+      "to_ms": 3400,
+      "reduce": "max",
+      "relative": true,
+      "op": "ge",
+      "value": 1.9
+    }
+  ]
+}

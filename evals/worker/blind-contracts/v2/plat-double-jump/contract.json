@@ -1,0 +1,204 @@
+{
+ "version": 1,
+ "promise": "Pressing jump again in mid-air gives exactly one extra jump: the peak goes from y\u2248173 (one jump, floor y=320) to above y=130 (about y 55). A third press adds nothing. The hero lands back on y\u2248320, and the double jump works again after landing.",
+ "scenarios": [
+  {
+   "version": 1,
+   "title": "three presses: one extra jump only, then lands",
+   "seed": 1,
+   "duration_ms": 3200,
+   "inputs": [
+    {
+     "t_ms": 500,
+     "action": "jump",
+     "pressed": true
+    },
+    {
+     "t_ms": 600,
+     "action": "jump",
+     "pressed": false
+    },
+    {
+     "t_ms": 800,
+     "action": "jump",
+     "pressed": true
+    },
+    {
+     "t_ms": 900,
+     "action": "jump",
+     "pressed": false
+    },
+    {
+     "t_ms": 1000,
+     "action": "jump",
+     "pressed": true
+    },
+    {
+     "t_ms": 1100,
+     "action": "jump",
+     "pressed": false
+    }
+   ],
+   "expect": [
+    {
+     "label": "hero stands on the floor before jumping",
+     "subject": "player",
+     "property": "global_position:y",
+     "t_ms": 450,
+     "op": "eq",
+     "value": 320,
+     "tolerance": 2
+    },
+    {
+     "label": "the air jump lifts the hero clearly above one jump's peak (y 173)",
+     "subject": "player",
+     "property": "global_position:y",
+     "from_ms": 500,
+     "to_ms": 2500,
+     "reduce": "min",
+     "op": "le",
+     "value": 130
+    },
+    {
+     "label": "the third press adds no height: peak near a double jump (~y 55), not a triple (~y -35)",
+     "subject": "player",
+     "property": "global_position:y",
+     "from_ms": 500,
+     "to_ms": 3000,
+     "reduce": "min",
+     "op": "ge",
+     "value": 15
+    },
+    {
+     "label": "hero lands back on the floor",
+     "subject": "player",
+     "property": "global_position:y",
+     "from_ms": 2800,
+     "to_ms": 3150,
+     "reduce": "min",
+     "op": "ge",
+     "value": 317
+    }
+   ]
+  },
+  {
+   "version": 1,
+   "title": "double jump is available again after landing",
+   "seed": 1,
+   "duration_ms": 4800,
+   "inputs": [
+    {
+     "t_ms": 500,
+     "action": "jump",
+     "pressed": true
+    },
+    {
+     "t_ms": 600,
+     "action": "jump",
+     "pressed": false
+    },
+    {
+     "t_ms": 800,
+     "action": "jump",
+     "pressed": true
+    },
+    {
+     "t_ms": 900,
+     "action": "jump",
+     "pressed": false
+    },
+    {
+     "t_ms": 2700,
+     "action": "jump",
+     "pressed": true
+    },
+    {
+     "t_ms": 2800,
+     "action": "jump",
+     "pressed": false
+    },
+    {
+     "t_ms": 3000,
+     "action": "jump",
+     "pressed": true
+    },
+    {
+     "t_ms": 3100,
+     "action": "jump",
+     "pressed": false
+    }
+   ],
+   "expect": [
+    {
+     "label": "hero is back on the floor before the second round",
+     "subject": "player",
+     "property": "global_position:y",
+     "from_ms": 2500,
+     "to_ms": 2650,
+     "reduce": "min",
+     "op": "ge",
+     "value": 317
+    },
+    {
+     "label": "after landing, the air jump works again (above y 130)",
+     "subject": "player",
+     "property": "global_position:y",
+     "from_ms": 2700,
+     "to_ms": 4600,
+     "reduce": "min",
+     "op": "le",
+     "value": 130
+    }
+   ]
+  },
+  {
+   "version": 1,
+   "title": "a single jump keeps its height",
+   "seed": 1,
+   "duration_ms": 2500,
+   "inputs": [
+    {
+     "t_ms": 500,
+     "action": "jump",
+     "pressed": true
+    },
+    {
+     "t_ms": 600,
+     "action": "jump",
+     "pressed": false
+    }
+   ],
+   "expect": [
+    {
+     "label": "one jump still peaks near y 173 (not higher)",
+     "subject": "player",
+     "property": "global_position:y",
+     "from_ms": 500,
+     "to_ms": 2400,
+     "reduce": "min",
+     "op": "ge",
+     "value": 160
+    },
+    {
+     "label": "one jump still peaks near y 173 (not lower)",
+     "subject": "player",
+     "property": "global_position:y",
+     "from_ms": 500,
+     "to_ms": 2400,
+     "reduce": "min",
+     "op": "le",
+     "value": 186
+    },
+    {
+     "label": "hero lands back on the floor",
+     "subject": "player",
+     "property": "global_position:y",
+     "t_ms": 2400,
+     "op": "eq",
+     "value": 320,
+     "tolerance": 3
+    }
+   ]
+  }
+ ]
+}

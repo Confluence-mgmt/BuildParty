@@ -92,6 +92,12 @@ export function HealthPage({ api, refreshMs = 15_000 }: { api: HealthApi; refres
         </p>
       )}
 
+      {h.workers?.paused && (
+        <p role="alert" className="notice notice-error" data-testid="workers-paused">
+          AI building is paused: {h.workers.reason}. Set ANTHROPIC_API_KEY to resume; parties keep their plans and tasks.
+        </p>
+      )}
+
       <h2>Now</h2>
       <div className="health-grid">
         <Tile label="Active parties" value={String(m.parties.active)} hint={`${m.parties.loaded} loaded, ${m.parties.stored} saved`} />
@@ -102,6 +108,7 @@ export function HealthPage({ api, refreshMs = 15_000 }: { api: HealthApi; refres
 
       <h2>Building</h2>
       <div className="health-grid">
+        {h.workers && <Tile label="Workers" value={h.workers.paused ? "paused" : h.workers.mode} hint={h.workers.reason} warn={h.workers.paused} />}
         <Tile label="Tasks in progress" value={String((m.tasks.doing ?? 0) + (m.tasks.review ?? 0))} hint={`${m.tasks.todo ?? 0} waiting, ${m.tasks.done ?? 0} done, ${m.tasks.failed ?? 0} failed`} />
         <Tile label="Gate failures" value={String(gates)} hint={`build ${m.gateFailures.build ?? 0}, playtest ${m.gateFailures.playtest ?? 0}, reviewer ${m.gateFailures.reviewer ?? 0}`} />
         <Tile label="Hot reloads" value={String(m.reloads.ok)} hint={`${m.reloads.failed} failed · median ${secs(m.reloads.p50Seconds)}, p95 ${secs(m.reloads.p95Seconds)}`} warn={m.reloads.failed > 0} />

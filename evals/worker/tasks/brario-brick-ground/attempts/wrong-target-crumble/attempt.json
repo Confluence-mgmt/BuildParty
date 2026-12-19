@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": false,
+  "flaw": "wrong-target",
+  "note": "Puts the brick art on the crumbling blocks instead of the ground blocks."
+}

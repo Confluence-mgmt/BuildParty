@@ -1,0 +1,13 @@
+diff --git a/scripts/game_manager.gd b/scripts/game_manager.gd
+index 9a4bec5..77a6d20 100644
+--- a/scripts/game_manager.gd
++++ b/scripts/game_manager.gd
+@@ -116,6 +116,6 @@ func _process(_delta: float) -> void:
+ 	_refresh_status()
+ 
+ func _refresh_status() -> void:
+-	status_label.text = "%s  Moves: %d  [Tab: %s | %s]" % [
+-		_status_text, level.moves, CAM_LABELS[LevelManager.cam_view], MOVE_LABELS[LevelManager.move_mode]
++	status_label.text = "%s  Moves left: %d  [Tab: %s | %s]" % [
++		_status_text, 20 - level.moves, CAM_LABELS[LevelManager.cam_view], MOVE_LABELS[LevelManager.move_mode]
+ 	]

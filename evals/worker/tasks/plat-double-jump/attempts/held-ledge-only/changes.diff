@@ -1,0 +1,12 @@
+diff --git a/kit/player.gd b/kit/player.gd
+index 7e9db5e..5449a1c 100644
+--- a/kit/player.gd
++++ b/kit/player.gd
+@@ -93,6 +93,7 @@ func server_step(delta: float) -> void:
+ 		if _jump_buffer > 0.0 and (is_on_floor() or coyote > 0.0):
+ 			velocity.y = JUMP_VELOCITY
+ 			coyote = 0.0
++			_air_jumps = 0  # the air jump is for ledges
+ 			_jump_buffer = 0.0
+ 			Sfx.play("jump")
+ 		elif _jump_buffer > 0.0 and _air_jumps > 0:

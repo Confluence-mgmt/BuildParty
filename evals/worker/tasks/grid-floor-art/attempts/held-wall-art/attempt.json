@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-target",
+  "note": "Uses wall_metal.png ('the metal art') for the floor instead of plate_metal.png."
+}

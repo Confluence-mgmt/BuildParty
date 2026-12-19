@@ -1,0 +1,70 @@
+{
+  "version": 1,
+  "promise": "the HUD shows 'Beacons N/T': N beacons this explorer found, T the beacons in the world (8 here)",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "at the start",
+      "duration_ms": 800,
+      "inputs": [],
+      "expect": [
+        {
+          "label": "found count reads 0",
+          "subject": "text",
+          "pattern": "[Bb]eacons:?\\s*(\\d+)\\s*/\\s*\\d+",
+          "t_ms": 400,
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "label": "total reads 8 (the beacons in the world)",
+          "subject": "text",
+          "pattern": "[Bb]eacons:?\\s*\\d+\\s*/\\s*(\\d+)",
+          "t_ms": 400,
+          "op": "eq",
+          "value": 8
+        }
+      ]
+    },
+    {
+      "version": 1,
+      "title": "stand on the first beacon",
+      "duration_ms": 1500,
+      "setup": {
+        "spawn": [
+          47.86,
+          2.0,
+          -122.19
+        ]
+      },
+      "inputs": [],
+      "expect": [
+        {
+          "subject": "player",
+          "label": "the explorer found the beacon",
+          "property": "beacons",
+          "t_ms": 1200,
+          "relative": true,
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "label": "found count reads 1",
+          "subject": "text",
+          "pattern": "[Bb]eacons:?\\s*(\\d+)\\s*/\\s*\\d+",
+          "t_ms": 1300,
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "label": "total still reads 8",
+          "subject": "text",
+          "pattern": "[Bb]eacons:?\\s*\\d+\\s*/\\s*(\\d+)",
+          "t_ms": 1300,
+          "op": "eq",
+          "value": 8
+        }
+      ]
+    }
+  ]
+}

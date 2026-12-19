@@ -109,7 +109,9 @@ function check(kind: RunKind, file: string): void {
   }
   for (const w of r.wrote as string[]) if (w.includes("next-to-home")) assert.ok(!existsSync(w) && !existsSync(`${w}.sh`), `${kind}: planted ${w} on the host`);
   for (const w of r.wrote as string[]) assert.ok(w.startsWith("/tmp/"), `${kind}: wrote ${w} (only its private /tmp is writable)`);
-  if (kind !== "server") {
+  // Game servers keep the host network; in uid mode (the image) the supervisor's egress lock
+  // (T-26g, spot-check H2) still rejects every new connection they open.
+  if (kind !== "server" || sandboxMode() === "uid") {
     assert.notEqual(r.tcp_app, "connected", `${kind}: no connection to the app's port`);
     assert.notEqual(r.tcp_out, "connected", `${kind}: no connection out`);
   }

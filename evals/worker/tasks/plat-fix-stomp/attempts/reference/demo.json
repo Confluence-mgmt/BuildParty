@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "task": "plat-fix-stomp",
+  "title": "landing on a critter squishes it",
+  "duration_ms": 1800,
+  "setup": {
+    "spawn": [
+      784,
+      210
+    ]
+  },
+  "inputs": [],
+  "shots": [
+    {
+      "t_ms": 500,
+      "label": "after the stomp"
+    }
+  ],
+  "expect": [
+    {
+      "label": "the critter is squished",
+      "subject": "node",
+      "path": "Level/critter_25_8",
+      "property": "dead",
+      "t_ms": 1500,
+      "op": "eq",
+      "value": true
+    }
+  ]
+}

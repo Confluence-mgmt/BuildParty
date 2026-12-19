@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "The air jump works only after walking off a ledge; jumping from the ground uses it up, so a second press after a jump does nothing.",
+  "demo_from": "reference"
+}

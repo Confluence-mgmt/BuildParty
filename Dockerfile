@@ -56,12 +56,14 @@ FROM ${RUNTIME_IMAGE}
 # alone (0700).
 # libfontconfig1 (T-26e): Godot dlopens it; without it every import prints
 # "Unable to load fontconfig" as an ERROR, which fails the harness's build check.
-RUN if ! command -v git >/dev/null || ! ldconfig -p | grep -q libfontconfig.so.1; then \
+# iptables (T-26g, decision 0026g): the supervisor's egress lock, which rejects
+# new outbound connections from the bpgame uids (game servers keep the host network).
+RUN if ! command -v git >/dev/null || ! ldconfig -p | grep -q libfontconfig.so.1 || ! command -v iptables >/dev/null; then \
       apt-get update -qq \
-      && apt-get install -y -qq --no-install-recommends ca-certificates git libfontconfig1 \
+      && apt-get install -y -qq --no-install-recommends ca-certificates git libfontconfig1 iptables \
       && rm -rf /var/lib/apt/lists/*; \
     fi \
- && for t in unshare setpriv prlimit findmnt pivot_root nice bash; do command -v "$t" >/dev/null || { echo "missing $t" >&2; exit 1; }; done \
+ && for t in unshare setpriv prlimit findmnt pivot_root nice bash iptables ip6tables; do command -v "$t" >/dev/null || { echo "missing $t" >&2; exit 1; }; done \
  && groupadd -g 61000 bpgame \
  && useradd -u 61000 -g bpgame -M -d /nonexistent -s /usr/sbin/nologin bpgame \
  && mkdir -p /data && chown node:node /data && chmod 0700 /data

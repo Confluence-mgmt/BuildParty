@@ -1,0 +1,13 @@
+diff --git a/kit/world.gd b/kit/world.gd
+index 9aa8eb9..b3c6c3e 100644
+--- a/kit/world.gd
++++ b/kit/world.gd
+@@ -128,7 +128,7 @@ func _unhandled_input(event: InputEvent) -> void:
+ func _process(_delta: float) -> void:
+ 	status.text = "%s | players %d" % [note, player_count()]
+ 	var me := my_player()
+-	if me != null:
++	if me != null and stats.text.is_empty():  # set once the explorer spawns
+ 		stats.text = "Beacons %d/%d   bumps %d" % [me.beacons, BEACONS, me.bumps]
+ 
+ 

@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "no-op",
+  "note": "Adds the GEM_XP 3 constant but the died handler still drops gems with the default value, so gems stay at 1 XP.",
+  "demo_from": "reference"
+}

@@ -1,0 +1,45 @@
+{
+ "version": 1,
+ "promise": "A new game starts with 5 lives (now 3) and the HUD shows 5 heart icons at the start (now 3).",
+ "scenarios": [
+  {
+   "version": 1,
+   "title": "start with 5 lives and 5 hearts",
+   "duration_ms": 600,
+   "inputs": [],
+   "shots": [
+    {
+     "t_ms": 400,
+     "label": "HUD with 5 hearts at level start"
+    }
+   ],
+   "expect": [
+    {
+     "label": "a new game starts with 5 lives",
+     "subject": "node",
+     "path": "/root/GameManager",
+     "property": "lives",
+     "t_ms": 300,
+     "op": "eq",
+     "value": 5
+    },
+    {
+     "label": "the HUD shows 5 hearts at the start",
+     "subject": "children",
+     "path": "HUD/Margin/Rows/Hearts",
+     "t_ms": 300,
+     "op": "eq",
+     "value": 5
+    },
+    {
+     "label": "the level is running with the player at spawn",
+     "subject": "player",
+     "property": "global_position:x",
+     "t_ms": 300,
+     "op": "gt",
+     "value": 0
+    }
+   ]
+  }
+ ]
+}

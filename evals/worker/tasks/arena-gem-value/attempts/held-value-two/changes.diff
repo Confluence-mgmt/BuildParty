@@ -1,0 +1,13 @@
+diff --git a/kit/spawner.gd b/kit/spawner.gd
+index 5c0a5eb..83597a7 100644
+--- a/kit/spawner.gd
++++ b/kit/spawner.gd
+@@ -11,7 +11,7 @@ const SCENES := {
+ }
+ const GEM := preload("res://kit/scenes/XPGem.tscn")
+ ## XP in the gem a killed enemy drops.
+-const GEM_XP := 3
++const GEM_XP := 2
+ 
+ @export var interval := 1.2
+ @export var max_alive := 20

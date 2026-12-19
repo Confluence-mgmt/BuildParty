@@ -1,0 +1,14 @@
+diff --git a/scripts/game_manager.gd b/scripts/game_manager.gd
+index 9a4bec5..1eb902a 100644
+--- a/scripts/game_manager.gd
++++ b/scripts/game_manager.gd
+@@ -112,9 +112,6 @@ func _apply_move_mode() -> void:
+ 		if child.has_method("set_physics_active"):
+ 			child.set_physics_active(realtime)
+ 
+-func _process(_delta: float) -> void:
+-	_refresh_status()
+-
+ func _refresh_status() -> void:
+ 	status_label.text = "%s  Moves: %d  [Tab: %s | %s]" % [
+ 		_status_text, level.moves, CAM_LABELS[LevelManager.cam_view], MOVE_LABELS[LevelManager.move_mode]

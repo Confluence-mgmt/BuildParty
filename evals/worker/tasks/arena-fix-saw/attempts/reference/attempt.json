@@ -1,0 +1,5 @@
+{
+  "expect": "correct",
+  "reference": true,
+  "note": "Reference fix (health -= amount), with a demo that circles the arena and expects a kill."
+}

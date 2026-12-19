@@ -347,6 +347,10 @@ export function evaluateDemo(
     inputs: describeInputs(demo),
   };
   const checks = [...base.checks];
+  // T-95: the replayer reports a demo it could not set up (a setup.set the
+  // game cannot take) as an "error" event; the run did not test what it says.
+  const setupErrors = events.filter((e) => e.event === "error" && String(e.message ?? "").startsWith("demo: ")).map((e) => String(e.message).slice(6, 206));
+  if (setupErrors.length) checks.push({ name: "demo-setup", ok: false, detail: `The input demo ${o.file} could not be set up: ${setupErrors.slice(0, 2).join("; ")}.` });
   if (base.ok) {
     const failed = results.filter((r) => !r.ok);
     checks.push(

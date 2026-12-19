@@ -3,7 +3,8 @@
 // expectation, passing demo) and what the reviewer receives, checked against a
 // committed snapshot of the request payload.
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { FakeChecks, PNG_1PX } from "../../harness/src/fake.ts";
@@ -347,4 +348,23 @@ test("evaluateDemo keeps one frame per marked shot, never extra files", () => {
     file: "d.json", maxErrors: 0, logPath: join(out, "demo.log"), headless: false, outDir: out,
   });
   assert.deepEqual(r.screenshots.map((p) => p.split("/").pop()), ["demo-shot-1.png", "demo-shot-2.png"]);
+});
+
+test("T-95: a demo the replayer could not set up (a setup.set the game cannot take) fails the run with the reason", () => {
+  const out = mkdtempSync(join(tmpdir(), "bp-demo-setup-"));
+  const demo = DemoSchema.parse({
+    version: 1, task: "P-03", duration_ms: 1000, setup: { set: [{ path: "/root/GameManager", property: "nope", value: 1 }] }, inputs: [],
+    expect: [{ label: "x", subject: "player", property: "coins", t_ms: 0, op: "eq", value: 0 }],
+  });
+  const results = [{ index: 0, label: "x", ok: true, detail: "at 0 ms: 0.0 eq 0.0" }];
+  const extra = [`BP_PLAYTEST ${JSON.stringify({ event: "error", message: "demo: cannot set /root/GameManager.nope" })}`];
+  const r = evaluateDemo(replayerOutput(out, demo, results, [], png(out, "demo-sequence.png"), extra), { code: 0, signal: null, timedOut: false }, demo, {
+    file: ".buildparty/demos/P-03.json", maxErrors: 0, logPath: join(out, "demo.log"), headless: false, outDir: out,
+  });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /could not be set up: cannot set \/root\/GameManager\.nope/);
+  const clean = evaluateDemo(replayerOutput(out, demo, results, [], png(out, "demo-sequence.png")), { code: 0, signal: null, timedOut: false }, demo, {
+    file: ".buildparty/demos/P-03.json", maxErrors: 0, logPath: join(out, "demo.log"), headless: false, outDir: out,
+  });
+  assert.equal(clean.ok, true, clean.reason);
 });
