@@ -25,14 +25,15 @@ playtest, reviewer, merge. check: run the gates once on the game as it is.
 
   --accept <text>     acceptance criterion (repeatable)
   --task-id <id>      plan task id: replay .buildparty/demos/<id>.json (T-08c); mechanic tasks need one
-  --attempts <n>      worker attempts, at most 3 (run)
+  --attempts <n>      worker rounds, at most 5 (3 from the base, the rest repairs) (run)
   --task-usd <n>      spend cap for the whole task (run, default 5)
   --worker-usd <n>    spend cap per worker attempt (run, default 1.5)
   --seconds <n>       game seconds to playtest (default 10)
   --quick             build check is import + script load only (no GUT, no Web export)
   --out <dir>         artifacts folder
   --no-merge          do not merge a passing copy back (run)
-  --record-fixes      append verified fixes to docs/debug-log.md (run)
+  --record-fixes      append verified fixes to docs/debug-log.md (run; the default since T-54b)
+  --no-record-fixes   do not (dry or throwaway runs)
   --fake              fake models (run: fake everything; check: rule-based palette reviewer)
   --allow-unisolated  run Godot even where Linux namespaces are unavailable
 
@@ -63,6 +64,7 @@ export async function main(argv: string[]): Promise<number> {
         out: { type: "string" },
         "no-merge": { type: "boolean" },
         "record-fixes": { type: "boolean" },
+        "no-record-fixes": { type: "boolean" },
         fake: { type: "boolean" },
         "allow-unisolated": { type: "boolean" },
       },
@@ -109,7 +111,8 @@ export async function main(argv: string[]): Promise<number> {
         // T-54c: BP_REVIEWER=code-first swaps in the code-first verdict (real runs only).
         ...(values.fake ? {} : { judge: codeFirstJudge() }),
       },
-      { recordFixes: values["record-fixes"] },
+      // T-54b: every real run records verified fixes (the living debug log); --no-record-fixes turns it off.
+      { recordFixes: !values["no-record-fixes"] },
     );
   }
 

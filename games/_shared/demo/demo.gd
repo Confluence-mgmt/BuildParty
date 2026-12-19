@@ -45,7 +45,11 @@ var _held: Dictionary = {}
 var _shots: Array = []
 var _shot_paths: Array = []
 var _expect: Array = []
-var _state: Array = []  # per expectation: {done, ok, actual, detail, have, acc, base}
+var _state: Array = []  # per expectation: {done, ok, actual, detail, have, acc, base, err}
+## T-54b fix: a point check whose node is not there yet (a player that spawns a
+## few frames late, a node added on the first tick) keeps trying this long
+## after its t_ms before it fails. Range checks skip frames with no value.
+const GRACE_MS := 1000.0
 var _seq_times: Array[float] = []
 var _seq_images: Array[Image] = []
 var _started := false
@@ -96,7 +100,7 @@ func setup(d: Dictionary, tree: SceneTree, out: String, emit: Callable, grab: Ca
 	_shots.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.get("t_ms", 0)) < float(b.get("t_ms", 0)))
 	_expect = d.get("expect", [])
 	for e in _expect:
-		_state.append({"done": false, "ok": false, "actual": null, "detail": "", "have": false, "acc": null, "base": null})
+		_state.append({"done": false, "ok": false, "actual": null, "detail": "", "have": false, "acc": null, "base": null, "err": ""})
 	for i in SEQ_FRAMES:
 		_seq_times.append(duration_ms * float(i) / float(SEQ_FRAMES))
 
@@ -124,9 +128,8 @@ func start(player: Node, frame: int) -> void:
 	for i in _expect.size():
 		if bool(_expect[i].get("relative", false)):
 			var r := _read(_expect[i])
-			_state[i].base = r.get("value") if r.has("value") else null
-			if not r.has("value"):
-				_fail(i, "at 0 ms: %s" % r.get("error", "no value"))
+			# A subject that is not there yet takes its baseline when it first appears (see _value).
+			_state[i].base = _num(r.value) if r.has("value") else null
 	_emit.call({"event": "demo_start", "frame": frame, "inputs": _inputs.size(), "expect": _expect.size(), "duration_ms": duration_ms})
 
 
@@ -162,9 +165,12 @@ func _check(i: int, t_ms: float) -> void:
 			return
 		var r := _value(i)
 		if not r.has("value"):
+			if t_ms < float(e.t_ms) + GRACE_MS and t_ms < duration_ms:
+				st.err = str(r.get("error", "no value"))
+				return
 			_fail(i, "at %d ms: %s" % [int(e.t_ms), r.get("error", "no value")])
 			return
-		_judge(i, r.value, "at %d ms" % int(e.t_ms))
+		_judge(i, r.value, "at %d ms" % int(e.t_ms) if t_ms <= float(e.t_ms) + 20.0 else "at %d ms (first seen at %d ms)" % [int(e.t_ms), int(t_ms)])
 		return
 	var from := float(e.get("from_ms", 0))
 	var to := float(e.get("to_ms", duration_ms))
@@ -172,9 +178,15 @@ func _check(i: int, t_ms: float) -> void:
 		return
 	var r := _value(i)
 	if not r.has("value"):
-		_fail(i, "at %d ms: %s" % [int(t_ms), r.get("error", "no value")])
+		# Not there this frame (not spawned yet, or between respawns): skip it; judged on the frames that have it.
+		st.err = str(r.get("error", "no value"))
+		if t_ms >= to:
+			if st.have:
+				_judge(i, st.acc, "%s from %d to %d ms" % [str(e.get("reduce", "min")), int(from), int(to)])
+			else:
+				_fail(i, "from %d to %d ms: %s" % [int(from), int(to), st.err])
 		return
-	var v: Variant = r.value
+	var v: Variant = _num(r.value)
 	if not (v is float):
 		_fail(i, "min and max need a number, got %s" % _show(v))
 		return
@@ -197,10 +209,13 @@ func _value(i: int) -> Dictionary:
 	if not r.has("value"):
 		return r
 	if bool(e.get("relative", false)):
+		if _state[i].base == null:
+			_state[i].base = _num(r.value)
 		var base: Variant = _state[i].base
-		if not (r.value is float) or not (base is float):
+		var now: Variant = _num(r.value)
+		if not (now is float) or not (base is float):
 			return {"error": "relative checks need a number"}
-		return {"value": float(r.value) - float(base)}
+		return {"value": float(now) - float(base)}
 	return r
 
 
@@ -253,6 +268,11 @@ func _judge(i: int, actual: Variant, when: String) -> void:
 	var want: Variant = e.get("value")
 	var op := str(e.get("op", "eq"))
 	var a: Variant = actual
+	# T-54b fix: true/false and numbers compare as 1/0 (a worker writing "eq 1" for a flag means true).
+	if (want is float or want is int) and a is bool:
+		a = 1.0 if a else 0.0
+	elif want is bool and (a is float or a is int):
+		a = absf(float(a)) > 0.001
 	if (want is float or want is int) and a is String:
 		var m := RegEx.create_from_string("-?\\d+(\\.\\d+)?").search(a)
 		if m == null:
@@ -280,6 +300,11 @@ func _judge(i: int, actual: Variant, when: String) -> void:
 	st.ok = ok
 	st.actual = a
 	st.detail = "%s: %s%s %s %s" % [when, "change " if bool(e.get("relative", false)) else "", _show(a), op, _show(want)]
+
+
+## A flag counts as 1 or 0 wherever a number is needed (min, max, relative).
+func _num(v: Variant) -> Variant:
+	return (1.0 if v else 0.0) if v is bool else v
 
 
 func _fail(i: int, why: String) -> void:
@@ -328,7 +353,7 @@ func finish(t_ms: float) -> Dictionary:
 			if not e.has("t_ms") and st.have:
 				_judge(i, st.acc, "%s up to %d ms" % [str(e.get("reduce", "min")), int(t_ms)])
 			else:
-				_fail(i, "never checked: the demo ended at %d ms" % int(t_ms))
+				_fail(i, "never checked: the demo ended at %d ms%s" % [int(t_ms), (" (%s)" % st.err) if str(st.err) != "" else ""])
 	var results: Array = []
 	var passed := 0
 	for i in _expect.size():

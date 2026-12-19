@@ -6,7 +6,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { runGodot, sandboxMode, type SandboxMode } from "../../sandbox/src/run.ts";
+import { runGodot, sandboxMode, sandboxProbeDetail, type SandboxMode } from "../../sandbox/src/run.ts";
 import { log, OUTPUT_CAP, type SandboxOptions, type SandboxResult } from "./sandbox.ts";
 
 /** Exit code of a run whose sandbox could not be set up (as confine.sh and jail.sh exit). */
@@ -37,7 +37,8 @@ export function workerIsolation(env: NodeJS.ProcessEnv = process.env): WorkerIso
     // The launcher picks its mode once per process, from process.env; `env` can only turn it off.
     const mode = sandboxMode();
     if (mode !== "off") return { ok: true, mode };
-    return { ok: false, mode, why: "unprivileged user namespaces are not available here and there is no sandbox supervisor (BP_SANDBOX_SOCKET); BP_SANDBOX=off is the same" };
+    const probe = sandboxProbeDetail();
+    return { ok: false, mode, why: `unprivileged user namespaces are not available here and there is no sandbox supervisor (BP_SANDBOX_SOCKET); BP_SANDBOX=off is the same${probe ? `. The probe said: ${probe}` : ""}` };
   } catch (e) {
     return { ok: false, mode: "off", why: (e as Error).message };
   }

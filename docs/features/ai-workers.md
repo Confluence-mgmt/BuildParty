@@ -60,7 +60,13 @@ The real path, per task:
    fails the playtest gate with "your demo passes without your change". A
    mechanic demo that presses keys is also replayed with no input; equal
    results fail it. Both run before the reviewer (no spend), and the result
-   reaches the code-first verdict as evidence M1.
+   reaches the code-first verdict as evidence M1. **Since T-54e** the
+   party's real workers run with `demoEvidence`: a mutant failure, or a demo
+   that ran cleanly but failed its expectations, no longer rejects; it goes
+   to the reviewer marked "not proof", and its D lines can't meet a
+   criterion on their own. A demo that did not finish, rendered no frames,
+   or logged errors still rejects at playtest. Decision
+   [0054e](../decisions/0054e-infra-error-demo-evidence.md).
 6. **Evidence on the Board.** A finished task's record: `changes` (the
    worker's summary as plain sentences, no code or paths), `evidence`
    (`mode` real or dry, up to 6 demo frames copied to
@@ -112,7 +118,7 @@ words.
 | Mutant (base) replay | [GameLogicBench](https://arxiv.org/abs/2609.21562) (checkers validated against mutants) | Kept: a check must fail when the capability is removed. Changed: the "mutant" is the unchanged game, replayed with the task's own demo |
 | Hands-off replay | [PlayProof on AWS](https://builder.aws.com/content/3K9SDVqPllv4HmlKgVVupkP2x8N/the-lighthouse-that-wouldnt-turn-building-an-ai-game-studio-that-plays-its-own-games) (play twice, with controls and hands-off) | Kept. Changed: only for mechanic demos that press keys |
 | Demo first | [GameCraft-Bench](https://tongxuluo.github.io/gamecraft-bench-website) (agents submit replayable input traces); test-first practice | Kept: the replayable trace is written before the code |
-| Code decides, model judges the rest | PlayProof ("agents create, code decides"); [CodeMonkeys](https://arxiv.org/html/2501.14723v1) (deterministic selection) | Kept: the mutant check fails fast in code, before any reviewer spend |
+| Code decides, model judges the rest | PlayProof ("agents create, code decides"); [CodeMonkeys](https://arxiv.org/html/2501.14723v1) (deterministic selection) | Kept: the mutant check runs in code before any reviewer spend; since T-54e its failure is evidence for the reviewer, not a reject |
 | Small tasks | Rosebud and Astrocade practice (one small change per turn), research RS-5 | Changed: numeric caps (3 to 8 tasks, 4 files, 5 checks) from our batch data |
 | Real worker in a sandboxed child | Genex Loop (MIT, ProcessSandbox) and T-26c/T-26e | Kept: workers only in the jail; added a fixed environment allow list for the child |
 | Failure memory per party | OpenGame (living debug protocol), T-54b | Kept: notes carried across attempts; changed: one folder per party, outside every sandboxed folder |

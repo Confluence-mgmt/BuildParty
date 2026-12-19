@@ -48,7 +48,8 @@ export function realHarnessDeps(gameDir: string): HarnessDeps {
   if (!engine.playtester) throw new Error(`${engine.label} has no headless playtest, so its tasks can't pass the gates`);
   const gates = new GatePipeline(
     { build: checks, playtest: engine.playtester(checks), reviewer: new ClaudeReviewer(), judge: codeFirstJudge() },
-    { mutantCheck: true },
+    // T-54b fix: the worker's own demo is evidence for the reviewer, never a gate by itself.
+    { mutantCheck: true, demoEvidence: true },
   );
   return { lead: new ClaudeLead(), worker: new ClaudeWorker(), judge: new ClaudeJudge(), checks, gates, engine };
 }
