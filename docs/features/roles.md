@@ -33,7 +33,7 @@ loop readable.
   off, the plan names no role, or the role is unknown; `roleSetup()` loads
   the profile, its tool names and MCP servers. The harness logs
   `[lead] ... | role: x` and `[worker] role x`.
-- Asset tools: `assetServer(copyDir)` wraps T-52's tools
+- Asset tools: `assetServer(copyDir)` wraps (keyword search only, no Haiku re-rank, so no unmetered spend) T-52's tools
   (`server/assets/tools`) as an Agent SDK in-process MCP server
   (`mcp__assets__search|get|import`). The catalog opens lazily on first
   use; import writes only into the worker's copy, answers `res://` paths,

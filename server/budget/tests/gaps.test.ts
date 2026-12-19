@@ -78,6 +78,9 @@ const CLIENTS: Record<string, "spend-meter" | "meter-client" | "harness-result" 
   // T-54b: the worker's self-check tools (an in-process MCP server). It calls no
   // model; the tools run inside the worker's query, whose usage is claude.ts's.
   "server/harness/src/workertools.ts": "tool-server",
+  // T-53: the role profiles' asset tools (an in-process MCP server). Keyword
+  // search only (model: null), so it calls no model itself.
+  "server/harness/src/roles.ts": "tool-server",
 };
 
 function walk(dir: string, out: string[] = []): string[] {

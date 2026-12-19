@@ -3010,6 +3010,10 @@ the same 6 tasks, generic and `BP_ROLES=1`, about $10 to $15. Steps and the
 keep rule are in [roles](features/roles.md) "A/B". T-53 is fully done
 only when that result is recorded and losing profiles are deleted.
 
+- CI fix: the budget gap test lists `server/harness/src/roles.ts` as a tool
+  server; its asset search runs keyword-only (`model: null`), so it never
+  calls a model outside the harness result's metered cost.
+
 No spend: nothing paid ran, so no spend-log line.
 
 <!-- docs/progress/T-54.md -->

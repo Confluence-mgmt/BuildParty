@@ -61,8 +61,10 @@ export async function openWorkerAssetTools(): Promise<WorkerAssetTools> {
   // A variable specifier keeps the harness typecheck from pulling in
   // server/assets (whose node_modules the harness-test job does not install).
   const spec = new URL("../../assets/tools/index.ts", import.meta.url).href;
-  const m = (await import(spec)) as { openAssetTools: () => Promise<WorkerAssetTools> };
-  return m.openAssetTools();
+  const m = (await import(spec)) as { openAssetTools: (store?: undefined, o?: { model: null }) => Promise<WorkerAssetTools> };
+  // Keyword search only (model: null): a Haiku re-rank here would spend
+  // outside the harness result's cost, which is how worker spend is metered.
+  return m.openAssetTools(undefined, { model: null });
 }
 
 const text = (v: unknown, isError = false) => ({ content: [{ type: "text" as const, text: JSON.stringify(v, null, 1) }], ...(isError ? { isError: true } : {}) });
