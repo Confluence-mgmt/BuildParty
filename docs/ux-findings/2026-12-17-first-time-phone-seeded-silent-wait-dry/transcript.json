@@ -1,0 +1,185 @@
+{
+  "version": 1,
+  "scenario": "first-time-phone",
+  "title": "Fixture: first-time phone user",
+  "date": "2026-12-17T22:42:08.093Z",
+  "mode": "dry",
+  "target": "http://localhost:33345",
+  "content_level": "everyone",
+  "seeds": [
+    "silent-wait"
+  ],
+  "duration_s": 11,
+  "usage": {
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "cost_usd": 0
+  },
+  "actors": [
+    {
+      "as": "jordan",
+      "persona": "first-time-phone",
+      "name": "Jordan",
+      "device": "phone",
+      "outcome": "success",
+      "steps": 8,
+      "scores": {
+        "fun": 4,
+        "clarity": 4
+      }
+    }
+  ],
+  "steps": [
+    {
+      "actor": "jordan",
+      "n": 1,
+      "t": 0.409,
+      "url": "http://localhost:33345/",
+      "screenshot": "shots/jordan-001.jpg",
+      "thought": "\"Start a party\" looks like the way forward.",
+      "action": {
+        "type": "click",
+        "ref": 0
+      },
+      "did": "click button \"Start a party\"",
+      "ok": true,
+      "notes": [],
+      "unchanged_s": 0
+    },
+    {
+      "actor": "jordan",
+      "n": 2,
+      "t": 0.828,
+      "url": "http://localhost:33345/",
+      "screenshot": "",
+      "thought": "It wants something typed in \"Your name\".",
+      "action": {
+        "type": "type",
+        "ref": 2,
+        "text": "Jordan",
+        "submit": false
+      },
+      "did": "type \"Jordan\" into textbox \"Your name\"",
+      "ok": true,
+      "notes": [],
+      "unchanged_s": 0
+    },
+    {
+      "actor": "jordan",
+      "n": 3,
+      "t": 2.601,
+      "url": "http://localhost:33345/",
+      "screenshot": "",
+      "thought": "\"Start a party\" looks like the way forward.",
+      "action": {
+        "type": "click",
+        "ref": 0
+      },
+      "did": "click button \"Start a party\"",
+      "ok": true,
+      "notes": [],
+      "unchanged_s": 0
+    },
+    {
+      "actor": "jordan",
+      "n": 4,
+      "t": 4.382,
+      "url": "http://localhost:33345/",
+      "screenshot": "",
+      "thought": "\"Open my lobby\" looks like the way forward.",
+      "action": {
+        "type": "click",
+        "ref": 3
+      },
+      "did": "click button \"Open my lobby\"",
+      "ok": true,
+      "notes": [],
+      "unchanged_s": 2
+    },
+    {
+      "actor": "jordan",
+      "n": 5,
+      "t": 6.163,
+      "url": "http://localhost:33345/",
+      "screenshot": "shots/jordan-005.jpg",
+      "thought": "\"Open my lobby\" looks like the way forward.",
+      "action": {
+        "type": "click",
+        "ref": 3
+      },
+      "did": "click button \"Open my lobby\"",
+      "ok": true,
+      "notes": [],
+      "unchanged_s": 4
+    },
+    {
+      "actor": "jordan",
+      "n": 6,
+      "t": 7.932,
+      "url": "http://localhost:33345/",
+      "screenshot": "shots/jordan-006.jpg",
+      "thought": "Nothing's happening yet, I'll give it a moment.",
+      "action": {
+        "type": "wait",
+        "seconds": 5
+      },
+      "did": "wait 5 s",
+      "ok": true,
+      "notes": [
+        {
+          "kind": "slow_wait",
+          "text": "Waited 4 s after \"click button \"Open my lobby\"\", with no visible change and nothing saying it was working.",
+          "auto": true
+        }
+      ],
+      "unchanged_s": 5
+    },
+    {
+      "actor": "jordan",
+      "n": 7,
+      "t": 9.685,
+      "url": "http://localhost:33345/party/p1?name=Jordan&token=tok1abcdef",
+      "screenshot": "",
+      "thought": "Got the invite link, sending it to the gang.",
+      "action": {
+        "type": "share",
+        "text": "join my party http://localhost:33345/join/tok1abcdef"
+      },
+      "did": "send to the group chat: \"join my party http://localhost:33345/join/tok1abcdef\"",
+      "ok": true,
+      "notes": [],
+      "unchanged_s": 0
+    },
+    {
+      "actor": "jordan",
+      "n": 8,
+      "t": 11.437,
+      "url": "http://localhost:33345/party/p1?name=Jordan&token=tok1abcdef",
+      "screenshot": "shots/jordan-008.jpg",
+      "thought": "Made it, this is what I wanted.",
+      "action": {
+        "type": "done",
+        "outcome": "success"
+      },
+      "did": "stop: got what I came for",
+      "ok": true,
+      "notes": [
+        {
+          "kind": "delight",
+          "text": "I got where I wanted without help.",
+          "auto": false
+        }
+      ],
+      "unchanged_s": 2
+    }
+  ],
+  "chat": [
+    {
+      "from": "jordan",
+      "text": "join my party http://localhost:33345/join/tok1abcdef",
+      "t": 8.012
+    }
+  ]
+}

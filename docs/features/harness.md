@@ -28,6 +28,8 @@ reads what earlier attempts at the same task tried.
   `checks.ts` (Godot health check), `budget.ts` (USD and turn caps),
   `fake.ts` (no-model runs), `cli.ts` (`harness run`).
 - Prompts `server/harness/agents/{lead,gameplay-programmer,judge}/AGENT.md`.
+  T-53 adds specialist worker profiles (off by default, `BP_ROLES=1`):
+  [role profiles](roles.md), `roles.ts`.
   The lead writes criteria the input demo or screenshots can show. With the
   gates, the harness drops lead-added criteria about logs, printed lines,
   tests or code (`unseeableCriterion`: the gates' reviewer never sees

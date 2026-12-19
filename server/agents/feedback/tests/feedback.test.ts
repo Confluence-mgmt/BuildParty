@@ -13,7 +13,7 @@ import { FakeConsentClassifier } from "../../buddy/src/consent.ts";
 import { FakeProducerModel, RealizeSession, fakeHarness } from "../../producer/src/index.ts";
 import { CHANGE_QUESTION, FUN_QUESTION, funOf, isSkip, Playtest, type PlaytestDeps } from "../src/playtest.ts";
 import { LocalPreview } from "../src/preview.ts";
-import { builtinProposal, checkProposal, FakeSprintModel, keywords, proposeSprint, sprintPlan, type SprintInput } from "../src/sprint.ts";
+import { builtinProposal, checkProposal, FakeSprintModel, keywords, noteLine, proposeSprint, sprintPlan, type SprintInput } from "../src/sprint.ts";
 import { avgFun, FileFeedbackStore, MemoryFeedbackStore, type Note } from "../src/store.ts";
 import { commitOf, freeze, git, rollback } from "../src/versions.ts";
 
@@ -409,5 +409,142 @@ describe("the next sprint goes through the T-14 approval and into the harness qu
     assert.equal(harness.calls.length - firstRuns, proposal.tasks.length, "one harness run per sprint task");
     for (const id of ids) assert.equal(party.board.tasks.find((t) => t.id === id)?.status, "done", id);
     await assert.rejects(realize.nextSprint(plan), /newer plan revision/);
+  });
+});
+
+// ------------------------------------------------------------ UI-5: fun card tags, "Say more", save point labels
+
+describe("UI-5: the fun card and save points", () => {
+  const withTasks = (party: Party, tasks: { id: string; title: string; status: "todo" | "done" }[]) => {
+    party.board = {
+      ...party.board,
+      lanes: [{ id: "lane-world", name: "World", ownerId: "m2" }],
+      tasks: tasks.map((t) => ({ ...t, laneId: "lane-world", acceptance: ["it works"], agent: "worker" })),
+    };
+  };
+
+  it("tags from the fun card are stored on the note and count as feedback on their own", async () => {
+    const { pt, proposals } = setup();
+    await pt.start("m1");
+    await pt.end("m1");
+    await pt.submit("m1", 2, "", ["too-hard", "confusing"]);
+    await pt.submit("m2", undefined, "", ["more"]);
+    await pt.submit("m3", 4, "jump higher");
+    const notes = pt.history().versions[0].notes;
+    assert.deepEqual(notes.find((n) => n.memberId === "m1")?.tags, ["too-hard", "confusing"]);
+    assert.deepEqual(notes.find((n) => n.memberId === "m2")?.tags, ["more"]);
+    assert.equal(notes.find((n) => n.memberId === "m3")?.tags, undefined);
+    assert.equal(pt.stage, "proposed");
+    assert.equal(proposals.length, 1);
+  });
+
+  it("the sprint reads tags as words (built-in) and passes them to the model", async () => {
+    const notes: Note[] = [
+      { id: "v1-m1", version: 1, memberId: "m1", fun: 2, text: "", tags: ["too-hard"], at: 1 },
+      { id: "v1-m2", version: 1, memberId: "m2", fun: 2, text: "", tags: ["too-hard"], at: 1 },
+    ];
+    const input: SprintInput = { pitch: "p", version: 1, lanes: LANES, notes };
+    const p = builtinProposal(input);
+    assert.deepEqual(p.clusters[0].noteIds.sort(), ["v1-m1", "v1-m2"], "two 'too hard' notes cluster");
+    assert.equal(noteLine(notes[0]), '{"id":"v1-m1","fun":2,"change":"","tags":["too hard"]}', "the model sees the tags in plain words");
+    assert.equal(noteLine({ ...notes[0], tags: undefined }), '{"id":"v1-m1","fun":2,"change":""}');
+  });
+
+  it("'Say more' keeps the score and tags and hands over to the buddy's next question", async () => {
+    const consent = new FakeConsentClassifier({});
+    const { pt, party } = setup({ consent });
+    await pt.start("m1");
+    await pt.end("m1");
+    const r = await pt.submit("m1", 3, "", ["too-easy"], true);
+    assert.ok(r.ok, r.note);
+    assert.equal(party.last("m1"), CHANGE_QUESTION, "the buddy asks the next question in chat");
+    assert.deepEqual(pt.history().versions[0].notes.map((n) => [n.fun, n.tags, n.text]), [[3, ["too-easy"], ""]], "score and tags kept; the words come from chat");
+    await pt.hear("m1", "add a second level");
+    await pt.hear("m1", "yes");
+    const n = pt.history().versions[0].notes[0];
+    assert.deepEqual([n.fun, n.text, n.tags], [3, "add a second level", ["too-easy"]]);
+  });
+
+  it("each version says who froze it and what changed since the last one", async () => {
+    const { pt, party, gameDir } = setup();
+    withTasks(party, [
+      { id: "t1", title: "Jumps higher", status: "done" },
+      { id: "t2", title: "Glowing caves", status: "done" },
+      { id: "t3", title: "Boss fight", status: "todo" },
+    ]);
+    await pt.start("m1");
+    await pt.end("m1");
+    for (const m of ["m1", "m2", "m3"]) await pt.submit(m, 3, "");
+    withTasks(party, [
+      { id: "t1", title: "Jumps higher", status: "done" },
+      { id: "t2", title: "Glowing caves", status: "done" },
+      { id: "t3", title: "Boss fight", status: "done" },
+    ]);
+    write(gameDir, "project.godot", "v2");
+    await pt.start("m1");
+    const vs = pt.versions();
+    assert.deepEqual(vs.map((v) => [v.n, v.by, v.what]), [
+      [1, "m1", "Jumps higher, Glowing caves"],
+      [2, "m1", "Boss fight"],
+    ]);
+  });
+
+  it("a rewind keeps every note and runs no model (the 'free and keeps notes' line is true)", async () => {
+    const model = new FakeSprintModel();
+    const { pt, gameDir } = setup({ sprintModel: model });
+    await pt.start("m1");
+    await pt.end("m1");
+    for (const m of ["m1", "m2", "m3"]) await pt.submit(m, 3, "note");
+    write(gameDir, "project.godot", "v2");
+    await pt.start("m1");
+    await pt.end("m1");
+    for (const m of ["m1", "m2", "m3"]) await pt.submit(m, 5, "more");
+    const calls = model.calls.length;
+    const before = JSON.stringify(pt.history().versions.map((v) => v.notes));
+    assert.ok(pt.rollback("m1", 1).ok);
+    assert.equal(JSON.stringify(pt.history().versions.map((v) => v.notes)), before, "notes untouched");
+    assert.equal(model.calls.length, calls, "no model call");
+  });
+
+  it("'Say more' keeps the score and tags when time runs out before the chat answer", async () => {
+    const { pt, party, tick } = setup();
+    await pt.start("m1");
+    await pt.end("m1");
+    await pt.submit("m1", 2, "", ["too-hard"], true);
+    for (const m of ["m2", "m3"]) await pt.submit(m, 4, "");
+    tick(61_000);
+    await pt.tick();
+    const n = pt.history().versions[0].notes.find((x) => x.memberId === "m1");
+    assert.deepEqual([n?.fun, n?.tags, n?.text], [2, ["too-hard"], ""]);
+    assert.equal(party.said.filter((x) => x.memberId === "m1" && x.text === CHANGE_QUESTION).length, 1);
+  });
+
+  it("a refused 'Say more' during play leaves no score or tags behind", async () => {
+    const { pt } = setup();
+    await pt.start("m1");
+    const r = await pt.submit("m2", 3, "", ["confusing"], true);
+    assert.equal(r.ok, false);
+    await pt.end("m1");
+    await pt.hear("m2", "3");
+    await pt.hear("m2", "skip");
+    assert.equal(pt.history().versions[0].notes.find((x) => x.memberId === "m2")?.tags, undefined, "the refused more left no tags");
+  });
+
+  it("tags sent with the form during play are kept on the note", async () => {
+    const { pt } = setup();
+    await pt.start("m1");
+    await pt.submit("m2", 4, "", ["more"]);
+    assert.deepEqual(pt.history().versions[0].notes.find((x) => x.memberId === "m2")?.tags, ["more"]);
+  });
+
+  it("'Say more' while the buddy waits for the OK to share is refused (the typed note is kept)", async () => {
+    const { pt } = setup();
+    await pt.start("m1");
+    await pt.end("m1");
+    await pt.hear("m1", "4");
+    await pt.hear("m1", "more coins");
+    const r = await pt.submit("m1", 4, "", [], true);
+    assert.equal(r.ok, false);
+    assert.match(r.note!, /OK to share/);
   });
 });

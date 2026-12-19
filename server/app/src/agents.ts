@@ -705,7 +705,7 @@ export class PartyAgents implements BuddyGateway {
       }
       case "playtest": {
         if (!this.playtest) return tell("warn", "There is no playtest right now.", "not-allowed");
-        const r = await this.playtest.submit(memberId, msg.fun, msg.note);
+        const r = await this.playtest.submit(memberId, msg.fun, msg.note, msg.tags, msg.more);
         if (!r.ok) tell("warn", r.note ?? "That did not count.", "not-allowed");
         break;
       }

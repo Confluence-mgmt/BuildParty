@@ -1,0 +1,202 @@
+{
+  "version": 1,
+  "scenario": "host-and-friends",
+  "title": "Fixture: a host and a friend",
+  "date": "2026-12-17T22:42:14.385Z",
+  "mode": "dry",
+  "target": "http://localhost:33345",
+  "content_level": "everyone",
+  "seeds": [
+    "broken-invite"
+  ],
+  "duration_s": 6,
+  "usage": {
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "cost_usd": 0
+  },
+  "actors": [
+    {
+      "as": "host",
+      "persona": "party-host",
+      "name": "Priya",
+      "device": "desktop",
+      "outcome": "success",
+      "steps": 6,
+      "scores": {
+        "fun": 4,
+        "clarity": 4
+      }
+    },
+    {
+      "as": "ben",
+      "persona": "party-friend",
+      "name": "Ben",
+      "device": "phone",
+      "outcome": "gave_up",
+      "steps": 2,
+      "scores": {
+        "fun": 1,
+        "clarity": 1
+      }
+    }
+  ],
+  "steps": [
+    {
+      "actor": "host",
+      "n": 1,
+      "t": 0.378,
+      "url": "http://localhost:33345/",
+      "screenshot": "shots/host-001.jpg",
+      "thought": "\"Start a party\" looks like the way forward.",
+      "action": {
+        "type": "click",
+        "ref": 0
+      },
+      "did": "click button \"Start a party\"",
+      "ok": true,
+      "notes": [],
+      "unchanged_s": 0
+    },
+    {
+      "actor": "host",
+      "n": 2,
+      "t": 0.743,
+      "url": "http://localhost:33345/",
+      "screenshot": "",
+      "thought": "It wants something typed in \"Your name\".",
+      "action": {
+        "type": "type",
+        "ref": 2,
+        "text": "Priya",
+        "submit": false
+      },
+      "did": "type \"Priya\" into textbox \"Your name\"",
+      "ok": true,
+      "notes": [],
+      "unchanged_s": 0
+    },
+    {
+      "actor": "host",
+      "n": 3,
+      "t": 2.484,
+      "url": "http://localhost:33345/",
+      "screenshot": "",
+      "thought": "\"Start a party\" looks like the way forward.",
+      "action": {
+        "type": "click",
+        "ref": 0
+      },
+      "did": "click button \"Start a party\"",
+      "ok": true,
+      "notes": [],
+      "unchanged_s": 0
+    },
+    {
+      "actor": "host",
+      "n": 4,
+      "t": 2.78,
+      "url": "http://localhost:33345/",
+      "screenshot": "",
+      "thought": "\"Open my lobby\" looks like the way forward.",
+      "action": {
+        "type": "click",
+        "ref": 3
+      },
+      "did": "click button \"Open my lobby\"",
+      "ok": true,
+      "notes": [],
+      "unchanged_s": 2
+    },
+    {
+      "actor": "ben",
+      "n": 1,
+      "t": 3.364,
+      "url": "about:blank",
+      "screenshot": "shots/ben-001.jpg",
+      "thought": "My friend sent a link, opening it.",
+      "action": {
+        "type": "open_link",
+        "url": "http://localhost:33345/join/tok2abcdef"
+      },
+      "did": "open the link http://localhost:33345/join/tok2abcdef from the group chat",
+      "ok": true,
+      "notes": [],
+      "unchanged_s": 0
+    },
+    {
+      "actor": "host",
+      "n": 5,
+      "t": 4.476,
+      "url": "http://localhost:33345/party/p2?name=Priya&token=tok2abcdef",
+      "screenshot": "shots/host-005.jpg",
+      "thought": "Got the invite link, sending it to the gang.",
+      "action": {
+        "type": "share",
+        "text": "join my party http://localhost:33345/join/tok2abcdef"
+      },
+      "did": "send to the group chat: \"join my party http://localhost:33345/join/tok2abcdef\"",
+      "ok": true,
+      "notes": [],
+      "unchanged_s": 0
+    },
+    {
+      "actor": "ben",
+      "n": 2,
+      "t": 5.093,
+      "url": "http://localhost:33345/join/tok2abcdef",
+      "screenshot": "shots/ben-002.jpg",
+      "thought": "I don't see anything like \"Join\" or \"Join the party\" or \"Let's go\" or \"Next\" or \"Continue\". I'm stuck.",
+      "action": {
+        "type": "done",
+        "outcome": "gave_up"
+      },
+      "did": "stop: give up",
+      "ok": true,
+      "notes": [
+        {
+          "kind": "missing",
+          "text": "I expected a button like \"Join\" or \"Join the party\" or \"Let's go\" or \"Next\" or \"Continue\" and there isn't one I can see.",
+          "auto": false
+        },
+        {
+          "kind": "dead_end",
+          "text": "Nothing on this screen moves me forward (0 things to tap, none fit).",
+          "auto": false
+        }
+      ],
+      "unchanged_s": 0
+    },
+    {
+      "actor": "host",
+      "n": 6,
+      "t": 6.18,
+      "url": "http://localhost:33345/party/p2?name=Priya&token=tok2abcdef",
+      "screenshot": "shots/host-006.jpg",
+      "thought": "Made it, this is what I wanted.",
+      "action": {
+        "type": "done",
+        "outcome": "success"
+      },
+      "did": "stop: got what I came for",
+      "ok": true,
+      "notes": [
+        {
+          "kind": "delight",
+          "text": "I got where I wanted without help.",
+          "auto": false
+        }
+      ],
+      "unchanged_s": 2
+    }
+  ],
+  "chat": [
+    {
+      "from": "host",
+      "text": "join my party http://localhost:33345/join/tok2abcdef",
+      "t": 2.811
+    }
+  ]
+}

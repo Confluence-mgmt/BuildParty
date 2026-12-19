@@ -44,6 +44,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [Lobby, invite and buddy chat](features/lobby-and-chat.md)
 - [Observability](features/observability.md)
 - [Party](features/party.md)
+- [Persona playtests](features/persona-playtests.md)
 - [Persistence](features/persistence.md)
 - [Plan approval and build lanes](features/plan-and-build.md)
 - [Playtest](features/playtest.md)
@@ -51,6 +52,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [Remix](features/remix.md)
 - [Roblox agents, review and publishing](features/roblox-agents.md)
 - [Roblox starter kits](features/roblox-kits.md)
+- [Role profiles (specialist workers)](features/roles.md)
 - [Safety](features/safety.md)
 - [Steam and desktop builds](features/steam.md)
 - [UI: design system and Party Room shell](features/ui.md)
@@ -63,9 +65,11 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [tasks/README.md](tasks/README.md): every task file
 - [decisions/README.md](decisions/README.md): every decision
 - [debug-log.md](debug-log.md): error signatures and fixes (debugger loop)
+- [ux-findings/README.md](ux-findings/README.md): persona playtest reports (T-55)
 
 ## Reference
 
+- [research/reliability-best-practices.md](research/reliability-best-practices.md): how AI game agents get reliable results; 8 ranked gate and harness changes (T-91)
 - [protocol.md](protocol.md): party protocol, generated from `packages/protocol`
 - [deploy.md](deploy.md): the Docker image, compose and Fly
 - [ops/backup.md](ops/backup.md): backups and restore

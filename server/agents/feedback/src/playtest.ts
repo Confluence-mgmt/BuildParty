@@ -26,6 +26,8 @@ interface Answer {
   step: Step;
   fun?: number;
   note?: string;
+  /** UI-5: the fun card's tags. */
+  tags?: string[];
   simpler: boolean;
 }
 
@@ -126,10 +128,16 @@ export class Playtest {
     try {
       const h = this.d.store.load();
       const n = Math.max(0, ...h.versions.map((v) => v.n)) + 1;
+      // UI-5: save points say what changed (Board tasks done since the last version) and who froze it.
+      const tasks = this.d.board().tasks ?? [];
+      const done = tasks.filter((t) => t.status === "done").map((t) => t.id);
+      const before = new Set(h.versions.at(-1)?.done ?? []);
+      const fresh = tasks.filter((t) => t.status === "done" && !before.has(t.id)).map((t) => t.title);
+      const what = fresh.length ? `${fresh.slice(0, 3).join(", ")}${fresh.length > 3 ? ` and ${fresh.length - 3} more` : ""}`.slice(0, 200) : undefined;
       const frozen = freeze(this.d.gameDir, n, `Version ${n}: playtest`);
       const buildId = `${this.d.slug}-v${n}-${frozen.commit.slice(0, 10)}`;
       const { playUrl } = await this.d.preview.deploy({ gameDir: this.d.gameDir, slug: this.d.slug, version: n, buildId });
-      h.versions.push({ n, tag: frozen.tag, commit: frozen.commit, buildId, playUrl, at: this.now(), notes: [] });
+      h.versions.push({ n, tag: frozen.tag, commit: frozen.commit, buildId, playUrl, at: this.now(), notes: [], by: actorId, done, ...(what ? { what } : {}) });
       h.current = n;
       this.d.store.save(h);
       this.version = n;
@@ -173,7 +181,7 @@ export class Playtest {
       if (!m.connected) continue;
       const a = this.answers.get(m.id);
       if (a?.step === "done") continue;
-      this.answers.set(m.id, { step: "fun", simpler: false, ...(a?.fun ? { fun: a.fun } : {}) });
+      this.answers.set(m.id, { step: "fun", simpler: false, ...(a?.fun ? { fun: a.fun } : {}), ...(a?.tags ? { tags: a.tags } : {}) });
       void this.d.say(m.id, `Time's up! Quick feedback for version ${this.version}. ${FUN_QUESTION}`);
     }
     this.changed();
@@ -242,16 +250,43 @@ export class Playtest {
     }
   }
 
-  /** The client's feedback form ({fun, note}): the member typed and sent it themselves, so it is shared as is. */
-  async submit(memberId: string, fun?: number, note?: string): Promise<Reply> {
+  /**
+   * The client's feedback form ({fun, note}, UI-5: tags): the member typed and sent it themselves, so it is shared as is.
+   * UI-5 "Say more": keep the score and tags, and the buddy asks "One thing to change?" in chat instead.
+   */
+  async submit(memberId: string, fun?: number, note?: string, tags?: string[], more = false): Promise<Reply> {
     if (this.stage !== "playing" && this.stage !== "feedback") return { ok: false, note: "There is no playtest to give feedback on right now." };
     if (!this.d.board().members.some((m) => m.id === memberId)) return { ok: false, note: "Only party members give feedback." };
     const a = this.answers.get(memberId) ?? { step: "fun" as Step, simpler: false };
     if (a.step === "done") return { ok: false, note: "Your feedback for this version is already in." };
+    // Checked before anything changes, so a refusal leaves the answer as it was.
+    if (more && this.stage !== "feedback") return { ok: false, note: "Play first; your buddy asks once play time is up." };
+    if (more && a.step === "share") return { ok: false, note: "Your buddy is waiting for your OK to share your note: answer in chat." };
     if (fun !== undefined) a.fun = fun;
+    if (tags?.length) a.tags = [...new Set(tags)].slice(0, 4);
     this.answers.set(memberId, a);
+    if (more) {
+      a.step = "note";
+      a.simpler = false;
+      // Kept now, so the score and tags count even if time runs out before the chat answer (the note replaces it).
+      this.provisional(memberId, a);
+      await this.d.say(memberId, CHANGE_QUESTION);
+      this.changed();
+      return { ok: true };
+    }
     await this.record(memberId, a, (note ?? "").trim().slice(0, 500), "Thanks! Your feedback is in.");
     return { ok: true };
+  }
+
+  /** UI-5 "Say more": the score and tags as a note with no words yet; record() replaces it. */
+  private provisional(memberId: string, a: Answer): void {
+    const n = this.version!;
+    const h = this.d.store.load();
+    const v = h.versions.find((x) => x.n === n);
+    if (!v) return;
+    const note: Note = { id: `v${n}-${memberId}`, version: n, memberId, text: "", at: this.now(), ...(a.fun ? { fun: a.fun } : {}), ...(a.tags?.length ? { tags: a.tags } : {}) };
+    v.notes = [...v.notes.filter((x) => x.memberId !== memberId), note];
+    this.d.store.save(h);
   }
 
   private async record(memberId: string, a: Answer, text: string, thanks: string): Promise<void> {
@@ -261,7 +296,7 @@ export class Playtest {
     const h = this.d.store.load();
     const v = h.versions.find((x) => x.n === n);
     if (v) {
-      const note: Note = { id: `v${n}-${memberId}`, version: n, memberId, text, at: this.now(), ...(a.fun ? { fun: a.fun } : {}) };
+      const note: Note = { id: `v${n}-${memberId}`, version: n, memberId, text, at: this.now(), ...(a.fun ? { fun: a.fun } : {}), ...(a.tags?.length ? { tags: a.tags } : {}) };
       v.notes = [...v.notes.filter((x) => x.memberId !== memberId), note];
       this.d.store.save(h);
     }
@@ -285,7 +320,7 @@ export class Playtest {
     for (const a of this.answers.values()) if (a.step !== "done") a.step = "done";
     this.changed();
     const v = this.d.store.load().versions.find((x) => x.n === this.version);
-    const notes = (v?.notes ?? []).filter((n) => n.fun !== undefined || n.text);
+    const notes = (v?.notes ?? []).filter((n) => n.fun !== undefined || n.text || n.tags?.length);
     if (!notes.length) {
       this.stage = "failed";
       this.detail = "No feedback came in, so there is no next sprint to plan. Start another playtest any time.";
@@ -358,7 +393,12 @@ export class Playtest {
     const h = this.d.store.load();
     return h.versions.slice(-100).map((v) => {
       const avg = avgFun(v);
-      return { n: v.n, tag: v.tag.slice(0, 64), buildId: v.buildId.slice(0, 64), playUrl: v.playUrl.slice(0, 2048), at: v.at, notes: v.notes.length, current: h.current === v.n, ...(avg !== undefined ? { avgFun: avg } : {}) };
+      return {
+        n: v.n, tag: v.tag.slice(0, 64), buildId: v.buildId.slice(0, 64), playUrl: v.playUrl.slice(0, 2048), at: v.at, notes: v.notes.length, current: h.current === v.n,
+        ...(avg !== undefined ? { avgFun: avg } : {}),
+        ...(v.by ? { by: v.by.slice(0, 64) } : {}),
+        ...(v.what ? { what: v.what.slice(0, 200) } : {}),
+      };
     });
   }
 

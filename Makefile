@@ -312,6 +312,35 @@ web-test: packages-test
 	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
 	cd app/web && npx playwright test
 
+# T-55 persona playtests, dry ($0): the persona driver on a scripted page with
+# mocked models (visible-only actions, refusals, wait and content detectors,
+# push-to-talk, concurrent host and friend), the report from a fixture
+# transcript, config validation, the spend stop, and the dry calibration
+# (3 seeded UX bugs, at least 2 found). Needs Playwright's Chromium. Runs as
+# its own CI job `persona` (not in `make test`, which is long enough).
+.PHONY: persona-test
+persona-test:
+	cd tools/persona-playtest && npm ci --no-audit --no-fund --loglevel=error
+	cd tools/persona-playtest && npm run typecheck && npx tsx src/cli.ts validate
+	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd tools/persona-playtest && npx playwright install --with-deps chromium >/dev/null; fi
+	cd tools/persona-playtest && npm test
+
+# T-55 live persona playtest (paid, about $5 to $10 a run; manual only, also
+# the persona-playtest workflow). Claude personas drive real browsers on the
+# stack at TARGET (default the compose app on http://localhost:2567).
+#   make persona-playtest SCENARIO=first-time-phone|host-and-friends|kid-everyone
+#   make persona-playtest SCENARIO=calibrate     the 3 seeded bugs, one run each
+#   make persona-playtest SCENARIO=<id> DRY=1    the free heuristic stand-in
+# Refuses without ANTHROPIC_API_KEY, and when docs/spend-log.md is within one
+# run's cap of the $180 stop. Reports land in docs/ux-findings/.
+.PHONY: persona-playtest
+persona-playtest:
+	@test -n "$(SCENARIO)" || { echo "usage: make persona-playtest SCENARIO=<id>|calibrate [TARGET=http://localhost:2567] [DRY=1]"; exit 2; }
+	test -d tools/persona-playtest/node_modules || (cd tools/persona-playtest && npm ci --no-audit --no-fund --loglevel=error)
+	cd tools/persona-playtest && PERSONA_LIVE=$(if $(DRY),0,1) npx tsx src/cli.ts \
+	  $(if $(filter calibrate,$(SCENARIO)),calibrate,run --scenario $(SCENARIO)) \
+	  --target $(or $(TARGET),http://localhost:2567) $(if $(DRY),,--live)
+
 # T-27 accounts (server/auth): passkeys with a software authenticator, cookie
 # sessions, CSRF, guest claim (with a race), isAdmin from config only, Discord
 # against a mocked OAuth server (skipped without its credentials).

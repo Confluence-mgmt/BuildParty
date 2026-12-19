@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "scenario": "first-time-phone",
+  "date": "2026-12-17T22:41:56.560Z",
+  "mode": "dry",
+  "report": "2026-12-17-first-time-phone-seeded-hidden-primary-button-dry.md",
+  "cost_usd": 0,
+  "duration_s": 2,
+  "scores": [
+    {
+      "actor": "jordan",
+      "persona": "first-time-phone",
+      "outcome": "gave_up",
+      "fun": 1,
+      "clarity": 1
+    }
+  ],
+  "findings": [
+    {
+      "id": "F-01",
+      "severity": "high",
+      "kind": "missing",
+      "title": "Missing on /: I expected a button like \"Start a party\" or \"Open my lobby\" or \"Start\" or \"Next\" or \"Cont…",
+      "actor": "jordan",
+      "persona": "first-time-phone",
+      "step": 1,
+      "url": "http://localhost:33345/",
+      "screen": "shots/jordan-001.jpg",
+      "quote": "I expected a button like \"Start a party\" or \"Open my lobby\" or \"Start\" or \"Next\" or \"Continue\" or \"Skip\" and there isn't one I can see. (thinking: \"I don't see anything like \"Start a party\" or \"Open my lobby\" or \"Start\" or \"Next\" or \"Continue\" or \"Skip\".\")",
+      "repro": [
+        "As first-time-phone on a phone, open http://localhost:33345/",
+        "See: /"
+      ],
+      "fix": "Add the control or information this persona expected here, or point to where it lives.",
+      "count": 1,
+      "auto": false
+    },
+    {
+      "id": "F-02",
+      "severity": "high",
+      "kind": "dead_end",
+      "title": "Dead end on /: Nothing on this screen moves me forward (1 things to tap, none fit).",
+      "actor": "jordan",
+      "persona": "first-time-phone",
+      "step": 1,
+      "url": "http://localhost:33345/",
+      "screen": "shots/jordan-001.jpg",
+      "quote": "Nothing on this screen moves me forward (1 things to tap, none fit). (thinking: \"I don't see anything like \"Start a party\" or \"Open my lobby\" or \"Start\" or \"Next\" or \"Continue\" or \"Skip\".\")",
+      "repro": [
+        "As first-time-phone on a phone, open http://localhost:33345/",
+        "See: /"
+      ],
+      "fix": "Give this screen a clear way forward (a primary button or a link back), and say what went wrong in plain words.",
+      "count": 1,
+      "auto": false
+    }
+  ],
+  "delight": [],
+  "tasks": [
+    {
+      "title": "Fix missing on / (first-time-phone)",
+      "severity": "high",
+      "finding": "F-01",
+      "acceptance": "Re-run scenario first-time-phone: F-01 (\"Missing on /: I expected a button like \"Start a party\" or \"Open my lo…\") no longer appears, and a Playwright check covers the fixed screen."
+    },
+    {
+      "title": "Fix dead end on / (first-time-phone)",
+      "severity": "high",
+      "finding": "F-02",
+      "acceptance": "Re-run scenario first-time-phone: F-02 (\"Dead end on /: Nothing on this screen moves me forward (1 things to t…\") no longer appears, and a Playwright check covers the fixed screen."
+    }
+  ],
+  "calibration": {
+    "seeds": [
+      "hidden-primary-button"
+    ],
+    "found": [
+      "hidden-primary-button"
+    ],
+    "missed": [],
+    "passed": true
+  }
+}

@@ -41,6 +41,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0026c-game-isolation.md](0026c-game-isolation.md): 0026c: party game code runs in its own uid and namespaces
 - [0026d-build-origin.md](0026d-build-origin.md): 0026d: the server owns the export preset; party builds never run on the app origin
 - [0026e-harness-sandbox.md](0026e-harness-sandbox.md): 0026e: the studio harness's worker tool processes see only their workspace
+- [0026f-world-models.md](0026f-world-models.md): 0026f: licensed 3D models run in live party worlds, checked before Godot sees them
 - [0026g-sandbox-env-network.md](0026g-sandbox-env-network.md): 0026g: the jail's root steps never see a run's env; game servers open no connections
 - [0027-m4-keep-share-remix.md](0027-m4-keep-share-remix.md): Decision: M4 identity, game storage and sharing (made by orchestrator, reversible)
 - [0028-game-store.md](0028-game-store.md): 0028: game store, builds and export (T-28)
@@ -76,14 +77,17 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0052-asset-licences.md](0052-asset-licences.md): 0052: asset licence classes and the library-first catalog
 - [0052b-licence-enforcement.md](0052b-licence-enforcement.md): 0052b: licence classes enforced at publish and remix; bring your own is private only
 - [0052c-models-and-hash-bound-licences.md](0052c-models-and-hash-bound-licences.md): 0052c: 3D models get a licence by hash; uploads are refused by hash anywhere
+- [0053-role-profiles.md](0053-role-profiles.md): 0053: specialist role profiles ship off, and stay only if they win a live A/B
 - [0054-worker-eval.md](0054-worker-eval.md): 0054: measure workers with hidden verifiers before fixing them
 - [0054b-worker-eyes.md](0054b-worker-eyes.md): 0054b: the worker runs and watches its own change; repair, not restart
 - [0054c-code-first-reviewer.md](0054c-code-first-reviewer.md): 0054c: code decides first, the reviewer judges per criterion
 - [0054e-infra-error-demo-evidence.md](0054e-infra-error-demo-evidence.md): 0054e: infra_error never counts against a worker; a demo is evidence, not a gate
+- [0055-persona-playtests.md](0055-persona-playtests.md): 0055: persona playtests see only the screen, and findings are made by code first
 - [0061-ui-design-system.md](0061-ui-design-system.md): 0061: design system and the Party Room shell
 - [0061b-room-codes-and-quick-replies.md](0061b-room-codes-and-quick-replies.md): 0061b: room codes and buddy quick replies
 - [0061d-ready-check.md](0061d-ready-check.md): 0061d: the plan ready-check (I'm in, Lock it in)
 - [0061f-landing-gallery.md](0061f-landing-gallery.md): 0061f: landing, gallery shelves, "% loved" and "friends played"
+- [0065-play-stage-save-points.md](0065-play-stage-save-points.md): 0065: play-first stage, save points and world toasts (UI-5)
 - [0092-wrong-change-set.md](0092-wrong-change-set.md): 0092: the wrong-change eval set: verifier-labelled, worker-style, replayed through T-93
 - [0093-gates-replay.md](0093-gates-replay.md): 0093: gate changes are measured by a $0 replay on stored attempts
 - [0095-plan-contracts.md](0095-plan-contracts.md): 0095: the gate checks what the plan promised (contracts), not what the worker claims

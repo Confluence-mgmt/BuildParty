@@ -55,7 +55,7 @@ def gate(needs: dict, flags: dict[str, str]) -> subprocess.CompletedProcess:
 
 
 # Always run (never skippable), but still wait for the cheap jobs.
-OTHER_JOBS = ("test", "roblox", "desktop-export", "worker-eval")
+OTHER_JOBS = ("test", "persona", "roblox", "desktop-export", "worker-eval")
 ALL_JOBS = ("docs", "lint", "games") + OTHER_JOBS + GAME_JOBS + HEAVY_JOBS
 
 

@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "scenario": "first-time-phone",
+  "title": "Fixture: first-time phone user",
+  "date": "2026-12-17T22:41:56.560Z",
+  "mode": "dry",
+  "target": "http://localhost:33345",
+  "content_level": "everyone",
+  "seeds": [
+    "hidden-primary-button"
+  ],
+  "duration_s": 2,
+  "usage": {
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "cost_usd": 0
+  },
+  "actors": [
+    {
+      "as": "jordan",
+      "persona": "first-time-phone",
+      "name": "Jordan",
+      "device": "phone",
+      "outcome": "gave_up",
+      "steps": 1,
+      "scores": {
+        "fun": 1,
+        "clarity": 1
+      }
+    }
+  ],
+  "steps": [
+    {
+      "actor": "jordan",
+      "n": 1,
+      "t": 1.825,
+      "url": "http://localhost:33345/",
+      "screenshot": "shots/jordan-001.jpg",
+      "thought": "I don't see anything like \"Start a party\" or \"Open my lobby\" or \"Start\" or \"Next\" or \"Continue\" or \"Skip\". I'm stuck.",
+      "action": {
+        "type": "done",
+        "outcome": "gave_up"
+      },
+      "did": "stop: give up",
+      "ok": true,
+      "notes": [
+        {
+          "kind": "missing",
+          "text": "I expected a button like \"Start a party\" or \"Open my lobby\" or \"Start\" or \"Next\" or \"Continue\" or \"Skip\" and there isn't one I can see.",
+          "auto": false
+        },
+        {
+          "kind": "dead_end",
+          "text": "Nothing on this screen moves me forward (1 things to tap, none fit).",
+          "auto": false
+        }
+      ],
+      "unchanged_s": 0
+    }
+  ],
+  "chat": []
+}
