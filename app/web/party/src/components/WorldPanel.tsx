@@ -1,6 +1,7 @@
-import { useId, useRef, useState } from "react";
+import { useId, useRef } from "react";
 import { PROTOCOL_VERSION, type ClientMessage, type PartyGame } from "@buildparty/protocol";
 import { openWorld, sameWorldLink, worldLink } from "../lib/world";
+import { usePlay } from "./play/PlayContext";
 
 type Send = (msg: ClientMessage) => void;
 
@@ -18,7 +19,8 @@ const STATUS_TEXT: Record<PartyGame["status"], string> = {
 export function WorldPanel({ game, send, who }: { game?: PartyGame; send: Send; who?: { id: string; name?: string } }) {
   const id = useId();
   // T-21: "Play here" runs the world inside the party page, so a call-out opens the sheet right over it.
-  const [here, setHere] = useState(false);
+  // UI-5: it plays on the Stage, full-bleed with the HUD (components/play/PlayView).
+  const play = usePlay();
   const running = game?.status === "running";
   const starting = game?.status === "starting";
   // T-24e: the link keeps its first ticket while only the ticket changes (two-minute tickets
@@ -29,7 +31,7 @@ export function WorldPanel({ game, send, who }: { game?: PartyGame; send: Send; 
   return (
     <section aria-labelledby={id} className="section game-world">
       <h2 id={id}>Game world</h2>
-      <p className="world-status" aria-live="polite">
+      <p className="world-status" data-testid="world-status" aria-live="polite">
         {game ? STATUS_TEXT[game.status] : "No world yet."}
         {game && game.players > 0 && ` ${game.players} playing.`}
         {game?.status === "crashed" && game.error && <span className="world-error"> {game.error}</span>}
@@ -38,6 +40,7 @@ export function WorldPanel({ game, send, who }: { game?: PartyGame; send: Send; 
         <div className="row">
           <a
             className="button"
+            data-testid="world-join"
             // T-26d: the current link (fresh ticket): a tab opened without the script (middle-click, a
             // blocked popup) has no opener to ask for fresh tickets, so it must start with a live one.
             href={next}
@@ -50,25 +53,16 @@ export function WorldPanel({ game, send, who }: { game?: PartyGame; send: Send; 
           >
             Join world
           </a>
-          <button type="button" className="secondary" onClick={() => setHere(true)}>
+          <button type="button" className="secondary" data-testid="world-play-here" onClick={play.playWorld}>
             Play here
           </button>
         </div>
       ) : (
-        <button type="button" disabled={starting} onClick={() => send({ v: PROTOCOL_VERSION, type: "join-world" })}>
+        <button type="button" data-testid="world-start" disabled={starting} onClick={() => send({ v: PROTOCOL_VERSION, type: "join-world" })}>
           {starting ? "Starting world…" : "Join world"}
         </button>
       )}
       {running && game && <p className="world-hint">Something off? Press C or long-press, then tap it.</p>}
-      {here && running && game && (
-        <div className="world-frame" role="dialog" aria-label="Game world">
-          {/* T-26d: sandboxed like the build's own CSP: scripts, no same origin (no app storage or cookies). */}
-          <iframe src={link.current} title="Game world" allow="fullscreen; gamepad" sandbox="allow-scripts allow-pointer-lock" />
-          <button type="button" className="secondary world-close" onClick={() => setHere(false)}>
-            Close
-          </button>
-        </div>
-      )}
     </section>
   );
 }
