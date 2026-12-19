@@ -55,6 +55,14 @@
   result) are hidden. ETA: the longest lane's `etaMin` sum when the harness
   gives estimates, else T-48's heuristic (`buildMinutes`).
 
+- **Core loop first (T-96).** Friends play once the first 3 tasks are in
+  (T-94), so a model plan's task 2 must be the core loop end to end. A draft
+  with no "Core loop" in its first three tasks gets the starter plan's own
+  Core loop task as task 2 (`withCoreLoop` in
+  `server/agents/producer/src/producer.ts`; the last task drops at the size
+  limit). Found in a live-model party run: kit, mechanic, mechanic, and the
+  first version never came. The Producer prompt says the same.
+
 ## How to test it
 
 - `make packages-test` (`packages/board/tests/ready.test.ts`: every mode,

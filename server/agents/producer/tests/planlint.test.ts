@@ -167,6 +167,31 @@ describe("plan lint: task size (RS-5)", () => {
     assert.equal(fromDraft(input, { lanes, tasks: Array.from({ length: 9 }, (_, i) => t(i + 1)) }, 1), null);
   });
 
+  it("T-96: a model draft without the starter plan's core loop gets it back as task 2 (first playable after 3 tasks)", () => {
+    const loop = { id: "P-02", title: "Core loop", task: "Make the core loop playable from start to finish: run, stomp, reach the flag.", acceptance: ["The input demo's screenshots show one round of the core loop"], dependsOn: ["P-01"], mechanic: true };
+    const input = { game: "games/x", soul: {} as never, style: {} as never, flowPlan: { ...plan([]), tasks: [{ id: "P-01", title: "Make the kit yours", task: "kit", acceptance: ["The title shows"], dependsOn: [] }, loop] } as never, members: [{ id: "m1", name: "Mike", interest: "" }] };
+    const lanes = plan([]).lanes;
+    const t = (title: string, dependsOn: number[]) => ({ laneId: "world", title, task: `Add this to the level: ${title}.`, acceptance: ["demo: it works"], dependsOn, mechanic: true });
+    // Run 2's live plan: kit, then mechanics, no core loop.
+    const d = { lanes, tasks: [t("Make the kit Stomp & Sprint", []), t("Stompable critters", [1]), t("Spike pits", [1, 2]), t("Coins", [1])] };
+    const got = fromDraft(input, d, 1)!;
+    assert.deepEqual(got.tasks.map((x) => x.title), ["Make the kit Stomp & Sprint", "Core loop", "Stompable critters", "Spike pits", "Coins"]);
+    assert.equal(got.tasks[1].task, loop.task);
+    assert.equal(got.tasks[1].mechanic, true);
+    assert.deepEqual(got.tasks[1].dependsOn, ["P-01"]);
+    // Positions after the insert move up by one; dependencies follow them.
+    assert.deepEqual(got.tasks[3].dependsOn, ["P-01", "P-03"]);
+    assert.deepEqual(got.tasks[4].dependsOn, ["P-01"]);
+    // A draft that already has a core loop in its first three tasks is left alone.
+    const kept = fromDraft(input, { lanes, tasks: [t("Kit", []), t("Core loop: run and stomp", [1]), t("Spikes", [2])] }, 1)!;
+    assert.deepEqual(kept.tasks.map((x) => x.title), ["Kit", "Core loop: run and stomp", "Spikes"]);
+    // A draft already at the size limit loses its last task to make room.
+    const full = fromDraft(input, { lanes, tasks: Array.from({ length: LIMITS.maxTasks }, (_, i) => t(`Task ${i + 1}`, i ? [1] : [])) }, 1)!;
+    assert.equal(full.tasks.length, LIMITS.maxTasks);
+    assert.equal(full.tasks[1].title, "Core loop");
+    assert.equal(full.tasks.at(-1)!.title, `Task ${LIMITS.maxTasks - 1}`);
+  });
+
   it("the Producer prompt carries numeric size examples and the evidence types", () => {
     const text = PRODUCER_RULES.join("\n");
     assert.match(text, /3 to 8 tasks/);

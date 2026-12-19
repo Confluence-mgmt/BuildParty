@@ -219,6 +219,7 @@ export class ClaudeProducerModel implements ProducerModel {
             `Split the game into ${MIN_LANES} to ${MAX_LANES} lanes (lowercase ids like "player", "world") and ${LIMITS.minTasks} to ${LIMITS.maxTasks} tasks in build order. The first task makes the starter kit the group's game; every other task depends on it.`,
             `ownerId: the friend id whose interest fits the lane best, or "${DIRECTOR}" if nobody fits. A friend may own several lanes.`,
             "Each task: one change a worker can finish in one sitting. dependsOn: 1-based positions of earlier tasks.",
+            'Task 2 is the starter plan\'s "Core loop" task (keep that title): the core loop playable end to end. The friends play the game once the first 3 tasks are in, so the third task is the one mechanic that matters most.',
             ...PRODUCER_RULES,
             "Never name a commercial game, character, studio or brand.",
           ]
@@ -353,8 +354,27 @@ function base(input: PlanInput): Omit<BuildPlan, "tasks"> {
   return { ...rest, game: input.game };
 }
 
+const CORE_LOOP = /core loop/i;
+
+/**
+ * T-96: the friends play once the first FIRST_PLAYABLE_TASKS (3) tasks are in, so the
+ * plan's second task must be the core loop end to end (research/role-models.md: one core
+ * action first). A live Producer plan in T-96's run 2 went kit, mechanic, mechanic and the
+ * first version never came. A draft with no core loop in its first three tasks gets the
+ * starter plan's own "Core loop" task as task 2 (dropping its last task at the size limit).
+ */
+export function withCoreLoop(d: SplitDraft, flowPlan: BuildPlan): SplitDraft {
+  const loop = flowPlan.tasks?.find((t) => CORE_LOOP.test(t.title));
+  if (!loop || d.tasks.length < 1 || d.tasks.slice(1, 3).some((t) => CORE_LOOP.test(t.title))) return d;
+  const lane = d.tasks[1]?.laneId ?? d.tasks[0]!.laneId;
+  const moved = d.tasks.slice(1, d.tasks.length >= LIMITS.maxTasks ? LIMITS.maxTasks - 1 : undefined).map((t) => ({ ...t, dependsOn: t.dependsOn.map((n) => (n >= 2 ? n + 1 : n)) }));
+  const core = { laneId: lane, title: loop.title, task: loop.task, acceptance: [...loop.acceptance], dependsOn: [1], mechanic: loop.mechanic ?? true };
+  return { ...d, tasks: [d.tasks[0]!, core, ...moved] };
+}
+
 /** A model draft as a checked plan, or null when any rule fails. */
-export function fromDraft(input: PlanInput, d: SplitDraft, revision: number): PartyPlan | null {
+export function fromDraft(input: PlanInput, raw: SplitDraft, revision: number): PartyPlan | null {
+  const d = withCoreLoop(raw, input.flowPlan);
   if (d.lanes.length < MIN_LANES || d.lanes.length > MAX_LANES || d.tasks.length < LIMITS.minTasks || d.tasks.length > LIMITS.maxTasks) return null;
   const ids = new Set(input.members.map((m) => m.id));
   const lanes: PlanLane[] = d.lanes.map((l) => ({

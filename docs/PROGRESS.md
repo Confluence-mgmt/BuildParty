@@ -3788,6 +3788,7 @@ replay without it.
 | Run | Scenario | Kit | Result | Min | Workers $ | Roles $ | Notes |
 |---|---|---|---|---|---|---|---|
 | 1 | 1 | platformer | **fail** | 27.4 | $0 | $0.35 | the plan never started: live models estimate a task at $1, so the first version is a "big job" that waits for the host's "Yes, go ahead" on the usage card, and the test never answered it. Roles: Producer $0.14, Director $0.11, buddies $0.07, Art Director $0.03. Fix: Ana answers go-ahead cards as a host would (test only) |
+| 2 | 1 | platformer | **fail** | 27.7 | $3.44 | $0.34 | Ana said yes to "Build 7 tasks" at 2.8 min. The live Producer's plan was kit, stompable critters, spike pits, coins ... with no core-loop task, and "Spike pits" (task 3) ran out of its $1.20 cap, so the first version (after 3 tasks, none failed) never came within 25 min. Fix: task 2 is always the core loop (`withCoreLoop`, Producer prompt) |
 
 ### Next
 

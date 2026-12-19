@@ -64,10 +64,11 @@ Mike's line: **$300 total** of Anthropic API credits for live testing (raised fr
 | 2026-12-19 | world (T-94 series 3 run 9, run 50523595952, 4689161) | T-94 | 1.63 | FAIL (open-world): build 3/3 $1.63 live; test client screenshot timed out (runner CPU) before requests |
 | 2026-12-19 | world (T-94 series 3 run 10, run 50526453283, 215f7d5) | T-94 | 1.66 | PASS (platformer): 15.2 min idea to both changes live |
 | 2026-12-19 | world (T-96 live models run 1, run 50531354936, 8bc23c3) | T-96 | 0.35 | FAIL (platformer): build waited for the host's go-ahead on the usage card (test never said yes); role models $0.35, no worker spend |
+| 2026-12-19 | world (T-96 live models run 2, run 50534439945, 7b33799) | T-96 | 3.78 | FAIL (platformer): live plan had no core-loop task; task 3 hit its cap, no first version in 25 min (workers $3.44, roles $0.34) |
 
-**Total metered: $184.41** over 55 paid runs (from [PROGRESS.md](PROGRESS.md),
+**Total metered: $188.19** over 56 paid runs (from [PROGRESS.md](PROGRESS.md),
 T-08b notes), plus about $16.50 unmetered or estimated. Treat cumulative spend as about
-**$201** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
+**$205** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
 
 Paid studio batches are **paused** (coordinator, 23:00 UTC Dec 17): resume
 only after T-54b (worker eyes) and T-54c (code-first reviewer) merge, and
