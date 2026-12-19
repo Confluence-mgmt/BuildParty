@@ -67,6 +67,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 
 ## Reference
 
+- [research/reliability-best-practices.md](research/reliability-best-practices.md): how AI game agents get reliable results; 8 ranked gate and harness changes (T-91)
 - [protocol.md](protocol.md): party protocol, generated from `packages/protocol`
 - [deploy.md](deploy.md): the Docker image, compose and Fly
 - [ops/backup.md](ops/backup.md): backups and restore
