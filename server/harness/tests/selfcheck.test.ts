@@ -496,3 +496,50 @@ test("failure memory never enters a game's history: the game store and the versi
     assert.match(line, /"\.buildparty\/attempts\/"/, f);
   }
 });
+
+// T-54b fix (sweep 50231179263: 130 of 130 attempts self_check_failed while the verifier solved 26 of 26):
+// a tool that cannot reach the engine is an infrastructure failure, never the worker's.
+test("infra: a check() that fails with no error lines does not block the finish (the gates judge)", async () => {
+  const g = scratchGame();
+  writeFileSync(join(g.game, "player.gd"), "extends Node2D\nconst HIGH_JUMP := true\n");
+  writeDemo(g.game);
+  const eng = fakeEngine();
+  (eng as { check: EngineAdapter["check"] }).check = async (_d: string, out: string) => {
+    mkdirSync(out, { recursive: true });
+    return { ok: false, steps: [{ name: "import", ok: false }], logPath: join(out, "checks.log"), logTail: "", durationMs: 1 };
+  };
+  (eng as { runDemo: unknown }).runDemo = async () => {
+    throw new Error("no Godot binary (set GODOT, or install it with scripts/ci/install-godot.sh)");
+  };
+  const logs: string[] = [];
+  const sc = new SelfCheck({ engine: eng, copyDir: g.game, baseDir: g.game, outDir: join(g.game, "..", "tools"), taskId: "P-01", needsDemo: true, log: (l) => logs.push(l) });
+  const c = await sc.check();
+  assert.equal(c.ok, false);
+  assert.match(c.errors.join(" "), /could not run|infrastructure/i, "the worker is told the tool itself failed");
+  const d = await sc.runDemo();
+  assert.equal(d.ok, false);
+  assert.match(d.error ?? "", /no Godot binary/);
+  assert.equal(sc.finishBlock(), undefined, "an infra failure never blocks the finish");
+  assert.ok(logs.some((l) => /infra/.test(l)), "the run log names the infra failure");
+});
+
+test("infra: a check() with real error lines still blocks the finish", async () => {
+  const g = scratchGame();
+  writeFileSync(join(g.game, "player.gd"), "extends Node2D\nfunc broken(:\n");
+  const sc = tools(g.game, g.game);
+  await sc.check();
+  assert.match(sc.finishBlock() ?? "", /check\(\) still reports errors/);
+});
+
+test("infra: a check() that throws is an infra failure, not a crash", async () => {
+  const g = scratchGame();
+  const eng = fakeEngine();
+  (eng as { check: unknown }).check = async () => {
+    throw new Error("install-godot.sh failed: 403");
+  };
+  const sc = new SelfCheck({ engine: eng, copyDir: g.game, baseDir: g.game, outDir: join(g.game, "..", "tools"), taskId: "P-01", needsDemo: false });
+  const c = await sc.check();
+  assert.equal(c.ok, false);
+  assert.match(c.errors.join(" "), /install-godot\.sh failed/);
+  assert.equal(sc.finishBlock(), undefined);
+});

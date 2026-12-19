@@ -21,6 +21,7 @@ import { dirname, join, relative } from "node:path";
 import { demoFile, isMechanicTask, loadDemo, MAX_DEMO_MS, validTaskId, type Demo } from "../../gates/src/demo.ts";
 import { readPng, type Pixels } from "../../gates/src/png.ts";
 import type { EngineAdapter } from "../../engines/types.ts";
+import type { DemoReport } from "../../gates/src/types.ts";
 import { createWorkerCopy, treeHash } from "./workspace.ts";
 
 /** Tool calls one attempt may make (research R2: about 12). */
@@ -42,6 +43,8 @@ export interface SelfCheckOptions {
 }
 
 export interface CheckToolResult {
+  /** True when the tool itself could not run (INFRA_ERROR): not the worker's fault, never blocks the finish. */
+  infra?: boolean;
   ok: boolean;
   /** Error lines from the run (at most 20). */
   errors: string[];
@@ -57,6 +60,8 @@ export interface ExpectationOutcome {
 }
 
 export interface DemoToolResult {
+  /** True when the replay itself could not run (INFRA_ERROR). */
+  infra?: boolean;
   ok: boolean;
   on: "copy" | "base";
   /** The demo file, relative to the game. */
@@ -110,8 +115,8 @@ export interface SelfCheckEvidence {
 export class SelfCheck {
   private calls = 0;
   private runs = 0;
-  private lastCheck?: Seen & { errors: string[] };
-  private lastDemo?: Seen & { failedLabels: string[] };
+  private lastCheck?: Seen & { errors: string[]; infra?: string };
+  private lastDemo?: Seen & { failedLabels: string[]; infra?: string };
   private baseRun?: { failed: boolean };
   private shots = 0;
   readonly maxCalls: number;
@@ -156,14 +161,31 @@ export class SelfCheck {
   }
 
   private async runCheck(): Promise<CheckToolResult> {
-    const r = await this.o.engine.check(this.o.copyDir, this.dir("check"));
+    let r: Awaited<ReturnType<EngineAdapter["check"]>>;
+    try {
+      r = await this.o.engine.check(this.o.copyDir, this.dir("check"));
+    } catch (e) {
+      return this.checkInfra(`the check could not run: ${(e as Error).message}`);
+    }
     const errors = errorLines(r.logTail);
+    // A failed check with not one error line is the machine, not the game (sweep 50231179263): an infrastructure failure.
+    if (!r.ok && errors.length === 0) {
+      const step = r.steps.filter((s) => !s.ok).map((s) => s.name).join(", ") || "unknown step";
+      return this.checkInfra(`the check failed at ${step} with no error line (an infrastructure failure, not your code)`);
+    }
     // The tree after the run: an import may add files of its own (Godot's .uid files), and they are part of the change.
     const tree = treeHash(this.o.copyDir);
     const ok = r.ok && errors.length === 0;
     this.lastCheck = { ok, tree, errors };
     this.log(`[tools] check: ${ok ? "clean" : `${errors.length || "failed"} error line(s)`}`);
     return { ok, errors: ok ? [] : errors.length ? errors : [`The check failed: ${r.steps.filter((s) => !s.ok).map((s) => s.name).join(", ") || "unknown step"}.`], steps: r.steps, calls: this.left() };
+  }
+
+  /** INFRA_ERROR: the tool itself could not run. Recorded, never held against the worker: the finish is not blocked and the gates judge. */
+  private checkInfra(why: string): CheckToolResult {
+    this.lastCheck = { ok: false, tree: treeHash(this.o.copyDir), errors: [], infra: why };
+    this.log(`[tools] check: infra_error: ${why}`);
+    return { ok: false, infra: true, errors: [`The check tool could not run (${why}). This is an infrastructure failure: do not change code for it; finish when your change is done.`], steps: [], calls: this.left() };
   }
 
   async runDemo(on: "copy" | "base" = "copy"): Promise<DemoToolResult> {
@@ -192,7 +214,15 @@ export class SelfCheck {
       // A replay needs the project imported (else missing-import error spam): run the check first, as the gates do.
       await this.runCheck();
     }
-    const report = await this.o.engine.runDemo!(dir, join(out, "run"), loaded.demo, join(dir, rel));
+    let report: DemoReport;
+    try {
+      report = await this.o.engine.runDemo!(dir, join(out, "run"), loaded.demo, join(dir, rel));
+    } catch (e) {
+      const why = `the demo could not run: ${(e as Error).message}`;
+      if (on === "copy") this.lastDemo = { ok: false, tree: treeHash(this.o.copyDir), failedLabels: [], infra: why };
+      this.log(`[tools] run_demo${on === "base" ? " base" : ""}: infra_error: ${why}`);
+      return { ...empty(`${why} (an infrastructure failure, not your code)`), infra: true };
+    }
     const d = report.demo;
     const results = d.results.map((x) => ({ label: x.label, ok: x.ok, detail: x.detail }));
     const frames = d.screenshots.filter((p) => existsSync(p));
@@ -242,10 +272,13 @@ export class SelfCheck {
   finishBlock(): string | undefined {
     const tree = treeHash(this.o.copyDir);
     if (!this.lastCheck) return "You have not run check() yet. Run it, fix every error line it returns, and only then finish.";
+    // INFRA_ERROR: a tool that cannot reach the engine never blocks; the gates (which have their own checks) judge.
+    if (this.lastCheck.infra) return undefined;
     if (this.lastCheck.tree !== tree) return "Files changed since your last check(). Run check() again on the latest files before you finish.";
     if (!this.lastCheck.ok) return `check() still reports errors:\n- ${this.lastCheck.errors.slice(0, 6).join("\n- ")}\nFix them, run check() again, then finish.`;
     if (!this.demoRequired()) return undefined;
     const rel = this.o.taskId ? `.buildparty/demos/${this.o.taskId}.json` : "the demo";
+    if (this.lastDemo?.infra) return undefined;
     if (!this.lastDemo) return `This task needs a passing input demo. Write ${rel} if you have not, run run_demo(), and finish only when every expectation passes.`;
     if (this.lastDemo.tree !== tree) return "Files changed since your last run_demo(). Run it again on the latest files before you finish.";
     if (!this.lastDemo.ok) return `run_demo() still fails: ${this.lastDemo.failedLabels.slice(0, 4).map((l) => `"${l}"`).join(", ") || "the replay did not pass"}. Fix the game (not the expectation), run it again, then finish.`;
