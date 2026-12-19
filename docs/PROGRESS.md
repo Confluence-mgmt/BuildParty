@@ -2395,6 +2395,43 @@ T-36 (T-36 PR): M5 wave 3: three original multiplayer Roblox starter kits ([task
 - Float time in specs: step past a cooldown with a small margin
   (`COOLDOWN + 0.01`), since `10.6 - 10 < 0.6` in floating point.
 
+<!-- docs/progress/T-37.md -->
+
+## T-37: Roblox agents, reviewer evidence, Open Cloud adapters (off until keys)
+
+### Done
+
+T-37 (T-37 PR): M5 wave 3: AI workers can change Roblox games and the gates judge them without visuals ([task](tasks/T-37-roblox-agents.md), decision 0037, [feature page](features/roblox-agents.md)). `agents/roblox-programmer/AGENT.md` plus the `.claude/skills/roblox` skill (Luau style, server authority, testable modules, DataStore limits and pcall, no deprecated APIs, community standards). `server/gates/src/nonvisual.ts`: for an engine with no playtester the gates run build, skip the playtest gate with a reason, and a text-only Opus reviewer judges code evidence (steps, findings, tests by name, build flag, place tree, server remote handlers with unchecked client arguments); `gates check` on a Roblox game no longer throws. `server/engines/roblox/opencloud/`: place publish (assets API multipart upload plus operation poll) and in-place Luau test runs (bundled spec runner on a private test place), both off without keys and tested against a mocked HTTP layer. Mocked-model harness test "add a double-jump pad to the obby" on the real tools: the good change merges, a Luau type error and a failing spec stop at build, a client-trusting remote stops at the reviewer. Optional from Mike: ROBLOX_API_KEY plus universe and place ids to publish (parked in docs/launch.md)
+
+### Notes for the next worker
+
+- T-37 also fixed T-35's Lune runner: `tools/roblox/test.luau` parses
+  every spec before running any and writes a done file (argument 2) at
+  the end; `check.sh` `step_test` fails without `done <n> 0`. A yielding
+  spec used to end the run with exit 0 and pass the build gate.
+
+- T-38: pick the engine in the studio (`server/e2e/src/deps.ts` still uses
+  Godot) and load `agents/roblox-programmer` as the worker role for Roblox
+  games; use `nonVisualGates(checks)` when `engine.playtester` is missing.
+  The harness drops lead criteria that mention tests or logs
+  (`unseeableCriterion`), which is wrong for the non-visual reviewer.
+- Publish button: `publishPlace(rbxl)` after `RobloxAdapter.export(game,
+  "rbxl", out)`; show `openCloudStatus().publish.reason` while it is off.
+- `server/engines/roblox/luau-scan.ts` is the shared Luau scanner (blank
+  strings/comments, `blockEnd`, `blocksBalance`); use it rather than a new
+  regex for any Luau keyword scan. `runSpecsInPlace` needs the passing engine
+  check (with `roblox-test`) of the same game copy.
+- `make roblox-test` now also runs `server/gates` `npm run test:roblox`.
+
+- Merged main after PR 110 (T-35b) and PR 87 (T-26e). The worker jail hid tools/roblox/check.sh and the tool cache, so `run.ts` now binds tools/roblox and the real folder of every tool in the bin folder read-only. The T-37 parse-first pass sits under PR 110's runner (runIsolated, vfs snapshot, fresh mock per spec, one result file compared whole).
+
+### Handoff (Dec 18)
+
+- State: PR 101 is open with auto-merge (squash) on. It passed review round 13 with no findings. Main was merged in at 05e618d (PR 110 runner, PR 87 worker jail). At 06:45 UTC all CI jobs on that commit were green except remix-e2e, world-e2e and test (2), which were still running.
+- What's left: nothing in T-37's scope. If CI goes green, it merges by itself. Optional from Mike: ROBLOX_API_KEY plus universe and place ids to publish (Open Cloud stays off until then).
+- Gotchas: the T-26e worker jail shows only the generic toolchain, so `server/engines/roblox/run.ts` binds tools/roblox plus the real folder of every tool in the bin folder read-only. Stand-in bins in tests link to the real tools. CI runners lack unprivileged namespaces, so the Roblox gates tests use allowUnisolated. Every test that copies a game needs its own copy name, because shared names collide. Run Roblox tests with `BP_ENGINE_RUNTIME=roblox`; the tools install in about 3 s with `tools/roblox/install.sh`.
+- First step on resume: check PR 101's state (`gh api repos/Confluence-mgmt/BuildParty/pulls/101`). If it hasn't merged, read the failed job's log, fix only what failed, then merge main again only if the PR shows `dirty`.
+
 <!-- docs/progress/T-39.md -->
 
 ## T-39: observability
