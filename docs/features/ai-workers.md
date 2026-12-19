@@ -78,7 +78,9 @@ The real path, per task:
 with none failed (`RealizeSession.build({ after, onPlayable })`), says "The
 first version is playable!", and opens requests and call-outs; the rest of
 the plan keeps building and each task lands live through the merge queue.
-The early page counts as good with tasks still to do
+After that, the plan waits before each task while a friend's own ask is
+building (`yieldWhile`, at most 10 min each time), so friends' changes come
+first. The early page counts as good with tasks still to do
 (`PlayBuilder.publish({ firstPlayable })`). Test:
 `server/agents/producer/tests/scenarios.test.ts`.
 

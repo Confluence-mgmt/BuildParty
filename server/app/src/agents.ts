@@ -972,7 +972,7 @@ export class PartyAgents implements BuddyGateway {
       // T-94: a fast first version: publish once the first tasks (the core loop) are in; the rest lands live.
       const after = this.deps.config.firstPlayableTasks ?? 0;
       let early: Promise<void> | undefined;
-      await realize.build(after > 0 ? { after, onPlayable: () => (early = publish(true).catch((e) => this.log(`first playable publish: ${(e as Error).message}`))) } : undefined);
+      await realize.build(after > 0 ? { after, onPlayable: () => (early = publish(true).catch((e) => this.log(`first playable publish: ${(e as Error).message}`))), yieldWhile: () => this.calloutRuns.size > 0 } : undefined);
       if (!current()) return;
       if (early) await early;
       else await publish(false);

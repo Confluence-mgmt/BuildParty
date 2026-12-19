@@ -129,7 +129,7 @@ export class RealizeSession {
         this.o.link.act("pushStatus", { agent: laneAgent(c.laneId), text: `${lane?.name ?? c.laneId}: paused until building resumes`.slice(0, 280), pct: 0 });
       });
       this.adapter = new HarnessAdapter(o.link, {
-        gameDir: o.gameDir, outDir: o.harness.outDir, runner, emit: (e) => (this.onRun(e), this.emit(e)), paused: (laneId) => this.paused.has(laneId),
+        gameDir: o.gameDir, outDir: o.harness.outDir, runner, emit: (e) => (this.onRun(e), this.emit(e)), paused: (laneId) => this.paused.has(laneId), beforeTask: () => this.yieldToFriends(),
         ...(o.harness.record ? { record: o.harness.record } : {}), ...(o.harness.onPaused ? { onPaused: o.harness.onPaused } : {}),
       });
     }
@@ -742,7 +742,22 @@ export class RealizeSession {
   // ---------------------------------------------------------------- build
 
   /** T-94: the first playable version (see build()). */
-  private playable?: { after: number; done: number; failed: boolean; fired: boolean; cb: () => void };
+  private playable?: { after: number; done: number; failed: boolean; fired: boolean; cb: () => void; yieldWhile?: () => boolean };
+
+  /**
+   * T-94: once the first version is out, the rest of the plan waits while a friend's own ask
+   * (a call-out or request) is being built, at most YIELD_MAX_MS each time: friends' changes
+   * come first, and a plan task running beside one doubled its time on a busy machine.
+   */
+  private async yieldToFriends(): Promise<void> {
+    const p = this.playable;
+    if (!p?.fired || !p.yieldWhile) return;
+    const end = Date.now() + RealizeSession.YIELD_MAX_MS;
+    while (p.yieldWhile() && Date.now() < end) await new Promise((r) => setTimeout(r, RealizeSession.YIELD_POLL_MS));
+  }
+
+  static YIELD_MAX_MS = 10 * 60_000;
+  static YIELD_POLL_MS = 2000;
 
   private onRun(e: RealizeEvent): void {
     const p = this.playable;
@@ -761,10 +776,10 @@ export class RealizeSession {
    * tasks are done with none failed (the core loop is in: friends can play),
    * while the rest of the plan keeps building and lands live as it merges.
    */
-  async build(firstPlayable?: { after: number; onPlayable: () => void }): Promise<void> {
+  async build(firstPlayable?: { after: number; onPlayable: () => void; yieldWhile?: () => boolean }): Promise<void> {
     if (!this.adapter || this.stage !== "approved") throw new Error("nothing to build: approve the plan with a harness attached");
     this.stage = "building";
-    this.playable = firstPlayable && firstPlayable.after > 0 ? { after: firstPlayable.after, done: 0, failed: false, fired: false, cb: firstPlayable.onPlayable } : undefined;
+    this.playable = firstPlayable && firstPlayable.after > 0 ? { after: firstPlayable.after, done: 0, failed: false, fired: false, cb: firstPlayable.onPlayable, ...(firstPlayable.yieldWhile ? { yieldWhile: firstPlayable.yieldWhile } : {}) } : undefined;
     try {
       // T-32b: a big job asks the host first (T-48: in plain words, no money).
       await this.cost(() => this.confirmCost(this.adapter!.pending.length));
