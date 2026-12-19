@@ -10,6 +10,7 @@ import { z } from "zod";
 import { loadAgent, SKILLS_DIR } from "./agents.ts";
 import { makeWorkerGuard, WORKER_TOOLS } from "./guard.ts";
 import { finishGuard, SELF_CHECK_TOOLS, selfCheckServer, TOOL_SERVER } from "./workertools.ts";
+import { leadRoleBlock, rolesEnabled, roleSetup, type WorkerAssetTools } from "./roles.ts";
 import type {
   JudgeAgent, JudgeInput, LeadAgent, LeadInput, Plan, Usage, Verdict, WorkerAgent, WorkerInput, WorkerOutput, WorkerStop,
 } from "./types.ts";
@@ -21,6 +22,9 @@ const PlanSchema = z.object({
   steps: z.array(z.string()),
   acceptance: z.array(z.string()),
 });
+
+/** T-53: the plan with the lead's role pick; offered to the lead only with BP_ROLES=1, always parsed. */
+const RolePlanSchema = PlanSchema.extend({ role: z.string().optional() });
 
 const VerdictSchema = z.object({
   criteria: z.array(z.object({ criterion: z.string(), pass: z.boolean(), reason: z.string() })),
@@ -90,12 +94,19 @@ export const OUTPUT_TOOL = "StructuredOutput";
 
 /** The lead's plan: the structured output, else the last plan-shaped JSON object in its reply text. */
 export function leadPlan(structured: unknown, text: string | undefined): Plan {
-  if (structured !== undefined && structured !== null) return PlanSchema.parse(structured);
+  if (structured !== undefined && structured !== null) return dropEmptyRole(RolePlanSchema.parse(structured));
   const found = lastJsonObject(text ?? "");
   if (found === undefined) {
     throw new Error(`lead returned no plan (no structured output and no plan JSON in its reply: ${JSON.stringify((text ?? "").slice(0, 200))})`);
   }
-  return PlanSchema.parse(found);
+  return dropEmptyRole(RolePlanSchema.parse(found));
+}
+
+function dropEmptyRole(p: Plan): Plan {
+  if (p.role === undefined) return p;
+  const role = p.role.trim();
+  const { role: _r, ...rest } = p;
+  return role ? { ...rest, role } : rest;
 }
 
 /** Only the end of a reply is searched: the prompt asks for the plan last, and a full scan of a huge reply is slow. */
@@ -151,7 +162,7 @@ export function lastJsonObject(text: string, wanted?: (v: unknown) => boolean): 
 }
 
 export class ClaudeLead implements LeadAgent {
-  constructor(private maxTurns = 15, private maxUsd = 1, private q: QueryFn = query) {}
+  constructor(private maxTurns = 15, private maxUsd = 1, private q: QueryFn = query, private env: NodeJS.ProcessEnv = process.env) {}
 
   async plan(input: LeadInput): Promise<{ plan: Plan; usage: Usage }> {
     const profile = loadAgent("lead");
@@ -169,11 +180,13 @@ export class ClaudeLead implements LeadAgent {
           : ({ allow: false, reason: `lead cannot use ${tool}` } as const);
     const given = input.acceptance?.length ? `\nAcceptance criteria from the caller (keep all):\n- ${input.acceptance.join("\n- ")}` : "";
     const card = input.kitCard ? `\n\n${input.kitCard}` : "";
+    // T-53: with BP_ROLES=1 the lead also picks the worker role (else the prompt is unchanged).
+    const roles = leadRoleBlock(this.env);
     const r = await collect(
       this.q({
         prompt:
-          `Task: ${input.task}${given}${card}\n\nThe game folder is your current directory. Read it, then return the plan ` +
-          `(summary, steps, acceptance). If no output tool is offered, end your reply with the plan as one JSON object.`,
+          `Task: ${input.task}${given}${card}${roles ? `\n\n${roles}` : ""}\n\nThe game folder is your current directory. Read it, then return the plan ` +
+          `(summary, steps, acceptance${roles ? ", role" : ""}). If no output tool is offered, end your reply with the plan as one JSON object.`,
         options: {
           ...baseOptions(),
           model: profile.model || MODELS.lead,
@@ -188,12 +201,13 @@ export class ClaudeLead implements LeadAgent {
           hooks: guardHooks(readOnly),
           maxTurns: this.maxTurns,
           maxBudgetUsd: this.maxUsd,
-          outputFormat: { type: "json_schema", schema: sdkJsonSchema(PlanSchema) },
+          outputFormat: { type: "json_schema", schema: sdkJsonSchema(rolesEnabled(this.env) ? RolePlanSchema : PlanSchema) },
         },
       }),
     );
     if (r.subtype !== "success") throw new Error(`lead failed: ${r.subtype}`);
     const plan = leadPlan(r.structured_output, r.result);
+    if (!rolesEnabled(this.env)) delete plan.role;
     // The caller's criteria always survive, whatever the lead returned.
     for (const a of input.acceptance ?? []) if (!plan.acceptance.includes(a)) plan.acceptance.unshift(a);
     return { plan, usage: usageOf(r) };
@@ -232,13 +246,20 @@ export function workerPrompt(input: WorkerInput): string {
 export class ClaudeWorker implements WorkerAgent {
   /** T-54b: the real worker always gets the self-check tools and the finish rule. */
   readonly selfChecks = true;
-  constructor(private q: QueryFn = query) {}
+  constructor(
+    private q: QueryFn = query,
+    /** T-53: BP_ROLES and the asset catalog, injectable for the dry tests. */
+    private o: { env?: NodeJS.ProcessEnv; assets?: () => Promise<WorkerAssetTools> } = {},
+  ) {}
 
   async run(input: WorkerInput): Promise<WorkerOutput> {
-    const profile = loadAgent("gameplay-programmer");
+    // T-53: the plan's role picks the profile and its extra tools (generic unless BP_ROLES=1).
+    const setup = roleSetup(input.plan, input.copyDir, this.o);
+    const profile = setup.profile;
+    input.log(`[worker] role ${setup.role}${setup.role === "gameplay-programmer" && input.plan.role ? ` (${setup.why})` : ""}`);
     const base = makeWorkerGuard(input.copyDir, [SKILLS_DIR, ...(input.readRoots ?? [])]);
     // The self-check tools take no paths and run sandboxed (selfcheck.ts): allowed as they are.
-    const selfTools: readonly string[] = input.selfCheck ? SELF_CHECK_TOOLS : [];
+    const selfTools: readonly string[] = [...(input.selfCheck ? SELF_CHECK_TOOLS : []), ...setup.tools];
     const guard = (tool: string, toolInput: Record<string, unknown>) => (selfTools.includes(tool) ? ({ allow: true } as const) : base(tool, toolInput));
     const finish = input.selfCheck ? finishGuard(input.selfCheck, input.log) : undefined;
     const r = await collect(
@@ -250,7 +271,12 @@ export class ClaudeWorker implements WorkerAgent {
           cwd: input.copyDir,
           systemPrompt: profile.prompt,
           tools: [...WORKER_TOOLS],
-          ...(input.selfCheck ? { mcpServers: { [TOOL_SERVER]: selfCheckServer(input.selfCheck) }, allowedTools: [...SELF_CHECK_TOOLS] } : {}),
+          ...(selfTools.length
+            ? {
+                mcpServers: { ...(input.selfCheck ? { [TOOL_SERVER]: selfCheckServer(input.selfCheck) } : {}), ...setup.servers },
+                allowedTools: [...selfTools],
+              }
+            : {}),
           permissionMode: "default",
           maxTurns: input.caps.maxTurns,
           maxBudgetUsd: input.caps.maxUsd,

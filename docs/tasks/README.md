@@ -106,6 +106,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-52-asset-catalog.md](T-52-asset-catalog.md): T-52: free asset catalog + search and import tools (library first, no keys)
 - [T-52b-licence-enforcement.md](T-52b-licence-enforcement.md): T-52b: licence enforcement at publish and remix + bring your own assets
 - [T-52c-library-models-publish.md](T-52c-library-models-publish.md): T-52c: library models pass the publish licence check
+- [T-53-role-profiles.md](T-53-role-profiles.md): T-53: specialist role profiles, kept only if they win an A/B
 - [T-54-worker-eval.md](T-54-worker-eval.md): T-54: worker eval suite (measure before spending)
 - [T-54b-worker-eyes.md](T-54b-worker-eyes.md): T-54b: give the worker eyes, repair instead of restart, kit cards
 - [T-54c.md](T-54c.md): T-54c: "code decides" reviewer, calibrated on eval data

@@ -1,0 +1,5 @@
+[
+  {"kit": "platformer", "task": "Play a sound when the hero jumps", "acceptance": ["the input demo shows the jump sound playing when the hero jumps"]},
+  {"kit": "arena", "task": "Add calm background music that loops", "acceptance": ["the input demo shows the music playing after 1 s"]},
+  {"kit": "platformer", "task": "Make the coin sound quieter", "acceptance": ["the coin sound's volume is lower than before"]}
+]

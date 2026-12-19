@@ -1,0 +1,5 @@
+[
+  {"kit": "arena", "task": "Show a shared team score that every friend sees", "acceptance": ["the input demo shows the world's team score going up when a gem is taken"]},
+  {"kit": "platformer", "task": "Keep each friend's coin count when they rejoin", "acceptance": ["the input demo shows coins kept after a save and restore"]},
+  {"kit": "open-world", "task": "Let other friends see when someone is sprinting", "acceptance": ["the input demo shows the player's synced sprinting flag set while sprinting"]}
+]
