@@ -44,10 +44,11 @@ Mike's line: **$300 total** of Anthropic API credits for live testing (raised fr
 | 2026-12-19 | world (T-94 series 2 run 3, run 50478252281, 60ace73) | T-94 | 1.51 | FAIL (open-world): "Core loop" rejected 3 times by the classic reviewer on style colours although it played end to end |
 | 2026-12-19 | world (T-94 series 2 run 4, run 50479941654, 31a8a51) | T-94 | 2.99 | PASS (platformer, code-first reviewer): first version 3 of 3 in 9.0 min; spring pad live in 4.4 min, "make it more fun" in 2.2 min |
 | 2026-12-19 | world (T-94 series 2 run 5, run 50481851422, a6aa6df) | T-94 | 2.54 | FAIL (arena, together): the first ask was still building at 10 min beside two background plan tasks; the second never started |
+| 2026-12-19 | world (T-94 series 2 run 6, run 50484463318, 6d5c00a) | T-94 | 1.49 | FAIL (open-world): first version 3 of 3 in 20.1 min; the phone friend's 3D client was not in the world after 4 min on the shared runner |
 
-**Total metered: $136.75** over 35 paid runs (from [PROGRESS.md](PROGRESS.md),
+**Total metered: $138.24** over 36 paid runs (from [PROGRESS.md](PROGRESS.md),
 T-08b notes), plus about $16.50 unmetered or estimated. Treat cumulative spend as about
-**$153** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
+**$155** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
 
 Paid studio batches are **paused** (coordinator, 23:00 UTC Dec 17): resume
 only after T-54b (worker eyes) and T-54c (code-first reviewer) merge, and
