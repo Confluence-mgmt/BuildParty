@@ -223,6 +223,17 @@ func _read(e: Dictionary) -> Dictionary:
 	var subject := str(e.get("subject", "player"))
 	if subject == "group":
 		return {"value": float(_tree.get_nodes_in_group(StringName(str(e.get("group", "")))).size())}
+	if subject == "text":
+		return _read_text(str(e.get("pattern", "")))
+	if subject == "children":
+		var holder := _node_at(str(e.get("path", "")))
+		if holder == null:
+			return {"error": "node %s not found" % str(e.get("path", ""))}
+		var shown := 0
+		for c in holder.get_children():
+			if _shown(c):
+				shown += 1
+		return {"value": float(shown)}
 	var node: Node = null
 	if subject == "player":
 		if (_player == null or not is_instance_valid(_player) or not _player.is_inside_tree()) and _refind.is_valid():
@@ -244,6 +255,56 @@ func _read(e: Dictionary) -> Dictionary:
 		return {"error": "no property named"}
 	var v: Variant = node.get_indexed(NodePath(prop))
 	return _plain(v, prop)
+
+
+## T-95: a node path from the running scene, or absolute from /root/.
+func _node_at(path: String) -> Node:
+	if path.begins_with("/root/"):
+		return _tree.root.get_node_or_null(NodePath(path))
+	var scene_root: Node = _tree.current_scene
+	return scene_root.get_node_or_null(NodePath(path)) if scene_root != null else null
+
+
+## Shown to the player: visible all the way up (nodes that cannot hide count as shown).
+func _shown(n: Node) -> bool:
+	if n is CanvasItem:
+		return (n as CanvasItem).is_visible_in_tree()
+	if n is Node3D:
+		return (n as Node3D).is_visible_in_tree()
+	return true
+
+
+## T-95: the first shown label whose text matches the pattern, in tree order.
+## Its first capture group (else the whole match); a number when it reads as one.
+func _read_text(pattern: String) -> Dictionary:
+	var re := RegEx.create_from_string(pattern)
+	if re == null or not re.is_valid():
+		return {"error": "pattern %s is not a valid regular expression" % pattern}
+	var stack: Array[Node] = [_tree.root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		var kids := n.get_children()
+		for k in range(kids.size() - 1, -1, -1):
+			stack.append(kids[k])
+		var text := ""
+		if n is Label:
+			text = (n as Label).text
+		elif n is RichTextLabel:
+			text = (n as RichTextLabel).get_parsed_text()
+		elif n is Label3D:
+			text = (n as Label3D).text
+		else:
+			continue
+		if not _shown(n):
+			continue
+		var m := re.search(text)
+		if m == null:
+			continue
+		var got := m.get_string(1) if m.get_group_count() >= 1 else m.get_string()
+		if got.is_valid_float():
+			return {"value": got.to_float()}
+		return {"value": got}
+	return {"error": "no shown text matches %s" % pattern}
 
 
 ## Numbers become float; text that holds a number ("Score: 3") counts as that

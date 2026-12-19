@@ -124,12 +124,14 @@
             "enum": [
               "player",
               "node",
-              "group"
+              "group",
+              "text",
+              "children"
             ],
-            "description": "player: the player node the playtester found; node: `path` from the scene root (or /root/...); group: the number of nodes in `group`."
+            "description": "player: the player node the playtester found; node: `path` from the scene root (or /root/...); group: the number of nodes in `group`; text (T-95): the first visible label whose text matches `pattern` (its first capture group, else the match; a number when it is one); children (T-95): the number of visible children of the node at `path`."
           },
           "path": {
-            "description": "subject node: a node path relative to the running scene, or absolute from /root/.",
+            "description": "subject node or children: a node path relative to the running scene, or absolute from /root/.",
             "type": "string",
             "minLength": 1,
             "maxLength": 200
@@ -139,6 +141,12 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64
+          },
+          "pattern": {
+            "description": "subject text: a regular expression matched against every visible Label, RichTextLabel and Label3D text, like 'Moves: (\\d+)'.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
           },
           "property": {
             "description": "A property path like global_position:y, coins, dead or text (not for subject group).",

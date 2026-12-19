@@ -14,6 +14,7 @@ import { demoFile, describeDemo, isMechanicTask, loadDemo, missingDemoMessage, v
 import { describePlaytest, loadGateAgent, readStyleBible } from "./reviewer.ts";
 import { verdictInputFor, writeBundle } from "./evidence.ts";
 import { decide, type CodeFirstVerdict, type Judge } from "./verdict.ts";
+import { contractReason, parseContract, scenarioTitle, type ContractFailure } from "./contract.ts";
 import type { DemoReport, BuildGate, GateInput, GateName, GateOutcome, GateReport, GateRunner, PlaytestReport, Playtester, Reviewer } from "./types.ts";
 
 export interface PipelineOptions {
@@ -130,6 +131,14 @@ export class GatePipeline implements GateRunner {
       return finish({ accepted: false, failedGate: "playtest", reason: d.reason, screenshots: d.screenshots, feedback: d.feedback, logTail: d.logTail, demo: d.summary });
     }
     const demo = d.report;
+    // 2a'. T-95: the plan's contract, replayed on the copy (owned by the gate, not the worker).
+    if (input.contract !== undefined) {
+      const c = await this.contract(input);
+      if (c) {
+        outcomes.push({ gate: "playtest", ok: false, reason: c.reason });
+        return finish({ accepted: false, failedGate: "playtest", reason: c.reason, screenshots: c.screenshots, feedback: c.feedback, logTail: c.logTail, ...(demo ? { demo: summary(demo) } : {}) });
+      }
+    }
     const mutant = "mutant" in d ? d.mutant : undefined;
     const notProof = "notProof" in d ? d.notProof : undefined;
     const demoNotProof = !!notProof;
@@ -260,6 +269,41 @@ export class GatePipeline implements GateRunner {
       };
     }
     return mutant ? { report, mutant } : { report };
+  }
+
+  /**
+   * T-95: replay every scenario of the plan's contract on the copy. Returns why
+   * the change fails it, or undefined when every check passes. An invalid
+   * contract or a playtester without demo support is the plan's (or the
+   * machine's) fault, never a pass: it rejects with that reason.
+   */
+  private async contract(input: GateInput): Promise<{ reason: string; feedback?: string; screenshots: string[]; logTail?: string } | undefined> {
+    const parsed = parseContract(input.contract);
+    if (!parsed.ok) return { reason: `The plan's contract is invalid: ${parsed.error}.`, screenshots: [] };
+    const playtest = this.gates.playtest;
+    if (!playtest.demo) return { reason: "The plan's contract can't be replayed: this playtester has no demo support.", screenshots: [] };
+    const failures: ContractFailure[] = [];
+    const shots: string[] = [];
+    let logTail: string | undefined;
+    const outDir = join(input.outDir, "contract");
+    for (const [i, s] of parsed.contract.scenarios.entries()) {
+      const dir = join(outDir, `scenario-${i + 1}`);
+      const r = await playtest.demo(input.copyDir, dir, s, join(dir, "contract.json"));
+      if (r.ok) continue;
+      const failed = r.demo.results.filter((x) => !x.ok).map((x) => ({ label: x.label, detail: x.detail }));
+      if (!failed.length) failed.push({ label: "the scenario ran to its end without errors", detail: r.reason.slice(0, 200) });
+      failures.push({ scenario: i + 1, title: scenarioTitle(s, i), failed });
+      shots.push(...r.demo.screenshots);
+      logTail ??= r.logTail;
+    }
+    writeFileSync(join(input.outDir, "contract.json"), JSON.stringify({ promise: parsed.contract.promise, failures }, null, 2) + "\n");
+    if (!failures.length) return undefined;
+    const reason = contractReason(parsed.contract, failures);
+    const feedback = [
+      reason,
+      "The plan's checks were written before you coded, from the request and the unchanged game; they are replayed on your copy exactly as listed. Make the game do what they measure (the request's numbers, every part of it, nothing else broken).",
+    ].join("\n\n");
+    return { reason, feedback, screenshots: shots.slice(0, 5), ...(logTail ? { logTail } : {}) };
   }
 
   /**

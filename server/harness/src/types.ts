@@ -195,6 +195,12 @@ export interface GateInput {
   taskId?: string;
   /** Does the task add or change a mechanic? Default: a word check on the task text. */
   mechanic?: boolean;
+  /**
+   * T-95: the plan's checkable contract (server/gates/src/contract.ts), written
+   * from the unchanged game before the worker coded. The gate replays it on the
+   * copy; a failing check rejects at the playtest gate. Never read from the copy.
+   */
+  contract?: unknown;
   /** T-23: called as each gate starts (the merge queue shows it on the Board). Optional. */
   onGate?: (gate: GateName) => void;
 }

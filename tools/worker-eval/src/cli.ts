@@ -11,6 +11,7 @@
 //   wrong-set --out <dir> [--tasks a,b] [--jobs n]   T-92: the stored right and wrong attempts, labelled by
 //                                          the verifiers, as a sweep folder `replay` can re-gate ($0)
 //   wrong-set-score --run <set dir> --replay <replay dir>   T-92: precision / recall and catches per flaw
+//   contract-check [--tasks a,b] [--jobs n]  T-95: each contract.json fails on the base game, passes on the reference
 //   set-judge --run <set dir> --replay <replay dir> [--max-usd 5]   T-95: the real reviewers on a
 //                                          `replay --reviewer classic --record` of the set (paid)
 import { writeFileSync } from "node:fs";
@@ -24,7 +25,7 @@ import { loadBases, loadTasks } from "./tasks.ts";
 import { validateSuite } from "./validate.ts";
 import { verify } from "./verify.ts";
 
-const USAGE = `usage: worker-eval list | prepare | make-diff | verify | validate | run | rejudge | replay | wrong-set | wrong-set-score | set-judge  (see src/cli.ts)\n`;
+const USAGE = `usage: worker-eval list | prepare | make-diff | verify | validate | run | rejudge | replay | wrong-set | wrong-set-score | set-judge | contract-check  (see src/cli.ts)\n`;
 
 const list = (v: string | undefined) => (v ? v.split(/[,\s]+/).filter(Boolean) : undefined);
 
@@ -38,7 +39,7 @@ export async function main(argv: string[]): Promise<number> {
       model: { type: "string" }, effort: { type: "string" }, label: { type: "string" }, run: { type: "string" },
       "max-usd": { type: "string" }, jobs: { type: "string" },
       repeat: { type: "string" }, judge: { type: "string" }, reviewer: { type: "string" }, replay: { type: "string" },
-      record: { type: "boolean" }, summary: { type: "string" }, bar: { type: "boolean" },
+      record: { type: "boolean" }, summary: { type: "string" }, bar: { type: "boolean" }, "no-contracts": { type: "boolean" },
     },
   });
   switch (cmd) {
@@ -101,9 +102,13 @@ export async function main(argv: string[]): Promise<number> {
     case "wrong-set": {
       const { exportSet } = await import("./wrongset.ts");
       return exportSet({
-        out: resolve(values.out ?? join(BUILD_DIR, "wrong-set")), tasks: list(values.tasks),
+        out: resolve(values.out ?? join(BUILD_DIR, "wrong-set")), tasks: list(values.tasks), contracts: !values["no-contracts"],
         jobs: Number(values.jobs ?? process.env.BP_EVAL_JOBS ?? Math.max(1, Math.floor(availableParallelism() / 2))),
       });
+    }
+    case "contract-check": {
+      const { contractCheckRun } = await import("./contracts.ts");
+      return contractCheckRun({ tasks: list(values.tasks), jobs: Number(values.jobs ?? 1) || 1 });
     }
     case "set-judge": {
       const { setJudgeRun } = await import("./setjudge.ts");

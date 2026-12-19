@@ -37,10 +37,21 @@ const Expect = z
   .object({
     label: LABEL.describe("What this proves, in plain words: 'the second jump goes higher than one jump'."),
     subject: z
-      .enum(["player", "node", "group"])
-      .describe("player: the player node the playtester found; node: `path` from the scene root (or /root/...); group: the number of nodes in `group`."),
-    path: z.string().min(1).max(200).optional().describe("subject node: a node path relative to the running scene, or absolute from /root/."),
+      .enum(["player", "node", "group", "text", "children"])
+      .describe(
+        "player: the player node the playtester found; node: `path` from the scene root (or /root/...); group: the number of nodes in `group`; " +
+          "text (T-95): the first visible label whose text matches `pattern` (its first capture group, else the match; a number when it is one); " +
+          "children (T-95): the number of visible children of the node at `path`.",
+      ),
+    path: z.string().min(1).max(200).optional().describe("subject node or children: a node path relative to the running scene, or absolute from /root/."),
     group: z.string().min(1).max(64).optional().describe("subject group: the group whose node count is the value."),
+    pattern: z
+      .string()
+      .min(1)
+      .max(200)
+      .refine((p) => { try { new RegExp(p); return true; } catch { return false; } }, "pattern is not a valid regular expression")
+      .optional()
+      .describe("subject text: a regular expression matched against every visible Label, RichTextLabel and Label3D text, like 'Moves: (\\d+)'."),
     property: z
       .string()
       .min(1)
@@ -60,12 +71,16 @@ const Expect = z
   .strict()
   .superRefine((e, ctx) => {
     const bad = (message: string) => ctx.addIssue({ code: "custom", message });
-    if (e.subject === "node" && !e.path) bad("subject node needs a path");
-    if (e.subject !== "node" && e.path) bad("path is only for subject node");
+    const pathed = e.subject === "node" || e.subject === "children";
+    const counted = e.subject === "group" || e.subject === "children" || e.subject === "text";
+    if (pathed && !e.path) bad(`subject ${e.subject} needs a path`);
+    if (!pathed && e.path) bad("path is only for subject node or children");
     if (e.subject === "group" && !e.group) bad("subject group needs a group");
     if (e.subject !== "group" && e.group) bad("group is only for subject group");
-    if (e.subject === "group" && e.property) bad("subject group counts nodes: no property");
-    if (e.subject !== "group" && !e.property) bad(`subject ${e.subject} needs a property`);
+    if (e.subject === "text" && !e.pattern) bad("subject text needs a pattern");
+    if (e.subject !== "text" && e.pattern) bad("pattern is only for subject text");
+    if (counted && e.property) bad(`subject ${e.subject} reads no property`);
+    if (!counted && !e.property) bad(`subject ${e.subject} needs a property`);
     const point = e.t_ms !== undefined;
     const window = e.from_ms !== undefined || e.to_ms !== undefined;
     if (point === window) bad("give either t_ms, or from_ms and to_ms");
