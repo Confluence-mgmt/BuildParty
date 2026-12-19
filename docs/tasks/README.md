@@ -97,6 +97,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-42-legal.md](T-42-legal.md): T-42: legal and licence pages (drafts for Mike's lawyer)
 - [T-43-onboarding.md](T-43-onboarding.md): T-43: onboarding and first-run polish
 - [T-45-steam-desktop.md](T-45-steam-desktop.md): T-45: Steam-ready desktop exports (upload off until Mike's keys)
+- [T-46-m5-e2e.md](T-46-m5-e2e.md): T-46: M5 end to end (dry, no spend)
 - [T-47-real-workers.md](T-47-real-workers.md): T-47: real AI workers build the game inside a party
 - [T-48-usage-not-budget.md](T-48-usage-not-budget.md): T-48: show usage, not budget (no money talk to players)
 - [T-49-docs-rule.md](T-49-docs-rule.md): T-49: make "document everything" a repo rule
@@ -124,6 +125,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-95-gates-catch-wrong.md](T-95-gates-catch-wrong.md): T-95: make the gates catch wrong changes (M)
 - [UI-1-design-system.md](UI-1-design-system.md): UI-1: design system + Party Room shell
 - [UI-2-lobby-chat.md](UI-2-lobby-chat.md): UI-2: invite, lobby, buddy chat
+- [UI-3-board-style-vote.md](UI-3-board-style-vote.md): UI-3: Board + style vote (hidden, timed votes)
 - [UI-4-plan-build-lanes.md](UI-4-plan-build-lanes.md): UI-4: plan approval + build lanes
 - [UI-5-play-world.md](UI-5-play-world.md): UI-5: play, feedback, live world
 - [UI-6-landing-gallery.md](UI-6-landing-gallery.md): UI-6: landing, gallery, remix pages, admin restyle

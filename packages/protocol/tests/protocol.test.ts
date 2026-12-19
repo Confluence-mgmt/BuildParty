@@ -103,13 +103,15 @@ test("every client message type parses", () => {
     { type: "rollback", version: 1, confirm: true },
     { type: "conflict-pick", cardId: "conflict-1", pick: "either" },
     { type: "conflict-undo", decisionId: "decision-1" },
+    { type: "vote-done" },
+    { type: "vote-reveal" },
     { type: "publish-roblox", confirm: true },
   ];
   for (const m of msgs) {
     const r = parseClientMessage({ v: PROTOCOL_VERSION, ...m });
     assert.ok(r.success, `${m.type}: ${r.error?.message}`);
   }
-  assert.equal(ClientMessage.options.length, 20);
+  assert.equal(ClientMessage.options.length, 22);
   assert.equal(parseClientMessage({ v: PROTOCOL_VERSION, type: "publish-roblox" }).success, false, "publish needs the host's confirm");
 });
 
@@ -193,7 +195,7 @@ test("version 2: welcome and session are server messages", () => {
 });
 
 test("version 3 (T-16): playtest, rollback, sprint and versions; older client messages still parse", () => {
-  assert.ok(PROTOCOL_VERSION >= 3, "version 3 or later (T-50 made it 4)");
+  assert.ok(PROTOCOL_VERSION >= 3, "version 3 or later (UI-3 made it 5)");
   for (const v of [1, 2, 3]) assert.equal(parseClientMessage({ v, type: "vote", cardId: "c1", value: 1 }).success, true, `v${v} vote`);
   assert.equal(parseClientMessage({ v: 3, type: "playtest-start" }).success, true);
   assert.equal(parseClientMessage({ v: 3, type: "playtest-start", minutes: 5 }).success, true);
@@ -255,6 +257,27 @@ test("T-21 call-outs: request body, statuses and the session list", async () => 
   assert.equal(Session.safeParse({ stage: "built", callouts: [c] }).success, true);
 });
 
+test("UI-3 hidden votes (version 5): vote sessions, vote-done and vote-reveal; older clients still parse", async () => {
+  const { BoardState, Session, StatusLine, VoteSession } = await import("../src/index.ts");
+  assert.equal(PROTOCOL_VERSION, 5);
+  for (const v of [1, 2, 3, 4, 5]) assert.equal(parseClientMessage({ v, type: "vote", cardId: "c1", value: 1 }).success, true, `v${v} vote`);
+  assert.equal(parseClientMessage({ v: 5, type: "vote-done" }).success, true);
+  assert.equal(parseClientMessage({ v: 5, type: "vote-reveal" }).success, true);
+  assert.equal(parseClientMessage({ v: 6, type: "vote-reveal" }).success, false);
+  const vs = { id: "v1", kind: "pitches", options: ["c1", "c2"], perPerson: 1, startedAt: 1, endsAt: 2, done: ["m1"], status: "open" };
+  assert.equal(VoteSession.safeParse(vs).success, true);
+  assert.equal(VoteSession.safeParse({ ...vs, status: "revealed", endedBy: "all-done", result: { kind: "winner", cardIds: ["c1"] } }).success, true);
+  assert.equal(VoteSession.safeParse({ ...vs, endedBy: "magic" }).success, false);
+  assert.equal(VoteSession.safeParse({ ...vs, options: [] }).success, false);
+  assert.equal(VoteSession.safeParse({ ...vs, perPerson: 0 }).success, false);
+  const board = { party: { id: "p1", hostId: "m1", mode: "everyone", phase: "ideate", budgetUsd: 1, planApproved: false }, members: [], cards: [], lanes: [], tasks: [], claims: [], status: [] };
+  assert.equal(BoardState.safeParse(board).success, true, "a Board without a vote (saved parties) still parses");
+  assert.equal(BoardState.safeParse({ ...board, vote: vs }).success, true);
+  assert.equal(StatusLine.safeParse({ agent: "director", text: "Merging 2 pitches", pct: 30, cardIds: ["c1", "c2"] }).success, true);
+  const q = { step: "artStyle", text: "Pick a look", options: [{ id: "s1", label: "Ink" }], recommended: "s1", deadline: 1, votes: {}, hidden: true, voted: ["m1"] };
+  assert.equal(Session.safeParse({ stage: "questions", question: q, answers: [{ step: "artStyle", label: "Ink", how: "votes", value: "s1", counts: { s1: 2 } }] }).success, true);
+});
+
 test("UI-5: playtest takes optional tags and more; old messages still parse; unknown tags fail", () => {
   assert.ok(parseClientMessage({ v: 3, type: "playtest", fun: 4 }).success);
   assert.ok(parseClientMessage({ v: 3, type: "playtest", fun: 2, tags: ["too-hard", "confusing"] }).success);
@@ -270,13 +293,14 @@ test("UI-5: session versions carry optional by and what", () => {
 });
 
 test("T-50 voice: chat-to-buddy says typed or spoken, older clients still parse", () => {
-  assert.equal(PROTOCOL_VERSION, 4);
+  assert.ok(PROTOCOL_VERSION >= 4, "version 4 or later (UI-3 made it 5)");
   assert.equal(parseClientMessage({ v: 4, type: "chat-to-buddy", text: "a cave game", via: "voice" }).success, true);
   assert.equal(parseClientMessage({ v: 4, type: "chat-to-buddy", text: "a cave game", via: "text" }).success, true);
   assert.equal(parseClientMessage({ v: 4, type: "chat-to-buddy", text: "a cave game" }).success, true, "via is optional");
   assert.equal(parseClientMessage({ v: 4, type: "chat-to-buddy", text: "x", via: "audio" }).success, false, "audio is never sent");
   assert.equal(parseClientMessage({ v: 3, type: "chat-to-buddy", text: "hi" }).success, true, "a version 3 client still talks");
-  assert.equal(parseClientMessage({ v: 5, type: "chat-to-buddy", text: "hi" }).success, false);
+  assert.equal(parseClientMessage({ v: 5, type: "chat-to-buddy", text: "hi", via: "voice" }).success, true, "a version 5 client still speaks");
+  assert.equal(parseClientMessage({ v: 6, type: "chat-to-buddy", text: "hi" }).success, false);
 });
 
 test("UI-2: buddy-say may carry 2 to 4 quick-reply choices (additive, optional)", () => {

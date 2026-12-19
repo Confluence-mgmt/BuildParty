@@ -282,6 +282,19 @@ export class RealizeSession {
     return { ok: true };
   }
 
+  /**
+   * UI-3: the host (or the leader) ends the open question now, as if its time
+   * ran out: whoever has not voted takes the recommended answer.
+   */
+  async reveal(actorId: string): Promise<VoteReply> {
+    return this.cost(async () => {
+      if (!this.open) return { ok: false, note: "There is no question open right now." };
+      if (!this.canSteer(actorId)) return { ok: false, note: "Only the host (or the leader) can reveal the votes." };
+      await this.check(true);
+      return { ok: true };
+    });
+  }
+
   /** Call regularly (T-15: every second). Past the deadline, everyone who has not voted takes the default. */
   async tick(): Promise<void> {
     if (this.open && this.now() >= this.open.deadline) await this.cost(() => this.check(true));

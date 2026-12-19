@@ -10,6 +10,10 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 
+/** Realize votes: most questions are the "Group vote"; the art style is UI-3's hidden style vote ("Pick a look"). */
+const REALIZE_VOTE = /^(Group vote|Pick a look)$/;
+const REALIZE_PICK_A = /^(Vote a|Pick style a): /;
+
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
 const SHOTS = "test-results/party-e2e/screens";
@@ -140,11 +144,11 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   // --- the Director merges; everyone votes for the first merged card
   await expect(ana.page.getByTestId("phase-banner")).toContainText("Vote for the game", { timeout: 30_000 });
   // The fake Director titles every merge alike, so pick the first merged card by its id.
-  const mergedId = await ana.page.locator("article.card-merged").first().getAttribute("data-card-id");
+  const mergedId = await ana.page.locator('[data-testid="card"][data-kind="merged"]').first().getAttribute("data-card-id");
   await shot(ana, "04-merged-vote");
   for (const p of all) {
     await tab(p, "Board");
-    await p.page.locator(`article[data-card-id="${mergedId}"]`).getByRole("button", { name: /^Vote up / }).click();
+    await p.page.locator(`[data-card-id="${mergedId}"]`).getByTestId("vote-up").click();
   }
   await shot(cy, "04-merged-vote");
 
@@ -152,26 +156,26 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   for (const p of all) await expect(p.page.getByTestId("phase-banner")).toContainText("Realize together", { timeout: 30_000 });
   let sawStyles = false;
   for (let i = 0; i < 10; i++) {
-    const vote = ana.page.getByRole("region", { name: "Group vote" });
+    const vote = ana.page.getByRole("region", { name: REALIZE_VOTE });
     const approve = ana.page.getByRole("region", { name: /Lock in the plan/ });
     await expect(vote.or(approve)).toBeVisible({ timeout: 30_000 });
     if (await approve.isVisible()) break;
     const question = (await vote.locator(".question").innerText()).trim();
-    if (await vote.getByRole("img", { name: /Style a/ }).isVisible()) {
+    if (await vote.getByTestId("style-card").first().isVisible()) {
       sawStyles = true;
-      await expect(vote.getByRole("img")).toHaveCount(3);
+      await expect(vote.getByTestId("style-card")).toHaveCount(3);
       await shot(ana, "05-style-vote");
       await tab(ben, "Board");
       await shot(ben, "05-style-vote");
     }
     for (const p of all) {
       await tab(p, "Board");
-      const v = p.page.getByRole("region", { name: "Group vote" });
-      if (!(await v.isVisible())) continue;
-      if ((await v.locator(".question").innerText()).trim() !== question) continue;
-      await v.getByRole("button", { name: /^Vote a: / }).click();
+      // Wait for this friend's page to reach the same question: the host's page can be one patch ahead.
+      const v = p.page.getByRole("region", { name: REALIZE_VOTE }).filter({ has: p.page.locator(".question", { hasText: question }) });
+      if (!(await v.waitFor({ timeout: 15_000 }).then(() => true, () => false))) continue;
+      await v.getByRole("button", { name: REALIZE_PICK_A }).click();
     }
-    await expect(ana.page.getByRole("region", { name: "Group vote" }).locator(".question").filter({ hasText: question })).toHaveCount(0, { timeout: 20_000 });
+    await expect(ana.page.getByRole("region", { name: REALIZE_VOTE }).locator(".question").filter({ hasText: question })).toHaveCount(0, { timeout: 20_000 });
   }
   expect(sawStyles, "the style vote showed three style frames").toBe(true);
 

@@ -492,6 +492,22 @@ remix-live:
 	@test -n "$$ANTHROPIC_API_KEY" || (echo "remix-live needs ANTHROPIC_API_KEY" >&2; exit 1)
 	BP_REMIX_LIVE=1 $(MAKE) remix-e2e
 
+# T-46 (M5 done, dry, $0): the Godot group publishes and ships for desktop and
+# Steam (real Godot desktop exports, the SteamPipe layout, upload skipped),
+# then the pre-launch checks in one live session: 2-tap onboarding on a phone,
+# /metrics, an injected error at a mock Sentry, legal and licence pages, rate
+# limits, a backup mid-session with wipe and restore, `ops preflight` (T-44).
+# The party server as `npm start` wires it (fake models). The Roblox group is
+# server/engines/roblox/m5-group.test.ts in roblox-test. Videos, screenshots and
+# results.json in app/web/test-results/m5-e2e/. CI job `m5-e2e`.
+.PHONY: m5-e2e
+m5-e2e: app-test-deps
+	for d in server/assets server/auth server/worlds server/gamestore server/gamehost server/livereload server/mergequeue server/gallery server/safety server/remix server/backup server/engines server/gates server/flow app/web; do \
+	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
+	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
+	cd app/web && VITE_PARTY_SERVER= npx vite build >/dev/null
+	g=$$(scripts/ci/install-godot.sh --desktop-templates) && test -n "$$g" && cd app/web && GODOT="$$g" npx playwright test -c playwright.m5.config.ts --trace off
+
 # Run the party server locally on :2567 (SQLite in server/app/data/).
 .PHONY: app
 app:

@@ -65,6 +65,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0041-rate-limits.md](0041-rate-limits.md): 0041: one limiter in front of every route (T-41)
 - [0042-legal-and-licences.md](0042-legal-and-licences.md): 0042: legal pages and the licence check
 - [0045-steam-desktop-exports.md](0045-steam-desktop-exports.md): 0045: desktop exports and the SteamPipe layout (T-45)
+- [0046-m5-e2e.md](0046-m5-e2e.md): 0046: the M5 e2e boots the production wiring, not docker compose
 - [0047-real-workers.md](0047-real-workers.md): 0047: real workers in the party (BP_WORKERS, evidence contract, mutant check)
 - [0048-usage-not-budget.md](0048-usage-not-budget.md): 0048: usage, not budget (T-48)
 - [0049-docs-rule.md](0049-docs-rule.md): 0049: Documentation is a repo rule
@@ -85,6 +86,7 @@ One page per choice a later task depends on. Every new decision adds a line here
 - [0055-persona-playtests.md](0055-persona-playtests.md): 0055: persona playtests see only the screen, and findings are made by code first
 - [0061-ui-design-system.md](0061-ui-design-system.md): 0061: design system and the Party Room shell
 - [0061b-room-codes-and-quick-replies.md](0061b-room-codes-and-quick-replies.md): 0061b: room codes and buddy quick replies
+- [0061c-hidden-votes.md](0061c-hidden-votes.md): 0061c: hidden, timed vote sessions
 - [0061d-ready-check.md](0061d-ready-check.md): 0061d: the plan ready-check (I'm in, Lock it in)
 - [0061f-landing-gallery.md](0061f-landing-gallery.md): 0061f: landing, gallery shelves, "% loved" and "friends played"
 - [0065-play-stage-save-points.md](0065-play-stage-save-points.md): 0065: play-first stage, save points and world toasts (UI-5)
