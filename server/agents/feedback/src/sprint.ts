@@ -62,7 +62,6 @@ const STOP = new Set(
   "the a an and or but to of in on at for with it its it's is was are be been this that these those i we you they he she my our your their me us them so too very really just more less much some any can could would should will make made feel feels felt like game play played playing thing things one bit lot kind sort way when then than also still even get got bit please maybe".split(" "),
 );
 
-/** Content words of a note (lower case, 3+ letters, a crude plural/verb trim). */
 /** UI-5: the fun card's tag ids in plain words ("too-hard" is "too hard"). */
 export const tagWords = (tag: string) => tag.replace(/-/g, " ");
 
@@ -74,6 +73,7 @@ export function noteLine(n: Note, esc: (s: string) => string = (s) => s): string
   return JSON.stringify({ id: n.id, fun: n.fun ?? null, change: esc(n.text), ...(n.tags?.length ? { tags: n.tags.map(tagWords) } : {}) });
 }
 
+/** Content words of a note (lower case, 3+ letters, a crude plural/verb trim). */
 export function keywords(text: string): string[] {
   const out = new Set<string>();
   for (const raw of text.toLowerCase().replace(/[’‘]/g, "'").split(/[^a-z']+/)) {
