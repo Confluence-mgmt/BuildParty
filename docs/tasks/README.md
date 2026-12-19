@@ -113,6 +113,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-54c.md](T-54c.md): T-54c: "code decides" reviewer, calibrated on eval data
 - [T-54d-playtest-player-lookup.md](T-54d-playtest-player-lookup.md): T-54d: the playtest gate finds a late-spawning player, never its container
 - [T-54e-infra-error-demo-evidence.md](T-54e-infra-error-demo-evidence.md): T-54e: real workers pass their self-check (infra_error, shared engine config, demos as evidence)
+- [T-55-persona-playtests.md](T-55-persona-playtests.md): T-55: persona playtest agents
 - [T-90-sunday-handoff.md](T-90-sunday-handoff.md): T-90: write the Sunday resume handoff (docs only, S)
 - [T-92-wrong-change-eval.md](T-92-wrong-change-eval.md): T-92: a wrong-change eval set and a $0 gates replay (M)
 - [T-93-gates-replay.md](T-93-gates-replay.md): T-93: $0 gate replay on stored eval attempts (S to M)

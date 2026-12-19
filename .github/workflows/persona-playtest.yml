@@ -1,0 +1,106 @@
+# T-55 persona playtests: Claude personas drive real browsers through the
+# compose app (the Docker image with live models) using only what's on screen,
+# and write reports to docs/ux-findings/. Costs real money (about $5 to $10 a
+# scenario, about $15 to $25 for calibrate), so it runs only when started by
+# hand: Actions, persona-playtest, Run workflow. Not a required check.
+#
+# The make target refuses to start when docs/spend-log.md is within one run's
+# cap of the $180 stop. The run's reports, screenshots and the spend-log row
+# are uploaded as the `persona-playtest` artifact; commit them in a PR (the
+# report under docs/ux-findings/, the row in docs/spend-log.md).
+name: persona-playtest
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: "Scenario, or calibrate (the 3 seeded bugs, one run each)"
+        type: choice
+        default: first-time-phone
+        options: [first-time-phone, host-and-friends, kid-everyone, calibrate]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: persona-playtest
+  cancel-in-progress: false
+
+jobs:
+  playtest:
+    name: persona-playtest (${{ inputs.scenario }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # The key itself goes only to the two steps that call Claude; the rest
+    # (checkout, npm ci, playwright install) never sees it.
+    env:
+      HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+      SCENARIO: ${{ inputs.scenario }}
+    steps:
+      - name: Skip without the API key
+        if: env.HAS_KEY != 'true'
+        run: |
+          echo "::notice title=persona-playtest skipped::ANTHROPIC_API_KEY secret not set; nothing spent."
+          echo "Skipped: ANTHROPIC_API_KEY is not set, nothing spent." >> "$GITHUB_STEP_SUMMARY"
+      - if: env.HAS_KEY == 'true'
+        uses: actions/checkout@v4
+      - if: env.HAS_KEY == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build the app image
+        if: env.HAS_KEY == 'true'
+        run: docker build -t buildparty:persona .
+      - name: Start the app with live models
+        if: env.HAS_KEY == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          docker run -d --name bp -p 2567:2567 \
+            -e ANTHROPIC_API_KEY -e BUILDPARTY_MODELS=live \
+            -e PUBLIC_URL=http://localhost:2567 buildparty:persona
+          for _ in $(seq 1 90); do
+            curl -fsS http://localhost:2567/health >/dev/null && exit 0
+            sleep 2
+          done
+          docker logs bp
+          exit 1
+      - name: Install Chromium for the personas
+        if: env.HAS_KEY == 'true'
+        run: |
+          scripts/ci/apt-install.sh --update-only
+          cd tools/persona-playtest
+          npm ci --no-audit --no-fund --loglevel=error
+          npx playwright install --with-deps chromium
+      - name: Run the personas
+        if: env.HAS_KEY == 'true'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          set -o pipefail
+          cp docs/spend-log.md "$RUNNER_TEMP/spend-before.md"
+          make persona-playtest SCENARIO="$SCENARIO" TARGET=http://localhost:2567 2>&1 | tee "$RUNNER_TEMP/persona.log"
+      - name: Summary
+        if: always() && env.HAS_KEY == 'true'
+        run: |
+          {
+            echo "### persona-playtest: \`$SCENARIO\`"
+            echo ""
+            grep '^\[persona\] \(report\|findings\)' "$RUNNER_TEMP/persona.log" || echo "No report written."
+            echo ""
+            echo "New spend-log rows (commit them to docs/spend-log.md):"
+            echo ""
+            diff "$RUNNER_TEMP/spend-before.md" docs/spend-log.md | sed -n 's/^> //p' || true
+          } >> "$GITHUB_STEP_SUMMARY"
+          docker logs bp > "$RUNNER_TEMP/app.log" 2>&1 || true
+      - name: Upload reports, screenshots and logs
+        if: always() && env.HAS_KEY == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: persona-playtest
+          path: |
+            docs/ux-findings/
+            docs/spend-log.md
+            ${{ runner.temp }}/persona.log
+            ${{ runner.temp }}/app.log
+          if-no-files-found: ignore

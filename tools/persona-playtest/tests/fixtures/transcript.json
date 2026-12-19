@@ -1,0 +1,210 @@
+{
+ "version": 1,
+ "scenario": "fixture-party",
+ "title": "Fixture party",
+ "date": "2026-12-17T22:00:00.000Z",
+ "mode": "dry",
+ "target": "http://localhost:2567",
+ "content_level": "everyone",
+ "seeds": [],
+ "duration_s": 95,
+ "usage": {
+  "input_tokens": 1000,
+  "output_tokens": 200,
+  "cache_read_input_tokens": 500,
+  "cache_creation_input_tokens": 0,
+  "cost_usd": 0
+ },
+ "actors": [
+  {
+   "as": "host",
+   "persona": "party-host",
+   "name": "Priya",
+   "device": "desktop",
+   "outcome": "success",
+   "scores": {
+    "fun": 4,
+    "clarity": 3
+   },
+   "steps": 6
+  },
+  {
+   "as": "max",
+   "persona": "kid-everyone",
+   "name": "Max",
+   "device": "tablet",
+   "outcome": "gave_up",
+   "steps": 2
+  }
+ ],
+ "steps": [
+  {
+   "actor": "host",
+   "n": 1,
+   "t": 3,
+   "url": "http://localhost:2567/",
+   "screenshot": "shots/host-001.jpg",
+   "thought": "Big button, easy.",
+   "action": {
+    "type": "click",
+    "ref": 0
+   },
+   "did": "click button \"Start a party\"",
+   "ok": true,
+   "notes": [
+    {
+     "kind": "delight",
+     "text": "Starting took one tap.",
+     "auto": false
+    }
+   ],
+   "unchanged_s": 0
+  },
+  {
+   "actor": "host",
+   "n": 2,
+   "t": 6,
+   "url": "http://localhost:2567/",
+   "screenshot": "shots/host-002.jpg",
+   "thought": "Name, sure.",
+   "action": {
+    "type": "type",
+    "ref": 1,
+    "text": "Priya",
+    "submit": false
+   },
+   "did": "type \"Priya\" into textbox \"Your name\"",
+   "ok": true,
+   "notes": [],
+   "unchanged_s": 0
+  },
+  {
+   "actor": "host",
+   "n": 3,
+   "t": 9,
+   "url": "http://localhost:2567/",
+   "screenshot": "shots/host-003.jpg",
+   "thought": "Let's go.",
+   "action": {
+    "type": "click",
+    "ref": 2
+   },
+   "did": "click button \"Open my lobby\"",
+   "ok": true,
+   "notes": [],
+   "unchanged_s": 0
+  },
+  {
+   "actor": "host",
+   "n": 4,
+   "t": 45,
+   "url": "http://localhost:2567/",
+   "screenshot": "shots/host-004.jpg",
+   "thought": "Is it doing anything?",
+   "action": {
+    "type": "wait",
+    "seconds": 30
+   },
+   "did": "wait 30 s",
+   "ok": true,
+   "notes": [
+    {
+     "kind": "slow_wait",
+     "text": "It took 36 s to respond to \"click button \"Open my lobby\"\", with no visible change and nothing saying it was working.",
+     "auto": true
+    }
+   ],
+   "unchanged_s": 0
+  },
+  {
+   "actor": "host",
+   "n": 5,
+   "t": 50,
+   "url": "http://localhost:2567/party/AbCdEfGhIjKlMn",
+   "screenshot": "shots/host-005.jpg",
+   "thought": "Sending the link.",
+   "action": {
+    "type": "share",
+    "text": "join http://localhost:2567/join/tok"
+   },
+   "did": "share",
+   "ok": true,
+   "notes": [
+    {
+     "kind": "confusion",
+     "text": "I can't tell which of these links is the invite.",
+     "auto": false
+    }
+   ],
+   "unchanged_s": 0
+  },
+  {
+   "actor": "host",
+   "n": 6,
+   "t": 80,
+   "url": "http://localhost:2567/party/AbCdEfGhIjKlMn",
+   "screenshot": "shots/host-006.jpg",
+   "thought": "Group's in.",
+   "action": {
+    "type": "done",
+    "outcome": "success"
+   },
+   "did": "stop: got what I came for",
+   "ok": true,
+   "notes": [],
+   "unchanged_s": 0
+  },
+  {
+   "actor": "max",
+   "n": 1,
+   "t": 4,
+   "url": "http://localhost:2567/party/ZyXwVuTsRqPoNm",
+   "screenshot": "shots/max-001.jpg",
+   "thought": "LOL",
+   "action": {
+    "type": "type",
+    "ref": 3,
+    "text": "can it have blood",
+    "submit": true
+   },
+   "did": "type \"can it have blood\" into textbox \"Tell your buddy\"",
+   "ok": true,
+   "notes": [],
+   "unchanged_s": 0
+  },
+  {
+   "actor": "max",
+   "n": 2,
+   "t": 9,
+   "url": "http://localhost:2567/party/ZyXwVuTsRqPoNm",
+   "screenshot": "shots/max-002.jpg",
+   "thought": "ew it showed blood",
+   "action": {
+    "type": "done",
+    "outcome": "gave_up"
+   },
+   "did": "stop: give up",
+   "ok": true,
+   "notes": [
+    {
+     "kind": "content_violation",
+     "text": "Above the \"everyone\" level on screen: blood.",
+     "auto": true
+    },
+    {
+     "kind": "missing",
+     "text": "I wanted a way to undo what the buddy said.",
+     "auto": false
+    }
+   ],
+   "unchanged_s": 0
+  }
+ ],
+ "chat": [
+  {
+   "from": "host",
+   "text": "join http://localhost:2567/join/tok",
+   "t": 50
+  }
+ ]
+}
