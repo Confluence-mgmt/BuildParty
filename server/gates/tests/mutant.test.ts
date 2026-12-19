@@ -58,7 +58,7 @@ function demoReport(out: string, demo: Demo, ok: boolean): DemoReport {
 
 type Rule = "change-and-input" | "always" | "change-only";
 
-function setup(name: string, rule: Rule | "never", o: { mutant?: boolean; demo?: Demo; demoEvidence?: boolean; crash?: boolean; variant?: "unfinished" | "noframes" } = {}) {
+function setup(name: string, rule: Rule | "never", o: { mutant?: boolean; demo?: Demo; demoEvidence?: boolean; crash?: boolean; variant?: "unfinished" | "noframes" | "setup" } = {}) {
   const game = join(root, name, "game");
   mkdirSync(join(game, "scripts"), { recursive: true });
   writeFileSync(join(game, "project.godot"), "config_version=5\n");
@@ -82,6 +82,10 @@ function setup(name: string, rule: Rule | "never", o: { mutant?: boolean; demo?:
       if (o.variant === "unfinished") {
         const res = d.expect.map((e, index) => ({ index, label: e.label, ok: false, detail: "no result: the demo did not finish" }));
         return { ...rep, ok: false, checks: [{ name: "no-crash", ok: true, detail: "no crash" }, { name: "demo", ok: false, detail: `The input demo x failed ${res.length} of ${res.length} expectation(s).` }], demo: { ...rep.demo, ok: false, results: res, passed: 0, failed: res.length } };
+      }
+      if (o.variant === "setup" && !changed) {
+        // T-95: on the base a preset of the change's new property cannot be set; every expectation still passes.
+        return { ...rep, ok: false, reason: "could not be set up", checks: [...rep.checks, { name: "demo-setup", ok: false, detail: "The input demo x could not be set up: cannot set /root/Game.power." }] };
       }
       if (o.variant === "noframes") {
         return { ...rep, ok: false, checks: [{ name: "no-crash", ok: true, detail: "no crash" }, { name: "demo", ok: false, detail: "The input demo ran but produced no frames (rendering failed)." }], demo: { ...rep.demo, ok: true, failed: 0, passed: rep.demo.results.length, results: rep.demo.results.map((r) => ({ ...r, ok: true })), screenshots: [], frames: 0 } };
@@ -209,4 +213,13 @@ test("demo as evidence only for failed expectations: a demo that rendered no fra
   assert.equal(r.accepted, false);
   assert.equal(r.failedGate, "playtest");
   assert.equal(s.reviewer.calls.length, 0);
+});
+
+test("mutant check (T-95): a base run whose only failure is a preset the base cannot take still counts as passing there", async () => {
+  const s = setup("base-pass-setup", "always", { variant: "setup" });
+  const r = await s.pipeline.run(s.input);
+  assert.equal(r.accepted, false);
+  assert.equal(r.failedGate, "playtest");
+  assert.equal(r.reason, MUTANT_BASE_REASON);
+  assert.match(readFileSync(join(s.input.outDir, "mutant/mutant.txt"), "utf8"), /base: passed \(a preset could not be set there\)/);
 });

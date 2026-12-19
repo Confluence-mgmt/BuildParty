@@ -78,7 +78,7 @@ export async function judgeSet(o: { manifest: SetManifest; rows: Pick<ReplayRow,
   // one (each counted at the dearest call seen yet) stay within the cap, so
   // parallel jobs cannot overshoot it the way run 50447009851 did ($5.17 of 5).
   let reserved = 0;
-  let est = o.estUsd ?? 0.15;
+  let est = o.estUsd ?? 0.25; // above any single reviewer call in run 50447009851 (classic averaged $0.09)
   const queue = out.filter((r) => r.codeGates === "accept");
   let next = 0;
   await Promise.all(Array.from({ length: Math.max(1, Math.min(o.jobs ?? 4, queue.length)) }, async () => {

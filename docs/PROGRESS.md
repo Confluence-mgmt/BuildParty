@@ -3429,7 +3429,9 @@ code-first (`REVIEWER=classic` reproduces the sweep).
   the bar.
   The run went $0.17 over its $5 cap: four parallel jobs each checked the
   cap before a call and added the cost after it. Fixed after review: calls
-  in flight are now reserved at the dearest cost seen (test with 4 jobs).
+  in flight are now reserved at the dearest cost seen, at least $0.25
+  (test with 4 jobs). The cap holds as long as no single call costs more
+  than that estimate.
 - **Why the mutant check misses the 38**: it asks whether the worker's demo
   differs on the unchanged game or hands-off. Every wrong change but a
   no-op differs, and the worker's expectations encode its own belief, so

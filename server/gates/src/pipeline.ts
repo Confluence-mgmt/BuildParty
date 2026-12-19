@@ -334,8 +334,13 @@ export class GatePipeline implements GateRunner {
       mkdirSync(dirname(baseFile), { recursive: true });
       copyFileSync(join(input.copyDir, rel), baseFile);
       const b = await playtest.demo(base, join(outDir, "base"), demo, baseFile);
-      notes.push(`base: ${b.ok ? "passed" : `failed (${b.demo.failed} of ${b.demo.results.length} expectations)`}`);
-      if (b.ok) return { why: MUTANT_BASE_REASON, result: { baseAllPass: true, handsOffSame: false, detail: notes.join("; ") } };
+      // A preset (setup.set) of a property only the change adds cannot be set on
+      // the base; that alone is no proof the demo needs the change: judge the
+      // base run on its expectations then (T-95).
+      const onlySetup = !b.ok && b.demo.ok && b.checks.filter((c) => !c.ok).every((c) => c.name === "demo-setup");
+      const basePass = b.ok || onlySetup;
+      notes.push(`base: ${basePass ? `passed${onlySetup ? " (a preset could not be set there)" : ""}` : `failed (${b.demo.failed} of ${b.demo.results.length} expectations)`}`);
+      if (basePass) return { why: MUTANT_BASE_REASON, result: { baseAllPass: true, handsOffSame: false, detail: notes.join("; ") } };
       const mechanic = input.mechanic ?? isMechanicTask(input.task);
       // A demo with no inputs is a passive check (a slower critter): the base replay is its whole mutant test.
       if (mechanic && demo.inputs.length) {

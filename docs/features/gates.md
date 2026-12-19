@@ -159,7 +159,10 @@ keys, with no input. A demo that passes on the base, or gives the same
 results hands-off, fails the playtest gate before the reviewer with "your
 demo passes without your change; check something only the new mechanic
 does". Notes go in `<gate out>/mutant/mutant.txt`; the result reaches the
-code-first verdict as evidence M1. Details: [AI workers](ai-workers.md).
+code-first verdict as evidence M1. A base replay whose only failure is a
+`setup.set` preset the base cannot take (a property the change adds) is
+judged on its expectations (T-95), so such a demo still counts as passing
+without the change. Details: [AI workers](ai-workers.md).
 
 ### Demos as evidence (T-54e)
 
