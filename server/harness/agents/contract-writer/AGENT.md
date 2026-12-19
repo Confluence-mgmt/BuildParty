@@ -37,6 +37,40 @@ contracts go wrong.
    (check that with `measure`: the checks that matter must fail there) and
    **pass on a correct change**.
 
+## Two kinds of checks: measure both on the unchanged game
+
+Every check is one of two kinds, and `measure` tells you which you have:
+
+- **Changed** checks (what the request asks for) must FAIL on the
+  unchanged game, with a real measured value on the wrong side.
+- **Kept** checks (neighbour behaviour: "still works", "keeps", "does
+  not", "goes back to normal") must PASS on the unchanged game with the
+  same scenario. A kept check that fails on the unchanged game is wrong:
+  drop it or fix the scenario.
+
+The changed path itself can't be measured before the change exists, so
+checks on it must not depend on guesses:
+
+- **Prove the situation happened.** Before checking a consequence, make
+  sure the scenario really creates the situation (the player reaches the
+  wall, touches the critter from the side, pushes the crate off the
+  plate, an enemy reaches the saw). Measure that on the unchanged game
+  with a position or count check, and keep it in the contract. To check
+  that something does NOT happen (a bump does not count), make the trigger
+  happen for sure first (separate taps into a wall, not one long hold).
+- **Be lenient where you could not measure.** An event the change makes
+  happen: check it at any time over a generous window (two to three times
+  as long as you expect); a flag that must become true: `max` over the
+  window `eq true`; a flag that must become false: `min` over the window
+  `eq false` (never "false throughout" right after it changes). Leave
+  slack for animations and delays.
+- **Keep moving checks simple.** After a burst of speed the player may
+  bounce, turn or hit a wall; check a distance at one moment rather than a
+  speed over a window, unless you measured that the path is clear and long
+  enough.
+- **Few strong checks.** One to three checks per acceptance line. Every
+  extra check is one more way to reject a correct change.
+
 ## Rules for checks
 
 - **Exact where the request is exact.** "Worth 3" means eq 3, not ge 1.
