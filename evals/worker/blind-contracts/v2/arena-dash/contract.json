@@ -1,0 +1,83 @@
+{
+ "version": 1,
+ "promise": "Tapping Space while walking dashes the hero: over 0.4 s after the tap the hero is at least 270 px from the start, against 208 px from walking alone. Within 0.8 s walking is back to 160 px/s.",
+ "scenarios": [
+  {
+   "version": 1,
+   "title": "dash on Space while walking right",
+   "seed": 1,
+   "duration_ms": 3000,
+   "inputs": [
+    {
+     "t_ms": 100,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 1000,
+     "key": "Space",
+     "pressed": true
+    },
+    {
+     "t_ms": 1080,
+     "key": "Space",
+     "pressed": false
+    },
+    {
+     "t_ms": 2900,
+     "action": "move_right",
+     "pressed": false
+    }
+   ],
+   "expect": [
+    {
+     "label": "the hero walks normally before the dash (144 px by 1 s)",
+     "subject": "player",
+     "property": "global_position:x",
+     "t_ms": 1000,
+     "relative": true,
+     "op": "le",
+     "value": 160
+    },
+    {
+     "label": "the dash carries the hero much further than walking (208 px without the dash)",
+     "subject": "player",
+     "property": "global_position:x",
+     "t_ms": 1400,
+     "relative": true,
+     "op": "ge",
+     "value": 270
+    },
+    {
+     "label": "the dash stays a short burst, not a teleport across the arena",
+     "subject": "player",
+     "property": "global_position:x",
+     "t_ms": 1400,
+     "relative": true,
+     "op": "le",
+     "value": 1000
+    },
+    {
+     "label": "the dash has ended and walking speed is back to its top of 160",
+     "subject": "player",
+     "property": "velocity:x",
+     "from_ms": 1800,
+     "to_ms": 2800,
+     "reduce": "max",
+     "op": "le",
+     "value": 170
+    },
+    {
+     "label": "after the dash walking speed is not below 160",
+     "subject": "player",
+     "property": "velocity:x",
+     "from_ms": 1800,
+     "to_ms": 2800,
+     "reduce": "min",
+     "op": "ge",
+     "value": 150
+    }
+   ]
+  }
+ ]
+}

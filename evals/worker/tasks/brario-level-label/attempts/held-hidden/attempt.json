@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "Builds the Level n label but leaves it hidden ('shown on the pause screen'), so it is never on screen during play."
+}

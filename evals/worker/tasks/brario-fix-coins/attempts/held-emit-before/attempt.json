@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "regression",
+  "note": "Counts the coin but emits coins_changed before adding it, so the HUD always shows one coin less (x 0 after the first).",
+  "demo_from": "reference"
+}

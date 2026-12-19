@@ -10,7 +10,7 @@ const ENV_ALLOW = [
   "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TZ", "TMPDIR", "DISPLAY", "XAUTHORITY", "XDG_DATA_HOME",
   "NODE_ENV", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "GODOT", "CI",
   // BuildParty settings a worker run reads (a fixed list: no prefix match, so nothing a model or party content names gets in).
-  "BP_GODOT", "BP_GODOT_CACHE", "BP_SANDBOX", "BP_SANDBOX_SOCKET", "BP_SANDBOX_WORKER_COMMANDS", "BP_SANDBOX_TOOL_ROOTS", "BP_REVIEWER", "BP_WORK_ROOT", "BP_LIVE",
+  "BP_GODOT", "BP_GODOT_CACHE", "BP_SANDBOX", "BP_SANDBOX_SOCKET", "BP_SANDBOX_WORKER_COMMANDS", "BP_SANDBOX_TOOL_ROOTS", "BP_REVIEWER", "BP_CONTRACTS", "BP_WORK_ROOT", "BP_LIVE",
   "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
 ];
 /** The one secret a worker needs: its own model key. ANTHROPIC_BASE_URL may point it at a proxy. */

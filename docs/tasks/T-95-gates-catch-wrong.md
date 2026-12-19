@@ -42,6 +42,11 @@ measured it on wrong changes.
    variants the v2 prompt never saw meets precision >= 95% and recall
    >= 90%.
 
+6. Held-out test (coordinator, Dec 19 09:59 and 11:18): 2 new wrong
+   attempts per task that v2 never saw (`attempts/held-*`), score v2's
+   contracts on only those plus the references ($0); if >= 95% / >= 90%,
+   contracts on by default (`BP_CONTRACTS=0` opts out).
+
 Steps 1 to 4: do not touch the live party run path. Never touch anything
 T-94 runs on (read docs/progress/T-94.md only). No paid sweep. No `.github` edit.
 
@@ -52,6 +57,11 @@ T-94 runs on (read docs/progress/T-94.md only). No paid sweep. No `.github` edit
   worker, on the unchanged game (also through the merge queue's copy),
   from the player's words; every attempt's gates get it; a writer failure
   or throw means no contract; its spend counts against the task.
+- Step 6: every task has 2 `held-*` wrong attempts the verifier labels
+  wrong (unit test on the set rules); `wrong-set --attempts reference,held-`
+  exports only those; v2's score on them recorded in docs/progress/T-95.md;
+  contracts on by default with a test, `BP_CONTRACTS=0` off, the flag
+  reaching the worker child.
 
 - Unit tests: set-judge (fake reviewers: both asked on every code-accepted
   attempt, the cap stops asking and unjudged attempts are left out, a judge

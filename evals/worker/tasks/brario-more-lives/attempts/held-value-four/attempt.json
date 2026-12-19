@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "MAX_LIVES 4 ('5 makes it too easy'), with one heart per life, so 4 hearts."
+}

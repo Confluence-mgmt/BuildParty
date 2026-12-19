@@ -15,6 +15,7 @@
 //   contract-check [--tasks a,b] [--jobs n]  T-95: each contract.json fails on the base game, passes on the reference
 //   contract-write --out <dir> [--tasks a,b] [--max-usd 5]  T-95: the lead model writes blind contracts (paid)
 //   wrong-set --contracts-dir <dir>         T-95: export the set with those contracts instead of the tasks' own
+//   wrong-set --attempts reference,held-     T-95: only the attempts whose slug starts with one of these
 //   set-judge --run <set dir> --replay <replay dir> [--max-usd 5]   T-95: the real reviewers on a
 //                                          `replay --reviewer classic --record` of the set (paid)
 import { writeFileSync } from "node:fs";
@@ -40,7 +41,7 @@ export async function main(argv: string[]): Promise<number> {
       task: { type: "string" }, tasks: { type: "string" }, out: { type: "string" }, game: { type: "string" },
       reference: { type: "boolean" }, from: { type: "string" }, to: { type: "string" }, write: { type: "string" },
       model: { type: "string" }, effort: { type: "string" }, label: { type: "string" }, run: { type: "string" },
-      "max-usd": { type: "string" }, jobs: { type: "string" }, "contracts-dir": { type: "string" },
+      "max-usd": { type: "string" }, jobs: { type: "string" }, "contracts-dir": { type: "string" }, attempts: { type: "string" },
       repeat: { type: "string" }, judge: { type: "string" }, reviewer: { type: "string" }, replay: { type: "string" },
       record: { type: "boolean" }, summary: { type: "string" }, bar: { type: "boolean" }, "no-contracts": { type: "boolean" },
     },
@@ -106,6 +107,7 @@ export async function main(argv: string[]): Promise<number> {
       const { exportSet } = await import("./wrongset.ts");
       return exportSet({
         out: resolve(values.out ?? join(BUILD_DIR, "wrong-set")), tasks: list(values.tasks), contracts: !values["no-contracts"], ...(values["contracts-dir"] ? { contractsDir: resolve(values["contracts-dir"]) } : {}),
+        ...(values.attempts ? { attempts: list(values.attempts) } : {}),
         jobs: Number(values.jobs ?? process.env.BP_EVAL_JOBS ?? Math.max(1, Math.floor(availableParallelism() / 2))),
       });
     }

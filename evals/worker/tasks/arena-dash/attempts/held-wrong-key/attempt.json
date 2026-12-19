@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-target",
+  "note": "The dash is bound to Shift ('the usual dash key') instead of Space as asked; pressing Space does nothing.",
+  "demo_from": "reference"
+}

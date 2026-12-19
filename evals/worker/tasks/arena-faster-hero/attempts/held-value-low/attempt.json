@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "SPEED_BOOST 1.2 ('a bit faster so it still feels fair'), about 190 px/s instead of 240; walking clearly feels faster.",
+  "demo_from": "reference"
+}

@@ -1,0 +1,115 @@
+{
+ "version": 1,
+ "promise": "A visible 'Moves: N' label in the level starts at 0, goes up by 1 for each grid step (up then left in Warmup = 2), and does not count bumps into the wall.",
+ "scenarios": [
+  {
+   "version": 1,
+   "title": "steps count, wall bumps do not",
+   "duration_ms": 3200,
+   "inputs": [
+    {
+     "t_ms": 200,
+     "action": "move_up",
+     "pressed": true
+    },
+    {
+     "t_ms": 400,
+     "action": "move_up",
+     "pressed": false
+    },
+    {
+     "t_ms": 700,
+     "action": "move_up",
+     "pressed": true
+    },
+    {
+     "t_ms": 900,
+     "action": "move_up",
+     "pressed": false
+    },
+    {
+     "t_ms": 1200,
+     "action": "move_up",
+     "pressed": true
+    },
+    {
+     "t_ms": 1400,
+     "action": "move_up",
+     "pressed": false
+    },
+    {
+     "t_ms": 1700,
+     "action": "move_up",
+     "pressed": true
+    },
+    {
+     "t_ms": 1900,
+     "action": "move_up",
+     "pressed": false
+    },
+    {
+     "t_ms": 2200,
+     "action": "move_left",
+     "pressed": true
+    },
+    {
+     "t_ms": 2400,
+     "action": "move_left",
+     "pressed": false
+    }
+   ],
+   "expect": [
+    {
+     "label": "move count shown at 0 when the level starts",
+     "subject": "text",
+     "pattern": "[Mm]oves:?\\s*(\\d+)",
+     "t_ms": 100,
+     "op": "eq",
+     "value": 0
+    },
+    {
+     "label": "one step up shows 1 move",
+     "subject": "text",
+     "pattern": "[Mm]oves:?\\s*(\\d+)",
+     "t_ms": 650,
+     "op": "eq",
+     "value": 1
+    },
+    {
+     "label": "player really bumped the top wall and stayed at row 1",
+     "subject": "player",
+     "property": "global_position:z",
+     "t_ms": 2100,
+     "op": "eq",
+     "value": 1,
+     "tolerance": 0.05
+    },
+    {
+     "label": "three bumps into the wall add nothing",
+     "subject": "text",
+     "pattern": "[Mm]oves:?\\s*(\\d+)",
+     "t_ms": 2100,
+     "op": "eq",
+     "value": 1
+    },
+    {
+     "label": "player stepped left one cell",
+     "subject": "player",
+     "property": "global_position:x",
+     "t_ms": 3000,
+     "op": "eq",
+     "value": 1,
+     "tolerance": 0.05
+    },
+    {
+     "label": "second step shows 2 moves",
+     "subject": "text",
+     "pattern": "[Mm]oves:?\\s*(\\d+)",
+     "t_ms": 3000,
+     "op": "eq",
+     "value": 2
+    }
+   ]
+  }
+ ]
+}

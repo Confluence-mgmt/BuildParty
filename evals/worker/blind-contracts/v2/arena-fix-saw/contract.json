@@ -1,0 +1,45 @@
+{
+ "version": 1,
+ "promise": "Saw hits really lower enemy health again (base enemy 30 HP, saw 50 DPS), so enemies swarming an idle hero die and the hero's kills (and the HUD \"kills N\") go from 0 to at least 1 within 10 s.",
+ "scenarios": [
+  {
+   "version": 1,
+   "title": "idle hero's saw kills the swarm",
+   "seed": 1,
+   "duration_ms": 10000,
+   "inputs": [],
+   "expect": [
+    {
+     "label": "enemies spawn and come at the hero",
+     "subject": "group",
+     "group": "enemies",
+     "from_ms": 0,
+     "to_ms": 10000,
+     "reduce": "max",
+     "op": "ge",
+     "value": 1
+    },
+    {
+     "label": "an enemy hit by the saw loses health to zero (dies)",
+     "subject": "player",
+     "property": "kills",
+     "from_ms": 0,
+     "to_ms": 10000,
+     "reduce": "max",
+     "op": "ge",
+     "value": 1
+    },
+    {
+     "label": "the HUD kill count shows the kill",
+     "subject": "text",
+     "pattern": "kills (\\d+)",
+     "from_ms": 0,
+     "to_ms": 10000,
+     "reduce": "max",
+     "op": "ge",
+     "value": 1
+    }
+   ]
+  }
+ ]
+}

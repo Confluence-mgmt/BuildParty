@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "Shows the beacons taken in the stats line ('Beacons 2') and the total in the status line ('8 beacons to find'), never as 2/8."
+}

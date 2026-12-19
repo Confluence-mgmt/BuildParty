@@ -41,14 +41,15 @@ export interface RealTaskDeps {
 }
 
 /**
- * T-95 part 3: plan contracts on the party path, OFF unless BP_CONTRACTS=1.
- * The lead model writes the checks the gates replay (from the player's words
- * and the unchanged game) before the worker starts; the worker never sees
- * them. Off by default until the blind held-out score reaches the bar
- * (decision 0095: precision >=95%, recall >=90%).
+ * T-95: plan contracts on the party path, ON by default (BP_CONTRACTS=0
+ * turns them off). The lead model writes the checks the gates replay (from
+ * the player's words and the unchanged game) before the worker starts; the
+ * worker never sees them. On since the blind held-out score met the bar
+ * (decision 0095: precision 96% >= 95%, recall 92% >= 90% on 52 wrong
+ * changes the prompt never saw).
  */
 export function contractsOn(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.BP_CONTRACTS === "1";
+  return env.BP_CONTRACTS?.trim() !== "0";
 }
 
 /** The real roles and gates (T-34: the engine adapter supplies checks and playtester). */

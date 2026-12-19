@@ -1,0 +1,125 @@
+{
+ "version": 1,
+ "promise": "In The Chase the red enemy steps once per three player moves instead of once per two: after 6 moves down from the start it has moved 2 cells (x 6\u21924), not 3 (x 6\u21923).",
+ "scenarios": [
+  {
+   "version": 1,
+   "title": "enemy steps every third move in The Chase",
+   "duration_ms": 3000,
+   "setup": {
+    "scene": "res://game.tscn",
+    "set": [
+     {
+      "path": "/root/LevelManager",
+      "property": "current_index",
+      "value": 4
+     }
+    ]
+   },
+   "inputs": [
+    {
+     "t_ms": 200,
+     "action": "move_down",
+     "pressed": true
+    },
+    {
+     "t_ms": 300,
+     "action": "move_down",
+     "pressed": false
+    },
+    {
+     "t_ms": 500,
+     "action": "move_down",
+     "pressed": true
+    },
+    {
+     "t_ms": 600,
+     "action": "move_down",
+     "pressed": false
+    },
+    {
+     "t_ms": 800,
+     "action": "move_down",
+     "pressed": true
+    },
+    {
+     "t_ms": 900,
+     "action": "move_down",
+     "pressed": false
+    },
+    {
+     "t_ms": 1100,
+     "action": "move_down",
+     "pressed": true
+    },
+    {
+     "t_ms": 1200,
+     "action": "move_down",
+     "pressed": false
+    },
+    {
+     "t_ms": 1400,
+     "action": "move_down",
+     "pressed": true
+    },
+    {
+     "t_ms": 1500,
+     "action": "move_down",
+     "pressed": false
+    },
+    {
+     "t_ms": 1700,
+     "action": "move_down",
+     "pressed": true
+    },
+    {
+     "t_ms": 1800,
+     "action": "move_down",
+     "pressed": false
+    }
+   ],
+   "expect": [
+    {
+     "label": "the player really made 6 moves down",
+     "subject": "player",
+     "property": "global_position:z",
+     "t_ms": 2800,
+     "relative": true,
+     "op": "eq",
+     "value": 6,
+     "tolerance": 0.2
+    },
+    {
+     "label": "after 3 moves the enemy has stepped exactly once",
+     "subject": "first",
+     "script": "res://scripts/enemy.gd",
+     "property": "global_position:x",
+     "t_ms": 1050,
+     "op": "eq",
+     "value": 5,
+     "tolerance": 0.2
+    },
+    {
+     "label": "after 6 moves the enemy has stepped exactly twice (x 6 to 4)",
+     "subject": "first",
+     "script": "res://scripts/enemy.gd",
+     "property": "global_position:x",
+     "t_ms": 2800,
+     "op": "eq",
+     "value": 4,
+     "tolerance": 0.2
+    },
+    {
+     "label": "enemy stays in its row chasing horizontally",
+     "subject": "first",
+     "script": "res://scripts/enemy.gd",
+     "property": "global_position:z",
+     "t_ms": 2800,
+     "op": "eq",
+     "value": 4,
+     "tolerance": 0.2
+    }
+   ]
+  }
+ ]
+}

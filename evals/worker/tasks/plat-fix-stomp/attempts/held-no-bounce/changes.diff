@@ -1,0 +1,13 @@
+diff --git a/kit/critter.gd b/kit/critter.gd
+index 22d270c..45feda2 100644
+--- a/kit/critter.gd
++++ b/kit/critter.gd
+@@ -36,7 +36,7 @@ func on_stomped() -> float:
+ 		return 0.0
+ 	dead = true
+ 	_show_dead()
+-	return STOMP_BOUNCE
++	return 0.0
+ 
+ 
+ func _show_dead() -> void:

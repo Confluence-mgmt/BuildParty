@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "regression",
+  "note": "Restores the damage but tidies the death check to health < 0, so an enemy brought to exactly 0 health never dies.",
+  "demo_from": "reference"
+}

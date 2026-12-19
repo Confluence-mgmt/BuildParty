@@ -1,0 +1,13 @@
+diff --git a/kit/player.gd b/kit/player.gd
+index 0177a6a..216e054 100644
+--- a/kit/player.gd
++++ b/kit/player.gd
+@@ -93,7 +93,7 @@ func server_step(delta: float) -> void:
+ 			coyote = 0.0
+ 			_jump_buffer = 0.0
+ 			Sfx.play("jump")
+-		velocity.x = _input_x * RUN_SPEED
++		velocity.x = _input_x * (SPEED if is_on_floor() else RUN_SPEED)
+ 		if _input_x != 0.0:
+ 			facing = signf(_input_x)
+ 	move_and_slide()

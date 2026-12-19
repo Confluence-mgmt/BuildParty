@@ -745,6 +745,9 @@ gates-replay:
 # BAR=1 (T-95) makes it the acceptance test for a gate change: it fails
 # unless recall is 100% and precision at least 95% (decision 0095).
 # Each task's contract.json (T-95, the plan's checks) goes to the gates.
+# The held-out attempts (attempts/held-*) are left out unless asked for:
+# ATTEMPTS=reference,held- scores only them (slug prefixes), and
+# CONTRACTS_DIR=evals/worker/blind-contracts/v2 replays the blind v2 contracts.
 .PHONY: gates-replay-set
 gates-replay-set:
 	cd server/harness && npm ci --no-audit --no-fund --loglevel=error
@@ -752,7 +755,8 @@ gates-replay-set:
 	cd server/engines && npm ci --no-audit --no-fund --loglevel=error
 	cd tools/worker-eval && npm ci --no-audit --no-fund --loglevel=error
 	cd tools/worker-eval && node bin/worker-eval.mjs wrong-set --out "$(abspath build/gates-replay/set)" \
-	  $(if $(TASKS),--tasks "$(TASKS)") $(if $(JOBS),--jobs "$(JOBS)")
+	  $(if $(TASKS),--tasks "$(TASKS)") $(if $(JOBS),--jobs "$(JOBS)") \
+	  $(if $(ATTEMPTS),--attempts "$(ATTEMPTS)") $(if $(CONTRACTS_DIR),--contracts-dir "$(abspath $(CONTRACTS_DIR))")
 	$(MAKE) gates-replay RUN=build/gates-replay/set OUT=$(or $(OUT),build/gates-replay/set-out)
 	cd tools/worker-eval && node bin/worker-eval.mjs wrong-set-score --run "$(abspath build/gates-replay/set)" \
 	  --replay "$(abspath $(or $(OUT),build/gates-replay/set-out))" $(if $(BAR),--bar)

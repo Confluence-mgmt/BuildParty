@@ -1,0 +1,76 @@
+{
+ "version": 1,
+ "promise": "Falling onto a spike (cell 26,9) takes exactly one heart: 3 hearts become 2. The hero is still pushed about 37 px away and blinks while invincible.",
+ "scenarios": [
+  {
+   "version": 1,
+   "title": "fall onto the spikes",
+   "duration_ms": 1500,
+   "setup": {
+    "spawn": [
+     852,
+     200
+    ]
+   },
+   "inputs": [],
+   "shots": [
+    {
+     "t_ms": 400,
+     "label": "hero pushed back and blinking after the spike hit"
+    }
+   ],
+   "expect": [
+    {
+     "label": "the hero drops onto the spike row",
+     "subject": "player",
+     "property": "global_position:y",
+     "from_ms": 0,
+     "to_ms": 1500,
+     "reduce": "max",
+     "op": "ge",
+     "value": 290
+    },
+    {
+     "label": "landing on a spike takes exactly one heart",
+     "subject": "player",
+     "property": "hearts",
+     "from_ms": 0,
+     "to_ms": 1500,
+     "reduce": "min",
+     "relative": true,
+     "op": "eq",
+     "value": -1
+    },
+    {
+     "label": "hero has 2 of 3 hearts after the hit",
+     "subject": "player",
+     "property": "hearts",
+     "t_ms": 1450,
+     "op": "eq",
+     "value": 2
+    },
+    {
+     "label": "the hero is pushed back from the spike",
+     "subject": "player",
+     "property": "global_position:x",
+     "from_ms": 0,
+     "to_ms": 1500,
+     "reduce": "max",
+     "relative": true,
+     "op": "ge",
+     "value": 20
+    },
+    {
+     "label": "the hero blinks (invincible) after the hit",
+     "subject": "player",
+     "property": "invincible",
+     "from_ms": 0,
+     "to_ms": 1500,
+     "reduce": "max",
+     "op": "eq",
+     "value": true
+    }
+   ]
+  }
+ ]
+}

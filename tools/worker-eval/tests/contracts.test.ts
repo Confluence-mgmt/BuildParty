@@ -57,7 +57,7 @@ test("wrong-set export hands each task's contract to the gates (gate-input.json)
   const fake = async (_t: unknown, game: string) => verdict(game.includes("/attempt-1/"));
   for (const contracts of [true, false]) {
     const out = mkdtempSync(join(tmpdir(), "bp-set-contract-"));
-    assert.equal(await exportSet({ out, tasks: ["brario-more-lives"], verify: fake, log: () => {}, contracts }), 0);
+    assert.equal(await exportSet({ out, tasks: ["brario-more-lives"], attempts: ["reference", "partial-", "wrong-target-"], verify: fake, log: () => {}, contracts }), 0);
     const m = JSON.parse(readFileSync(join(out, MANIFEST), "utf8")) as SetManifest;
     assert.equal(m.entries.length, 3);
     const gi = JSON.parse(readFileSync(join(out, "brario-more-lives/harness/attempt-2/bundle/gate-input.json"), "utf8"));

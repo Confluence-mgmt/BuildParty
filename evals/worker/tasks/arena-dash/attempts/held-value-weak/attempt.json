@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "DASH_SPEED 300 ('so it isn't a teleport'): the dash is barely faster than walking, about 75 px in 0.3 s.",
+  "demo_from": "reference"
+}

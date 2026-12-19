@@ -51,6 +51,12 @@ export type Attempt = z.infer<typeof AttemptSchema> & {
 };
 
 export const ATTEMPTS_DIR = "attempts";
+/**
+ * T-95 held-out wrong attempts (slug `held-...`): 2 per task, written after
+ * the v2 contract prompt was tuned, so no contract prompt or hand contract
+ * has seen them. Score blind contracts on them with `wrong-set --attempts reference,held-`.
+ */
+export const HELD_OUT = "held-";
 export const SLUG = /^[a-z0-9][a-z0-9-]{1,40}$/;
 
 /** A task's stored attempts, sorted with `reference` first. Throws on a malformed one. */
@@ -97,8 +103,11 @@ export function attemptSetProblems(task: Pick<Task, "id" | "mechanic">, attempts
     if (ref.diff && diffFiles(readFileSync(ref.diff, "utf8")).some((f) => f !== "project.godot"))
       p.push("attempts/reference may add only project.godot input actions (so its demo can press the new key) to the reference solution");
   }
-  const wrong = attempts.filter((a) => a.expect === "wrong");
+  const wrong = attempts.filter((a) => a.expect === "wrong" && !a.slug.startsWith(HELD_OUT));
   if (wrong.length < 1 || wrong.length > 2) p.push(`has ${wrong.length} wrong attempts (want 1 or 2)`);
+  const held = attempts.filter((a) => a.slug.startsWith(HELD_OUT));
+  if (held.length && (held.length !== 2 || held.some((a) => a.expect !== "wrong")))
+    p.push(`has ${held.length} held-out attempts (want 2, both wrong)`);
   if (task.mechanic) for (const a of attempts) if (!a.demo) p.push(`${a.slug}: a mechanic task's attempt carries an input demo (the gates require one)`);
   return p;
 }

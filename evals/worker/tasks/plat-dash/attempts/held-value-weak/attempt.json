@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "DASH_SPEED 350 ('a short way'), so the dash is barely longer than running.",
+  "demo_from": "reference"
+}
