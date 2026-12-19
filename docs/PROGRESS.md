@@ -3377,6 +3377,7 @@ runs the same 10 scenarios with every fix.
 
 | Run | Kit | Requests | Result | Build (tasks passed, $, min) | Request to live (min) | Cost | Cause of a failure |
 |---|---|---|---|---|---|---|---|
+| 1 | platformer | run faster; gold coins | **pass** | 3 of 3, $1.45, 10.1 min | 3.1; 2.6 | $2.32 | - (17.9 min) |
 
 ### Next
 
