@@ -3470,6 +3470,62 @@ passes no contract yet; no live code changed.
    look (should lift reviewer recall from 40%).
 3. Wire contracts into sweeps and the party path after T-94 finishes.
 
+### Blind contracts (part 2)
+
+Coordinator ask (Dec 19 06:00): the lead model writes the contracts from
+the request alone, then the set is replayed with them at $0. Built:
+`ClaudeContractWriter` (Opus; reads only the unchanged game; a `measure`
+tool replays a scenario on it, at most 8 runs; structured contract),
+`worker-eval contract-write`, `wrong-set --contracts-dir` (blind contract
+or none, never the hand-written one), `make worker-eval
+TASKS=blind-contracts`, and key-name inputs (`key: "Shift"`) so a contract
+never guesses the worker's action names (the 4 hand-written mechanic
+contracts now press keys too; contract-check still fails on base and
+passes on reference).
+
+| Contracts | Precision | Recall | Wrong caught | Correct rejected | Cost |
+|---|---|---|---|---|---|
+| none (today's code gates) | 41% | 100% | 0 / 38 | 0 | $0 |
+| hand-written (upper bound, saw flaw notes) | 100% | 100% | 38 / 38 | 0 | $0 |
+| **blind (v1 prompt, run 50461173602): the blind result** | **96%** | **85%** | **37 / 38** | **4** | **$3.55** |
+| v2 prompt, tuned on v1's misses on this set (run 50465433579) | 100% | 92% | 38 / 38 | 2 | $3.69 |
+
+26 of 26 contracts written each pass, about $0.14 a contract (1 to 8
+measure runs). Smoke run 50456092279 ($0.24) found two pipeline bugs (the
+cap gave up on tasks while calls were in flight; a text value compared over
+a time window), both fixed with tests.
+
+- v1 misses: 4 correct changes rejected (arena-fix-saw, grid-fix-plate,
+  plat-dash, plat-fix-stomp), all on behaviour the unchanged game cannot
+  show (guessed timing, "false throughout" right after a door closes, a
+  speed check after a dash into a wall, a side hit that became a stomp);
+  1 wrong change accepted (grid-move-counter counts bumps: one long hold
+  never bumped the wall).
+- v2 prompt adds rules written from those misses: changed checks must
+  fail and kept checks must pass on the unchanged game (measured), prove
+  the situation happened, be lenient where the change can't be measured,
+  few strong checks. **v2 is tuned on this set, not blind:** its examples
+  (a side hit, a crate pushed off a plate, an enemy reaching the saw, a
+  wall bump) map onto the v1 misses. Its 100% / 92% is an optimistic
+  number until it is measured on tasks it was not tuned on.
+- v2 misses (2 correct rejected, same cause): arena-fix-saw and
+  arena-gem-value expect an idle hero's saw to kill an enemy within 10 to
+  14 s; on the reference no enemy is killed in that time (0 kills), so the
+  "situation" never happened. Next fix (code, not prompt): a `kind`
+  (changed / kept) on each check, and the writer harness refuses a
+  contract whose kept checks fail on the unchanged game, with one repair
+  turn.
+
+**Verdict: the blind result (v1) misses the coordinator's bar** (recall
+85% < 90%; precision 96% passes). Per the ask, the party-path wiring is
+not started. What would settle it: v2 (or v2 plus the `kind` check above)
+on held-out tasks it was not tuned on (new eval tasks, about $0.14 a
+contract plus their reference attempts), scored by the same replay.
+
+Spend for step 4: $7.48 (smoke $0.24, v1 $3.55, v2 $3.69), over the task's
+$5. The coordinator raised the blind-contract budget to $15 at 08:03 UTC
+(Mike's credit increase), before v2 was dispatched at 08:29.
+
 ### Handoff
 
 Branch `claude/project-thread-1tu470`. Local replay needs the GUT shim

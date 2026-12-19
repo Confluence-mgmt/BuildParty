@@ -23,13 +23,21 @@ const ACTION = /^[A-Za-z0-9_./ -]{1,64}$/;
 const LABEL = z.string().min(1).max(120);
 const ms = z.number().int().min(0).max(MAX_DEMO_MS);
 
+const KEY = /^[A-Za-z0-9]{1,16}$/;
+
 const Input = z
   .object({
     t_ms: ms.describe("When, in ms of demo time (0 = the game is in play, after any start menu)."),
-    action: z.string().regex(ACTION).describe("An action from the game's input map, e.g. jump or move_right."),
-    pressed: z.boolean().describe("true presses the action (and its bound keys), false releases it."),
+    action: z.string().regex(ACTION).optional().describe("An action from the game's input map, e.g. jump or move_right."),
+    key: z
+      .string()
+      .regex(KEY)
+      .optional()
+      .describe("Instead of action (T-95): a key by its engine name, like Shift, Space or Z, sent as a key event (any action bound to it fires)."),
+    pressed: z.boolean().describe("true presses the action (and its bound keys) or the key, false releases it."),
   })
-  .strict();
+  .strict()
+  .refine((i) => (i.action === undefined) !== (i.key === undefined), { message: "an input needs exactly one of action or key" });
 
 const Shot = z.object({ t_ms: ms, label: LABEL.describe("What the frame shows, in a few words.") }).strict();
 
@@ -99,6 +107,8 @@ const Expect = z
     if (point === window) bad("give either t_ms, or from_ms and to_ms");
     if (window && (e.from_ms === undefined || e.to_ms === undefined || e.from_ms > e.to_ms)) bad("from_ms and to_ms must both be set, from_ms first");
     if (!window && e.reduce) bad("reduce is only for a window (from_ms, to_ms)");
+    // T-95: the replayer takes the min or max of a window, so a text value there can never be measured.
+    if (window && typeof e.value === "string") bad("a window (from_ms..to_ms) takes a min or max: compare text at one t_ms");
     if (typeof e.value !== "number" && !["eq", "ne"].includes(e.op)) bad("text and true/false values only compare with eq or ne");
     if (e.relative && typeof e.value !== "number") bad("relative checks compare numbers");
   });
@@ -247,7 +257,7 @@ export interface DemoResult {
 
 /** Inputs in plain words: "500 ms press jump, 600 ms release jump". */
 export function describeInputs(d: Demo): string {
-  const steps = [...d.inputs].sort((a, b) => a.t_ms - b.t_ms).map((i) => `${i.t_ms} ms ${i.pressed ? "press" : "release"} ${i.action}`);
+  const steps = [...d.inputs].sort((a, b) => a.t_ms - b.t_ms).map((i) => `${i.t_ms} ms ${i.pressed ? "press" : "release"} ${i.action ?? `key ${i.key}`}`);
   const where = d.setup?.spawn ? ` The player starts at (${d.setup.spawn.join(", ")}).` : "";
   return (steps.length ? steps.join(", ") : "no inputs (the demo watches the game run)") + `.${where}`;
 }

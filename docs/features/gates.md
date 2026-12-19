@@ -203,7 +203,9 @@ one), `children` (number of shown children of `node`), `first` (first node
 in a `group`, with a `script`, or of a Godot `class` under `under`, direct
 children unless `deep`), and `setup.set` (up to 4 autoload properties set
 before the scene starts, e.g. `LevelManager.current_index`). Exact amounts
-use `eq` with `tolerance`. A preset the game cannot take fails the demo
+use `eq` with `tolerance`. Inputs may name a `key` (`Shift`, `Z`) instead of
+an action, sent as a key event, so a contract need not guess the action
+name a worker will pick. A preset the game cannot take fails the demo
 (check `demo-setup`, "could not be set up"), for worker demos too.
 
 Why the mutant check misses wrong changes: it asks whether the worker's

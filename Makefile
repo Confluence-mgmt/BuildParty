@@ -687,6 +687,18 @@ ifeq ($(TASKS),wrong-set)
 	cd tools/worker-eval && node bin/worker-eval.mjs set-judge --run "$(abspath $(or $(OUT),build/worker-eval/run))" \
 	  --replay "$(abspath build/gates-replay/set-judge)" --max-usd "$(or $(MAX_USD),5)" --summary "$(abspath $(or $(OUT),build/worker-eval/run))/summary.md"
 	cp build/gates-replay/set-judge/set-judge.json "$(abspath $(or $(OUT),build/worker-eval/run))/"
+else ifeq ($(TASKS),blind-contracts)
+	# T-95 blind test: the lead model writes every task's contract from the request alone (paid,
+	# MAX_USD cap), then the wrong-change set is replayed with those contracts ($0).
+	cd tools/worker-eval && node bin/worker-eval.mjs contract-write --out "$(abspath $(or $(OUT),build/worker-eval/run))/contracts" \
+	  --max-usd "$(or $(MAX_USD),5)" --jobs 2
+	cd tools/worker-eval && node bin/worker-eval.mjs wrong-set --out "$(abspath $(or $(OUT),build/worker-eval/run))/set" \
+	  --contracts-dir "$(abspath $(or $(OUT),build/worker-eval/run))/contracts" --jobs 2 || true
+	cd tools/worker-eval && node bin/worker-eval.mjs replay --run "$(abspath $(or $(OUT),build/worker-eval/run))/set" \
+	  --out "$(abspath build/gates-replay/blind)" --judge pass --jobs 2
+	cd tools/worker-eval && node bin/worker-eval.mjs wrong-set-score --run "$(abspath $(or $(OUT),build/worker-eval/run))/set" \
+	  --replay "$(abspath build/gates-replay/blind)" || true
+	cp build/gates-replay/blind/set-summary.md "$(abspath $(or $(OUT),build/worker-eval/run))/summary.md"
 else
 	cd tools/worker-eval && node bin/worker-eval.mjs run \
 	  $(if $(TASKS),--tasks "$(TASKS)") $(if $(MODEL),--model "$(MODEL)") \

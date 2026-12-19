@@ -78,6 +78,7 @@ export async function judgeSet(o: { manifest: SetManifest; rows: Pick<ReplayRow,
   // one (each counted at the dearest call seen yet) stay within the cap, so
   // parallel jobs cannot overshoot it the way run 50447009851 did ($5.17 of 5).
   let reserved = 0;
+  let inFlight = 0;
   let est = o.estUsd ?? 0.25; // above any single reviewer call in run 50447009851 (classic averaged $0.09)
   const queue = out.filter((r) => r.codeGates === "accept");
   let next = 0;
@@ -86,14 +87,19 @@ export async function judgeSet(o: { manifest: SetManifest; rows: Pick<ReplayRow,
       const row = queue[next++];
       const dir = join(o.replay, "gates", row.task, `attempt-${row.attempt}`, "run-1");
       for (const who of REVIEWERS) {
+        while (inFlight > 0 && spent + reserved + est > o.capUsd) await new Promise((r) => setTimeout(r, 50));
         if (spent + reserved + est > o.capUsd) {
           row.verdicts[who] = { error: `cap $${o.capUsd} reached` };
           continue;
         }
         const hold = est;
         reserved += hold;
+        inFlight++;
         try {
-          const v = await o.ask(who, dir).finally(() => (reserved -= hold));
+          const v = await o.ask(who, dir).finally(() => {
+            reserved -= hold;
+            if (--inFlight === 0) reserved = 0;
+          });
           spent += v.costUsd;
           est = Math.max(est, v.costUsd);
           row.verdicts[who] = v;

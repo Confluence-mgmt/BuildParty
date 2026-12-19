@@ -128,6 +128,25 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   contracts (local, real Godot, Dec 19, one run each): **precision 100%,
   recall 100%**, 38 of 38 wrong caught at playtest, 0 correct rejected
   (without contracts: 41% / 100%, 0 of 38).
+- **Blind contracts** (T-95, `make worker-eval TASKS=blind-contracts
+  MAX_USD=5` in the worker-eval workflow, paid): `worker-eval
+  contract-write` has the lead model (`ClaudeContractWriter`,
+  `server/harness/src/contractwriter.ts`, prompt
+  `server/harness/agents/contract-writer/AGENT.md`) write each task's
+  contract from the request, the acceptance lines and the kit card alone.
+  It may read only the unchanged game and run a `measure` tool (a scenario
+  replayed on the unchanged game, at most 8 runs) to read real numbers; it
+  never sees the reference, the attempts, their flaw notes or the
+  hand-written contract. Then `wrong-set --contracts-dir` exports the set
+  with those contracts only (a task with none is gated without one), and
+  the $0 replay scores it. Dollar cap as set-judge (tasks started only
+  while spent plus in-flight fit), tasks interleaved by kit, one
+  `BLINDCONTRACT` log line per task.
+  Result (Dec 19, 26 of 26 written, about $0.14 each): the blind run (v1
+  prompt, run 50461173602) gives precision 96%, recall 85%. A v2 prompt
+  tuned on v1's misses on this same set gives 100% / 92% (run
+  50465433579): optimistic until measured on held-out tasks. Details:
+  [T-95 progress](../progress/T-95.md).
 - `tools/worker-eval/src/engine.ts` is the only file that imports the
   harness, gates and engine adapter: build checks and the playtester come
   from `server/engines` (T-34) with the studio's quick build gate (import

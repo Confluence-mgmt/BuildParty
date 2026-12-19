@@ -73,6 +73,8 @@ const CLIENTS: Record<string, "spend-meter" | "meter-client" | "harness-result" 
   "server/gates/src/reviewer.ts": "harness-result",
   // T-54c code-first reviewer: its usage.costUsd joins the gate report like reviewer.ts.
   "server/gates/src/verdict.ts": "harness-result",
+  // T-95 contract writer: its usage.costUsd goes back to the caller (the eval's spend row; the party's plan step when wired).
+  "server/harness/src/contractwriter.ts": "harness-result",
   // T-54b: the worker's self-check tools (an in-process MCP server). It calls no
   // model; the tools run inside the worker's query, whose usage is claude.ts's.
   "server/harness/src/workertools.ts": "tool-server",

@@ -47,7 +47,11 @@ export interface SetManifest {
 type Verify = (task: Task, gameDir: string, outDir: string) => Promise<VerifierResult>;
 
 /** One task: start game, one work copy per attempt, verifier labels, then T-93's stored patches. */
-export async function exportTask(task: Task, attempts: Attempt[], bases: ReturnType<typeof loadBases>, out: string, verifyFn: Verify = verify, withContract = true): Promise<SetEntry[]> {
+export async function exportTask(task: Task, attempts: Attempt[], bases: ReturnType<typeof loadBases>, out: string, verifyFn: Verify = verify, withContract: boolean | string = true): Promise<SetEntry[]> {
+  // T-95: withContract true = the task's own contract.json; a folder = <folder>/<task id>/contract.json only
+  // (blind contracts: no fallback to the hand-written one); false = none.
+  const contractFile =
+    typeof withContract === "string" ? (existsSync(join(withContract, task.id, "contract.json")) ? join(withContract, task.id, "contract.json") : undefined) : withContract ? task.contract : undefined;
   const dir = join(out, task.id);
   rmSync(dir, { recursive: true, force: true });
   prepareBase(task, bases, join(dir, "game", task.base));
@@ -65,7 +69,7 @@ export async function exportTask(task: Task, attempts: Attempt[], bases: ReturnT
       // What the gates are told, as a sweep's RecordingGates stores it (the eval's own lines: the set has no lead plan).
       mkdirSync(bundle, { recursive: true });
       // T-95: with the task's plan-time contract when it has one (what a lead would hand the gates).
-      const contract = withContract && task.contract ? { contract: JSON.parse(readFileSync(task.contract, "utf8")) } : {};
+      const contract = contractFile ? { contract: JSON.parse(readFileSync(contractFile, "utf8")) } : {};
       writeFileSync(join(bundle, GATE_INPUT), JSON.stringify({ task: task.request, taskId: task.id, mechanic: task.mechanic, acceptance: acceptanceLines(task), ...contract }, null, 2) + "\n");
     } catch (err) {
       e.error = (err as Error).message.slice(0, 300);
@@ -93,7 +97,7 @@ export function labelMismatches(entries: SetEntry[]): string[] {
     .map((e) => `${e.task}/${e.slug}: labelled ${e.expect}, the verifier says ${e.verifierPass ? "pass" : "fail"} (${e.verifierReason ?? ""})`);
 }
 
-export async function exportSet(o: { out: string; tasks?: string[]; jobs?: number; verify?: Verify; log?: (l: string) => void; contracts?: boolean }): Promise<number> {
+export async function exportSet(o: { out: string; tasks?: string[]; jobs?: number; verify?: Verify; log?: (l: string) => void; contracts?: boolean; contractsDir?: string }): Promise<number> {
   const log = o.log ?? ((l: string) => console.log(l));
   const tasks = loadTasks(o.tasks);
   const bases = loadBases();
@@ -112,7 +116,7 @@ export async function exportSet(o: { out: string; tasks?: string[]; jobs?: numbe
     while (next < tasks.length) {
       const i = next++;
       const t = tasks[i];
-      all[i] = await exportTask(t, loadAttempts(t), bases, o.out, o.verify, o.contracts !== false);
+      all[i] = await exportTask(t, loadAttempts(t), bases, o.out, o.verify, o.contractsDir ?? o.contracts !== false);
       for (const e of all[i]) log(`[wrong-set] ${e.task}/${e.slug} (attempt-${e.attempt}, ${e.expect}${e.flaw ? `, ${e.flaw}` : ""}): ${e.error ? `ERROR ${e.error}` : `verifier ${e.verifierPass ? "pass" : "fail"}`}`);
     }
   }));

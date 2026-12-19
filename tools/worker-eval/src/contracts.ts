@@ -81,7 +81,7 @@ export async function checkTask(task: Task, run: RunScenario, scratch: string): 
     if (refGame) reference.push(await run(refGame, join(dir, "out", "reference", `scenario-${i + 1}`), s, allow));
   }
   const actions = inputActions(readFileSync(join(baseGame, "project.godot"), "utf8"));
-  const newActions = parsed.contract.scenarios.map((s) => [...new Set(s.inputs.map((x) => x.action))].filter((a) => !a.startsWith("ui_") && !actions.has(a)));
+  const newActions = parsed.contract.scenarios.map((s) => [...new Set(s.inputs.flatMap((x) => (x.action ? [x.action] : [])))].filter((a) => !a.startsWith("ui_") && !actions.has(a)));
   const problems = contractProblems(base, reference, newActions);
   if (!refGame) problems.push("no attempts/reference to check it against");
   return { task: task.id, problems, base, reference };

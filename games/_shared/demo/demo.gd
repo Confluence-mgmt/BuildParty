@@ -42,6 +42,8 @@ var _refind: Callable
 var _inputs: Array = []
 var _next_input := 0
 var _held: Dictionary = {}
+## Keys (T-95 key inputs) still down, released at the end like held actions.
+var _held_keys: Dictionary = {}
 var _shots: Array = []
 var _shot_paths: Array = []
 var _expect: Array = []
@@ -75,6 +77,10 @@ static func load_file(path: String) -> Dictionary:
 	if not d.get("inputs", []) is Array or not d.get("expect", []) is Array or (d.get("expect", []) as Array).is_empty():
 		return {"error": "a demo needs an inputs list and at least one expectation"}
 	for i in d.get("inputs", []):
+		if i is Dictionary and i.has("key"):
+			if OS.find_keycode_from_string(str(i.key)) == KEY_NONE:
+				return {"error": "unknown key %s" % JSON.stringify(i.key)}
+			continue
 		if not i is Dictionary or not InputMap.has_action(StringName(str(i.get("action", "")))):
 			return {"error": "unknown input action %s (not in the game's input map)" % JSON.stringify(i.get("action", null) if i is Dictionary else i)}
 	return {"demo": d}
@@ -163,6 +169,20 @@ func step(t_ms: float, frame: int) -> bool:
 	while _next_input < _inputs.size() and float(_inputs[_next_input].get("t_ms", 0)) <= t_ms:
 		var ev: Dictionary = _inputs[_next_input]
 		_next_input += 1
+		if ev.has("key"):
+			# T-95: a key by name, as a key event, so a contract need not know the change's action names.
+			var code := OS.find_keycode_from_string(str(ev.key))
+			var k := InputEventKey.new()
+			k.keycode = code
+			k.physical_keycode = code
+			k.pressed = bool(ev.get("pressed", true))
+			Input.parse_input_event(k)
+			if k.pressed:
+				_held_keys[code] = true
+			else:
+				_held_keys.erase(code)
+			_emit.call({"event": "demo_input", "t_ms": snappedf(t_ms, 0.1), "frame": frame, "key": str(ev.key), "pressed": k.pressed})
+			continue
 		var action := str(ev.get("action", ""))
 		if bool(ev.get("pressed", true)):
 			_press.call(action)
@@ -468,6 +488,13 @@ func finish(t_ms: float) -> Dictionary:
 		for a in _held.keys():
 			_release.call(str(a))
 		_held.clear()
+		for code in _held_keys.keys():
+			var up := InputEventKey.new()
+			up.keycode = code
+			up.physical_keycode = code
+			up.pressed = false
+			Input.parse_input_event(up)
+		_held_keys.clear()
 		for i in _expect.size():
 			var st: Dictionary = _state[i]
 			if st.done:

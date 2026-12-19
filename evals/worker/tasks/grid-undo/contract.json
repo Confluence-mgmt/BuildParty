@@ -39,12 +39,12 @@
         },
         {
           "t_ms": 1300,
-          "action": "undo",
+          "key": "Z",
           "pressed": true
         },
         {
           "t_ms": 1400,
-          "action": "undo",
+          "key": "Z",
           "pressed": false
         }
       ],
