@@ -57,3 +57,25 @@ test("T-94: an arena edit of a script that preloads textured resources passes wi
   const bad = await rebaseGate(GODOT, liveDir, () => cache).run({ copyDir: broken, outDir: join(root, "arena", "out-broken") } as Parameters<ReturnType<typeof rebaseGate>["run"]>[0]);
   assert.equal(bad.accepted, false, "a real parse error is still caught");
 });
+
+test("T-94: an edit of a kit's GUT test passes in a game without addons/gut; a broken game script still fails", { skip: !GODOT && "needs GODOT" }, async () => {
+  // Live party runs 1 and 4 (Dec 19): a first-version task updated tests/test_platformer_kit.gd and passed
+  // its gates, then the merge queue refused it: "Could not find base class GutTest" (the party game has no GUT).
+  const kit = join(import.meta.dirname, "../../../../games/_kits/platformer");
+  const liveDir = join(root, "gut", "live");
+  const built = join(root, "gut", "build");
+  cpSync(kit, liveDir, { recursive: true, filter: (p) => !p.includes("/.godot") && !/\/addons\/gut(\/|$)/.test(p) });
+  cpSync(liveDir, built, { recursive: true });
+  execFileSync(GODOT!, ["--headless", "--path", built, "--import"], { stdio: "ignore", timeout: 180_000 });
+  const cache = join(built, ".godot", "global_script_class_cache.cfg");
+  const copyDir = join(root, "gut", "copy");
+  cpSync(liveDir, copyDir, { recursive: true });
+  writeFileSync(join(copyDir, "tests/test_platformer_kit.gd"), `${readFileSync(join(copyDir, "tests/test_platformer_kit.gd"), "utf8")}\n# a lane's new check\n`);
+  const r = await rebaseGate(GODOT, liveDir, () => cache).run({ copyDir, outDir: join(root, "gut", "out") } as Parameters<ReturnType<typeof rebaseGate>["run"]>[0]);
+  assert.equal(r.accepted, true, "reason" in r ? r.reason : "");
+  const broken = join(root, "gut", "broken");
+  cpSync(copyDir, broken, { recursive: true });
+  writeFileSync(join(broken, "scripts/block.gd"), `${readFileSync(join(broken, "scripts/block.gd"), "utf8")}\nfunc oops(:\n`);
+  const bad = await rebaseGate(GODOT, liveDir, () => cache).run({ copyDir: broken, outDir: join(root, "gut", "out-broken") } as Parameters<ReturnType<typeof rebaseGate>["run"]>[0]);
+  assert.equal(bad.accepted, false, "a real parse error is still caught");
+});

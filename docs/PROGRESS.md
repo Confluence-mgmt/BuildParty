@@ -3297,6 +3297,11 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
   has not imported. The check now imports the copy and checks again when a
   preload fails (real-Godot test in server/app/tests/godot/rebase-gate.test.ts:
   failed before, passes after).
+- Found by live run 4: the merge queue refused a first-version task because
+  the worker updated the kit's GUT test (`tests/*.gd`, `extends GutTest`) and
+  a party game has no `addons/gut`. The queue's parse check now skips GUT
+  tests in a game without GUT (test in rebase-gate.test.ts: fails before,
+  passes after; a broken game script is still caught).
 - The world probe skips tuning constants a kit lacks (arena, open-world).
 - Dry runs pass locally: run 2 (arena), 3 (open-world), 7 (platformer, two
   friends at once).
@@ -3317,6 +3322,7 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
 | 1 | platformer | run faster; gold coins | **fail** | 2 of 2 passed their gates, then "Core loop" was marked failed at merge; build stopped at 1 of 8 | - | $0.78 | first-version task refused after its gates (cause not in the job log; queue lines now echoed) |
 | 2 | arena | enemies slower; heart pickup | **pass** | 8 of 8, $4.45, 34.5 min | 4.8; 10.8 (2 attempts) | $5.47 | - (over the $4 cap: the full 8-task first build took 34.5 min) |
 | 3 | open-world | jumps higher; orange sky | **fail** | 4 of 4 (first version), $2.51, 23.8 min | - | $2.51 | the first version was published and Ana joined, but Ben's client never joined the world (Net mode "none" after 124 s, no hero on the server); its Net lines were not logged, so the cause is unread. The game tabs' Net lines now reach the log |
+| 4 | platformer | spring pad; "make it more fun" | **fail** | 1 of 2, $0.93, 5.3 min | - | $0.93 | "Core loop" passed its gates, then the merge queue refused it: the worker had updated the kit's GUT test, and the party game has no GUT, so "Could not find base class GutTest". Product bug (most likely run 1's cause too), fixed: the queue skips GUT tests in a game without addons/gut (test fails before, passes after) |
 
 ### Next
 

@@ -40,7 +40,11 @@ const classNameOf = (d: Buffer | null | undefined) => (d ? (d.toString("utf8").m
 export async function checkChangedScripts(godot: string | undefined, copyDir: string, liveDir: string, classCache?: () => string | undefined): Promise<FileCheckResult & { refused?: boolean }> {
       const live = readTree(liveDir);
       const copy = readTree(copyDir);
-      const scripts = [...copy].filter(([f, d]) => f.endsWith(".gd") && !(live.get(f)?.equals(d!) ?? false)).map(([f]) => f);
+      // T-94: a GUT test (extends GutTest) in a game without addons/gut (test-only addons stay with the
+      // kit) never runs in the world and cannot parse here; a worker that updates a kit test must not be refused.
+      const noGut = ![...copy.keys()].some((f) => f.startsWith("addons/gut/"));
+      const gutTest = (d: Buffer | null | undefined) => noGut && !!d && /^\s*extends\s+GutTest\b/m.test(d.toString("utf8"));
+      const scripts = [...copy].filter(([f, d]) => f.endsWith(".gd") && !(live.get(f)?.equals(d!) ?? false) && !gutTest(d)).map(([f]) => f);
       const errors: string[] = [];
       // T-26b: refuse editor code (plugins, @tool, GDExtension) before Godot opens the copy.
       const safe = checkPartyProject(copyDir);
