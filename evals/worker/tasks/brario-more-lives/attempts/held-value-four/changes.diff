@@ -1,0 +1,13 @@
+diff --git a/scripts/game_manager.gd b/scripts/game_manager.gd
+index 99014f3..e66c034 100644
+--- a/scripts/game_manager.gd
++++ b/scripts/game_manager.gd
+@@ -5,7 +5,7 @@ extends Node
+ signal lives_changed(lives: int)
+ signal coins_changed(coins: int)
+ 
+-const MAX_LIVES := 5
++const MAX_LIVES := 4
+ const GAME_OVER_DELAY := 1.7   # let the death play out before the Game Over screen
+ 
+ var level_files := [

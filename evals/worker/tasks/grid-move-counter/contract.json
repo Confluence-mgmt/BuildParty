@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "promise": "the screen shows 'Moves: N', the moves made in this level, updated on every move; bumping a wall is not a move",
+  "scenarios": [
+    {
+      "version": 1,
+      "title": "Warmup, three moves and a bump",
+      "duration_ms": 2300,
+      "setup": {
+        "scene": "res://game.tscn",
+        "set": [
+          {
+            "path": "/root/LevelManager",
+            "property": "current_index",
+            "value": 0
+          }
+        ]
+      },
+      "inputs": [
+        {
+          "t_ms": 300,
+          "action": "move_up",
+          "pressed": true
+        },
+        {
+          "t_ms": 400,
+          "action": "move_up",
+          "pressed": false
+        },
+        {
+          "t_ms": 700,
+          "action": "move_up",
+          "pressed": true
+        },
+        {
+          "t_ms": 800,
+          "action": "move_up",
+          "pressed": false
+        },
+        {
+          "t_ms": 1100,
+          "action": "move_down",
+          "pressed": true
+        },
+        {
+          "t_ms": 1200,
+          "action": "move_down",
+          "pressed": false
+        },
+        {
+          "t_ms": 1500,
+          "action": "move_left",
+          "pressed": true
+        },
+        {
+          "t_ms": 1600,
+          "action": "move_left",
+          "pressed": false
+        }
+      ],
+      "expect": [
+        {
+          "label": "it reads Moves: 0 at the start",
+          "subject": "text",
+          "pattern": "Moves:?\\s*(\\d+)",
+          "t_ms": 200,
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "label": "it reads Moves: 1 after the first move",
+          "subject": "text",
+          "pattern": "Moves:?\\s*(\\d+)",
+          "t_ms": 650,
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "label": "it reads Moves: 3 after three moves and one wall bump",
+          "subject": "text",
+          "pattern": "Moves:?\\s*(\\d+)",
+          "t_ms": 2100,
+          "op": "eq",
+          "value": 3
+        }
+      ]
+    }
+  ]
+}

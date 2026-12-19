@@ -8,7 +8,7 @@ import { describe, it } from "node:test";
 import { DIRECTOR } from "@buildparty/protocol";
 import { FakeArtDirectorModel, FakeProducerModel } from "../src/fake.ts";
 import type { StyleOption } from "../src/art-director.ts";
-import { REALIZE_STEPS } from "../src/realize.ts";
+import { REALIZE_STEPS, RealizeSession } from "../src/realize.ts";
 import { allVote, assertEnd, FRIENDS, IDEA, newSession, TestLink } from "./helpers.ts";
 
 const STYLES: Omit<StyleOption, "id">[] = [
@@ -77,6 +77,49 @@ describe("realize together scenarios", () => {
     assert.deepEqual(runner.calls.map((c) => c.taskId), plan.tasks.map((t) => t.id), "one run per task, in plan order");
     assert.ok(link.state.tasks.every((t) => t.status === "done"));
     assert.ok(link.state.status.some((l) => /done/.test(l.text)));
+  });
+
+  it("T-94: a first playable version fires after the first tasks, while the rest keeps building", async () => {
+    const link = new TestLink(FRIENDS);
+    const { s, runner } = newSession(link);
+    await s.start();
+    await allVote(s, link, "ok");
+    await s.approve("m2");
+    await s.approve("m3");
+    const total = s.plan!.tasks.length;
+    assert.ok(total > 2, "the plan has more than two tasks");
+    let callsAtPlayable = -1;
+    await s.build({ after: 2, onPlayable: () => (callsAtPlayable = runner.calls.length) });
+    assert.equal(callsAtPlayable, 2, "playable right after the second task, not at the end");
+    assert.equal(runner.calls.length, total, "the rest of the plan still built");
+  });
+
+  it("T-94: after the first version, the rest of the plan waits while a friend's ask is building", async () => {
+    const link = new TestLink(FRIENDS);
+    const { s, runner } = newSession(link);
+    await s.start();
+    await allVote(s, link, "ok");
+    await s.approve("m2");
+    await s.approve("m3");
+    const total = s.plan!.tasks.length;
+    const poll = RealizeSession.YIELD_POLL_MS;
+    RealizeSession.YIELD_POLL_MS = 5;
+    try {
+      let friendBusy = false;
+      let callsWhileBusy = -1;
+      await s.build({
+        after: 2,
+        onPlayable: () => {
+          friendBusy = true; // a friend's request starts right after the first version is out
+          setTimeout(() => ((callsWhileBusy = runner.calls.length), (friendBusy = false)), 60);
+        },
+        yieldWhile: () => friendBusy,
+      });
+      assert.equal(callsWhileBusy, 2, "no plan task started while the friend's ask was building");
+      assert.equal(runner.calls.length, total, "the rest of the plan built afterwards");
+    } finally {
+      RealizeSession.YIELD_POLL_MS = poll;
+    }
   });
 
   it("a timeout takes the default, and the host can lock an answer", async () => {

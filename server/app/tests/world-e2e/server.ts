@@ -12,8 +12,10 @@
  *   (fixtures/world_probe.gd) that reports what each world and client runs.
  *
  * BP_WORLD_LIVE=1 (`make live-world-live`, manual, Mike-funded): the asked
- * changes (requests and call-outs) go to the real harness with Claude
- * workers, at most $1.50 each; plan tasks stay scripted (no spend).
+ * changes (requests and call-outs) go to the party's real worker path (T-47:
+ * src/workers.ts, the harness with gates and the mutant check), at most $2
+ * each; plan tasks stay scripted (no spend) unless BP_WORLD_REAL_BUILD=1 (T-94
+ * party runs: the first version is built by real workers too, at most $0.75 a task).
  *
  * Settings come from the environment (the Playwright test sets them).
  * BP_E2E_DIR: where the probe's files and the harness log go. Writes
@@ -23,9 +25,9 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileS
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { HarnessCall, HarnessOutcome } from "../../../agents/producer/src/adapter.ts";
-import { cliHarnessRunner } from "../../../agents/producer/src/adapter.ts";
 import { DryPlayBuilder, type PlayBuilder } from "../../src/agents.ts";
 import { startApp } from "../../src/boot.ts";
+import { realHarnessRunner } from "../../src/workers.ts";
 
 const DIR = process.env.BP_E2E_DIR;
 if (!DIR) throw new Error("BP_E2E_DIR is not set");
@@ -64,7 +66,9 @@ async function laneAgent(call: HarnessCall): Promise<HarnessOutcome> {
   try {
     // Requests and call-outs (Board task ids "t-..."); plan tasks never retune the game here.
     const asked = call.taskId.startsWith("t-");
-    if (asked && /\bjump/.test(text)) files.push(edit(call.gameDir, "scripts/player.gd", scale("JUMP_VELOCITY", 1.25)));
+    // T-94 party runs (dry, any kit): every asked change is a note in the kit's world script, so a patch still goes live.
+    if (asked && process.env.BP_PARTY_RUN) files.push(edit(call.gameDir, "kit/world.gd", (s) => `${s.trimEnd()}\n\n# ${call.taskId}: ${call.task.replace(/\s+/g, " ").slice(0, 120)}\n`));
+    else if (asked && /\bjump/.test(text)) files.push(edit(call.gameDir, "scripts/player.gd", scale("JUMP_VELOCITY", 1.25)));
     else if (asked && /critter|enemy|slime/.test(text)) files.push(edit(call.gameDir, "scripts/critter.gd", scale("SPEED", 0.5)));
     else if (asked && /\b(run|faster|speed)\b/.test(text)) files.push(edit(call.gameDir, "scripts/player.gd", scale("SPEED", 1.3)));
     else if (call.laneId === critterLane() && !touchedCritter.has(call.laneId)) {
@@ -80,7 +84,9 @@ async function laneAgent(call: HarnessCall): Promise<HarnessOutcome> {
   // live steps (T-23's copyLive), and a live patch takes about 9 s.
   await new Promise((r) => setTimeout(r, call.taskId.startsWith("t-") ? 8000 : 1500));
   appendFileSync(join(DIR!, "harness.jsonl"), JSON.stringify({ taskId: call.taskId, laneId: call.laneId, task: call.task, files, start: t0, end: Date.now() }) + "\n");
-  return { status: "passed", attempts: [{ gates: [{ gate: "build", ok: true }, { gate: "playtest", ok: true }, { gate: "reviewer", ok: true }] }] };
+  // T-94 (dry): a party run's scripted worker reports what a real one costs, so the party's usage meter runs as live.
+  const cost = process.env.BP_PARTY_RUN ? { cost: { usd: 0.4 } } : {};
+  return { status: "passed", attempts: [{ gates: [{ gate: "build", ok: true }, { gate: "playtest", ok: true }, { gate: "reviewer", ok: true }] }], ...cost };
 }
 
 /** The kit, as production copies it, plus the probe autoload (after Reload). */
@@ -105,13 +111,35 @@ class ProbedBuilder implements PlayBuilder {
 
 /** The live variant: real Claude workers for the asked changes, logged like the scripted ones. */
 function liveAgent(): (call: HarnessCall) => Promise<HarnessOutcome> {
-  const real = cliHarnessRunner({ fake: false, extraArgs: ["--attempts", "2", "--task-usd", "1.5"] });
+  // T-47: the party's own real path (src/workers.ts): a fixed-environment worker child, the
+  // T-05 harness with the engine adapter's gates and the mutant check, at most $2 and 3 attempts each (the product default is 5).
+  const realAsked = realHarnessRunner({
+    partyId: "world-e2e-live", attemptsRoot: join(DIR!, "attempts"), caps: { attempts: 3, taskUsd: 2 },
+    // The live job has 60 minutes for four changes: a change that can't land in 12 is reported, not waited on.
+    wallMs: 12 * 60_000,
+    log: (l) => console.log(l),
+  });
+  // T-94: with BP_WORLD_REAL_BUILD the plan's tasks (the first version) go to real workers too, at most $1.20
+  // and 3 attempts each (run 8: "Core loop" ran out of its 2 attempts on reviewer notes a third round could fix).
+  const realBuild = process.env.BP_WORLD_REAL_BUILD === "1";
+  const planReal = realBuild
+    ? realHarnessRunner({ partyId: "world-e2e-live", attemptsRoot: join(DIR!, "attempts"), caps: { attempts: 3, taskUsd: 1.2 }, wallMs: 12 * 60_000, log: (l) => console.log(l) })
+    : undefined;
   return async (call) => {
-    if (!call.taskId.startsWith("t-")) return laneAgent(call);
+    const asked = call.taskId.startsWith("t-");
+    if (!asked && !planReal) return laneAgent(call);
+    const real = asked ? realAsked : planReal!;
     const t0 = Date.now();
     const r = await real(call);
     const files = (r.attempts?.at(-1) as { changedFiles?: string[] } | undefined)?.changedFiles ?? [];
-    appendFileSync(join(DIR!, "harness.jsonl"), JSON.stringify({ taskId: call.taskId, laneId: call.laneId, task: call.task, files, status: r.status, usd: r.cost?.usd, start: t0, end: Date.now() }) + "\n");
+    const gates = r.attempts?.at(-1)?.gates?.map((g) => `${g.gate}:${g.skipped ? "skip" : g.ok ? "pass" : "fail"}`).join(" ");
+    const line = JSON.stringify({
+      taskId: call.taskId, laneId: call.laneId, task: call.task, files, status: r.status, workers: r.workers, failedGate: r.failedGate, gates,
+      attempts: r.attempts?.length, usd: r.cost?.usd, why: r.status === "passed" ? undefined : (r.failureReport ?? r.error)?.slice(0, 600), start: t0, end: Date.now(),
+    });
+    appendFileSync(join(DIR!, "harness.jsonl"), line + "\n");
+    // Also on stdout: the live spec echoes these to the job log (the artifact can be hard to reach).
+    console.log(`[world-e2e harness] ${line}`);
     return r;
   };
 }

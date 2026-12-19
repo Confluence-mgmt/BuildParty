@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "Adds the 'Stomps: 0' label but never updates it."
+}

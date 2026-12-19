@@ -1,0 +1,72 @@
+{
+ "version": 1,
+ "promise": "Drones chase at about half speed: a drone chasing a still explorer covers about 6 m in 2 s (was 12 m, 6 m/s) and still heads straight at the explorer.",
+ "scenarios": [
+  {
+   "version": 1,
+   "title": "drone chases an explorer at half speed",
+   "seed": 1,
+   "duration_ms": 3200,
+   "setup": {
+    "spawn": [
+     37,
+     5,
+     16
+    ]
+   },
+   "inputs": [],
+   "expect": [
+    {
+     "label": "explorer stays put 17 m east of drone_0, inside its chase range",
+     "subject": "player",
+     "property": "global_position:x",
+     "from_ms": 0,
+     "to_ms": 2000,
+     "reduce": "min",
+     "op": "ge",
+     "value": 36
+    },
+    {
+     "label": "drone still covers at least ~5 m toward the explorer in 2 s (half of 12)",
+     "subject": "node",
+     "path": "Things/drone_0",
+     "property": "global_position:x",
+     "t_ms": 2000,
+     "relative": true,
+     "op": "ge",
+     "value": 5
+    },
+    {
+     "label": "drone covers at most ~7.2 m in 2 s (was 12 m)",
+     "subject": "node",
+     "path": "Things/drone_0",
+     "property": "global_position:x",
+     "t_ms": 2000,
+     "relative": true,
+     "op": "le",
+     "value": 7.2
+    },
+    {
+     "label": "drone heads straight at the explorer, not along its patrol (z upper)",
+     "subject": "node",
+     "path": "Things/drone_0",
+     "property": "global_position:z",
+     "t_ms": 2000,
+     "relative": true,
+     "op": "le",
+     "value": 1
+    },
+    {
+     "label": "drone heads straight at the explorer, not along its patrol (z lower)",
+     "subject": "node",
+     "path": "Things/drone_0",
+     "property": "global_position:z",
+     "t_ms": 2000,
+     "relative": true,
+     "op": "ge",
+     "value": -1
+    }
+   ]
+  }
+ ]
+}

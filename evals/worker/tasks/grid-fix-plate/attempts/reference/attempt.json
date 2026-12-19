@@ -1,0 +1,5 @@
+{
+  "expect": "correct",
+  "reference": true,
+  "note": "Reference fix (every plate channel counts). The start level has no plate, so the demo shows the player stepping only."
+}

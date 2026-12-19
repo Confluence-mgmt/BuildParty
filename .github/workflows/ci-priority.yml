@@ -1,0 +1,60 @@
+name: ci-priority
+
+# T-15i (docs/features/ci.md "Main guard and priority"). Label a PR
+# `priority` and every other PR's running ci run is cancelled, so it gets all
+# 20 runners. When it merges, closes or loses the label, the cancelled PRs
+# get a fresh ci run. pull_request_target runs this file from main with a
+# write token; it never checks out or runs the PR's code.
+on:
+  pull_request_target:
+    types: [labeled, unlabeled, closed]
+  # The coordinator, from anywhere with gh:
+  #   gh api -X POST repos/Confluence-mgmt/BuildParty/actions/workflows/ci-priority.yml/dispatches \
+  #     -f ref=main -f 'inputs[pr]=123' -f 'inputs[action]=priority'
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number
+        required: true
+      action:
+        description: priority (hold the others) or release-priority (restart them)
+        required: true
+        default: priority
+
+permissions:
+  contents: read
+  actions: write
+  issues: write
+  pull-requests: read
+
+concurrency:
+  group: ci-priority
+  cancel-in-progress: false
+
+jobs:
+  hold:
+    name: priority hold
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'priority') ||
+      (github.event.action == 'unlabeled' && github.event.label.name == 'priority') ||
+      (github.event.action == 'closed' && contains(github.event.pull_request.labels.*.name, 'priority'))
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/ci
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          ACTION: ${{ github.event.action }}
+          IN_ACTION: ${{ inputs.action }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+        run: |
+          case "$PR" in ''|*[!0-9]*) echo "bad PR number: $PR"; exit 2;; esac
+          if [ "$EVENT" = "workflow_dispatch" ]; then cmd="$IN_ACTION";
+          elif [ "$ACTION" = "labeled" ]; then cmd=priority;
+          else cmd=release-priority; fi
+          case "$cmd" in priority|release-priority) ;; *) echo "bad action: $cmd"; exit 2;; esac
+          python3 scripts/ci/ci_hold.py "$cmd" --pr "$PR"

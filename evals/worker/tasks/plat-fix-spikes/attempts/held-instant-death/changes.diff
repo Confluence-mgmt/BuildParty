@@ -1,0 +1,13 @@
+diff --git a/kit/player.gd b/kit/player.gd
+index 1ef88eb..528e365 100644
+--- a/kit/player.gd
++++ b/kit/player.gd
+@@ -123,7 +123,7 @@ func set_display_name(wanted: String) -> void:
+ func take_damage(source_pos: Vector2) -> void:
+ 	if not Net.is_server() or dead or invincible or frozen:
+ 		return
+-	hearts -= 1
++	hearts -= 3
+ 	if hearts <= 0:
+ 		Sfx.play("death")
+ 		respawn()

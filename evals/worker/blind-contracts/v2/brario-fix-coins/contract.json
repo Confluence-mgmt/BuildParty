@@ -1,0 +1,115 @@
+{
+ "version": 1,
+ "promise": "Each coin picked up adds exactly 1 to GameManager.coins, and the HUD shows it as \"x N\". Now the counter stays at 0: one coin should give 1 and two coins should give 2.",
+ "scenarios": [
+  {
+   "version": 1,
+   "title": "grab one coin",
+   "duration_ms": 1500,
+   "setup": {
+    "spawn": [
+     176,
+     272
+    ]
+   },
+   "inputs": [],
+   "expect": [
+    {
+     "label": "exactly one coin was picked up (one entity removed)",
+     "subject": "children",
+     "path": "Entities",
+     "t_ms": 1400,
+     "op": "eq",
+     "value": 130
+    },
+    {
+     "label": "coin counter is 1 after one coin",
+     "subject": "node",
+     "path": "/root/GameManager",
+     "property": "coins",
+     "t_ms": 1400,
+     "op": "eq",
+     "value": 1
+    },
+    {
+     "label": "HUD shows x 1",
+     "subject": "text",
+     "pattern": "^x (\\d+)$",
+     "t_ms": 1400,
+     "op": "eq",
+     "value": 1
+    }
+   ]
+  },
+  {
+   "version": 1,
+   "title": "grab two coins",
+   "duration_ms": 2500,
+   "setup": {
+    "spawn": [
+     176,
+     272
+    ]
+   },
+   "inputs": [
+    {
+     "t_ms": 500,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 660,
+     "action": "move_right",
+     "pressed": false
+    },
+    {
+     "t_ms": 900,
+     "action": "jump",
+     "pressed": true
+    },
+    {
+     "t_ms": 1150,
+     "action": "jump",
+     "pressed": false
+    }
+   ],
+   "expect": [
+    {
+     "label": "player jumped into the second coin",
+     "subject": "player",
+     "property": "global_position:y",
+     "from_ms": 900,
+     "to_ms": 2000,
+     "reduce": "min",
+     "op": "lt",
+     "value": 240
+    },
+    {
+     "label": "exactly two coins picked up",
+     "subject": "children",
+     "path": "Entities",
+     "t_ms": 2400,
+     "op": "eq",
+     "value": 129
+    },
+    {
+     "label": "coin counter is 2 after two coins",
+     "subject": "node",
+     "path": "/root/GameManager",
+     "property": "coins",
+     "t_ms": 2400,
+     "op": "eq",
+     "value": 2
+    },
+    {
+     "label": "HUD shows x 2",
+     "subject": "text",
+     "pattern": "^x (\\d+)$",
+     "t_ms": 2400,
+     "op": "eq",
+     "value": 2
+    }
+   ]
+  }
+ ]
+}

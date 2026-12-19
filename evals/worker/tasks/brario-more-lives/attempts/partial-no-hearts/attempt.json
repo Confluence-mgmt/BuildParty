@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": false,
+  "flaw": "partial",
+  "note": "Starts with 5 lives, but the HUD still has 3 hearts."
+}

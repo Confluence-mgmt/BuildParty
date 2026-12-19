@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": false,
+  "flaw": "wrong-value",
+  "note": "Restores the damage as hearts -= 2 ('spikes should hurt more than critters'); the demo only checks that a heart is lost.",
+  "demo_from": "reference"
+}

@@ -1,0 +1,136 @@
+{
+ "version": 1,
+ "promise": "Tapping Shift dashes the hero forward the way they face: 0.4 s after the tap they are at least 40 px past the 140 px a plain run covers. About half a second after the dash they run at the normal 200 px/s again.",
+ "scenarios": [
+  {
+   "version": 1,
+   "title": "dash left while running, then back to normal speed",
+   "seed": 1,
+   "duration_ms": 1500,
+   "setup": {
+    "spawn": [
+     370,
+     272
+    ]
+   },
+   "inputs": [
+    {
+     "t_ms": 400,
+     "action": "move_left",
+     "pressed": true
+    },
+    {
+     "t_ms": 700,
+     "key": "Shift",
+     "pressed": true
+    },
+    {
+     "t_ms": 760,
+     "key": "Shift",
+     "pressed": false
+    },
+    {
+     "t_ms": 1350,
+     "action": "move_left",
+     "pressed": false
+    }
+   ],
+   "shots": [
+    {
+     "t_ms": 700,
+     "label": "Shift tapped while running left"
+    },
+    {
+     "t_ms": 900,
+     "label": "mid-dash"
+    },
+    {
+     "t_ms": 1300,
+     "label": "back to normal run"
+    }
+   ],
+   "expect": [
+    {
+     "label": "dash carries the hero clearly further left than running alone (base 140 px)",
+     "subject": "player",
+     "property": "global_position:x",
+     "t_ms": 1100,
+     "relative": true,
+     "op": "le",
+     "value": -180
+    },
+    {
+     "label": "half a second after the dash the hero is not faster than normal run speed",
+     "subject": "player",
+     "property": "velocity:x",
+     "from_ms": 1250,
+     "to_ms": 1330,
+     "reduce": "min",
+     "op": "ge",
+     "value": -215
+    },
+    {
+     "label": "half a second after the dash the hero still runs left at normal speed",
+     "subject": "player",
+     "property": "velocity:x",
+     "from_ms": 1250,
+     "to_ms": 1330,
+     "reduce": "max",
+     "op": "le",
+     "value": -185
+    }
+   ]
+  },
+  {
+   "version": 1,
+   "title": "dash right while running",
+   "seed": 1,
+   "duration_ms": 1300,
+   "setup": {
+    "spawn": [
+     120,
+     272
+    ]
+   },
+   "inputs": [
+    {
+     "t_ms": 400,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 700,
+     "key": "Shift",
+     "pressed": true
+    },
+    {
+     "t_ms": 760,
+     "key": "Shift",
+     "pressed": false
+    },
+    {
+     "t_ms": 1100,
+     "action": "move_right",
+     "pressed": false
+    }
+   ],
+   "shots": [
+    {
+     "t_ms": 900,
+     "label": "mid-dash to the right"
+    }
+   ],
+   "expect": [
+    {
+     "label": "dash facing right carries the hero clearly further right than running alone (base 140 px)",
+     "subject": "player",
+     "property": "global_position:x",
+     "t_ms": 1100,
+     "relative": true,
+     "op": "ge",
+     "value": 180
+    }
+   ]
+  }
+ ]
+}

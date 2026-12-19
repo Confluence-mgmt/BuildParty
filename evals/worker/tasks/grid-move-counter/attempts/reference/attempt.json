@@ -1,0 +1,5 @@
+{
+  "expect": "correct",
+  "reference": true,
+  "note": "Reference: the status line shows Moves: n, counting real steps."
+}

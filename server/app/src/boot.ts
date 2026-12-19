@@ -12,9 +12,11 @@ import { partyAgents } from "./agents.ts";
 import { assetCover, worldScreenshot } from "./gallery.ts";
 import { LiveWorlds } from "./live.ts";
 import { playBuilderFromEnv } from "./webbuild.ts";
+import { desktopFromEnv } from "./desktop.ts";
 import { adoptFolders, GameStore, objectStoreFromEnv, storeProjects } from "../../gamestore/src/index.ts";
 import { pathsFromEnv, restoreOnBoot, startBackupsFromEnv } from "../../backup/src/index.ts";
 import type { AgentDeps } from "./agents.ts";
+import { workersMode } from "./workers.ts";
 
 export interface AppOverrides {
   /** The harness the party's agents run (default: `harness run`, fake with BUILDPARTY_MODELS=fake). */
@@ -69,6 +71,8 @@ export async function startApp(overrides: AppOverrides = {}): Promise<{ port: nu
     gameStore,
     agents: (store) => partyAgents({ config, store, gameStore, live, ...overrides, builder }),
     live,
+    // T-45: desktop downloads when GODOT and the desktop export templates are on this machine.
+    desktop: desktopFromEnv(process.env, join(dataDir, "desktop-builds"), (l) => console.log(`[buildparty] ${l}`)),
     // T-30 remix: "is it published" comes from the gallery (T-29); a save is copied for "start from their world".
     remix: { worlds },
     // T-27 My games: last played = the newest world of the party (T-24).
@@ -88,6 +92,9 @@ export async function startApp(overrides: AppOverrides = {}): Promise<{ port: nu
       ),
   });
   console.log(`[buildparty] agents: models ${config.models}, games in ${config.gamesDir}, builds at /play from ${config.playDir}`);
+  // T-47: which workers build (BP_WORKERS; docs/features/ai-workers.md). A custom lane agent (the e2e) overrides it.
+  const workers = workersMode(process.env);
+  console.log(`[buildparty] workers: ${overrides.harness ? "custom lane agent" : `${workers.mode}${workers.paused ? " (AI building is paused)" : ""}`}: ${workers.reason}`);
   const port = await app.listen();
   console.log(`[buildparty] party server on ${config.host}:${port} (db ${config.databasePath})`);
   // T-40: backups every BACKUP_EVERY_MINUTES (default 15, 0 = off) and one on shutdown (docs/ops/backup.md).

@@ -935,6 +935,45 @@ If it is red again on the same Godot crash, it is the T-15d flaky area: open
 a flake task and do not re-run again. If it has merged, tell those four PRs'
 workers to merge main once, then only when `mergeable_state` is `dirty`.
 
+<!-- docs/progress/T-15i.md -->
+
+## T-15i: guard main and give urgent CI runs every runner
+
+### Done
+
+T-15i (T-15i PR): a red main no longer leaves the fix PR queued behind
+doomed runs. `main-guard.yml` runs the fast checks (docs, lint, test shard
+`py`) on every push to `main`; on failure, or when the full `ci` on `main`
+fails twice (one re-run of its failed jobs rules out a flake), it cancels
+every open PR's `ci` run and opens one `main-red` issue with the failing
+check and a log excerpt. When main is green again it closes the issue and
+dispatches a fresh `ci` (on the PR's new merge commit, via new `ci.yml`
+dispatch inputs) for every held PR and every PR that failed while red.
+The `priority` label (`ci-priority.yml`) cancels every other PR's run and
+restarts them when the priority PR is done. Runbook in
+`docs/features/ci.md` "Main guard and priority"; decision 0015i.
+`tests/test_main_guard.py` covers it against a fake GitHub API.
+
+### Handoff (Dec 18)
+
+- **State (06:45 UTC):** PR 116 open, auto-merge (squash) on. First run
+  failed only `test (1)`: `tests/test_ci_speed.py` flagged a docs path
+  named in `scripts/ci/ci_hold.py`; fixed in 266f56f. Label `priority`
+  exists; `main-red` and `ci-priority` labels are created on first use.
+- **Verify the first time main goes red:** the `main-guard` run on that
+  push fails, an issue "main is red: CI on open PRs is held" (label
+  `main-red`) lists the held PRs, and the PRs' `ci` runs show cancelled.
+  After the fix merges, the next `main-guard` run closes the issue with a
+  "Restarted ci on: #..." comment, and each listed PR gets a
+  `workflow_dispatch` `ci` run whose `ci` check lands on the PR head.
+- **Gotchas:** a restart run is its own concurrency group (not cancelled
+  by a later push to the PR). The cancelled run's red `ci` check stays
+  until the restart's green one replaces it. If the dispatch check does
+  not satisfy the ruleset, restart by merging main into the PR and record
+  it here. Code must not name `docs/features/...` paths (change-filter test).
+- **First step on resume:** check PR 116 merged; if not, read its failing
+  job log and fix only that.
+
 <!-- docs/progress/T-16.md -->
 
 ## T-16: playtest feedback loop and version rollback
@@ -1808,6 +1847,51 @@ Tests:
    later reader ignores the exit code); `chownTree`'s chmod in the
    supervisor's `finish` is unguarded.
 
+<!-- docs/progress/T-26g.md -->
+
+## T-26g: close the sandbox's env and network holes
+
+### Done
+
+T-26g: fixes the spot-check of PR 87/88 ([task](tasks/T-26g-sandbox-env-network.md), decision [0026g](decisions/0026g-sandbox-env-network.md), [feature page](features/game-isolation.md)). This is the sandbox that T-47's real workers run on.
+
+- **H1, root steps never see a run's env:** `unshare` and `jail.sh` now start with `jailEnv()`: the fixed `PATH=/usr/sbin:/usr/bin:/sbin:/bin` plus the run's variables renamed `BP_RUNENV_<name>`. jail.sh applies them with `env -i` only after the uid drop, inside the new root. `BASH_ENV`, `ENV`, `LD_*`, `GCONV_PATH`, `SHELLOPTS`, `BASHOPTS`, `PS4`, `BASH_XTRACEFD` and non-shell names are refused for every run (`runGodot` throws; the supervisor answers exit 126). This holds in both supervisor (uid) and userns modes.
+- **H2, game servers open no connections:** the supervisor adds an iptables and ip6tables OUTPUT rule at start that rejects everything but replies (`! --ctstate ESTABLISHED,RELATED`) from uids 61001-61257, and checks it again before every run with a network. In production `runGodot` also refuses game servers outside uid mode (a dead supervisor or `BP_SANDBOX=off` can't start a world without the lock). Replies to the `/play` proxy's connections still flow (checked locally: app to world works; world to app port and to 1.1.1.1 is refused). Without the rule, game servers are refused, unless `BP_SANDBOX_EGRESS=open` outside production. The image installs iptables, and compose adds `CAP_NET_ADMIN`.
+- **M1, real workers are never unjailed:** `runSandboxed` throws for a filesystem run it cannot jail whenever `realWorkers()` is true, whatever `requireIsolation` or `--allow-unisolated` say.
+- **M2, template link:** the sweep keeps `.local/share/godot/export_templates` only for export and import runs, and only when it points exactly at the real templates folder.
+
+Tests (the spot-check's probes made into regression tests):
+
+- **P1:** `server/sandbox/tests/env.test.ts` (userns). A `BASH_ENV` hook never runs before the jail exists. Without the fix, the same spawn writes the marker outside the jail.
+- **P2:** `env.test.ts` against the live supervisor, run in the image by `deploy/isolation-check.sh`. Spawns with `BASH_ENV` or `LD_PRELOAD` are refused and nothing starts.
+- **P3:** `tests/plan.test.ts`. A planted template link to `/data` is swept.
+- **H2:** `tests/godot/isolation.test.ts`. In uid mode the game-server probe must fail to dial the app's port and the internet. Checked locally with real Godot 4.6.3 through a root supervisor: it passes with the rule, and fails ("no connection to the app's port") with the rule removed.
+- **M1:** `server/harness/tests/isolation-cli.test.ts`.
+- **Production fallback:** `env.test.ts` checks that with `NODE_ENV=production`, a game server is refused in userns and off modes.
+- **P4** (16 escapes from inside a worker jail, all closed) stays covered by T-26e's jail tests.
+
+### Open items
+
+1. **M3, no disk quota and tmpfs memory is not counted.** A world writes under `/data`. `fileMb` caps each file but not the number of files, so one world can fill the volume that holds every party's SQLite. Each run's 512 MB `/tmp` and 64 MB `/dev/shm` are not counted by the RSS watchdog. Fix: the watchdog adds up the writable folders' size (or a loop image or XFS project quota per world), and `/tmp` gets `size=` from the run's memory cap.
+2. **L1, a failed supervisor drops production to userns mode** (`deploy/entrypoint.sh`). Fix: with `NODE_ENV=production`, accept only uid mode.
+3. **L2, `BP_SANDBOX=off` is still honoured in production** for game servers and exports (`run.ts`). Fix: refuse it in production.
+4. **L3, the supervisor checks one command path and the jail runs another** (`vet()` checks `realpath(plan.cmd)` on the host; the jail execs `plan.cmd` as given). Fix: put the resolved path into the plan before `jailArgv`.
+5. **L4, style frames are served without `nosniff`** (`server/app/src/server.ts`). Fix: add the header.
+6. **L5, chownTree and sweep could follow a folder swapped for a link** if two live runs ever share a writable tree (T-47 parallel tools could). Fix: refuse overlapping writable binds across live runs, and walk by fd with `O_NOFOLLOW|O_DIRECTORY`.
+7. **New, egress lock gaps:** userns mode (CI, dev) has no lock, because it needs root (production refuses game servers there). Abstract Unix sockets are per network namespace, so a game server could still reach a host process listening on one. A netns per world, with only its port forwarded, closes both.
+8. **New, check the egress lock on the first Fly deploy.** iptables-nft and ip6tables are proven in compose (the CI `image` job) only. If the lock fails on Fly, every world is refused: safe, but an outage. Look for "egress locked" in the supervisor's log after the first deploy.
+
+### Handoff (Dec 18)
+
+- **State:** PR 120 (branch `claude/project-thread-mmud3i`) is complete and approved by the independent reviewer after 3 rounds (the verdict is a PR comment). Auto-merge (squash) is on. When work paused at 06:45 UTC, `ci` had not yet run on the head: every earlier run was cancelled by newer pushes, none failed. A first real CI run (184a69b) failed only `sandbox-test`: the production test's regex didn't allow the older "needs isolation in production" refusal that GitHub's runner (no user namespaces) gets; fixed in the next push. Local runs passed: sandbox unit tests and real-Godot tests (userns), harness tests, `make lint docs-check`, and the uid-mode tests through a real root supervisor.
+- **Left:** a green `ci` on the head, including the `image` job. That job is the first CI run of `tests/env.test.ts` P2 against the live supervisor and of the egress lock in compose (`CAP_NET_ADMIN`, iptables in the image). After that, the open items above.
+- **Gotchas:**
+  - If `image` fails on "egress lock is not in place", the runner's Docker lacks nf_tables or `NET_ADMIN`. Read the supervisor log in the job's `dc logs` output.
+  - If `worlds-check.sh` fails, check whether a world tried an outbound connection. None should: patch downloads and tickets happen on the client side.
+  - PR 101 (T-37) also edits `server/sandbox/src/run.ts` (tools/roblox binds). If GitHub reports a conflict, merge main and keep both changes.
+  - Local uid-mode tests modify iptables. Delete the OUTPUT rule afterwards.
+- **First step on resume:** check `ci` on PR 120. If it is red, read the failing job's log (`gh api repos/Confluence-mgmt/BuildParty/actions/jobs/<id>/logs`), fix it on the branch, and push. If GitHub says the PR is `dirty`, merge main, run `make docs-fix`, and push.
+
 <!-- docs/progress/T-27.md -->
 
 ## T-27: accounts (passkeys) + claiming guest identities
@@ -2427,6 +2511,149 @@ T-43 (T-43 PR): M5 wave 2: onboarding and first-run polish in `app/web` ([task](
 5. No share-text endpoint was needed: the Discord text is built in the client
    from the Board's best pitch.
 
+<!-- docs/progress/T-45.md -->
+
+## T-45: Steam-ready desktop exports (upload off until Mike's keys)
+
+### Done
+
+T-45 (T-45 PR): M5 wave 3: Godot games build for the desktop and are laid out for Steam ([task](tasks/T-45-steam-desktop.md), decision 0045, [feature page](features/steam.md)). `GodotAdapter.export(game, "desktop", out)` (`server/engines/godot/export-desktop/`): server-owned presets (stock templates, party preset never read), Windows x86_64 and Linux x86_64 with the pack embedded, macOS universal `.app` (ad-hoc signature only, not notarized, labelled unsigned), the T-26b project check and the Web export's isolation, per-platform folders and zips (exec bits kept), `desktop.json` with SHA-256, Godot's licence next to every build. `tools/steam/`: SteamPipe layout (`app_build`/`depot_build` VDFs from the game's title and version; dry = Preview and placeholder ids) and `upload.sh` (steamcmd with a saved login token only when every Steam variable exists; otherwise SKIP). GodotSteam (MIT GDExtension, stock templates, no custom engine) behind `BP_GODOTSTEAM=1`, off. Gallery and party "Desktop download" (`GET /games/:id/desktop/:platform`, same access as the project download, built once per commit, one at a time). CI job `desktop-export` in `ci`: platformer kit exported for Windows, Linux and macOS, Linux build headless 5 s with no errors, a frame from the exported build, dry SteamPipe layout, upload skips.
+
+**Mike:** Steam app id, depots, builder account (`STEAM_APP_ID`, `STEAM_DEPOT_WINDOWS|LINUX|MACOS`, `STEAM_BUILDER_USER`, `STEAM_CONFIG_VDF`); Apple account for macOS signing. Both parked in [launch.md](launch.md) "Needs Mike".
+
+### Notes for the next worker
+
+- Export a game: `cd server/engines && GODOT=... node --import tsx godot/export-desktop/cli.ts <game> <out>`;
+  templates with `scripts/ci/install-godot.sh --desktop-templates` (~25 s for all three platforms).
+- `make desktop-test` = the `desktop-export` job; `make steam-test` is in `make test`.
+- When T-26c merges: switch `export-desktop/run.ts` to `runGodot("export", ...)`
+  like `webexport.ts`, and import `godotEnv`/`checkPartyProject` from `server/sandbox`.
+- The Docker image has no desktop templates yet, so hosted desktop downloads
+  are off until a deploy task adds `install-godot.sh --desktop-templates` (~300 MB).
+- A real Steam upload needs a manual workflow in a protected environment
+  with the Steam secrets (never `ci`); `tools/steam/README.md` has Mike's steps.
+- Review round 1 (PR 102): `.godot/` left out of the copy and links refused
+  (a world-written import cache could carry a server file into a public
+  download); the Web export has the same `.godot/` gap: follow-up for T-26c
+  or a small task. Rate limits key on the party only for its own seats;
+  builds keyed by commit, zips only, 12 kept. Round 2 (approved) small
+  fixes: download stream and prune errors cannot crash the server, the
+  route builds only the commit's tracked files, Steam `Desc` drops quotes,
+  backslashes and braces (KeyValues parsers differ on escapes).
+- GodotSteam on: pin and vet a GodotSteam GDExtension copy into
+  `BP_GODOTSTEAM_DIR` (SHA-256), then the game-side API (achievements, overlay).
+- Screenshots: [exported Linux build frame](screenshots/T-45/exported-linux-frame.png),
+  [game page with Desktop download](screenshots/T-45/gallery-desktop.jpg),
+  [building](screenshots/T-45/gallery-desktop-building.jpg).
+
+### Handoff (Dec 18)
+
+- **State (06:50 UTC):** PR 102 is open at head `eebda8f`, with auto-merge (squash) on. The independent reviewer approved after 3 rounds, and every job on that head passed. Only the `ci` gate job was still waiting for a runner, so the PR merges by itself once that job runs.
+- **What is left for T-45:** nothing in scope. Follow-ups are:
+  - build desktop zips from a `git archive` of the tag, not a checkout;
+  - resolve the tag once and pass the commit through;
+  - the web export has the same `.godot` copy gap that was fixed here;
+  - put the desktop templates in the Docker image, so hosted desktop downloads can turn on;
+  - switch `export-desktop/run.ts` to `runGodot` once T-26c lands.
+- **Mike-only:** Steam app id, depots, builder account and saved login token; Apple account for macOS signing (both in `docs/launch.md`).
+- **Gotchas:**
+  - Main moved three times while this PR was open, with Makefile `.PHONY`/`test` conflicts and the `ci` needs list. Keep `steam-test`/`desktop-test`, and keep `desktop-export` in both the `ci` needs and `tests/test_ci_speed.py`.
+  - Code strings must not quote a `docs/...` path, or the T-15e docs-only guard fails.
+  - macOS universal export needs ETC2/ASTC on.
+  - Never copy `.godot`, and refuse links.
+- **First step on resume:** check that PR 102 merged. If it did not, merge `origin/main`, resolve the conflicts as above, run `make docs-fix` and `python3 -m pytest tests/`, then push.
+
+<!-- docs/progress/T-47.md -->
+
+## T-47: real AI workers build the game inside a party
+
+### In progress
+
+[Task](tasks/T-47-real-workers.md), decision [0047](decisions/0047-real-workers.md), feature page [AI workers in the party](features/ai-workers.md).
+
+- `BP_WORKERS` real | dry (paused when real has no key); logged at boot,
+  per party and per run; `/api/admin/health` reports `workers` and the
+  health page flags "paused".
+- Real path: `server/app/src/workers.ts` (mode, fixed-environment child,
+  per-party attempts folder), `worker-main.ts` (the child), `realtask.ts`
+  (T-05 harness with the engine adapter's gates, mutant check, demo-first
+  text, Board record). Exit 3 without worker isolation.
+- Plan lint (`server/agents/producer/src/planlint.ts`): evidence type per
+  check, Haiku rewrite once per plan, size limits 3 to 8 tasks, 4 files, 5
+  checks; Producer returns `mechanic` and `files`; party harness calls carry
+  `mechanic` and tagged checks (PR 70's two party gaps closed).
+- Mutant check (`GatePipeline` `mutantCheck`): base replay and hands-off
+  replay before the reviewer; result passed to the code-first verdict.
+- Board: Task `progress`, `changes`, `etaMin` (shared with UI-4, PR 119) and
+  `evidence`; `setTaskStatus` takes them.
+- Paused mode parks tasks with the host notice; real call-outs go through
+  the usage admission.
+- Tests (all dry): app `workers-mode`, `workers-real`; producer `planlint`;
+  gates `mutant`; board `evidence`.
+
+### Live validation
+
+Target: one live party (host plus 2 scripted friends, starter kit, 3 real
+lane tasks; success = at least 2 land live with reviewer approval). Cost
+and time go in [spend-log.md](spend-log.md).
+
+- Run 1 (harness-live `world`, run 50238491531, 06:19 UTC Dec 18): the
+  first real change did not land within the spec's 15-minute wait, and its
+  outcome never reached the job log (only the artifact, which this sandbox
+  can't download). Fix: the worker child now has a wall-clock limit (whole
+  process group killed, plain "ran out of time" outcome), and the live spec
+  echoes every `[workers]` and `[world-e2e harness]` line to the job log.
+- Run 2 (run 50241843087, head 787b5de, 06:57 UTC Dec 18): $0. The
+  worker lines now show the cause: the worker child refused in 2 s with
+  exit 3, "worker tool processes cannot be isolated here (unprivileged
+  user namespaces are not available ...)", although the job ran
+  `sysctl kernel.apparmor_restrict_unprivileged_userns=0` first. So the
+  child's `usernsWorks()` probe (`server/sandbox/src/run.ts`) fails on
+  that runner while the same sysctl works for worker-eval. The refusal is
+  correct (no unjailed real worker); the probe failure is the bug to find.
+
+### Notes for the next worker
+
+- PR 93 (T-54b) reads `attemptsDir`; until it merges the harness ignores it.
+  After it lands, add the end-to-end check that a second sprint sees the
+  first sprint's failure notes.
+- Call-out tasks have no Board evidence record yet (the call-out router
+  sets their status).
+
+### Handoff (Dec 18)
+
+Paused 06:50 UTC Dec 18 (Mike's plan usage); resumes Sunday.
+
+- **State.** PR 121 (branch `claude/project-thread-2qrizf`) has all T-47
+  code, tests and docs; auto-merge (squash) is on. Main was merged in at
+  the pause (spend-log conflict only, both rows kept); `ci` was not yet
+  green on that head when work stopped.
+- **Left.** (1) `ci` green on PR 121, so it auto-merges. (2) Live
+  validation is blocked on run 2's refusal (above). Find why
+  `usernsWorks()` fails inside the worker child on the harness-live
+  runner: compare with worker-eval (same sysctl, works); suspects are the
+  child's fixed `workerEnv()` (TMPDIR, PATH) or the jail probe needing a
+  path the child lacks. Reproduce by printing `workerIsolation()` from
+  `worker-main.ts` stderr. Then re-dispatch harness-live `world`; success
+  = at least 2 of the asked changes land live with reviewer approval. (3) After PR 93 (T-54b) lands: an e2e
+  check that a second sprint sees the first sprint's failure notes
+  (`attemptsDir`).
+- **Gotchas.** The party server must never load `realtask.ts` (it pulls
+  the gates and the Anthropic SDK, which party-e2e doesn't install):
+  `agents.ts` imports `copyFrames` from `workers.ts`; only the worker
+  child imports `realtask.ts`. The `world-live` artifact is on
+  `*.blob.core.windows.net`, which the cloud sandbox can't download, hence
+  the log echo. The live job has 60 minutes for 4 changes, so the e2e's
+  worker wall limit is 12 minutes per change. Run 1 timed out on the first
+  change with no visible reason; if run 2 shows "ran out of time", cut
+  `caps.attempts` to 1 in `server/app/tests/world-e2e/server.ts` or make
+  the worker faster before anything else. `t26d-build-origin.test.ts`
+  fails locally in this sandbox on main too (environment, not T-47).
+- **First step on resume.** `gh api repos/Confluence-mgmt/BuildParty/pulls/121`
+  (merged? else read the failing `ci` job), then
+  `gh api repos/Confluence-mgmt/BuildParty/actions/jobs/<job>/logs | grep -E "\[workers\]|\[world-e2e harness\]"`
+  for run 50241843087.
+
 <!-- docs/progress/T-48.md -->
 
 ## T-48: show usage, not budget (no money talk to players)
@@ -2532,6 +2759,29 @@ T-49c done ([task](tasks/T-49c-progress-note-gate.md), decision
   `.claude/hooks/guard.py` still only knows `T-` (not owned by T-49c).
 - PR 80 (UI-1) also edits the docs.mjs patterns; when it merges after this,
   keep this file's `TASK_PREFIXES` version (same UI-after-T order).
+
+<!-- docs/progress/T-50.md -->
+
+## T-50: voice buddies
+
+### Done
+
+T-50 (T-50 PR): M7: voice buddies ([task](tasks/T-50-voice.md), decision [0050](decisions/0050-voice.md), [feature page](features/voice.md)). Push-to-talk in the buddy chat (hold and release, or tap to toggle; red "Mic on" sign with the live transcript), the transcript goes to the buddy as `chat-to-buddy` with `via: "voice"` (**protocol 4**, additive, older clients still parse), new buddy replies read aloud in a stable voice per buddy (name hash over the page language's voices plus pitch and rate), mute toggle remembered per device, barge-in (mic press or heard words cancel speech; the buddy never talks over an open mic), "Say it instead" in the call-out sheet fills the text box, Safari `audioSession` ambient for the silent switch, "type instead" note where recognition is missing. Default is the browser's Web Speech API (no key, $0); `server/voice/` has Deepgram (Nova-3 STT, Aura-2 TTS) and ElevenLabs Flash TTS adapters, OFF until keys, not mounted yet (routes wait for the go-hosted session). Privacy draft: voice row and processors. Tests: `app/web/tests/unit/voice.test.tsx` (34), Playwright `tests/e2e/voice.spec.ts` (phone, Chromium fake mic, scripted recognizer, recorded speech; screenshots and recording in `docs/screenshots/T-50/`), `make voice-test` (8, in `make test`). Old "voice later" placeholder assertions replaced
+
+### Voice, notes for the next worker
+
+- The mic and mute live in one component, `app/web/party/src/voice/VoiceSlot.tsx` (styles in `voice/voice.css`), placed once in `ChatPanel.tsx`. UI tasks: restyle or move that slot; the logic is in `voice/controller.ts`.
+- Current Chromium ships an unprefixed `SpeechRecognition`: a test that fakes recognition must replace both it and `webkitSpeechRecognition`, and a fake `speechSynthesis` needs a fake `SpeechSynthesisUtterance` too (the real one refuses fake voices).
+- Hosted voice (`server/voice`) is not mounted. Go-hosted session: add `GET /voice/config`, `POST /voice/stt`, `POST /voice/tts` to the party server with the member token, `ROUTES` entries in `limits.ts` (stt is `upload`, 2 MB), a usage line (T-48), and build the client with `VITE_VOICE_HOSTED=1`.
+- Merge race: with 10+ open PRs, main moved before auto-merge fired three times (each CI run takes about 50 min). A merge queue is not available on this user-owned repo; merge main only when the PR shows as conflicting.
+- Needs Mike (optional, in `docs/launch.md`): `DEEPGRAM_API_KEY` and/or `ELEVENLABS_API_KEY` (paid plan for commercial use); lawyer review of the voice lines in `docs/legal/privacy.md`.
+
+### Handoff (Dec 18)
+
+- State: PR 76 (branch `claude/project-thread-ppxeny`) holds all of T-50 plus main merged in at 4e8bb4b; auto-merge (squash) is on. The full `ci` run passed on d9d88ef; later pushes only merged main and edited docs. Locally: protocol 16/16, web unit 318, web e2e 41, `make voice-test` 8, docs and CI-speed tests pass.
+- Left: CI on the head commit, then auto-merge. If PR 115 (T-15h, Makefile suites register themselves) lands first, merge main once and register voice as `TEST_SUITES += voice-test` plus `.PHONY: voice-test` just above `voice-test:`, touching no shared line. Merge main only when GitHub shows the PR as conflicting.
+- Gotchas: after any protocol change on main run `npm run docs -w @buildparty/protocol` (stale `docs/protocol.md` fails `test (1)`); the e2e tab selector is `getByTestId("tab-buddy")`; keep both T-50 and UI-2 tests in `packages/protocol/tests/protocol.test.ts`. If UI-3 (PR 107, protocol 5) lands first, add 5 after 4 in the version list and keep T-50's test valid.
+- First step on resume: `gh api repos/Confluence-mgmt/BuildParty/pulls/76` (merged? dirty?), then fix conflicts as above, `make docs-fix`, push, and confirm auto-merge is still on.
 
 <!-- docs/progress/T-51.md -->
 
@@ -2757,6 +3007,109 @@ demo), reviewer recall 68%. Details in
   compare with the baseline row; use `make reviewer-rejudge` for reviewer
   changes.
 
+<!-- docs/progress/T-54b.md -->
+
+## T-54b: give the worker eyes, repair instead of restart, kit cards
+
+### In progress (awaiting the eval sweep)
+
+T-54b (T-54b PR): M7: the worker runs, plays and looks at its own change
+before it may finish ([task](tasks/T-54b-worker-eyes.md), decision 0054b,
+[feature page](features/harness.md)). `server/harness/src/selfcheck.ts`:
+`check()`, `run_demo(on?)` and `screenshot(t_ms, inputs?)` through the engine
+adapter (so the sandbox: T-26c launcher, T-26e worker jail), 12 calls per
+attempt, a ledger of what each tool saw on which tree; `workertools.ts`: the
+tools as an in-process Agent SDK MCP server and a Stop hook that refuses a
+finish (3 times) until `check` is clean and the demo passes on the current
+files, then the harness records `self_check_failed`. `harness.ts`: 5 rounds
+(at most 3 from the base), demo/playtest/reviewer/self-check failures
+repaired from the failed copy with structured feedback (failing gate,
+measured against expected, reviewer criteria) and up to 4 frames the worker
+may read. Kit cards `games/_kits/{platformer,arena,open-world}/KIT-CARD.md`
+and `games/_shared/kit-cards/{2d-brario-platformer,2d-grid-puzzle}.md`
+(`kitcards.ts`, picked by `template.json`, read from the repo) in the lead's
+and the worker's prompts. Failure memory `.buildparty/attempts/<task>.json`
+(`attempts.ts`; labels `build_fail`, `demo_fail`, `review_fail`, ...) in
+every later prompt and sprint, never part of a change. Debug-log entries
+ranked by shared words fed before attempt 1 (`prefeed.ts`); `gates run`
+records fixes by default (`--no-record-fixes`), the studio's live pipeline
+too. `workerTurns` 60, `taskTurns` 300. Worker prompt (`AGENT.md`) rewritten
+around the tools. Tests: `tests/selfcheck.test.ts` (13 dry) and
+`tests/godot/selfcheck.test.ts` (real Godot through the sandbox on the
+platformer kit). The T-05 stuck-rule test now expects 5 rounds (1 start, 4
+repairs) instead of 3 restarts, as the brief asks.
+
+Review round 1 fixes: the in-run memory also grows on the merge-queue path
+(no file there), so round 2 always sees round 1's label; a repair round is
+the base plus the failed round's frozen snapshot (not the copy as the gates
+left it); a repair after a gate rejection that changes nothing is
+`no_changes` without re-running the gates; a self-checking worker that runs
+out of turns keeps its change for a repair round; the game store
+(`DEFAULT_IGNORE`) and version history (`IGNORED` in
+`server/agents/feedback/src/versions.ts`) ignore `.buildparty/attempts/`.
+
+**CI fix (round 2).** An unchanged repair round is no longer re-gated, so two tests that made the worker write the same file every round now change it each round (the assertions are unchanged). The studio summary now names the last round the gates judged, not the "changed nothing" note. The budget gap test lists `workertools.ts` as a tool server, and it asserts that file makes no model calls.
+
+**Demo traps (after the T-54 baseline).** Most of the baseline's playtest rejections came from the worker's own demo, not its change. Its checks looked for a node before the hero spawned, compared a bool with a number, or read an absolute count. The worker guide (`server/harness/agents/gameplay-programmer/AGENT.md`) now lists those traps before the worker writes a demo.
+
+### Measurement
+
+Pending: T-54 sweep (`worker-eval.yml`) on main and on this branch, results
+in `docs/worker-eval-results.md`, spend in `docs/spend-log.md`. The change
+stays only if pass@1 improves.
+
+### Notes for the next worker
+
+- T-47: call `runHarness` with `attemptsDir` (a folder outside the live game)
+  when using `submit`; the gate-side mutant check is yours. The worker's
+  `run_demo(on: "base")` already tells it when a demo proves nothing.
+- T-53 / T-52 follow-up: `ASSET_TOOL_SPECS` (server/assets/tools) can join the
+  same `bp` MCP server in `workertools.ts`; not done here (out of scope).
+- Tool outputs go under the run's `workRoot` (a temp folder), which the
+  image's sandbox supervisor allows; keep them there.
+
+### Handoff (Dec 18)
+
+**State at 06:50 UTC.** PR 93 is open at f0e6077, with CI green (44/44). The independent reviewer approved round 2 at 3c736e8; the later commits are only main merges, the demo-traps docs and the spend row. Auto-merge is **off** and held for the measurement. The branch sweep is Actions run **50231179263** (worker-eval.yml, label "T-54b worker eyes", commit 8760a71, $15 cap). It was still running at handoff (job 154921327719, started 05:37). An earlier branch run, 50217187185, was cancelled after about 13 minutes; its estimated $2.50 is logged.
+
+**Baseline to beat** (T-54, PR 113): run 50216997114 on main 887c7af, $10.95, **pass@1 50% (13 of 26)**, solved 100%. Gates precision is 100% but recall only 21%. Rejections: playtest 10, reviewer 3. Two of the playtest rejections, ow-drone-slower and ow-sprint, are the playtester bug "player can't move… /root/World/Players", now task T-54d. They hit every sweep equally.
+
+**How to read the result.** Artifact downloads are blocked from cloud sessions (the blob host isn't allowlisted). Read the job log instead: `gh api repos/Confluence-mgmt/BuildParty/actions/jobs/154921327719/logs`. It has lines `[worker-eval] <task>: pass=… gate=… $…`, then a summary and a per-task table. pass@1 counts only the tasks that ran, so if the $15 cap stopped the sweep early, compare against the baseline on that same subset.
+
+**Merge rule** (brief item 7). Merge only if pass@1 improves by **at least 5 points**, to 55% or more (15+ of 26) on the same task set. If it does:
+
+1. Add the branch row to `docs/worker-eval-results.md`.
+2. Add the metered spend row to `docs/spend-log.md`. The workflow writes both only inside the runner, so add them by hand.
+3. Fill in the Measurement section and set the status to Done.
+4. Run `make docs-fix`, merge main, and push.
+5. Turn on auto-merge: `gh api -X PUT repos/Confluence-mgmt/BuildParty/pulls/93/ccr/auto_merge -f merge_method=squash`.
+
+If the gain is under 5 points, record it anyway and report per-task diffs to the coordinator. Don't merge. A second sweep comes only after a change, and the brief says stop and report if 2 sweeps move pass@1 by less than 5 points. Spend so far for T-54b: about $2.50 plus this sweep (at most $15), against a $20 approval.
+
+**Gotchas.**
+
+- A PR with a merge conflict ("dirty") runs no CI. After merging main, check `mergeable_state`.
+- Worker-eval runs one sweep at a time, so a new dispatch queues behind a running one.
+- A local `budget-test` can fail on a stale `packages/protocol` build. Fix it with `cd packages/protocol && npm run build`.
+- Locally, the engines and feedback tests fail on the GUT download (403) and on `@buildparty/board`. These are environment issues; CI is the reference.
+
+**First step on resume.** Read run 50231179263's log and apply the merge rule above. If PR 93 is otherwise untouched and pass@1 ≥ 55%, push the results docs and turn on auto-merge.
+
+**Sweep result (09:04 UTC, after handoff).** Run 50231179263 finished: **pass@1 0% (0 of 26)**, $14.53, 178 min. Every attempt (130) stopped at `self_check_failed`. The hidden verifier says **26 of 26 solved**, so the workers' changes were right, but the finish rule blocked every one. In the eval runner, the worker's `check()` fails at the import step with an empty error, and `run_demo()`/`screenshot()` report "the sandbox has no Godot binary". The gates' own checks on the same runner did work in the baseline. So the bug is in how SelfCheck reaches Godot in CI, not in the worker. Likely cause: `harness.ts:169` uses `deps.engine ?? engineFor(gameDir)`, and that engine's `check()`/`runDemo()` doesn't get the sandbox or Godot-path setup that the eval's `checks` gets (`engine.checks({allowUnisolated, quick})` plus `checks.prepare()` in `tools/worker-eval/src/engine.ts`). The tools may need to run through the same configured checks object. The local real-Godot tools test passed because GODOT is resolved locally.
+
+**Do not merge.** Next step:
+
+1. Reproduce with `tools/worker-eval` on one task locally or in a dry CI job.
+2. Make SelfCheck use the configured checks.
+3. Add a test in which the tools run through the eval's `realEngine` deps.
+4. Re-sweep. This needs a new spend approval: T-54b has spent about $17 of its $20.
+
+Also worth adding: when `check()` fails with no error lines, the finish guard should treat it as an infrastructure failure and let the gates judge, instead of blocking the finish.
+
+**Resumed Dec 19 as [T-54e](progress/T-54e.md).** The fix (tools engine, infra_error,
+preflight) and demos-as-evidence ship together with this branch's code in
+T-54e's PR; PR 93 is superseded by it.
+
 <!-- docs/progress/T-54c.md -->
 
 ## T-54c: "code decides" reviewer, calibrated on eval data
@@ -2857,6 +3210,54 @@ demo), reviewer recall 68%. Details in
 - A late setup pulls its offset back so every probe window ends in the run.
 - Dry, $0. The next T-54 sweep should show both tasks judged on the worker's change.
 
+<!-- docs/progress/T-54e.md -->
+
+## T-54e: real workers pass their self-check: infra_error, shared engine config, demos as evidence
+
+### Done
+
+[Task](tasks/T-54e-infra-error-demo-evidence.md), decision [0054e](decisions/0054e-infra-error-demo-evidence.md), feature pages [harness](features/harness.md#infra_error-and-the-tools-engine-t-54e) and [gates](features/gates.md#demos-as-evidence-t-54e).
+
+- Carries T-54b (PR 93) to main with its fix: the worker tools get the gates'
+  Godot binary (`toolEngine`). Verified on real Godot locally with GODOT
+  unset: the old engine fails the preflight ("no engine binary"), the new one passes.
+- `infra_error` in SelfCheck; $0 tools preflight in `worker-eval run` (exit 70).
+- userns probe says why it failed and retries once. The $0 diagnostic run
+  50427840210 then printed T-47's real cause: `mount: /: can't find UUID=...`.
+  jail.sh's read-only remount looked `/` up in the runner's /etc/fstab.
+  Every jail.sh remount now passes `-T` with an empty fstab (confine.sh
+  already did). The test binds a UUID fstab over /etc; it failed on the old
+  jail.sh with that exact error. The next runner probe (sweep 50430524889's
+  $0 preflight) then failed `remount,ro /` with EINVAL on the runner's kernel,
+  so the read-only root is now a bind remount (`remount,bind,ro`, per-mount
+  flags, as confine.sh does); checked that /, /usr and /.bp-nofstab are
+  read-only inside the jail.
+- Demo replayer: flags as 1/0, late nodes (real-Godot test, failed before the fix).
+- `demoEvidence` on in the eval and the party's real workers.
+- Live-patch sync (found by live test 2): a connected client the server no
+  longer counted as current (late swap ack) was never asked again and stayed
+  behind. Now every client that was not asked gets `_resync`, and a late ack
+  for the live patch counts. New real-Godot test in
+  server/livereload/tests/godot/reload.test.ts: 11 of 12 without the fix,
+  12 of 12 with it.
+
+### Measurement
+
+- Live test 2 (run 50431727919, 0b4394f, $1.07): real workers started
+  (the T-47 refusal is gone). 4 of 4 changes ("make jumps higher", critter
+  slower twice, hero faster) passed build, playtest, reviewer and merge, 5
+  attempts in all, 2 to 3 minutes each, and went live on the server and on
+  2 of 3 friends' clients. The e2e timed out because Ben's client stayed on
+  patch 2 of 4 (the sync bug above, fixed here).
+- Live test 2 re-run (run 50436015136, 925b289, $0.90): **passed**. 4 of 4
+  real changes live on the server and all three friends, about 2 minutes
+  each from request to live; the playtest round and server restart kept
+  every change. First green real-worker party run.
+- Eval sweep (run 50430840567, 0b4394f, $9.91): pass@1 **96%** (25 of 26;
+  baseline 50%), solved 96%, gates precision 96% and recall 81% (was 100% /
+  21%). The one miss, brario-brick-ground, was a false accept by the gates.
+  Above the 55% bar: PR 125 merges.
+
 <!-- docs/progress/T-90.md -->
 
 ## T-90: write the Sunday resume handoff
@@ -2880,6 +3281,488 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
 - Each open PR's own `docs/progress/<id>.md` has a "Handoff (Dec 18)"
   section with more detail than the handoff's table.
 - Auto-merge kept working over the weekend: refresh the PR table first.
+
+<!-- docs/progress/T-92.md -->
+
+## T-92: a wrong-change eval set, replayed through the gates at $0
+
+### Done
+
+[Task](tasks/T-92-wrong-change-eval.md), feature page
+[worker-eval](features/worker-eval.md) ("Wrong-change set"), decision
+[0092](decisions/0092-wrong-change-set.md). $0 spent.
+
+- 64 stored attempts on the 26 eval tasks (`evals/worker/tasks/<id>/attempts/`):
+  26 correct (reference plus a worker-style demo) and 38 wrong: wrong-value
+  11, partial 11, regression 7, wrong-target 6, no-op 3. Every label is
+  confirmed by the hidden verifier on real Godot (0 mismatches; two first
+  drafts the verifier passed were replaced).
+- `worker-eval wrong-set` labels them and writes them as a sweep folder in
+  T-93's layout; T-93's `worker-eval replay` re-gates them;
+  `worker-eval wrong-set-score` adds precision, recall and catches per flaw.
+  `make gates-replay-set` runs all three. Stacked on T-93 (PR 126), no second
+  replay engine and no `.github` edit (coordinator, Dec 19 03:44).
+- Tests: `tests/attempts.test.ts` (every task has a reference and 1 or 2
+  wrong attempts, valid demos, at least 30 wrong, every flaw kind twice,
+  loader refusals), `tests/wrongset.test.ts` (export rebuilds every copy by
+  T-93's patch and hash check, label mismatch fails the set, scoring, and
+  the chain export, T-93 replay with fake gates, score). Reviewer round 1
+  (REQUEST CHANGES: chain test missing, stale folders, comment names,
+  "before" column) fixed.
+
+### Result (local run, real Godot, Dec 19, today's gates on main, offline judge = pass)
+
+Today's eval gates (T-54e on main: mutant check on, demos are evidence, not
+a gate):
+
+| | Value |
+|---|---|
+| Precision (accept means the verifier passes) | **41%** (26 of 64 accepts) |
+| Recall (correct work gets through) | **100%** (26 of 26) |
+| Wrong attempts caught | **0 of 38** (every flaw kind) |
+| Correct attempts rejected | 0 |
+
+First run, before T-54e (the worker's demo still gated): precision 40%
+(24 of 60), recall 92% (24 of 26), 2 of 38 wrong caught (partial 1,
+regression 1, both by a failing demo); the 2 correct rejects were arena
+demos that saw no kill (fix-saw, gem-value).
+
+Reading: T-54e bought recall (92% to 100%) at no precision cost, because
+the code gates caught almost nothing anyway. With the model's part answered
+"pass", build, playtest, mutant check and the code-first hard facts catch
+none of 38 plausible wrong changes. Precision now rests on the LLM reviewer
+alone, so the next gate work is harness-owned probes (research change 5) or
+the calibrated reviewer (change 4), each measured here: recall stays 100%,
+precision at least 95%.
+
+Earlier draft runs (same set, my first scorer, `--repeat 2`) add two facts:
+
+- The party configuration (T-47 mutant check on) caught all 3 no-ops that
+  the eval configuration accepted (the demo passes on the unchanged game).
+- Arena demos are flaky: gem-value and fix-saw flipped between runs. Read
+  arena rows with `REPEAT=2`.
+
+### Notes for the next worker
+
+- Follow-up (needs a `.github` grant): give T-93's `gates-replay` workflow a
+  set mode (`sweep_run` optional; empty runs `make gates-replay-set`). Until
+  then run it locally, or on GitHub through `make gates-replay-set` in any
+  job with Godot and xvfb.
+- Paid next step (not run; price it before): the real code-first judge
+  on the set's bundles would give the reviewer's own precision on wrong
+  changes.
+- Local GUT downloads are refused by the sandbox proxy; I served the pinned
+  zip from a git clone with a local `BP_CHECKSUMS` (never committed).
+- To add a wrong attempt: prepare the base or
+  reference with `worker-eval prepare`, edit a copy, `make-diff`, write
+  `attempt.json`, then `worker-eval wrong-set --tasks <id>` must show no
+  mismatch.
+
+<!-- docs/progress/T-93.md -->
+
+## T-93: $0 gate replay on stored eval attempts
+
+### Done
+
+T-93 (T-93 PR): research change 2's replay loop. Every worker-eval sweep now
+stores each attempt's game copy in its uploaded bundle as `copy.patch` (a
+git binary patch against the task's start game, a few KB instead of a 12 to
+45 MB kit), `copy.json` (tree hashes) and `gate-input.json` (the exact gate
+question). `make gates-replay RUN=<dir>` / `SWEEP=<run id>` and the manual
+workflow `gates-replay.yml` rebuild each gated attempt, prove the rebuild by
+hash, run the current gates with no model (API key removed, workflow has no
+secrets; code-first verdict with an offline judge answering with the
+sweep's stored reviewer verdict), and print gates precision / recall vs the
+verifier before and now, flips, and flaky attempts with `REPEAT=n`. The
+sweep and the replay build their gates in one place, `evalGates()` in
+`tools/worker-eval/src/engine.ts`. No gate logic changed. $0 spent.
+
+Feature page: [worker-eval.md](features/worker-eval.md) "Gate replay".
+Decision: [0093](decisions/0093-gates-replay.md).
+
+Checked locally on real Godot: a hand-made sweep of two brario tasks (a
+correct and an unchanged attempt each), `--repeat 2`, replayed in 31 s;
+it already shows a real gap: the gates accept the unchanged game on
+brario-more-lives (a false accept the verifier catches).
+
+Reviewer round 2 APPROVED (649b03e); its three follow-ups also done: per-attempt rebuild errors are recorded instead of ending the replay, `git apply` ignores git config too, tests for unknown tasks and a patch that does not rebuild. Reviewer round 1 (REQUEST CHANGES) fixed: patches ignore git config
+(`--src-prefix`, `--no-ext-diff`, no global/system config) and are checked by
+a rebuild at sweep time; the tree hash includes symlink targets; attempts
+whose sweep gates threw count as gated; unknown tasks are reported; docs and
+the summary say the default replay swaps the sweep's classic reviewer for
+code-first (`REVIEWER=classic` reproduces the sweep).
+
+### Notes for the next worker
+
+- Old sweeps (before this PR, including 50216997114 and 50231179263) have no
+  copies: the replay refuses them. The first sweep after this merges is the
+  first replayable one.
+- PR 125 (T-54e) merged first: its pipeline options (`mutantCheck`, `demoEvidence`) now live in `evalGates()`, so the sweep and the replay share them (same resolution as T-92's PR 127).
+- Not replayable here: the platformer, arena and open-world kits need GUT,
+  which the sandbox cannot download (403); the workflow on GitHub can.
+
+<!-- docs/progress/T-94.md -->
+
+## T-94: ten varied live party runs, idea to a live game
+
+### Done
+
+- Party runs in the world e2e (`BP_PARTY_RUN=<n>`, or `party-run.txt` for
+  `make live-world-live`): 10 scenarios over the three kits; live runs build
+  the first version with real workers too.
+- Found by the first dry arena run: every arena change was rejected at merge.
+  The queue's parse check copied only the class cache, and arena's
+  `kit/world.gd` preloads weapons whose `.tres` use textures that a fresh copy
+  has not imported. The check now imports the copy and checks again when a
+  preload fails (real-Godot test in server/app/tests/godot/rebase-gate.test.ts:
+  failed before, passes after).
+- Found by live run 4: the merge queue refused a first-version task because
+  the worker updated the kit's GUT test (`tests/*.gd`, `extends GutTest`) and
+  a party game has no `addons/gut`. The queue's parse check now skips GUT
+  tests in a game without GUT (test in rebase-gate.test.ts: fails before,
+  passes after; a broken game script is still caught).
+- Found by live runs 5 and 7: clients logged "Buffer payload full! Dropping
+  data." (Godot's 64 KiB WebSocket buffers) when a browser fell behind, and a
+  dropped reliable message can leave a client unable to catch up on live
+  patches (run 5). Net's peers now get 2 MiB buffers and 16384 queued
+  packets (`games/_shared/net/net.gd` `_new_peer`, synced into the kits; test
+  `games/mp-smoke/tests/test_net_buffers.gd`).
+- The world probe skips tuning constants a kit lacks (arena, open-world).
+- Dry runs pass locally: run 2 (arena), 3 (open-world), 7 (platformer, two
+  friends at once).
+- CI-runner capacity (coordinator, 12:40): open-world runs lost a friend at
+  join 4 times. First tried two friends in the world (`inWorld`, still
+  available); run 9 lost one anyway, which pointed at the real cause: all
+  friends' tabs were in one browser and shared one GPU process (software
+  GL), so a second 3D client waited minutes for its WebGL context. Each
+  friend now gets their own browser (as separate machines), and three
+  friends stay in the world. No larger runner needed.
+- Found by series 2 run 5: a request built beside the background plan took
+  over 10 minutes. Once the first version is out, the plan now waits before
+  each task while a friend's call-out or request is building (at most 10 min
+  each time; `RealizeSession` `yieldWhile`, test in scenarios.test.ts).
+- Found by live run 10: with the first version out early, a friend's
+  call-out can clash with a plan task still landing. The queue now redoes
+  the later one on top instead of asking the owners (see merge-queue.md).
+- From run 3 (after run 2 took 54 min and $5.47): the party publishes a
+  **first playable version after the first 4 plan tasks** (3 from run 7, after run 6 hit the 25-min cap) (`FIRST_PLAYABLE_TASKS`,
+  default 0 = off; the e2e sets 3). It counts only if the world starts on that
+  build and every friend spawns and plays; the rest of the plan keeps building
+  and lands live through the merge queue. Caps: 25 min to the first version,
+  10 min per request, 5 min from gates to the merge-queue line, about $3 a run.
+- A request counts as live only when the merge queue logs its own merge (a
+  background plan task's patch can no longer pass for it).
+
+- Independent review (round 1, CHANGES REQUESTED) fixed: the party
+  publishes again when the plan ends, so the status follows the final game
+  (an early export failure or a later failed task); the first playable
+  version only with a live world behind the merge queue; the plan's wait
+  for friends' asks ends with the round; the GUT-test skip needs a tests/
+  path and `extends GutTest` as the first statement. Test:
+  server/app/tests/webbuild.test.ts ("T-94: ..."). Not done: a PartyAgents
+  test of the early publish with a live world (the live e2e covers it).
+- Spend line: Mike raised it to $300 (hard stop $290) on Dec 19 08:02 UTC,
+  through the coordinator; CLAUDE.md still says $180 of $200 (the
+  coordinator owns that file's rules).
+
+### Results
+
+| Run | Kit | Requests | Result | Build (tasks passed, $) | Request to live (min) | Cost | Cause of a failure |
+|---|---|---|---|---|---|---|---|
+| 1 (try 1, not counted) | platformer | run faster; gold coins | test bug | 2 of 2, $0.80 | - | $0.80 | the test waited for the built-in confirm wording; live, the call-out model words its own question. Fixed: wait for any yes/no question |
+| 1 | platformer | run faster; gold coins | **fail** | 2 of 2 passed their gates, then "Core loop" was marked failed at merge; build stopped at 1 of 8 | - | $0.78 | first-version task refused after its gates (cause not in the job log; queue lines now echoed) |
+| 2 | arena | enemies slower; heart pickup | **pass** | 8 of 8, $4.45, 34.5 min | 4.8; 10.8 (2 attempts) | $5.47 | - (over the $4 cap: the full 8-task first build took 34.5 min) |
+| 3 | open-world | jumps higher; orange sky | **fail** | 4 of 4 (first version), $2.51, 23.8 min | - | $2.51 | the first version was published and Ana joined, but Ben's client never joined the world (Net mode "none" after 124 s, no hero on the server); its Net lines were not logged, so the cause is unread. The game tabs' Net lines now reach the log |
+| 4 | platformer | spring pad; "make it more fun" | **fail** | 1 of 2, $0.93, 5.3 min | - | $0.93 | "Core loop" passed its gates, then the merge queue refused it: the worker had updated the kit's GUT test, and the party game has no GUT, so "Could not find base class GutTest". Product bug (most likely run 1's cause too), fixed: the queue skips GUT tests in a game without addons/gut (test fails before, passes after) |
+| 5 | arena (together) | swarm bigger vs game easier | **fail** | 4 of 4 (first version), $1.98, 15.4 min | "swarm bigger" passed its gates and merged, then Ben's client never caught up | $3.10 | the rest of the plan (P-05) and two call-out fixes went live while friends played; Ben's client failed to catch up 4 times and gave up ("could not update the world: reload the game"), so the request never reached every world. Cy's client also logged "Buffer payload full! Dropping data" after the bigger swarm. Ben's Reload lines were crowded out of the error; each friend's game lines are now printed at the end of a run |
+| 6 | open-world | more beacons; slower drones | **fail** | 3 of 4 when the 25-min cap hit (P-04 still running), $1.61 | - | $1.61 | too slow: the first 4 real tasks took 6, 9, 5 and 7+ min. From run 7 the first version is published after 3 tasks (kit made yours, core loop, first mechanic) |
+| 7 | platformer (together) | jumps much higher vs a bit lower | **fail** | 3 of 3, $1.64, 10.0 min | "much higher" 5.9; "a bit lower" rejected | $2.91 | the reviewer rejected "a bit lower" twice: the worker's demo passed on the unchanged game too, so nothing showed the jump got lower (weak evidence, not a wrong call). Ben's client also logged "Buffer payload full! Dropping data." |
+| 8 | arena | blue hero; "less hard" | **fail** | 1 of 2, $1.21, 8.5 min | - | $1.21 | "Core loop" (level-ups with an upgrade panel) was rejected by the reviewer on both attempts (score 6/10: the panel showed, but the demo's own level check read 1, not 2). The e2e capped tasks at 2 attempts (product default 5); from run 9: 3 attempts, $1.20 a plan task |
+| 9 | open-world | "more exciting"; walk faster | **fail** | 3 of 3, $1.61, 18.6 min | - | $1.61 | as run 3: Ben's 3D client was not in the world within the test's 2 minutes (no Net line at all: still booting). Locally each extra 3D tab boots slower (11, 24, 44 s); the CI runner is about 3x slower and also runs the world server and a worker. Live joins now wait 4 minutes and log each friend's join time and full game console |
+| 10 | platformer | score counter; big coin worth 5 | **fail** | 3 of 3, $1.89, 12.6 min | score counter 3.0; big coin passed its gates, then parked | $3.68 | the big coin (a call-out) touched files a background plan task (P-04) had just merged; the queue treated it as a disagreement, asked the owners, nobody answered, and it was parked. Fixed: plan vs a friend's ask is redone on top, nobody asked (test fails before, passes after) |
+
+**Series 1: 1 of 10 passed** (run 2). Every failure cause is fixed or has its cap or diagnostics changed; series 2 runs the same 10 scenarios with those fixes.
+
+#### Series 2
+
+| Run | Kit | Requests | Result | Build (tasks passed, $, min) | Request to live (min) | Cost | Cause of a failure |
+|---|---|---|---|---|---|---|---|
+| 1 | platformer | run faster; gold coins | **pass** | 3 of 3, $1.54, 10.4 min | 3.1; 4.7 (2 attempts) | $2.27 | - (21.8 min idea to both changes live) |
+| 2 | arena | enemies slower; heart pickup | **fail** | 3 of 3, $1.58, 13.9 min | "enemies slower" merged; never reached the clients | $2.46 | every client's download of the live patch timed out (Reload's 20 s, result 13) while the runner was saturated (two workers' gates, a pack export, the world server, three clients); then the world server crashed applying the next plan task (crash line not echoed). Reload now waits 60 s; the job log echoes the world server's stderr, crash lines and patch requests |
+| 3 | open-world | jumps higher; orange sky | **fail** | 1 of 2, $1.51, 13.8 min | - | $1.51 | the classic reviewer rejected "Core loop" on all 3 attempts (score 5/10) although "the loop plays end to end and all four demo checks pass": new objects in pastel colours against the style bible. Third live run where the classic reviewer turned down correct first-version work; from run 4 the party runs use the code-first reviewer (T-95's set: it rejected fewer correct changes, 9 vs 11 of 15, and accepted no wrong one) |
+| 4 | platformer | spring pad; "make it more fun" | **pass** | 3 of 3, $1.30, 9.0 min | 4.4; 2.2 | $2.99 | - (code-first reviewer; 18.3 min idea to both changes live) |
+| 5 | arena (together) | swarm bigger vs game easier | **fail** | 3 of 3, $1.68, 12.1 min | "swarm bigger" still building at 10 min; "game easier" never started | $2.54 | too slow: the request's worker ran beside two background plan tasks (P-04, P-05) and their gates on the shared runner, and call-outs run one at a time, so the second ask waited. Fixed: once the first version is out, the rest of the plan waits while a friend's ask is building (at most 10 min each time) |
+| 6 | open-world | more beacons; slower drones | **fail** | 3 of 3, $1.49, 20.1 min | - | $1.49 | Ben's 3D client took 2 min 16 s just to start its renderer and was not in the world after 4 min (Ana in 26 s), while a background plan task's worker and gates ran on the same 4-core runner. Third open-world run lost this way: the shared CI runner can't host a 3D world, three software-WebGL clients and the studio at once. Freezing joined tabs while the next one boots did not shorten local joins, so it was not kept |
+| 7 | platformer (together) | jumps much higher vs a bit lower | **pass** | 3 of 3, $1.35, 8.5 min | 6.1; 6.2 (2 attempts) | $2.35 | - (17.6 min; both asks landed in order, the second on top of the first) |
+| 8 | arena | blue hero; "less hard" | **pass** | 3 of 3, $1.80, 17.7 min | 6.3; 5.2 | $2.87 | - (33 min) |
+| 9 | open-world (two in the world) | "more exciting"; walk faster | **fail** | 3 of 3, $1.58, 21.3 min | - | $1.58 | test harness: with only two friends in the world Ben's 3D client still waited 2.5 min for its WebGL context (Ana's took 1 s). Cause found: every friend's tab ran in one browser, so all shared one GPU process (software GL), and the second 3D client queued behind the first one's frames. Fixed: a browser per friend (as separate machines); local 3D joins went from 11/23/43 s to 10/8/11 s, so three friends stay in the world |
+| 10 | platformer | score counter; big coin worth 5 | **pass** | 3 of 3, $1.42, 10.0 min | 9.5 (3 attempts); 3.6 | $2.78 | - (25 min; joins 11, 6, 8 s with a browser each) |
+
+**Series 2: 5 of 10 passed** (runs 1, 4, 7, 8, 10). Failures: product 3
+(run 2 patch download timeout and a world-server crash; run 3 classic
+reviewer on style; run 5 a request built beside the plan, too slow), all
+fixed; test harness 2 (runs 6 and 9: shared GPU process), fixed. Series 3
+runs the same 10 scenarios with every fix.
+
+#### Series 3
+
+| Run | Kit | Requests | Result | Build (tasks passed, $, min) | Request to live (min) | Cost | Cause of a failure |
+|---|---|---|---|---|---|---|---|
+| 1 | platformer | run faster; gold coins | **pass** | 3 of 3, $1.45, 10.1 min | 3.1; 2.6 | $2.32 | - (17.9 min) |
+| 2 | arena | enemies slower; heart pickup | **pass** (product; test teardown ENOTEMPTY on temp dir, fixed) | 3 of 3, $1.60, 14.6 min | 6.1; 7.5 | $3.13 | - (31.3 min; requests waited beside plan tasks 4-5) |
+| 3 | open-world | jumps higher; orange sky | fail (runner capacity) | 3 of 3, $1.36, 14.5 min | - | ~$3.40 est. | test harness: after 3 software-rendered 3D clients (with video) joined, plan task 4 and the first request both ran out of the 12-min worker wall (tasks before the join took ~5 min). Video off in party runs. |
+| 4 | platformer | spring pad; make it more fun | **pass** | 3 of 3, $0.95, 6.0 min | 2.2; 5.5 | $2.51 | - (15.1 min) |
+| 5 | arena | swarm bigger vs game easier (clash) | **pass** | 3 of 3, $1.66, 13.1 min | 7.9; 8.0 | $2.53 | - (22.9 min) |
+| 6 | open-world | more beacons; drones slower | fail (runner capacity) | 3 of 3, $1.36, 17.3 min | - | ~$2.80 est. | test harness, same as run 3 with video off: after the 3 software-rendered 3D clients joined, plan task 4 ran out of its 12-min wall and the first request missed 10 min. Browsers now get the lowest CPU priority (renice 19). |
+| 7 | platformer | jumps much higher vs a bit lower (clash) | **pass** | 3 of 3, $1.18, 7.2 min | 5.0; 5.0 | $1.58 | - (13.6 min) |
+| 8 | arena | hero blue; game less hard | **pass** | 3 of 3, $1.22, 10.4 min | 3.8; 4.3 | $2.03 | - (21.5 min) |
+| 9 | open-world | exploring more exciting; hero walks faster | fail (runner capacity) | 3 of 3, $1.63, 20.7 min | - | $1.63 | test harness: browsers at lowest CPU priority (tried after runs 3 and 6) starved the clients instead: the third friend joined after 71 s and a screenshot timed out at 60 s before any request. Reverted. Open-world on this runner is 0 of 3: the game builds and friends join every time, but 3 software-rendered 3D clients and the studio do not fit on 4 cores. |
+| 10 | platformer | score counter; big coin worth 5 | **pass** | 3 of 3, $1.19, 8.0 min | 2.8; 2.9 | $1.66 | - (15.2 min) |
+
+**Series 3 result: 7 of 10 (done bar met).** Platformer 4 of 4 and arena 3 of 3
+passed, with idea to first playable in 6 to 15 min and each friend's request
+live in 2 to 8 min. Product failures: none. Harness failures: all 3 were
+open-world (runs 3, 6 and 9), and in each one the game built and the friends
+joined. The 4-core CI runner cannot fit 3 software-rendered 3D clients next to
+the studio. With video off (run 6) the workers still ran out of time, and with
+the browsers at the lowest CPU priority (run 9, reverted) the clients starved
+instead. Also fixed in series 3: temp-folder cleanup no longer fails a passed run.
+Series 3 spend: $23.59 (2 runs estimated), about $201 overall.
+
+### Next
+
+- Open-world party runs need a bigger runner (8 cores) or clients off the
+  runner. Real friends run their own devices, so this is a test-capacity limit.
+- Real Director, Producer and buddy models in a party run (the chat and the
+  planner are still fake models here, so "idea to plan" is rule-based).
+
+<!-- docs/progress/T-95.md -->
+
+## T-95: make the gates catch wrong changes
+
+### Done
+
+[Task](tasks/T-95-gates-catch-wrong.md), decision
+[0095](decisions/0095-plan-contracts.md), feature pages
+[gates](features/gates.md) ("Plan contracts") and
+[worker-eval](features/worker-eval.md) ("Real reviewers on the set",
+"Contracts"). Spend $5.17 (one set-judge run, logged).
+
+- **Real reviewers measured** (`worker-eval set-judge`, run 50447009851,
+  $5.17 of a $5 cap, 40 of 64 attempts judged by each reviewer before the
+  cap, contracts off):
+
+  | Reviewer | Precision | Recall | tp / fp / fn / tn | Cost |
+  |---|---|---|---|---|
+  | code gates only (reviewer stubbed pass) | 41% | 100% | | $0 |
+  | classic | 80% | 27% | 4 / 1 / 11 / 24 | $3.75 |
+  | code-first | 100% | 40% | 6 / 0 / 9 / 25 | $1.42 |
+
+  Both catch every wrong-value (9/9) and partial (8/8) change judged, but
+  reject most correct ones (classic 11 of 15, code-first 9 of 15), because
+  their evidence is the worker's own weak demo. No reviewer setting meets
+  the bar.
+  The run went $0.17 over its $5 cap: four parallel jobs each checked the
+  cap before a call and added the cost after it. Fixed after review: calls
+  in flight are now reserved at the dearest cost seen, at least $0.25
+  (test with 4 jobs). The cap holds as long as no single call costs more
+  than that estimate.
+- **Why the mutant check misses the 38**: it asks whether the worker's demo
+  differs on the unchanged game or hands-off. Every wrong change but a
+  no-op differs, and the worker's expectations encode its own belief, so
+  the change passes its own demo; since T-54e a mutant miss is only a note,
+  so the 3 no-ops pass too.
+- **Plan contracts** (research items 5 and 7): `GateInput.contract`
+  (`server/gates/src/contract.ts`), scenarios in the demo format replayed
+  by the gate on the copy, reject at playtest with measured values. New
+  probes `text`, `children`, `first`, `setup.set` and contract
+  `allow_errors`. Contracts for all 26 eval tasks in
+  `evals/worker/tasks/<id>/contract.json`, each proven by
+  `worker-eval contract-check` (fails on base, passes on reference).
+- **Set replay with contracts** (local, real Godot, $0, one run each,
+  offline judge = pass): **precision 100%, recall 100%** (tp 26, fp 0,
+  fn 0, tn 38); every flaw kind caught (wrong-value 11/11, partial 11/11,
+  regression 7/7, wrong-target 6/6, no-op 3/3), all at playtest.
+- **Bar is executable**: `wrong-set-score --bar` / `make gates-replay-set
+  BAR=1` exits 1 unless recall 100% and precision >= 95%.
+- Tests: `server/gates/tests/contract.test.ts` (6),
+  `tools/worker-eval/tests/setjudge.test.ts` (5),
+  `tools/worker-eval/tests/contracts.test.ts` (6: every task has a valid
+  contract, base-crash rule, export carries the contract, the bar).
+
+### Caveat
+
+The 26 contracts were written by this session after reading the set's flaw
+notes, so 100% is an upper bound on what contracts buy. The party path
+passes no contract yet; no live code changed.
+
+### Next
+
+1. Lead writes the contract at plan time from the request alone (small paid
+   run): score lead contracts on the same set with `BAR=1`.
+2. Feed contract results into the code-first verdict as evidence, so
+   contract-proven criteria are met by code and the reviewer only judges
+   look (should lift reviewer recall from 40%).
+3. Wire contracts into sweeps and the party path after T-94 finishes.
+
+### Blind contracts (part 2)
+
+Coordinator ask (Dec 19 06:00): the lead model writes the contracts from
+the request alone, then the set is replayed with them at $0. Built:
+`ClaudeContractWriter` (Opus; reads only the unchanged game; a `measure`
+tool replays a scenario on it, at most 8 runs; structured contract),
+`worker-eval contract-write`, `wrong-set --contracts-dir` (blind contract
+or none, never the hand-written one), `make worker-eval
+TASKS=blind-contracts`, and key-name inputs (`key: "Shift"`) so a contract
+never guesses the worker's action names (the 4 hand-written mechanic
+contracts now press keys too; contract-check still fails on base and
+passes on reference).
+
+| Contracts | Precision | Recall | Wrong caught | Correct rejected | Cost |
+|---|---|---|---|---|---|
+| none (today's code gates) | 41% | 100% | 0 / 38 | 0 | $0 |
+| hand-written (upper bound, saw flaw notes) | 100% | 100% | 38 / 38 | 0 | $0 |
+| **blind (v1 prompt, run 50461173602): the blind result** | **96%** | **85%** | **37 / 38** | **4** | **$3.55** |
+| v2 prompt, tuned on v1's misses on this set (run 50465433579) | 100% | 92% | 38 / 38 | 2 | $3.69 |
+
+26 of 26 contracts written each pass, about $0.14 a contract (1 to 8
+measure runs). Smoke run 50456092279 ($0.24) found two pipeline bugs (the
+cap gave up on tasks while calls were in flight; a text value compared over
+a time window), both fixed with tests.
+
+- v1 misses: 4 correct changes rejected (arena-fix-saw, grid-fix-plate,
+  plat-dash, plat-fix-stomp), all on behaviour the unchanged game cannot
+  show (guessed timing, "false throughout" right after a door closes, a
+  speed check after a dash into a wall, a side hit that became a stomp);
+  1 wrong change accepted (grid-move-counter counts bumps: one long hold
+  never bumped the wall).
+- v2 prompt adds rules written from those misses: changed checks must
+  fail and kept checks must pass on the unchanged game (measured), prove
+  the situation happened, be lenient where the change can't be measured,
+  few strong checks. **v2 is tuned on this set, not blind:** its examples
+  (a side hit, a crate pushed off a plate, an enemy reaching the saw, a
+  wall bump) map onto the v1 misses. Its 100% / 92% is an optimistic
+  number until it is measured on tasks it was not tuned on.
+- v2 misses (2 correct rejected, same cause): arena-fix-saw and
+  arena-gem-value expect an idle hero's saw to kill an enemy within 10 to
+  14 s; on the reference no enemy is killed in that time (0 kills), so the
+  "situation" never happened. Next fix (code, not prompt): a `kind`
+  (changed / kept) on each check, and the writer harness refuses a
+  contract whose kept checks fail on the unchanged game, with one repair
+  turn.
+
+**Verdict: the blind result (v1) misses the coordinator's bar** (recall
+85% < 90%; precision 96% passes). Per the ask, the party-path wiring is
+not started. What would settle it: v2 (or v2 plus the `kind` check above)
+on held-out tasks it was not tuned on (new eval tasks, about $0.14 a
+contract plus their reference attempts), scored by the same replay.
+
+Spend for step 4: $7.48 (smoke $0.24, v1 $3.55, v2 $3.69), over the task's
+$5. The coordinator raised the blind-contract budget to $15 at 08:03 UTC
+(Mike's credit increase), before v2 was dispatched at 08:29.
+
+### Party path behind a flag (part 3)
+
+Coordinator 09:59 UTC Dec 19: wire it in anyway, OFF by default, with the
+v2 prompt; the bar for default-on stays precision >= 95% / recall >= 90%
+measured blind (held-out wrong variants v2 never saw).
+
+- `BP_CONTRACTS=1` (only that exact value) turns it on for real party
+  workers (`server/app/src/realtask.ts` `contractsOn`, `realHarnessDeps`).
+  Unset, nothing changes: T-94's series 2 runs exactly the old gates.
+- Harness (`server/harness/src/harness.ts`): `HarnessDeps.contracts`
+  runs after the lead's plan and before the first worker, on a fresh copy
+  of the unchanged game. It reads the player's words
+  (`HarnessOptions.contractTask`, not the worker's demo-first text) and the
+  plan's acceptance. The contract goes to every `gates.run` and to
+  `<artifacts>/contract.json`; its spend counts as the lead's. A caller's
+  own `HarnessOptions.contract` wins and the writer is not called. A writer
+  that fails or throws means no contract: today's gates, logged
+  `[contract] none (...)`.
+- `engineContracts(engine, checks)` (`server/harness/src/contractwriter.ts`):
+  builds the unchanged game, gives the writer a `measure` tool that replays
+  a scenario there through the engine's playtester, and returns the
+  writer's contract. No build, no playtest or no replay: no contract.
+- Tests (dry, no model, no Godot): `server/harness/tests/harness.test.ts`
+  "T-95:" (order plan, contract, worker; the gates get it; failure and
+  throw fall back; caller's contract wins),
+  `server/harness/tests/contractwriter.test.ts` "engineContracts",
+  `server/app/tests/workers-mode.test.ts` "T-95: plan contracts".
+- Review round 1 fixes: with the merge queue (`submit`), the writer's base
+  is filled by `copyBase(folder)` (it returns the live version, not a
+  path), tested; a writer session that dies partway counts its $0.50 cap
+  as spent, so the task budget never under-counts; task file step 5.
+- Limit: the merge queue's re-gate on rebase (`server/mergequeue`) does
+  not replay the contract; only the task's own gate run does.
+
+### Code-first reviewer as the default (coordinator, Dec 19 11:08)
+
+`codeFirstJudge()` (`server/gates/src/evidence.ts`) now returns the
+code-first verdict when `BP_REVIEWER` is unset or blank;
+`BP_REVIEWER=classic` keeps the classic reviewer. Evidence: this task's
+set (code-first P100% R40%, classic P80% R27%) and T-94's live runs (the
+classic reviewer rejected correct first versions 3 times; series 2 set
+code-first in its e2e env from run 4). Test:
+`server/gates/tests/pipeline-codefirst.test.ts` "BP_REVIEWER picks the
+reviewer". Eval sweeps keep their own reviewer choice (`tools/worker-eval`
+`evalGates`), so sweep numbers stay comparable.
+
+### Held-out blind test and contracts on by default (part 4)
+
+Coordinator 09:59 and 11:18 UTC Dec 19. 52 new wrong attempts, 2 per task
+(`evals/worker/tasks/<id>/attempts/held-*`), written after the v2 prompt
+and its contracts, from the task, the reference and the hidden verifier
+only; every one is labelled wrong by its verifier (flaws: wrong-value 24,
+partial 11, wrong-target 11, regression 4, no-op 2). Scored at $0 on a
+local replay (no CI runners while T-94 series 2 runs) with
+`wrong-set --attempts reference,held-`, the 26 references plus the 52:
+
+| Contracts | Precision | Recall | Wrong caught | Correct rejected |
+|---|---|---|---|---|
+| v2, blind (run 50465433579) | **96%** | **92%** | 51 of 52 | 2 (arena-fix-saw, arena-gem-value) |
+| hand-written (`contract.json`) | 79% | 100% | 45 of 52 | 0 |
+
+- **v2 meets the bar** (>= 95% / >= 90%) on wrong changes it never saw.
+  Its one miss: brario-brick-ground/held-half-brick (brick on every other
+  ground block; the contract counted brick blocks, not leftover ground).
+- **The hand-written contracts were overfit to the T-92 flaws**: 100% /
+  100% on T-92's set, 79% precision here. They let through 3 wrong
+  amounts (both weak dashes, a two-step undo), 2 half-done art changes,
+  brick art put on the coins too, and run speed changed only in the air. Their
+  numbers on the T-92 set were an upper bound, as noted.
+- So contracts are **on by default** on the party path
+  (`server/app/src/realtask.ts` `contractsOn`: anything but
+  `BP_CONTRACTS=0`), and `BP_CONTRACTS` now reaches the worker child
+  (`server/app/src/worker-env.ts` allowlist; before this it never did, so
+  the flag could not have turned contracts on in a real party).
+- Cost per party task: one contract writer call, measured at $0.08 to $0.15
+  on the eval tasks, plus up to 8 scenario replays on the unchanged game
+  before the worker starts (minutes, not seconds, on a busy runner).
+- Labels: the export's own check (`wrong-set.json` `labelMismatches: []`,
+  log line "78 attempts (26 correct, 52 wrong) ... 0 label mismatch(es),
+  0 error(s)") confirms every held-out attempt fails its hidden verifier.
+- Reproduce ($0, real Godot, about 45 min with JOBS=2):
+  `make gates-replay-set ATTEMPTS=reference,held- CONTRACTS_DIR=evals/worker/blind-contracts/v2`
+  (v2 row; the contracts are kept in
+  [evals/worker/blind-contracts/v2](../evals/worker/blind-contracts/v2/README.md)),
+  and the same without `CONTRACTS_DIR` for the hand-written row.
+- Default replays leave the held-out attempts out (`pickAttempts` without
+  prefixes), so `make gates-replay-set BAR=1` stays the T-92 set and no
+  tuning run sees the held-out ones; they stay blind for the next prompt.
+- What default-on costs in recall: at 92%, about 1 correct change in 13 is
+  rejected and retried (here an idle hero's saw that never kills in 10 to
+  14 s), plus the writer's spend per task.
+
+PR 133 committed a local `node_modules` symlink by mistake
+(`tools/worker-eval/node_modules`, pointing at a path on the authoring
+machine): `.gitignore` had `node_modules/`, which matches directories only.
+Removed, and `.gitignore` now says `node_modules` so a symlink is ignored too.
+
+### Handoff
+
+Branch `claude/project-thread-1tu470`. Local replay needs the GUT shim
+(T-92 note in the worker-eval memory) for kit tasks; brario and grid tasks
+replay without it.
 
 <!-- docs/progress/UI-1.md -->
 

@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "Counts the moves and adds them to the status line, but the line is only redrawn on level events, so it keeps showing 0."
+}

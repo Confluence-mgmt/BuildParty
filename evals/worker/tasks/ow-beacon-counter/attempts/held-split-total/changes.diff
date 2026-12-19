@@ -1,0 +1,14 @@
+diff --git a/kit/world.gd b/kit/world.gd
+index 9aa8eb9..672335b 100644
+--- a/kit/world.gd
++++ b/kit/world.gd
+@@ -129,7 +129,8 @@ func _process(_delta: float) -> void:
+ 	status.text = "%s | players %d" % [note, player_count()]
+ 	var me := my_player()
+ 	if me != null:
+-		stats.text = "Beacons %d/%d   bumps %d" % [me.beacons, BEACONS, me.bumps]
++		stats.text = "Beacons %d   bumps %d" % [me.beacons, me.bumps]
++		status.text += " | %d beacons to find" % BEACONS
+ 
+ 
+ func my_player() -> Node:

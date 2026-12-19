@@ -1,0 +1,20 @@
+/* T-50 voice slot. Kept apart from styles.css so the UI tasks can restyle it in one place. */
+.voice-slot { position: relative; display: flex; gap: 6px; align-items: stretch; }
+.voice-slot .mic, .voice-slot .voice-mute, .voice-dictate {
+  min-width: 44px; min-height: 44px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.voice-slot .mic { font-size: 18px; }
+.voice-mute { background: var(--card); color: var(--muted); padding: 4px 8px; font-size: 18px; line-height: 1; }
+.mic.mic-on { background: #d62f4b; color: #fff; box-shadow: 0 0 0 4px rgba(214, 47, 75, 0.25); }
+.voice-live, .voice-note {
+  position: absolute; right: 0; bottom: calc(100% + 8px); width: min(320px, calc(100vw - 24px)); margin: 0; z-index: 30;
+  padding: 10px 12px; border-radius: var(--radius, 10px); background: var(--panel, #1d1f27); border: 1px solid var(--line, #333);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35); font-size: 14px; line-height: 1.35;
+}
+.voice-live { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.voice-live-label { font-weight: 700; color: #ff6b81; }
+.voice-preview { flex: 1 1 100%; overflow-wrap: anywhere; }
+.voice-dot { width: 10px; height: 10px; border-radius: 50%; background: #ff3b5c; align-self: center; animation: voice-pulse 1s ease-in-out infinite; }
+@keyframes voice-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .voice-dot { animation: none; } }
+.voice-dictate { display: inline-flex; flex-direction: row; gap: 6px; align-items: center; justify-content: center; margin: 6px 0; }

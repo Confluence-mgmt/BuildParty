@@ -7,3 +7,4 @@ export * from "./adapter.ts";
 export * from "./realize.ts";
 export * from "./handoff.ts";
 export * from "./fake.ts";
+export * from "./planlint.ts";

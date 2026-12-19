@@ -63,6 +63,100 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   recall next to the classic reviewer's; the spend row and
   `rejudge-*.json` carry both. Sweeps from before PR 97 have no such
   bundles.
+- **Gate replay** (T-93, `make gates-replay RUN=<dir>` or `SWEEP=<run id>`,
+  or the manual workflow `.github/workflows/gates-replay.yml`, $0): the
+  acceptance test for any gate change. Since T-93 every sweep stores each
+  attempt's copy as `harness/attempt-n/bundle/copy.patch` (a binary patch
+  against the start game, a few KB), `copy.json` (tree hashes) and
+  `gate-input.json` (the exact gate question). The replay rebuilds each
+  gated attempt, proves the rebuild by hash, runs the current gates (real
+  Godot build and playtest, then the code-first verdict with an offline
+  judge: no model, no API key in the process or workflow), and prints gates
+  precision / recall against the verifier labels before and now, the
+  attempts whose verdict flipped, and with `REPEAT=n` the flaky attempts and
+  pass^n. `JUDGE=stored` (default) answers the model's part with the
+  sweep's own reviewer verdict, `pass` / `fail` give bounds. Sweeps run the
+  classic reviewer, so the default (code-first) replay swaps that step;
+  `REVIEWER=classic` reproduces the sweep on an unchanged branch (the
+  baseline to compare a gate change with). Patches are made with git's
+  config ignored and checked by a rebuild at sweep time. Output: `replay.json` and `summary.md`
+  (also the job summary and log). Bar for a gate change: recall up,
+  precision at least 95%. Sweeps from before T-93 have no copies and are
+  refused. Decision: [0093](../decisions/0093-gates-replay.md).
+- **Wrong-change set** (T-92, `make gates-replay-set`, $0): the replay
+  above needs wrong attempts to measure precision (the baseline sweep had 1
+  in 62). Every task folder has `attempts/<slug>/`: `reference` (the
+  reference solution plus the input demo a careful worker would write, and
+  for Shift, Space or Z mechanics an input action in `project.godot` so the
+  demo can press the key) and 1 or 2 wrong attempts that look done but fail
+  the hidden verifier, each tagged with its flaw: `wrong-value` (the right
+  knob, the wrong amount), `partial` (half the job), `regression` (the ask
+  done, a neighbour broken), `wrong-target` (a plausible wrong place),
+  `no-op` (nothing that matters, with a demo that passes anyway). Files:
+  `attempt.json` (`expect`, `reference`, `flaw`, `note`, optional
+  `demo_from`), optional `changes.diff` (applied after the reference when
+  `reference` is true) and `demo.json`. `worker-eval wrong-set` prepares
+  every attempt, labels it with the verifier (a label the verifier
+  disagrees with fails the run: fix the set first) and writes the set as a
+  sweep folder in T-93's layout; `make gates-replay` re-gates it;
+  `worker-eval wrong-set-score` joins the verdicts with the labels:
+  precision, recall, pass^k with `REPEAT`, correct attempts rejected by
+  gate, wrong attempts let through, catches per flaw (`set-summary.md`;
+  the replay's own summary has a meaningless "before": the set was never
+  gated).
+  Rules for the set: [0092](../decisions/0092-wrong-change-set.md).
+- **Real reviewers on the set** (T-95, `make worker-eval TASKS=wrong-set
+  MAX_USD=5` in the worker-eval workflow, paid): exports the set, replays it
+  with `--record` (each run keeps `reviewer/reviewer-input.json`, the exact
+  reviewer input, images copied beside it), then `worker-eval set-judge`
+  asks the classic and the code-first reviewer on every code-accepted
+  attempt (spread order, 4 jobs, dollar cap; unjudged attempts are left
+  out; a judge error counts against one reviewer only). Output
+  `set-judge.json` / `.md`, `SETJUDGE` log rows, a spend row. Result, run
+  50447009851 ($5.17, 40 of 64 judged by each before the cap; contracts
+  off): classic precision 80% recall 27%, code-first precision 100% recall
+  40%. Both catch every wrong-value and partial change but reject most
+  correct ones: the reviewers are not the fix.
+- **Contracts** (T-95): `evals/worker/tasks/<id>/contract.json` (plan
+  contract, decision [0095](../decisions/0095-plan-contracts.md)) is passed
+  to the gates as `GateInput.contract` by `wrong-set` (`--no-contracts` to
+  leave it out). `worker-eval contract-check [--tasks ...]` proves each
+  contract fails on the base game and passes on the reference (real Godot;
+  a base crash is allowed only when a scenario presses an action the base
+  lacks). `wrong-set-score --bar` (`make gates-replay-set BAR=1`) exits 1
+  unless recall is 100% and precision is at least 95%. Set replay with
+  contracts (local, real Godot, Dec 19, one run each): **precision 100%,
+  recall 100%**, 38 of 38 wrong caught at playtest, 0 correct rejected
+  (without contracts: 41% / 100%, 0 of 38).
+- **Blind contracts** (T-95, `make worker-eval TASKS=blind-contracts
+  MAX_USD=5` in the worker-eval workflow, paid): `worker-eval
+  contract-write` has the lead model (`ClaudeContractWriter`,
+  `server/harness/src/contractwriter.ts`, prompt
+  `server/harness/agents/contract-writer/AGENT.md`) write each task's
+  contract from the request, the acceptance lines and the kit card alone.
+  It may read only the unchanged game and run a `measure` tool (a scenario
+  replayed on the unchanged game, at most 8 runs) to read real numbers; it
+  never sees the reference, the attempts, their flaw notes or the
+  hand-written contract. Then `wrong-set --contracts-dir` exports the set
+  with those contracts only (a task with none is gated without one), and
+  the $0 replay scores it. Dollar cap as set-judge (tasks started only
+  while spent plus in-flight fit), tasks interleaved by kit, one
+  `BLINDCONTRACT` log line per task.
+  Result (Dec 19, 26 of 26 written, about $0.14 each): the blind run (v1
+  prompt, run 50461173602) gives precision 96%, recall 85%. A v2 prompt
+  tuned on v1's misses on this same set gives 100% / 92% (run
+  50465433579): optimistic until measured on held-out tasks. Details:
+  [T-95 progress](../progress/T-95.md).
+- **Held-out wrong attempts** (T-95, `attempts/held-*`, 2 per task, 52 in
+  all): written after the v2 prompt and its contracts, so no contract
+  prompt or hand contract has seen them. Left out of every default export;
+  `worker-eval wrong-set --attempts reference,held-` (`make gates-replay-set
+  ATTEMPTS=reference,held-`) exports only those plus the references (slug
+  prefixes); `CONTRACTS_DIR=evals/worker/blind-contracts/v2` replays them
+  with the stored blind v2 contracts.
+  Result (Dec 19, $0): v2 blind contracts precision 96%, recall 92% (51
+  of 52 caught); the hand-written contracts 79% / 100% (overfit to T-92's
+  flaws).
 - `tools/worker-eval/src/engine.ts` is the only file that imports the
   harness, gates and engine adapter: build checks and the playtester come
   from `server/engines` (T-34) with the studio's quick build gate (import
@@ -79,6 +173,16 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   judge, $0): the code-first re-judge finds gates bundles, rejects a neon
   frame without a model call, skips sweeps without gates bundles, and
   leaves unloadable bundles and judge failures out of the agreement.
+- `tools/worker-eval/tests/replay.test.ts` (T-93, $0): a patch rebuilds the
+  exact tree (edits, binary adds, deletes; caches left out), a changed start
+  game is reported stale, the sweep records the gate input, the replay
+  removes the API key and re-gates the rebuilt copy, and its numbers equal
+  `sweepMetrics` on unchanged verdicts. `tests/test_gates_replay.py`: the
+  workflow is manual, has no secrets and a read-only token.
+- A real replay on a hand-made sweep (no GUT needed: the brario tasks):
+  build `build/worker-eval/<dir>` with copies via `saveCopies`, then
+  `node bin/worker-eval.mjs replay --run <dir> --repeat 2` (about 4 s an
+  attempt run on 4 cores).
 - One task: `cd tools/worker-eval && node bin/worker-eval.mjs validate --tasks plat-dash`.
 - Write a task: see `evals/worker/README.md`.
 
@@ -96,6 +200,27 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
   differences under about 10 points as noise.
 - The arena and open-world verifiers check simulation state, not pixels; UI
   and asset tasks check the label text and texture path.
+
+- Gate replay: the start game comes from the current checkout; if a kit,
+  eval file or task setup changed since the sweep, its attempts are
+  reported stale (run the replay workflow on the sweep's commit). Godot runs
+  are not bit-identical, so read single flips with `REPEAT=2`. The model's
+  part of the verdict is the sweep's stored answer, so a replay measures
+  code gates exactly and the reviewer only as it was.
+- Wrong-change set: the attempts and their demos are ours, written as a
+  careful worker would, not real worker output, so the set measures the
+  gates on plausible mistakes, not how often workers make them. The
+  reviewer step is answered by the offline judge (no stored verdict), so
+  what only a model could catch shows up as a false accept. Grid tasks
+  whose start level lacks the thing to show (enemy, plate) can only carry
+  a weak demo. Arena demos depend on the swarm and are flaky run to run:
+  read them with `REPEAT=2`. A kit or template change can break a stored
+  diff: `wrong-set` reports it as an error.
+
+- Contracts: the 26 eval contracts were written by a session that had read
+  the set's flaw notes, so 100% is an upper bound; contracts written by the
+  lead from the request alone are the real test (T-95 follow-up). The live
+  party path passes no contract yet.
 
 ## Borrowed from
 
@@ -122,3 +247,7 @@ eyes) and T-54c (code-first reviewer) must beat the baseline row there.
 - **CodeMonkeys** ([arXiv 2501.14723](https://arxiv.org/html/2501.14723v1)):
   measure selection (which attempt to accept) apart from generation. Kept as
   the split between Solved and pass@1.
+- **Anthropic, demystifying evals for AI agents**
+  ([post](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)):
+  keep transcripts and outcomes so graders can be re-run and checked against
+  them. Kept as the stored attempt copies and the $0 gate replay (T-93).

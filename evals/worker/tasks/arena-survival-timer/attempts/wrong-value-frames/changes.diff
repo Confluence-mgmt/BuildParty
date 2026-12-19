@@ -1,0 +1,13 @@
+diff --git a/kit/world.gd b/kit/world.gd
+index e3fc511..82da377 100644
+--- a/kit/world.gd
++++ b/kit/world.gd
+@@ -70,7 +70,7 @@ func _setup_player(node: Node, peer_id: int, slot: int) -> void:
+ 
+ 
+ func _process(delta: float) -> void:
+-	survived += delta
++	survived += 1.0
+ 	if ci_freeze:
+ 		freeze()  # restored enemies and gems arrive after _ready
+ 	var me := my_player()

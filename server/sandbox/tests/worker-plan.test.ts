@@ -4,7 +4,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { checkPlan, DEFAULT_LIMITS, jailArgv, sweep } from "../src/core.ts";
+import { checkPlan, DEFAULT_LIMITS, jailArgv, keepsTemplateLink, sweep } from "../src/core.ts";
 import { planRun } from "../src/run.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "bp-wplan-")));
@@ -58,12 +58,14 @@ test("other kinds are unchanged: no tmp unless asked", () => {
   assert.ok(!jailArgv(p, { root: "/r", cred: "-", userns: true }).some((a) => a.startsWith("tmp:")));
 });
 
-test("sweep: godotEnv()'s kept link survives only when asked", () => {
+test("sweep: godotEnv()'s template link survives only when asked, and never for worker runs", () => {
   const d = dir("sweep");
+  const templates = dir("templates");
   mkdirSync(join(d, ".local/share/godot"), { recursive: true });
-  symlinkSync("/etc/passwd", join(d, ".local/share/godot/export_templates"));
-  assert.deepEqual(sweep(d), [], "kept for game runs (godotEnv made it)");
-  assert.deepEqual(sweep(d, { keepLinks: false }), [".local/share/godot/export_templates"], "never kept for worker runs");
+  symlinkSync(templates, join(d, ".local/share/godot/export_templates"));
+  assert.deepEqual(sweep(d, { templates }), [], "kept for export and import runs (godotEnv made it)");
+  assert.equal(keepsTemplateLink("worker"), false, "never kept for worker runs");
+  assert.deepEqual(sweep(d), [".local/share/godot/export_templates"], "without the templates folder nothing is kept");
 });
 
 // Meaningful as non-root (the CI runner; root reads such folders anyway). Checked here as nobody too.
@@ -75,7 +77,7 @@ test("sweep: folders the run left without read or search permission are opened a
     symlinkSync("/etc/passwd", join(d, name, "shot.png"));
     chmodSync(join(d, name), mode);
   }
-  assert.deepEqual(sweep(d, { keepLinks: false }).sort(), ["a/shot.png", "b/shot.png", "c/shot.png"]);
+  assert.deepEqual(sweep(d).sort(), ["a/shot.png", "b/shot.png", "c/shot.png"]);
   for (const name of ["a", "b", "c"]) {
     assert.throws(() => lstatSync(join(d, name, "shot.png")), /ENOENT/, `${name}: link gone`);
     assert.ok(existsSync(join(d, name, "real.txt")), `${name}: real files stay`);

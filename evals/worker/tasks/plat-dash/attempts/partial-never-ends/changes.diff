@@ -1,0 +1,28 @@
+diff --git a/kit/player.gd b/kit/player.gd
+index c5c8154..3dc2beb 100644
+--- a/kit/player.gd
++++ b/kit/player.gd
+@@ -102,7 +102,6 @@ func server_step(delta: float) -> void:
+ 			Sfx.play("jump")
+ 		velocity.x = _input_x * SPEED
+ 		if _dash_time > 0.0:
+-			_dash_time -= delta
+ 			velocity.x = facing * DASH_SPEED
+ 		if _input_x != 0.0:
+ 			facing = signf(_input_x)
+diff --git a/project.godot b/project.godot
+index f499b01..e4c4265 100644
+--- a/project.godot
++++ b/project.godot
+@@ -35,6 +35,11 @@ window/stretch/aspect="expand"
+ 
+ [input]
+ 
++dash={
++"deadzone": 0.5,
++"events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":4194325,"key_label":0,"unicode":0,"location":0,"echo":false,"script":null)
++]
++}
+ move_left={
+ "deadzone": 0.5,
+ "events": [Object(InputEventKey,"resource_local_to_scene":false,"resource_name":"","device":-1,"window_id":0,"alt_pressed":false,"shift_pressed":false,"ctrl_pressed":false,"meta_pressed":false,"pressed":false,"keycode":0,"physical_keycode":65,"key_label":0,"unicode":97,"location":0,"echo":false,"script":null)

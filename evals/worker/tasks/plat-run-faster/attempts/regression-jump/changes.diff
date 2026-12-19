@@ -1,0 +1,13 @@
+diff --git a/kit/player.gd b/kit/player.gd
+index 0177a6a..f4f807d 100644
+--- a/kit/player.gd
++++ b/kit/player.gd
+@@ -89,7 +89,7 @@ func server_step(delta: float) -> void:
+ 		knockback_time -= delta
+ 	else:
+ 		if _jump_buffer > 0.0 and (is_on_floor() or coyote > 0.0):
+-			velocity.y = JUMP_VELOCITY
++			velocity.y = JUMP_VELOCITY * 1.5
+ 			coyote = 0.0
+ 			_jump_buffer = 0.0
+ 			Sfx.play("jump")

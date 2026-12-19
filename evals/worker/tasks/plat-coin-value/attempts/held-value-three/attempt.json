@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "COIN_VALUE 3 ('2 still felt cheap'), so one coin adds 3.",
+  "demo_from": "reference"
+}

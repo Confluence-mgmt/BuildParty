@@ -1,0 +1,13 @@
+diff --git a/kit/world.gd b/kit/world.gd
+index e3fc511..b744b10 100644
+--- a/kit/world.gd
++++ b/kit/world.gd
+@@ -77,7 +77,7 @@ func _process(delta: float) -> void:
+ 	status.text = "%s | players %d | enemies %d" % [note, player_count(), spawner.alive()]
+ 	if me != null:
+ 		stats.text = "HP %d/%d   XP %d   kills %d" % [me.health, me.max_health, me.xp, me.kills]
+-		stats.text += "   time %d:%02d" % [int(survived) / 60, int(survived) % 60]
++		stats.text += "   time %d:%02d" % [int(survived) % 60, int(survived) / 60]
+ 
+ 
+ func my_player() -> Node:

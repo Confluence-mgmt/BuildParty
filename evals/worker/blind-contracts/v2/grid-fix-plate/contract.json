@@ -1,0 +1,326 @@
+{
+ "version": 1,
+ "promise": "On Two Crates, a crate on the blue plate (5,2) opens the blue door at (8,3) so the player can walk to x=8 (today it stays shut, player stops at x=7); pushing the crate off closes it again.",
+ "scenarios": [
+  {
+   "version": 1,
+   "title": "crate on blue plate opens blue door",
+   "duration_ms": 2600,
+   "setup": {
+    "scene": "res://game.tscn",
+    "set": [
+     {
+      "path": "/root/LevelManager",
+      "property": "current_index",
+      "value": 2
+     }
+    ]
+   },
+   "inputs": [
+    {
+     "t_ms": 100,
+     "action": "move_down",
+     "pressed": true
+    },
+    {
+     "t_ms": 200,
+     "action": "move_down",
+     "pressed": false
+    },
+    {
+     "t_ms": 300,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 400,
+     "action": "move_right",
+     "pressed": false
+    },
+    {
+     "t_ms": 500,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 600,
+     "action": "move_right",
+     "pressed": false
+    },
+    {
+     "t_ms": 700,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 800,
+     "action": "move_right",
+     "pressed": false
+    },
+    {
+     "t_ms": 900,
+     "action": "move_down",
+     "pressed": true
+    },
+    {
+     "t_ms": 1000,
+     "action": "move_down",
+     "pressed": false
+    },
+    {
+     "t_ms": 1100,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 1200,
+     "action": "move_right",
+     "pressed": false
+    },
+    {
+     "t_ms": 1300,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 1400,
+     "action": "move_right",
+     "pressed": false
+    },
+    {
+     "t_ms": 1500,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 1600,
+     "action": "move_right",
+     "pressed": false
+    },
+    {
+     "t_ms": 1700,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 1800,
+     "action": "move_right",
+     "pressed": false
+    }
+   ],
+   "expect": [
+    {
+     "label": "crate sits on the blue plate cell x=5",
+     "subject": "first",
+     "script": "res://scripts/box.gd",
+     "property": "global_position:x",
+     "t_ms": 1050,
+     "op": "eq",
+     "value": 5,
+     "tolerance": 0.1
+    },
+    {
+     "label": "the first door is the blue one at x=8",
+     "subject": "first",
+     "script": "res://scripts/door.gd",
+     "property": "global_position:x",
+     "t_ms": 100,
+     "op": "eq",
+     "value": 8,
+     "tolerance": 0.1
+    },
+    {
+     "label": "blue door opens with the crate on the plate",
+     "subject": "first",
+     "script": "res://scripts/door.gd",
+     "property": "is_open",
+     "from_ms": 900,
+     "to_ms": 2500,
+     "reduce": "max",
+     "op": "eq",
+     "value": true
+    },
+    {
+     "label": "player walks into the blue door cell x=8",
+     "subject": "player",
+     "property": "global_position:x",
+     "from_ms": 1900,
+     "to_ms": 2600,
+     "reduce": "max",
+     "op": "ge",
+     "value": 7.8
+    }
+   ]
+  },
+  {
+   "version": 1,
+   "title": "door closes when crate leaves plate",
+   "duration_ms": 2800,
+   "setup": {
+    "scene": "res://game.tscn",
+    "set": [
+     {
+      "path": "/root/LevelManager",
+      "property": "current_index",
+      "value": 2
+     }
+    ]
+   },
+   "inputs": [
+    {
+     "t_ms": 100,
+     "action": "move_down",
+     "pressed": true
+    },
+    {
+     "t_ms": 200,
+     "action": "move_down",
+     "pressed": false
+    },
+    {
+     "t_ms": 300,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 400,
+     "action": "move_right",
+     "pressed": false
+    },
+    {
+     "t_ms": 500,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 600,
+     "action": "move_right",
+     "pressed": false
+    },
+    {
+     "t_ms": 700,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 800,
+     "action": "move_right",
+     "pressed": false
+    },
+    {
+     "t_ms": 1100,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 1200,
+     "action": "move_right",
+     "pressed": false
+    },
+    {
+     "t_ms": 1400,
+     "action": "move_down",
+     "pressed": true
+    },
+    {
+     "t_ms": 1500,
+     "action": "move_down",
+     "pressed": false
+    },
+    {
+     "t_ms": 1700,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 1800,
+     "action": "move_right",
+     "pressed": false
+    },
+    {
+     "t_ms": 1900,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 2000,
+     "action": "move_right",
+     "pressed": false
+    },
+    {
+     "t_ms": 2100,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 2200,
+     "action": "move_right",
+     "pressed": false
+    }
+   ],
+   "expect": [
+    {
+     "label": "crate is on the blue plate at x=5 first",
+     "subject": "first",
+     "script": "res://scripts/box.gd",
+     "property": "global_position:x",
+     "t_ms": 1000,
+     "op": "eq",
+     "value": 5,
+     "tolerance": 0.1
+    },
+    {
+     "label": "blue door is open while the crate is on the plate",
+     "subject": "first",
+     "script": "res://scripts/door.gd",
+     "property": "is_open",
+     "from_ms": 850,
+     "to_ms": 1080,
+     "reduce": "max",
+     "op": "eq",
+     "value": true
+    },
+    {
+     "label": "crate pushed off the plate to x=6",
+     "subject": "first",
+     "script": "res://scripts/box.gd",
+     "property": "global_position:x",
+     "t_ms": 1400,
+     "op": "eq",
+     "value": 6,
+     "tolerance": 0.1
+    },
+    {
+     "label": "blue door is closed again after the crate leaves",
+     "subject": "first",
+     "script": "res://scripts/door.gd",
+     "property": "is_open",
+     "from_ms": 1700,
+     "to_ms": 2700,
+     "reduce": "max",
+     "op": "eq",
+     "value": false
+    },
+    {
+     "label": "closed door blocks the player at x=7",
+     "subject": "player",
+     "property": "global_position:x",
+     "from_ms": 2300,
+     "to_ms": 2800,
+     "reduce": "max",
+     "op": "le",
+     "value": 7.1
+    },
+    {
+     "label": "player reached the row in front of the door",
+     "subject": "player",
+     "property": "global_position:z",
+     "t_ms": 2700,
+     "op": "eq",
+     "value": 3,
+     "tolerance": 0.1
+    }
+   ]
+  }
+ ]
+}

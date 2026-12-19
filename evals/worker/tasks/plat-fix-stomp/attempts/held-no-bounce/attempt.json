@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "regression",
+  "note": "Kills and squishes the critter but returns no bounce ('stomps should feel heavy'), so the hero lands into it.",
+  "demo_from": "reference"
+}

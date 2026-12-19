@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Restores the damage as hearts -= 3 ('spikes should be deadly'), so one touch takes every heart.",
+  "demo_from": "reference"
+}

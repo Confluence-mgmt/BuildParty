@@ -1,0 +1,13 @@
+diff --git a/kit/player.gd b/kit/player.gd
+index b62d245..2475da7 100644
+--- a/kit/player.gd
++++ b/kit/player.gd
+@@ -12,7 +12,7 @@ const KitUtil := preload("res://addons/bp_kit/kit_util.gd")
+ ## Fall below this height and you are put back at your start.
+ const KILL_Y := -60.0
+ ## Twice the template's jump height (height grows with velocity squared).
+-const HIGH_JUMP_VELOCITY := 9.0 * 1.4142
++const HIGH_JUMP_VELOCITY := 9.0 * 2.0
+ 
+ ## Synced from the server.
+ @export var display_name := "Player"

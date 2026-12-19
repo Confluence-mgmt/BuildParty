@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "task": "plat-fix-spikes",
+  "title": "a spike costs a heart",
+  "duration_ms": 1200,
+  "setup": {
+    "spawn": [
+      816,
+      264
+    ]
+  },
+  "inputs": [],
+  "shots": [
+    {
+      "t_ms": 300,
+      "label": "on the spike"
+    }
+  ],
+  "expect": [
+    {
+      "label": "touching the spike costs a heart",
+      "subject": "player",
+      "property": "hearts",
+      "t_ms": 800,
+      "relative": true,
+      "op": "le",
+      "value": -1
+    }
+  ]
+}

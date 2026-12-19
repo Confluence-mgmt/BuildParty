@@ -1,0 +1,94 @@
+{
+ "version": 1,
+ "promise": "Holding Shift while moving forward makes the explorer clearly faster than the 9 m/s walk (at least 11.7 m/s, about 14 expected); releasing Shift returns to 9 m/s walking.",
+ "scenarios": [
+  {
+   "version": 1,
+   "title": "sprint with Shift, then walk again",
+   "seed": 1,
+   "duration_ms": 5200,
+   "inputs": [
+    {
+     "t_ms": 2000,
+     "action": "move_up",
+     "pressed": true
+    },
+    {
+     "t_ms": 2000,
+     "key": "Shift",
+     "pressed": true
+    },
+    {
+     "t_ms": 3800,
+     "key": "Shift",
+     "pressed": false
+    },
+    {
+     "t_ms": 5000,
+     "action": "move_up",
+     "pressed": false
+    }
+   ],
+   "shots": [
+    {
+     "t_ms": 3000,
+     "label": "explorer sprinting"
+    },
+    {
+     "t_ms": 4600,
+     "label": "explorer walking again"
+    }
+   ],
+   "expect": [
+    {
+     "label": "sprinting forward is clearly faster than walking (9 m/s)",
+     "subject": "player",
+     "property": "velocity:z",
+     "from_ms": 2600,
+     "to_ms": 3700,
+     "reduce": "max",
+     "op": "ge",
+     "value": 11.7
+    },
+    {
+     "label": "sprint speed stays sane",
+     "subject": "player",
+     "property": "velocity:z",
+     "from_ms": 2600,
+     "to_ms": 3700,
+     "reduce": "max",
+     "op": "le",
+     "value": 20
+    },
+    {
+     "label": "covers clearly more ground while sprinting than walking (walk reaches -112.4)",
+     "subject": "player",
+     "property": "global_position:z",
+     "t_ms": 3800,
+     "op": "ge",
+     "value": -108.5
+    },
+    {
+     "label": "after letting go of Shift, back to walking: not faster than 9 m/s",
+     "subject": "player",
+     "property": "velocity:z",
+     "from_ms": 4300,
+     "to_ms": 4900,
+     "reduce": "max",
+     "op": "le",
+     "value": 9.7
+    },
+    {
+     "label": "after letting go of Shift, still walking forward at about 9 m/s",
+     "subject": "player",
+     "property": "velocity:z",
+     "from_ms": 4300,
+     "to_ms": 4900,
+     "reduce": "min",
+     "op": "ge",
+     "value": 8
+    }
+   ]
+  }
+ ]
+}

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { CalloutChip } from "@buildparty/protocol";
 import { calloutRequest, CHIPS, thingName, type GameCallout } from "../lib/callout";
+import { VoiceDictate } from "../voice/VoiceDictate";
 import type { CalloutsApi } from "../net/callouts";
 import { Sheet } from "./ui";
 import "./play/play.css";
@@ -86,6 +87,7 @@ export function CalloutSheet({ callout, api, onClose, onSent }: { callout: GameC
             }
           }}
         />
+        <VoiceDictate value={text} onText={setText} />
         {error && (
           <p className="notice notice-warn" role="alert">
             {error}

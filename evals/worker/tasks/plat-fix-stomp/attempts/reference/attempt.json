@@ -1,0 +1,5 @@
+{
+  "expect": "correct",
+  "reference": true,
+  "note": "Reference fix (dead, shown dead, bounce), with a demo that drops the hero on the critter."
+}

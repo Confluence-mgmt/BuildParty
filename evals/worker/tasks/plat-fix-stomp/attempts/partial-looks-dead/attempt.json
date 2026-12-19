@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "Shows the squished sprite and bounces the hero, but never sets dead, so the critter still counts as alive; its demo checks the bounce."
+}
