@@ -87,13 +87,15 @@ export function writeBundle(outDir: string, id: string, v: VerdictInput): string
 }
 
 /**
- * Which reviewer the live gates use. `BP_REVIEWER=code-first` turns on the
- * code-first verdict (a real Opus judge); anything else keeps the classic
- * reviewer until calibration passes (decision 0054c).
+ * Which reviewer the live gates use. Default (unset or `code-first`): the
+ * code-first verdict (a real Opus judge), the product default since Dec 19
+ * (T-95 set: code-first P100% R40% vs classic P80% R27%, and the classic
+ * reviewer rejected correct first versions 3 times in T-94's live runs).
+ * `BP_REVIEWER=classic` brings back the classic reviewer (decision 0054c).
  */
 export function codeFirstJudge(env: NodeJS.ProcessEnv = process.env): Judge | undefined {
-  const mode = env.BP_REVIEWER?.trim();
-  if (!mode || mode === "classic") return undefined;
+  const mode = env.BP_REVIEWER?.trim() || "code-first";
+  if (mode === "classic") return undefined;
   if (mode !== "code-first") throw new Error(`BP_REVIEWER=${JSON.stringify(mode)}: use "code-first" or "classic"`);
   return new ClaudeJudge();
 }

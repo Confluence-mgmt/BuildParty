@@ -74,7 +74,7 @@ export class GatePipeline implements GateRunner {
     /**
      * judge (T-54c): when set, the reviewer gate is the code-first verdict
      * (src/verdict.ts): code decides the hard facts, the judge only what code
-     * can't. Unset: the classic reviewer. Live runs opt in with BP_REVIEWER=code-first.
+     * can't. Unset: the classic reviewer. Live callers pass codeFirstJudge(), on by default (BP_REVIEWER=classic opts out).
      */
     private gates: { build: BuildGate; playtest: Playtester; reviewer: Reviewer; judge?: Judge },
     private opts: PipelineOptions = {},

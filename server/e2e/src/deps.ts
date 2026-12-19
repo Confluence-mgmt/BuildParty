@@ -41,7 +41,7 @@ export function liveDeps(opts: { quick?: boolean; allowUnisolated?: boolean } = 
     harness: async (c: HarnessCall) => {
       const checks = ready(c.gameDir);
       // T-54b: live runs record verified fixes in docs/debug-log.md.
-      // T-54c: BP_REVIEWER=code-first swaps the classic reviewer for the code-first verdict.
+      // T-54c: the code-first verdict by default; BP_REVIEWER=classic keeps the classic reviewer.
       const gates = new GatePipeline({ build: checks, playtest: playtesterOf(engine, checks), reviewer: new ClaudeReviewer(), judge }, { recordFixes: true });
       return runHarness(
         { gameDir: c.gameDir, task: c.task, taskId: c.taskId, mechanic: c.mechanic, acceptance: c.acceptance, maxAttempts: c.attempts, caps: c.caps, artifactsDir: c.artifactsDir },

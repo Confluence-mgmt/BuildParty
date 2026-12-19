@@ -50,8 +50,8 @@ The real path, per task:
    `workerIsolation()` fails or copies would be outside `/tmp` or `/data`,
    then runs the T-05 harness: Opus lead, Sonnet worker, the T-07 gates
    from the T-34 engine adapter (its checks and playtester run Godot through
-   `sandbox.runGodot`), the code-first reviewer when `BP_REVIEWER` asks
-   (T-54c), and the mutant check. Mechanic tasks are told to write the demo
+   `sandbox.runGodot`), the code-first reviewer (T-54c; default
+   since Dec 19, `BP_REVIEWER=classic` opts out), and the mutant check. Mechanic tasks are told to write the demo
    FIRST, before code. Failure memory: `<data>/attempts/<party id>` as
    `attemptsDir` (read by T-54b's harness).
 5. **Mutant check** (`server/gates/src/pipeline.ts`, `mutantCheck`). After
