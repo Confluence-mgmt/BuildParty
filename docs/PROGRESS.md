@@ -3333,6 +3333,7 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
 | 6 | open-world | more beacons; slower drones | **fail** | 3 of 4 when the 25-min cap hit (P-04 still running), $1.61 | - | $1.61 | too slow: the first 4 real tasks took 6, 9, 5 and 7+ min. From run 7 the first version is published after 3 tasks (kit made yours, core loop, first mechanic) |
 | 7 | platformer (together) | jumps much higher vs a bit lower | **fail** | 3 of 3, $1.64, 10.0 min | "much higher" 5.9; "a bit lower" rejected | $2.91 | the reviewer rejected "a bit lower" twice: the worker's demo passed on the unchanged game too, so nothing showed the jump got lower (weak evidence, not a wrong call). Ben's client also logged "Buffer payload full! Dropping data." |
 | 8 | arena | blue hero; "less hard" | **fail** | 1 of 2, $1.21, 8.5 min | - | $1.21 | "Core loop" (level-ups with an upgrade panel) was rejected by the reviewer on both attempts (score 6/10: the panel showed, but the demo's own level check read 1, not 2). The e2e capped tasks at 2 attempts (product default 5); from run 9: 3 attempts, $1.20 a plan task |
+| 9 | open-world | "more exciting"; walk faster | **fail** | 3 of 3, $1.61, 18.6 min | - | $1.61 | as run 3: Ben's 3D client was not in the world within the test's 2 minutes (no Net line at all: still booting). Locally each extra 3D tab boots slower (11, 24, 44 s); the CI runner is about 3x slower and also runs the world server and a worker. Live joins now wait 4 minutes and log each friend's join time and full game console |
 
 ### Next
 

@@ -314,14 +314,18 @@ async function joinWorld(p: Person): Promise<void> {
   p.game = game;
   game.on("console", (m) => {
     // T-94: Net's own lines say why a join failed (refused, unreachable, an auth timeout).
-    if (/Reload:|SCRIPT ERROR|ERROR|^Net:|^Kit:/.test(m.text())) {
-      log.push(`[${p.name} game] ${m.text()}`);
+    const important = /Reload:|SCRIPT ERROR|ERROR|^Net:|^Kit:/.test(m.text());
+    if (important) log.push(`[${p.name} game] ${m.text()}`);
+    if (important || (RUN && m.text().trim())) {
       const mine = (gameLines[p.name] ??= []);
       if (!mine.at(-1)?.endsWith(m.text())) mine.push(`${new Date().toISOString().slice(11, 19)} ${m.text()}`);
       if (mine.length > 200) mine.splice(0, mine.length - 200);
     }
   });
-  const end = Date.now() + 120_000;
+  // T-94: on the shared CI runner a 3D world's web client (software WebGL, next to the other friends'
+  // tabs, the world server and a busy worker) took about two minutes to boot: live runs wait 4.
+  const t0 = Date.now();
+  const end = t0 + (LIVE ? 240_000 : 120_000);
   while ((await probe(p))?.players[p.name] === undefined) {
     if (Date.now() > end) {
       // Everything that says why, for a CI run nobody watched.
@@ -330,6 +334,7 @@ async function joinWorld(p: Person): Promise<void> {
     }
     await game.waitForTimeout(500);
   }
+  if (RUN) console.log(`[world-e2e] ${p.name}'s hero is in the world after ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   // A mark that only survives while the page is not reloaded: "without leaving".
   await game.evaluate(() => ((window as unknown as { __bpStayed?: boolean }).__bpStayed = true));
 }
