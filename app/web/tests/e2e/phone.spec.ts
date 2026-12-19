@@ -162,7 +162,7 @@ test("Plan approval on a phone: what gets built, how long, a light usage note fo
   const sam = await friendJoins(browser, host.invite, "Sam");
   await page.request.post(`${MOCK}/mock/parties/${host.partyId}/approval`);
   await page.getByTestId("tab-stage").click();
-  const panel = page.getByRole("region", { name: /Approve the plan/ });
+  const panel = page.getByRole("region", { name: /Lock in the plan/ });
   await expect(panel.getByRole("list", { name: "What gets built" })).toBeVisible();
   await expect(panel).toContainText(/Should take about \d+ minutes\. Uses about \d+% of this month's building\./);
   expect(await panel.textContent()).not.toMatch(MONEY);
@@ -171,7 +171,7 @@ test("Plan approval on a phone: what gets built, how long, a light usage note fo
   await page.screenshot({ path: `${OUT}/phone-plan-approval-host-360.png` });
   // A friend sees what and how long, without the usage note.
   await sam.getByTestId("tab-stage").click();
-  const theirs = sam.getByRole("region", { name: /Approve the plan/ });
+  const theirs = sam.getByRole("region", { name: /Lock in the plan/ });
   await expect(theirs).toContainText(/Should take about \d+ minutes\./);
   await expect(theirs).not.toContainText("this month's building");
   await theirs.scrollIntoViewIfNeeded();

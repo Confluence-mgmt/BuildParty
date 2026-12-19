@@ -1,0 +1,21 @@
+diff --git a/kit/critter.gd b/kit/critter.gd
+index 22d270c..5a8b26e 100644
+--- a/kit/critter.gd
++++ b/kit/critter.gd
+@@ -31,9 +31,16 @@ func _physics_process(delta: float) -> void:
+ 	sprite.flip_h = dir < 0
+ 
+ 
++var _stomps := 0
++
++
+ func on_stomped() -> float:
+ 	if not Net.is_server() or dead or not STOMPABLE:
+ 		return 0.0
++	# Tougher critters: the first stomp only dazes them, the second squishes.
++	_stomps += 1
++	if _stomps < 2:
++		return STOMP_BOUNCE
+ 	dead = true
+ 	_show_dead()
+ 	return STOMP_BOUNCE

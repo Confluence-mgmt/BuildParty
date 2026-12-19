@@ -1,0 +1,13 @@
+diff --git a/kit/player.gd b/kit/player.gd
+index 0bdc823..448ae50 100644
+--- a/kit/player.gd
++++ b/kit/player.gd
+@@ -72,7 +72,7 @@ func _physics_process(delta: float) -> void:
+ ## The server's tick: the template's movement, with the sent direction.
+ func server_step(_delta: float) -> void:
+ 	move_dir = Vector2.ZERO if frozen else _input
+-	velocity = move_dir * speed * SPEED_BOOST
++	velocity = Vector2(move_dir.x * speed * SPEED_BOOST, move_dir.y * speed)
+ 	move_and_slide()
+ 	var limit := world_half_size - body_radius
+ 	global_position = global_position.clamp(Vector2(-limit, -limit), Vector2(limit, limit))

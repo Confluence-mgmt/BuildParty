@@ -1,0 +1,13 @@
+diff --git a/kit/player.gd b/kit/player.gd
+index 7e9db5e..245f3d2 100644
+--- a/kit/player.gd
++++ b/kit/player.gd
+@@ -96,7 +96,7 @@ func server_step(delta: float) -> void:
+ 			_jump_buffer = 0.0
+ 			Sfx.play("jump")
+ 		elif _jump_buffer > 0.0 and _air_jumps > 0:
+-			velocity.y = JUMP_VELOCITY
++			velocity.y = JUMP_VELOCITY * 0.5
+ 			_air_jumps -= 1
+ 			_jump_buffer = 0.0
+ 			Sfx.play("jump")

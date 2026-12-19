@@ -1,0 +1,111 @@
+# T-93 $0 gate replay (docs/features/worker-eval.md "Gate replay"). Re-runs
+# the current gates on a worker-eval sweep's stored attempt copies and prints
+# precision / recall against the hidden verifiers. No model calls: this
+# workflow sees no secrets at all, so it cannot spend.
+#
+# Use it as the acceptance test for every gate change (research change 2):
+# run it on the change's branch with a sweep's run id; the change goes in only
+# when recall goes up and precision stays at least 95%.
+name: gates-replay
+
+on:
+  workflow_dispatch:
+    inputs:
+      sweep_run:
+        description: "Actions run id of the worker-eval sweep to replay (needs a sweep from T-93 on)"
+        type: string
+        required: true
+      repeat:
+        description: "Runs per attempt (2 or more lists flaky attempts and pass^n)"
+        type: string
+        default: "1"
+      judge:
+        description: "Reviewer step's answer where a model would judge: stored (the sweep's verdict), pass or fail"
+        type: choice
+        default: stored
+        options: [stored, pass, fail]
+      reviewer:
+        description: "code-first (research change 4) or classic"
+        type: choice
+        default: code-first
+        options: [code-first, classic]
+      tasks:
+        description: "Eval task ids, comma separated (empty: all)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: gates-replay-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  replay:
+    name: gates-replay
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      SWEEP_RUN: ${{ inputs.sweep_run }}
+      REPEAT: ${{ inputs.repeat }}
+      JUDGE: ${{ inputs.judge }}
+      REVIEWER: ${{ inputs.reviewer }}
+      TASKS: ${{ inputs.tasks }}
+      # The gates run worker-written game code: refuse to run them unconfined.
+      BP_EVAL_REQUIRE_SANDBOX: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/godot
+          key: godot-editor-${{ hashFiles('scripts/ci/godot-version', 'scripts/ci/checksums.sha256') }}
+      # T-15c: apt goes through the wrapper (retries, 403 fallback) and the .deb cache.
+      - id: apt
+        name: apt cache key
+        run: scripts/ci/apt-install.sh --cache-key -f scripts/ci/display-packages.txt >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/buildparty/apt
+          key: ${{ steps.apt.outputs.key }}
+      - name: Install xvfb and Mesa (software OpenGL)
+        run: scripts/ci/apt-install.sh -f scripts/ci/display-packages.txt
+      - name: Allow unprivileged network namespaces (sandbox "no network" mode)
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Fetch the sweep
+        uses: actions/download-artifact@v4
+        with:
+          name: worker-eval-run
+          path: build/gates-replay/sweep
+          run-id: ${{ inputs.sweep_run }}
+          github-token: ${{ github.token }}
+      - name: Replay
+        run: |
+          set -o pipefail
+          make gates-replay RUN=build/gates-replay/sweep OUT=build/gates-replay/out \
+            REPEAT="$REPEAT" JUDGE="$JUDGE" REVIEWER="$REVIEWER" TASKS="$TASKS" JOBS=2 \
+            2>&1 | tee "$RUNNER_TEMP/replay.log"
+      - name: Summary
+        if: always()
+        run: |
+          f=build/gates-replay/out/summary.md
+          if [ -f "$f" ]; then cat "$f" >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Upload the replay
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gates-replay
+          path: |
+            build/gates-replay/out/replay.json
+            build/gates-replay/out/summary.md
+          retention-days: 30
+          if-no-files-found: warn

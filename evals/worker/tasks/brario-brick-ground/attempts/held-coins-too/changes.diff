@@ -1,0 +1,13 @@
+diff --git a/scripts/coin.gd b/scripts/coin.gd
+index a0ec666..a9cb02d 100644
+--- a/scripts/coin.gd
++++ b/scripts/coin.gd
+@@ -12,7 +12,7 @@ var _bob: Tween
+ @onready var sprite: Sprite2D = $Sprite2D
+ 
+ func _ready() -> void:
+-	var tex := _load_tex("res://assets/sprites/coin.png")
++	var tex := _load_tex("res://assets/sprites/brick.jpg")
+ 	sprite.centered = true
+ 	sprite.texture = tex
+ 	var sz := tex.get_size()

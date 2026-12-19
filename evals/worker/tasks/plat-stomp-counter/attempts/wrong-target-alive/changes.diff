@@ -1,0 +1,12 @@
+diff --git a/kit/hud.gd b/kit/hud.gd
+index 6ecab5c..8310bed 100644
+--- a/kit/hud.gd
++++ b/kit/hud.gd
+@@ -34,6 +34,6 @@ func show_player(p: Node, note: String, players: int) -> void:
+ func _process(_delta: float) -> void:
+ 	var n := 0
+ 	for c in get_tree().get_nodes_in_group(&"enemy"):
+-		if c.get("dead") == true:
++		if c.get("dead") == false:
+ 			n += 1
+ 	stomps.text = "Stomps: %d" % n

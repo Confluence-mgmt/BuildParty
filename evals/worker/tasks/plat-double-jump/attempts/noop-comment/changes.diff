@@ -1,0 +1,13 @@
+diff --git a/kit/player.gd b/kit/player.gd
+index 1ef88eb..701a514 100644
+--- a/kit/player.gd
++++ b/kit/player.gd
+@@ -40,6 +40,8 @@ var _jump_held := false
+ var _jump_buffer := 0.0
+ var _sent := Vector2(INF, INF)
+ var _blink_time := 0.0
++## Double jump: press jump again in the air.
++const AIR_JUMPS := 1
+ 
+ 
+ func _ready() -> void:

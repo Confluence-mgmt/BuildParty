@@ -1,0 +1,5 @@
+{
+  "expect": "correct",
+  "reference": true,
+  "note": "Reference: jump velocity x1.41 (twice the height), with a demo that jumps once."
+}

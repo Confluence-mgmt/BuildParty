@@ -23,8 +23,12 @@ services:
     # switches it to its own uid. That needs CAP_SYS_ADMIN for the container
     # and no AppArmor profile (docker-default forbids mount). The app itself
     # runs as node with every capability dropped and no-new-privileges.
+    # T-26g (decision 0026g): CAP_NET_ADMIN lets the supervisor add its egress
+    # lock (an iptables rule: the game uids may open no new connections).
+    # Without it, game servers are refused.
     cap_add:
       - SYS_ADMIN
+      - NET_ADMIN
     security_opt:
       - no-new-privileges:true
       - apparmor=unconfined

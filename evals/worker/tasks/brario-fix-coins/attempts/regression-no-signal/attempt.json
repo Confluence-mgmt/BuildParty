@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "regression",
+  "note": "Counts the coin but drops the coins_changed signal while tidying add_coin, so the HUD keeps showing x 0.",
+  "demo_from": "reference"
+}

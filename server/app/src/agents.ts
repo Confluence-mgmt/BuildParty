@@ -64,6 +64,10 @@ import { queuedRunner } from "./queue.ts";
 import { partyConflicts, type PartyConflicts } from "./conflicts.ts";
 import type { Config } from "./config.ts";
 import type { Store } from "./db.ts";
+import { admitted } from "../../budget/src/registry.ts";
+import type { HarnessOutcome, TaskRecord } from "../../agents/producer/src/adapter.ts";
+import { copyFrames } from "./workers.ts";
+import { PAUSED_CODE, PAUSED_TEXT, pausedRunner, realHarnessRunner, workersMode, type WorkersSetting } from "./workers.ts";
 
 /** Repo root (for the stand-in kit and the harness CLI). */
 export const REPO_ROOT = resolve(import.meta.dirname, "../../..");
@@ -104,7 +108,7 @@ export interface PlayBuilder {
    */
   prepare(gameDir: string, opts?: { kit?: string }): Promise<void>;
   /** Writes the playable page into `<playDir>/<slug>/` after the harness ran; returns its path under /play. */
-  publish(input: { gameDir: string; slug: string; board: BoardState; playDir: string }): Promise<{ path: string; ok: boolean; detail?: string }>;
+  publish(input: { gameDir: string; slug: string; board: BoardState; playDir: string; firstPlayable?: boolean }): Promise<{ path: string; ok: boolean; detail?: string }>;
 }
 
 /**
@@ -125,7 +129,7 @@ export class DryPlayBuilder implements PlayBuilder {
     if (!r.ok) throw new Error(r.detail);
   }
 
-  async publish({ slug, board, playDir }: { gameDir: string; slug: string; board: BoardState; playDir: string }) {
+  async publish({ slug, board, playDir, firstPlayable }: { gameDir: string; slug: string; board: BoardState; playDir: string; firstPlayable?: boolean }) {
     const dir = join(playDir, slug);
     mkdirSync(dir, { recursive: true });
     const tasks = board.tasks.filter((t) => t.status !== "failed" || t.gate);
@@ -150,7 +154,9 @@ ${card ? `<p>${esc(card.oneLine)}</p>` : ""}
 </body></html>
 `,
     );
-    return { path: `/play/${slug}/`, ok: tasks.length > 0 && done === tasks.length, detail: `${done} of ${tasks.length} tasks done (dry run)` };
+    // T-94: a first playable version is good once its first tasks are done and none failed; the rest is still building.
+    const ok = firstPlayable ? done > 0 && !tasks.some((t) => t.status === "failed") : tasks.length > 0 && done === tasks.length;
+    return { path: `/play/${slug}/`, ok, detail: `${done} of ${tasks.length} tasks done${firstPlayable ? ", the rest still building" : ""} (dry run)` };
   }
 }
 
@@ -184,6 +190,13 @@ export interface AgentDeps {
   mergeQueue?: boolean;
   /** Godot for the merge queue's parse check (default GODOT or BP_GODOT). */
   godot?: string;
+  /**
+   * T-47: which workers build (default: workersMode(process.env), BP_WORKERS).
+   * Ignored when `harness` is given (tests and e2e lane agents).
+   */
+  workers?: WorkersSetting;
+  /** T-47: the real runner's work and failure-memory roots (defaults: BP_WORK_ROOT or /tmp, and <data>/attempts). */
+  realWorkers?: { workRoot?: string; attemptsRoot?: string; exec?: Parameters<typeof realHarnessRunner>[0]["exec"] };
   /** T-51b: lane disagreements: host timeout (default BP_CONFLICT_TIMEOUT_MS, else 3 min) and the quick vote's length. */
   conflicts?: { timeoutMs?: number; voteMs?: number };
   log?: (line: string) => void;
@@ -265,6 +278,9 @@ export class PartyAgents implements BuddyGateway {
   private closed = false;
   private offLive?: () => void;
   private readonly harness: HarnessRunner;
+  /** T-47: which workers this party's builds use ("custom": a runner the caller passed in). */
+  readonly workers: WorkersSetting | { mode: "custom"; paused: false; reason: string };
+  private pausedSaid = false;
   private readonly builder: PlayBuilder;
   private readonly safety: SafetyStore;
 
@@ -273,7 +289,11 @@ export class PartyAgents implements BuddyGateway {
     private deps: AgentDeps,
   ) {
     const { config } = deps;
-    const inner = deps.harness ?? cliHarnessRunner({ fake: true });
+    // T-47: real Claude workers, the paused stand-in (no key in production), or T-15's dry stand-ins.
+    const setting = deps.workers ?? workersMode(process.env);
+    this.workers = deps.harness ? { mode: "custom", paused: false, reason: "a runner passed in by the caller" } : setting;
+    const inner = deps.harness ?? this.defaultRunner(setting);
+    this.log(`workers: ${this.workers.mode}${this.workers.paused ? " (paused)" : ""}: ${this.workers.reason}`);
     this.conflicts = partyConflicts({
       partyId, models: config.models, board: () => this.link?.board(), say: (m, t) => this.hub.say(m, t),
       notice: (m, level, text, code) => this.link?.notice?.(m, level, text, code), changed: () => this.changed(),
@@ -292,6 +312,55 @@ export class PartyAgents implements BuddyGateway {
       modelFor:
         config.models === "none" ? undefined : (_id, meter) => (config.models === "fake" ? new FakeBuddyModel(meter) : new ClaudeBuddyModel(meter, undefined, { contentLevel })),
     });
+  }
+
+  /** T-47: the runner for a workers setting (no runner passed in). */
+  private defaultRunner(setting: WorkersSetting): HarnessRunner {
+    const log = (l: string) => this.log(l);
+    if (setting.mode === "real" && setting.paused) return pausedRunner(log);
+    if (setting.mode === "real") {
+      const { config } = this.deps;
+      const rw = this.deps.realWorkers ?? {};
+      return realHarnessRunner({
+        partyId: this.partyId,
+        attemptsRoot: rw.attemptsRoot ?? join(config.gamesDir, "..", "attempts"),
+        ...(rw.workRoot ? { workRoot: rw.workRoot } : {}),
+        ...(rw.exec ? { exec: rw.exec } : {}),
+        log,
+      });
+    }
+    // Dry: T-15's stand-ins, labelled dry in the log and on every task's evidence.
+    const dry = cliHarnessRunner({ fake: true });
+    return async (call) => {
+      log(`[workers] dry ${call.taskId} (${call.laneId}): stand-in workers, $0`);
+      const r = await dry(call);
+      return Object.assign(r, { workers: "dry" as const, record: { evidence: { mode: "dry" as const, frames: [] } } });
+    };
+  }
+
+  /** T-47 item 6: a finished run's Board record; real demo frames are copied under /play/<slug>/evidence/<task>/. */
+  private boardRecord(taskId: string, r: HarnessOutcome): TaskRecord | undefined {
+    const rec = r.record;
+    if (!rec?.evidence) return rec;
+    const slug = this.link?.board().party.gameSlug;
+    if (!rec.evidence.frames.length || !slug) return rec;
+    try {
+      const rel = join(slug, "evidence", taskId);
+      const names = copyFrames(rec.evidence.frames, join(this.deps.config.playDir, rel));
+      return { ...rec, evidence: { ...rec.evidence, frames: names.map((n) => `/play/${rel.split("/").map(encodeURIComponent).join("/")}/${encodeURIComponent(n)}`) } };
+    } catch (e) {
+      this.log(`evidence frames for ${taskId} not copied: ${(e as Error).message}`);
+      return { ...rec, evidence: { ...rec.evidence, frames: [] } };
+    }
+  }
+
+  /** T-47 item 5: the host hears once per party that AI building is paused; every lane's line says so. */
+  private sayPaused(): void {
+    if (this.pausedSaid || !this.link) return;
+    this.pausedSaid = true;
+    const host = this.link.board().party.hostId;
+    this.link.notice?.(host, "warn", PAUSED_TEXT, PAUSED_CODE);
+    this.log("AI building is paused: no ANTHROPIC_API_KEY (the admin health page flags it)");
   }
 
   /**
@@ -417,7 +486,8 @@ export class PartyAgents implements BuddyGateway {
       waitForWorld: this.deps.live !== undefined,
       // T-26: the merge queue is the game folder's one writer, so lanes' call-outs run side by side.
       parallelLanes: this.deps.live !== undefined && this.deps.mergeQueue !== false,
-      ready: () => !!link.board().party.gameSlug && this.build?.status !== "running" && this.realize?.stage !== "building",
+      // T-94: once a first playable version is out, call-outs and requests go ahead while the rest of the plan builds.
+      ready: () => !!link.board().party.gameSlug && (this.build?.status === "done" || (this.build?.status !== "running" && this.realize?.stage !== "building")),
       pitch: () => this.realize?.soul?.pitch,
       file: join(dir, "callouts.json"),
       onChange: () => this.changed(),
@@ -498,15 +568,22 @@ export class PartyAgents implements BuddyGateway {
     if (!slug) return { ok: false, detail: "there is no game yet" };
     const out = join(this.deps.config.gamesDir, "..", "builds", slug, job.taskId);
     mkdirSync(out, { recursive: true });
-    // The router checked ready() in this same tick, so no build is running; a build that starts
-    // later waits for these runs (calloutRuns) before it touches the game folder.
-    const run = this.harness({ gameDir: join(this.deps.config.gamesDir, slug), task: job.task, acceptance: job.acceptance, out, taskId: job.taskId, laneId: job.laneId });
+    // The router checked ready() in this same tick, so no build is running, or (T-94) only the rest of the
+    // plan after a first playable version, which goes through the merge queue like this run; a build that
+    // starts later waits for these runs (calloutRuns) before it touches the game folder.
+    // T-47: real call-out fixes go through the party's usage guard like plan tasks (at 100% they wait, never fail).
+    const harness = this.workers.mode === "real" && !this.workers.paused ? admitted(this.harness, this.partyId) : this.harness;
+    const run = harness({ gameDir: join(this.deps.config.gamesDir, slug), task: job.task, acceptance: job.acceptance, out, taskId: job.taskId, laneId: job.laneId });
     this.calloutRuns.add(run);
     let r: Awaited<typeof run>;
     try {
       r = await run;
     } finally {
       this.calloutRuns.delete(run);
+    }
+    if (r.paused) {
+      this.sayPaused();
+      return { ok: false, detail: PAUSED_TEXT };
     }
     const live = (r as { live?: MergedOutcome }).live;
     // Nothing a player runs changed: there is no new version to wait for.
@@ -561,6 +638,7 @@ export class PartyAgents implements BuddyGateway {
         // Without a built game the room keeps the protocol 1/2 behaviour (a logged Board note).
         return !!this.playtest;
       case "approve-plan":
+      case "lock-plan":
         return this.realize?.stage === "approval" || this.realize?.stage === "revising";
       case "claim-lane":
         return !!this.realize;
@@ -594,6 +672,13 @@ export class PartyAgents implements BuddyGateway {
         if (!this.realize) return tell("warn", "There is no plan waiting for approval.", "not-allowed");
         const r = await this.realize.approve(memberId);
         if (!r.ok) tell("warn", r.note ?? "That did not count.", "not-allowed");
+        break;
+      }
+      case "lock-plan": {
+        // UI-4: the ready-check's Lock it in (the Board's lockPlan holds the rule per mode).
+        if (!this.realize) return tell("warn", "There is no plan waiting to lock in.", "not-allowed");
+        const r = await this.realize.lockPlan(memberId);
+        if (!r.ok) tell("warn", r.note ?? "That did not count.", r.code ?? "not-allowed");
         break;
       }
       case "claim-lane": {
@@ -778,7 +863,10 @@ export class PartyAgents implements BuddyGateway {
       producer: models.producer,
       frames,
       timeoutMs: config.waits.questionMs,
-      harness: { runner: this.harness, outDir: join(config.gamesDir, "..", "builds", result.slug) },
+      harness: {
+        runner: this.harness, outDir: join(config.gamesDir, "..", "builds", result.slug),
+        record: (taskId, r) => this.boardRecord(taskId, r), onPaused: () => this.sayPaused(),
+      },
       onEvent: (e) => {
         if (round === this.round && !this.closed) this.onRealizeEvent(e);
       },
@@ -866,18 +954,47 @@ export class PartyAgents implements BuddyGateway {
     if (!phase.ok) this.log(`startPhase implement refused: ${phase.error.code}`);
     try {
       await this.builder.prepare(gameDir, { kit: realize.soul?.kit?.slug });
-      await realize.build();
+      // early: the first version (T-94); rest: the plan's last tasks after an early one (status and a short note).
+      const publish = async (early: boolean, rest = false): Promise<void> => {
+        if (!current()) return;
+        const out = await this.builder.publish({ gameDir, slug, board: this.link.board(), playDir: this.deps.config.playDir, ...(early ? { firstPlayable: true } : {}) });
+        if (!current()) return;
+        this.build = { status: out.ok ? "done" : "failed", playUrl: out.path, ...(out.detail ? { detail: out.detail.slice(0, 1000) } : {}) };
+        if (!this.playtest) this.playtest = this.newPlaytest(slug, gameDir);
+        const play = this.link.act("startPhase", { actorId: host, phase: "play" });
+        if (!play.ok) this.log(`startPhase play refused: ${play.error.code}`);
+        // T-21: call-out tasks that waited for this build go to their lanes' agents now.
+        this.callouts?.kick();
+        const built = early
+          ? `The first version is playable! Open the play link to try it together: ${out.path} The rest of the plan keeps building and shows up live.`
+          : rest
+            ? "The rest of the plan is built and live."
+            : `It's built! Open the play link to try it together: ${out.path}`;
+        for (const m of this.link.board().members) {
+          this.link.say(m.id, out.ok ? built : `The build finished with problems (${out.detail ?? "see the Board"}). You can still open it: ${out.path}`);
+        }
+        this.changed();
+      };
+      // T-94: a fast first version: publish once the first tasks (the core loop) are in; the rest lands live.
+      // Only with a live world behind the merge queue: it is then the game folder's one writer, so call-outs
+      // and the rest of the plan can run side by side.
+      const after = this.deps.live && this.deps.mergeQueue !== false ? (this.deps.config.firstPlayableTasks ?? 0) : 0;
+      let early: Promise<void> | undefined;
+      await realize.build(
+        after > 0
+          ? {
+              after,
+              onPlayable: () => (early = publish(true).catch((e) => this.log(`first playable publish: ${(e as Error).message}`))),
+              // Friends' own asks first, while this round lasts.
+              yieldWhile: () => current() && this.calloutRuns.size > 0,
+            }
+          : undefined,
+      );
       if (!current()) return;
-      const out = await this.builder.publish({ gameDir, slug, board: this.link.board(), playDir: this.deps.config.playDir });
-      this.build = { status: out.ok ? "done" : "failed", playUrl: out.path, ...(out.detail ? { detail: out.detail.slice(0, 1000) } : {}) };
-      if (!this.playtest) this.playtest = this.newPlaytest(slug, gameDir);
-      const play = this.link.act("startPhase", { actorId: host, phase: "play" });
-      if (!play.ok) this.log(`startPhase play refused: ${play.error.code}`);
-      // T-21: call-out tasks that waited for this build go to their lanes' agents now.
-      this.callouts?.kick();
-      for (const m of this.link.board().members) {
-        this.link.say(m.id, out.ok ? `It's built! Open the play link to try it together: ${out.path}` : `The build finished with problems (${out.detail ?? "see the Board"}). You can still open it: ${out.path}`);
-      }
+      // After an early version, publish again with the whole plan's verdict (a later task failed, or the early
+      // export did), so the status and the play page follow the final game.
+      if (early) await early;
+      await publish(false, !!early);
     } catch (e) {
       if (!current()) return;
       this.build = { status: "failed", detail: `the build stopped: ${(e as Error).message}`.slice(0, 1000) };

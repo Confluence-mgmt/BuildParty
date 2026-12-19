@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "Alternates brick.jpg and the old ground.png block by block 'for a rooftop pattern', so half the ground still uses the old art."
+}

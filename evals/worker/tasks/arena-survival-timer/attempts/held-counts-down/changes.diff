@@ -1,0 +1,22 @@
+diff --git a/kit/world.gd b/kit/world.gd
+index e3fc511..b84b832 100644
+--- a/kit/world.gd
++++ b/kit/world.gd
+@@ -26,7 +26,7 @@ const SPAWN_RADIUS := 90.0
+ 
+ var note := ""
+ ## Seconds survived (shown as m:ss in the HUD).
+-var survived := 0.0
++var survived := 300.0
+ ## Test hook (T-24c): `--ci-freeze` on the server holds the whole world still
+ ## from the first frame (heroes, enemies, gems, saws, the spawner), so a
+ ## restored save can be compared with what friends see. Never set in play.
+@@ -70,7 +70,7 @@ func _setup_player(node: Node, peer_id: int, slot: int) -> void:
+ 
+ 
+ func _process(delta: float) -> void:
+-	survived += delta
++	survived = maxf(0.0, survived - delta)
+ 	if ci_freeze:
+ 		freeze()  # restored enemies and gems arrive after _ready
+ 	var me := my_player()

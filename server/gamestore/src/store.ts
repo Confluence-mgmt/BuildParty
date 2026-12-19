@@ -22,7 +22,8 @@ import type { ObjectStore } from "./objects.ts";
 
 export const MAIN = "main";
 /** Lines every game repo ignores (Godot's import cache, temp files). */
-export const DEFAULT_IGNORE = [".godot/", "*.import.tmp", ".DS_Store"];
+/** T-54b: `.buildparty/attempts/` is the harness's failure memory (worker-written text): never part of a game's history. */
+export const DEFAULT_IGNORE = [".godot/", "*.import.tmp", ".DS_Store", ".buildparty/attempts/"];
 /** Never copied from a kit or fixture into a new game. */
 const KIT_SKIP = new Set([".git", ".godot", ".buildparty"]);
 

@@ -87,6 +87,9 @@ test("every client message type parses", () => {
     { type: "claim-lane", laneId: "l1" },
     { type: "claim-lane", laneId: "l1", release: true },
     { type: "approve-plan" },
+    { type: "ready", ready: true },
+    { type: "ready", ready: false },
+    { type: "lock-plan" },
     { type: "set-mode", mode: "leader", leaderId: "m2" },
     { type: "start-phase", phase: "ideate" },
     { type: "playtest", fun: 4, note: "more goo" },
@@ -104,7 +107,7 @@ test("every client message type parses", () => {
     const r = parseClientMessage({ v: PROTOCOL_VERSION, ...m });
     assert.ok(r.success, `${m.type}: ${r.error?.message}`);
   }
-  assert.equal(ClientMessage.options.length, 17);
+  assert.equal(ClientMessage.options.length, 19);
 });
 
 test("client messages need the current version and a known type", () => {
@@ -153,7 +156,7 @@ test("version 2: client messages of version 1 and 2 parse, others do not", () =>
   for (const v of [1, 2]) {
     assert.equal(parseClientMessage({ v, type: "vote", cardId: "c1", value: 1 }).success, true, `v${v} vote`);
   }
-  assert.equal(parseClientMessage({ v: 4, type: "vote", cardId: "c1", value: 1 }).success, false);
+  assert.equal(parseClientMessage({ v: 99, type: "vote", cardId: "c1", value: 1 }).success, false);
   assert.equal(parseClientMessage({ v: 2, type: "realize-vote", answer: "b" }).success, true);
   assert.equal(parseClientMessage({ v: 2, type: "realize-vote", answer: "ok", lock: true }).success, true);
   assert.equal(parseClientMessage({ v: 2, type: "realize-vote", answer: "" }).success, false);
@@ -187,7 +190,7 @@ test("version 2: welcome and session are server messages", () => {
 });
 
 test("version 3 (T-16): playtest, rollback, sprint and versions; older client messages still parse", () => {
-  assert.equal(PROTOCOL_VERSION, 3);
+  assert.ok(PROTOCOL_VERSION >= 3, "version 3 or later (T-50 made it 4)");
   for (const v of [1, 2, 3]) assert.equal(parseClientMessage({ v, type: "vote", cardId: "c1", value: 1 }).success, true, `v${v} vote`);
   assert.equal(parseClientMessage({ v: 3, type: "playtest-start" }).success, true);
   assert.equal(parseClientMessage({ v: 3, type: "playtest-start", minutes: 5 }).success, true);
@@ -201,7 +204,7 @@ test("version 3 (T-16): playtest, rollback, sprint and versions; older client me
   assert.equal(parseClientMessage({ v: 3, type: "rollback", version: 2, confirm: false }).success, false);
   assert.equal(parseClientMessage({ v: 3, type: "rollback", version: 0, confirm: true }).success, false);
   const session = {
-    v: 3,
+    v: PROTOCOL_VERSION,
     type: "session",
     session: {
       stage: "built",
@@ -224,10 +227,10 @@ test("T-22: join-world and the game message", () => {
   assert.equal(parseClientMessage({ v: 3, type: "join-world", gameSlug: "mp-smoke" }).success, true);
   assert.equal(parseClientMessage({ v: 3, type: "join-world", gameSlug: "../etc" }).success, false);
   const game = { status: "running", url: "/play/p1", version: "main", gameSlug: "mp-smoke", token: "t", players: 1, restarts: 0 };
-  assert.equal(parseServerMessage({ v: 3, type: "game", game }).success, true);
-  assert.equal(parseServerMessage({ v: 3, type: "game", game: null }).success, true);
-  assert.equal(parseServerMessage({ v: 3, type: "game", game: { ...game, status: "exploded" } }).success, false);
-  assert.equal(parseServerMessage({ v: 3, type: "game", game: { ...game, error: "exited (code 1)", status: "crashed" } }).success, true);
+  assert.equal(parseServerMessage({ v: PROTOCOL_VERSION, type: "game", game }).success, true);
+  assert.equal(parseServerMessage({ v: PROTOCOL_VERSION, type: "game", game: null }).success, true);
+  assert.equal(parseServerMessage({ v: PROTOCOL_VERSION, type: "game", game: { ...game, status: "exploded" } }).success, false);
+  assert.equal(parseServerMessage({ v: PROTOCOL_VERSION, type: "game", game: { ...game, error: "exited (code 1)", status: "crashed" } }).success, true);
 });
 
 test("T-21 call-outs: request body, statuses and the session list", async () => {
@@ -249,6 +252,16 @@ test("T-21 call-outs: request body, statuses and the session list", async () => 
   assert.equal(Session.safeParse({ stage: "built", callouts: [c] }).success, true);
 });
 
+test("T-50 voice: chat-to-buddy says typed or spoken, older clients still parse", () => {
+  assert.equal(PROTOCOL_VERSION, 4);
+  assert.equal(parseClientMessage({ v: 4, type: "chat-to-buddy", text: "a cave game", via: "voice" }).success, true);
+  assert.equal(parseClientMessage({ v: 4, type: "chat-to-buddy", text: "a cave game", via: "text" }).success, true);
+  assert.equal(parseClientMessage({ v: 4, type: "chat-to-buddy", text: "a cave game" }).success, true, "via is optional");
+  assert.equal(parseClientMessage({ v: 4, type: "chat-to-buddy", text: "x", via: "audio" }).success, false, "audio is never sent");
+  assert.equal(parseClientMessage({ v: 3, type: "chat-to-buddy", text: "hi" }).success, true, "a version 3 client still talks");
+  assert.equal(parseClientMessage({ v: 5, type: "chat-to-buddy", text: "hi" }).success, false);
+});
+
 test("UI-2: buddy-say may carry 2 to 4 quick-reply choices (additive, optional)", () => {
   const base = { v: PROTOCOL_VERSION, type: "buddy-say", memberId: "m1", buddyName: "Pip", text: "May I post this to the Board?" };
   assert.ok(parseServerMessage(base).success, "no choices is still fine");
@@ -259,4 +272,15 @@ test("UI-2: buddy-say may carry 2 to 4 quick-reply choices (additive, optional)"
   assert.equal(parseServerMessage({ ...base, choices: ["a", "b", "c", "d", "e"] }).success, false, "at most 4");
   assert.equal(parseServerMessage({ ...base, choices: ["ok", "x".repeat(61)] }).success, false, "a chip is short");
   assert.equal(parseServerMessage({ ...base, choices: ["ok", " "] }).success, false, "no empty chip");
+});
+
+test("UI-4: ready-check and live lane fields are optional and bounded", () => {
+  const base = { id: "t1", laneId: "l1", title: "Jump", acceptance: ["jumps"], status: "doing", agent: "worker" };
+  assert.ok(Task.safeParse(base).success, "old tasks still parse");
+  const live = { ...base, progress: { pct: 40, line: "Writing the jump code" }, changes: ["Jumps go higher"], etaMin: 6 };
+  assert.ok(Task.safeParse(live).success);
+  assert.equal(Task.safeParse({ ...base, progress: { pct: 140, line: "x" } }).success, false);
+  assert.equal(Task.safeParse({ ...base, changes: Array.from({ length: 9 }, () => "x") }).success, false);
+  assert.equal(Task.safeParse({ ...base, changes: ["x".repeat(141)] }).success, false);
+  assert.equal(parseClientMessage({ v: PROTOCOL_VERSION, type: "ready" }).success, false, "ready needs true or false");
 });

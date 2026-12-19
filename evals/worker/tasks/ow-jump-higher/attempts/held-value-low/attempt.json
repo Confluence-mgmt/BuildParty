@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Jump velocity x1.2 ('a bit higher'), about 1.44x the height instead of twice.",
+  "demo_from": "reference"
+}

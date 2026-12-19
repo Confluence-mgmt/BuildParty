@@ -19,6 +19,7 @@ import type {
   NewGameResult, PlayOptions, PlaytestReport, Playtester,
 } from "../types.ts";
 import { checkChangedScripts } from "./filecheck.ts";
+import { exportDesktop, type DesktopExportOptions, type DesktopExportResult } from "./export-desktop/index.ts";
 import { exportWeb } from "./webexport.ts";
 
 export interface GodotAdapterOptions {
@@ -47,7 +48,8 @@ export class GodotAdapter implements EngineAdapter {
   readonly id = "godot" as const;
   readonly label = "Godot 4.6";
   readonly supports = SUPPORTS;
-  readonly exportTargets = ["web"] as const;
+  /** "desktop" (T-45): Windows, Linux and macOS (unsigned) builds laid out for Steam, see export-desktop/. */
+  readonly exportTargets = ["web", "desktop"] as const;
   readonly liveReload: LiveReloadHooks;
   private readonly root: string;
   private readonly bin: string | undefined;
@@ -166,9 +168,18 @@ export class GodotAdapter implements EngineAdapter {
   }
 
   async export(gameDir: string, target: string, outDir: string, opts: { timeoutMs?: number; logFile?: string; log?: (l: string) => void } = {}): Promise<ExportResult> {
+    if (target === "desktop") {
+      const r = await this.desktop(gameDir, outDir, { timeoutMs: opts.timeoutMs, logFile: opts.logFile, log: opts.log });
+      return r.ok ? { ok: true, detail: r.detail, outDir } : { ok: false, detail: r.detail };
+    }
     if (target !== "web") return { ok: false, detail: `Godot exports ${this.exportTargets.join(", ")}, not ${target}` };
     const r = await exportWeb(this.need(), gameDir, outDir, opts.timeoutMs ?? 300_000, opts.logFile ?? `${outDir}.export.log`, opts.log);
     return r.ok ? { ...r, outDir } : r;
+  }
+
+  /** T-45: export("desktop") with its options (platforms, the game's id and version for file names and desktop.json). */
+  async desktop(gameDir: string, outDir: string, opts: DesktopExportOptions = {}): Promise<DesktopExportResult> {
+    return exportDesktop(this.need(), gameDir, outDir, opts);
   }
 
   private need(): string {

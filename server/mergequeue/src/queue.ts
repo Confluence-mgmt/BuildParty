@@ -54,6 +54,7 @@ interface Item {
 interface Writer {
   id: string;
   laneId: string;
+  kind?: Change["kind"];
   ownerId?: string;
   title: string;
   version: string;
@@ -482,7 +483,7 @@ export class MergeQueue {
     if (accepted.length > 1) this.stats.batches++;
     for (const b of accepted) {
       for (const f of b.files.keys()) {
-        this.writers.set(f, { id: b.it.change.id, laneId: b.it.change.laneId, ownerId: b.it.change.ownerId, title: b.it.change.title, version });
+        this.writers.set(f, { id: b.it.change.id, laneId: b.it.change.laneId, kind: b.it.change.kind, ownerId: b.it.change.ownerId, title: b.it.change.title, version });
       }
     }
     const ms = (live.ms ?? this.now() - t0);
@@ -538,6 +539,10 @@ export class MergeQueue {
       if (w) {
         // Its own lane moved it: the lane's worker redoes it on the new base.
         if (w.laneId === c.laneId) return rework(`${moved.join(", ")} changed since ${c.baseVersion} (by this lane's "${w.title}"); redo the change on ${newBase}`);
+        // T-94: a friend's call-out or request against the plan's own work (or the other way round) is no
+        // disagreement between people: both are wanted, so the later one is redone on top. (Live party run
+        // 10: "add a big coin" was parked after a timeout because a plan task had edited the same files.)
+        if (w.kind && w.kind !== c.kind) return rework(`${moved.join(", ")} changed live (by "${w.title}"); redo the change on ${newBase}`);
         movers.set(w.laneId, w);
         continue;
       }

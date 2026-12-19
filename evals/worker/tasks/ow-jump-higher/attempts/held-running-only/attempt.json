@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "Only running jumps get the higher velocity; a standing jump is as tiny as before.",
+  "demo_from": "reference"
+}

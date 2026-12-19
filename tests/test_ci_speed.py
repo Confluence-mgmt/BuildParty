@@ -55,7 +55,7 @@ def gate(needs: dict, flags: dict[str, str]) -> subprocess.CompletedProcess:
 
 
 # Always run (never skippable), but still wait for the cheap jobs.
-OTHER_JOBS = ("test", "persona", "roblox", "worker-eval")
+OTHER_JOBS = ("test", "persona", "roblox", "desktop-export", "worker-eval")
 ALL_JOBS = ("docs", "lint", "games") + OTHER_JOBS + GAME_JOBS + HEAVY_JOBS
 
 
@@ -287,8 +287,9 @@ class GateTest(unittest.TestCase):
 
 class ShardTest(unittest.TestCase):
     def make_test_targets(self) -> list[str]:
-        mk = (ROOT / "Makefile").read_text()
-        return re.search(r"(?m)^test: (.*)$", mk).group(1).split()
+        # T-15h: suites register with `TEST_SUITES +=`; make prints the list.
+        return subprocess.run(["make", "--no-print-directory", "-s", "test-suites"], cwd=ROOT,
+                              capture_output=True, text=True, check=True).stdout.split()
 
     def listed(self, shard: str) -> list[str]:
         out = subprocess.run([sys.executable, str(SCRIPTS / "test_shard.py"), "--list", shard],

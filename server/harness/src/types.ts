@@ -1,5 +1,7 @@
 // Shared types for the studio harness. Every model-backed role sits behind an
 // interface so tests can swap in fakes (src/fake.ts) and CI needs no API key.
+import type { SelfCheck, SelfCheckEvidence } from "./selfcheck.ts";
+import type { OutcomeLabel } from "./attempts.ts";
 
 /** Token-free accounting the harness can enforce on every role. */
 export interface Usage {
@@ -19,6 +21,8 @@ export interface LeadInput {
   gameDir: string;
   /** Acceptance criteria given by the caller. The lead may add, never drop. */
   acceptance?: string[];
+  /** T-54b: the kit's cheat-sheet card as a prompt block (kitcards.ts), if the game has one. */
+  kitCard?: string;
 }
 
 export interface LeadAgent {
@@ -40,6 +44,20 @@ export interface WorkerInput {
   feedback?: string;
   caps: WorkerCaps;
   log: (line: string) => void;
+  /** T-54b: the kit's cheat-sheet card (prompt block). */
+  kitCard?: string;
+  /** T-54b: debug-log entries fed before attempt 1 (prompt block). */
+  knownFixes?: string;
+  /** T-54b: earlier attempts at this task from the failure memory (prompt block). */
+  history?: string;
+  /** T-54b: a repair round continues this attempt's copy. */
+  repairOf?: number;
+  /** T-54b: frames from the failing run, readable by the worker. */
+  frames?: string[];
+  /** Folders the worker may read besides its copy (the frames' folder). */
+  readRoots?: string[];
+  /** T-54b: the worker's own check, run_demo and screenshot tools, and the finish rule. */
+  selfCheck?: SelfCheck;
 }
 
 export type WorkerStop = "done" | "max_turns" | "max_budget" | "error";
@@ -48,10 +66,18 @@ export interface WorkerOutput {
   usage: Usage;
   stop: WorkerStop;
   summary: string;
+  /** T-54b: finishes the harness sent back to the worker (Stop hook). */
+  finishRefusals?: number;
 }
 
 export interface WorkerAgent {
   run(input: WorkerInput): Promise<WorkerOutput>;
+  /**
+   * T-54b: this worker gets the self-check tools, and the harness enforces
+   * the finish rule (clean check, passing demo) on it. The real worker sets
+   * it; fakes opt in.
+   */
+  readonly selfChecks?: boolean;
 }
 
 /**
@@ -123,7 +149,15 @@ export interface AttemptRecord {
   verdict?: Verdict;
   outcome: "passed" | "no_changes" | "worker_stopped" | "checks_failed" | "playtest_failed" | "judge_failed" | "budget_exceeded"
     // T-23 merge queue: base moved (redo on the new base), or not merged (rejected on the live version, or lost a conflict).
-    | "queue_rework" | "queue_rejected";
+    | "queue_rework" | "queue_rejected"
+    // T-54b: the worker finished without a clean check() and a passing run_demo() on its latest files.
+    | "self_check_failed";
+  /** T-54b: the failure-memory label (build_fail, demo_fail, review_fail, ...). */
+  label?: OutcomeLabel;
+  /** T-54b: a repair round: the attempt whose copy this one continued. Unset: started from the base. */
+  repairOf?: number;
+  /** T-54b: what the worker's own tool runs showed. */
+  selfCheck?: SelfCheckEvidence;
   /** With gates (T-07): which gate stopped this attempt. */
   failedGate?: GateName;
   /** With gates: what each gate decided, in order. */
@@ -161,6 +195,12 @@ export interface GateInput {
   taskId?: string;
   /** Does the task add or change a mechanic? Default: a word check on the task text. */
   mechanic?: boolean;
+  /**
+   * T-95: the plan's checkable contract (server/gates/src/contract.ts), written
+   * from the unchanged game before the worker coded. The gate replays it on the
+   * copy; a failing check rejects at the playtest gate. Never read from the copy.
+   */
+  contract?: unknown;
   /** T-23: called as each gate starts (the merge queue shows it on the Board). Optional. */
   onGate?: (gate: GateName) => void;
 }

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "task": "plat-fix-stomp",
+  "title": "landing on a critter bounces the hero",
+  "duration_ms": 1800,
+  "setup": {
+    "spawn": [
+      784,
+      210
+    ]
+  },
+  "inputs": [],
+  "expect": [
+    {
+      "label": "the hero bounces up off the critter",
+      "subject": "player",
+      "property": "velocity:y",
+      "from_ms": 0,
+      "to_ms": 1500,
+      "reduce": "min",
+      "op": "lt",
+      "value": -200
+    }
+  ]
+}

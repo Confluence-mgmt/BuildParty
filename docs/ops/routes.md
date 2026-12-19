@@ -71,6 +71,7 @@ Every limiter's key map is bounded (10,000 keys; idle keys are dropped first, th
 | GET | `/gallery-files/*` | static | build key in path (sandboxed) | none read | T-29 | `server/gallery/src/routes.ts` |
 | GET | `/gallery/:slug` | static | public (meta tags only when viewable) | none read | T-29 | `server/gallery/src/routes.ts` |
 | GET | `/game-files/:slug/.buildparty/style-frames/:file` | static | signed link or gallery viewer | none read | T-25 | `server/app/src/server.ts` |
+| GET | `/games/:id/desktop/:platform` | read | the game's party or gallery rule (4 builds/min, one build at a time) | none read | T-45 | `server/app/src/desktop.ts` |
 | GET | `/games/:id/export` | read | the game's party or gallery rule (6/min per party) | none read | T-28 | `server/app/src/export.ts` |
 | POST | `/games/:id/remix` | write | public (party-create limit) | 64 KB | T-30 | `server/app/src/remix.ts` |
 | GET | `/games/:id/remix-info` | read | public (published games) | none read | T-30 | `server/app/src/remix.ts` |
@@ -138,6 +139,8 @@ Every message counts against the room limit (per connection and per member). Ext
 | `vote` | room limit |
 | `claim-lane` | room limit |
 | `approve-plan` | room limit |
+| `ready` | room limit (UI-4) |
+| `lock-plan` | room limit (UI-4) |
 | `set-mode` | room limit |
 | `start-phase` | room limit |
 | `playtest` | room limit |

@@ -77,14 +77,37 @@ The output is a harness `Verdict` with one criterion per acceptance item, so
   [0007](../decisions/0007-gates.md), [0008c](../decisions/0008c-input-demos.md).
 - T-54c: `src/verdict.ts` (`decide`), `src/rubric.ts`, `src/color.ts`, `src/rejudge.ts`, prompt `server/gates/agents/judge/AGENT.md`; decision [0054c](../decisions/0054c-code-first-reviewer.md).
 
+### Late players and containers (T-54d)
+
+`playtest.gd` sets up at frame 2 only if a sure player is already there: a
+2D or 3D node in the `player` group, or a node whose name or script says
+player and that is a physics body or already has a 2D/3D child. Otherwise
+it keeps pressing start buttons (if any) and waits, up to `PLAYER_WAIT` (4
+game seconds), then sets up with whatever it finds; the probe plan starts
+from that moment (pulled back into the boot second if needed, so every probe
+window still ends before the run does). The name and script fallback never
+returns a container: a node named `Players`, or a non-body node holding a
+player (a group member, or a physics body named or scripted like a player)
+or a player spawner. A physics body is never a container, so a `Player`
+body with `PlayerSprite` or `PlayerInput` children is still the player at
+frame 2. While it waits, a game with no player-like node at all may get a
+visible start-like button (Next, OK, Go) pressed, up to 4 times. Before this, the open-world kit (terrain
+first, hero spawned into `Players` after) had its empty `Players` Node3D
+probed, and every open-world task failed "player can't move". Test:
+`server/gates/tests/godot/late-player.test.ts` (real Godot).
+
 ### Using the code-first verdict
 
 In the gates (part 2): `GatePipeline` takes an optional `judge`. With one,
 the reviewer gate calls `decide()` instead of the classic reviewer; the
 studio CLI and the live e2e studio pass `codeFirstJudge()`
-(`src/evidence.ts`), which is set only when `BP_REVIEWER=code-first`.
-Unset or `classic` keeps the classic reviewer until calibration passes, so
-T-54's baseline sweep measures the reviewer we have today. A code-decided
+(`src/evidence.ts`). Since Dec 19 the code-first verdict is the product
+default (unset or `code-first`); `BP_REVIEWER=classic` brings back the
+classic reviewer. Why: on T-95's wrong-change set code-first had precision
+100% / recall 40% against classic 80% / 27%, and in T-94's live party runs
+the classic reviewer rejected correct first versions 3 times (once 5/10 on
+pastel colours while the loop played and every demo check passed). T-54's
+baseline sweep predates this and measured the classic reviewer. A code-decided
 reject reads "Rejected by measurement before the reviewer looked: ..." and
 costs nothing; the next attempt's feedback lists every failed must and the
 notes (missed shoulds, soft look findings) separately.
@@ -130,10 +153,94 @@ code-first verdict without paying for workers again.
 verifier passed) and recall (of the changes the verifier passed, the share
 the gate passed), and the cost.
 
+### Mutant check (T-47)
+
+`new GatePipeline(gates, { mutantCheck: true })` (the party's real workers
+turn it on; default off). After the input demo passes on the change, the
+pipeline replays it on the unchanged game (a copy of the worker's copy with
+every changed file put back) and, for mechanic tasks whose demo presses
+keys, with no input. A demo that passes on the base, or gives the same
+results hands-off, fails the playtest gate before the reviewer with "your
+demo passes without your change; check something only the new mechanic
+does". Notes go in `<gate out>/mutant/mutant.txt`; the result reaches the
+code-first verdict as evidence M1. A base replay whose only failure is a
+`setup.set` preset the base cannot take (a property the change adds) is
+judged on its expectations (T-95), so such a demo still counts as passing
+without the change. Details: [AI workers](ai-workers.md).
+
+### Demos as evidence (T-54e)
+
+With `demoEvidence` (the eval sweep and the party's real workers), the
+worker's own input demo is evidence, not a gate. A demo whose game ran
+cleanly but whose expectations failed, or that fails the mutant check,
+goes to the reviewer with a "not proof" note (a `should` fact in the
+code-first verdict, `demo.notProof` in the bundle). A demo is proof only
+when it passes and differs from the base and hands-off replays. Error lines
+or a crash during the demo, a demo that did not run to its end, or one
+that rendered no frames still reject at playtest (`onlyExpectationsFailed`).
+On the code-first path the judge is told the demo is not proof, and D ids
+alone can't meet a criterion. The replayer
+(`games/_shared/demo/demo.gd`) also compares flags as 1/0, retries a point
+check for 1 s when its node has not spawned yet, and skips range-check
+frames without the node. Why: 8 of the 13 baseline misses (run
+50216997114) were correct changes with wrong worker expectations. Research
+basis: PR 124. Decision [0054e](../decisions/0054e-infra-error-demo-evidence.md).
+
+### Plan contracts (T-95)
+
+`GateInput.contract` (optional): what the plan promised, as checks the
+gate owns. `ContractSchema` in `server/gates/src/contract.ts`: `promise`
+(one line), 1 to 4 `scenarios` in the demo format, optional
+`allow_errors` (error lines the base game already prints, at most 5). After
+the worker demo and mutant check, the pipeline replays every scenario on
+the copy (outputs in `<gate out>/contract/scenario-n/`, summary
+`contract.json`). A failed expectation, a crash, or an error line outside
+`allow_errors` rejects at `playtest` with the measured values: "The change
+does not do what the plan promised (<promise>): <scenario>: <check>
+(<value>)". An invalid contract also rejects. No contract, no step.
+
+On the party path the lead writes the contract by default
+(`BP_CONTRACTS=0` turns it off; on since its blind held-out score met the
+bar, decision 0095): `HarnessDeps.contracts` runs after the plan and before
+the first worker, on the unchanged game, from the player's words
+(`engineContracts` in `server/harness/src/contractwriter.ts`, wired in
+`server/app/src/realtask.ts`). It is saved as `<artifacts>/contract.json`
+and passed to every attempt's gates. A writer failure means no contract,
+so today's gates.
+
+Demo probes added for contracts (`server/gates/src/demo.ts`, replayed by
+`games/_shared/demo/demo.gd`): `text` (first shown Label, RichTextLabel or
+Label3D matching `pattern`; capture group 1 read as a number when it is
+one), `children` (number of shown children of `node`), `first` (first node
+in a `group`, with a `script`, or of a Godot `class` under `under`, direct
+children unless `deep`), and `setup.set` (up to 4 autoload properties set
+before the scene starts, e.g. `LevelManager.current_index`). Exact amounts
+use `eq` with `tolerance`. Inputs may name a `key` (`Shift`, `Z`) instead of
+an action, sent as a key event, so a contract need not guess the action
+name a worker will pick. A preset the game cannot take fails the demo
+(check `demo-setup`, "could not be set up"), for worker demos too.
+
+Why the mutant check misses wrong changes: it asks whether the worker's
+demo behaves differently on the unchanged game or hands-off. Any change
+that moves something passes that, and the worker's expectations encode its
+own belief, so a wrong value or half a job passes its own demo. A contract
+is the plan's claim, checked by code. Measured on T-92's set with the
+eval contracts: precision 41% to 100%, recall 100% (see
+[worker-eval](worker-eval.md)). Decision
+[0095](../decisions/0095-plan-contracts.md).
+
 ## How to test it
 
 - `make gates-test` (mocked reviewer, request snapshot); input demos on real
   Godot in `server/gates/tests/godot/demos.test.ts`. Live: `make gates-live` (paid).
+
+Contracts: `server/gates/tests/contract.test.ts` (schema refusals, outcome with
+allowed errors, reasons, the pipeline rejects at playtest with the measured
+value and skips the step without a contract). Real Godot:
+`server/gates/tests/godot/demos.test.ts` "T-95 probes" (`text` with a
+capture group, `children` counting shown children only, `first` by script,
+group and class with `under` and `deep`, `setup.set`, and a preset the game
+cannot take failing the run).
 
 Code-first verdict:
 
@@ -178,6 +285,8 @@ records each calibration round in `docs/worker-eval-results.md`.
 
 ## Limits
 
+- The merge queue's re-gate after a rebase does not replay the plan
+  contract (T-95); only the task's own gate run does.
 - The reviewer sees pictures and measured findings, never code, so it cannot
   judge code quality or docs.
 - Live runs showed tasks failing the reviewer even after build and playtest
@@ -186,10 +295,11 @@ records each calibration round in `docs/worker-eval-results.md`.
 
 Code-first verdict:
 
-- Wired but off by default (`BP_REVIEWER=code-first` turns it on).
-  Thresholds (12, 30, 0.25, 0.5) are first guesses from the fixtures until
-  calibration on real bundles; it becomes the default only after
-  precision and recall reach 0.85 there.
+- The default since Dec 19 (`BP_REVIEWER=classic` opts out) without the
+  planned re-judge calibration: the set and live evidence above showed the
+  classic reviewer is worse. Thresholds (12, 30, 0.25, 0.5) are still first
+  guesses from the fixtures; calibrate them on real bundles (target
+  precision and recall 0.85) when a re-judge runs.
 - Dominant colours ignore the smallest 10% of the frame, so a small neon
   accent never counts. That is on purpose.
 - Contact sheets (`source: "sheet"`) are not pixel-checked.
@@ -230,3 +340,8 @@ Code-first verdict (T-54c):
 - No cited source: tiers, font classes, the look floor, fail-closed rules,
   colour buckets and the blank threshold. One-line justifications are in
   decision 0054c.
+
+Late players (T-54d): no borrowed mechanism. Waiting for the game's own
+"player" group before probing follows the agent-playtesting skill's rule
+(`.claude/skills/agent-playtesting`: probe a measured subject, not a guess);
+the container rule is our own fix for the T-54 sweep failure.

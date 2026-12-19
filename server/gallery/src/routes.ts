@@ -83,6 +83,11 @@ export interface GalleryDeps {
   checks?: PublishChecks;
   /** T-31's report handler (writes the response itself). */
   report?: (req: Request, res: Response, slug: string) => void | Promise<void>;
+  /**
+   * T-45: "Desktop download" links of a game version (Windows, Linux, macOS
+   * unsigned), or undefined when this server makes none or it is not a Godot game.
+   */
+  desktopLinks?: (slug: string, version: string, linkKey?: string) => { platform: string; label: string; url: string; unsigned: boolean; note?: string }[] | undefined;
   /** T-30: where the Remix button goes. */
   remixUrl?: (slug: string, version: string) => string;
   /** The game's newest screenshot (T-24 world thumbnails), PNG. */
@@ -380,6 +385,8 @@ export function createGallery(d: GalleryDeps): Gallery {
       assetCredits: assetCreditsAt(p.slug, p.version),
       // Private games are downloaded from the party (party tokens), not from the gallery.
       downloadUrl: p.visibility === "private" ? undefined : `/games/${enc(p.slug)}/export?version=${enc(p.version)}${k}`,
+      // T-45: desktop builds follow the same rule as the project download.
+      desktopDownloads: p.visibility === "private" ? undefined : d.desktopLinks?.(p.slug, p.version, p.visibility === "link" ? p.linkKey : undefined),
       // T-30: only public, live, shown games can be remixed (link and private ids can be guessed; decision 0030).
       remixUrl: p.visibility === "public" && !p.hidden && p.unpublishedAt === undefined ? d.remixUrl?.(p.slug, p.version) : undefined,
       canReport: !!d.report,

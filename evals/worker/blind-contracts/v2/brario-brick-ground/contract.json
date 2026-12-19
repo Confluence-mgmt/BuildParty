@@ -1,0 +1,92 @@
+{
+ "version": 1,
+ "promise": "Ground blocks (Block scene, '#') show res://assets/sprites/brick.jpg instead of ground.png on every level; coins keep coin.png, critters and the hero keep their own art.",
+ "scenarios": [
+  {
+   "version": 1,
+   "title": "level 1 ground is brick, others keep art",
+   "duration_ms": 600,
+   "inputs": [],
+   "shots": [
+    {
+     "t_ms": 400,
+     "label": "brick rooftop ground with hero, coins, critters"
+    }
+   ],
+   "expect": [
+    {
+     "label": "ground blocks show the brick art",
+     "subject": "first",
+     "path": "Sprite2D",
+     "script": "res://scripts/block.gd",
+     "under": "Entities",
+     "property": "texture:resource_path",
+     "t_ms": 400,
+     "op": "eq",
+     "value": "res://assets/sprites/brick.jpg"
+    },
+    {
+     "label": "coins keep the coin art",
+     "subject": "node",
+     "path": "Entities/Coin/Sprite2D",
+     "property": "texture:resource_path",
+     "t_ms": 400,
+     "op": "eq",
+     "value": "res://assets/sprites/coin.png"
+    },
+    {
+     "label": "critters keep their own art",
+     "subject": "node",
+     "path": "Entities/Critter/Sprite2D",
+     "property": "texture:resource_path",
+     "t_ms": 400,
+     "op": "ne",
+     "value": "res://assets/sprites/brick.jpg"
+    },
+    {
+     "label": "hero keeps own art",
+     "subject": "node",
+     "path": "Entities/Player/Sprite2D",
+     "property": "texture:resource_path",
+     "t_ms": 400,
+     "op": "ne",
+     "value": "res://assets/sprites/brick.jpg"
+    }
+   ]
+  },
+  {
+   "version": 1,
+   "title": "level 3 ground is brick too",
+   "duration_ms": 600,
+   "setup": {
+    "set": [
+     {
+      "path": "/root/GameManager",
+      "property": "current_level",
+      "value": 2
+     }
+    ]
+   },
+   "inputs": [],
+   "shots": [
+    {
+     "t_ms": 400,
+     "label": "level 3 brick ground"
+    }
+   ],
+   "expect": [
+    {
+     "label": "ground blocks on another level show the brick art",
+     "subject": "first",
+     "path": "Sprite2D",
+     "script": "res://scripts/block.gd",
+     "under": "Entities",
+     "property": "texture:resource_path",
+     "t_ms": 400,
+     "op": "eq",
+     "value": "res://assets/sprites/brick.jpg"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-value",
+  "note": "Shows level.moves + 1 ('so the first move is move 1'), so the line reads Moves: 1 before any step."
+}

@@ -1,0 +1,87 @@
+{
+ "version": 1,
+ "promise": "Each XP gem gives 3 XP instead of 1: after the hero's saw kills one enemy and the hero picks up the gem it drops, the hero's xp goes from 0 to 3 (now 1), and the HUD shows \"XP 3\".",
+ "scenarios": [
+  {
+   "version": 1,
+   "task": "arena-gem-value",
+   "title": "kill an enemy, pick up its gem",
+   "seed": 1,
+   "duration_ms": 14000,
+   "inputs": [
+    {
+     "t_ms": 1500,
+     "action": "move_right",
+     "pressed": true
+    },
+    {
+     "t_ms": 4000,
+     "action": "move_right",
+     "pressed": false
+    },
+    {
+     "t_ms": 4000,
+     "action": "move_left",
+     "pressed": true
+    },
+    {
+     "t_ms": 6500,
+     "action": "move_left",
+     "pressed": false
+    },
+    {
+     "t_ms": 6500,
+     "action": "move_up",
+     "pressed": true
+    },
+    {
+     "t_ms": 9000,
+     "action": "move_up",
+     "pressed": false
+    },
+    {
+     "t_ms": 9000,
+     "action": "move_down",
+     "pressed": true
+    },
+    {
+     "t_ms": 11500,
+     "action": "move_down",
+     "pressed": false
+    }
+   ],
+   "shots": [
+    {
+     "t_ms": 13900,
+     "label": "HUD after picking up one gem shows XP 3"
+    }
+   ],
+   "expect": [
+    {
+     "label": "the hero's saw kills exactly one enemy (the situation happens)",
+     "subject": "player",
+     "property": "kills",
+     "t_ms": 13900,
+     "op": "eq",
+     "value": 1
+    },
+    {
+     "label": "picking up that one gem raises the hero's XP to 3",
+     "subject": "player",
+     "property": "xp",
+     "t_ms": 13900,
+     "op": "eq",
+     "value": 3
+    },
+    {
+     "label": "the HUD's XP number shows 3",
+     "subject": "text",
+     "pattern": "XP (\\d+)",
+     "t_ms": 13900,
+     "op": "eq",
+     "value": 3
+    }
+   ]
+  }
+ ]
+}

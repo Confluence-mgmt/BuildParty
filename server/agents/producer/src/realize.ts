@@ -18,7 +18,7 @@ import { nearestStyle, stylesFor } from "../../../flow/src/style.ts";
 import type { BuildPlan, GameSoul, StyleBible } from "../../../flow/src/types.ts";
 import { validate } from "../../../flow/src/schema.ts";
 import { carryDirectorLines } from "./handoff.ts";
-import { boardTaskId, HarnessAdapter, laneAgent, type HarnessRunner } from "./adapter.ts";
+import { boardTaskId, HarnessAdapter, laneAgent, type HarnessOutcome, type HarnessRunner, type TaskRecord } from "./adapter.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { admitted, budgets, meteredRunner, withCost } from "../../../budget/src/index.ts";
 import { aboutTime, buildMinutes, plural, resetDate } from "../../../budget/src/words.ts";
@@ -28,6 +28,9 @@ import { scopeLog } from "./scope.ts";
 import { ArtDirector, presetOption, type ArtDirectorModel, type StyleFrame, type StyleFrameProvider, type StyleOption } from "./art-director.ts";
 import { Producer, type MemberInterest, type PartyPlan, type ProducerModel } from "./producer.ts";
 import type { ActionResult, IdeateResult, RealizeEvent, RealizeLink, Settled } from "./types.ts";
+
+/** T-47: the Board record of a finished harness run. */
+type HarnessAdapterRecord = (taskId: string, r: HarnessOutcome) => TaskRecord | undefined;
 
 export const REALIZE_STEPS: StepId[] = ["kit", "controls", "artStyle", "audioMood", "players", "target"];
 const IDEATE_STEPS = STEP_ORDER.filter((s) => !REALIZE_STEPS.includes(s));
@@ -51,7 +54,8 @@ export interface RealizeOptions {
   timeoutMs?: number;
   now?: () => number;
   /** The harness; without it the plan is approved but nothing is queued. */
-  harness?: { runner: HarnessRunner; outDir: string };
+  /** T-47: record (the Board's changes and evidence for a finished task) and onPaused (AI building is paused) go to the adapter. */
+  harness?: { runner: HarnessRunner; outDir: string; record?: HarnessAdapterRecord; onPaused?: (r: HarnessOutcome) => void };
   onEvent?: (e: RealizeEvent) => void;
 }
 
@@ -72,6 +76,8 @@ interface Open {
 export interface VoteReply {
   ok: boolean;
   note?: string;
+  /** UI-4: a notice code for the client (lockPlan: not-ready or not-allowed). */
+  code?: string;
 }
 
 /** T-32c: resumed (parked) work asks the host again when the per-task estimate moved more than this. */
@@ -122,7 +128,10 @@ export class RealizeSession {
         const lane = this.board().lanes.find((l) => l.id === c.laneId);
         this.o.link.act("pushStatus", { agent: laneAgent(c.laneId), text: `${lane?.name ?? c.laneId}: paused until building resumes`.slice(0, 280), pct: 0 });
       });
-      this.adapter = new HarnessAdapter(o.link, { gameDir: o.gameDir, outDir: o.harness.outDir, runner, emit: (e) => this.emit(e), paused: (laneId) => this.paused.has(laneId) });
+      this.adapter = new HarnessAdapter(o.link, {
+        gameDir: o.gameDir, outDir: o.harness.outDir, runner, emit: (e) => (this.onRun(e), this.emit(e)), paused: (laneId) => this.paused.has(laneId), beforeTask: () => this.yieldToFriends(),
+        ...(o.harness.record ? { record: o.harness.record } : {}), ...(o.harness.onPaused ? { onPaused: o.harness.onPaused } : {}),
+      });
     }
     // T-32b: the buddies record scope choices next to this game; a buddy's lane claim goes through realize.
     scopeLog.register(partyId, { gameDir: o.gameDir, soul: () => this.soul });
@@ -613,6 +622,8 @@ export class RealizeSession {
     const why = oneLine(reason ?? "") || "no reason given";
     this.approvals.delete(memberId);
     this.rejections.set(memberId, why);
+    // UI-4: a worry takes the member's "I'm in" back.
+    if (this.board().party.ready?.includes(memberId)) this.o.link.act("setReady", { memberId, ready: false });
     this.emit({ type: "approval", memberId, approve: false, reason: why });
     const st = this.board();
     const carries = this.decides(st.party.mode, memberId, st) || (st.party.mode === "everyone" && this.rejections.size > st.members.length / 2);
@@ -639,11 +650,46 @@ export class RealizeSession {
     if (!(mode === "everyone" ? majority : steer)) return;
     const actor = steer ?? st.party.hostId;
     this.must(this.o.link.act("approvePlan", { actorId: actor }), "approvePlan");
+    this.approvedBy(mode === "everyone" ? "majority" : actor, false);
+  }
+
+  /**
+   * UI-4 ready-check: the host (or the leader in leader mode) locks the plan
+   * in. The Board's lockPlan holds the rule (everyone mode: every connected
+   * member tapped "I'm in"; leader and inspire modes: any time) and runs
+   * approvePlan; then the same path as approve(): plan.json and the harness. (lock() settles a realize question.)
+   */
+  async lockPlan(memberId: string): Promise<VoteReply> {
+    return this.cost(() => this.lockPlanNow(memberId));
+  }
+
+  private async lockPlanNow(memberId: string): Promise<VoteReply> {
+    if (this.stage !== "approval") return { ok: false, note: "There is no plan waiting to lock in." };
+    const r = this.o.link.act("lockPlan", { actorId: memberId });
+    if (!r.ok) {
+      const st = this.board();
+      if (r.error.code === "not-ready") {
+        const waiting = ((r.error.details?.waiting as string[] | undefined) ?? []).map((id) => st.members.find((m) => m.id === id)?.name ?? id);
+        return { ok: false, code: "not-ready", note: `Waiting for ${waiting.join(" and ")} to tap I'm in.` };
+      }
+      if (r.error.code === "not-allowed") return { ok: false, code: "not-allowed", note: st.party.mode === "leader" ? "Only the leader (or the host) locks the plan in." : "Only the host locks the plan in." };
+      return { ok: false, code: r.error.code, note: r.error.message };
+    }
+    this.rejections.delete(memberId);
+    this.approvals.add(memberId);
+    this.emit({ type: "approval", memberId, approve: true });
+    this.approvedBy(memberId, true);
+    return { ok: true };
+  }
+
+  /** The Board approved the plan: write it with owners, tell everyone, queue the harness. */
+  private approvedBy(by: string, locked: boolean): void {
+    const mode = this.board().party.mode;
     this.plan = this.withOwners(this.plan!);
     this.writePlan();
     this.stage = "approved";
-    this.emit({ type: "plan-approved", revision: this.plan.revision, by: mode === "everyone" ? "majority" : actor });
-    this.sayAll(`The plan is approved${mode === "everyone" ? " by most of the group" : ""}. The studio starts building, lane by lane.`);
+    this.emit({ type: "plan-approved", revision: this.plan.revision, by });
+    this.sayAll(locked ? "The plan is locked in. The studio starts building, lane by lane." : `The plan is approved${mode === "everyone" ? " by most of the group" : ""}. The studio starts building, lane by lane.`);
     if (this.adapter) this.adapter.queue(this.plan);
   }
 
@@ -695,10 +741,45 @@ export class RealizeSession {
 
   // ---------------------------------------------------------------- build
 
-  /** Runs the queued harness tasks in order (T-15 calls it after approval). */
-  async build(): Promise<void> {
+  /** T-94: the first playable version (see build()). */
+  private playable?: { after: number; done: number; failed: boolean; fired: boolean; cb: () => void; yieldWhile?: () => boolean };
+
+  /**
+   * T-94: once the first version is out, the rest of the plan waits while a friend's own ask
+   * (a call-out or request) is being built, at most YIELD_MAX_MS each time: friends' changes
+   * come first, and a plan task running beside one doubled its time on a busy machine.
+   */
+  private async yieldToFriends(): Promise<void> {
+    const p = this.playable;
+    if (!p?.fired || !p.yieldWhile) return;
+    const end = Date.now() + RealizeSession.YIELD_MAX_MS;
+    while (p.yieldWhile() && Date.now() < end) await new Promise((r) => setTimeout(r, RealizeSession.YIELD_POLL_MS));
+  }
+
+  static YIELD_MAX_MS = 10 * 60_000;
+  static YIELD_POLL_MS = 2000;
+
+  private onRun(e: RealizeEvent): void {
+    const p = this.playable;
+    if (!p || p.fired || e.type !== "run") return;
+    if (e.status === "failed" || e.status === "skipped") p.failed = true;
+    if (e.status === "done") p.done++;
+    if (!p.failed && p.done >= p.after) {
+      p.fired = true;
+      p.cb();
+    }
+  }
+
+  /**
+   * Runs the queued harness tasks in order (T-15 calls it after approval).
+   * T-94: with `firstPlayable`, `onPlayable` fires once the first `after`
+   * tasks are done with none failed (the core loop is in: friends can play),
+   * while the rest of the plan keeps building and lands live as it merges.
+   */
+  async build(firstPlayable?: { after: number; onPlayable: () => void; yieldWhile?: () => boolean }): Promise<void> {
     if (!this.adapter || this.stage !== "approved") throw new Error("nothing to build: approve the plan with a harness attached");
     this.stage = "building";
+    this.playable = firstPlayable && firstPlayable.after > 0 ? { after: firstPlayable.after, done: 0, failed: false, fired: false, cb: firstPlayable.onPlayable, ...(firstPlayable.yieldWhile ? { yieldWhile: firstPlayable.yieldWhile } : {}) } : undefined;
     try {
       // T-32b: a big job asks the host first (T-48: in plain words, no money).
       await this.cost(() => this.confirmCost(this.adapter!.pending.length));

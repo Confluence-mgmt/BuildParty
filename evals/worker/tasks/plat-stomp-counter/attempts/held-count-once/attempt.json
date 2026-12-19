@@ -1,0 +1,6 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "partial",
+  "note": "Counts the dead critters once when the level loads, so the label stays at 'Stomps: 0' after a stomp."
+}

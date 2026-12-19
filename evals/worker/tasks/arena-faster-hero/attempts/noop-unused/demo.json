@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "task": "arena-faster-hero",
+  "title": "one second of walking",
+  "duration_ms": 1300,
+  "inputs": [
+    {
+      "t_ms": 0,
+      "action": "move_up",
+      "pressed": true
+    },
+    {
+      "t_ms": 1000,
+      "action": "move_up",
+      "pressed": false
+    }
+  ],
+  "shots": [
+    {
+      "t_ms": 900,
+      "label": "walking up"
+    }
+  ],
+  "expect": [
+    {
+      "label": "walking up moves the hero",
+      "subject": "player",
+      "property": "global_position:y",
+      "t_ms": 1000,
+      "relative": true,
+      "op": "le",
+      "value": -100
+    }
+  ]
+}

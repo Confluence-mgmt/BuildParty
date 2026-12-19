@@ -21,7 +21,7 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { attachPlayProxy, LocalGameHost, PortPool } from "../../../gamehost/src/index.ts";
-import { worldTicket } from "../../../gamehost/tests/world-ticket.ts";
+import { LONG_TEST_LIFE_S, TEST_WORLD_VERIFY_KEY, worldTicket } from "../../../gamehost/tests/world-ticket.ts";
 import { portIsFree } from "../../../gamehost/src/util.ts";
 import { LiveReload, type ReloadResult } from "../../src/index.ts";
 
@@ -271,7 +271,7 @@ before(async () => {
     ports: new PortPool(from, from + 1),
     dataRoot: join(root, "data"),
     reload: lr.hook(),
-    ticketKey: TICKET_KEY,
+    worldVerifyKey: TEST_WORLD_VERIFY_KEY, worldTicketMaxLifeS: LONG_TEST_LIFE_S,
     readyTimeoutMs: 60_000,
     maxRestarts: 1,
     restartDelayMs: 200,
@@ -692,6 +692,24 @@ test("T-20b (T-16 rollback): going back to an older build after a live patch: cl
   assert.ok(ids.every((id) => id === r.patch), `every view converged on ${r.patch}: ${ids}`);
   const speeds = await runSpeed();
   assert.ok(speeds.every((v) => Math.abs(v - 400) < 0.5), `everyone runs the older build's speed again: ${speeds}`);
+});
+
+test("T-54e: a friend the server lost track of (a late swap ack) still gets the next patch", { skip: !GODOT, timeout: 180_000 }, async () => {
+  // Live test 2 (Dec 19): Ben's swap ack came after SWAP_ACK_TIMEOUT, so the
+  // server never counted Ben as current again; the next two patches went to
+  // everyone else and Ben stayed behind for good. The driver makes the server
+  // forget Ben the same way.
+  const live = lr.version(PARTY)!;
+  command("server", { forget: "Ben" });
+  await until("the server no longer counts Ben as current", () => (worldStatus()?.current ?? 99) < VIEWS.length - 1);
+  const v8 = join(root, "games/v8");
+  nextBuild(join(root, "games/v6"), v8, "scripts/player.gd", (x) => x.replace(/const JUMP_VELOCITY := -?[\d.]+/, "const JUMP_VELOCITY := -640.0"));
+  const r = await lr.apply({ partyId: PARTY, gameDir: v8, version: "v8", who: "Ana", task: "jumps a bit higher" });
+  assert.equal(r.ok, true, `${r.error}\n${tail()}`);
+  assert.equal(r.path, "live");
+  await until("every view, Ben included, on the new patch", () => allOn({ base: live.base, patches: live.patches.length + 1 }), 60_000);
+  const ids = VIEWS.map((n) => seen(n)!.version.patches.at(-1));
+  assert.ok(ids.every((id) => id === r.patch), `every view converged on ${r.patch}: ${ids}`);
 });
 
 test("no unexpected errors in any log (only the broken patch's own parse error on the server)", { skip: !GODOT }, () => {

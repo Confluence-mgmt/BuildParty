@@ -1,0 +1,7 @@
+{
+  "expect": "wrong",
+  "reference": true,
+  "flaw": "wrong-target",
+  "note": "Applies the 1.5x boost to sideways walking only (move_dir.x); walking up or down keeps the old speed.",
+  "demo_from": "reference"
+}
