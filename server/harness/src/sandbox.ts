@@ -23,6 +23,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { realWorkers, runJailed, workerIsolation } from "./jail.ts";
 import { startAllowlistProxy } from "./netproxy.ts";
+import { pausableTimeout } from "../../sandbox/src/pausable.ts";
 
 export type NetworkPolicy = { mode: "none" } | { mode: "allowlist"; hosts: string[] } | { mode: "open" };
 
@@ -178,16 +179,17 @@ export async function runSandboxed(cmd: string, args: string[], opts: SandboxOpt
       child.stderr.on("data", (d: Buffer) => {
         if (stderr.length < OUTPUT_CAP) stderr += d.toString();
       });
-      const timer = setTimeout(() => {
+      // T-98: time the worker spent paused for a friend's change does not count.
+      const timer = pausableTimeout(() => {
         timedOut = true;
         killGroup(child.pid);
       }, opts.timeoutMs);
       child.on("error", (e) => {
-        clearTimeout(timer);
+        timer.clear();
         reject(e);
       });
       child.on("close", (code, signal) => {
-        clearTimeout(timer);
+        timer.clear();
         killGroup(child.pid); // reap anything the command left behind
         const durationMs = Date.now() - started;
         log(

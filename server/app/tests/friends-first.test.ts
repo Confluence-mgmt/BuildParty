@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { contTree, FriendsFirst, processTree, stopTree } from "../src/friend-first.ts";
-import { friendsFirstFor, isFriendTask, runChild } from "../src/workers.ts";
+import { friendsFirstFor, isFriendTask, runChild, runnerQueue } from "../src/workers.ts";
 
 const state = (pid: number) => readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1]!.split(" ")[0];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -76,4 +76,26 @@ test("a plan worker that stays over its running time is still killed at its wall
 test("every runner of a party shares one queue (the live e2e builds plan tasks and requests with two runners)", () => {
   assert.equal(friendsFirstFor("p_same"), friendsFirstFor("p_same"));
   assert.notEqual(friendsFirstFor("p_same"), friendsFirstFor("p_other"));
+});
+
+test("a friend's own worker is never stopped, and a plan worker waits at most its pause budget", async () => {
+  const calls: string[] = [];
+  const q = new FriendsFirst({ stop: (p) => calls.push(`stop ${p}`), cont: (p) => calls.push(`cont ${p}`) }, undefined, { maxPauseMs: 150 });
+  q.add(30, true);
+  q.add(31, true);
+  q.add(40, false);
+  assert.deepEqual(calls, ["stop 40"], "only the plan worker is stopped");
+  await sleep(300);
+  assert.deepEqual(calls, ["stop 40", "cont 40"], "past its budget it runs beside the friends' changes");
+  q.add(32, true);
+  assert.deepEqual(calls, ["stop 40", "cont 40"], "and is not stopped again");
+  q.remove(30);
+  q.remove(31);
+  q.remove(32);
+  q.remove(40);
+});
+
+test("friendsFirst: false gives a runner no queue; by default it gets the party's", () => {
+  assert.equal(runnerQueue({ partyId: "p_off", friendsFirst: false }), undefined);
+  assert.equal(runnerQueue({ partyId: "p_on" }), friendsFirstFor("p_on"));
 });

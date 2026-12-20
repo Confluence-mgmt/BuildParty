@@ -77,23 +77,29 @@ export function contTree(pid: number): void {
   signalAll(processTree(pid).reverse(), "SIGCONT");
 }
 
+/** A plan worker waits at most this long in all for friends' changes, then runs beside them. */
+export const MAX_PAUSE_MS = 10 * 60_000;
+
 export class FriendsFirst {
   private friends = new Set<number>();
-  private plans = new Map<number, { hooks?: Pausable; paused: boolean }>();
+  private plans = new Map<number, { hooks?: Pausable; paused: boolean; since: number; waited: number; cap?: NodeJS.Timeout; exempt: boolean }>();
   constructor(
     private readonly sig: { stop: (pid: number) => void; cont: (pid: number) => void } = { stop: stopTree, cont: contTree },
     private readonly log?: (line: string) => void,
+    private readonly o: { maxPauseMs?: number } = {},
   ) {}
 
   /** A worker child started; `friend` when it runs a friend's own change. */
   add(pid: number, friend: boolean, hooks?: Pausable): void {
     if (friend) this.friends.add(pid);
-    else this.plans.set(pid, { ...(hooks ? { hooks } : {}), paused: false });
+    else this.plans.set(pid, { ...(hooks ? { hooks } : {}), paused: false, since: 0, waited: 0, exempt: false });
     this.apply();
   }
 
-  /** A worker child ended. */
+  /** A worker child ended (call it on exit: its pid may be reused after that). */
   remove(pid: number): void {
+    const p = this.plans.get(pid);
+    if (p?.cap) clearTimeout(p.cap);
     this.friends.delete(pid);
     this.plans.delete(pid);
     this.apply();
@@ -104,19 +110,36 @@ export class FriendsFirst {
     return [...this.plans].filter(([, p]) => p.paused).map(([pid]) => pid);
   }
 
+  private resume(pid: number, why: string): void {
+    const p = this.plans.get(pid);
+    if (!p?.paused) return;
+    if (p.cap) clearTimeout(p.cap);
+    delete p.cap;
+    p.waited += Date.now() - p.since;
+    this.sig.cont(pid);
+    p.paused = false;
+    p.hooks?.resumed();
+    this.log?.(`[workers] plan worker ${pid} resumed${why}`);
+  }
+
   private apply(): void {
     const hold = this.friends.size > 0;
+    const max = this.o.maxPauseMs ?? MAX_PAUSE_MS;
     for (const [pid, p] of this.plans) {
-      if (hold && !p.paused) {
+      if (hold && !p.paused && !p.exempt) {
         this.sig.stop(pid);
         p.paused = true;
+        p.since = Date.now();
         p.hooks?.paused();
+        // Never starve a plan task: past its pause budget it runs beside friends' changes.
+        p.cap = setTimeout(() => {
+          p.exempt = true;
+          this.resume(pid, ` (waited ${Math.round(max / 60_000)} min in all; runs beside friends' changes now)`);
+        }, Math.max(0, max - p.waited));
+        p.cap.unref();
         this.log?.(`[workers] plan worker ${pid} paused: a friend's change runs first`);
       } else if (!hold && p.paused) {
-        this.sig.cont(pid);
-        p.paused = false;
-        p.hooks?.resumed();
-        this.log?.(`[workers] plan worker ${pid} resumed`);
+        this.resume(pid, "");
       }
     }
   }

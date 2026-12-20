@@ -112,7 +112,7 @@ export function partyAttemptsDir(root: string, partyId: string): string {
 export function realHarnessRunner(o: RealRunnerOptions): HarnessRunner {
   const workRoot = resolve(o.workRoot ?? join(process.env.BP_WORK_ROOT || "/tmp", "bp-workers"), o.partyId);
   const attemptsDir = partyAttemptsDir(o.attemptsRoot, o.partyId);
-  const exec = o.exec ?? childExec(o.log, process.env, o.wallMs, o.friendsFirst === false ? undefined : friendsFirstFor(o.partyId, o.log));
+  const exec = o.exec ?? childExec(o.log, process.env, o.wallMs, runnerQueue(o));
   const log = o.log ?? (() => undefined);
   return meteredRunner(async (call) => {
     mkdirSync(workRoot, { recursive: true });
@@ -145,7 +145,12 @@ export function childExec(log?: (line: string) => void, env: NodeJS.ProcessEnv =
     });
 }
 
-/** T-98: one FriendsFirst per party, so every runner of the party (lane tasks, call-outs) shares it. */
+/** T-98: the runner's friends-first queue: the party's own, or none with `friendsFirst: false`. */
+export function runnerQueue(o: Pick<RealRunnerOptions, "partyId" | "log" | "friendsFirst">): FriendsFirst | undefined {
+  return o.friendsFirst === false ? undefined : friendsFirstFor(o.partyId, o.log);
+}
+
+/** T-98: one FriendsFirst per party, so every runner of the party (lane tasks, call-outs) shares it. Kept for the process's life (runners hold it); a few bytes per party. */
 const FRIENDS_FIRST = new Map<string, FriendsFirst>();
 export function friendsFirstFor(partyId: string, log?: (line: string) => void): FriendsFirst {
   let q = FRIENDS_FIRST.get(partyId);
@@ -208,6 +213,10 @@ export function runChild(cmd: string, args: string[], o: { cwd: string; env: Nod
     p.on("error", (e) => {
       clear();
       res({ status: "error", error: `could not start the worker: ${e.message}` });
+    });
+    // The pid may be reused once the child exits: leave the queue then, not only at close.
+    p.on("exit", () => {
+      if (p.pid) o.priority?.q.remove(p.pid);
     });
     p.on("close", (code) => {
       clear();
