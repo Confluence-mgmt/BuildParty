@@ -76,8 +76,9 @@ Mike's line: **$300 total** of Anthropic API credits for live testing (raised fr
 | 2026-12-20 | world (T-96 strict run 8, run 50561530524, ef2caa2) | T-96 | 1.60 | FAIL (arena): wrong kit (buddy card dropped the genre) (workers $1.24, roles $0.36) |
 | 2026-12-20 | world (T-96 strict run 9, run 50563239206, eec3f6f) | T-96 | 3.09 | FAIL (platformer): change took the restart path; clients reloaded onto the new base before it was served (404) and never came back (workers $2.73, roles $0.36) |
 | 2026-12-20 | world (T-96 strict run 10, run 50568623286, 5174c2f) | T-96 | 2.40 | PASS (arena): first strict pass, both asks measured live (workers $2.03, roles $0.37) |
+| 2026-12-20 | world (T-96 clean run 1, run 50571743896, 69fb35d) | T-96 | 0.35 | FAIL (platformer): wrong kit, realize flow recommended the racer (roles $0.35, no worker spend) |
 
-**Total metered: $212.22** over 67 paid runs (from [PROGRESS.md](PROGRESS.md),
+**Total metered: $212.57** over 68 paid runs (from [PROGRESS.md](PROGRESS.md),
 T-08b notes), plus about $16.50 unmetered or estimated. Treat cumulative spend as about
 **$229** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
 
