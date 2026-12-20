@@ -3816,6 +3816,14 @@ replay without it.
   fake call-out model always uses the built-in wording, so every series 3
   pass (7 of 10) fails checks 3 and 4.
 
+### Strict series 2: clean (live models, scenarios s1-s10, final bar and code)
+
+Started Dec 20 02:45 UTC on commit after run 10 of series 1. No fixes during
+the series unless a cause repeats (Mike's rule). Same columns as series 1.
+
+| Run | Scenario | Kit | Result | Product steps all passed | Min | Workers $ | Roles $ | Notes |
+|---|---|---|---|---|---|---|---|---|
+
 ### Strict series 1 (live models, scenarios s1-s10)
 
 "Product steps all passed" (coordinator, Dec 20): the game was built from
@@ -3833,6 +3841,16 @@ its gates and went live; a "yes" with a fail means the bar itself was wrong.
 | 7 | s7 | platformer | **fail (bar)** | yes | 19.3 | $2.47 | $0.36 | The product did the whole job: game "Perfect Stop Cavern", first version in 6.9 min, all three moved and scored, both asks (sent at once) passed first try and were live on every client in about 8.7 min. "make the hero run faster" was measured at 200 -> 300 px/s. The spring pad went in as the kit's own bounce block (a level tile, `levels/level_01.txt`), but the bar only looked for nodes named "spring". A bar bug: the check now also accepts bounce, trampoline and jump_pad. Counted as a fail all the same |
 | 8 | s8 | arena | **fail** | no | 11.0 | $1.24 | $0.36 | wrong kit for the third time: the live buddy rewrote "a space station arena" and "survive the blob swarm" as "a leaky space station hop-and-stomp game", the Director reads the cards, and the platformer kit was picked. The genre fix after run 5 counted the cards, which were already rewritten. Fix: a pitch card keeps the genre the friend's own words name (`keepGenre` in server/agents/buddy/src/buddy.ts, tests/keep-genre.test.ts); dry s8 picks the arena kit |
 | 9 | s9 | platformer | **fail** | no | 21.9 | $2.73 | $0.36 | Build, play and role models worked: game "Lava Gem Ascent", first version in 7.6 min, all three moved and scored. "make the background bright orange" passed its gates (2 attempts) and took the restart path (a new base build). The restarted world told its clients the new base before the server had committed the restart; the pages reloaded onto that base, got a 404 (the server only served the base it had committed), and a 404 page never retries, so all three friends left the world for good (next patch: "0 clients"). A product bug in the restart path, not the bar. Fix: a base being restarted onto is served (and its export starts) from the moment the world can announce it; a rolled-back one is still a 404 |
+| 10 | s10 | arena | **PASS** | yes | 29.4 | $2.03 | $0.37 | First strict pass. Game "Lure the Swarm" (kept swarm, jungle, beetle), first version in 9.2 min, all three moved and scored (3-4 s). "make the ground green like grass": green share of the screen 0.00 -> 0.95, live on every client in 8.1 min. "make the enemies slower": beetles 108 -> 76 px/s, 6.6 min. Both passed first try with code-first reviewer verdicts logged. Plan task 3 (an upgrade-choice screen) hit the 12-min worker wall; it was after the first playable version, so it did not block the run |
+
+**Series 1 result: 1 of 10 strict (run 10).** The product steps all passed
+in 3 runs (4, 7, 10); runs 4 and 7 failed on bar bugs, now fixed. The other
+7 were product causes, each fixed before the next run: reviewer judged
+call-out regression checks (1), test vote picked the 3D kit (2), slow
+request outlived the wait (3), live Director and buddy cards picked the
+wrong kit (5, 8), plan contract invented a ceiling (6), restart-path 404
+(9). This series was used to fix the product, so it doesn't measure it;
+series 2 does.
 
 **Paused after run 5 (Mike's rule: two runs failing the same way stop the
 series).** Runs 2 and 5 both built the wrong kit. Fix: when most of the

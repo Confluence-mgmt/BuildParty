@@ -75,10 +75,11 @@ Mike's line: **$300 total** of Anthropic API credits for live testing (raised fr
 | 2026-12-20 | world (T-96 strict run 7, run 50559454215, 1686827) | T-96 | 2.83 | FAIL (platformer, bar bug): both asks live, speed measured; the object check missed the kit's bounce block (workers $2.47, roles $0.36) |
 | 2026-12-20 | world (T-96 strict run 8, run 50561530524, ef2caa2) | T-96 | 1.60 | FAIL (arena): wrong kit (buddy card dropped the genre) (workers $1.24, roles $0.36) |
 | 2026-12-20 | world (T-96 strict run 9, run 50563239206, eec3f6f) | T-96 | 3.09 | FAIL (platformer): change took the restart path; clients reloaded onto the new base before it was served (404) and never came back (workers $2.73, roles $0.36) |
+| 2026-12-20 | world (T-96 strict run 10, run 50568623286, 5174c2f) | T-96 | 2.40 | PASS (arena): first strict pass, both asks measured live (workers $2.03, roles $0.37) |
 
-**Total metered: $209.82** over 66 paid runs (from [PROGRESS.md](PROGRESS.md),
+**Total metered: $212.22** over 67 paid runs (from [PROGRESS.md](PROGRESS.md),
 T-08b notes), plus about $16.50 unmetered or estimated. Treat cumulative spend as about
-**$226** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
+**$229** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
 
 Paid studio batches are **paused** (coordinator, 23:00 UTC Dec 17): resume
 only after T-54b (worker eyes) and T-54c (code-first reviewer) merge, and
