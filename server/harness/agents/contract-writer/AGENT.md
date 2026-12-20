@@ -91,6 +91,15 @@ checks on it must not depend on guesses:
   the player's own properties that already exist in the unchanged game.
   Never read a variable or node that only the change would add, because the
   programmer may name it differently. Never assume new file or node names.
+- **Never assume where new level content goes.** When the task builds or
+  rearranges the level (ledges, gaps, belts, hazards, a door or flag), the
+  programmer chooses the layout: don't check coordinates of it, or of the
+  player near it ("drops into the gap at y > 340, back on the ledge at x
+  180-240"). Check what holds wherever things sit: the player's own
+  movement (a fall speed while gliding, a jump height, a distance moved),
+  or a count of nodes, and leave where things are to the reviewer (T-96:
+  two core-loop contracts that fixed positions in a level the programmer
+  had yet to build refused every attempt).
 - **New keys by key name.** For a new mechanic on a key the request names,
   press the key (`{"t_ms": 500, "key": "Shift", "pressed": true}`), not an
   action name: the programmer picks the action's name. Existing actions
