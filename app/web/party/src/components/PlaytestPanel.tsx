@@ -3,6 +3,7 @@ import { PROTOCOL_VERSION, type BoardState, type ClientMessage, type PlaytestTag
 import { canSteer, memberName } from "../lib/board";
 import { partyServerUrl } from "../net/config";
 import { PrimaryAction, SavePointTimeline } from "./ui";
+import { isRobloxSession } from "../lib/roblox";
 import { usePlay } from "./play/PlayContext";
 import { canRewind, REWIND_NOTE, savePoints } from "./play/savePoints";
 import "./play/play.css";
@@ -235,6 +236,15 @@ export function VersionHistory({ board, me, session }: { board: BoardState; me?:
       <h2 id={id}>Save points</h2>
       <SavePointTimeline points={savePoints(board, versions, now)} current={current} onRewind={can ? (n) => play.askRewind(n) : undefined} />
       <p className="hint">{host ? (can ? REWIND_NOTE : "You can rewind once the build or playtest is done.") : "The host can rewind to any save point."}</p>
+      {/* UI-9: once there is a game, the host publishes it from here (Roblox games publish from their own card). */}
+      {host && board.party.gameSlug && !isRobloxSession(session) && (
+        <div className="publish-cta">
+          <a className="button" href={`/me/publish?game=${encodeURIComponent(board.party.gameSlug)}`} data-testid="publish-game">
+            Publish to the gallery
+          </a>
+          <span className="hint">Pick a save point, a title and who can see it.</span>
+        </div>
+      )}
     </section>
   );
 }

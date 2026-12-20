@@ -84,6 +84,7 @@ export function BuildLanes({ board, session }: { board: BoardState; session?: Se
                       <LaneCard
                         title={l.name}
                         owner={l.owner}
+                        open={l.open}
                         seatIndex={l.seatIndex}
                         status={l.column}
                         detail={l.detail}

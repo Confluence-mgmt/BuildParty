@@ -28,6 +28,10 @@ fun; the host can roll back.
   everyone's notes." Then T-16's rollback runs. Decision
   [0065](../decisions/0065-play-stage-save-points.md).
 
+UI-9: under the save points the host gets **Publish to the gallery**
+(`data-testid="publish-game"`, a link to `/me/publish?game=<slug>`; not for
+Roblox games, which publish from their own card). Friends don't see it.
+
 ## How it works
 
 - `server/agents/feedback/src/`: `playtest.ts` (freeze: a git commit and tag
