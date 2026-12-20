@@ -223,6 +223,10 @@ interface Person {
   page: Page;
   /** The game world tab. */
   game?: Page;
+  /** T-96: the world tab's page loads after the hero first showed up (the product's restart reload moves it to a new base). */
+  moves?: string[];
+  /** The base build the world tab first loaded. */
+  joinBase?: string;
 }
 
 async function person(browser: Browser, name: string, phone: boolean): Promise<Person> {
@@ -377,9 +381,36 @@ async function joinWorld(p: Person): Promise<void> {
   if (RUN) console.log(`[world-e2e] ${p.name}'s hero is in the world after ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   // A mark that only survives while the page is not reloaded: "without leaving".
   await game.evaluate(() => ((window as unknown as { __bpStayed?: boolean }).__bpStayed = true));
+  p.moves = [];
+  p.joinBase = baseOf(game.url());
+  game.on("framenavigated", (f) => {
+    if (f === game.mainFrame()) p.moves!.push(f.url());
+  });
 }
 
-const stayed = (p: Person) => p.game!.evaluate(() => (window as unknown as { __bpStayed?: boolean }).__bpStayed === true);
+/** The base in a party web build's path (/party-worlds/<party>/<key>/<base>/index.html). */
+const baseOf = (url: string) => /\/party-worlds\/[^/]+\/[^/]+\/([^/]+)\/index\.html/.exec(new URL(url).pathname)?.[1];
+
+/**
+ * The friend never left the world: the page was never reloaded, or (T-96) every load was the
+ * product's own restart reload onto a new base build, and the page now runs the server's base.
+ */
+async function stayed(p: Person): Promise<boolean> {
+  if (await p.game!.evaluate(() => (window as unknown as { __bpStayed?: boolean }).__bpStayed === true)) return true;
+  const moves = p.moves ?? [];
+  let prev = p.joinBase;
+  let each = true;
+  for (const u of moves) {
+    const b = baseOf(u);
+    // A new base's page may load twice: the "getting the world ready" page retries until its export is there.
+    if (!b || b === p.joinBase || (b !== prev && moves.slice(0, moves.indexOf(u)).some((v) => baseOf(v) === b))) each = false;
+    prev = b;
+  }
+  const ok = each && moves.length > 0 && (await probe(p))?.version.base === serverProbe()?.version.base && prev === serverProbe()?.version.base;
+  if (ok) console.log(`[world-e2e] ${p.name}'s page moved to the new base build ${prev} on its own (a restart), and stayed in the world`);
+  else console.log(`[world-e2e] ${p.name} left the world? joined on ${p.joinBase}, page loads ${JSON.stringify(moves.map((u) => baseOf(u) ?? u.slice(0, 120)))}, runs ${(await probe(p))?.version.base}, server ${serverProbe()?.version.base}`);
+  return ok;
+}
 
 async function hold(p: Person, input: [number, number] | null) {
   await p.game!.evaluate((i) => ((window as unknown as { __bpInput?: unknown }).__bpInput = i), input);
@@ -1070,7 +1101,9 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
       await expect.poll(() => log.some((l) => merged.test(l)), { timeout: 5 * 60_000, intervals: [1000] }).toBe(true);
       const refusal = log.map((l) => merged.exec(l)).find((m) => m?.[1]);
       if (refusal) throw new Error(`"${r.text}" passed its gates but the merge queue refused it: ${refusal[1]!.slice(0, 300)}`);
-      const atMerge = Math.max(patchesAtLeast(), (serverProbe()?.version.patches ?? []).length);
+      // T-96: a change that took the restart path puts the world on a new base with no patches: the same base as the server proves it is in.
+      const restarted = serverProbe()?.version.base !== startBase;
+      const atMerge = restarted ? (serverProbe()?.version.patches ?? []).length : Math.max(patchesAtLeast(), (serverProbe()?.version.patches ?? []).length);
       const seen = await everyone(players, `"${r.text}" live in every world`, (v) => samePatches(v, atMerge), LIVE ? 5 * 60_000 : 120_000);
       out.liveMs = Math.max(...Object.values(seen)) - at;
       timed(r.text, r.who, at, seen);
@@ -1079,6 +1112,7 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
 
     result.stage = "requests";
     const base = (serverProbe()?.version.patches ?? []).length;
+    const startBase = serverProbe()?.version.base;
     // T-96: each request must change what it asked for, measured in the live world (Ana's hero and screen).
     const tester = players[0]!;
     const checkEffect = (r: PartyRun["requests"][number], out: RequestResult, before?: Measure, after?: Measure) => {

@@ -3851,6 +3851,15 @@ request that changed nothing failed (purple 0.00 -> 0.00; sky read as blue
 friends moved and scored (3-7 s). s4 arena: moves and scores (kills) for all
 three, hero speed read 160.
 
+Run 9 replay ($0, `BP_PARTY_RUN=s9 BP_STRICT_RECORD=1`): the scripted
+worker now answers a background-colour request by editing `project.godot`,
+so it takes the restart path as the live worker did. With the code before
+the fix all three pages got the same 404 and the run timed out; with the fix
+all three pages moved to the new base on their own and the run passed. The
+test also learned restarts: a change on a new base counts as live when every
+friend runs the server's base, and "never left the world" accepts the
+product's own reload onto a new base (never a reload back to an old one).
+
 Regression dry check ($0, scripted workers and fake role models, Dec 20)
 on the old ten T-94 scenarios with today's code: 10 of 10 pass, each on
 the expected kit (platformer 1, 4, 7, 10; arena 2, 5, 8; open-world 3, 6,
