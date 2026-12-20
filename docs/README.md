@@ -68,6 +68,7 @@ One page per shipped area: what it does, how it works, how to test it, limits, b
 - [tasks/README.md](tasks/README.md): every task file
 - [decisions/README.md](decisions/README.md): every decision
 - [debug-log.md](debug-log.md): error signatures and fixes (debugger loop)
+- [ux-backlog.md](ux-backlog.md): UX rough edges left after M6 (screen, issue, severity), from the UI-7 journey
 - [ux-findings/README.md](ux-findings/README.md): persona playtest reports (T-55)
 
 ## Reference

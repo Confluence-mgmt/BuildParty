@@ -130,4 +130,5 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [UI-4-plan-build-lanes.md](UI-4-plan-build-lanes.md): UI-4: plan approval + build lanes
 - [UI-5-play-world.md](UI-5-play-world.md): UI-5: play, feedback, live world
 - [UI-6-landing-gallery.md](UI-6-landing-gallery.md): UI-6: landing, gallery, remix pages, admin restyle
+- [UI-7-ux-journey.md](UI-7-ux-journey.md): UI-7: UX end to end re-record + journey video
 - [UI-8-asset-browser.md](UI-8-asset-browser.md): UI-8: "pick a character, then change it": asset browser + real style frames

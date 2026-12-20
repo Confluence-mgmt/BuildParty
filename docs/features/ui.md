@@ -24,11 +24,25 @@ drawers, and a phone gets Buddy, Stage and Party bottom tabs.
   [onboarding in party.md](party.md) and decision
   [0061f](../decisions/0061f-landing-gallery.md).
 
+## UX journey (UI-7)
+
+`app/web/tests/e2e/journey.spec.ts` walks three friends (desktop host, phone,
+laptop) through every M6 screen in one party on the mock server: landing, room
+code, lobby, buddy chips, Board vote and reveal, style vote, plan ready-check,
+build lanes, play and rate, live world toast, rewind, publish, gallery game
+page. Each step runs the UX lint (axe WCAG 2.1 AA, 48 px taps, 360 px) on
+every screen it shows and the test fails on any finding. It runs in
+`web-test`; `make ui-journey` also writes a screenshot per step (390x844,
+1440x900), a contact sheet and a side-by-side video to
+`app/web/test-results/journey/` (copies in `docs/screenshots/UI-7/`). What a
+lint can't catch goes in [ux-backlog.md](../ux-backlog.md).
+
 ## How to test it
 
 - `cd app/web && npx vitest run tests/unit/ui.test.tsx tests/unit/shell.test.tsx`.
 - `cd app/web && npx playwright test ui.spec` (axe, 48 px taps, 360 px,
   reduced motion; `BP_SCREENSHOT_DIR=<dir>` writes screenshots).
+- `make ui-journey` (the whole journey, recorded; about a minute).
 - Open `/dev/ui` and `/dev/ui/shell` (`?play=1`) in the running app.
 
 ## Limits
