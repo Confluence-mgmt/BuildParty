@@ -213,9 +213,25 @@ describe("UI-3 style vote", () => {
     const session: Session = { stage: "questions", styleOptions: styleSession().styleOptions, answers: [{ step: "artStyle", label: "Soft ink sketches", how: "votes", value: "s2", counts: { s2: 2, s1: 1 } }] };
     renderParty({ board: b, me: "raj", view: { session } });
     const reveal = screen.getByTestId("style-reveal");
-    expect(within(reveal).getByRole("status")).toHaveTextContent("Everyone voted. Soft ink sketches wins!");
+    expect(within(reveal).getByRole("status")).toHaveTextContent(/^Soft ink sketches wins!$/);
     expect(within(reveal).getByRole("list", { name: "2 votes" })).toBeInTheDocument();
     expect(within(reveal).getByRole("list", { name: "1 vote" })).toBeInTheDocument();
     expect(within(reveal).getAllByRole("img", { name: "Winner" })).toHaveLength(1);
+  });
+
+  it("UI-10: the reveal names who didn't vote instead of a warning-like aside", () => {
+    const b = realizeBoard();
+    const answer = { step: "artStyle", label: "Glowing pixel caves", how: "timeout" as const, value: "s1", counts: { s1: 2, s2: 1 } };
+    const reveal = (a: NonNullable<Session["answers"]>[number]) => {
+      const { unmount } = renderParty({ board: b, me: "raj", view: { session: { stage: "questions", styleOptions: styleSession().styleOptions, answers: [a] } } });
+      const text = within(screen.getByTestId("style-reveal")).getByRole("status").textContent;
+      unmount();
+      return text;
+    };
+    expect(reveal({ ...answer, defaulted: ["m1"] })).toBe("Glowing pixel caves wins! (Mike didn't vote, so they took the recommended look.)");
+    expect(reveal({ ...answer, defaulted: ["m1", "ana"] })).toBe("Glowing pixel caves wins! (Mike and Ana didn't vote, so they took the recommended look.)");
+    // An older server sends no names: no aside at all (never "Votes are in (anyone who didn't vote…)").
+    expect(reveal(answer)).toBe("Glowing pixel caves wins!");
+    expect(reveal({ ...answer, how: "lock" })).toBe("Glowing pixel caves wins! (The host locked it in.)");
   });
 });

@@ -93,6 +93,29 @@ describe("landing page", () => {
     expect(starter).toHaveAttribute("href", `/?pitch=${encodeURIComponent(STARTER_EXAMPLES[0]!.pitch)}`);
   });
 
+  it("UI-10: a tile with no cover shows its kit's thumbnail; starter tiles too; the letter only with neither", async () => {
+    const list = vi.fn(async () => ({ games: [{ ...game("cav", "Cave Run"), kit: "platformer" }, { ...game("cov", "Has Cover"), kit: "arena", coverUrl: "/covers/cov.jpg" }, game("odd", "No Kit")], total: 3, genres: [] }));
+    home(partyApi(), { list });
+    const strip = within(screen.getByTestId("played-strip"));
+    const img = (name: RegExp) => strip.getByRole("link", { name }).querySelector("img")?.getAttribute("src");
+    expect(await strip.findByRole("link", { name: /^Cave Run/ })).toBeInTheDocument();
+    expect(img(/^Cave Run/)).toBe("/landing/kit-platformer.jpg");
+    expect(img(/^Has Cover/)).toBe("/covers/cov.jpg");
+    expect(img(/^No Kit/)).toBeUndefined();
+    expect(strip.getByRole("link", { name: /^No Kit/ }).querySelector(".game-tile-letter")).not.toBeNull();
+  });
+
+  it("UI-10: on a new server the starter tiles show kit thumbnails, not big letters", async () => {
+    home(partyApi(), { list: vi.fn(async () => ({ games: [], total: 0, genres: [] })) });
+    const strip = within(screen.getByTestId("played-strip"));
+    const starters = await strip.findAllByTestId("starter-tile");
+    expect(starters).toHaveLength(3);
+    for (const s of starters) {
+      expect(s.querySelector("img")?.getAttribute("src")).toMatch(/^\/landing\/kit-/);
+      expect(s.querySelector(".game-tile-letter")).toBeNull();
+    }
+  });
+
   it("UI-6: the prompt's pitch goes into the start sheet and the new seat (the lobby sends it to the buddy)", async () => {
     const api = partyApi();
     home(api);

@@ -105,6 +105,31 @@ describe("BuildLanes", () => {
     expect(screen.getByTestId("build-lanes")).toHaveClass("show-preview");
   });
 
+  it("UI-10: once built with every lane Ready, the lanes fold to one line that opens again", async () => {
+    const { board } = building();
+    board.tasks = board.tasks.map((t) => ({ ...t, status: "done" as const, gate: { build: "pass", playtest: "pass", reviewer: "pass" } }));
+    const { rerender } = render(<BuildLanes board={board} session={{ stage: "building", build: { status: "running" } }} />);
+    expect(screen.getAllByTestId("lane-card")).toHaveLength(3);
+    rerender(<BuildLanes board={board} session={{ stage: "built", build: { status: "done", playUrl: "/play/glow/" } }} />);
+    const lanes = screen.getByTestId("build-lanes");
+    expect(lanes).toHaveClass("is-folded");
+    expect(within(lanes).getByText("3 of 3 lanes ready")).toBeInTheDocument();
+    expect(screen.queryAllByTestId("lane-card")).toHaveLength(0);
+    expect(screen.queryByTestId("build-preview")).toBeNull();
+    const toggle = screen.getByTestId("build-lanes-toggle");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getAllByTestId("lane-card")).toHaveLength(3);
+  });
+
+  it("UI-10: a built game with a lane still not Ready keeps the lanes open", () => {
+    const { board } = building();
+    render(<BuildLanes board={board} session={{ stage: "built", build: { status: "done" } }} />);
+    expect(screen.getByTestId("build-lanes")).not.toHaveClass("is-folded");
+    expect(screen.getAllByTestId("lane-card")).toHaveLength(3);
+  });
+
   it("appears on the Stage while the studio builds", () => {
     const { board, session } = building();
     renderParty({ board, view: { session } });

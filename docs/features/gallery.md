@@ -47,6 +47,10 @@ macOS unsigned; T-45, [Steam and desktop builds](steam.md)) and Report.
 ## Limits
 
 - Publishing needs an account. No comments or ratings beyond playtest fun.
+- UI-10: a tile with no cover yet shows its kit's thumbnail (`kitThumb` in
+  `components/home/kits.ts`, the same art as the landing's kit chips); the
+  landing's starter tiles ("Played by friends" on a new server) do too. The big
+  letter on a gradient stays only for a game with neither a cover nor a kit.
 - Shelves come from one page of the list (24 games); "friends" are only
   people you shared a party with while signed in.
 

@@ -18,6 +18,10 @@
 /* Build view: Kanban + preview */
 .build-view { container-type: inline-size; }
 .build-count { margin-top: 0; }
+/* UI-10: the built lanes fold to one line with Show lanes. */
+.build-fold-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.build-fold-row .build-count { margin: 0; }
+.build-view.is-folded { padding-block: 4px; }
 .build-tabs { display: flex; gap: var(--s2); margin-bottom: var(--s3); }
 .build-tabs [role="tab"] { flex: 1; background: var(--raised); color: var(--ink); border: 1px solid var(--line); border-radius: var(--r-pill); font-weight: 700; }
 .build-tabs [role="tab"][aria-selected="true"] { background: var(--brand-fill, #6B4EF0); color: #fff; border-color: transparent; }

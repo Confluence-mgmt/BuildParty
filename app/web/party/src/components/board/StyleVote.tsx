@@ -108,6 +108,23 @@ export function StyleVote({ board, me, session, send }: { board: BoardState; me?
   );
 }
 
+/** "Mike", "Mike and Ana", "Mike, Ana and Raj". */
+function names(list: string[]): string {
+  return list.length < 2 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`;
+}
+
+/**
+ * UI-10: the reveal's short aside. A timeout names who didn't vote (the
+ * answer's `defaulted`, UI-10) instead of a warning-like "anyone who didn't
+ * vote" line; an older server that sends no names gets no aside.
+ */
+export function revealAside(a: NonNullable<Session["answers"]>[number], board: BoardState): string | undefined {
+  if (a.how === "lock") return "The host locked it in.";
+  if (a.how !== "timeout") return undefined;
+  const who = (a.defaulted ?? []).map((id) => board.members.find((m) => m.id === id)?.name).filter((n): n is string => !!n);
+  return who.length ? `${names(who)} didn't vote, so they took the recommended look.` : undefined;
+}
+
 /**
  * The style vote's reveal, once it settled: each look with its count as
  * dots, the winner crowned. Shown on the Board while the party realizes.
@@ -118,13 +135,13 @@ export function StyleReveal({ board, session }: { board: BoardState; session?: S
   if (!a || board.party.phase !== "realize" || session?.question?.step === "artStyle") return null;
   const opts = session?.styleOptions ?? [];
   const counts = a.counts ?? {};
-  const how = a.how === "lock" ? "Locked by the host" : a.how === "timeout" ? "Votes are in (anyone who didn't vote took the recommended look)" : "Everyone voted";
+  const aside = revealAside(a, board);
   const rows = opts.length ? opts : [{ id: a.value ?? "", label: a.label }];
   return (
     <section className="section style-reveal" aria-labelledby={id} data-testid="style-reveal">
       <h2 id={id}>The look</h2>
       <p className="vote-result" role="status">
-        <span className="vote-result-how">{how}.</span> {a.label} wins!
+        {a.label} wins!{aside && <span className="vote-result-how"> ({aside})</span>}
       </p>
       <ul className="style-cards revealed">
         {rows.map((o) => {

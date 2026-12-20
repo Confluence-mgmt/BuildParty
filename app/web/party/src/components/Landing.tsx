@@ -12,7 +12,7 @@ import { JoinByCode } from "./lobby/JoinByCode";
 import { ErrorPage } from "./ErrorPage";
 import { GameTile } from "./ui";
 import { HeroClip } from "./home/HeroClip";
-import { KIT_CHIPS } from "./home/kits";
+import { KIT_CHIPS, kitThumb } from "./home/kits";
 import { toTile } from "./home/tiles";
 import "./home/home.css";
 
@@ -25,10 +25,10 @@ export const PROMPT = "What should we make tonight?";
 export const PITCH_MAX = 280;
 
 /** Shown when the gallery has fewer than 3 public games (a new server) or can't be reached. */
-export const STARTER_EXAMPLES: Pick<GameCard, "slug" | "title" | "pitch" | "genre">[] = [
-  { slug: "", title: "Glow Caves", pitch: "Light up a cave together; the dark creeps back if you split up.", genre: "Co-op platformer" },
-  { slug: "", title: "Robot Swarm", pitch: "Hold off waves of robots with friends, one upgrade each per round.", genre: "Arena" },
-  { slug: "", title: "Crate Doors", pitch: "Push crates onto plates to open doors, but only together.", genre: "Puzzle" },
+export const STARTER_EXAMPLES: Pick<GameCard, "slug" | "title" | "pitch" | "genre" | "kit">[] = [
+  { slug: "", title: "Glow Caves", pitch: "Light up a cave together; the dark creeps back if you split up.", genre: "Co-op platformer", kit: "platformer" },
+  { slug: "", title: "Robot Swarm", pitch: "Hold off waves of robots with friends, one upgrade each per round.", genre: "Arena", kit: "arena" },
+  { slug: "", title: "Crate Doors", pitch: "Push crates onto plates to open doors, but only together.", genre: "Puzzle", kit: "puzzle" },
 ];
 
 /**
@@ -238,7 +238,7 @@ function PlayedByFriends({ gallery }: { gallery?: Pick<GalleryApi, "list"> }) {
         ))}
         {starters.map((g) => (
           <li key={`starter-${g.title}`} data-testid="starter-tile">
-            <GameTile title={g.title} href={`/?pitch=${encodeURIComponent(g.pitch)}`} />
+            <GameTile title={g.title} href={`/?pitch=${encodeURIComponent(g.pitch)}`} cover={kitThumb(g.kit)} />
             <p className="starter-pitch">{g.pitch}</p>
           </li>
         ))}

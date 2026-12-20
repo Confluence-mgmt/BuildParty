@@ -202,6 +202,12 @@ test("UI-7 journey: landing to the gallery game page, three people, UX lint on e
   await expect(mike.page.locator("h1").first()).toBeVisible();
   await expect(ana.page.getByTestId("join-by-code")).toBeVisible();
   await mike.page.waitForLoadState("networkidle");
+  // UI-10: "Played by friends" tiles with no cover show their kit's thumbnail, not a big letter on grey.
+  for (const p of [mike, ana]) {
+    const strip = p.page.getByTestId("played-strip");
+    await expect(strip.locator(".game-tile-art img")).toHaveCount(3);
+    await expect(strip.locator(".game-tile-letter")).toHaveCount(0);
+  }
   await step("landing", "Landing", "Mike opens BuildParty; Ana has the same page on her phone, with the room-code field.", [mike, ana]);
 
   // 2. Mike starts a party: the lobby with the room code, QR and open seats.
@@ -272,7 +278,11 @@ test("UI-7 journey: landing to the gallery game page, three people, UX lint on e
   await expect(mike.page.getByTestId("style-vote")).toContainText("2 of 3 done");
   await step("style-vote", "Style vote", "Three style frames, one hidden pick each, or \"Describe your own\".", [mike, ana], '[data-testid="style-vote"]');
   await mike.page.getByTestId("style-vote").getByTestId("vote-reveal").click();
-  for (const p of [mike, ana]) await expect(p.page.getByTestId("style-reveal")).toContainText("wins!");
+  // UI-10: the reveal names who didn't vote (Mike) instead of "Votes are in (anyone who didn't vote…)".
+  for (const p of [mike, ana]) {
+    await expect(p.page.getByTestId("style-reveal").getByRole("status")).toHaveText(/^.+ wins! \(Mike didn't vote, so they took the recommended look\.\)$/);
+    await expect(p.page.getByTestId("style-reveal")).not.toContainText("Votes are in");
+  }
   await step("style-reveal", "Style reveal", "The winning look is crowned for everyone; it becomes the style bible.", [mike, ana], '[data-testid="style-reveal"]');
 
   // 7. The plan: lanes in owner colours, an ETA, the ready-check. Everyone taps I'm in; Mike locks it in.
@@ -319,6 +329,14 @@ test("UI-7 journey: landing to the gallery game page, three people, UX lint on e
   await expect(mike.page.getByTestId("publish-game")).toHaveAttribute("href", "/me/publish?game=glow");
   await expect(ana.page.getByTestId("publish-game")).toHaveCount(0);
   await expect(mike.page.getByTestId("start-phase")).toHaveCount(0);
+  // UI-10: the finished lanes fold to one line under the game, so the phone reaches the save points without scrolling past them.
+  for (const p of [mike, ana]) {
+    await expect(p.page.getByTestId("build-lanes")).toHaveClass(/is-folded/);
+    await expect(p.page.getByTestId("build-lanes")).toContainText("3 of 3 lanes ready");
+    await expect(p.page.getByTestId("build-lanes").getByTestId("lane-card")).toHaveCount(0);
+  }
+  const folded = await ana.page.getByTestId("build-lanes").boundingBox();
+  expect(folded!.height, "folded lanes on Ana's phone").toBeLessThan(160);
   await step("play-stage", "Game is the Stage", "Built: a big Play button, and save points underneath with who made each change.", [mike, ana], '[data-testid="play-stage"]');
   await mike.page.getByTestId("playtest-start").click();
   await expect(ana.page.getByTestId("play-big")).toHaveText(/Play version 3/);

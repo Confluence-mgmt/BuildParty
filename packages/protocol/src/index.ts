@@ -595,6 +595,7 @@ export const Session = z
           how: z.enum(["votes", "lock", "timeout"]),
           value: z.string().max(200).optional().describe("UI-3: the winning option id (or own words)"),
           counts: z.record(z.string().max(200), z.number().int().nonnegative()).optional().describe("UI-3: votes per option, for the reveal"),
+          defaulted: z.array(Id).max(6).optional().describe("UI-10: who didn't vote in time and took the recommended answer, for the reveal"),
         }),
       )
       .max(12)
