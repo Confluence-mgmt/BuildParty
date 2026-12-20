@@ -4299,6 +4299,19 @@ restart and "a friend reached the dying build", never seen on CI), remix-e2e
   board is missing. The diagnostic prints the shell class, which tells these
   apart. No code change without that evidence; T-97's publish fix may have
   removed the cause.
+- Dec 20 follow-up (T-96 thread, $0): the mock party room's `onDrop` and
+  `onLeave` threw "reading 'memberId'" for a refused join (bad token, full
+  party), because Colyseus calls both for a client that never got a seat;
+  the `onLeave` throw also skipped Colyseus's seat cleanup and client-count
+  decrement.
+  Fixed in `app/web/mock/server.ts` (`seatOf`), with a unit test in
+  `tests/unit/mock.test.ts`: a refused join logs no handler error, and the
+  others stay online. This error comes from the unit suite, not the
+  browser tests, so it does not explain the `votes.spec.ts` "0 of 2 done"
+  failure on PR 147 (job 156196369583; it passed on re-run and 20 of 20
+  locally under CPU load). That test now checks that no member shows
+  offline on the host's screen before the vote opens, so a repeat fails
+  there, before the vote, with the offline members' names in the error.
 
 <!-- docs/progress/T-98.md -->
 

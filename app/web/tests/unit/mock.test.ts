@@ -117,6 +117,30 @@ describe("client network layer against the mock server", () => {
     m.link.leave();
   });
 
+  it("a refused join leaves the room's drop and leave handlers clean, and the others stay online", async () => {
+    // The refused client never got a seat (no memberId). Colyseus still calls
+    // onDrop and then onLeave for it; those must not throw "reading 'memberId'".
+    const res = await fetch(`${mock.url}/parties`, { method: "POST", body: JSON.stringify({ hostName: "Mike" }) });
+    const party = (await res.json()) as { partyId: string; hostToken: string; inviteToken: string };
+    const host = await member({ partyId: party.partyId, name: "Mike", hostToken: party.hostToken });
+    const ana = await member({ partyId: party.partyId, name: "Ana", inviteToken: party.inviteToken });
+    await until(() => host.box.view.board?.members.length === 2);
+    const errors: string[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => void errors.push(a.map(String).join(" ")));
+    try {
+      await expect(member({ partyId: party.partyId, name: "Eve", memberToken: "forgotten" })).rejects.toThrow();
+      await new Promise((r) => setTimeout(r, 200));
+    } finally {
+      spy.mockRestore();
+    }
+    expect(errors.filter((e) => /memberId|onDrop|onLeave/.test(e))).toEqual([]);
+    expect(host.box.view.board?.members.map((m) => [m.name, m.connected])).toEqual([
+      ["Mike", true],
+      ["Ana", true],
+    ]);
+    for (const m of [host, ana]) m.link.leave();
+  });
+
   it("refuses a join without a valid token", async () => {
     const res = await fetch(`${mock.url}/parties`, { method: "POST", body: JSON.stringify({ hostName: "Mike" }) });
     const party = (await res.json()) as { partyId: string };

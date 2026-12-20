@@ -116,7 +116,11 @@ export class MockPartyRoom extends Room {
   }
 
   async onDrop(client: Client) {
-    this.connection(this.memberOf(client));
+    // A refused join (bad token, full party) never got a seat: Colyseus still
+    // calls onDrop and onLeave for it, and there is no member to update.
+    const memberId = this.seatOf(client);
+    if (!memberId) return;
+    this.connection(memberId);
     try {
       await this.allowReconnection(client, 60);
     } catch {
@@ -131,7 +135,8 @@ export class MockPartyRoom extends Room {
   }
 
   onLeave(client: Client) {
-    this.connection(this.memberOf(client), client);
+    const memberId = this.seatOf(client);
+    if (memberId) this.connection(memberId, client);
   }
 
   welcome(client: Client, memberId: string) {
@@ -141,6 +146,11 @@ export class MockPartyRoom extends Room {
       this.memberTokens.set(memberToken, memberId);
     }
     client.send("welcome", { v, type: "welcome", partyId: this.roomId, memberId, memberToken, maxMembers: MAX_MEMBERS });
+  }
+
+  /** The client's member id, or undefined for a client whose join was refused. */
+  seatOf(client: Client): string | undefined {
+    return (client.userData as Seat | undefined)?.memberId;
   }
 
   memberOf(client: Client): string {
