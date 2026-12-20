@@ -62,6 +62,11 @@
   `server/agents/producer/src/producer.ts`; the last task drops at the size
   limit). Found in a live-model party run: kit, mechanic, mechanic, and the
   first version never came. The Producer prompt says the same.
+  The Core loop task writes no plan contract (`levelTask` in
+  `server/app/src/realtask.ts`, harness `noContract`): it builds the level,
+  and blind contracts for it fixed positions the worker had yet to choose
+  and refused every attempt in three live runs. Its playtest and reviewer
+  gates stay.
 
 ## How to test it
 

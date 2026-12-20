@@ -67,6 +67,8 @@ export interface HarnessOptions {
    * worker never sees it; the gates replay it on every attempt.
    */
   contract?: unknown;
+  /** T-96: write no contract for this task (the party's level-building Core loop task: its layout is the worker's to choose). */
+  noContract?: boolean;
   /** The request the contract writer sees (default `task`): the player's words, without the worker's instructions. */
   contractTask?: string;
   /**
@@ -214,7 +216,7 @@ export async function runHarness(opts: HarnessOptions, deps: HarnessDeps): Promi
 
     // T-95: the plan's contract, written now (before any worker) unless the caller gave one.
     let contract: unknown = opts.contract;
-    if (contract === undefined && deps.contracts && deps.gates) {
+    if (contract === undefined && !opts.noContract && deps.contracts && deps.gates) {
       const scratch = join(workRoot, "contract");
       try {
         mkdirSync(scratch, { recursive: true });
