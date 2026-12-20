@@ -77,7 +77,11 @@ checks on it must not depend on guesses:
   "1.5x faster" means a window around 1.5x the measured base (about +-12%):
   one check for the lower and one for the upper bound, so 1.2x and 2x both
   fail. Without a number ("much faster", "clearly higher"), require a clear
-  margin over the measured base (at least 1.3x) and a sane upper bound.
+  margin over the measured base (at least 1.3x) and an upper bound no
+  tighter than 3x the base: the friend asked for more, not for an amount
+  (T-96: "make the enemies faster" was turned down at 255 px/s against a
+  ceiling of 135). Read a speed as a mean over a window, not one frame's
+  maximum: a hit, a knockback or a spawn burst spikes the maximum.
 - **Check the whole ask.** Each acceptance line becomes at least one check.
   "The HUD shows it" means a `text` check on the shown label, not only the
   variable. "Still works", "keeps", "goes back to normal" mean a check that
