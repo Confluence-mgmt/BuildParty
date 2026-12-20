@@ -4233,6 +4233,9 @@ does not have, so this checks that the fixes broke nothing, not the new bar.
 ### Next
 
 1. Run the 10 measured runs; fix only what they show.
+2. Credit plan (Dec 20, paid runs stopped): the ranked list of what to run
+   when Mike adds credit, with cost and the number each moves, is in the
+   task file, "What to run when credit arrives".
 
 <!-- docs/progress/T-97.md -->
 
@@ -4286,6 +4289,16 @@ restart and "a friend reached the dying build", never seen on CI), remix-e2e
 
 - If the phone tab failure comes back, its message now says what Gus's page
   showed; fix from that.
+- Dec 20 check (T-96 thread, $0): 10 remix-e2e jobs completed on `ci` since
+  T-97 merged (03:38 UTC), 0 failed, so the new message has never fired and
+  there is no new log. The last failure (job 156024434017, 01:36 UTC, before
+  T-97) found no `tab-stage` on Gus's phone page right after his world step.
+  Reading the shell, three phone states render without the bottom tabs: the
+  play view (`PartyShell` with `playing` set, only "Back to party" and
+  "Buddy"), the tablet layout, and the "Joining the party…" screen while the
+  board is missing. The diagnostic prints the shell class, which tells these
+  apart. No code change without that evidence; T-97's publish fix may have
+  removed the cause.
 
 <!-- docs/progress/UI-1.md -->
 
