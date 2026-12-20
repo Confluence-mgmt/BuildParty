@@ -163,11 +163,17 @@ function BoardCard({ board, card, me, send }: { board: BoardState; card: Card; m
                 className={mine === 1 ? "pick picked" : "pick secondary"}
                 data-testid="vote-up"
                 aria-pressed={mine === 1}
-                aria-label={`Pick ${card.title}`}
+                aria-label={`${mine === 1 ? "Picked" : "Pick"} ${card.title}`}
                 disabled={!canPick}
                 onClick={() => pick(mine !== 1)}
               >
-                {mine === 1 ? "Picked ✓" : "Pick"}
+                {mine === 1 ? (
+                  <>
+                    Picked <span aria-hidden="true">✓</span>
+                  </>
+                ) : (
+                  "Pick"
+                )}
               </button>
               <span className="pick-hint">{locked ? "You're done" : "Hidden until the reveal"}</span>
             </div>

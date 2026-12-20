@@ -70,7 +70,7 @@ describe("UI-3 vote session", () => {
     b.cards.find((c) => c.id === "glow")!.votes = { raj: 1 };
     const { send, unmount } = renderParty({ board: b, me: "raj" });
     const glow = screen.getByRole("article", { name: "Glow garden" });
-    const pick = within(glow).getByRole("button", { name: "Pick Glow garden" });
+    const pick = within(glow).getByRole("button", { name: "Picked Glow garden" });
     expect(pick).toHaveAttribute("aria-pressed", "true");
     expect(pick).toHaveTextContent("Picked ✓");
     expect(within(screen.getByRole("article", { name: "Robot swarm" })).getByRole("button", { name: "Pick Robot swarm" })).toBeDisabled();
@@ -80,7 +80,7 @@ describe("UI-3 vote session", () => {
     b.vote!.locked = ["raj"];
     b.vote!.done = ["ana", "raj"];
     renderParty({ board: b, me: "raj" });
-    expect(within(screen.getByRole("article", { name: "Glow garden" })).getByRole("button", { name: "Pick Glow garden" })).toBeDisabled();
+    expect(within(screen.getByRole("article", { name: "Glow garden" })).getByRole("button", { name: "Picked Glow garden" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "I'm done" })).toBeDisabled();
     expect(screen.getByText(/Your picks are in/)).toBeInTheDocument();
   });

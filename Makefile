@@ -508,6 +508,21 @@ m5-e2e: app-test-deps
 	cd app/web && VITE_PARTY_SERVER= npx vite build >/dev/null
 	g=$$(scripts/ci/install-godot.sh --desktop-templates) && test -n "$$g" && cd app/web && GODOT="$$g" npx playwright test -c playwright.m5.config.ts --trace off
 
+# UI-7 (M6 done): the whole UX journey for a person to watch, $0. The journey
+# test (app/web/tests/e2e/journey.spec.ts, also part of web-test) on the mock
+# party server: three friends (desktop, phone, laptop) from the landing page to
+# the gallery game page, the UX lint (axe, 48 px taps, 360 px) on every screen.
+# Writes one screenshot per step (390x844 phone, 1440x900 desktop), sheet.png,
+# steps.json and journey.mp4 (side by side, needs ffmpeg) to JOURNEY_DIR.
+JOURNEY_DIR ?= $(CURDIR)/app/web/test-results/journey
+.PHONY: ui-journey
+ui-journey:
+	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
+	test -d app/web/node_modules || (cd app/web && npm ci --no-audit --no-fund --loglevel=error)
+	rm -rf "$(JOURNEY_DIR)"
+	cd app/web && BP_JOURNEY_DIR="$(JOURNEY_DIR)" npx playwright test tests/e2e/journey.spec.ts --trace off
+	scripts/ui/journey-video.sh "$(JOURNEY_DIR)"
+
 # Run the party server locally on :2567 (SQLite in server/app/data/).
 .PHONY: app
 app:
