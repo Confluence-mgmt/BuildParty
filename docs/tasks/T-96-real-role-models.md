@@ -41,11 +41,10 @@ test patch floor after a restart), and one (call-out checks beyond the ask)
 has a held prompt fix. The flag and the fixes merge; reaching the bar
 on the platformer moves to the next task.
 
-
 ## What to run when credit arrives (Dec 20, paid runs stopped at ~$277)
 
 Paid runs stop until Mike adds credit. Ranked by the number each one moves.
-Costs are from the measured runs: a strict party run costs $1.8 to $3.3
+Costs are from the measured runs: a strict party run costs $1.6 to $3.4
 ($2.5 on average, about $0.36 of it role models); killed workers are not
 metered, so add about 10%.
 
