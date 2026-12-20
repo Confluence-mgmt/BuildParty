@@ -64,6 +64,13 @@ for Roblox in M5. Task: [T-38](../tasks/T-38-roblox-group-flow.md), decision
   works, the host's Publish to Roblox is refused without keys and publishes the
   built place with them (stand-in publisher); plus the export zip test and
   `roblox-workers.test.ts` (real deps use non-visual gates and the Roblox role).
+- `server/app/tests/remix-roblox.test.ts` (in `make test`, no Roblox tools):
+  a remix of a published Roblox game keeps Roblox and its kit through the
+  real Director and realize. The kept engine comes from the original's
+  published version (`remixKeep()` in `agents.ts`), because the Director
+  rewrites the remix's own `plan.json` first (debug log D-011, found by T-46).
+- The M5 e2e (`make m5-e2e`) drives the pick, the gallery's engine tag and
+  the remix in the browser ([M5 end to end](m5-e2e.md)).
 - Unit tests: `server/flow/tests/roblox.test.ts`,
   `server/agents/producer/tests/roblox.test.ts`,
   `packages/board/tests/skipped-gate.test.ts`,

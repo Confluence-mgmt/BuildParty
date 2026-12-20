@@ -11,8 +11,8 @@ import { REPO_ROOT } from "./policy.ts";
 
 export const sha256 = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
 
-/** Folders whose files are known-safe when a game holds an exact copy (our kits and vendored templates). */
-export const KNOWN_ROOTS = ["games/_kits", "games/_shared", "vendor"];
+/** Folders whose files are known-safe when a game holds an exact copy (our Godot and Roblox kits, vendored templates). */
+export const KNOWN_ROOTS = ["games/_kits", "games/_roblox", "games/_shared", "vendor"];
 
 let kitCache: Set<string> | undefined;
 /** SHA-256 of every file under the kit folders (computed once). */

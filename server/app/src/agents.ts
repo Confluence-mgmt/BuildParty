@@ -56,6 +56,7 @@ import { ClaudeModel } from "../../flow/src/model.ts";
 import { godotEngine } from "../../engines/godot/adapter.ts";
 import type { FlowModel } from "../../flow/src/model.ts";
 import type { GameStore } from "../../gamestore/src/index.ts";
+import { engineOf } from "../../gallery/src/recipe.ts";
 import { remixBase } from "../../remix/src/index.ts";
 import type { BuddyGateway, BuddyGatewayFactory, CalloutResult, PartyLink } from "./buddy.ts";
 import { calloutDir } from "./callouts.ts";
@@ -73,10 +74,43 @@ import { PAUSED_CODE, PAUSED_TEXT, pausedRunner, realHarnessRunner, workersMode,
 /** T-38: the kit a Roblox game's plan.json names (a remix keeps it). */
 function keptKit(gameDir: string): { kit?: string } {
   try {
-    const slug = JSON.parse(readFileSync(join(gameDir, ".buildparty/plan.json"), "utf8"))?.kit?.slug;
-    return typeof slug === "string" && /^[a-z][a-z0-9-]*$/.test(slug) ? { kit: slug } : {};
+    return kitOfPlan(JSON.parse(readFileSync(join(gameDir, ".buildparty/plan.json"), "utf8")));
   } catch {
     return {};
+  }
+}
+
+function kitOfPlan(plan: unknown): { kit?: string } {
+  const slug = (plan as { kit?: { slug?: unknown } } | undefined)?.kit?.slug;
+  return typeof slug === "string" && /^[a-z][a-z0-9-]*$/.test(slug) ? { kit: slug } : {};
+}
+
+/**
+ * T-38: what a remix keeps from its original: Roblox and the kit, read from
+ * the original's remixed (published) version. Not from the remix's own folder:
+ * the Director writes the remix's GameSoul.md and plan.json when the group
+ * picks the base card, before realize starts (found by the M5 e2e, T-46).
+ */
+export function remixKeep(games: GameStore | undefined, slug: string): { engine: "roblox"; kit?: string } | undefined {
+  try {
+    const from = games?.meta(slug).remixOf;
+    if (!games || !from) return undefined;
+    const text = (f: string) => {
+      try {
+        return games.read(from.gameId, f, from.version).toString("utf8");
+      } catch {
+        return undefined;
+      }
+    };
+    let plan: unknown;
+    try {
+      plan = JSON.parse(text(".buildparty/plan.json") ?? "null");
+    } catch {
+      plan = undefined;
+    }
+    return engineOf(text(".buildparty/GameSoul.md"), (plan ?? undefined) as { engine?: unknown } | undefined) === "roblox" ? { engine: "roblox", ...kitOfPlan(plan) } : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -942,7 +976,7 @@ export class PartyAgents implements BuddyGateway {
       frames,
       timeoutMs: config.waits.questionMs,
       // T-38: a remix of a Roblox game stays a Roblox game (its folder is already the Rojo project).
-      ...(isRobloxGame(result.gameDir) ? { keep: { engine: "roblox" as const, ...keptKit(result.gameDir) } } : {}),
+      ...((keep) => (keep ? { keep } : {}))(remixKeep(this.deps.gameStore, result.slug) ?? (isRobloxGame(result.gameDir) ? { engine: "roblox" as const, ...keptKit(result.gameDir) } : undefined)),
       harness: {
         runner: this.harness, outDir: join(config.gamesDir, "..", "builds", result.slug),
         record: (taskId, r) => this.boardRecord(taskId, r), onPaused: () => this.sayPaused(),
