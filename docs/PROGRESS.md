@@ -4311,6 +4311,7 @@ restart and "a friend reached the dying build", never seen on CI), remix-e2e
 
 | Run | Scenario | Kit | Result | Product steps all passed | Min | Workers $ | Roles $ | Notes |
 |---|---|---|---|---|---|---|---|---|
+| void | s5 | platformer | not counted | - | 2.7 | $0.00 | $0.14 | the test still used the Board selectors from before UI-3 (merged cards are no longer `article.card-merged`); fixed to the party e2e selectors, dry s5 and s7 pass. Re-run 1 repeats s5 |
 
 <!-- docs/progress/UI-1.md -->
 

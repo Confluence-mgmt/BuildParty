@@ -1019,10 +1019,10 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
       await ana.page.getByTestId("start-phase").click();
       for (const [i, p] of all.entries()) await pitch(p, run.pitches[i]!);
       await expect(ana.page.getByTestId("phase-banner")).toContainText("Vote for the game", { timeout: 60_000 });
-      const mergedId = await ana.page.locator("article.card-merged").first().getAttribute("data-card-id");
+      const mergedId = await ana.page.locator('[data-testid="card"][data-kind="merged"]').first().getAttribute("data-card-id");
       for (const p of all) {
         await tab(p, "Board");
-        await p.page.locator(`article[data-card-id="${mergedId}"]`).getByRole("button", { name: /^Vote up / }).click();
+        await p.page.locator(`[data-card-id="${mergedId}"]`).getByTestId("vote-up").click();
       }
       for (const p of all) await expect(p.page.getByTestId("phase-banner")).toContainText("Realize together", { timeout: 60_000 });
       for (let i = 0; i < 12; i++) {
