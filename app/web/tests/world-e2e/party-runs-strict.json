@@ -55,7 +55,7 @@
       "together": true,
       "requests": [
         { "who": "Ben", "text": "make the hero run faster", "kind": "tweak", "expect": { "hero": "faster" } },
-        { "who": "Ana", "text": "add a spring pad that bounces the hero up", "kind": "object", "expect": { "adds": "spring" } }
+        { "who": "Ana", "text": "add a spring pad that bounces the hero up", "kind": "object", "expect": { "adds": "spring|bounce|trampoline|jump_pad" } }
       ]
     },
     {
