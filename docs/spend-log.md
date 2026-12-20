@@ -90,10 +90,11 @@ Mike's line: **$300 total** of Anthropic API credits for live testing (raised fr
 | 2026-12-20 | world (T-96 platformer check run 2, run 50598602945, 2683fc1) | T-96 | 2.02 | FAIL (platformer): reviewer refused a jump change over an invented call-out check (workers $1.65, roles $0.37) |
 | 2026-12-20 | world (T-96 platformer check run 3, run 50600503901, 1e22586) | T-96 | 3.19 | FAIL (platformer): key-door request passed gates, sent back to redo after a plan task changed the same files; test gave up waiting at 5 min (workers $2.83, roles $0.36; redo unmetered) |
 | 2026-12-20 | world (T-96 platformer check run 4, run 50603051937, c8c2e21) | T-96 | 2.56 | FAIL (platformer): spring-pad request redone after a plan task changed the level file; run-faster request queued behind it past the 13-min wait (workers $2.20, roles $0.36; killed worker unmetered) |
+| 2026-12-20 | world (T-96 platformer check run 5, run 50605806725, 7368ba9) | T-96 | 3.26 | FAIL (platformer, test bug): walk-slower live in every world but the test patch floor ignored an earlier restart (workers $2.91, roles $0.35) |
 
-**Total metered: $244.88** over 81 paid runs (from [PROGRESS.md](PROGRESS.md),
+**Total metered: $248.14** over 82 paid runs (from [PROGRESS.md](PROGRESS.md),
 T-08b notes), plus about $16.50 unmetered or estimated. Treat cumulative spend as about
-**$261** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
+**$265** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
 
 Paid studio batches are **paused** (coordinator, 23:00 UTC Dec 17): resume
 only after T-54b (worker eyes) and T-54c (code-first reviewer) merge, and

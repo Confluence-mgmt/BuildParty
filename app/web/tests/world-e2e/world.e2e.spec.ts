@@ -1114,7 +1114,11 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
       const refusal = log.map((l) => merged.exec(l)).find((m) => m?.[1]);
       if (refusal) throw new Error(`"${r.text}" passed its gates but the merge queue refused it: ${refusal[1]!.slice(0, 300)}`);
       // T-96: a change that took the restart path puts the world on a new base with no patches: the same base as the server proves it is in.
-      const restarted = serverProbe()?.version.base !== (base0 ?? startBase); // the base when this request was asked
+      // A restart earlier in the run (an earlier request's) also resets the patch count, so the run-start floor
+      // only holds while the world is still on its starting base (platformer check run 5: the request after a
+      // restart waited for 2 patches on a base that had 1, with every world identical to the server).
+      const srvBase = serverProbe()?.version.base;
+      const restarted = srvBase !== (base0 ?? startBase) || srvBase !== startBase; // since this ask, or since the run began
       const atMerge = restarted ? (serverProbe()?.version.patches ?? []).length : Math.max(patchesAtLeast(), (serverProbe()?.version.patches ?? []).length);
       const seen = await everyone(players, `"${r.text}" live in every world`, (v) => samePatches(v, atMerge), LIVE ? 5 * 60_000 : 120_000);
       out.liveMs = Math.max(...Object.values(seen)) - at;

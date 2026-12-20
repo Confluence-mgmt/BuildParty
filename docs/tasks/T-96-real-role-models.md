@@ -27,6 +27,20 @@ real models, so the bar has not been measured on the product they use.
    $290.
 4. Change prompts or role code only for failures the runs show.
 
+## Result (Dec 20, re-scoped)
+
+The 7 of 10 bar was not met. The bar was tightened mid-task (coordinator
+Dec 19 21:10: each request must measurably change what it asked for, the
+pitch must be kept, each friend must move and score), so the measures are:
+strict series 1 (fixes between runs) 1 of 10; clean series 2 5 of 10
+(arena 4 of 5, platformer 1 of 5); platformer check of the fixes 1 of 5.
+Headline on the final bar: 6 of 15 clean strict runs (40%), arena 4 of 5,
+platformer 2 of 10. Every failure's cause and fix is in docs/progress/T-96.md;
+three of the last four failures are fixed at $0 (redo after a plan task,
+test patch floor after a restart), and one (call-out checks beyond the ask)
+has a held prompt fix. The flag and the fixes merge; reaching the bar
+on the platformer moves to the next task.
+
 ## Out of scope
 
 Open-world runs (runner capacity), flaky gamehost/worlds tests (next task).
