@@ -651,8 +651,8 @@ test("T-94: a friend's call-out that clashes with the plan's own task is redone 
 });
 
 test("T-96: a call-out whose files a plan task changed elsewhere merges on top (three-way, gated again), no redo", async () => {
-  // Platformer check runs 3 and 7: a plan task changed the level file live, the friend's change touched other
-  // lines of it, and the queue sent the change back for a whole new worker run (5-8 min). Separate lines merge.
+  // Platformer check runs 3 and 4: a plan task changed the level file live, the friend's change touched other
+  // lines of it, and the queue sent the change back for a whole new worker run (4-6 min). Separate lines merge.
   const r = rig({ party: leader("cy") });
   try {
     assert.equal((await r.first()).status, "merged");
@@ -695,7 +695,7 @@ test("T-96: merge on top only for plan-vs-friend files on separate lines; overla
     const hearts = PLAYER.replace("HEARTS := 3", "HEARTS := 5");
     const out = await r2.q.enqueue(change(r2.v0, "v0", "t-co_two", "callouts", { "scripts/coin.gd": "extends Node\nconst VALUE := 2\n\nconst BIG := true\n", "scripts/player.gd": hearts }, { ownerId: "ben", title: "Two files", kind: "callout" }));
     // Not merged on top silently: the old rules apply (here a redo, since the plan's file is met first).
-    assert.ok(out.status === "rework" || r2.director.decisions.length >= 1, JSON.stringify(out));
+    assert.equal(out.status, "rework", JSON.stringify(out));
     assert.match(read(r2.live, "scripts/player.gd"), /SPEED := 260/, "Ana's call-out is not overwritten without a decision");
   } finally {
     r2.done();

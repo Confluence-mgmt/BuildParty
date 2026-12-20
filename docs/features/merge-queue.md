@@ -18,16 +18,21 @@ then the leader or a vote decides.
    merges again during it can still fail that rerun). Only two people's asks
    go to the owners. Test:
    `server/mergequeue/tests/disagreements.test.ts` ("T-94: ...").
-   **T-96:** first the queue tries a line-based three-way merge
-   (`merge3`) of every moved file; when the two changes touch separate
-   lines it merges the friend's change on top (log line "merged on top
-   of ...") and gates the result with the queue's own re-check (the
-   engine parses what changed, as for any rebased batch); only overlapping
-   lines, binary files, or files both sides created or deleted are redone.
-   Measured cause: platformer check runs 3 and 7, where a plan task had
-   changed the level file and each redo cost a whole new worker run
-   (5-8 min) that outlasted the friend's wait. Test: "T-96: a call-out
-   whose files a plan task changed elsewhere merges on top".
+   **T-96:** when every moved file was last written by another lane's
+   change of the other kind (a plan task vs a friend's ask, either way
+   round), the queue first tries a line-based three-way merge (`merge3`)
+   of each moved file. If they all touch separate lines it merges the
+   later change on top (log line "merged on top of ...") and gates the
+   result with the queue's own re-check only (the engine parses what
+   changed, as for any rebased batch; no new playtest or reviewer run).
+   Overlapping lines, binary files, files either side created or deleted,
+   and any change with another kind of mover (same lane, friend vs friend,
+   a Board claim) keep the rules above and below unchanged. Measured
+   cause: platformer check runs 3 and 4 (docs/progress/T-96.md), where a
+   plan task had changed the level file and each redo cost a new worker
+   run (4-6 min) that outlasted the friend's wait. Tests: "T-96: a
+   call-out whose files a plan task changed elsewhere merges on top" and
+   "T-96: merge on top only for plan-vs-friend files ...".
 1. **Clean merge.** If the two changes touch the same file in separate
    places, the Director merges them and nobody is asked.
 2. **Pause.** Otherwise the waiting change stops, and so does any later
