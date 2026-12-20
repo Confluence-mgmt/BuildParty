@@ -41,7 +41,7 @@ export function resolveRole(plan: Pick<Plan, "role">, env: NodeJS.ProcessEnv = p
 
 /** The asset tools' MCP server (T-52's search, get, import), and their names as the model sees them. */
 export const ASSET_SERVER = "assets";
-export const ASSET_TOOLS = [`mcp__${ASSET_SERVER}__search`, `mcp__${ASSET_SERVER}__get`, `mcp__${ASSET_SERVER}__import`] as const;
+export const ASSET_TOOLS = [`mcp__${ASSET_SERVER}__search`, `mcp__${ASSET_SERVER}__get`, `mcp__${ASSET_SERVER}__import`, `mcp__${ASSET_SERVER}__recolour`] as const;
 
 /** Tool groups a profile can ask for in its front matter (`tools: [assets]`). */
 export const TOOL_GROUPS: Record<string, readonly string[]> = { assets: ASSET_TOOLS };
@@ -51,6 +51,8 @@ export interface WorkerAssetTools {
   search(query: string, filters?: Record<string, unknown>): Promise<unknown>;
   get(id: string): unknown;
   import(id: string, gameDir: string): Promise<{ written: string[] } & Record<string, unknown>>;
+  /** UI-8: a recoloured copy of an imported asset (deterministic, no model). */
+  recolour?(id: string, gameDir: string, swaps: { from: string; to: string }[]): Promise<{ written: string[] } & Record<string, unknown>>;
 }
 
 /**
@@ -114,6 +116,18 @@ export function assetServer(copyDir: string, open: () => Promise<WorkerAssetTool
           guarded(async (t) => {
             const r = await t.import(a.id, copyDir);
             // Absolute paths mean nothing to the worker: give res:// ones.
+            return { ...r, written: r.written.map((p) => (p.startsWith(copyDir) ? `res://${p.slice(copyDir.length).replace(/^\/+/, "")}` : p)) };
+          }),
+      ),
+      // UI-8: the party's "change these things" palette remap, done the same way every time.
+      tool(
+        "recolour",
+        "Recolour a library asset you imported: PNG sprites get a palette remap (pixels near each 'from' colour shift to its 'to' colour, shading kept), GLB/glTF models get new material base colours. Writes a copy next to the original with its licence; use the res:// path it returns.",
+        { id: z.string().min(1).max(200), swaps: z.array(z.object({ from: z.string().regex(/^#?[0-9a-fA-F]{6}$/), to: z.string().regex(/^#?[0-9a-fA-F]{6}$/) })).min(1).max(6) },
+        async (a) =>
+          guarded(async (t) => {
+            if (!t.recolour) return { ok: false, error: "recolour is not available here" };
+            const r = await t.recolour(a.id, copyDir, a.swaps);
             return { ...r, written: r.written.map((p) => (p.startsWith(copyDir) ? `res://${p.slice(copyDir.length).replace(/^\/+/, "")}` : p)) };
           }),
       ),

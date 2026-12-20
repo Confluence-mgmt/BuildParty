@@ -138,6 +138,12 @@ export const ROUTES: RouteEntry[] = [
   // Bring your own assets (T-52b): raw GLB, PNG or OGG bytes, class C (private only)
   { method: "GET", path: "/parties/:id/assets/uploads", class: "read", auth: "member or host token", owner: "T-52b", file: "server/app/src/uploads.ts" },
   { method: "POST", path: "/parties/:id/assets/uploads", class: "upload", auth: "member or host token (1 per 5 s per member)", bodyBytes: 21 * 1024 * KB, owner: "T-52b", file: "server/app/src/uploads.ts" },
+  // Asset browser (UI-8): the free library, keyword search only
+  { method: "GET", path: "/parties/:id/library", class: "read", auth: "member or host token", owner: "UI-8", file: "server/app/src/library.ts" },
+  { method: "GET", path: "/parties/:id/library/item", class: "read", auth: "member or host token", owner: "UI-8", file: "server/app/src/library.ts" },
+  { method: "POST", path: "/parties/:id/library/pin", class: "write", auth: "member or host token (1 per s per member)", bodyBytes: 8 * KB, owner: "UI-8", file: "server/app/src/library.ts" },
+  { method: "POST", path: "/parties/:id/library/change", class: "write", auth: "member or host token (1 per s per member)", bodyBytes: 8 * KB, owner: "UI-8", file: "server/app/src/library.ts" },
+  { method: "GET", path: "/library/preview", class: "static", auth: "public (free CC0 and CC-BY library previews)", owner: "UI-8", file: "server/app/src/library.ts" },
   // Hot reload patches (T-20b)
   { method: "GET", path: "/patches/:partyId/:file", class: "static", auth: "game token or member token", owner: "T-20b", file: "server/app/src/live.ts" },
   { method: "GET", path: "/party-worlds/:partyId/:key/:base/:file", class: "static", auth: "128-bit party web key in path", owner: "T-26", file: "server/app/src/live.ts" },

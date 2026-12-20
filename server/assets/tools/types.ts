@@ -27,4 +27,6 @@ export interface LibraryRecord {
   attribution?: string;
   sha256: string;
   importedAt: string;
+  /** UI-8: recoloured copies (tools/recolour.ts); each file is also in `files`. */
+  variants?: { file: string; resPath: string; swaps: { from: string; to: string }[] }[];
 }

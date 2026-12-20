@@ -26,8 +26,9 @@ import type { AddressInfo } from "node:net";
 import { matchMaker, Room, Server, type Client } from "colyseus";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { addCard, addTask, applyClientMessage, boardView, endVote, join, openVote, sessionView, setConnected, startPhase, startVote, tally, type ActionResult } from "@buildparty/board";
-import { CalloutRequest, PROTOCOL_VERSION, parseClientMessage, type BoardState, type Callout, type ClientMessage, type ConflictCard, type JsonPatchOp, type Session } from "@buildparty/protocol";
+import { CalloutRequest, PROTOCOL_VERSION, parseClientMessage, type BoardState, type Callout, type CardLink, type ClientMessage, type ConflictCard, type JsonPatchOp, type Session } from "@buildparty/protocol";
 import { hostOnly, seedDemo } from "./demo";
+import { mountMockLibrary } from "./library";
 
 const v = PROTOCOL_VERSION;
 const MAX_MEMBERS = 6;
@@ -538,6 +539,19 @@ export class MockPartyRoom extends Room {
     );
   }
 
+  /** UI-8: a card from the asset browser (an asset pin or a change idea). */
+  libraryCard(memberId: string, card: { kind: "asset" | "idea"; title: string; oneLine: string; links: CardLink[]; imageUrl?: string }): { ok: true; cardId: string } | { ok: false; error: string } {
+    const r = this.commit(addCard(this.board, { authorId: memberId, ...card, refs: [] }));
+    if (!r.ok) return { ok: false, error: r.error.message };
+    const e = r.events.find((x) => x.type === "card-added") as { cardId: string } | undefined;
+    return { ok: true, cardId: e!.cardId };
+  }
+
+  /** UI-8: with a game, a change goes the call-out way (the buddy asks to confirm, then a task). */
+  libraryTask(memberId: string, text: string, label: string): void {
+    this.callout(memberId, { text, chips: [], label });
+  }
+
   mockSeed(): void {
     const next = seedDemo(this.board);
     this.commit({ ok: true, state: next, events: [] });
@@ -702,6 +716,8 @@ export async function startMockServer(port = 2567): Promise<MockServer> {
         }
         res.status(202).json({ callout: c });
       });
+      // UI-8: the asset browser (the real routes: server/app/src/library.ts).
+      mountMockLibrary(app as never, (id) => parties.get(id)?.room);
       app.get("/mock-shots/:id", (req, res) => {
         const b = shots.get(req.params.id!);
         if (!b) return void res.status(404).end();

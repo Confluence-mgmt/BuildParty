@@ -231,7 +231,7 @@ A member's own AI buddy
 
 ## Card
 
-A pitch, idea, objection or Director-merged pitch on the Board
+A pitch, idea, objection, Director-merged pitch or pinned library asset on the Board
 
 ```json
 {
@@ -257,8 +257,10 @@ A pitch, idea, objection or Director-merged pitch on the Board
         "pitch",
         "idea",
         "objection",
-        "merged"
-      ]
+        "merged",
+        "asset"
+      ],
+      "description": "asset (UI-8): a free-library asset a friend pinned with \"Start from this\" (an `asset` link holds its catalog id)"
     },
     "title": {
       "type": "string",
@@ -294,9 +296,10 @@ A pitch, idea, objection or Director-merged pitch on the Board
               "image",
               "card",
               "member",
-              "vibe"
+              "vibe",
+              "asset"
             ],
-            "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id"
+            "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id. asset (UI-8): a free-library catalog id, \"<source>/<pack>/<name>\""
           },
           "value": {
             "type": "string",
@@ -362,7 +365,7 @@ A pitch, idea, objection or Director-merged pitch on the Board
     "votes"
   ],
   "additionalProperties": false,
-  "description": "A pitch, idea, objection or Director-merged pitch on the Board"
+  "description": "A pitch, idea, objection, Director-merged pitch or pinned library asset on the Board"
 }
 ```
 
@@ -382,9 +385,10 @@ A typed reference on a card (version 2; replaces the free-text refs)
         "image",
         "card",
         "member",
-        "vibe"
+        "vibe",
+        "asset"
       ],
-      "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id"
+      "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id. asset (UI-8): a free-library catalog id, \"<source>/<pack>/<name>\""
     },
     "value": {
       "type": "string",
@@ -1681,8 +1685,10 @@ Everything on the shared Board; the party server holds one per party
               "pitch",
               "idea",
               "objection",
-              "merged"
-            ]
+              "merged",
+              "asset"
+            ],
+            "description": "asset (UI-8): a free-library asset a friend pinned with \"Start from this\" (an `asset` link holds its catalog id)"
           },
           "title": {
             "type": "string",
@@ -1718,9 +1724,10 @@ Everything on the shared Board; the party server holds one per party
                     "image",
                     "card",
                     "member",
-                    "vibe"
+                    "vibe",
+                    "asset"
                   ],
-                  "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id"
+                  "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id. asset (UI-8): a free-library catalog id, \"<source>/<pack>/<name>\""
                 },
                 "value": {
                   "type": "string",
@@ -1786,7 +1793,7 @@ Everything on the shared Board; the party server holds one per party
           "votes"
         ],
         "additionalProperties": false,
-        "description": "A pitch, idea, objection or Director-merged pitch on the Board"
+        "description": "A pitch, idea, objection, Director-merged pitch or pinned library asset on the Board"
       }
     },
     "lanes": {
@@ -4880,8 +4887,10 @@ Server to client
                       "pitch",
                       "idea",
                       "objection",
-                      "merged"
-                    ]
+                      "merged",
+                      "asset"
+                    ],
+                    "description": "asset (UI-8): a free-library asset a friend pinned with \"Start from this\" (an `asset` link holds its catalog id)"
                   },
                   "title": {
                     "type": "string",
@@ -4917,9 +4926,10 @@ Server to client
                             "image",
                             "card",
                             "member",
-                            "vibe"
+                            "vibe",
+                            "asset"
                           ],
-                          "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id"
+                          "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id. asset (UI-8): a free-library catalog id, \"<source>/<pack>/<name>\""
                         },
                         "value": {
                           "type": "string",
@@ -4985,7 +4995,7 @@ Server to client
                   "votes"
                 ],
                 "additionalProperties": false,
-                "description": "A pitch, idea, objection or Director-merged pitch on the Board"
+                "description": "A pitch, idea, objection, Director-merged pitch or pinned library asset on the Board"
               }
             },
             "lanes": {

@@ -245,3 +245,19 @@ test("sessionView hides a hidden question's votes except the viewer's own", () =
   const none: Session = { stage: "idle" };
   assert.equal(sessionView(none, "m1"), none);
 });
+
+test("UI-8: asset cards (Start from this) take votes and a hidden vote over them, tallied only when named", () => {
+  let s = withPitches(party(), 1);
+  s = ok(addCard(s, { authorId: "m2", kind: "asset", title: "Knight", oneLine: "Start from this 3D model", links: [{ kind: "asset", value: "kenney/mini-characters/knight" }] })).state;
+  s = ok(addCard(s, { authorId: "m3", kind: "asset", title: "Slime", oneLine: "Start from this 3D model", links: [{ kind: "asset", value: "quaternius/monsters/slime" }] })).state;
+  const [knight, slime] = ["c2", "c3"];
+  s = ok(startVote(s, { id: "v1", kind: "pitches", options: [knight, slime], seconds: 60, now: NOW })).state;
+  s = ok(vote(s, { memberId: "m2", cardId: knight, value: 1 })).state;
+  s = ok(vote(s, { memberId: "m3", cardId: knight, value: 1 })).state;
+  s = ok(revealVote(s, { actorId: "m1" })).state;
+  const r = ok(tally(s, { cardIds: [knight, slime] }));
+  assert.deepEqual(r.events[0], { type: "tally", outcome: { kind: "winner", cardId: knight, score: 2, reason: "most-votes" }, round: 1 });
+  // Never a default candidate: the game pitch vote ignores them.
+  const pitchOnly = ok(tally(s));
+  assert.ok(!(pitchOnly.events[0] as { outcome: { cardIds?: string[] } }).outcome.cardIds?.includes(knight));
+});

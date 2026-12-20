@@ -394,6 +394,8 @@ export function tally(state: BoardState, input: z.input<typeof TallyInput> = {})
   const { cardIds, round } = p.data;
   let pool = candidates(state);
   if (cardIds) {
+    // UI-8: a vote over pinned library assets ("Start from this") names them; they are never default candidates.
+    pool = [...pool, ...state.cards.filter((c) => c.kind === "asset" && cardIds.includes(c.id))];
     for (const cid of cardIds) {
       if (!pool.some((c) => c.id === cid)) return fail("unknown-card", `card ${cid} is not a vote candidate`);
     }

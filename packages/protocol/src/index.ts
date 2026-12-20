@@ -98,12 +98,14 @@ export type Member = z.infer<typeof Member>;
 export const VoteValue = z.union([z.literal(1), z.literal(-1)]);
 export type VoteValue = z.infer<typeof VoteValue>;
 
-export const CardKind = z.enum(["pitch", "idea", "objection", "merged"]);
+export const CardKind = z
+  .enum(["pitch", "idea", "objection", "merged", "asset"])
+  .describe("asset (UI-8): a free-library asset a friend pinned with \"Start from this\" (an `asset` link holds its catalog id)");
 export type CardKind = z.infer<typeof CardKind>;
 
 export const CardLinkKind = z
-  .enum(["game", "url", "image", "card", "member", "vibe"])
-  .describe("game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id");
+  .enum(["game", "url", "image", "card", "member", "vibe", "asset"])
+  .describe("game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id. asset (UI-8): a free-library catalog id, \"<source>/<pack>/<name>\"");
 export type CardLinkKind = z.infer<typeof CardLinkKind>;
 
 export const CardLink = z
@@ -124,7 +126,7 @@ export const Card = z
     votes: z.record(Id, VoteValue).describe("memberId to +1 or -1; a member has at most one vote per card"),
     parentIds: z.array(Id).optional().describe("For merged cards: the cards it merges"),
   })
-  .describe("A pitch, idea, objection or Director-merged pitch on the Board");
+  .describe("A pitch, idea, objection, Director-merged pitch or pinned library asset on the Board");
 export type Card = z.infer<typeof Card>;
 
 export const LaneOwner = z.union([Id, z.literal(DIRECTOR)]);

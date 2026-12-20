@@ -77,6 +77,7 @@ Every limiter's key map is bounded (10,000 keys; idle keys are dropped first, th
 | GET | `/games/:id/remix-info` | read | public (published games) | none read | T-30 | `server/app/src/remix.ts` |
 | GET | `/health` | read | public | none read | T-10 | `server/app/src/server.ts` |
 | GET | `/invite/:token` | read | invite token in path | none read | T-10 | `server/app/src/server.ts` |
+| GET | `/library/preview` | static | public (free CC0 and CC-BY library previews) | none read | UI-8 | `server/app/src/library.ts` |
 | POST | `/matchmake/:method/:roomName` | auth | member, host or invite token (checked in onAuth) | 64 KB | T-10 | `@colyseus/core` |
 | GET | `/metrics` | admin | admin account or METRICS_TOKEN | none read | T-39 | `server/obs/src/mount.ts` |
 | POST | `/parties` | write | public (party-create limit: client, /48, global) | 64 KB | T-10 | `server/app/src/server.ts` |
@@ -95,6 +96,10 @@ Every limiter's key map is bounded (10,000 keys; idle keys are dropped first, th
 | GET | `/parties/:id/game/logs` | read | host token | none read | T-22 | `server/app/src/server.ts` |
 | POST | `/parties/:id/invites` | write | host token | 64 KB | T-10 | `server/app/src/server.ts` |
 | DELETE | `/parties/:id/invites/:token` | write | host token | 64 KB | T-10 | `server/app/src/server.ts` |
+| GET | `/parties/:id/library` | read | member or host token | none read | UI-8 | `server/app/src/library.ts` |
+| POST | `/parties/:id/library/change` | write | member or host token (1 per s per member) | 8 KB | UI-8 | `server/app/src/library.ts` |
+| GET | `/parties/:id/library/item` | read | member or host token | none read | UI-8 | `server/app/src/library.ts` |
+| POST | `/parties/:id/library/pin` | write | member or host token (1 per s per member) | 8 KB | UI-8 | `server/app/src/library.ts` |
 | GET | `/parties/:id/remix` | read | public (party id) | none read | T-30 | `server/app/src/remix.ts` |
 | POST | `/parties/:id/ticket` | auth | member or host token | 64 KB | T-32a | `server/app/src/server.ts` |
 | GET | `/parties/:id/worlds` | read | member or host token | none read | T-24 | `server/worlds/src/routes.ts` |

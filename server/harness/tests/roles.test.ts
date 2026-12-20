@@ -139,6 +139,10 @@ test("asset tools: import writes into the worker's copy and answers res:// paths
       if (id === "fab/private") throw new Error("private-only asset");
       return { written: [join(dir, "assets/library/kenney/crates/crate.png")] };
     },
+    recolour: async (id, dir, swaps) => {
+      calls.push(`recolour ${id} ${dir} ${JSON.stringify(swaps)}`);
+      return { written: [join(dir, "assets/library/kenney/crates/crate.recolour-0123abcd.png")], resPath: "res://assets/library/kenney/crates/crate.recolour-0123abcd.png" };
+    },
   };
   const server = assetServer(copy, async () => fake);
   const tools = (server.instance as any)._registeredTools as Record<string, { handler: (a: unknown, x: unknown) => Promise<any> }>;
@@ -151,4 +155,8 @@ test("asset tools: import writes into the worker's copy and answers res:// paths
   assert.equal(bad.isError, true);
   assert.match(bad.content[0].text, /private-only/);
   assert.match((await call("get", { id: "nope" })).content[0].text, /no asset nope/);
+  // UI-8: recolour writes into the copy and answers res:// paths.
+  const rec = JSON.parse((await call("recolour", { id: "kenney/crate", swaps: [{ from: "#b07a43", to: "#3366ff" }] })).content[0].text);
+  assert.deepEqual(rec.written, ["res://assets/library/kenney/crates/crate.recolour-0123abcd.png"]);
+  assert.ok(calls.includes(`recolour kenney/crate ${copy} [{"from":"#b07a43","to":"#3366ff"}]`));
 });

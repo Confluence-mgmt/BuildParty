@@ -34,7 +34,9 @@ import {
   type StyleFrameProvider,
 } from "../../agents/producer/src/index.ts";
 import { partyScoped } from "../../budget/src/registry.ts";
-import { AssetBudget, AssetRouter, AssetStyleFrames } from "../../assets/src/index.ts";
+import { AssetBudget, AssetRouter, AssetStyleFrames, KitbashStyleFrames } from "../../assets/src/index.ts";
+import type { Catalog } from "../../assets/catalog/catalog.ts";
+import { openLibrary, seedStartFrom } from "./library.ts";
 import { SafetyStore } from "../../safety/src/store.ts";
 import { ClaudeConsentClassifier, type ConsentClassifier } from "../../agents/buddy/src/index.ts";
 import {
@@ -174,6 +176,8 @@ ${card ? `<p>${esc(card.oneLine)}</p>` : ""}
 export interface AgentDeps {
   config: Config;
   store: Store;
+  /** UI-8: the asset library (style frames and "Start from this"); default the server's mirrored catalog. */
+  library?: (log?: (line: string) => void) => Promise<Catalog | undefined>;
   /** The harness; default: `harness run --fake` (the dry run). */
   harness?: HarnessRunner;
   builder?: PlayBuilder;
@@ -918,19 +922,26 @@ export class PartyAgents implements BuddyGateway {
     this.intoStore(result.slug, result.gameDir);
     const models = this.models;
     const base = (this.deps.publicUrl ?? config.publicUrl ?? `http://localhost:${config.port}`).replace(/\/+$/, "");
-    const frames: StyleFrameProvider = new AssetStyleFrames({
+    // T-32a: a signed link: style frames are the party's until the game is shown in the gallery.
+    const frameUrl = (file: string) => {
+      const path = `/game-files/${encodeURIComponent(result.slug)}/${file.split("/").map(encodeURIComponent).join("/")}`;
+      return `${base}${path}?sig=${this.deps.store.tickets.signForever(path)}`;
+    };
+    const generated: StyleFrameProvider = new AssetStyleFrames({
       router: new AssetRouter({
         gameDir: result.gameDir,
         budget: new AssetBudget(Math.max(0, st.party.budgetUsd * ASSET_SHARE)),
         contentLevel: () => this.safety.partyLevel(this.partyId),
       }),
       gameDir: result.gameDir,
-      // T-32a: a signed link: style frames are the party's until the game is shown in the gallery.
-      urlFor: (f) => {
-        const path = `/game-files/${encodeURIComponent(result.slug)}/${f.file.split("/").map(encodeURIComponent).join("/")}`;
-        return `${base}${path}?sig=${this.deps.store.tickets.signForever(path)}`;
-      },
+      urlFor: (f) => frameUrl(f.file),
     });
+    // UI-8 / AL-4: real frames kitbashed from free library packs in Godot ($0); the router only for an option no pack fits.
+    const library = await (this.deps.library ?? openLibrary)((l) => this.log(l));
+    if (round !== this.round || this.closed) return;
+    const frames: StyleFrameProvider = library
+      ? new KitbashStyleFrames({ catalog: library, gameDir: result.gameDir, godot: this.deps.godot ?? process.env.GODOT ?? process.env.BP_GODOT, fallback: generated, urlFor: frameUrl, log: (l) => this.log(l) })
+      : generated;
     const realize = new RealizeSession({
       link: this.link,
       gameDir: result.gameDir,
@@ -1037,6 +1048,10 @@ export class PartyAgents implements BuddyGateway {
     const builder = roblox ? this.robloxBuilder : this.builder;
     try {
       await builder.prepare(gameDir, { kit: realize.soul?.kit?.slug });
+      if (!current()) return;
+      // UI-8: the assets the party voted to start from go into the game before the first task (Godot library imports).
+      if (!roblox) await this.seedStartFrom(gameDir);
+      if (!current()) return;
       // early: the first version (T-94); rest: the plan's last tasks after an early one (status and a short note).
       const publish = async (early: boolean, rest = false): Promise<void> => {
         if (!current()) return;
@@ -1092,6 +1107,21 @@ export class PartyAgents implements BuddyGateway {
       this.log(this.build.detail!);
     }
     this.changed();
+  }
+
+  /** UI-8: imports the won "Start from this" assets into the game folder and tells the party. */
+  private async seedStartFrom(gameDir: string): Promise<void> {
+    try {
+      const catalog = await (this.deps.library ?? openLibrary)((l) => this.log(l));
+      if (!catalog) return;
+      const seeded = await seedStartFrom({ catalog, gameDir, state: this.link.board(), log: (l) => this.log(l) });
+      if (!seeded.length) return;
+      const names = seeded.map((a) => a.name);
+      const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+      for (const m of this.link.board().members) this.link.say(m.id, `The build starts from what you picked: ${list} ${names.length > 1 ? "are" : "is"} in the game.`);
+    } catch (e) {
+      this.log(`start from: ${(e as Error).message}`);
+    }
   }
 
   private newPlaytest(slug: string, gameDir: string): Playtest {

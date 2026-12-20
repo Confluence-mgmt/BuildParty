@@ -76,6 +76,12 @@ Layout inside a game: `server/assets/catalog/LIBRARY.md`. Decisions:
   and the notice. Private only is derived from the files, not a flag, so
   it can't be switched off without removing the upload.
 
+### Asset browser and recolour (UI-8)
+
+Friends browse, pin and change library assets from the Party Room; the
+`recolour` tool (2D palette remap, 3D material colours) and the kitbash style
+frames are described in [asset-browser.md](asset-browser.md).
+
 ### 3D models and hash-bound licences (T-52c)
 
 - **Library models publish.** A GLB or glTF imported through the catalog
