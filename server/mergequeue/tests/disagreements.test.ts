@@ -669,3 +669,35 @@ test("T-96: a call-out whose files a plan task changed elsewhere merges on top (
     r.done();
   }
 });
+
+test("T-96: merge on top only for plan-vs-friend files on separate lines; overlap, deleted files and a friend-vs-friend file keep their rules", async () => {
+  // Same line as the plan's change: redone, as before.
+  const r = rig({ party: leader("cy") });
+  try {
+    assert.equal((await r.first()).status, "merged");
+    const out = await r.q.enqueue(change(r.v0, "v0", "t-co_same", "callouts", { "scripts/player.gd": speed(150) }, { ownerId: "ben", title: "Slower", kind: "callout" }));
+    assert.equal(out.status, "rework", "overlapping lines are redone");
+    // The friend deletes the file the plan changed: redone.
+    const del = await r.q.enqueue(change(r.v0, "v0", "t-co_del", "callouts", { "scripts/player.gd": null }, { ownerId: "ben", title: "Drop player", kind: "callout" }));
+    assert.equal(del.status, "rework", "a deleted file is redone");
+  } finally {
+    r.done();
+  }
+  // Two moved files: one by the plan, one by another friend's lane. No merge on top: the queue's old rules
+  // decide (a redo or a Director case), never a silent merge past the friend-vs-friend file.
+  const r2 = rig({ party: leader("cy"), answers: { ana: "theirs", ben: "mine" } });
+  try {
+    // Ana's own call-out moved player.gd (friend vs friend for Ben), the plan moved coin.gd.
+    const ana = await r2.q.enqueue(change(r2.v0, "v0", "t-co_ana", "movement", { "scripts/player.gd": speed(260) }, { ownerId: "ana", title: "Faster", kind: "callout" }));
+    assert.equal(ana.status, "merged");
+    const plan = await r2.q.enqueue(change(r2.v0, "v0", "P-09", "world", { "scripts/coin.gd": "extends Node\nconst VALUE := 2\n" }, { title: "Plan coin", kind: "feature" }));
+    assert.equal(plan.status, "merged");
+    const hearts = PLAYER.replace("HEARTS := 3", "HEARTS := 5");
+    const out = await r2.q.enqueue(change(r2.v0, "v0", "t-co_two", "callouts", { "scripts/coin.gd": "extends Node\nconst VALUE := 2\n\nconst BIG := true\n", "scripts/player.gd": hearts }, { ownerId: "ben", title: "Two files", kind: "callout" }));
+    // Not merged on top silently: the old rules apply (here a redo, since the plan's file is met first).
+    assert.ok(out.status === "rework" || r2.director.decisions.length >= 1, JSON.stringify(out));
+    assert.match(read(r2.live, "scripts/player.gd"), /SPEED := 260/, "Ana's call-out is not overwritten without a decision");
+  } finally {
+    r2.done();
+  }
+});

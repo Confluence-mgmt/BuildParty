@@ -62,6 +62,9 @@
   `server/agents/producer/src/producer.ts`; the last task drops at the size
   limit). Found in a live-model party run: kit, mechanic, mechanic, and the
   first version never came. The Producer prompt says the same.
+  Known limit: a draft whose own core loop sits at task 4 or later keeps
+  it and still gets the starter's as task 2 (two core-loop tasks; not seen
+  in a live run yet).
   The Core loop task writes no plan contract (`levelTask` in
   `server/app/src/realtask.ts`, harness `noContract`): it builds the level,
   and blind contracts for it fixed positions the worker had yet to choose

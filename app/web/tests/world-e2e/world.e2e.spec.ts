@@ -1106,6 +1106,10 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
       for (const t0 = Date.now(); !log.some((l) => merged.test(l)); await new Promise((res) => setTimeout(res, 1000))) {
         const limit = LIVE && log.some((l) => rework.test(l)) ? 14 * 60_000 : 5 * 60_000;
         if (Date.now() - t0 > limit) throw new Error(`"${r.text}" passed its gates but never merged in ${limit / 60_000} min`);
+        // A redo that fails its gates never reaches the queue: report that run's reason instead of waiting.
+        const runs = harnessRuns().filter((x) => x.taskId === h.taskId);
+        const redo = runs.length > 1 ? (runs.at(-1) as typeof h) : undefined;
+        if (redo && redo.status && redo.status !== "passed") throw new Error(`"${r.text}" was sent back to redo and the redo did not pass: ${redo.failedGate ?? redo.status}: ${redo.why ?? ""}`);
       }
       const refusal = log.map((l) => merged.exec(l)).find((m) => m?.[1]);
       if (refusal) throw new Error(`"${r.text}" passed its gates but the merge queue refused it: ${refusal[1]!.slice(0, 300)}`);

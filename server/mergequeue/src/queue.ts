@@ -549,6 +549,17 @@ export class MergeQueue {
       this.settle([it], { status: "rework", newBase, files: moved, reason });
       return undefined;
     };
+    // T-96: when every moved file was last written by another lane's change of the other kind (plan vs a
+    // friend's ask) and the two touch separate lines, merge here (the candidate is gated again below) instead
+    // of a whole new worker run (platformer check runs 3 and 4: 4-6 min per redo). Any other mover keeps its rule.
+    const ws = moved.map((f) => this.writers.get(f));
+    if (ws.every((w) => w && w.laneId !== c.laneId && w.kind && w.kind !== c.kind)) {
+      const merged = this.mergeOnTop(c, moved);
+      if (merged) {
+        this.log(`${c.id}: merged on top of ${[...new Set(ws.map((w) => `"${w!.title}"`))].join(", ")} (${moved.join(", ")}, separate lines)`);
+        return merged;
+      }
+    }
     // Who moved each file: the last merged writer, else another lane's Board claim.
     const claims = this.o.claims?.() ?? [];
     const movers = new Map<string, { id: string; laneId: string; ownerId?: string; title: string }>();
@@ -560,16 +571,7 @@ export class MergeQueue {
         // T-94: a friend's call-out or request against the plan's own work (or the other way round) is no
         // disagreement between people: both are wanted, so the later one is redone on top. (Live party run
         // 10: "add a big coin" was parked after a timeout because a plan task had edited the same files.)
-        if (w.kind && w.kind !== c.kind) {
-          // T-96: when the two changes touch separate lines, merge them here (the candidate is gated again
-          // below) instead of a whole new worker run (platformer check runs 3 and 7: 5-8 min per redo).
-          const merged = this.mergeOnTop(c, moved);
-          if (merged) {
-            this.log(`${c.id}: merged on top of "${w.title}" (${moved.join(", ")}, separate lines)`);
-            return merged;
-          }
-          return rework(`${moved.join(", ")} changed live (by "${w.title}"); redo the change on ${newBase}`);
-        }
+        if (w.kind && w.kind !== c.kind) return rework(`${moved.join(", ")} changed live (by "${w.title}"); redo the change on ${newBase}`);
         movers.set(w.laneId, w);
         continue;
       }
