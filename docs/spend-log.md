@@ -93,10 +93,11 @@ Mike's line: **$300 total** of Anthropic API credits for live testing (raised fr
 | 2026-12-20 | world (T-96 platformer check run 5, run 50605806725, 7368ba9) | T-96 | 3.26 | FAIL (platformer, test bug): walk-slower live in every world but the test patch floor ignored an earlier restart (workers $2.91, roles $0.35) |
 | 2026-12-20 | world (T-98 void run, run 50611463297, 9b3bc76) | T-98 | 0.14 | VOID: test used pre-UI-3 Board selectors; stopped at the merged-card vote (roles $0.14) |
 | 2026-12-20 | world (T-98 re-run 1, run 50612668447, bf0d5cb) | T-98 | 3.23 | PASS (platformer s5): key door and bigger hero, both first try (workers $2.87, roles $0.36) |
+| 2026-12-20 | world (T-98 re-run 2, run 50614887390, 7fb8dc9) | T-98 | 2.19 | PASS (platformer s7): spring pad and faster hero, both first try; plan worker paused while each ran (workers $1.82, roles $0.37) |
 
-**Total metered: $251.51** over 84 paid runs (from [PROGRESS.md](PROGRESS.md),
+**Total metered: $253.70** over 85 paid runs (from [PROGRESS.md](PROGRESS.md),
 T-08b notes), plus about $16.50 unmetered or estimated. Treat cumulative spend as about
-**$268** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
+**$270** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
 
 Paid studio batches are **paused** (coordinator, 23:00 UTC Dec 17): resume
 only after T-54b (worker eyes) and T-54c (code-first reviewer) merge, and
