@@ -4301,7 +4301,9 @@ restart and "a friend reached the dying build", never seen on CI), remix-e2e
   removed the cause.
 - Dec 20 follow-up (T-96 thread, $0): the mock party room's `onDrop` and
   `onLeave` threw "reading 'memberId'" for a refused join (bad token, full
-  party), because Colyseus calls both for a client that never got a seat.
+  party), because Colyseus calls both for a client that never got a seat;
+  the `onLeave` throw also skipped Colyseus's seat cleanup and client-count
+  decrement.
   Fixed in `app/web/mock/server.ts` (`seatOf`), with a unit test in
   `tests/unit/mock.test.ts`: a refused join logs no handler error, and the
   others stay online. This error comes from the unit suite, not the
@@ -4309,7 +4311,7 @@ restart and "a friend reached the dying build", never seen on CI), remix-e2e
   failure on PR 147 (job 156196369583; it passed on re-run and 20 of 20
   locally under CPU load). That test now checks that no member shows
   offline on the host's screen before the vote opens, so a repeat fails
-  there, before the vote, and shows the host's member list.
+  there, before the vote, with the offline members' names in the error.
 
 <!-- docs/progress/T-98.md -->
 
