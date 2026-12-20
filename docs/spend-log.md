@@ -69,9 +69,10 @@ Mike's line: **$300 total** of Anthropic API credits for live testing (raised fr
 | 2026-12-19 | world (T-96 strict run 1, run 50543481047, 3c7d848) | T-96 | 2.84 | FAIL (platformer): speed request rejected by reviewer on unprovable regression checks the call-out model added (workers $2.49, roles $0.35) |
 | 2026-12-19 | world (T-96 strict run 2, run 50545711332, 4b8500d) | T-96 | 1.55 | FAIL (arena): test voted option a, got the 3D kit (workers $1.20, roles $0.35) |
 | 2026-12-19 | world (T-96 strict run 3, run 50548158056, 3afa969) | T-96 | 1.67 | FAIL (platformer): jump request not done within the 10-min wait (workers $1.31, roles $0.36) |
-| 2026-12-19 | world (T-96 strict run 4, run 50550715566, e2f7e15) | T-96 | 3.10 | FAIL (arena, bar bug): both requests live and the speed was measured; the bar could not read a dark blue (workers $2.71, roles $0.39) |
+| 2026-12-19 | world (T-96 strict run 4, run 50550715566, 58c847c) | T-96 | 3.10 | FAIL (arena, bar bug): both requests live and the speed was measured; the bar could not read a dark blue (workers $2.71, roles $0.39) |
+| 2026-12-19 | world (T-96 strict run 5, run 50553694238, 4e00f07) | T-96 | 0.36 | FAIL (platformer): live realize recommended the puzzle kit and 1 player; build stopped (roles $0.36, no worker spend) |
 
-**Total metered: $199.00** over 61 paid runs (from [PROGRESS.md](PROGRESS.md),
+**Total metered: $199.36** over 62 paid runs (from [PROGRESS.md](PROGRESS.md),
 T-08b notes), plus about $16.50 unmetered or estimated. Treat cumulative spend as about
 **$216** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
 

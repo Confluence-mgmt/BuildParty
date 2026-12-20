@@ -1,5 +1,5 @@
 {
-  "about": "T-96: ten new party runs for the stricter bar (platformer and arena only until a bigger runner exists). Each request carries `expect`: the change the world must measurably show (tests/world-e2e/strict-bar.ts). Run n with party-run.txt holding `s<n>` (add `live-models` for the real role models). T-94's ten (party-runs.json) stay as a regression set.",
+  "about": "T-96: ten new party runs (platformer requests never measure the critters: the scripted play check stomps them first) for the stricter bar (platformer and arena only until a bigger runner exists). Each request carries `expect`: the change the world must measurably show (tests/world-e2e/strict-bar.ts). Run n with party-run.txt holding `s<n>` (add `live-models` for the real role models). T-94's ten (party-runs.json) stay as a regression set.",
   "runs": [
     {
       "kit": "mp-platformer",
@@ -37,7 +37,7 @@
       "kit": "mp-platformer",
       "pitches": ["A platformer through a candy factory with conveyor belts", "Collect sweets and dodge the factory robots", "A side-scrolling platformer to the end of the factory"],
       "requests": [
-        { "who": "Ana", "text": "make the critters move faster", "kind": "tweak", "expect": { "others": "faster" } },
+        { "who": "Ana", "text": "add a key pickup that opens the exit door", "kind": "object", "expect": { "adds": "^key$|^key_|_key$|_key_" } },
         { "who": "Cy", "text": "make the hero twice as big", "kind": "visual", "expect": { "hero": "bigger" } }
       ]
     },
@@ -54,7 +54,7 @@
       "pitches": ["A platformer in a frozen ice cave with slippery floors", "Slide over ice and collect frozen gems together", "A side-scrolling platformer out of the ice cave"],
       "together": true,
       "requests": [
-        { "who": "Ben", "text": "make the critters slower", "kind": "tweak", "expect": { "others": "slower" } },
+        { "who": "Ben", "text": "make the hero run faster", "kind": "tweak", "expect": { "hero": "faster" } },
         { "who": "Ana", "text": "add a spring pad that bounces the hero up", "kind": "object", "expect": { "adds": "spring" } }
       ]
     },

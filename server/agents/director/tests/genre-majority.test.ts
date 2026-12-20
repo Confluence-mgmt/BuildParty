@@ -1,0 +1,36 @@
+// T-96 strict run 5: three friends pitched a platformer (two said "platformer"), the merged card the live
+// models wrote read "a candy factory puzzle with crates, plates and keys", and the game got the puzzle kit
+// (no hot reload, solo): the build stopped. The friends' own cards decide the genre when most of them agree.
+import { strict as assert } from "node:assert";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { flowStateFor } from "../src/soul.ts";
+
+const card = (id: string, title: string, oneLine: string) => ({ id, kind: "pitch", title, oneLine, authorId: id, votes: [] }) as never;
+
+describe("genre: the friends' own pitches outvote the merged card", () => {
+  const gamesRoot = mkdtempSync(join(tmpdir(), "bp-genre-"));
+  it("two of three friends' cards name a platformer: the platformer kit, not the merged card's puzzle", () => {
+    const st = flowStateFor({
+      winner: card("w", "Candy Factory Escape", "A candy factory puzzle with crates, plates, keys and a slow robot"),
+      addOns: [
+        card("a", "Candy belts", "A platformer through a candy factory with conveyor belts"),
+        card("b", "Sweet dodge", "Collect sweets and dodge the factory robots"),
+        card("c", "Factory run", "A side-scrolling platformer to the end of the factory"),
+      ],
+      gamesRoot,
+    }, "candy");
+    assert.equal(st.answers.genre, "platformer");
+  });
+
+  it("without a majority among the friends, the merged card still decides", () => {
+    const st = flowStateFor({
+      winner: card("w", "Crate Lab", "A puzzle where we push crates onto plates"),
+      addOns: [card("a", "Jumpy", "A platformer with jumps"), card("b", "Swarm", "Survive the swarm in an arena")],
+      gamesRoot,
+    }, "crate");
+    assert.equal(st.answers.genre, "puzzle");
+  });
+});
