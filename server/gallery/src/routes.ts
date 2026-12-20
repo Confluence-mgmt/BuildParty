@@ -655,6 +655,8 @@ export function createGallery(d: GalleryDeps): Gallery {
     // T-97: one snapshot for every read below (the key scan, licences, the checks): three git
     // processes, not two per file, so a busy server answers in seconds, not a minute.
     const snap = d.games.snapshot(slug, b.version);
+    // The version moved while hasBuild ran (a rollback re-tags it): the checked files must be the recorded commit's.
+    if (snap.commit !== commit) return void res.status(409).json({ error: `version ${b.version} changed while publishing; try again` });
     const files = snap.files;
     const read = snap.read;
     // Anyone can download a public game's project: a key or private key in its files stops the publish.

@@ -611,11 +611,20 @@ export class GameStore {
    * three processes instead of several hundred (58 s of a blocked event loop
    * on a busy 4-core runner, measured). Bigger blobs are read one by one, on
    * demand. `read` returns undefined for a path the version does not have.
+   * Small blobs are read in calls of at most `batchBytes` (32 MiB), so a big
+   * game never needs one giant buffer.
    */
-  snapshot(id: string, version: string = MAIN, o: { batchMax?: number } = {}): { commit: string; files: string[]; read: (path: string) => Buffer | undefined } {
+  snapshot(
+    id: string,
+    version: string = MAIN,
+    o: { batchMax?: number; batchBytes?: number } = {},
+  ): { commit: string; files: string[]; read: (path: string) => Buffer | undefined; stats: { batches: number; single: number } } {
     const commit = this.resolve(id, version);
     const gitDir = this.repoDir(id);
     const batchMax = o.batchMax ?? 2 * 1024 * 1024;
+    // One cat-file call reads at most this many bytes of blobs (a big game takes a few calls, never one giant buffer).
+    const batchBytes = Math.max(o.batchBytes ?? 32 * 1024 * 1024, batchMax);
+    const stats = { batches: 0, single: 0 };
     const blobs = new Map<string, { oid: string; size: number }>();
     const tree = gitRaw(["ls-tree", "-r", "-l", "-z", commit], { gitDir }).stdout.toString("utf8");
     for (const entry of tree.split("\0")) {
@@ -627,22 +636,33 @@ export class GameStore {
     let cache: Map<string, Buffer> | undefined;
     const load = (): Map<string, Buffer> => {
       const m = new Map<string, Buffer>();
-      const oids = [...new Set([...blobs.values()].filter((b) => b.size <= batchMax).map((b) => b.oid))];
-      if (!oids.length) return m;
-      const out = gitRaw(["cat-file", "--batch"], { gitDir, input: oids.join("\n") + "\n" }).stdout;
-      // Each object: "<oid> <type> <size>\n<content>\n"; a missing one: "<oid> missing\n".
-      let at = 0;
-      while (at < out.length) {
-        const nl = out.indexOf(0x0a, at);
-        if (nl < 0) break;
-        const [oid, type, size] = out.subarray(at, nl).toString("utf8").split(" ");
-        if (type === "missing" || size === undefined) {
-          at = nl + 1;
-          continue;
+      const small = new Map<string, number>();
+      for (const b of blobs.values()) if (b.size <= batchMax) small.set(b.oid, b.size);
+      const groups: { oids: string[]; bytes: number }[] = [];
+      for (const [oid, size] of small) {
+        const g = groups.at(-1);
+        if (g && g.bytes + size <= batchBytes) {
+          g.oids.push(oid);
+          g.bytes += size;
+        } else groups.push({ oids: [oid], bytes: size });
+      }
+      for (const g of groups) {
+        stats.batches++;
+        const out = gitRaw(["cat-file", "--batch"], { gitDir, input: g.oids.join("\n") + "\n", maxBuffer: g.bytes + g.oids.length * 128 + 1024 }).stdout;
+        // Each object: "<oid> <type> <size>\n<content>\n"; a missing one: "<oid> missing\n".
+        let at = 0;
+        while (at < out.length) {
+          const nl = out.indexOf(0x0a, at);
+          if (nl < 0) break;
+          const [oid, type, size] = out.subarray(at, nl).toString("utf8").split(" ");
+          if (type === "missing" || size === undefined) {
+            at = nl + 1;
+            continue;
+          }
+          const n = Number(size);
+          m.set(oid!, out.subarray(nl + 1, nl + 1 + n));
+          at = nl + 1 + n + 1;
         }
-        const n = Number(size);
-        m.set(oid!, out.subarray(nl + 1, nl + 1 + n));
-        at = nl + 1 + n + 1;
       }
       return m;
     };
@@ -650,9 +670,10 @@ export class GameStore {
       const b = blobs.get(path);
       if (!b) return undefined;
       if (b.size <= batchMax) return (cache ??= load()).get(b.oid);
+      stats.single++;
       return gitRaw(["cat-file", "blob", b.oid], { gitDir }).stdout;
     };
-    return { commit, files: [...blobs.keys()], read };
+    return { commit, files: [...blobs.keys()], read, stats };
   }
 
   /** Every file path at a version. */

@@ -38,5 +38,19 @@ test("blobs over the batch limit are read one by one, with the same bytes", () =
   store.commit("g2", "files");
   const snap = store.snapshot("g2", "main", { batchMax: 100 });
   assert.deepEqual(snap.read("big.bin"), store.read("g2", "big.bin"));
+  assert.equal(snap.stats.single, 1, "the big blob was read on its own");
   assert.equal(snap.read("small.txt")!.toString(), "hi\n");
+  assert.equal(snap.stats.single, 1, "the small one came from the batch");
+});
+
+test("small blobs are read in several calls when they add up past the per-call limit, all bytes intact", () => {
+  const { store } = newStore();
+  store.create("g3", { fromKit: tinyKit() });
+  const ws = store.workspace("g3");
+  for (let i = 0; i < 6; i++) write(ws, `art/f${i}.bin`, randomBytes(400 + i));
+  store.commit("g3", "files");
+  const snap = store.snapshot("g3", "main", { batchMax: 1000, batchBytes: 1000 });
+  for (const f of snap.files) assert.deepEqual(snap.read(f), store.read("g3", f), f);
+  assert.ok(snap.stats.batches >= 3, `${snap.stats.batches} calls`);
+  assert.equal(snap.stats.single, 0);
 });

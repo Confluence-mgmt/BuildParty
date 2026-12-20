@@ -4073,11 +4073,16 @@ on a plain re-run. Each failing step's log was read; the fixes:
 - **Not found** (diagnostics added instead): remix-e2e phone tab bar missing
   after the world step (8 of 21; passes locally, also under load: the
   failure now prints the page URL, width, shell, text and page errors);
-  world-e2e "no live critter" (prints both views). Left as they are: a Godot
-  segfault in `--import` (rebase gate) and a Chromium "Unable to capture
-  screenshot" (persona), one each.
+  world-e2e "no live critter" (prints both views); a Godot segfault in
+  `--import` (rebase gate: Godot's output was thrown away, now shown).
+- **Persona "Unable to capture screenshot"** (hit this PR's own first `ci`
+  run): the driver now waits for a drawn frame before each screenshot.
+- **Review round 1** (reviewer subagent): batch reads capped at 32 MiB per
+  call (a big game no longer risks one giant buffer), publish 409s if the
+  version moved between the commit it records and the files it checks, and
+  the snapshot tests assert which path read each blob.
 
-Tests: `server/gamestore/tests/snapshot.test.ts` (2 new). Under CPU load:
+Tests: `server/gamestore/tests/snapshot.test.ts` (3 new). Under CPU load:
 gamehost reconnect 3 of 3 (6 busy loops), worlds identity Sams and second
 connection 6 of 6 (2 loops), livereload reload 2 of 2 (3 loops; at 6 loops
 two other assertions fail on timing budgets the product promises: a 15 s
