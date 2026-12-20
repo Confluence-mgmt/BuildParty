@@ -4258,7 +4258,8 @@ catches: on a 1280 px laptop the build lanes squeezed each lane title to one
 letter a line (12 px wide); the status badge now wraps under the title
 (`components/plan/plan.css`) and the journey asserts titles stay over 60 px.
 The journey runs in `web-test` on every PR; `make
-ui-journey` also records it: one screenshot per step at 390x844 and 1440x900,
+ui-journey` also records it: one screenshot per step at 390x844 and 1440x900 (Raj's
+extra ones at 1280x800, named `laptop`),
 `sheet.png`, `steps.json` and a side-by-side `journey.mp4`
 (`scripts/ui/journey-video.sh`, ffmpeg). Sheet and video in
 `docs/screenshots/UI-7/`; walkthrough page with every step:
@@ -4268,6 +4269,17 @@ ui-journey` also records it: one screenshot per step at 390x844 and 1440x900,
 the party). party-e2e (real server, dry workers) passed 4 of 4 locally on
 the new UI; world-e2e and remix-e2e (real Godot) run on this PR's `ci`. Feature page [ui.md](features/ui.md) ("UX journey"),
 [task](tasks/UI-7-ux-journey.md).
+
+### Review follow-up
+
+The independent review of PR 142 (it merged on green `ci` before the review
+was in) asked for: both sizes on every step (step 4 now has Mike's desktop,
+step 14 the rewind sheet on Mike's phone, linted too), Raj's 1280x800 shots
+named `laptop`, before/after pairs for the screens UI-7 changed
+(`docs/screenshots/UI-7/before-after-*.jpg`: publish at 390 and 1440, build
+lanes at 390, 1440 and 1280), and lane titles back to
+`overflow-wrap: anywhere` so a long unbroken title can still shrink (the
+journey's over-60 px check stays).
 
 ### Notes for later tasks
 

@@ -33,7 +33,7 @@ build lanes, play and rate, live world toast, rewind, publish, gallery game
 page. Each step runs the UX lint (axe WCAG 2.1 AA, 48 px taps, 360 px) on
 every screen it shows and the test fails on any finding. It runs in
 `web-test`; `make ui-journey` also writes a screenshot per step (390x844,
-1440x900), a contact sheet and a side-by-side video to
+1440x900; Raj's extra shots are a 1280x800 laptop, named `laptop`), a contact sheet and a side-by-side video to
 `app/web/test-results/journey/` (copies in `docs/screenshots/UI-7/`). What a
 lint can't catch goes in [ux-backlog.md](../ux-backlog.md).
 

@@ -17,7 +17,8 @@ import { MOCK } from "./helpers";
 // fails at the end if there are any, so one run lists them all.
 //
 // BP_JOURNEY_DIR=<dir> (make ui-journey) also records a video per person and
-// writes one screenshot per step at phone (390x844) and desktop (1440x900)
+// writes one screenshot per step at phone (390x844) and desktop (1440x900),
+// plus Raj's laptop (1280x800, files named "laptop")
 // sizes, plus sheet.png (every step in one image) and steps.json.
 // The real-server versions of these screens are party-e2e, world-e2e and remix-e2e.
 const OUT = process.env.BP_JOURNEY_DIR;
@@ -27,11 +28,11 @@ const LAPTOP = { width: 1280, height: 800 };
 const SHOT = readFileSync(new URL("./fixtures/callout-coin.jpg", import.meta.url));
 const THUMB = readFileSync(new URL("./fixtures/world-thumb.png", import.meta.url));
 
-type Person = { name: string; page: Page; size: "phone" | "desktop" };
+type Person = { name: string; page: Page; size: "phone" | "desktop" | "laptop"; viewport?: { width: number; height: number } };
 const findings: string[] = [];
 const steps: { n: number; id: string; title: string; caption: string; shots: string[] }[] = [];
 
-async function person(browser: Browser, name: string, size: "phone" | "desktop", viewport = size === "phone" ? PHONE : DESKTOP): Promise<Person> {
+async function person(browser: Browser, name: string, size: Person["size"], viewport = size === "phone" ? PHONE : size === "laptop" ? LAPTOP : DESKTOP): Promise<Person> {
   const ctx = await browser.newContext({
     viewport,
     ...(size === "phone" ? { hasTouch: true, isMobile: true } : {}),
@@ -169,6 +170,8 @@ async function step(id: string, title: string, caption: string, people: Person[]
   const n = steps.length + 1;
   const shots: string[] = [];
   for (const p of people) {
+    const was = p.viewport ? p.page.viewportSize() : null;
+    if (p.viewport) await p.page.setViewportSize(p.viewport);
     if (scrollTo) await p.page.evaluate((sel) => document.querySelector(sel)?.scrollIntoView({ block: "start" }), scrollTo);
     await lint(p, `${n}. ${title}`);
     if (OUT) {
@@ -178,6 +181,7 @@ async function step(id: string, title: string, caption: string, people: Person[]
       await p.page.screenshot({ path: join(OUT, "screens", file), animations: "disabled" });
       shots.push(file);
     }
+    if (was) await p.page.setViewportSize(was);
   }
   steps.push({ n, id, title, caption, shots });
 }
@@ -192,7 +196,7 @@ test("UI-7 journey: landing to the gallery game page, three people, UX lint on e
   // 1. Landing: Mike on his desktop, Ana on her phone.
   const mike = await person(browser, "Mike", "desktop");
   const ana = await person(browser, "Ana", "phone");
-  const raj = await person(browser, "Raj", "desktop", LAPTOP);
+  const raj = await person(browser, "Raj", "laptop");
   await mike.page.goto("/");
   await ana.page.goto("/");
   await expect(mike.page.locator("h1").first()).toBeVisible();
@@ -238,7 +242,7 @@ test("UI-7 journey: landing to the gallery game page, three people, UX lint on e
   await raj.page.getByLabel("Message your buddy").fill("pitch: Robot swarm - Hold off waves of tiny robots together");
   await raj.page.getByRole("button", { name: "Send" }).click();
   await expect(raj.page.getByRole("log").getByText(/Posted "Robot swarm"/)).toBeVisible();
-  await step("buddy-chips", "Buddy chips", "Ana's buddy turns her idea into a pitch and asks with quick-reply chips.", [ana, raj]);
+  await step("buddy-chips", "Buddy chips", "Ana's buddy turns her idea into a pitch and asks with quick-reply chips.", [mike, ana, raj]);
   await ana.page.getByTestId("quick-reply").first().tap();
   await expect(ana.page.getByTestId("posted-card")).toBeVisible();
   await expect(mike.page.getByRole("article", { name: /^Cozy game where/ })).toBeVisible();
@@ -288,7 +292,7 @@ test("UI-7 journey: landing to the gallery game page, three people, UX lint on e
   await expect(lanes.getByTestId("col-testing")).toContainText("Playtest bot passed ✓");
   // On Raj's laptop (1280 px) each lane column is narrow: its title must still read as words, not one letter a line.
   const titles = await raj.page.getByTestId("build-lanes").getByTestId("lane-card").locator("h3").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
-  expect(Math.min(...titles), "lane titles squeezed on a 1280 px laptop").toBeGreaterThan(60);
+  expect.soft(Math.min(...titles), "lane titles squeezed on a 1280 px laptop").toBeGreaterThan(60);
   await step("build-lanes", "Build lanes", "Each lane moves through Queued, Building, Testing and Ready; the playtest bot checks every change.", [mike, ana, raj], '[data-testid="build-lanes"]');
   let guard = 0;
   while ((await lanes.getByTestId("col-ready").getByTestId("lane-card").count()) < (await lanes.getByTestId("lane-card").count()) && guard++ < 10) {
@@ -342,7 +346,8 @@ test("UI-7 journey: landing to the gallery game page, three people, UX lint on e
   await mike.page.getByTestId("rewind-1").click();
   const sheet = mike.page.getByRole("dialog", { name: "Rewind to v1?" });
   await expect(sheet.getByRole("list", { name: "Undone" }).getByRole("listitem")).toHaveCount(2);
-  await step("rewind", "Save-point rewind", "Rewind is free and keeps everyone's notes; the sheet lists the versions it undoes.", [mike]);
+  // The same sheet on Mike's phone: his own page at 390x844 (a second context would not hold the host's seat).
+  await step("rewind", "Save-point rewind", "Rewind is free and keeps everyone's notes; the sheet lists the versions it undoes.", [mike, { ...mike, size: "phone", viewport: PHONE }]);
   await sheet.getByTestId("rewind-confirm").click();
   await expect(mike.page.getByTestId("save-points").getByRole("listitem").last()).toContainText("Now");
   await ana.page.getByTestId("tab-stage").tap();
@@ -378,7 +383,7 @@ async function writeSheet(browser: Browser) {
   const rows = steps
     .map(
       (s) => `<section><h2><b>${s.n}</b> ${s.title}</h2><p>${s.caption}</p><div class="shots">${s.shots
-        .map((f) => `<figure class="${f.includes("phone") ? "phone" : "desk"}"><img src="${img(f)}"><figcaption>${f.replace(/^\d+-[\w-]+?-(\w+)-(phone|desktop)\.png$/, "$1 · $2")}</figcaption></figure>`)
+        .map((f) => `<figure class="${f.includes("phone") ? "phone" : "desk"}"><img src="${img(f)}"><figcaption>${f.replace(/^\d+-[\w-]+?-(\w+)-(phone|desktop|laptop)\.png$/, "$1 · $2")}</figcaption></figure>`)
         .join("")}</div></section>`,
     )
     .join("");
