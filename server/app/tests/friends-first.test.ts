@@ -5,7 +5,7 @@ import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { contTree, FriendsFirst, processTree, stopTree } from "../src/friend-first.ts";
-import { isFriendTask, runChild } from "../src/workers.ts";
+import { friendsFirstFor, isFriendTask, runChild } from "../src/workers.ts";
 
 const state = (pid: number) => readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1]!.split(" ")[0];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -71,4 +71,9 @@ test("a plan worker that stays over its running time is still killed at its wall
   const r = await runChild("node", ["-e", "setTimeout(() => {}, 5000)"], { cwd: "/tmp", env: process.env, input: "", wallMs: 600, priority: { q, friend: false } });
   assert.equal(r.status, "error");
   assert.match(String(r.error), /ran out of time/);
+});
+
+test("every runner of a party shares one queue (the live e2e builds plan tasks and requests with two runners)", () => {
+  assert.equal(friendsFirstFor("p_same"), friendsFirstFor("p_same"));
+  assert.notEqual(friendsFirstFor("p_same"), friendsFirstFor("p_other"));
 });

@@ -4312,6 +4312,7 @@ restart and "a friend reached the dying build", never seen on CI), remix-e2e
 | Run | Scenario | Kit | Result | Product steps all passed | Min | Workers $ | Roles $ | Notes |
 |---|---|---|---|---|---|---|---|---|
 | void | s5 | platformer | not counted | - | 2.7 | $0.00 | $0.14 | the test still used the Board selectors from before UI-3 (merged cards are no longer `article.card-merged`); fixed to the party e2e selectors, dry s5 and s7 pass. Re-run 1 repeats s5 |
+| 1 | s5 | platformer | **PASS** | yes | 19.9 | $2.87 | $0.36 | "Sweet Switch Escape" (kept candy, factory, dodge), first version in 6.5 min, all three moved and scored. "add a key pickup that opens the exit door": key nodes 0 -> 1, live in 4.8 min. "make the hero twice as big": hero 56 -> 112 px, live in 3.9 min. Both first try. The plan task P-03 that shared the level file was the one redone this time (rework went the other way). Friends first did NOT act: the live e2e builds plan tasks and requests with two runners, each with its own queue; fixed (one queue per party), so re-runs 2-3 exercise it |
 
 <!-- docs/progress/UI-1.md -->
 

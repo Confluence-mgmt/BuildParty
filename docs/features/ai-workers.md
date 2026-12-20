@@ -54,7 +54,8 @@ The real path, per task:
    cause: T-96 clean series 2 run 2, a plan task and a friend's request
    started together on the 4-core runner and both hit the 12-minute wall.
    Risk to watch: a model call in flight while paused may time out and be
-   retried by the worker. `friendsFirst: false` turns it off. The child
+   retried by the worker. One queue per party (`friendsFirstFor`), shared
+   by every runner of the party. `friendsFirst: false` turns it off. The child
    (`server/app/src/realtask.ts`) refuses with exit 3 if T-26e's
    `workerIsolation()` fails or copies would be outside `/tmp` or `/data`,
    then runs the T-05 harness: Opus lead, Sonnet worker, the T-07 gates

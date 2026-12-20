@@ -112,7 +112,7 @@ export function partyAttemptsDir(root: string, partyId: string): string {
 export function realHarnessRunner(o: RealRunnerOptions): HarnessRunner {
   const workRoot = resolve(o.workRoot ?? join(process.env.BP_WORK_ROOT || "/tmp", "bp-workers"), o.partyId);
   const attemptsDir = partyAttemptsDir(o.attemptsRoot, o.partyId);
-  const exec = o.exec ?? childExec(o.log, process.env, o.wallMs, o.friendsFirst === false ? undefined : new FriendsFirst(undefined, o.log));
+  const exec = o.exec ?? childExec(o.log, process.env, o.wallMs, o.friendsFirst === false ? undefined : friendsFirstFor(o.partyId, o.log));
   const log = o.log ?? (() => undefined);
   return meteredRunner(async (call) => {
     mkdirSync(workRoot, { recursive: true });
@@ -143,6 +143,14 @@ export function childExec(log?: (line: string) => void, env: NodeJS.ProcessEnv =
       ...(log ? { log } : {}),
       ...(friendsFirst ? { priority: { q: friendsFirst, friend: isFriendTask(t.call.taskId) } } : {}),
     });
+}
+
+/** T-98: one FriendsFirst per party, so every runner of the party (lane tasks, call-outs) shares it. */
+const FRIENDS_FIRST = new Map<string, FriendsFirst>();
+export function friendsFirstFor(partyId: string, log?: (line: string) => void): FriendsFirst {
+  let q = FRIENDS_FIRST.get(partyId);
+  if (!q) FRIENDS_FIRST.set(partyId, (q = new FriendsFirst(undefined, log)));
+  return q;
 }
 
 /** A friend's own change (a call-out, request or follow-up: ids "t-..."), not one of the plan's tasks ("P-..."). */
