@@ -512,7 +512,8 @@ m5-e2e: app-test-deps
 # test (app/web/tests/e2e/journey.spec.ts, also part of web-test) on the mock
 # party server: three friends (desktop, phone, laptop) from the landing page to
 # the gallery game page, the UX lint (axe, 48 px taps, 360 px) on every screen.
-# Writes one screenshot per step (390x844 phone, 1440x900 desktop), sheet.png,
+# Writes one screenshot per step (390x844 phone, 1440x900 desktop, plus
+# 1280x800 laptop shots named laptop), sheet.png,
 # steps.json and journey.mp4 (side by side, needs ffmpeg) to JOURNEY_DIR.
 JOURNEY_DIR ?= $(CURDIR)/app/web/test-results/journey
 .PHONY: ui-journey
