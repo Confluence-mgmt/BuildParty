@@ -33,4 +33,20 @@ describe("genre: the friends' own pitches outvote the merged card", () => {
     }, "crate");
     assert.equal(st.answers.genre, "puzzle");
   });
+
+  it("T-96 clean run 1: the winner is one friend's card with no genre words; all the friends' pitches still decide", () => {
+    // Three platformer pitches; the group voted the lily-pad card, which the live buddy titled "Pond Dash at Dusk",
+    // and the merged-card-only check had no friends' cards to count: the racing kit, no hot reload, build stopped.
+    const st = flowStateFor({
+      winner: card("b", "Pond Dash at Dusk", "A sunset pond racer: dash around the lily pads and race the swamp bugs to the far bank"),
+      addOns: [],
+      friends: [
+        card("a", "Foggy Swamp Bounce", "A platformer where we bounce through a foggy swamp at night"),
+        card("b", "Pond Dash at Dusk", "Dash between lily pads around the sunset pond and dodge swamp bugs together"),
+        card("c", "Bug Stomp Bayou", "A swamp platformer where we stomp bugs and grab coins"),
+      ],
+      gamesRoot,
+    }, "pond");
+    assert.equal(st.answers.genre, "platformer");
+  });
 });
