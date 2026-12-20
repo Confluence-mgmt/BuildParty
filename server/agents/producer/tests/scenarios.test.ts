@@ -265,7 +265,9 @@ describe("realize together scenarios", () => {
     assert.match(producer.requests[1].rejected!.reason, /more caves/);
     const second = s.plan!;
     assert.equal(second.revision, 2);
-    assert.equal(second.tasks.length, 4);
+    // T-96: the draft has no core loop, so the starter plan's "Core loop" comes back as task 2 (first playable after 3).
+    assert.equal(second.tasks.length, 5);
+    assert.equal(second.tasks[1].title, "Core loop");
     assert.ok(link.state.tasks.filter((t) => !t.id.startsWith("r2-")).every((t) => t.status === "failed"), "revision 1 tasks retired");
     assert.ok(link.state.tasks.filter((t) => t.id.startsWith("r2-")).every((t) => t.status === "todo"));
     assert.equal(link.state.party.planApproved, false);

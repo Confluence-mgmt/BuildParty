@@ -4041,6 +4041,199 @@ Branch `claude/project-thread-1tu470`. Local replay needs the GUT shim
 (T-92 note in the worker-eval memory) for kit tasks; brario and grid tasks
 replay without it.
 
+<!-- docs/progress/T-96.md -->
+
+## T-96: real role models in the party runs
+
+### In progress
+
+[Task](tasks/T-96-real-role-models.md), research
+[role-models.md](research/role-models.md).
+
+- **Flag:** party-run marker `<n> live-models` (tests/world-e2e/party-run.txt)
+  starts the party server with `BUILDPARTY_MODELS=live` in the live variant
+  (real Director, Art Director, Producer, realize flow, call-out wording and
+  buddies). Parsing and the live-only rule are in
+  `app/web/tests/world-e2e/party-run-marker.ts`, tested by
+  `app/web/tests/unit/party-run-marker.test.ts`. The `[party-run]` line
+  records `models` and `meter` (the party meter's spend per role, read from
+  the host page's own usage polls), so a run shows what the role models cost
+  next to the workers.
+
+- **Stricter bar (coordinator audit, Dec 19 21:10; Mike 21:22: "make the
+  testing loop better ... no human involved").** "Pass" used to mean
+  "something passed the AI gates and shipped". From now on a strict run
+  (party-run marker `s<n>`, scenarios in
+  `app/web/tests/world-e2e/party-runs-strict.json`; T-94's ten stay as a
+  regression set) also fails when:
+  1. a request does not change what it asked for, measured in the live
+     world by the probe (`server/app/tests/world-e2e/fixtures/world_probe.gd`):
+     Ana's hero top speed (+/-15%), jump (+10%), on-screen size (+30%), the
+     other bodies' mean speed (+/-15%), more nodes named for a new object,
+     or 10% more of her screen in the asked hue (48x27 copy of the client's
+     viewport). Rules in `app/web/tests/world-e2e/strict-bar.ts`, tested in
+     `app/web/tests/unit/strict-bar.test.ts`;
+  2. a friend's hero does not move, or the friend does not score once in
+     75 s of scripted play (coins, goals, xp, kills or score);
+  3. the game drops the friends' pitch (name and pitch share fewer than two
+     content words with what they pitched: the fake Director's canned
+     "Moonlit Garden Run Plus Friends" fails);
+  4. a live-model run's buddy asks back in the call-out router's built-in
+     wording (`Send "..." to the studio?`), the hidden fallback.
+  Every miss is a `STRICT MISS` line and in the result's `misses`;
+  `fallbacks` counts built-in ask-backs in any run. Each task's harness
+  line now carries its `[contract] written/none` lines (read from the
+  task's harness.log) and the reviewer's verdict. Strict runs publish the
+  first version after 2 tasks (kit, core loop) instead of 3: the bar checks
+  playability itself, and a big third task held back a core loop that
+  already played (run 3 below). `BP_STRICT_RECORD=1` records misses without failing (the $0 dry
+  check of the bar).
+- **Fake-model baseline on the strict bar is 0 by construction:** the fake
+  Director always names the game "Moonlit Garden Run Plus Friends" and the
+  fake call-out model always uses the built-in wording, so every series 3
+  pass (7 of 10) fails checks 3 and 4.
+
+### Platformer check of the fixes (live models, s1, s3, s5, s7, s9)
+
+Five platformer runs on the code after series 2 (Core loop without a plan
+contract; genre from every friend's pitch). Coordinator go-ahead Dec 20
+07:21 UTC, stop paid runs at $285.
+
+| Run | Scenario | Kit | Result | Product steps all passed | Min | Workers $ | Roles $ | Notes |
+|---|---|---|---|---|---|---|---|---|
+| 1 | s1 | platformer | **PASS** | yes | 20.9 | $1.62 | $0.36 | the clean-series run 1 scenario (wrong kit then) now gets the platformer: "Fog Lantern Leap" (kept swamp, stomp), first version in 6.3 min (Core loop 3.4 min, no contract), all three moved and scored. "make the hero run faster": 200 -> 320 px/s, live in 4.5 min. "make the sky dark purple": purple 0.00 -> 0.13, live in 4.3 min. Both first try |
+| 2 | s3 | platformer | **fail** | no | 18.2 | $1.65 | $0.37 | build and play worked: "Chimney Dash" (kept neon, night, rooftop), first version in 7.6 min, all three moved and scored. "make jumps much higher" passed its plan contract but the reviewer refused it 3 times on a call-out check the friend never asked for: the call-out model wrote "a wall-jump carries the hero visibly higher up a chimney", and the worker's demo was a plain jump from the floor. Same family as series 1 run 1 (call-out checks beyond the ask) |
+| 3 | s5 | platformer | **fail** | yes (test gave up) | 24.2 | $2.83 | $0.36 | build and play worked: "Sugar Rush Factory" (kept candy, robot, conveyor), first version in 7.8 min, all three moved and scored; P-03 stomp robots landed live. "add a key pickup that opens the exit door" passed every gate first try in 6 min, but P-03 had just changed `kit/level.gd` and the level file live, so the merge queue sent it back to redo on the new version (rework, the correct product path). The test waited only 5 min for the merge while the redo worker ran: a test wait bug, now fixed (a rework gets the full worker wait). Counted as a fail; the redo was not metered |
+| 4 | s7 | platformer | **fail** | no (request too slow) | 21.5 | $2.20 | $0.36 | build and play worked: "Icicle Dash" (kept ice cave, slide), first version in 5.1 min, all three moved and scored; P-03 falling icicles landed live. Two friends asked at once: "add a spring pad" passed first try in 4.4 min, but P-03 had just changed the level file, so the queue sent it back for a whole redo (3.5 min more, passed, live at 8.5 min). "make the hero run faster" waited behind both in the one call-out lane, started at 8.5 min and was still running at the 13-min wait. Same cause as run 3 (a redo after a plan task changed the same file) -> paused per the two-same-cause rule; fix: the queue now merges separate-line changes on top instead of a redo. The killed worker was not metered |
+| 5 | s9 | platformer | **fail** | yes (test bug) | 22.8 | $2.91 | $0.35 | build and play worked: "Ember Peak" (kept volcano, fire, lava), first version in 5.9 min, all three moved and scored. "make the background bright orange" took the restart path: orange 0.11 -> 0.98, live in 4.8 min (2nd attempt). "make the hero walk slower" passed first try and went live on the server and in all three worlds (same version m3 + 1 patch) 3.7 min after the ask, but the test then waited for 2 patches: its run-start patch floor did not reset after the earlier restart. Test bug, reproduced at $0 and fixed (dry s9 passes). Plan task P-03 (stomp enemy) ran out of its attempt budget at 10.5 min ($1.19), not blocking. Its slower-speed effect was not measured |
+
+Paused after run 4 (two runs, one cause: a friend's change redone in full
+because a plan task had just changed the same file). Fix at $0: the merge
+queue merges a plan-vs-friend clash on separate lines on top (three-way,
+re-checked by the queue's gate) and redoes only overlapping lines; test
+"T-96: a call-out whose files a plan task changed elsewhere merges on top"
+(mergequeue 59/59). The test also waits a full worker run for a redo
+(run 3 gave up at 5 min). Run 5 runs on that code.
+
+### Strict series 2: clean (live models, scenarios s1-s10, final bar and code)
+
+Started Dec 20 02:45 UTC on commit after run 10 of series 1. No fixes during
+the series unless a cause repeats (Mike's rule). Same columns as series 1.
+
+| Run | Scenario | Kit | Result | Product steps all passed | Min | Workers $ | Roles $ | Notes |
+|---|---|---|---|---|---|---|---|---|
+| 1 | s1 | platformer | **fail** | no | 27.4 | $0 | $0.35 | wrong kit: three platformer pitches (foggy swamp, lily pads, stomp bugs) became "Pond Dash at Dusk", a "sunset pond racer"; the live realize flow recommended the racing kit (not a hot-reload kit), so the build stopped before any worker ran. Same family as series 1 runs 5 and 8 (the genre lost between the friends words and the realize flow) |
+| 2 | s2 | arena | **fail** | no | 32.6 | $2.11 | $0.38 | Build and play worked: "Honey Hop" (kept meadow, swarm), first version in 8.0 min, all three moved and scored. "make the enemies slower" measured 85 -> 55 px/s, live in 7.1 min. "add a shield pickup that blocks one hit" hit the 12-min worker wall (plan task 4, a honey-jar meter, hit the same wall beside it on the same runner). Worker time, not the bar. Killed workers are not metered, so real spend is a little higher |
+| 3 | s3 | platformer | **PASS** | yes | 22.1 | $2.06 | $0.37 | "Last Roof Before Dawn" (kept rainy, neon, rooftop, glow), first version in 8.2 min, all three moved and scored. "make jumps much higher": jump 468 -> 723, live in 3.9 min. "add a star pickup that gives points": 0 -> 3 star nodes, live in 4.6 min. Both first try |
+| 4 | s4 | arena | **PASS** | yes | 37.8 | $2.26 | $0.37 | "Scorpion Sundown" (kept scorpion, desert, swarm), first version in 12.0 min, all three moved and scored. "make the hero move faster": 160 -> 240 px/s, live in 8.3 min. "make the ground dark blue": blue share 0.00 -> 0.94, 2 attempts, live in 11.8 min. Plan task 3 (a level-up upgrade pick) hit the 12-min worker wall again (4th arena run in a row with an upgrade or boost screen that does); after the first version, so not blocking |
+| 5 | s5 | platformer | **fail** | no | 16.2 | $2.19 | $0.36 | right kit and pitch ("candy factory dash", online with friends). The Core loop plan task failed 3 attempts at the playtest gate: its plan contract, written blind, fixed where things sit in a level the worker had yet to build ("belts carry an idle runner from x 112 past x 170 within 2.4 s; the hazard sends it back below x 175"), and no attempt matched those positions. Same family as series 1 run 6 (a contract number nobody asked for), now on level layout. No first version, so no requests ran |
+| 6 | s6 | arena | **PASS** | yes | 26.2 | $2.75 | $0.38 | "Crypt Till Dawn" (kept crypt, ghost), first version in 10.1 min, all three moved and scored. "make the enemies faster": 95 -> 120 px/s (the series 1 run 6 refusal did not recur), live in 5.8 min. "make the hero twice as big": on-screen size 253 -> 507, live in 5.2 min. Both first try |
+| 7 | s7 | platformer | **fail** | no | 10.8 | $1.19 | $0.36 | right kit and pitch ("icy cave dash", online with friends). Core loop refused 3 times again by its blind plan contract, which fixed level positions the worker chooses ("walking off the first ledge drops into a gap (y > 340), then back on the ledge at x 180-240"); the reviewer also found no flag in one attempt. Second run in this series with the same cause as run 5: series paused, fix below |
+| 8 | s8 | arena | **PASS** | yes | 30.5 | $2.11 | $0.37 | "Hold The Slime Line" (kept slime, space station: the series 1 wrong-kit case now gets the arena kit), first version in 9.4 min, all three moved and scored. "add a bomb pickup that clears nearby enemies": 0 -> 1 bomb, live in 8.6 min. "make the hero faster": 160 -> 240 px/s, live in 15.5 min (it waited behind the bomb and a plan task that hit the 12-min wall). Both first try. First run on the contract-writer fix |
+| 9 | s9 | platformer | **fail** | no | 23.3 | $3.00 | $0.36 | right kit and pitch ("lava cave hop", online with friends). The Core loop was refused 3 times by its plan contract, the third time in this series, even with the prompt fix after run 7: it fixed the layout again ("a lava pool on the path within 5 s of walking right; a crystal grabbed by jumping at the start"). Fix after this run: the Core loop task writes no contract |
+| 10 | s10 | arena | **PASS** | yes | 24.4 | $1.57 | $0.37 | "Canopy Stand" (kept jungle, swarm, beetle), first version in 5.3 min (the Core loop, now without a plan contract, passed in 2.8 min for $0.39), all three moved and scored. "make the ground green like grass": green 0.01 -> 0.93, live in 7.4 min. "make the enemies slower": 101 -> 55 px/s, live in 5.9 min. Both first try |
+
+**Series 2 result: 5 of 10 on the strict bar** (runs 3, 4, 6, 8, 10):
+arena 4 of 5, platformer 1 of 5. Every pass measured both asks changing
+live on every friend's screen (speed, jump, size, colour share, new
+objects). Fails: the Core loop's blind plan contract fixed level positions
+(5, 7, 9; fixed after 9, run 10 passed on the fix), wrong kit from a voted
+card that read as a racer (1; fixed after the series: `genreFor` counts every friend's own pitch,
+not only the cards the winner merged, `tests/genre-majority.test.ts`), a request outran the 12-min worker wall beside a
+plan task (2). Canned titles and the built-in ask-back never fired with
+live models. Role models cost $0.36-0.38 a run; runs cost $1.55-3.36.
+
+**Paused after run 7 (same cause as run 5).** Both core-loop contracts,
+written blind before the work, checked coordinates of level content the
+programmer was about to build. Fix: the contract writer's prompt now says
+to check what holds wherever things sit (the player's own movement, node
+counts) and leave layout to the reviewer
+(`server/harness/agents/contract-writer/AGENT.md`, "Never assume where new
+level content goes"). No $0 check can exercise a live contract writer; the
+harness contract tests pass. Runs 8-10 run on this fix.
+
+**Run 9: the prompt fix was not enough.** The third core-loop contract
+again fixed the layout ("a lava pool on the path within 5 s of walking
+right; a crystal grabbed by jumping at the start"). The T-95 evaluation set
+that justified contracts has no level-building task, so contracts were never
+measured there. Fix: the starter plan's Core loop task writes no contract
+and keeps the playtest and reviewer gates, which passed every core loop in
+the passing runs (`levelTask` in `server/app/src/realtask.ts`,
+`tests/level-task.test.ts`; harness `noContract`, `tests/harness.test.ts`).
+Run 10 runs on it.
+
+### Strict series 1 (live models, scenarios s1-s10)
+
+"Product steps all passed" (coordinator, Dec 20): the game was built from
+the friends' pitch, every friend moved and scored, and every request passed
+its gates and went live; a "yes" with a fail means the bar itself was wrong.
+
+| Run | Scenario | Kit | Result | Product steps all passed | Min | Workers $ | Roles $ | Notes |
+|---|---|---|---|---|---|---|---|---|
+| 1 | s1 | platformer | **fail** | no | 19.7 | $2.49 | $0.35 | Role models did their part: game "Bug Stomp Bounce" (kept stomp, bounce, swamp, coin), first version after 2 tasks in 7.7 min, all three moved and scored (2-15 s), call-out model worded its own ask-back, contracts written for every task. "make the hero run faster" failed: the call-out model added "bounce timing still works" and "no other characters change speed" checks; no demo shows those, so the code-first reviewer rejected all 3 attempts (score 4.8-4.9) although the contract asked for >230 px/s. Fix: call-out checks stay on the asked change (`focusChecks`, prompt) |
+| 2 | s2 | arena | **fail** | no | 16.8 | $1.20 | $0.35 | built a 3D open-world game, most likely because the test voted option a on every realize question (the scripted flow listed the recommended answer first; the run did not log the questions, so this is a guess). Kit and core loop passed (14 min). Fix: friends vote the recommended answer and the log shows each question and pick (dry s2: arena kit recommended, enemies-slower measured 102 -> 86) |
+| 3 | s3 | platformer | **fail** | no | 23.6 | $1.31 | $0.36 | Role models did their part: "Neon Drizzle Dash" (kept neon, rooftop, night, glow), the realize questions spoke the pitch ("For your rooftop dash, ..."), first version in 8.6 min, all three moved and scored (3-36 s), the call-out model worded the ask-back. "make jumps much higher" was still being built when the test stopped waiting at 10 min, alongside plan task 3 on the same runner, so its outcome was never seen. Fix: the test waits up to the worker wall (12 min + 1) so a slow change reports its real outcome |
+| 4 | s4 | arena | **fail (bar)** | yes | 27.5 | $2.71 | $0.39 | First run where everything else worked: game "Dune Dodge" (kept scorpion, sandstorm), first version in 10.3 min, all three moved and scored (5-10 s). "make the hero move faster" was measured live: 240 -> 360 px/s, 5.2 min to every client. "make the ground dark blue" changed the screen (orange sand 0.88 -> 0.03) but the bar read no blue: it skipped pixels darker than 15% brightness, and a dark navy falls below that. A bar bug, not a product miss: only near-black pixels are skipped now. Counted as a fail all the same |
+| 5 | s5 | platformer | **fail** | no | 28.3 | $0 | $0.36 | wrong kit: the live realize flow recommended the grid puzzle kit ("candy factory puzzle with crates, plates, keys") and "1 player" for pitches that said platformer twice; that kit has no hot reload, so the build stopped before any worker ran. Second wrong-kit run (with run 2): series paused to fix kit choice in code |
+| 6 | s6 | arena | **fail** | no | 22.9 | $2.58 | $0.36 | Build and play worked: game "Graveyard Zapper" (kept graveyard, ghost, swarm), first version in 8.8 min, all three moved and scored in 3 s. "make the enemies faster" was refused 3 times: the plan contract wanted the ghosts at "about 120 px/s, not wildly higher" and read the top speed in one frame (255 against a ceiling of 135). The friend never asked for a ceiling. Fix: contract writer prompt: no ceiling under 3x the base for an un-numbered ask, and speeds averaged over a window |
+| 7 | s7 | platformer | **fail (bar)** | yes | 19.3 | $2.47 | $0.36 | The product did the whole job: game "Perfect Stop Cavern", first version in 6.9 min, all three moved and scored, both asks (sent at once) passed first try and were live on every client in about 8.7 min. "make the hero run faster" was measured at 200 -> 300 px/s. The spring pad went in as the kit's own bounce block (a level tile, `levels/level_01.txt`), but the bar only looked for nodes named "spring". A bar bug: the check now also accepts bounce, trampoline and jump_pad. Counted as a fail all the same |
+| 8 | s8 | arena | **fail** | no | 11.0 | $1.24 | $0.36 | wrong kit for the third time: the live buddy rewrote "a space station arena" and "survive the blob swarm" as "a leaky space station hop-and-stomp game", the Director reads the cards, and the platformer kit was picked. The genre fix after run 5 counted the cards, which were already rewritten. Fix: a pitch card keeps the genre the friend's own words name (`keepGenre` in server/agents/buddy/src/buddy.ts, tests/keep-genre.test.ts); dry s8 picks the arena kit |
+| 9 | s9 | platformer | **fail** | no | 21.9 | $2.73 | $0.36 | Build, play and role models worked: game "Lava Gem Ascent", first version in 7.6 min, all three moved and scored. "make the background bright orange" passed its gates (2 attempts) and took the restart path (a new base build). The restarted world told its clients the new base before the server had committed the restart; the pages reloaded onto that base, got a 404 (the server only served the base it had committed), and a 404 page never retries, so all three friends left the world for good (next patch: "0 clients"). A product bug in the restart path, not the bar. Fix: a base being restarted onto is served (and its export starts) from the moment the world can announce it; a rolled-back one is still a 404 |
+| 10 | s10 | arena | **PASS** | yes | 29.4 | $2.03 | $0.37 | First strict pass. Game "Lure the Swarm" (kept swarm, jungle, beetle), first version in 9.2 min, all three moved and scored (3-4 s). "make the ground green like grass": green share of the screen 0.00 -> 0.95, live on every client in 8.1 min. "make the enemies slower": beetles 108 -> 76 px/s, 6.6 min. Both passed first try with code-first reviewer verdicts logged. Plan task 3 (an upgrade-choice screen) hit the 12-min worker wall; it was after the first playable version, so it did not block the run |
+
+**Series 1 result: 1 of 10 strict (run 10).** The product steps all passed
+in 3 runs (4, 7, 10); runs 4 and 7 failed on bar bugs, now fixed. The other
+7 were product causes, each fixed before the next run: reviewer judged
+call-out regression checks (1), test vote picked the 3D kit (2), slow
+request outlived the wait (3), live Director and buddy cards picked the
+wrong kit (5, 8), plan contract invented a ceiling (6), restart-path 404
+(9). This series was used to fix the product, so it doesn't measure it;
+series 2 does.
+
+**Paused after run 5 (Mike's rule: two runs failing the same way stop the
+series).** Runs 2 and 5 both built the wrong kit. Fix: when most of the
+friends' own pitch cards name one genre, that genre wins over the merged
+card's wording (`genreFor` in `server/agents/director/src/soul.ts`,
+`tests/genre-majority.test.ts`); dry s5 now gets the platformer kit and
+"online with friends". The dry check also showed the platformer critters
+can't be measured (the scripted play check stomps them first), so s5's and
+s7's critter requests became "add a key pickup" and "make the hero run
+faster".
+
+Dry checks of the bar ($0, scripted workers, `BP_STRICT_RECORD=1`): s1
+platformer: a real speed edit passed (hero 200 -> 260 px/s), the colour
+request that changed nothing failed (purple 0.00 -> 0.00; sky read as blue
+0.78), the canned title failed, 2 built-in ask-backs counted, all three
+friends moved and scored (3-7 s). s4 arena: moves and scores (kills) for all
+three, hero speed read 160.
+
+Run 9 replay ($0, `BP_PARTY_RUN=s9 BP_STRICT_RECORD=1`): the scripted
+worker now answers a background-colour request by editing `project.godot`,
+so it takes the restart path as the live worker did. With the code before
+the fix all three pages got the same 404 and the run timed out; with the fix
+all three pages moved to the new base on their own and the run passed. The
+test also learned restarts: a change on a new base counts as live when every
+friend runs the server's base, and "never left the world" accepts the
+product's own reload onto a new base (never a reload back to an old one).
+
+Regression dry check ($0, scripted workers and fake role models, Dec 20)
+on the old ten T-94 scenarios with today's code: 10 of 10 pass, each on
+the expected kit (platformer 1, 4, 7, 10; arena 2, 5, 8; open-world 3, 6,
+9). The strict checks need a scenario's `expect` block, which the old set
+does not have, so this checks that the fixes broke nothing, not the new bar.
+
+### Live-model runs before the stricter bar (not counted)
+
+| Run | Scenario | Kit | Result | Min | Workers $ | Roles $ | Notes |
+|---|---|---|---|---|---|---|---|
+| 1 | 1 | platformer | **fail** | 27.4 | $0 | $0.35 | the plan never started: live models estimate a task at $1, so the first version is a "big job" that waits for the host's "Yes, go ahead" on the usage card, and the test never answered it. Roles: Producer $0.14, Director $0.11, buddies $0.07, Art Director $0.03. Fix: Ana answers go-ahead cards as a host would (test only) |
+| 2 | 1 | platformer | **fail** | 27.7 | $3.44 | $0.34 | Ana said yes to "Build 7 tasks" at 2.8 min. The live Producer's plan was kit, stompable critters, spike pits, coins ... with no core-loop task, and "Spike pits" (task 3) ran out of its $1.20 cap, so the first version (after 3 tasks, none failed) never came within 25 min. Fix: task 2 is always the core loop (`withCoreLoop`, Producer prompt) |
+| 3 | 2 | arena | **fail** | 28.4 | $1.29 | $0.36 | core loop now task 2 and passed (6.3 min); task 3 "Pick one of three upgrades" (an upgrade-choice screen) hit the 12-min worker wall, so no first version in 25 min. Not counted: the bar was tightened after this run |
+
+### Next
+
+1. Run the 10 measured runs; fix only what they show.
+
 <!-- docs/progress/T-97.md -->
 
 ## T-97: fix the root causes of flaky CI tests

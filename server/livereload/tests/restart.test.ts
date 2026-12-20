@@ -193,6 +193,24 @@ test("healthy through the settle window: ok and committed, never before the wind
   }
 });
 
+test("T-96: while the restart runs, restartingTo names its base (web pages may load it); cleared when it commits or rolls back", async () => {
+  for (const kind of ["healthy", "silent"] as const) {
+    const r = await rig((v) => (v === "v2" ? { kind } : { kind: "healthy" }));
+    try {
+      assert.equal(r.lr.restartingTo(PARTY), undefined);
+      const seen: (string | undefined)[] = [];
+      const watch = setInterval(() => seen.push(r.lr.restartingTo(PARTY)), 20);
+      const res = await r.lr.apply({ partyId: PARTY, gameDir: r.next("v2"), version: "v2" });
+      clearInterval(watch);
+      assert.equal(res.ok, kind === "healthy");
+      assert.ok(seen.includes("v2"), `${kind}: named while it ran`);
+      assert.equal(r.lr.restartingTo(PARTY), undefined, `${kind}: cleared after`);
+    } finally {
+      r.done();
+    }
+  }
+});
+
 test("healthy but a player never comes back: still ok (they catch up), counted as lagging, no rollback", async () => {
   const r = await rig(() => ({ kind: "healthy" }));
   try {

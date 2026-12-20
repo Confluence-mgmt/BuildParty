@@ -63,10 +63,38 @@ Mike's line: **$300 total** of Anthropic API credits for live testing (raised fr
 | 2026-12-19 | world (T-94 series 3 run 8, run 50520837325, d4bd523) | T-94 | 2.03 | PASS (arena): 21.5 min idea to both changes live |
 | 2026-12-19 | world (T-94 series 3 run 9, run 50523595952, 4689161) | T-94 | 1.63 | FAIL (open-world): build 3/3 $1.63 live; test client screenshot timed out (runner CPU) before requests |
 | 2026-12-19 | world (T-94 series 3 run 10, run 50526453283, 215f7d5) | T-94 | 1.66 | PASS (platformer): 15.2 min idea to both changes live |
+| 2026-12-19 | world (T-96 live models run 1, run 50531354936, 8bc23c3) | T-96 | 0.35 | FAIL (platformer): build waited for the host's go-ahead on the usage card (test never said yes); role models $0.35, no worker spend |
+| 2026-12-19 | world (T-96 live models run 2, run 50534439945, 7b33799) | T-96 | 3.78 | FAIL (platformer): live plan had no core-loop task; task 3 hit its cap, no first version in 25 min (workers $3.44, roles $0.34) |
+| 2026-12-19 | world (T-96 live models run 3, run 50537846238, 2baaa30) | T-96 | 1.65 | FAIL (arena): task 3 (upgrade choice screen) hit the 12-min wall, no first version (workers $1.29, roles $0.36) |
+| 2026-12-19 | world (T-96 strict run 1, run 50543481047, 3c7d848) | T-96 | 2.84 | FAIL (platformer): speed request rejected by reviewer on unprovable regression checks the call-out model added (workers $2.49, roles $0.35) |
+| 2026-12-19 | world (T-96 strict run 2, run 50545711332, 4b8500d) | T-96 | 1.55 | FAIL (arena): test voted option a, got the 3D kit (workers $1.20, roles $0.35) |
+| 2026-12-19 | world (T-96 strict run 3, run 50548158056, 3afa969) | T-96 | 1.67 | FAIL (platformer): jump request not done within the 10-min wait (workers $1.31, roles $0.36) |
+| 2026-12-19 | world (T-96 strict run 4, run 50550715566, 58c847c) | T-96 | 3.10 | FAIL (arena, bar bug): both requests live and the speed was measured; the bar could not read a dark blue (workers $2.71, roles $0.39) |
+| 2026-12-19 | world (T-96 strict run 5, run 50553694238, 4e00f07) | T-96 | 0.36 | FAIL (platformer): live realize recommended the puzzle kit and 1 player; build stopped (roles $0.36, no worker spend) |
+| 2026-12-20 | world (T-96 strict run 6, run 50557078059, ca7959d) | T-96 | 2.94 | FAIL (arena): plan contract's invented ceiling refused "enemies faster" (workers $2.58, roles $0.36) |
+| 2026-12-20 | world (T-96 strict run 7, run 50559454215, 1686827) | T-96 | 2.83 | FAIL (platformer, bar bug): both asks live, speed measured; the object check missed the kit's bounce block (workers $2.47, roles $0.36) |
+| 2026-12-20 | world (T-96 strict run 8, run 50561530524, ef2caa2) | T-96 | 1.60 | FAIL (arena): wrong kit (buddy card dropped the genre) (workers $1.24, roles $0.36) |
+| 2026-12-20 | world (T-96 strict run 9, run 50563239206, eec3f6f) | T-96 | 3.09 | FAIL (platformer): change took the restart path; clients reloaded onto the new base before it was served (404) and never came back (workers $2.73, roles $0.36) |
+| 2026-12-20 | world (T-96 strict run 10, run 50568623286, 5174c2f) | T-96 | 2.40 | PASS (arena): first strict pass, both asks measured live (workers $2.03, roles $0.37) |
+| 2026-12-20 | world (T-96 clean run 1, run 50571743896, 69fb35d) | T-96 | 0.35 | FAIL (platformer): wrong kit, realize flow recommended the racer (roles $0.35, no worker spend) |
+| 2026-12-20 | world (T-96 clean run 2, run 50574425555, f4c30ca) | T-96 | 2.49 | FAIL (arena): shield pickup request hit the 12-min worker wall (workers $2.11 metered, roles $0.38) |
+| 2026-12-20 | world (T-96 clean run 3, run 50577516381, 4659605) | T-96 | 2.43 | PASS (platformer): both asks measured live (workers $2.06, roles $0.37) |
+| 2026-12-20 | world (T-96 clean run 4, run 50579588713, 4c50c21) | T-96 | 2.63 | PASS (arena): both asks measured live (workers $2.26, roles $0.37) |
+| 2026-12-20 | world (T-96 clean run 5, run 50583088801, 66c749c) | T-96 | 2.55 | FAIL (platformer): Core loop refused 3 times by a plan contract that fixed level positions (workers $2.19, roles $0.36) |
+| 2026-12-20 | world (T-96 clean run 6, run 50584707262, 9341f24) | T-96 | 3.13 | PASS (arena): both asks measured live (workers $2.75, roles $0.38) |
+| 2026-12-20 | world (T-96 clean run 7, run 50587178734, a45359c) | T-96 | 1.55 | FAIL (platformer): Core loop refused by a plan contract that fixed level positions, 2nd time (workers $1.19, roles $0.36) |
+| 2026-12-20 | world (T-96 clean run 8, run 50588286209, 8262b92) | T-96 | 2.48 | PASS (arena): both asks measured live (workers $2.11, roles $0.37) |
+| 2026-12-20 | world (T-96 clean run 9, run 50591191312, 3bb63a8) | T-96 | 3.36 | FAIL (platformer): Core loop refused by a plan contract that fixed level layout, 3rd time (workers $3.00, roles $0.36) |
+| 2026-12-20 | world (T-96 clean run 10, run 50593559066, cda7501) | T-96 | 1.94 | PASS (arena): both asks measured live (workers $1.57, roles $0.37) |
+| 2026-12-20 | world (T-96 platformer check run 1, run 50596562018, 82e4065) | T-96 | 1.98 | PASS (platformer): both asks measured live (workers $1.62, roles $0.36) |
+| 2026-12-20 | world (T-96 platformer check run 2, run 50598602945, 2683fc1) | T-96 | 2.02 | FAIL (platformer): reviewer refused a jump change over an invented call-out check (workers $1.65, roles $0.37) |
+| 2026-12-20 | world (T-96 platformer check run 3, run 50600503901, 1e22586) | T-96 | 3.19 | FAIL (platformer): key-door request passed gates, sent back to redo after a plan task changed the same files; test gave up waiting at 5 min (workers $2.83, roles $0.36; redo unmetered) |
+| 2026-12-20 | world (T-96 platformer check run 4, run 50603051937, c8c2e21) | T-96 | 2.56 | FAIL (platformer): spring-pad request redone after a plan task changed the level file; run-faster request queued behind it past the 13-min wait (workers $2.20, roles $0.36; killed worker unmetered) |
+| 2026-12-20 | world (T-96 platformer check run 5, run 50605806725, 7368ba9) | T-96 | 3.26 | FAIL (platformer, test bug): walk-slower live in every world but the test patch floor ignored an earlier restart (workers $2.91, roles $0.35) |
 
-**Total metered: $184.06** over 54 paid runs (from [PROGRESS.md](PROGRESS.md),
+**Total metered: $248.14** over 82 paid runs (from [PROGRESS.md](PROGRESS.md),
 T-08b notes), plus about $16.50 unmetered or estimated. Treat cumulative spend as about
-**$201** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
+**$265** against the $300 line (raised by Mike, Dec 19 08:02; hard stop $290).
 
 Paid studio batches are **paused** (coordinator, 23:00 UTC Dec 17): resume
 only after T-54b (worker eyes) and T-54c (code-first reviewer) merge, and

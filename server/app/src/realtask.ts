@@ -55,6 +55,15 @@ export function contractsOn(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.BP_CONTRACTS?.trim() !== "0";
 }
 
+/**
+ * T-96: the starter plan's "Core loop" task (Producer withCoreLoop keeps its title) builds the
+ * level. Blind contracts for it fixed positions the worker had yet to choose and refused every
+ * attempt (clean runs 5, 7, 9), and the T-95 set had no such task: it keeps today's gates.
+ */
+export function levelTask(task: string): boolean {
+  return /^Core loop:/i.test(task.trim());
+}
+
 /** The real roles and gates (T-34: the engine adapter supplies checks and playtester). */
 export function realHarnessDeps(gameDir: string, env: NodeJS.ProcessEnv = process.env): HarnessDeps {
   const engine = engineFor(gameDir);
@@ -125,6 +134,8 @@ export async function runRealTask(t: RealTask, deps: RealTaskDeps = {}): Promise
       task: realTaskText(c),
       // T-95: the contract writer reads the player's words, not the worker's demo-first instructions.
       contractTask: c.task,
+      // T-96: the starter plan's Core loop task builds the level; a blind contract can't know its layout (clean runs 5, 7, 9).
+      ...(levelTask(c.task) ? { noContract: true } : {}),
       taskId: c.taskId,
       ...(typeof c.mechanic === "boolean" ? { mechanic: c.mechanic } : {}),
       acceptance: harnessAcceptance(c.acceptance),

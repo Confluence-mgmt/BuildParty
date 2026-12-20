@@ -67,7 +67,11 @@ async function laneAgent(call: HarnessCall): Promise<HarnessOutcome> {
     // Requests and call-outs (Board task ids "t-..."); plan tasks never retune the game here.
     const asked = call.taskId.startsWith("t-");
     // T-94 party runs (dry, any kit): every asked change is a note in the kit's world script, so a patch still goes live.
-    if (asked && process.env.BP_PARTY_RUN) files.push(edit(call.gameDir, "kit/world.gd", (s) => `${s.trimEnd()}\n\n# ${call.taskId}: ${call.task.replace(/\s+/g, " ").slice(0, 120)}\n`));
+    // T-96 strict dry runs: a hero-speed request really edits the hero (the bar's pass path, $0); the rest stay notes.
+    if (asked && process.env.BP_PARTY_SET === "strict" && /\b(run|move)s? faster\b/.test(text) && existsSync(join(call.gameDir, "scripts/player.gd")) && /^const SPEED := /m.test(readFileSync(join(call.gameDir, "scripts/player.gd"), "utf8"))) files.push(edit(call.gameDir, "scripts/player.gd", scale("SPEED", 1.3)));
+    // T-96: a background-colour request edits project.godot, so it takes the restart path (a new base) as it did live in strict run 9.
+    else if (asked && process.env.BP_PARTY_SET === "strict" && /\bbackground\b/.test(text)) files.push(edit(call.gameDir, "project.godot", (s) => s.replace(/^\[rendering\]$/m, "[rendering]\n\nenvironment/defaults/default_clear_color=Color(1, 0.55, 0.1, 1)")));
+    else if (asked && process.env.BP_PARTY_RUN) files.push(edit(call.gameDir, "kit/world.gd", (s) => `${s.trimEnd()}\n\n# ${call.taskId}: ${call.task.replace(/\s+/g, " ").slice(0, 120)}\n`));
     else if (asked && /\bjump/.test(text)) files.push(edit(call.gameDir, "scripts/player.gd", scale("JUMP_VELOCITY", 1.25)));
     else if (asked && /critter|enemy|slime/.test(text)) files.push(edit(call.gameDir, "scripts/critter.gd", scale("SPEED", 0.5)));
     else if (asked && /\b(run|faster|speed)\b/.test(text)) files.push(edit(call.gameDir, "scripts/player.gd", scale("SPEED", 1.3)));
@@ -109,6 +113,14 @@ class ProbedBuilder implements PlayBuilder {
   }
 }
 
+/** T-96: the harness log's "[contract] written/none" lines (proof the plan contracts ran for this task). */
+function contractLines(r: HarnessOutcome): string[] | undefined {
+  const dir = (r as { artifacts?: { dir?: string } }).artifacts?.dir;
+  const f = dir ? join(dir, "harness.log") : "";
+  if (!f || !existsSync(f)) return undefined;
+  return readFileSync(f, "utf8").split("\n").filter((l) => /\[contract\]/.test(l)).map((l) => l.slice(0, 240)).slice(0, 6);
+}
+
 /** The live variant: real Claude workers for the asked changes, logged like the scripted ones. */
 function liveAgent(): (call: HarnessCall) => Promise<HarnessOutcome> {
   // T-47: the party's own real path (src/workers.ts): a fixed-environment worker child, the
@@ -133,9 +145,11 @@ function liveAgent(): (call: HarnessCall) => Promise<HarnessOutcome> {
     const r = await real(call);
     const files = (r.attempts?.at(-1) as { changedFiles?: string[] } | undefined)?.changedFiles ?? [];
     const gates = r.attempts?.at(-1)?.gates?.map((g) => `${g.gate}:${g.skipped ? "skip" : g.ok ? "pass" : "fail"}`).join(" ");
+    // T-96: the reviewer's own verdict (and any contract replay) in the job log, not only pass/fail.
+    const verdicts = (r.attempts?.at(-1)?.gates as { gate: string; reason?: string }[] | undefined)?.filter((g) => /reviewer|contract/.test(g.gate) || /contract/i.test(g.reason ?? "")).map((g) => `${g.gate}: ${(g.reason ?? "").slice(0, 240)}`);
     const line = JSON.stringify({
       taskId: call.taskId, laneId: call.laneId, task: call.task, files, status: r.status, workers: r.workers, failedGate: r.failedGate, gates,
-      attempts: r.attempts?.length, usd: r.cost?.usd, why: r.status === "passed" ? undefined : (r.failureReport ?? r.error)?.slice(0, 600), start: t0, end: Date.now(),
+      attempts: r.attempts?.length, usd: r.cost?.usd, verdicts, contracts: contractLines(r), why: r.status === "passed" ? undefined : (r.failureReport ?? r.error)?.slice(0, 600), start: t0, end: Date.now(),
     });
     appendFileSync(join(DIR!, "harness.jsonl"), line + "\n");
     // Also on stdout: the live spec echoes these to the job log (the artifact can be hard to reach).

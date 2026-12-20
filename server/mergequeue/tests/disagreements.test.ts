@@ -649,3 +649,55 @@ test("T-94: a friend's call-out that clashes with the plan's own task is redone 
     r.done();
   }
 });
+
+test("T-96: a call-out whose files a plan task changed elsewhere merges on top (three-way, gated again), no redo", async () => {
+  // Platformer check runs 3 and 4: a plan task changed the level file live, the friend's change touched other
+  // lines of it, and the queue sent the change back for a whole new worker run (4-6 min). Separate lines merge.
+  const r = rig({ party: leader("cy") });
+  try {
+    assert.equal((await r.first()).status, "merged");
+    const hearts = PLAYER.replace("HEARTS := 3", "HEARTS := 5");
+    const before = r.gates.runs.length;
+    const out = await r.q.enqueue(change(r.v0, "v0", "t-co_hearts", "callouts", { "scripts/player.gd": hearts }, { ownerId: "ben", title: "More hearts", kind: "callout" }));
+    assert.equal(out.status, "merged", JSON.stringify(out));
+    const now = read(r.live, "scripts/player.gd");
+    assert.match(now, /SPEED := 260/, "the plan's change stays live");
+    assert.match(now, /HEARTS := 5/, "the friend's change is live on top");
+    assert.ok(r.gates.runs.length > before, "the merged version went through the gates");
+    assert.deepEqual(r.asked, [], "no owner was asked");
+  } finally {
+    r.done();
+  }
+});
+
+test("T-96: merge on top only for plan-vs-friend files on separate lines; overlap, deleted files and a friend-vs-friend file keep their rules", async () => {
+  // Same line as the plan's change: redone, as before.
+  const r = rig({ party: leader("cy") });
+  try {
+    assert.equal((await r.first()).status, "merged");
+    const out = await r.q.enqueue(change(r.v0, "v0", "t-co_same", "callouts", { "scripts/player.gd": speed(150) }, { ownerId: "ben", title: "Slower", kind: "callout" }));
+    assert.equal(out.status, "rework", "overlapping lines are redone");
+    // The friend deletes the file the plan changed: redone.
+    const del = await r.q.enqueue(change(r.v0, "v0", "t-co_del", "callouts", { "scripts/player.gd": null }, { ownerId: "ben", title: "Drop player", kind: "callout" }));
+    assert.equal(del.status, "rework", "a deleted file is redone");
+  } finally {
+    r.done();
+  }
+  // Two moved files: one by the plan, one by another friend's lane. No merge on top: the queue's old rules
+  // decide (a redo or a Director case), never a silent merge past the friend-vs-friend file.
+  const r2 = rig({ party: leader("cy"), answers: { ana: "theirs", ben: "mine" } });
+  try {
+    // Ana's own call-out moved player.gd (friend vs friend for Ben), the plan moved coin.gd.
+    const ana = await r2.q.enqueue(change(r2.v0, "v0", "t-co_ana", "movement", { "scripts/player.gd": speed(260) }, { ownerId: "ana", title: "Faster", kind: "callout" }));
+    assert.equal(ana.status, "merged");
+    const plan = await r2.q.enqueue(change(r2.v0, "v0", "P-09", "world", { "scripts/coin.gd": "extends Node\nconst VALUE := 2\n" }, { title: "Plan coin", kind: "feature" }));
+    assert.equal(plan.status, "merged");
+    const hearts = PLAYER.replace("HEARTS := 3", "HEARTS := 5");
+    const out = await r2.q.enqueue(change(r2.v0, "v0", "t-co_two", "callouts", { "scripts/coin.gd": "extends Node\nconst VALUE := 2\n\nconst BIG := true\n", "scripts/player.gd": hearts }, { ownerId: "ben", title: "Two files", kind: "callout" }));
+    // Not merged on top silently: the old rules apply (here a redo, since the plan's file is met first).
+    assert.equal(out.status, "rework", JSON.stringify(out));
+    assert.match(read(r2.live, "scripts/player.gd"), /SPEED := 260/, "Ana's call-out is not overwritten without a decision");
+  } finally {
+    r2.done();
+  }
+});

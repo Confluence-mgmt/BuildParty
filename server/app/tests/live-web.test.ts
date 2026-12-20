@@ -17,10 +17,10 @@ import { LiveWorlds } from "../src/live.ts";
 const root = mkdtempSync(join(tmpdir(), "bp-live-web-"));
 const live = new LiveWorlds({ godot: "/nonexistent/godot", gamesDir: join(root, "games"), workDir: join(root, "work"), patchDir: join(root, "patches"), log: () => undefined });
 const lr = live.lr as unknown as Record<string, unknown>;
-const bases: Record<string, string> = { p_a: "v1", p_b: "v1", p_c: "v2" };
+const bases: Record<string, string> = { p_a: "v1", p_b: "v1", p_c: "v2", p_d: "v1" };
 lr.version = (p: string) => (bases[p] ? { base: bases[p], patches: [] } : undefined);
 /** The bases each party's world has run (LiveReload keeps a build dir for each). */
-const ran: Record<string, Set<string>> = { p_a: new Set(["v1", "v3"]), p_b: new Set(["v1", "v2", "v4", "v5", "v6"]), p_c: new Set(["v1", "v2", "v3", "v4"]) };
+const ran: Record<string, Set<string>> = { p_a: new Set(["v1", "v3"]), p_b: new Set(["v1", "v2", "v4", "v5", "v6"]), p_c: new Set(["v1", "v2", "v3", "v4"]), p_d: new Set(["v1", "v2"]) };
 // Every build LiveReload made, in order, failed restarts included (the world's base is version()).
 lr.bases = (p: string) => [...(ran[p] ?? [])];
 lr.forget = () => undefined;
@@ -46,6 +46,10 @@ const keys = (live as unknown as { webKeys: Map<string, string> }).webKeys;
 keys.set("p_a", "a".repeat(32));
 keys.set("p_b", "b".repeat(32));
 keys.set("p_c", "c".repeat(32));
+keys.set("p_d", "d".repeat(32));
+/** T-96: the base a restart in progress moves to, by party. */
+const restarting: Record<string, string | undefined> = {};
+lr.restartingTo = (p: string) => restarting[p];
 
 let base = "";
 let server: ReturnType<express.Express["listen"]>;
@@ -175,4 +179,19 @@ test("after the backoff, the link starts one new export and comes back once it i
   await live.webBuild("p_c", "v3");
   assert.equal(exports, n + 1, "one export, however often the link is asked for");
   assert.match(live.webPath("p_c") ?? "", /\/v3\/index\.html$/);
+});
+
+test("T-96: while a restart is in progress, its new base is served (clients reload into it before the commit)", async () => {
+  // Run s9 (50563239206): the restarted world told its clients m3 before LiveReload committed it,
+  // the pages moved to m3 and got a 404 that never retries: every friend left the world for good.
+  const url = (b: string) => `/party-worlds/p_d/${"d".repeat(32)}/${b}/index.html`;
+  assert.equal((await get(url("v2"))).status, 404, "a newer build nobody is restarting onto is not served");
+  restarting.p_d = "v2";
+  assert.equal(await live.webBuild("p_d", "v2"), true);
+  assert.equal((await get(url("v2"))).status, 200, "the base being restarted onto is served");
+  assert.equal((await get(url("v1"))).status, 200, "and the base the world still runs");
+  restarting.p_d = undefined;
+  assert.equal((await get(url("v2"))).status, 404, "a restart that rolled back: its build is not served");
+  bases.p_d = "v2";
+  assert.equal((await get(url("v2"))).status, 200, "a committed restart: served as the running base");
 });

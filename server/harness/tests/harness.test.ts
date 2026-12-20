@@ -489,6 +489,21 @@ test("T-95: a caller's own contract wins and the writer is never called; no deps
   assert.deepEqual(seen, [CONTRACT, "absent"]);
 });
 
+test("T-96: noContract (the starter plan's level-building Core loop task): the writer is never called", async () => {
+  // Clean runs 5, 7 and 9: blind contracts for the Core loop fixed where things sit in a level the
+  // worker had yet to build, and refused every attempt. That task keeps today's gates and the reviewer.
+  const g = scratchGame(SMOKE);
+  let called = 0;
+  const seen: unknown[] = [];
+  const gates = { run: async (i: { contract?: unknown }) => { seen.push("contract" in i ? i.contract : "absent"); return stop; } };
+  await runHarness(
+    opts(g, { task: "Core loop: make it playable", taskId: "P-02", maxAttempts: 1, noContract: true }),
+    { lead: new FakeLead(), judge: new FakeJudge(), checks: new FakeChecks(), gates, worker: new FakeWorker([(t) => t.write("d.txt", "x")]), contracts: async () => { called++; return { usage: { costUsd: 0, turns: 0 } }; } } as never,
+  );
+  assert.equal(called, 0);
+  assert.deepEqual(seen, ["absent"]);
+});
+
 test("T-95: with the merge queue (submit), the writer gets a real copy of the live game, not the version string", async () => {
   const g = scratchGame(SMOKE);
   const asked: { dir: string; game: boolean }[] = [];

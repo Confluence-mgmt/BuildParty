@@ -14,6 +14,12 @@ the party to realize. It also opens remixes and clusters playtest notes.
   cards), `soul.ts` (GameSoul writer from T-06; `splitAddOns` and
   `promisesParked` keep parked add-ons out of the pitch), `model.ts` (Opus
   with checks and built-in fallbacks).
+- Genre (T-96, `genreFor` in `soul.ts`): when most of the friends' own pitch
+  cards (at least 2, counted once per friend) name one genre, it wins over
+  the winning or merged card's wording. Live models had turned platformer
+  pitches into a "candy factory puzzle" and a "sunset pond racer", and the
+  game got a kit with no hot reload. Without a majority the winner's text
+  decides, as before.
 - Prompt `agents/director/AGENT.md`. Cap: $1 of model use per party.
 - Remix opening: the original as a Director pitch card, then "What do you want
   to change?" (T-30).

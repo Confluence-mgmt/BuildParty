@@ -19,6 +19,9 @@ words, and catches up a friend who joins late.
   (`server/app/src/buddy.ts`, `src/agents.ts`; `BUILDPARTY_MODELS` = live,
   fake or none).
 - Buddy requests ("make jumps higher") become Director-lane call-outs.
+- `keepGenre` (T-96): when the friend's words name a genre and the model's
+  pitch card no longer does, the card gets the genre's short label back
+  (" (Arena survivor)"), so the Director's genre count still sees it.
 - Decision: [0012](../decisions/0012-buddy-agent.md).
 
 ## How to test it

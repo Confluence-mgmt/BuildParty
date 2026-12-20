@@ -24,6 +24,7 @@ import { dirname, join } from "node:path";
 import { createWorkerCopy, listFiles, treeHash } from "../../harness/src/workspace.ts";
 import type { GateName, GateReport } from "../../harness/src/types.ts";
 import { classify } from "../../livereload/src/classify.ts";
+import { merge3 } from "./merge3.ts";
 import { diffGames } from "../../livereload/src/diff.ts";
 import type { Change, ConflictCase, FileMap, ItemState, MergeQueueOptions, Outcome, Parked, QueueItemView, QueueView } from "./types.ts";
 
@@ -511,6 +512,23 @@ export class MergeQueue {
     return out;
   }
 
+  /** The change's files with every moved text file three-way merged onto live; undefined on any overlap. */
+  private mergeOnTop(c: Change, moved: string[]): FileMap | undefined {
+    const text = (b: Buffer | null | undefined) => (b == null ? null : b.toString("utf8"));
+    const isText = (b: Buffer | null | undefined) => b == null || !b.subarray(0, 8000).includes(0);
+    const out: FileMap = new Map(c.files);
+    for (const f of moved) {
+      const base = c.base.get(f);
+      const live = readOrNull(join(this.o.liveDir, f));
+      const want = c.files.get(f);
+      if (base == null || live == null || want == null || !isText(base) || !isText(live) || !isText(want)) return undefined;
+      const m = merge3(text(base), text(live), text(want));
+      if (!m.ok) return undefined;
+      out.set(f, Buffer.from(m.text, "utf8"));
+    }
+    return out;
+  }
+
   /**
    * The files to merge for the head; undefined when it left the queue or a
    * Director case started (the item waits aside until it is decided).
@@ -531,6 +549,17 @@ export class MergeQueue {
       this.settle([it], { status: "rework", newBase, files: moved, reason });
       return undefined;
     };
+    // T-96: when every moved file was last written by another lane's change of the other kind (plan vs a
+    // friend's ask) and the two touch separate lines, merge here (the candidate is gated again below) instead
+    // of a whole new worker run (platformer check runs 3 and 4: 4-6 min per redo). Any other mover keeps its rule.
+    const ws = moved.map((f) => this.writers.get(f));
+    if (ws.every((w) => w && w.laneId !== c.laneId && w.kind && w.kind !== c.kind)) {
+      const merged = this.mergeOnTop(c, moved);
+      if (merged) {
+        this.log(`${c.id}: merged on top of ${[...new Set(ws.map((w) => `"${w!.title}"`))].join(", ")} (${moved.join(", ")}, separate lines)`);
+        return merged;
+      }
+    }
     // Who moved each file: the last merged writer, else another lane's Board claim.
     const claims = this.o.claims?.() ?? [];
     const movers = new Map<string, { id: string; laneId: string; ownerId?: string; title: string }>();

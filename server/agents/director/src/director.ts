@@ -729,6 +729,7 @@ export class Director {
         winner,
         addOns: used,
         base: parents.find((p) => !used.some((a) => a.id === p.id)),
+        friends: this.memberPitches(s),
         vibeId: this.vibeId,
         gamesRoot: this.o.gamesRoot,
         briefModel: this.o.model?.brief,

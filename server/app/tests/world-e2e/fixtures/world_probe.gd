@@ -37,6 +37,7 @@ func _process(delta: float) -> void:
 	var data := _snapshot()
 	if OS.has_feature("web"):
 		JavaScriptBridge.eval("window.__bpProbe = %s;" % JSON.stringify(JSON.stringify(data)))
+		_pixels_on_ask()
 		var raw: Variant = JavaScriptBridge.eval("JSON.stringify(window.__bpInput === undefined ? null : window.__bpInput)")
 		var input: Variant = JSON.parse_string(str(raw)) if raw != null else null
 		var me := _me()
@@ -61,6 +62,8 @@ func _snapshot() -> Dictionary:
 			"pos": [snappedf(p.position.x, 0.01), snappedf(p.position.y, 0.01)],
 			"vel": [snappedf(p.velocity.x, 0.01), snappedf(p.velocity.y, 0.01)],
 			"coins": p.get("coins") if p.get("coins") != null else 0, "member": str(p.get("member_id")),
+			# T-96: what the stricter bar measures: points of any kind, and the hero's on-screen size.
+			"score": _score(p), "size": snappedf(_visual_size(p), 0.1),
 		}
 		var c := _constants(p.get_script())
 		# T-94: kits without these constants (arena, open-world) report no tuning.
@@ -89,6 +92,7 @@ func _snapshot() -> Dictionary:
 		# The call-out picker's state: in call-out mode, and how many picks it sent (to tell a missed click from a lost message).
 		"callout": {"active": bool(picker.get("active")), "sent": _picks} if picker != null else {},
 		"window": [DisplayServer.window_get_size().x, DisplayServer.window_get_size().y],
+		"census": _census(), "others": _others(),
 	}
 
 
@@ -153,3 +157,132 @@ func _me() -> Node:
 		if String(p.name) == str(Net.my_id()):
 			return p
 	return null
+
+
+# ---------------------------------------------------------------- T-96: the stricter bar
+
+const SCORE_KEYS := ["coins", "goals", "xp", "kills", "score", "points", "stars", "gems"]
+var _pixel_ask := -1
+
+
+## Every number a hero carries as points, added up (kits name them differently).
+func _score(p: Node) -> int:
+	var n := 0
+	for k in SCORE_KEYS:
+		var v: Variant = p.get(k)
+		if v is int or v is float:
+			n += int(v)
+	return n
+
+
+## The hero's largest drawn dimension in world units: each sprite's size times its global scale.
+func _visual_size(p: Node) -> float:
+	var best := 0.0
+	var stack: Array[Node] = [p]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		stack.append_array(n.get_children())
+		var size := Vector2.ZERO
+		if n is Sprite2D and n.texture != null:
+			size = n.get_rect().size
+		elif n is AnimatedSprite2D and n.sprite_frames != null and n.sprite_frames.has_animation(n.animation):
+			var t: Texture2D = n.sprite_frames.get_frame_texture(n.animation, n.frame)
+			if t != null:
+				size = t.get_size()
+		elif n is Polygon2D and n.polygon.size() > 0:
+			var r := Rect2(n.polygon[0], Vector2.ZERO)
+			for q in n.polygon:
+				r = r.expand(q)
+			size = r.size
+		if size != Vector2.ZERO and n is Node2D:
+			var sc: Vector2 = (n as Node2D).global_scale.abs()
+			best = maxf(best, maxf(size.x * sc.x, size.y * sc.y))
+	return best
+
+
+## Nodes in the world by token: the node's name and its script's file name, snake_case and each word.
+func _census() -> Dictionary:
+	var out := {}
+	var w := get_tree().current_scene
+	if w == null:
+		return out
+	var stack: Array[Node] = [w]
+	var seen := 0
+	while not stack.is_empty() and seen < 4000:
+		var n: Node = stack.pop_back()
+		seen += 1
+		stack.append_array(n.get_children())
+		var tokens := {}
+		_tokens(String(n.name), tokens)
+		var sc: Script = n.get_script()
+		if sc != null and not sc.resource_path.is_empty():
+			_tokens(sc.resource_path.get_file().get_basename(), tokens)
+		for t in tokens:
+			out[t] = int(out.get(t, 0)) + 1
+	return out
+
+
+static func _tokens(raw: String, into: Dictionary) -> void:
+	var snake := raw.replace("@", "").to_snake_case().strip_edges()
+	var clean := ""
+	for c in snake:
+		clean += c if (c >= "a" and c <= "z") or c == "_" else "_"
+	while clean.contains("__"):
+		clean = clean.replace("__", "_")
+	clean = clean.trim_prefix("_").trim_suffix("_")
+	if clean.length() < 3:
+		return
+	into[clean] = true
+	for part in clean.split("_", false):
+		if part.length() >= 3:
+			into[part] = true
+
+
+## Moving bodies that are not heroes (critters, enemies): how many, and their mean speed.
+func _others() -> Dictionary:
+	var heroes := {}
+	for p in _players():
+		heroes[p] = true
+	var w := get_tree().current_scene
+	var speeds: Array[float] = []
+	if w != null:
+		var stack: Array[Node] = [w]
+		while not stack.is_empty():
+			var n: Node = stack.pop_back()
+			stack.append_array(n.get_children())
+			if heroes.has(n):
+				continue
+			var v := 0.0
+			if n is CharacterBody2D:
+				v = (n as CharacterBody2D).velocity.length()
+			elif n is CharacterBody3D:
+				v = (n as CharacterBody3D).velocity.length()
+			elif n is RigidBody2D:
+				v = (n as RigidBody2D).linear_velocity.length()
+			if v > 1.0:
+				speeds.append(v)
+	var mean := 0.0
+	for x in speeds:
+		mean += x
+	return {"count": speeds.size(), "mean": snappedf(mean / speeds.size(), 0.01) if speeds.size() > 0 else 0.0}
+
+
+## Web client: when the e2e asks (window.__bpPixelAsk = n), the screen as 48x27 RGB in window.__bpPixels.
+func _pixels_on_ask() -> void:
+	var ask: Variant = JavaScriptBridge.eval("window.__bpPixelAsk === undefined ? -1 : window.__bpPixelAsk")
+	if ask == null or int(ask) == _pixel_ask or int(ask) < 0:
+		return
+	_pixel_ask = int(ask)
+	var img := get_viewport().get_texture().get_image()
+	if img == null:
+		return
+	img.convert(Image.FORMAT_RGB8)
+	img.resize(48, 27, Image.INTERPOLATE_BILINEAR)
+	var px := PackedInt32Array()
+	for y in 27:
+		for x in 48:
+			var c := img.get_pixel(x, y)
+			px.append(c.r8)
+			px.append(c.g8)
+			px.append(c.b8)
+	JavaScriptBridge.eval("window.__bpPixels = %s;" % JSON.stringify({"ask": _pixel_ask, "rgb": Array(px)}))

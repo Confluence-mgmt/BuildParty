@@ -8,7 +8,7 @@
 import type { Card, CardLink, Member } from "@buildparty/protocol";
 import { STEP_ORDER, VIBES, FlowSession, type Question, type StepId } from "../../../flow/src/engine.ts";
 import { findCreep, findIp } from "../../../flow/src/guard.ts";
-import { genreById } from "../../../flow/src/kits.ts";
+import { detectGenre, genreById } from "../../../flow/src/kits.ts";
 import { decideConsent, type ConsentClassifier } from "./consent.ts";
 import { partyActions } from "./asks.ts";
 import { catchUp, isMidSession, laneAsked, wantsPlaytester } from "./catchup.ts";
@@ -336,7 +336,7 @@ export class Buddy {
     const a = this.answers();
     note(this.rec, `Pitch: ${fit(a.pitch, 160)}`);
     const fromModel = await this.ask((m) => m.writePitch(a));
-    const card = checkCard(fromModel) ?? fallbackPitch(a);
+    const card = keepGenre(checkCard(fromModel) ?? fallbackPitch(a), a.pitch);
     const leader = this.otherLeader();
     const draft: Draft = leader
       ? { kind: "idea", title: card.title, oneLine: card.oneLine, links: [{ kind: "member", value: leader.id }], then: "collect", purpose: "idea" }
@@ -811,4 +811,18 @@ export function draftLinks(draft: { links?: CardLink[]; refs?: string[] }): Card
     const m = /^(card|to):(.+)$/.exec(r);
     return m ? [{ kind: m[1] === "to" ? "member" : "card", value: m[2] }] : [];
   });
+}
+
+
+/**
+ * T-96 (strict run 8): the genre the friend's own words name stays on their card. A live
+ * model rewrote "a space station arena" as "a hop-and-stomp game", and the Director, who
+ * reads the cards, picked the platformer kit. Adds the genre in plain words when the
+ * card's text no longer names it; otherwise the card is returned unchanged.
+ */
+export function keepGenre<C extends { title: string; oneLine: string }>(card: C, friendWords: string): C {
+  const theirs = detectGenre(friendWords);
+  if (!theirs || detectGenre(`${card.title}. ${card.oneLine}`)?.id === theirs.id) return card;
+  const tag = ` (${theirs.label.split(" (")[0]})`;
+  return { ...card, oneLine: `${card.oneLine.slice(0, 280 - tag.length).replace(/[.!\s]+$/, "")}${tag}` };
 }

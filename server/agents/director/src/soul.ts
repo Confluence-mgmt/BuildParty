@@ -35,6 +35,8 @@ export interface SoulInput {
   addOns: Card[];
   /** Leader mode: the leader's base pitch (the merged winner's first parent). */
   base?: Card;
+  /** T-96: every friend's own pitch card (the genre majority counts these, not only the winner's parents). */
+  friends?: Card[];
   /** Inspire mode: the vibe the group picked. */
   vibeId?: string;
   /** Folder that holds game folders (the repo's games/ in production). */
@@ -107,7 +109,23 @@ export function reserveSlug(title: string, gamesRoot: string): string {
   throw new Error(`no free game folder for ${title}`);
 }
 
-function genreFor(texts: string[], vibeId?: string): Genre {
+/** T-96 review: one text per friend (a friend with two cards still has one say in the genre count). */
+function perFriend(cards: Card[]): string[] {
+  const by = new Map<string, string[]>();
+  for (const c of cards) by.set(c.authorId, [...(by.get(c.authorId) ?? []), `${c.title}. ${c.oneLine}`]);
+  return [...by.values()].map((t) => t.join(" "));
+}
+
+function genreFor(texts: string[], vibeId?: string, friends: string[] = []): Genre {
+  // T-96 (strict run 5): when most of the friends' own cards name one genre, it wins over the merged
+  // card's wording (live models turned three platformer pitches into "a candy factory puzzle").
+  const counts = new Map<string, number>();
+  for (const f of friends) {
+    const g = detectGenre(f);
+    if (g) counts.set(g.id, (counts.get(g.id) ?? 0) + 1);
+  }
+  const [top, n = 0] = [...counts].sort((a, b) => b[1] - a[1])[0] ?? [];
+  if (top && n >= 2 && n > friends.length / 2) return genreById(top)!;
   for (const t of texts) {
     const g = detectGenre(t);
     if (g) return g;
@@ -207,7 +225,7 @@ export function flowStateFor(input: SoulInput, slug: string): FlowState {
   if (ip) pitch = ip.take;
 
   // T-30: a remix keeps the original's genre (its folder already holds the original's code and kit).
-  const genre = genreFor(input.remix?.genre ? [input.remix.genre, winnerText, ...parentTexts] : [winnerText, ...parentTexts], vibeId);
+  const genre = input.remix?.genre ? genreFor([input.remix.genre, winnerText, ...parentTexts], vibeId) : genreFor([winnerText, ...parentTexts], vibeId, perFriend(input.friends?.length ? input.friends : addOns));
   // The kit must be one we have (KITS); kitFor falls back to the default genre's kit.
   // A party gets the genre's shared-world kit first (T-19): that kit plays online
   // from the first build, so online play is not parked.
