@@ -19,6 +19,9 @@ async function party(browser: Browser, friendViewport = PHONE) {
   const raj = await friendJoins(browser, host.invite, "Raj", friendViewport);
   const members = host.page.getByRole("region", { name: "Members" });
   await expect(members.getByRole("listitem")).toHaveCount(3);
+  // The vote counts connected members only ("0 of 3 done"): a friend shown as
+  // away here fails with their name now, not later as "0 of 2 done".
+  await expect(members.locator('[data-testid="seat-filled"].away'), "a member shows offline on the host's screen").toHaveCount(0);
   return { host, ana, raj };
 }
 
