@@ -69,6 +69,8 @@ async function laneAgent(call: HarnessCall): Promise<HarnessOutcome> {
     // T-94 party runs (dry, any kit): every asked change is a note in the kit's world script, so a patch still goes live.
     // T-96 strict dry runs: a hero-speed request really edits the hero (the bar's pass path, $0); the rest stay notes.
     if (asked && process.env.BP_PARTY_SET === "strict" && /\b(run|move)s? faster\b/.test(text) && existsSync(join(call.gameDir, "scripts/player.gd")) && /^const SPEED := /m.test(readFileSync(join(call.gameDir, "scripts/player.gd"), "utf8"))) files.push(edit(call.gameDir, "scripts/player.gd", scale("SPEED", 1.3)));
+    // T-96: a background-colour request edits project.godot, so it takes the restart path (a new base) as it did live in strict run 9.
+    else if (asked && process.env.BP_PARTY_SET === "strict" && /\bbackground\b/.test(text)) files.push(edit(call.gameDir, "project.godot", (s) => s.replace(/^\[rendering\]$/m, "[rendering]\n\nenvironment/defaults/default_clear_color=Color(1, 0.55, 0.1, 1)")));
     else if (asked && process.env.BP_PARTY_RUN) files.push(edit(call.gameDir, "kit/world.gd", (s) => `${s.trimEnd()}\n\n# ${call.taskId}: ${call.task.replace(/\s+/g, " ").slice(0, 120)}\n`));
     else if (asked && /\bjump/.test(text)) files.push(edit(call.gameDir, "scripts/player.gd", scale("JUMP_VELOCITY", 1.25)));
     else if (asked && /critter|enemy|slime/.test(text)) files.push(edit(call.gameDir, "scripts/critter.gd", scale("SPEED", 0.5)));

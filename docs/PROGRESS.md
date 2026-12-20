@@ -3832,6 +3832,7 @@ its gates and went live; a "yes" with a fail means the bar itself was wrong.
 | 6 | s6 | arena | **fail** | no | 22.9 | $2.58 | $0.36 | Build and play worked: game "Graveyard Zapper" (kept graveyard, ghost, swarm), first version in 8.8 min, all three moved and scored in 3 s. "make the enemies faster" was refused 3 times: the plan contract wanted the ghosts at "about 120 px/s, not wildly higher" and read the top speed in one frame (255 against a ceiling of 135). The friend never asked for a ceiling. Fix: contract writer prompt: no ceiling under 3x the base for an un-numbered ask, and speeds averaged over a window |
 | 7 | s7 | platformer | **fail (bar)** | yes | 19.3 | $2.47 | $0.36 | The product did the whole job: game "Perfect Stop Cavern", first version in 6.9 min, all three moved and scored, both asks (sent at once) passed first try and were live on every client in about 8.7 min. "make the hero run faster" was measured at 200 -> 300 px/s. The spring pad went in as the kit's own bounce block (a level tile, `levels/level_01.txt`), but the bar only looked for nodes named "spring". A bar bug: the check now also accepts bounce, trampoline and jump_pad. Counted as a fail all the same |
 | 8 | s8 | arena | **fail** | no | 11.0 | $1.24 | $0.36 | wrong kit for the third time: the live buddy rewrote "a space station arena" and "survive the blob swarm" as "a leaky space station hop-and-stomp game", the Director reads the cards, and the platformer kit was picked. The genre fix after run 5 counted the cards, which were already rewritten. Fix: a pitch card keeps the genre the friend's own words name (`keepGenre` in server/agents/buddy/src/buddy.ts, tests/keep-genre.test.ts); dry s8 picks the arena kit |
+| 9 | s9 | platformer | **fail** | no | 21.9 | $2.73 | $0.36 | Build, play and role models worked: game "Lava Gem Ascent", first version in 7.6 min, all three moved and scored. "make the background bright orange" passed its gates (2 attempts) and took the restart path (a new base build). The restarted world told its clients the new base before the server had committed the restart; the pages reloaded onto that base, got a 404 (the server only served the base it had committed), and a 404 page never retries, so all three friends left the world for good (next patch: "0 clients"). A product bug in the restart path, not the bar. Fix: a base being restarted onto is served (and its export starts) from the moment the world can announce it; a rolled-back one is still a 404 |
 
 **Paused after run 5 (Mike's rule: two runs failing the same way stop the
 series).** Runs 2 and 5 both built the wrong kit. Fix: when most of the
@@ -3849,6 +3850,12 @@ request that changed nothing failed (purple 0.00 -> 0.00; sky read as blue
 0.78), the canned title failed, 2 built-in ask-backs counted, all three
 friends moved and scored (3-7 s). s4 arena: moves and scores (kills) for all
 three, hero speed read 160.
+
+Regression dry check ($0, scripted workers and fake role models, Dec 20)
+on the old ten T-94 scenarios with today's code: 10 of 10 pass, each on
+the expected kit (platformer 1, 4, 7, 10; arena 2, 5, 8; open-world 3, 6,
+9). The strict checks need a scenario's `expect` block, which the old set
+does not have, so this checks that the fixes broke nothing, not the new bar.
 
 ### Live-model runs before the stricter bar (not counted)
 

@@ -396,7 +396,11 @@ export class LiveWorlds {
     const cur = this.lr.version(partyId)?.base;
     const all = this.lr.bases(partyId);
     const i = cur === undefined ? -1 : all.indexOf(cur);
-    return i < 0 ? [] : all.slice(Math.max(0, i - 1), i + 1);
+    if (i < 0) return [];
+    const served = all.slice(Math.max(0, i - 1), i + 1);
+    // T-96: clients reconnect to a restarted world before the restart is committed, and reload into its base at once.
+    const next = this.lr.restartingTo?.(partyId);
+    return next && next !== cur && all.includes(next) ? [...served, next] : served;
   }
 
   /** Deletes the party's web exports of bases that are no longer served (by build order, not export order). */

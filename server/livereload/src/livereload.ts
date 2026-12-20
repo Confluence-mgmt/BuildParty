@@ -125,6 +125,8 @@ interface Party {
   /** A patch request timed out and the server's version is unknown: the next change restarts. */
   unsure?: string;
   queue: Promise<unknown>;
+  /** T-96: the base a restart in progress moves to (its build is ready; the world may already tell clients). */
+  next?: string;
 }
 
 export interface LiveReloadOptions {
@@ -289,6 +291,15 @@ export class LiveReload {
     return [...(this.parties.get(partyId)?.dirs.keys() ?? [])];
   }
 
+  /**
+   * T-96: the base a restart in progress moves to, until it is committed or rolled back.
+   * The restarted server tells clients its base before the restart is committed, so a
+   * web page may ask for that build early.
+   */
+  restartingTo(partyId: string): string | undefined {
+    return this.parties.get(partyId)?.next;
+  }
+
   /** One label for what a party's world runs: "v3", or "v3+2" with two live patches. */
   label(partyId: string): string | undefined {
     const p = this.parties.get(partyId);
@@ -441,6 +452,15 @@ export class LiveReload {
     const prev = { base: p.base, patches: p.patches };
     const vdir = await this.installBuild(req.partyId, req.gameDir, req.version);
     p.dirs.set(req.version, vdir);
+    p.next = req.version;
+    try {
+      return await this.restartTo(p, req, c, t0, prev, vdir);
+    } finally {
+      p.next = undefined;
+    }
+  }
+
+  private async restartTo(p: Party, req: ReloadRequest, c: Classification, t0: number, prev: { base: string; patches: PatchInfo[] }, vdir: string): Promise<ReloadResult> {
     const buildMs = Date.now() - t0;
     const out: ReloadResult = { ok: true, path: "restart", ms: 0, buildMs, files: c.files, reasons: c.reasons };
     const commit = () => {

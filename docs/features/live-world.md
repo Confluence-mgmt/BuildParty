@@ -25,7 +25,12 @@ phone or desktop, while the game keeps changing under them.
   The `/play` proxy logs every close with a reason (`[gamehost] /play close
   ... reason="auth timeout"`): read it first when a friend cannot get in.
 - Worlds bind `127.0.0.1`; the per-party web build is served at
-  `/party-worlds/<party>/<key>/...` (`server/app/src/live.ts`).
+  `/party-worlds/<party>/<key>/...` (`server/app/src/live.ts`). It serves the
+  base the world runs, the one before it, and (T-96) the base a restart in
+  progress moves to (`LiveReload.restartingTo`): the restarted server tells
+  its clients the new base before LiveReload commits it, and web pages reload
+  onto it at once. Before T-96 that page was a 404 that never retries, and
+  every friend left the world (strict run 9). A rolled-back base stays a 404.
 - T-26d, builds are hostile input:
   - Every web export (party builds and live-world builds) goes through
     `exportWeb()` in `server/engines/godot/webexport.ts` (the Godot adapter's `export("web")`): a copy without `.git`,
