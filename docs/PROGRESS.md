@@ -4041,6 +4041,59 @@ Branch `claude/project-thread-1tu470`. Local replay needs the GUT shim
 (T-92 note in the worker-eval memory) for kit tasks; brario and grid tasks
 replay without it.
 
+<!-- docs/progress/T-97.md -->
+
+## T-97: fix the root causes of flaky CI tests
+
+### Done
+
+[Task](tasks/T-97-ci-flakes.md), feature pages [ci](features/ci.md)
+("Flaky tests (T-97)", the full table) and [gallery](features/gallery.md).
+No API spend; no live, eval or replay workflow dispatched.
+
+Found from the REST API: 21 `ci` runs on Dec 19-20 failed and then passed
+on a plain re-run. Each failing step's log was read; the fixes:
+
+- **Publish and remix blocked the server** (remix-e2e publish over its 60 s
+  wait, reproduced locally on the first try under 6 busy loops). Each file
+  read was two `git` processes; publish made about 600. New
+  `GameStore.snapshot` (one `ls-tree`, one `git cat-file --batch`, big blobs
+  read on demand) is used by publish and the remix licence check. Under the
+  same load: publish 58 s to about 14 s, remix over 20 s to about 9 s.
+- **Half-written `state.json`** in mp-smoke's CI driver (gamehost reconnect
+  kick/leave, worlds second connection): now `.tmp` plus rename, as the
+  kits' driver does.
+- **Worlds two Sams**: the walk could end on the other Sam's spot (same row,
+  240 px apart, cut short on a busy server); mp-smoke now walks down, away
+  from the stander. "Done walking" waits for a still position.
+- **Livereload listens-then-dies**: "everyone back" now waits for Cy too
+  (members on the server and every friend connected).
+- **World-e2e restart**: "standing still" is a position still for 1 s on
+  the server; a hero riding a moving platform steps off first.
+- **Not found** (diagnostics added instead): remix-e2e phone tab bar missing
+  after the world step (8 of 21; passes locally, also under load: the
+  failure now prints the page URL, width, shell, text and page errors);
+  world-e2e "no live critter" (prints both views); a Godot segfault in
+  `--import` (rebase gate: Godot's output was thrown away, now shown).
+- **Persona "Unable to capture screenshot"** (hit this PR's own first `ci`
+  run): the driver now waits for a drawn frame before each screenshot.
+- **Review round 1** (reviewer subagent): batch reads capped at 32 MiB per
+  call (a big game no longer risks one giant buffer), publish 409s if the
+  version moved between the commit it records and the files it checks, and
+  the snapshot tests assert which path read each blob.
+
+Tests: `server/gamestore/tests/snapshot.test.ts` (3 new). Under CPU load:
+gamehost reconnect 3 of 3 (6 busy loops), worlds identity Sams and second
+connection 6 of 6 (2 loops), livereload reload 2 of 2 (3 loops; at 6 loops
+two other assertions fail on timing budgets the product promises: a 15 s
+restart and "a friend reached the dying build", never seen on CI), remix-e2e
+1 of 1 (6 loops), world-e2e 1 of 1 (3 loops).
+
+### Next
+
+- If the phone tab failure comes back, its message now says what Gus's page
+  showed; fix from that.
+
 <!-- docs/progress/UI-1.md -->
 
 ## UI-1: design system + Party Room shell

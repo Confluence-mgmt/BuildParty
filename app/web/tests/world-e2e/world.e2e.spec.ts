@@ -368,6 +368,29 @@ async function hold(p: Person, input: [number, number] | null) {
   await p.game!.evaluate((i) => ((window as unknown as { __bpInput?: unknown }).__bpInput = i), input);
 }
 
+/**
+ * T-97: every hero still on the server for a whole second, by position. Zero velocity is not
+ * enough: a hero riding a moving platform has none of its own and still moves, and platforms
+ * start again from their origin after a restart (seen on CI: Cy on the vertical platform at
+ * y 253 before the restart, on the floor at y 320 after). A hero that moves steps off: a short
+ * walk right, then left, until it stands still.
+ */
+async function standingOnGround(people: Person[]): Promise<void> {
+  const at = () => serverProbe()?.players ?? {};
+  let moving: string[] = [];
+  for (let round = 0; round < 8; round++) {
+    const a = at();
+    await new Promise((r) => setTimeout(r, 1000));
+    const b = at();
+    moving = people.map((p) => p.name).filter((n) => !a[n] || !b[n] || Math.hypot(b[n]!.pos[0] - a[n]!.pos[0], b[n]!.pos[1] - a[n]!.pos[1]) > 0.5);
+    if (!moving.length) return;
+    for (const p of people.filter((x) => moving.includes(x.name))) await hold(p, [round % 2 ? -1 : 1, 0]);
+    await new Promise((r) => setTimeout(r, 300));
+    for (const p of people.filter((x) => moving.includes(x.name))) await hold(p, null);
+  }
+  throw new Error(`still moving after 8 tries: ${moving.join(", ")} (${JSON.stringify(at())})`);
+}
+
 const timings: { change: string; askedBy: string; ms: Record<string, number> }[] = [];
 function timed(change: string, askedBy: string, t0: number, seenAt: Record<string, number>) {
   const ms = Object.fromEntries(Object.entries(seenAt).map(([k, t]) => [k, t - t0]));
@@ -501,7 +524,8 @@ async function aimAtCritter(p: Person): Promise<[number, number, string]> {
     await p.game!.waitForTimeout(250);
   }
   await hold(p, null);
-  throw new Error(`no live critter came well inside ${p.name}'s game window in 20 s\nlast: ${JSON.stringify(last)}`);
+  // T-97: seen once on CI with no live critter at all; the full views say whether it was stomped, hidden or never there.
+  throw new Error(`no live critter came well inside ${p.name}'s game window in 20 s\nlast: ${JSON.stringify(last)}\nserver: ${JSON.stringify(serverProbe())}\n${p.name}: ${JSON.stringify(await probe(p))}\n${log.slice(-20).join("\n")}`);
 }
 
 /** T-26b: call-outs the party tab dropped as "another world's" (src/lib/callout.ts noteCalloutDrop). */
@@ -720,6 +744,7 @@ test("three friends build live: request, call-out, two lanes at once, playtest, 
     await ana.game!.waitForTimeout(700);
     for (const p of [ana, ben]) await hold(p, null);
     await everyone(all, "everyone standing still", (v) => ["Ana", "Ben", "Cy"].every((n) => Math.abs(v.players[n]?.vel[0] ?? 1) < 0.01 && Math.abs(v.players[n]?.vel[1] ?? 1) < 0.01));
+    await standingOnGround(all);
     await new Promise((r) => setTimeout(r, 2500)); // past one autosave
     const before = serverProbe()!.players;
     const tuned = serverProbe()!.tuning;

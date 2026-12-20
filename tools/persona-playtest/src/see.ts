@@ -108,6 +108,24 @@ export function pageScript<A>(fn: (arg: A) => unknown, arg?: A): string {
   return `(() => { const __name = (f) => f; return (${fn.toString()})(${JSON.stringify(arg ?? null)}); })()`;
 }
 
+/**
+ * T-97: a screenshot once the page has drawn a frame. Chromium answers "Unable to capture
+ * screenshot" when asked before a new page's first frame exists (seen on busy CI runners on the
+ * first step of a fresh context, 130 ms in). Two animation frames mean one was composited; the
+ * wait is capped so a page that never draws still fails, now with what it was doing.
+ */
+async function shoot(page: Page): Promise<Buffer> {
+  await page
+    .evaluate(() => Promise.race([new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))), new Promise<void>((r) => setTimeout(r, 5000))]))
+    .catch(() => undefined);
+  try {
+    return await page.screenshot({ type: "jpeg", quality: 60 });
+  } catch (e) {
+    const state = await page.evaluate(() => ({ ready: document.readyState, visible: document.visibilityState, w: innerWidth, h: innerHeight })).catch((x: Error) => x.message);
+    throw new Error(`${(e as Error).message} (url ${page.url()}, page ${JSON.stringify(state)})`);
+  }
+}
+
 export async function observe(page: Page, opts: { screenshot?: boolean } = {}): Promise<Observation> {
   const got = (await page.evaluate(pageScript(collect, INTERACTIVE))) as { elements: Element[]; text: string; busy: boolean; moreBelow: boolean };
   let aria = "";
@@ -123,7 +141,7 @@ export async function observe(page: Page, opts: { screenshot?: boolean } = {}): 
     .update(got.text)
     .update(JSON.stringify(got.elements.map((e) => [e.role, e.name, e.value, e.disabled, e.checked])))
     .digest("hex");
-  const screenshot = opts.screenshot === false ? Buffer.alloc(0) : await page.screenshot({ type: "jpeg", quality: 60 });
+  const screenshot = opts.screenshot === false ? Buffer.alloc(0) : await shoot(page);
   return {
     url: page.url(),
     title: await page.title(),

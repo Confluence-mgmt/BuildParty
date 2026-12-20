@@ -124,6 +124,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-93-gates-replay.md](T-93-gates-replay.md): T-93: $0 gate replay on stored eval attempts (S to M)
 - [T-94-party-runs.md](T-94-party-runs.md): T-94: ten varied live party runs, idea to a live game
 - [T-95-gates-catch-wrong.md](T-95-gates-catch-wrong.md): T-95: make the gates catch wrong changes (M)
+- [T-97-ci-flakes.md](T-97-ci-flakes.md): T-97: fix the root causes of flaky CI tests (M)
 - [UI-1-design-system.md](UI-1-design-system.md): UI-1: design system + Party Room shell
 - [UI-2-lobby-chat.md](UI-2-lobby-chat.md): UI-2: invite, lobby, buddy chat
 - [UI-3-board-style-vote.md](UI-3-board-style-vote.md): UI-3: Board + style vote (hidden, timed votes)
