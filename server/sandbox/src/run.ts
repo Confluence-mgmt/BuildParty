@@ -40,6 +40,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { PassThrough, type Readable } from "node:stream";
 import { checkRunEnv, DEFAULT_LIMITS, jailArgv, jailEnv, keepsTemplateLink, killRun, sweep, Watchdog, type Bind, type JailPlan, type Limits, type RunKind, type Watched } from "./core.ts";
 import { hostTemplatesDir } from "./godot-env.ts";
+import { pausableTimeout, type PausableTimer } from "./pausable.ts";
 
 export type { Limits, RunKind } from "./core.ts";
 export type SandboxMode = "uid" | "userns" | "off";
@@ -259,7 +260,7 @@ abstract class RunBase extends EventEmitter implements GodotProcess {
   protected hostPid: number | undefined;
   protected initPid: number | undefined;
   protected done = false;
-  private timer: NodeJS.Timeout | undefined;
+  private timer: PausableTimer | undefined;
 
   readonly mode: SandboxMode;
   readonly spawnargs: string[];
@@ -273,8 +274,8 @@ abstract class RunBase extends EventEmitter implements GodotProcess {
     this.plan = plan;
     this.opts = opts;
     if (plan.limits.timeoutMs > 0) {
-      this.timer = setTimeout(() => this.capped(`ran longer than ${Math.round(plan.limits.timeoutMs / 1000)} s`), plan.limits.timeoutMs);
-      this.timer.unref();
+      // T-98: time the worker spent paused for a friend's change does not count.
+      this.timer = pausableTimeout(() => this.capped(`ran longer than ${Math.round(plan.limits.timeoutMs / 1000)} s`), plan.limits.timeoutMs, { unref: true });
     }
   }
 
@@ -295,7 +296,7 @@ abstract class RunBase extends EventEmitter implements GodotProcess {
   protected finish(code: number | null, signal: NodeJS.Signals | null): void {
     if (this.done) return;
     this.done = true;
-    if (this.timer) clearTimeout(this.timer);
+    this.timer?.clear();
     this.exitCode = code;
     this.signalCode = signal;
     this.stdout.end();

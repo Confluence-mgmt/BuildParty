@@ -45,7 +45,29 @@ The real path, per task:
    its own process group with a wall-clock limit (`WORKER_WALL_MS`, 20
    minutes; the live world e2e uses 12): past it the whole group is killed
    and the task fails with "the worker ran out of time", so a hung worker
-   never holds the merge queue. The child
+   never holds the merge queue. **Friends first (T-98,
+   `server/app/src/friend-first.ts`):** while a friend's own change (a
+   `t-` task: call-out, request, follow-up) runs, the party's running plan
+   task workers are paused (SIGSTOP on the child and every process under
+   it, sandboxed tool runs included, read from `/proc`); they resume
+   (SIGCONT) once no friend's change runs. The outer wall clock stops while
+   paused, and so do the tool-run and check timeouts inside the worker
+   (`server/sandbox/src/pausable.ts`, on only with `BP_PAUSABLE=1`, which
+   the party sets for its worker children: the SIGCONT that ends a stop
+   adds the stopped time, so a busy event loop never counts; each timer
+   keeps a deadline in running time; used by `server/harness/src/sandbox.ts`
+   and `server/sandbox/src/run.ts`; a stop is under-counted by at most half
+   a second, but a stop that overlaps a blocked event loop also counts the
+   blocked time). A plan worker waits at most 10 minutes in
+   all (`MAX_PAUSE_MS`), then runs beside friends' changes. One queue per
+   party (`friendsFirstFor`), shared by every runner of the party, kept for
+   the process's life; a worker leaves it on exit (its pid may be reused
+   after). Measured cause: T-96 clean series 2 run 2, a plan task and a
+   friend's request started together on the 4-core runner and both hit the
+   12-minute wall. Limits: timeouts inside Claude Code itself (model calls,
+   its own tools) still see the pause and may retry; if the party server
+   dies while a worker is paused, that detached tree stays stopped until
+   the machine's cleanup. `friendsFirst: false` turns it off. The child
    (`server/app/src/realtask.ts`) refuses with exit 3 if T-26e's
    `workerIsolation()` fails or copies would be outside `/tmp` or `/data`,
    then runs the T-05 harness: Opus lead, Sonnet worker, the T-07 gates
