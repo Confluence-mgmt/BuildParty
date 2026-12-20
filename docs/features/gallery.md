@@ -17,6 +17,11 @@ macOS unsigned; T-45, [Steam and desktop builds](steam.md)) and Report.
 - Builds served sandboxed at `/gallery-files/...` (iframe without
   `allow-same-origin`, CSP sandbox); build hashes checked on every file.
 - Web: `/gallery`, `/gallery/:slug`, `/me/publish`.
+- T-97: publish reads the version once, through `GameStore.snapshot` (one
+  `ls-tree` and one `git cat-file --batch`); the key scan, licence check,
+  publish checks and the default cover all read from it. Before, each file
+  read started two `git` processes and a publish blocked the server for up
+  to a minute on a busy machine ([ci](ci.md) "Flaky tests").
 - UI-6 (spec 4.10, 4.11): `/gallery` shows shelves (Friends played, New,
   Multiplayer, Remix-friendly) of UI-1 `GameTile`s over an "All games" grid,
   with search, kit chips (`?kit=`), sort and content level. Cards carry

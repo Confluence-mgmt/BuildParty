@@ -26,6 +26,10 @@
   and behind a **Preview** tab on phones. The board stays up once built, all
   lanes in Ready.
 
+UI-9: a lane nobody claimed reads **Open lane** (a "+" seat, no colour) on
+the plan with a **Claim** button (`claim-lane`), and on the build board as
+"Open lane: the Director's worker builds it", instead of "Director's buddy".
+
 ## How it works
 
 - Protocol (additive, version 3 kept): `Party.ready` (ids that tapped I'm in),

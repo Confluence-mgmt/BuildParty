@@ -10,6 +10,10 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 
+/** Realize votes: most questions are the "Group vote"; the art style is UI-3's hidden style vote ("Pick a look"). */
+const REALIZE_VOTE = /^(Group vote|Pick a look)$/;
+const REALIZE_PICK_A = /^(Vote a|Pick style a): /;
+
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
 const SHOTS = "test-results/party-e2e/screens";
@@ -140,11 +144,11 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   // --- the Director merges; everyone votes for the first merged card
   await expect(ana.page.getByTestId("phase-banner")).toContainText("Vote for the game", { timeout: 30_000 });
   // The fake Director titles every merge alike, so pick the first merged card by its id.
-  const mergedId = await ana.page.locator("article.card-merged").first().getAttribute("data-card-id");
+  const mergedId = await ana.page.locator('[data-testid="card"][data-kind="merged"]').first().getAttribute("data-card-id");
   await shot(ana, "04-merged-vote");
   for (const p of all) {
     await tab(p, "Board");
-    await p.page.locator(`article[data-card-id="${mergedId}"]`).getByRole("button", { name: /^Vote up / }).click();
+    await p.page.locator(`[data-card-id="${mergedId}"]`).getByTestId("vote-up").click();
   }
   await shot(cy, "04-merged-vote");
 
@@ -152,26 +156,26 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   for (const p of all) await expect(p.page.getByTestId("phase-banner")).toContainText("Realize together", { timeout: 30_000 });
   let sawStyles = false;
   for (let i = 0; i < 10; i++) {
-    const vote = ana.page.getByRole("region", { name: "Group vote" });
+    const vote = ana.page.getByRole("region", { name: REALIZE_VOTE });
     const approve = ana.page.getByRole("region", { name: /Lock in the plan/ });
     await expect(vote.or(approve)).toBeVisible({ timeout: 30_000 });
     if (await approve.isVisible()) break;
     const question = (await vote.locator(".question").innerText()).trim();
-    if (await vote.getByRole("img", { name: /Style a/ }).isVisible()) {
+    if (await vote.getByTestId("style-card").first().isVisible()) {
       sawStyles = true;
-      await expect(vote.getByRole("img")).toHaveCount(3);
+      await expect(vote.getByTestId("style-card")).toHaveCount(3);
       await shot(ana, "05-style-vote");
       await tab(ben, "Board");
       await shot(ben, "05-style-vote");
     }
     for (const p of all) {
       await tab(p, "Board");
-      const v = p.page.getByRole("region", { name: "Group vote" });
-      if (!(await v.isVisible())) continue;
-      if ((await v.locator(".question").innerText()).trim() !== question) continue;
-      await v.getByRole("button", { name: /^Vote a: / }).click();
+      // Wait for this friend's page to reach the same question: the host's page can be one patch ahead.
+      const v = p.page.getByRole("region", { name: REALIZE_VOTE }).filter({ has: p.page.locator(".question", { hasText: question }) });
+      if (!(await v.waitFor({ timeout: 15_000 }).then(() => true, () => false))) continue;
+      await v.getByRole("button", { name: REALIZE_PICK_A }).click();
     }
-    await expect(ana.page.getByRole("region", { name: "Group vote" }).locator(".question").filter({ hasText: question })).toHaveCount(0, { timeout: 20_000 });
+    await expect(ana.page.getByRole("region", { name: REALIZE_VOTE }).locator(".question").filter({ hasText: question })).toHaveCount(0, { timeout: 20_000 });
   }
   expect(sawStyles, "the style vote showed three style frames").toBe(true);
 
@@ -221,12 +225,13 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   // --- T-16 playtest: the host freezes version 1; everyone plays it; feedback; the next sprint
   const ptPanel = (p: Person) => p.page.getByRole("region", { name: /^Playtest/ });
   await ana.page.getByLabel("Play for").selectOption("1");
-  await ana.page.getByRole("button", { name: "Playtest", exact: true }).click();
+  await ana.page.getByTestId("playtest-start").click();
   for (const p of all) {
     await tab(p, "Board");
-    await expect(ptPanel(p).getByRole("link", { name: "Play version 1" })).toBeVisible({ timeout: 20_000 });
+    // UI-5: the play-first stage: a big Play for the frozen version, plus a new-tab link.
+    await expect(ptPanel(p).getByTestId("play-big")).toHaveText("Play version 1", { timeout: 20_000 });
   }
-  expect(await cy.page.getByRole("link", { name: "Play version 1" }).getAttribute("href")).toMatch(/--v1\/_t\/bpt1\.[^/]+\/$/);
+  expect(await cy.page.getByTestId("play-version-link").getAttribute("href")).toMatch(/--v1\/_t\/bpt1\.[^/]+\/$/);
   await shot(ana, "10-playtest");
   await shot(ben, "10-playtest");
   await ana.page.getByRole("button", { name: "End playtest" }).click();
@@ -256,11 +261,11 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   await lockIn(ana, [ben, cy]);
   await expect(ana.page.getByTestId("phase-banner")).toContainText("Your game is built", { timeout: 180_000 });
 
-  // Version history with average fun; the host rolls back after confirming.
-  const versions = ana.page.getByRole("region", { name: "Versions" });
+  // Save points with average fun (UI-5); the host rewinds after confirming.
+  const versions = ana.page.getByTestId("save-points");
   await expect(versions.getByText(/fun 3\.7 of 5/)).toBeVisible();
-  await ana.page.getByRole("button", { name: "Playtest", exact: true }).click();
-  await expect(ana.page.getByRole("link", { name: "Play version 2" })).toBeVisible({ timeout: 20_000 });
+  await ana.page.getByTestId("playtest-start").click();
+  await expect(ana.page.getByTestId("play-big")).toHaveText("Play version 2", { timeout: 20_000 });
   await ana.page.getByRole("button", { name: "End playtest" }).click();
   for (const p of all) {
     await tab(p, "Board");
@@ -271,11 +276,12 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
   }
   await expect(ana.page.getByRole("region", { name: /Lock in the plan/ })).toBeVisible({ timeout: 30_000 });
   await tab(cy, "Board");
-  await expect(cy.page.getByRole("button", { name: /Roll back/ })).toHaveCount(0);
-  await versions.getByRole("button", { name: "Roll back to version 1" }).click();
+  await expect(cy.page.getByTestId("save-points").getByRole("button", { name: /Rewind/ })).toHaveCount(0);
+  await versions.getByTestId("rewind-1").click();
+  await expect(ana.page.getByTestId("rewind-sheet")).toContainText("The next sprint waiting for approval is dropped");
   await shot(ana, "13-rollback-confirm");
-  await versions.getByRole("button", { name: "Yes, roll back" }).click();
-  await expect(versions.locator("li.current")).toContainText("Version 1", { timeout: 15_000 });
+  await ana.page.getByTestId("rewind-confirm").click();
+  await expect(versions.locator('li[aria-current="true"]')).toContainText("v1 ·", { timeout: 15_000 });
   // The sprint planned on version 2 is dropped with the rollback.
   await expect(ana.page.getByRole("region", { name: /Lock in the plan/ })).toHaveCount(0);
   await expect(chatLog(ana).getByTestId("chat-msg").filter({ hasText: "was dropped" })).toHaveCount(1);

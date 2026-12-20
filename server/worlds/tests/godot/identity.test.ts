@@ -67,7 +67,10 @@ const GAMES: GameSpec[] = [
     dir: "mp-smoke",
     slug: "mp-smoke",
     hold: (d, s) => ["--ci-hold", `--ci-dir=${d}`, `--ci-hold-s=${s}`],
-    walk: "right",
+    // T-97: down, not right. Both Sams spawn on one row 240 px apart (SPAWN_X 200 and 440), so a
+    // walk to the right could end on the other's spot when a busy server cut it short; down only
+    // ever moves away from the stander, so "apart" in any save stays apart.
+    walk: "down",
     saved: (st, m) => st.places?.[m],
     seen: (v) => {
       const s = v.state ?? {};
@@ -86,6 +89,22 @@ const GAMES: GameSpec[] = [
 
 function dist(a: number[], b: number[]): number {
   return Math.hypot(...a.map((x, i) => x - (b[i] ?? 0)));
+}
+
+/** T-97: a position that has not moved for a second (the walk is over and the server saw it). */
+async function still(pos: () => number[] | undefined, timeout = 30000): Promise<number[]> {
+  const end = Date.now() + timeout;
+  let last: number[] | undefined;
+  let since = Date.now();
+  for (;;) {
+    const p = pos();
+    if (!p || !last || dist(p, last) > 0.01) {
+      last = p;
+      since = Date.now();
+    } else if (Date.now() - since >= 1000) return p;
+    if (Date.now() > end) throw new Error(`still moving after ${timeout} ms (last ${JSON.stringify(last)})`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
 }
 
 for (const g of GAMES) {
@@ -201,8 +220,11 @@ for (const g of GAMES) {
         let second: ReturnType<typeof sam> | undefined;
         try {
           await waitFor("Ana is in", () => !!first.view() && g.me(first.view()!) === "m-ana", 60000);
-          await new Promise((r) => setTimeout(r, 3000)); // done walking (1.5 s), standing still
-          const was = g.seen(first.view()!)["m-ana"]!;
+          // T-97: done walking (1.5 s) and standing still, by what the client sees, not a fixed sleep.
+          const was = await still(() => {
+            const v = first.view();
+            return v && g.seen(v)["m-ana"];
+          });
           // A new ticket for the same member (another tab, or the phone came back).
           second = sam(one.port, one.token, t.ticket(party, "m-ana"), "m-ana", 0);
           await waitFor("the server swapped the peers", () => /member m-ana joined again as peer \d+; peer \d+ dropped/.test(one.srv.log()), 60000);

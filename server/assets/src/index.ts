@@ -9,3 +9,4 @@ export { PlaceholderProvider, PLACEHOLDER_LICENSE } from "./providers/placeholde
 export { OpenAIImages, OPENAI_LICENSE } from "./providers/openai.ts";
 export { FalFlux, FAL_LICENSE } from "./providers/fal.ts";
 export { AssetStyleFrames, defaultBaseUrl, optionStyle } from "./style-frames.ts";
+export { KitbashStyleFrames, pickPacks, scenePalette, PRESET_TAGS, type KitbashPick, type KitbashOptions } from "./kitbash-frames.ts";

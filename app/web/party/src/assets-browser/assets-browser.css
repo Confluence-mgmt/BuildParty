@@ -1,0 +1,48 @@
+/* UI-8 asset browser: phone first (one column of chips, two-up tiles), wider grids from 720 px. */
+.asset-browser .asset-hint { color: var(--muted); font-size: 14px; margin: 0 0 10px; }
+.asset-search input { width: 100%; min-height: var(--tap); padding: 8px 12px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--card); }
+.asset-filters { display: grid; gap: 6px; margin: 10px 0 4px; }
+.asset-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.asset-chip { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 999px; font-weight: 600; font-size: 14px; padding: 8px 14px; }
+.asset-chip.is-on { background: var(--brand-fill); color: var(--brand-ink); border-color: var(--brand-fill); }
+.asset-count { color: var(--muted); font-size: 13px; margin: 6px 0; min-height: 1em; }
+.asset-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (min-width: 720px) { .asset-grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } }
+.asset-tile { width: 100%; height: 100%; display: grid; grid-template-rows: auto auto auto; gap: 4px; align-content: start; text-align: left; padding: 8px; background: var(--card); color: var(--text); border: 1px solid var(--line); font-weight: 600; }
+.asset-tile:hover { border-color: var(--brand-text); }
+.asset-pic { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: var(--panel); border-radius: calc(var(--radius) - 4px); }
+.asset-pic.is-pixel { image-rendering: pixelated; }
+.asset-pic-icon { display: grid; place-items: center; font-size: 34px; }
+.asset-pic.is-big { aspect-ratio: 16 / 9; max-height: 40vh; }
+.asset-pic-icon.is-big { font-size: 64px; }
+.asset-name { font-size: 15px; overflow-wrap: anywhere; text-transform: capitalize; }
+.asset-meta { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.asset-pack { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asset-lic { flex: none; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+.asset-lic.lic-A { border-color: var(--good); }
+.asset-more { margin-top: 10px; width: 100%; }
+.asset-detail { display: grid; gap: 8px; }
+.asset-by, .asset-licence { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.asset-licence a { color: var(--brand-text); }
+.asset-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.asset-actions > button { flex: 1 1 160px; }
+.asset-change { display: grid; gap: 12px; margin-top: 12px; }
+.asset-modes { border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; display: grid; gap: 4px; margin: 0; }
+.asset-modes legend { font-weight: 700; padding: 0 4px; }
+.asset-mode { display: flex; align-items: center; gap: 10px; min-height: var(--tap); }
+.asset-mode input { width: 22px; height: 22px; flex: none; }
+.asset-mode.is-off { color: var(--muted); }
+.asset-colours { display: grid; gap: 6px; }
+.asset-colour { display: flex; align-items: center; gap: 10px; }
+.asset-swatch { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--line); flex: none; }
+.asset-colour-name { flex: 1; font-family: ui-monospace, monospace; font-size: 14px; overflow-wrap: anywhere; }
+.asset-colour input[type="color"] { width: 64px; height: var(--tap); padding: 2px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); flex: none; }
+.asset-swap { display: grid; gap: 6px; }
+.asset-swap input[type="search"], .asset-note textarea { width: 100%; min-height: var(--tap); padding: 8px 12px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--card); }
+.asset-swap-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.asset-swap-item { display: grid; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); font-size: 14px; min-height: var(--tap); }
+.asset-swap-item.is-on { border-color: var(--brand-text); box-shadow: 0 0 0 2px var(--brand-text) inset; }
+.asset-swap-item input { width: 22px; height: 22px; }
+.asset-note { display: grid; gap: 4px; font-size: 14px; }
+.asset-done p { margin: 12px 0 0; }
+@media (prefers-reduced-motion: reduce) { .asset-tile, .asset-chip { transition: none; } }

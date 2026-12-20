@@ -229,17 +229,9 @@ export function createRemix(store: GameStore, published: PublishedLookup, input:
 
 /** Every file of a version and a reader, for the licence check (T-52b). */
 function gameFiles(store: GameStore, id: string, version: string): { files: string[]; read: (path: string) => Buffer | undefined } {
-  return {
-    files: store.files(id, version),
-    read: (path) => {
-      try {
-        return store.read(id, path, version);
-      } catch (e) {
-        if (e instanceof NotFoundError) return undefined;
-        throw e;
-      }
-    },
-  };
+  // T-97: one snapshot (three git processes), not two processes per file read.
+  const { files, read } = store.snapshot(id, version);
+  return { files, read };
 }
 
 /**

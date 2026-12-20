@@ -31,6 +31,10 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test, type Browser, type BrowserContext, type CDPSession, type Frame, type Page } from "@playwright/test";
 
+/** Realize votes: most questions are the "Group vote"; the art style is UI-3's hidden style vote ("Pick a look"). */
+const REALIZE_VOTE = /^(Group vote|Pick a look)$/;
+const REALIZE_PICK_A = /^(Vote a|Pick style a): /;
+
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
 const OUT = resolve("test-results/remix-e2e");
@@ -170,6 +174,9 @@ async function person(browser: Browser, name: string, phone: boolean, passkey = 
   // sandboxed game frame's fetches CORS preflights.
   await ctx.route("**/*", (route) => route.continue({ headers: { ...route.request().headers(), "x-forwarded-for": ADDRESS[name]! } }));
   const page = await ctx.newPage();
+  // T-97: a render error unmounts the whole party page (no error boundary): keep it for the failure message.
+  page.on("pageerror", (e) => log.push(`[${name} page] pageerror: ${e.message}`));
+  page.on("crash", () => log.push(`[${name} page] crashed`));
   const p: Person = { name, phone, ctx, page };
   if (passkey) {
     // A Chrome virtual authenticator: this browser's platform passkey (a fingerprint that always says yes).
@@ -190,7 +197,15 @@ const shot = (p: Person, step: string, page: Page = p.page, fullPage = false) =>
 const SHELL_TAB = { "Buddy chat": "tab-buddy", Board: "tab-stage", Party: "tab-party" } as const;
 
 async function tab(p: Person, name: "Buddy chat" | "Board" | "Party") {
-  if (p.phone) await p.page.getByTestId(SHELL_TAB[name]).click();
+  if (!p.phone) return;
+  // T-97: seen 8 times on CI (never locally, even under load): Gus's phone party page had no tab
+  // bar right after the world step. Say what the page showed instead of a bare timeout.
+  try {
+    await p.page.getByTestId(SHELL_TAB[name]).click();
+  } catch (e) {
+    const shown = await p.page.evaluate(() => ({ url: location.href, w: innerWidth, shell: document.querySelector("[data-testid=party-shell]")?.className ?? "none", text: document.body.innerText.slice(0, 600) })).catch((x: Error) => x.message);
+    throw new Error(`${(e as Error).message}\n${p.name}'s page: ${JSON.stringify(shown)}\n${log.filter((l) => /\] (pageerror|crashed)/.test(l)).slice(-10).join("\n")}\n${log.slice(-15).join("\n")}`);
+  }
 }
 
 /** "Save my stuff": one passkey makes the account and claims every seat this browser holds. Back to `back` after. */
@@ -251,19 +266,19 @@ async function realizeAndApprove(people: Person[]) {
   for (const p of people) await expect(p.page.getByTestId("phase-banner")).toContainText("Realize together", { timeout: 60_000 });
   for (let i = 0; i < 12; i++) {
     await tab(host, "Board");
-    const vote = host.page.getByRole("region", { name: "Group vote" });
+    const vote = host.page.getByRole("region", { name: REALIZE_VOTE });
     const approve = host.page.getByRole("region", { name: /Lock in the plan/ });
     await expect(vote.or(approve)).toBeVisible({ timeout: 60_000 });
     if (await approve.isVisible()) break;
     const question = (await vote.locator(".question").innerText()).trim();
     for (const p of people) {
       await tab(p, "Board");
-      const v = p.page.getByRole("region", { name: "Group vote" });
-      if (!(await v.isVisible())) continue;
-      if ((await v.locator(".question").innerText()).trim() !== question) continue;
-      await v.getByRole("button", { name: /^Vote a: / }).click();
+      // Wait for this friend's page to reach the same question: the host's page can be one patch ahead.
+      const v = p.page.getByRole("region", { name: REALIZE_VOTE }).filter({ has: p.page.locator(".question", { hasText: question }) });
+      if (!(await v.waitFor({ timeout: 15_000 }).then(() => true, () => false))) continue;
+      await v.getByRole("button", { name: REALIZE_PICK_A }).click();
     }
-    await expect(host.page.getByRole("region", { name: "Group vote" }).locator(".question").filter({ hasText: question })).toHaveCount(0, { timeout: 30_000 });
+    await expect(host.page.getByRole("region", { name: REALIZE_VOTE }).locator(".question").filter({ hasText: question })).toHaveCount(0, { timeout: 30_000 });
   }
   await shot(host, "plan");
   // UI-4 ready-check: the friends are in, the host locks it in.
@@ -282,9 +297,10 @@ async function realizeAndApprove(people: Person[]) {
 async function playtestVersion1(host: Person) {
   await tab(host, "Board");
   await host.page.getByLabel("Play for").selectOption("1");
-  await host.page.getByRole("button", { name: "Playtest", exact: true }).click();
+  await host.page.getByTestId("playtest-start").click();
   // The freeze rebuilds the web export of the frozen game (T-33), so this can take a minute.
-  await expect(host.page.getByRole("link", { name: "Play version 1" })).toBeVisible({ timeout: 300_000 });
+  // UI-5: the play-first stage: a big Play for the frozen version.
+  await expect(host.page.getByTestId("play-big")).toHaveText("Play version 1", { timeout: 300_000 });
   await host.page.getByRole("button", { name: "End playtest" }).click();
 }
 
@@ -425,9 +441,9 @@ test("two groups: publish, discover, remix, change live, republish, credit, expo
     await pitch(ana, "A co-op platformer where we jump across glowing mushroom caves and stomp critters");
     await pitch(ben, "A platformer race where we jump over spikes and collect coins together");
     await expect(ana.page.getByTestId("phase-banner")).toContainText("Vote for the game", { timeout: 60_000 });
-    const merged = ana.page.locator("article.card-merged").first();
+    const merged = ana.page.locator('[data-testid="card"][data-kind="merged"]').first();
     const mergedId = await merged.getAttribute("data-card-id");
-    for (const p of [ana, ben]) await p.page.locator(`article[data-card-id="${mergedId}"]`).getByRole("button", { name: /^Vote up / }).click();
+    for (const p of [ana, ben]) await p.page.locator(`[data-card-id="${mergedId}"]`).getByTestId("vote-up").click();
     await realizeAndApprove([ana, ben]);
     expect(readFileSync(join(e2eDir, "kits.txt"), "utf8").trim(), "group A's game starts from the multiplayer platformer kit").toBe("mp-platformer");
     // The play link is the real Godot web export now, not the dry page.

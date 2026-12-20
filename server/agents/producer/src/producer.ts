@@ -106,6 +106,30 @@ export const RULE_LANES: { id: string; name: string; focus: string; words: RegEx
   { id: "audio", name: "Audio", focus: "Music and sound effects in the voted mood", words: /music|sound|audio|sfx|song|compose|noise/i },
 ];
 
+/**
+ * T-38: lanes for a Roblox game. A Rojo project splits by gameplay rules
+ * (pure modules and Game.luau), the place's layout, the client UI and saved
+ * data, not by art and audio (there is no screenshot or sound check).
+ */
+export const ROBLOX_LANES: typeof RULE_LANES = [
+  { id: "gameplay", name: "Gameplay", focus: "The rules in the game's modules: the core loop and the mechanics, each with a Lune spec", words: /\b(gameplay|mechanic|rule|combat|fight|code|program|logic|script|luau|system|player|control)/i },
+  { id: "world", name: "World", focus: "The place's layout: parts, checkpoints, plots or arenas, each with a stable BPId", words: /\b(level|world|map|layout|build|obby|course|design|place|explore)/i },
+  { id: "ui", name: "UI", focus: "The HUD, the goal and the win message in client UI modules", words: /\b(ui|hud|menu|screen|interface|art|draw|visual|colou?r|style)/i },
+  { id: "data", name: "Data", focus: "Saving progress through Save.luau, data versions and migrations", words: /\b(data|save|saving|store|datastore|progress|stats|leaderboard|economy|currency)/i },
+];
+
+function robloxLaneOf(t: PlanTask): string {
+  if (/^world/i.test(t.title)) return "world";
+  if (/^(hud|ui|win)/i.test(t.title)) return "ui";
+  if (/^save/i.test(t.title)) return "data";
+  return "gameplay";
+}
+
+/** The lane rules for a plan's engine. */
+export function laneRules(engine?: string): typeof RULE_LANES {
+  return engine === "roblox" ? ROBLOX_LANES : RULE_LANES;
+}
+
 function ruleLaneOf(t: PlanTask): string {
   if (/^make the kit yours/i.test(t.title)) return "player";
   if (/^mechanic/i.test(t.title)) return "mechanics";
@@ -116,9 +140,10 @@ function ruleLaneOf(t: PlanTask): string {
 
 /** Lane drafts plus T-06's tasks, each placed in a lane. */
 export function ruleSplit(flowPlan: BuildPlan): { lanes: Omit<PlanLane, "ownerId">[]; tasks: PartyTask[] } {
-  const tasks = flowPlan.tasks.map((t) => ({ ...t, acceptance: [...t.acceptance], dependsOn: [...t.dependsOn], laneId: ruleLaneOf(t) }));
+  const roblox = flowPlan.engine === "roblox";
+  const tasks = flowPlan.tasks.map((t) => ({ ...t, acceptance: [...t.acceptance], dependsOn: [...t.dependsOn], laneId: roblox ? robloxLaneOf(t) : ruleLaneOf(t) }));
   const used = new Set(tasks.map((t) => t.laneId));
-  const lanes = RULE_LANES.filter((l) => used.has(l.id)).map(({ id, name, focus }) => ({ id, name, focus }));
+  const lanes = laneRules(flowPlan.engine).filter((l) => used.has(l.id)).map(({ id, name, focus }) => ({ id, name, focus }));
   return { lanes, tasks };
 }
 
@@ -127,11 +152,11 @@ export function ruleSplit(flowPlan: BuildPlan): { lanes: Omit<PlanLane, "ownerId
  * that best matches what they said they like; a friend with no match gets
  * nothing, and a lane nobody matches stays with the Director.
  */
-export function proposeOwners(lanes: Omit<PlanLane, "ownerId">[], members: MemberInterest[]): Record<string, string> {
+export function proposeOwners(lanes: Omit<PlanLane, "ownerId">[], members: MemberInterest[], engine?: string): Record<string, string> {
   const owners: Record<string, string> = Object.fromEntries(lanes.map((l) => [l.id, DIRECTOR]));
   const score = (lane: Omit<PlanLane, "ownerId">, interest: string): number => {
     if (!interest.trim()) return 0;
-    const rule = RULE_LANES.find((r) => r.id === lane.id);
+    const rule = laneRules(engine).find((r) => r.id === lane.id);
     let s = rule && rule.words.test(interest) ? 2 : 0;
     const words = `${lane.name} ${lane.focus}`.toLowerCase().match(/[a-z]{4,}/g) ?? [];
     for (const w of new Set(words)) if (interest.toLowerCase().includes(w)) s++;
@@ -210,7 +235,7 @@ export class ClaudeProducerModel implements ProducerModel {
         {
           role: "user",
           content: [
-            `<game_soul>\nName: ${s.name}\nPitch: ${s.pitch}\nCore loop: ${s.coreLoop}\nMechanics: ${s.mechanics.join("; ")}\nKit: ${s.kit.label}\nCamera: ${s.camera}\nControls: ${s.controls}\nWin: ${s.winCondition}\nLook: ${req.style.look}\nAudio: ${s.audioMood}\nPlatforms: ${s.platforms.join(", ")}\n</game_soul>`,
+            `<game_soul>\nEngine: ${s.engine ?? "godot"}\nName: ${s.name}\nPitch: ${s.pitch}\nCore loop: ${s.coreLoop}\nMechanics: ${s.mechanics.join("; ")}\nKit: ${s.kit.label}\nCamera: ${s.camera}\nControls: ${s.controls}\nWin: ${s.winCondition}\nLook: ${req.style.look}\nAudio: ${s.audioMood}\nPlatforms: ${s.platforms.join(", ")}\n</game_soul>`,
             `<starter_plan>\n${req.flowPlan.tasks.map((t, i) => `${i + 1}. ${t.title}: ${t.task} | accept: ${t.acceptance.join(" / ")}`).join("\n")}\n</starter_plan>`,
             `<friends>\n${req.members.map((m) => `${m.id} (${m.name}): ${m.interest || "said nothing about what they like"}`).join("\n")}\n</friends>`,
             req.rejected
@@ -220,7 +245,7 @@ export class ClaudeProducerModel implements ProducerModel {
             `ownerId: the friend id whose interest fits the lane best, or "${DIRECTOR}" if nobody fits. A friend may own several lanes.`,
             "Each task: one change a worker can finish in one sitting. dependsOn: 1-based positions of earlier tasks.",
             'Task 2 is the starter plan\'s "Core loop" task (keep that title): the core loop playable end to end. The friends play the game as soon as the core loop is in, so keep tasks 1 and 2 small and put the biggest features last.',
-            ...PRODUCER_RULES,
+            ...(s.engine === "roblox" ? ROBLOX_RULES : PRODUCER_RULES),
             "Never name a commercial game, character, studio or brand.",
           ]
             .filter(Boolean)
@@ -262,6 +287,17 @@ export class ClaudeProducerModel implements ProducerModel {
       .map((x) => ({ taskId: items[x.n - 1].taskId, criterion: items[x.n - 1].criterion, rewritten: x.rewritten ? oneLine(x.rewritten).slice(0, 500) : null }));
   }
 }
+
+/**
+ * T-38: a Roblox game has no screenshots or input demos (no headless
+ * Roblox): lanes are gameplay, world, ui and data, and every check is a
+ * named Lune spec the build gate runs.
+ */
+export const ROBLOX_RULES = [
+  `This is a Roblox game (a Rojo project with Luau). Use the lanes ${ROBLOX_LANES.map((l) => `"${l.id}" (${l.focus})`).join(", ")}.`,
+  'Every acceptance check is "test: \"<Name>.spec.luau\" checks <what>": a Lune spec in tests/ the build gate runs. No screenshot, demo, probe or visible checks: Roblox has no headless playtest.',
+  "Each task keeps its rules in a pure module or Game.luau with a spec (read KIT.md first), never only in a server script. mechanic is false for every task.",
+];
 
 // ---------------------------------------------------------------- the Producer
 
@@ -327,7 +363,7 @@ export class Producer {
       }
     }
     const { lanes, tasks } = ruleSplit(input.flowPlan);
-    const owners = proposeOwners(lanes, input.members);
+    const owners = proposeOwners(lanes, input.members, input.flowPlan.engine);
     const raw: PartyPlan = { ...base(input), revision, lanes: lanes.map((l) => ({ ...l, ownerId: owners[l.id] })), tasks };
     const linted = await this.lint(raw);
     // A lane whose tasks the lint took out stays: its owner still directs it. If the lint left too
@@ -410,7 +446,7 @@ export function ruleRevision(prev: PartyPlan, reason: string): PartyPlan {
   const hit = new Set(
     plan.lanes
       .filter((l) => {
-        const rule = RULE_LANES.find((x) => x.id === l.id);
+        const rule = laneRules(prev.engine).find((x) => x.id === l.id);
         return (rule && rule.words.test(reason)) || r.includes(l.name.toLowerCase()) || r.includes(l.id);
       })
       .map((l) => l.id),

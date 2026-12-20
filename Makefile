@@ -119,14 +119,20 @@ engines-test:
 # install the pinned tools (SHA-256 checked, cached), run tools/roblox/check.sh
 # (Selene, StyLua, luau-lsp, Lune specs, rojo build -> build/ci/<name>/<name>.rbxl)
 # on every place under games/_roblox/, then the Roblox adapter's conformance
-# runtime checks and its own tests on the real tools. The CI `roblox` job.
+# runtime checks and its own tests on the real tools, then (T-37) the
+# non-visual gates on the real tools (mocked models: tests/roblox in
+# server/gates), then T-38's party scenario (a group picks Roblox, the obby
+# kit, 2 lane tasks pass the real Roblox build gate, the .rbxl downloads).
+# The CI `roblox` job.
 .PHONY: roblox-test
-roblox-test:
+roblox-test: app-test-deps
 	for d in server/harness server/gates server/flow server/gamehost server/livereload server/mergequeue server/engines; do \
 	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
 	export BP_ROBLOX_BIN=$$(tools/roblox/install.sh) && \
 	  for g in games/_roblox/*/; do test -f $$g/default.project.json || continue; tools/roblox/check.sh $$g || exit 1; done && \
-	  cd server/engines && npm run test:roblox
+	  (cd server/engines && npm run test:roblox) && \
+	  (cd server/gates && npm run test:roblox) && \
+	  (cd server/app && npm run test:roblox)
 
 # T-45 Steam (tools/steam): SteamPipe layout (dry and real ids), VDF escaping,
 # upload.sh skipping without the Steam variables and running a fake steamcmd.
@@ -309,6 +315,35 @@ web-test: packages-test
 	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
 	cd app/web && npx playwright test
 
+# T-55 persona playtests, dry ($0): the persona driver on a scripted page with
+# mocked models (visible-only actions, refusals, wait and content detectors,
+# push-to-talk, concurrent host and friend), the report from a fixture
+# transcript, config validation, the spend stop, and the dry calibration
+# (3 seeded UX bugs, at least 2 found). Needs Playwright's Chromium. Runs as
+# its own CI job `persona` (not in `make test`, which is long enough).
+.PHONY: persona-test
+persona-test:
+	cd tools/persona-playtest && npm ci --no-audit --no-fund --loglevel=error
+	cd tools/persona-playtest && npm run typecheck && npx tsx src/cli.ts validate
+	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd tools/persona-playtest && npx playwright install --with-deps chromium >/dev/null; fi
+	cd tools/persona-playtest && npm test
+
+# T-55 live persona playtest (paid, about $5 to $10 a run; manual only, also
+# the persona-playtest workflow). Claude personas drive real browsers on the
+# stack at TARGET (default the compose app on http://localhost:2567).
+#   make persona-playtest SCENARIO=first-time-phone|host-and-friends|kid-everyone
+#   make persona-playtest SCENARIO=calibrate     the 3 seeded bugs, one run each
+#   make persona-playtest SCENARIO=<id> DRY=1    the free heuristic stand-in
+# Refuses without ANTHROPIC_API_KEY, and when docs/spend-log.md is within one
+# run's cap of the $180 stop. Reports land in docs/ux-findings/.
+.PHONY: persona-playtest
+persona-playtest:
+	@test -n "$(SCENARIO)" || { echo "usage: make persona-playtest SCENARIO=<id>|calibrate [TARGET=http://localhost:2567] [DRY=1]"; exit 2; }
+	test -d tools/persona-playtest/node_modules || (cd tools/persona-playtest && npm ci --no-audit --no-fund --loglevel=error)
+	cd tools/persona-playtest && PERSONA_LIVE=$(if $(DRY),0,1) npx tsx src/cli.ts \
+	  $(if $(filter calibrate,$(SCENARIO)),calibrate,run --scenario $(SCENARIO)) \
+	  --target $(or $(TARGET),http://localhost:2567) $(if $(DRY),,--live)
+
 # T-27 accounts (server/auth): passkeys with a software authenticator, cookie
 # sessions, CSRF, guest claim (with a race), isAdmin from config only, Discord
 # against a mocked OAuth server (skipped without its credentials).
@@ -456,6 +491,38 @@ remix-e2e: app-test-deps
 remix-live:
 	@test -n "$$ANTHROPIC_API_KEY" || (echo "remix-live needs ANTHROPIC_API_KEY" >&2; exit 1)
 	BP_REMIX_LIVE=1 $(MAKE) remix-e2e
+
+# T-46 (M5 done, dry, $0): the Godot group publishes and ships for desktop and
+# Steam (real Godot desktop exports, the SteamPipe layout, upload skipped),
+# then the pre-launch checks in one live session: 2-tap onboarding on a phone,
+# /metrics, an injected error at a mock Sentry, legal and licence pages, rate
+# limits, a backup mid-session with wipe and restore, `ops preflight` (T-44).
+# The party server as `npm start` wires it (fake models). The Roblox group is
+# server/engines/roblox/m5-group.test.ts in roblox-test. Videos, screenshots and
+# results.json in app/web/test-results/m5-e2e/. CI job `m5-e2e`.
+.PHONY: m5-e2e
+m5-e2e: app-test-deps
+	for d in server/assets server/auth server/worlds server/gamestore server/gamehost server/livereload server/mergequeue server/gallery server/safety server/remix server/backup server/engines server/gates server/flow app/web; do \
+	  test -d $$d/node_modules || (cd $$d && npm ci --no-audit --no-fund --loglevel=error) || exit 1; done
+	@if [ "$$CI" = "true" ]; then scripts/ci/apt-install.sh --update-only && cd app/web && npx playwright install --with-deps chromium >/dev/null; fi
+	cd app/web && VITE_PARTY_SERVER= npx vite build >/dev/null
+	g=$$(scripts/ci/install-godot.sh --desktop-templates) && test -n "$$g" && cd app/web && GODOT="$$g" npx playwright test -c playwright.m5.config.ts --trace off
+
+# UI-7 (M6 done): the whole UX journey for a person to watch, $0. The journey
+# test (app/web/tests/e2e/journey.spec.ts, also part of web-test) on the mock
+# party server: three friends (desktop, phone, laptop) from the landing page to
+# the gallery game page, the UX lint (axe, 48 px taps, 360 px) on every screen.
+# Writes one screenshot per step (390x844 phone, 1440x900 desktop, plus
+# 1280x800 laptop shots named laptop), sheet.png,
+# steps.json and journey.mp4 (side by side, needs ffmpeg) to JOURNEY_DIR.
+JOURNEY_DIR ?= $(CURDIR)/app/web/test-results/journey
+.PHONY: ui-journey
+ui-journey:
+	test -f packages/board/dist/index.js || (npm ci --no-audit --no-fund --loglevel=error && npm run build)
+	test -d app/web/node_modules || (cd app/web && npm ci --no-audit --no-fund --loglevel=error)
+	rm -rf "$(JOURNEY_DIR)"
+	cd app/web && BP_JOURNEY_DIR="$(JOURNEY_DIR)" npx playwright test tests/e2e/journey.spec.ts --trace off
+	scripts/ui/journey-video.sh "$(JOURNEY_DIR)"
 
 # Run the party server locally on :2567 (SQLite in server/app/data/).
 .PHONY: app

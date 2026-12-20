@@ -190,6 +190,20 @@ describe("Roblox toolchain on real tools", { skip: !runtime && "runtime checks o
     assert.match(r.logTail, /lune: \d+ passed, [1-9]\d* failed/);
   });
 
+  it("a spec that yields cannot end the run early: later failing or unparsable specs still fail test (T-37)", async () => {
+    const dir = copy("yield-t37");
+    writeFileSync(join(dir, "tests/A.spec.luau"), "coroutine.yield()\n");
+    writeFileSync(join(dir, "tests/B.spec.luau"), 'it("is broken", function()\n\terror("broken")\nend)\n');
+    const r = await e.test(dir, join(tmp, "out-yield-t37"));
+    assert.deepEqual(failedSteps(r), ["roblox-test"], r.logTail);
+    assert.match(r.logTail, /yielded and never finished/);
+    // Every spec is parsed alone before any spec runs, so one that doesn't parse fails even after a yield.
+    writeFileSync(join(dir, "tests/B.spec.luau"), "local t = {1; if true then 2 else 3}\nend\n");
+    const p = await e.test(dir, join(tmp, "out-yield-t37-parse"));
+    assert.deepEqual(failedSteps(p), ["roblox-test"], p.logTail);
+    assert.match(p.logTail, /FAIL tests\/B\.spec\.luau \(could not load\)/);
+  });
+
   it("a spec cannot reach Lune's process or fs libraries", async () => {
     const dir = copy("escape");
     writeFileSync(join(dir, "tests/Escape.spec.luau"), 'it("has no require", function()\n\texpect(require).toBeNil()\nend)\nit("has no getfenv", function()\n\texpect(getfenv).toBeNil()\nend)\n');

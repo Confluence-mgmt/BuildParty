@@ -102,6 +102,9 @@ export function gateOf(r: HarnessOutcome): Gate {
   const last = r.attempts?.at(-1)?.gates;
   if (last?.length) {
     for (const o of last) if (o.gate in g && !o.skipped) g[o.gate as keyof Gate] = o.ok ? "pass" : "fail";
+    // T-38: no headless playtest for the engine (Roblox): the gate says skipped, never pass.
+    const play = last.find((o) => o.gate === "playtest");
+    if (play?.skipped && play.ok) g.playtest = "skipped";
     return g;
   }
   if (r.status === "passed") return { build: "pass", playtest: "pass", reviewer: "pass" }; // harness checks + judge passed (no gates wired)

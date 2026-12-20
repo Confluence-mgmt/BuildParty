@@ -1,0 +1,98 @@
+/* UI-5: play-first stage, fun card, save points, world HUD, toasts, call-out sheet. Tokens: styles.css. */
+
+/* The game on the Stage. */
+.play-view { position: relative; width: 100%; height: calc(100dvh - 96px); min-height: 320px; border-radius: var(--r-lg); overflow: hidden; background: #000; }
+.shell-play .play-view { height: 100dvh; border-radius: 0; }
+.play-frame { display: block; width: 100%; height: 100%; border: 0; background: #000; }
+.play-wait { display: grid; place-items: center; height: 100%; margin: 0; color: var(--muted); }
+
+/* Thin HUD: friends in their colours, who is building now. */
+.world-hud {
+  position: absolute; top: var(--s3); left: var(--s3); max-width: min(70%, 420px); z-index: 5;
+  display: grid; gap: 4px; padding: 6px 10px; border-radius: var(--r-md);
+  background: #0f0d18d9; border: 1px solid var(--line); pointer-events: none;
+}
+.shell-play .world-hud { top: calc(64px + env(safe-area-inset-top, 0)); left: var(--s2); }
+.hud-friends { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.hud-friends li { display: flex; align-items: center; gap: 4px; font-size: var(--fs-13); font-weight: 600; }
+.hud-friends li.away { opacity: .6; }
+.hud-friends .seat-avatar.small { width: 22px; height: 22px; font-size: 12px; box-shadow: 0 0 0 2px var(--seat); }
+.hud-building { margin: 0; font-size: var(--fs-13); color: var(--ink); }
+.hud-builder { color: var(--ink); }
+.hud-dot { display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 50%; background: var(--seat, var(--muted)); }
+.hud-idle { color: var(--muted); }
+.hud-timer {
+  position: absolute; top: var(--s3); right: var(--s3); z-index: 5; margin: 0; padding: 4px 12px;
+  border-radius: var(--r-pill); background: #0f0d18d9; border: 1px solid var(--line); font-size: var(--fs-17);
+}
+.shell-play .hud-timer { top: auto; bottom: calc(var(--s3) + env(safe-area-inset-bottom, 0)); right: var(--s3); }
+.hud-hint { position: absolute; bottom: var(--s2); left: var(--s3); z-index: 5; margin: 0; font-size: var(--fs-13); color: var(--ink); background: #0f0d18bf; padding: 2px 8px; border-radius: var(--r-pill); pointer-events: none; }
+
+/* Desktop play: the phase bar collapses to the "Back to party" pill. */
+.shell-desktop.playing .shell-top .phase-bar { display: none; }
+
+/* The play-first stage card. */
+.play-stage { display: grid; gap: var(--s4); }
+.play-hero {
+  position: relative; display: grid; place-items: center; gap: var(--s3); min-height: 260px; padding: var(--s5) var(--s4);
+  border-radius: var(--r-lg); text-align: center; overflow: hidden;
+  background: radial-gradient(120% 90% at 50% 0%, #3a2b7a 0%, #1d1838 60%, var(--surface) 100%);
+  border: 1px solid var(--line); box-shadow: var(--shadow-card);
+}
+.play-hero h2 { margin: 0; color: var(--ink); text-transform: none; letter-spacing: 0; font: 700 var(--fs-26) / 1.15 var(--font-display); }
+.play-hero p { margin: 0; color: var(--muted); }
+.play-cta { min-width: 200px; min-height: 72px; font-size: var(--fs-26); padding: 0 var(--s6); }
+.play-cta::before { content: "▶ "; }
+.play-hero .row { justify-content: center; }
+.play-tab { font-size: var(--fs-13); color: var(--brand-text); min-height: var(--tap); display: inline-flex; align-items: center; }
+.playtest-start select { min-height: var(--tap); }
+
+/* The fun card: a bottom card after a session. */
+.fun-card {
+  position: sticky; bottom: var(--s3); z-index: 4; display: grid; gap: var(--s3);
+  padding: var(--s4); border-radius: var(--r-lg); background: var(--raised);
+  border: 1px solid var(--line); border-top: 6px solid var(--brand); box-shadow: var(--shadow-card);
+}
+.shell-phone .fun-card { bottom: calc(var(--tabbar-h, 57px) + var(--s2)); }
+.fun-card h3 { margin: 0; font: 700 var(--fs-20) / 1.2 var(--font-display); }
+.fun-scores { display: flex; gap: var(--s2); border: 0; padding: 0; margin: 0; }
+.fun-scores legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.fun-scores button { flex: 1; min-height: 56px; border-radius: var(--r-md); font: 700 var(--fs-20) / 1 var(--font-display); background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+.fun-scores button[aria-pressed="true"] { background: var(--brand-fill); color: var(--brand-ink); border-color: var(--brand); }
+.fun-tags { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.fun-tags button { min-height: var(--tap); padding: 0 var(--s4); border-radius: var(--r-pill); background: var(--surface); color: var(--ink); border: 1px solid var(--line); font-weight: 600; }
+.fun-tags button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.fun-card input { min-height: var(--tap); }
+.fun-card .row { flex-wrap: wrap; }
+
+/* Save points (SavePointTimeline is UI-1's; this is its section). */
+.save-points-section .hint { margin-top: var(--s2); }
+.save-point-play { display: inline-flex; align-items: center; min-height: var(--tap); padding: 0 var(--s2); color: var(--brand-text); font-weight: 600; font-size: var(--fs-15); }
+.rewind { display: grid; gap: var(--s3); }
+.rewind p { margin: 0; }
+.rewind-changes { display: grid; gap: 4px; padding-left: var(--s4); list-style: disc; }
+.rewind-free { color: var(--ready); font-weight: 600; }
+
+/* World toast: the requester's colour edge (Toast primitive). */
+.world-toast-wrap .toast { z-index: 70; }
+.world-toast-wrap .toast.floating { left: 0; right: 0; margin-inline: auto; transform: none; width: fit-content; max-width: min(92vw, 560px); }
+.shell-phone .world-toast-wrap .toast.floating { bottom: calc(var(--tabbar-h, 57px) + var(--s3)); }
+
+/* The call-out sheet: big chips over the game. */
+.callout-body { display: grid; gap: var(--s3); }
+.callout-body .callout-shot { margin: 0; }
+.callout-chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--s2); }
+.callout-chips .chip { min-height: 56px; border-radius: var(--r-md); font-size: var(--fs-17); font-weight: 700; background: var(--raised); color: var(--ink); border: 1px solid var(--line); }
+.callout-chips .chip[aria-pressed="true"] { background: var(--brand-fill); color: var(--brand-ink); border-color: var(--brand); }
+.callout-body textarea { font: inherit; color: inherit; width: 100%; min-height: 72px; padding: 10px 12px; border-radius: var(--r-sm); border: 1px solid var(--line); background: var(--bg); resize: vertical; }
+.callout-actions button { min-height: var(--tap-primary); flex: 1; }
+@media (min-width: 720px) {
+  .sheet-bottom .sheet.callout-sheet-panel, .sheet-bottom .sheet:has(.callout-body) { max-width: 640px; margin: 0 auto; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .play-hero, .fun-card, .world-toast-wrap .toast { animation: none !important; transition: none !important; }
+}
+/* UI-9: the host's way to the gallery, under the save points. */
+.publish-cta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s3); }
+.publish-cta .button { min-height: var(--tap); display: inline-flex; align-items: center; }

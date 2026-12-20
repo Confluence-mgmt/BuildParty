@@ -22,6 +22,8 @@ export interface LaneView {
   name: string;
   /** The owner's name ("Director" for a lane nobody claimed). */
   owner: string;
+  /** UI-9: nobody claimed it yet (the Director's worker builds it unless a friend claims it). */
+  open: boolean;
   ownerId?: string;
   seatIndex?: number;
   /** The lane's one-line goal: its first task, or the lane name. */
@@ -103,6 +105,7 @@ export function laneViews(board: BoardState): LaneView[] {
       id: lane.id,
       name: lane.name,
       owner: memberName(board, lane.ownerId),
+      open: !ownerId,
       ...(ownerId ? { ownerId } : {}),
       seatIndex: seatIndexOf(board, ownerId),
       goal: tasks[0]!.title,

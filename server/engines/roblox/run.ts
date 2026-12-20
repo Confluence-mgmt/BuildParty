@@ -6,8 +6,8 @@
 // one-time tool install (tools/roblox/install.sh) is a trusted step with
 // network on, outside the sandbox, like Godot's install-godot.sh.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { runSandboxed } from "../../harness/src/sandbox.ts";
 import type { CheckStep } from "../../harness/src/types.ts";
 import type { CheckResult } from "../types.ts";
@@ -37,6 +37,19 @@ export function installRobloxTools(repoRoot: string): string {
   return r.stdout.trim().split("\n").pop()!;
 }
 
+/** The tools folder plus the real folder of every tool linked into it (a stand-in bin may link to the real tools). */
+function toolFolders(bin: string): string[] {
+  const dirs = new Set([realpathSync(bin)]);
+  for (const name of readdirSync(bin)) {
+    try {
+      dirs.add(dirname(realpathSync(join(bin, name))));
+    } catch {
+      // A dangling link: the step that needs it fails with its own message.
+    }
+  }
+  return [...dirs];
+}
+
 /**
  * Run tools/roblox/check.sh on gameDir in the sandbox, writing the log,
  * sourcemap and .rbxl under outDir. One CheckStep per check.sh step
@@ -60,7 +73,8 @@ export async function runRobloxCheck(gameDir: string, outDir: string, steps: rea
     cpuSeconds: o.cpuSeconds ?? 600,
     memoryMb: o.memoryMb ?? 16_384,
     network: { mode: "none" },
-    filesystem: { writable: [gameDir, outDir], tmpDir: join(outDir, "tmp") },
+    // The worker jail (T-26e) shows only the generic toolchain: add check.sh's own folder and the tools.
+    filesystem: { writable: [gameDir, outDir], tmpDir: join(outDir, "tmp"), readOnly: [join(o.repoRoot, "tools/roblox"), ...toolFolders(o.bin)] },
     requireIsolation: !o.allowUnisolated,
     logFile: logPath,
   });

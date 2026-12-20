@@ -147,6 +147,29 @@ suite edited.
   restarts CI and throws away a green run. Check with
   `gh api repos/Confluence-mgmt/BuildParty/pulls/<n> --jq .mergeable_state`.
 
+## Flaky tests (T-97)
+
+A red `ci` should mean a real bug. On Dec 19-20, 21 `ci` runs failed and
+then passed on a plain re-run (same commit). Each cause is fixed at its root,
+not with retries or longer sleeps:
+
+| Seen | Test | Cause | Fix |
+|---|---|---|---|
+| 8x | remix-e2e: Gus's phone tab bar missing after the world step | not found yet (never locally, even under 6 busy loops) | the failure now prints the page's URL, width, shell and text, and any page error or crash |
+| 1x (and the coordinator's "second publish 60-70 s") | remix-e2e publish | publish read each file with two `git` processes (rev-parse plus cat-file), about 600 in all: 58 s of blocked event loop on a busy 4-core machine | `GameStore.snapshot`: resolve once, `ls-tree` once, `git cat-file --batch` in calls of at most 32 MiB; publish refuses (409) if the version moved between its two reads; publish (key scan, licences, checks, cover) and the remix licence check use it (58 s to about 14 s under load; remix over 20 s to about 9 s) |
+| 2x | gamehost reconnect (kick, deliberate leave) | mp-smoke's CI driver rewrote `state.json` in place every 0.25 s, so a test could read half a file; the second failure was the first one's leftover processes | write to `.tmp`, then rename, as the kits' driver already did |
+| 4x | worlds identity (two Sams, second connection) | the same half-written file, and "apart" was unsound: both Sams spawn on one row 240 px apart, and a walk to the right that a busy server cut short could end on the other's spot | mp-smoke walks down (only ever away from the stander); "done walking" is a position still for 1 s, not a 3 s sleep |
+| 3x | livereload "restart to a build that listens, then dies" | "everyone back" waited for Ana and Ben only, then asserted Cy too | the wait includes all three members on the server and every friend connected |
+| 1x | world-e2e restart: everyone where they stood | "standing still" was velocity 0, but a hero riding a moving platform has none of its own (Cy at y 253 on the vertical platform, on the floor after the restart: platforms start again from their origin) | still means the same position for 1 s on the server; a hero that moves steps off first |
+| 1x | world-e2e "no live critter in Cy's window" | unknown (no live critter at all) | the failure now prints the server's and Cy's views |
+| 1x | rebase-gate parse import | Godot segfaulted during `--import`, with its output thrown away | an engine crash, not a race: a failure now shows Godot's last 40 lines (its backtrace) |
+| 2x (once on this PR) | persona driver tests | Chromium "Unable to capture screenshot" on the first step of a fresh page, 130 ms in: most likely asked before the page's first frame existed (never reproduced locally, even under load) | the driver waits for two animation frames (capped at 5 s) before each screenshot, and a failure says the page's URL, ready state and size |
+
+**Reproduce a CI-only failure** before fixing it: run the suite beside busy
+loops (`(while :; do :; done) &` four to six times on the 4-core sandbox).
+That reproduced the slow publish on the first try; the reconnect and
+identity runs pass 3 of 3 and 6 of 6 with the fixes under the same load.
+
 ## Timings
 
 Measured from the GitHub API (jobs of each run: first job created to last
@@ -231,6 +254,12 @@ and [limits](https://docs.github.com/en/actions/reference/limits) pages, and
 
 ## Borrowed from
 
+- T-97: [`git cat-file --batch`](https://git-scm.com/docs/git-cat-file#_batch_output)
+  (many objects through one process, as libgit2-free tools such as
+  `git-filter-repo` read blobs); write-then-rename for files another process
+  polls (POSIX `rename` is atomic, the pattern of every editor's safe save);
+  Playwright's "[auto-waiting and web-first assertions](https://playwright.dev/docs/actionability)"
+  rule (wait for the state, never a fixed sleep).
 - T-15i: GitHub's [merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merge-queue-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
   and the "keep main green" practice behind Bors and Zuul (stop the queue
   when the target branch breaks, run the fix first, re-test everything on

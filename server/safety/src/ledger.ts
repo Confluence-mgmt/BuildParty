@@ -54,7 +54,11 @@ export class MemoryLedger implements LicenceLedger {
 export class FileLedger implements LicenceLedger {
   private mem = new MemoryLedger();
   private stamp = "";
-  constructor(readonly path: string) {}
+  readonly path: string;
+  // A plain field (not a parameter property): T-26f loads this file under node's strip-only TypeScript.
+  constructor(path: string) {
+    this.path = path;
+  }
 
   private load(): void {
     if (!existsSync(this.path)) {

@@ -27,7 +27,7 @@ file, with no Roblox account or Studio.
   Selene, `stylua --check`, `luau-lsp analyze` (pinned Roblox definitions,
   Rojo sourcemap); test = Lune specs against a mock DataModel; build = all
   of those plus `rojo build`; export `rbxl` = the place file; kits = the
-  folders in `games/_roblox/` (the T-36 starter kits: [Roblox starter kits](roblox-kits.md)). Everything runs through
+  folders in `games/_roblox/` (the T-36 starter kits: [Roblox starter kits](roblox-kits.md); party use: [Roblox in the group flow](roblox-group-flow.md)). Everything runs through
   `tools/roblox/check.sh`, started only by `roblox/run.ts` inside the
   harness sandbox (no network). A `project` step first refuses symlinks and
   any `$path` or built file outside the game folder, so a place never
@@ -101,10 +101,11 @@ file, with no Roblox account or Studio.
   Roblox API come from luau-lsp.
 - The live world runtime (game servers, world web builds) and the studio's
   kit copy are still Godot code; M5 has no Roblox live world.
-- The gates and studio stop with an error, rather than skip the playtest,
-  for an engine without headless play (T-37 wires Roblox into them).
-- Publishing to Roblox (Open Cloud) is T-37 and stays off until its keys
-  exist.
+- The gates CLI skips the playtest for an engine without headless play and
+  reviews code evidence instead (T-37, [roblox-agents.md](roblox-agents.md));
+  the studio still makes only Godot games (T-38).
+- Publishing to Roblox (Open Cloud, `server/engines/roblox/opencloud/`,
+  T-37) is built and mock-tested, and stays off until its keys exist.
 
 ## Borrowed from
 

@@ -27,7 +27,10 @@ export function PartyPanel({
   onChat,
   roomCode,
   roomCodeControl,
+  noLiveWorld,
 }: {
+  /** T-38: the party's game is a Roblox game: no live world, so no "Join world". */
+  noLiveWorld?: boolean;
   board: BoardState;
   me?: string;
   send: Send;
@@ -58,7 +61,7 @@ export function PartyPanel({
       <p className="save-stuff">
         <a href="/account">Save my stuff</a> to keep this party on any device.
       </p>
-      <WorldPanel game={game} send={send} who={me ? { id: me, name: board.members.find((m) => m.id === me)?.name } : undefined} />
+      {!noLiveWorld && <WorldPanel game={game} send={send} who={me ? { id: me, name: board.members.find((m) => m.id === me)?.name } : undefined} />}
       {budget && me === board.party.hostId && <UsageMeter api={budget} admin={admin} />}
       {canSteer(board, me) && <HostControls board={board} me={me!} send={send} />}
       {level && me === board.party.hostId && <ContentLevelPicker api={level} />}
@@ -171,6 +174,8 @@ function HostControls({ board, me, send }: { board: BoardState; me: string; send
           )}
         </div>
       )}
+      {/* UI-9: in Play the game is built; "Start ideate" and "Plan approved" read like a way back that resets it. */}
+      {board.party.phase !== "play" && (
       <div className="row actions">
         {/* UI-2: in the lobby the host's button says what it means; alone, the "Play solo?" card above stands in for it. */}
         {!(lobbyStart && alone) && (
@@ -194,6 +199,7 @@ function HostControls({ board, me, send }: { board: BoardState; me: string; send
           </button>
         )}
       </div>
+      )}
       {needsApproval && <p className="hint">Approve the plan before building starts.</p>}
     </fieldset>
   );

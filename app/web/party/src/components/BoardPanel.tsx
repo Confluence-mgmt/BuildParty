@@ -1,122 +1,21 @@
 import { useId } from "react";
-import { PROTOCOL_VERSION, type BoardState, type Card, type ClientMessage, type Task } from "@buildparty/protocol";
-import { memberName, score, shownLinks } from "../lib/board";
+import { PROTOCOL_VERSION, type BoardState, type ClientMessage, type Session, type Task } from "@buildparty/protocol";
+import { memberName } from "../lib/board";
+import { BoardCanvas } from "./board/BoardCanvas";
+import { StyleReveal } from "./board/StyleVote";
 
 const v = PROTOCOL_VERSION;
 type Send = (msg: ClientMessage) => void;
 
-export function BoardPanel({ board, me, send, onChat }: { board: BoardState; me?: string; send: Send; onChat?: () => void }) {
+/** The Board: UI-3's canvas of sticky cards and votes (plus the style reveal while realizing), then lanes and tasks. */
+export function BoardPanel({ board, me, send, onChat, session }: { board: BoardState; me?: string; send: Send; onChat?: () => void; session?: Session }) {
   return (
     <div className="board">
-      <Cards board={board} me={me} send={send} onChat={onChat} />
+      <StyleReveal board={board} session={session} />
+      <BoardCanvas board={board} me={me} send={send} onChat={onChat} />
       <Lanes board={board} me={me} send={send} />
       <Tasks board={board} />
     </div>
-  );
-}
-
-function Cards({ board, me, send, onChat }: { board: BoardState; me?: string; send: Send; onChat?: () => void }) {
-  const id = useId();
-  // Newest first, so a fresh pitch shows at the top on a phone.
-  const cards = [...board.cards].reverse();
-  return (
-    <section aria-labelledby={id} className="section">
-      <h2 id={id}>Pitches</h2>
-      {cards.length === 0 ? (
-        <div className="empty-state">
-          <p className="empty-icon" aria-hidden="true">
-            💡
-          </p>
-          <p className="empty">No pitches yet. Tell your buddy your idea and it will post one.</p>
-          {onChat && (
-            <button type="button" className="secondary" onClick={onChat}>
-              Tell my buddy an idea
-            </button>
-          )}
-        </div>
-      ) : (
-        <ul className="cards">
-          {cards.map((c) => (
-            <li key={c.id}>
-              <CardView board={board} card={c} me={me} send={send} />
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-const KIND_LABEL: Record<Card["kind"], string> = { pitch: "pitch", idea: "idea", objection: "objection", merged: "merged pitch" };
-
-function CardView({ board, card, me, send }: { board: BoardState; card: Card; me?: string; send: Send }) {
-  const titleId = useId();
-  const mine = me ? card.votes[me] ?? 0 : 0;
-  const votable = card.kind !== "objection";
-  const parents = (card.parentIds ?? []).map((pid) => board.cards.find((c) => c.id === pid)?.title ?? pid);
-  const links = shownLinks(card);
-  const cast = (value: 1 | -1) => send({ v, type: "vote", cardId: card.id, value: mine === value ? 0 : value });
-  return (
-    <article aria-labelledby={titleId} className={`card card-${card.kind}`} data-card-id={card.id}>
-      <header>
-        <span className="kind">{KIND_LABEL[card.kind]}</span>
-        <span className="author">{memberName(board, card.authorId)}</span>
-      </header>
-      <h3 id={titleId}>{card.title}</h3>
-      <p>{card.oneLine}</p>
-      {parents.length > 0 && (
-        <div className="parents">
-          <span id={`${titleId}-m`}>Merges</span>
-          <ul aria-labelledby={`${titleId}-m`}>
-            {parents.map((t, i) => (
-              <li key={i}>{t}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {links.length > 0 && (
-        <ul className="refs" aria-label="References">
-          {links.map((l, i) => (
-            <li key={i} className={`ref ref-${l.kind}`}>
-              {l.kind === "game" ? (
-                l.value
-              ) : /^https?:\/\//i.test(l.value) ? (
-                <a href={l.value} target="_blank" rel="noopener noreferrer">
-                  {l.kind === "image" ? "Image" : "Link"}: {l.value.replace(/^https?:\/\//i, "").slice(0, 60)}
-                </a>
-              ) : (
-                l.value
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {votable && (
-        <footer className="votes">
-          <button
-            type="button"
-            className="vote up"
-            aria-pressed={mine === 1}
-            aria-label={`Vote up ${card.title}`}
-            onClick={() => cast(1)}
-          >
-            ▲
-          </button>
-          <span className="score" role="img" aria-label={`Score ${score(card)}`}>
-            {score(card)}
-          </span>
-          <button
-            type="button"
-            className="vote down"
-            aria-pressed={mine === -1}
-            aria-label={`Vote down ${card.title}`}
-            onClick={() => cast(-1)}
-          >
-            ▼
-          </button>
-        </footer>
-      )}
-    </article>
   );
 }
 
@@ -163,7 +62,7 @@ function Lanes({ board, me, send }: { board: BoardState; me?: string; send: Send
 }
 
 const GATES = ["build", "playtest", "reviewer"] as const;
-const GATE_ICON = { pending: "…", pass: "✓", fail: "✗" } as const;
+const GATE_ICON = { pending: "…", pass: "✓", fail: "✗", skipped: "–" } as const;
 
 function Tasks({ board }: { board: BoardState }) {
   const id = useId();

@@ -1,0 +1,27 @@
+{
+  "name": "@buildparty/persona-playtest",
+  "version": "0.1.0",
+  "description": "T-55 persona playtest agents: Claude personas drive real browsers using only what is on screen, then report findings",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "persona": "tsx src/cli.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "dry-calibration": "tsx scripts/dry-calibration.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.22.0",
+    "playwright": "1.63.0",
+    "tsx": "^4.23.16",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

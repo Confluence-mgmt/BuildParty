@@ -1,0 +1,92 @@
+# T-44: deploy to STAGING (deploy/fly.staging.toml) and run the party e2e
+# against it. Manual only, never part of `ci`, and it skips with a notice
+# until FLY_API_TOKEN exists in the `staging` environment (Settings,
+# Environments). Staging runs fake models, so a run costs $0 in API credits;
+# the Fly machine stops itself when idle. Steps for Mike: docs/launch.md.
+name: staging-smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-smoke
+  cancel-in-progress: false
+
+jobs:
+  staging:
+    name: staging-smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Is FLY_API_TOKEN set?
+        id: token
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          if [ -n "$FLY_API_TOKEN" ]; then
+            echo "has_token=true" >> "$GITHUB_OUTPUT"
+          else
+            msg="No FLY_API_TOKEN in the staging environment, so nothing was deployed. See docs/launch.md."
+            echo "::notice title=staging-smoke skipped::$msg"
+          fi
+      - name: Install flyctl
+        if: steps.token.outputs.has_token == 'true'
+        uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Deploy staging
+        if: steps.token.outputs.has_token == 'true'
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          BP_FLY_CONFIG: deploy/fly.staging.toml
+        run: deploy/fly-deploy.sh
+      - name: Staging URL
+        if: steps.token.outputs.has_token == 'true'
+        id: url
+        run: |
+          app=$(awk -F'"' '/^app *=/ {print $2; exit}' deploy/fly.staging.toml)
+          echo "base=https://$app.fly.dev" >> "$GITHUB_OUTPUT"
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+      - name: Smoke (health, web build, a party through the API)
+        if: steps.token.outputs.has_token == 'true'
+        env:
+          BASE: ${{ steps.url.outputs.base }}
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if deploy/smoke.sh "$BASE"; then exit 0; fi
+            sleep 10
+          done
+          exit 1
+      - name: ops preflight on the staging machine (its real env)
+        if: steps.token.outputs.has_token == 'true'
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          APP: ${{ steps.url.outputs.app }}
+        run: flyctl ssh console --app "$APP" -C "/app/deploy/ops preflight"
+      - uses: actions/setup-node@v4
+        if: steps.token.outputs.has_token == 'true'
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+      - name: Party e2e against staging (three browsers, fake models)
+        if: steps.token.outputs.has_token == 'true'
+        env:
+          BP_E2E_BASE_URL: ${{ steps.url.outputs.base }}
+        run: |
+          scripts/ci/apt-install.sh --update-only
+          cd app/web
+          npm ci --no-audit --no-fund --loglevel=error
+          npx playwright install --with-deps chromium >/dev/null
+          npx playwright test -c playwright.party.config.ts tests/party-e2e/party.e2e.spec.ts --trace off
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.token.outputs.has_token == 'true'
+        with:
+          name: staging-party-e2e
+          path: app/web/test-results/party-e2e/
+          retention-days: 14

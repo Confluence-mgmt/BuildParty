@@ -14,6 +14,8 @@ export interface Plan {
   steps: string[];
   /** Observable acceptance criteria. The judge scores against these. */
   acceptance: string[];
+  /** T-53: the worker profile the lead picked (src/roles.ts); unset or unknown = the generic worker. */
+  role?: string;
 }
 
 export interface LeadInput {

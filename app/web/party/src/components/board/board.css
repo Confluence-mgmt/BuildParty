@@ -1,0 +1,76 @@
+/* UI-3: the Board canvas (frames of sticky cards), the vote bar, the reveal, and the style vote. Tokens from styles.css. */
+
+.board-canvas > h2 { margin-bottom: var(--s3); }
+
+/* Frames: three columns on a wide stage, stacked on a phone. */
+.board-frames { display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); align-items: start; }
+.board-frame { background: var(--surface); border: 1px dashed var(--line); border-radius: var(--r-lg); padding: var(--s3); min-width: 0; }
+.board-frame > header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s2); margin-bottom: var(--s3); }
+.board-frame h3 { margin: 0; font: 600 var(--fs-17) / 1.2 var(--font-display); }
+.frame-hint { font-size: var(--fs-13); color: var(--muted); }
+.board-cards { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); }
+
+/* A card: StickyCard inside, with the crown, the agent avatar and swipe on top. */
+.board-card { position: relative; touch-action: pan-y; }
+.board-card .sticky-card footer { flex-direction: column; align-items: stretch; }
+.board-card-body { display: flex; flex-direction: column; gap: var(--s2); }
+.board-card-image { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--r-md); }
+.board-card.card-merged .sticky-card { outline: 1px solid var(--brand-text); outline-offset: -1px; }
+.board-card.card-objection .sticky-card { border-top-style: dashed; }
+.board-card.is-picked .sticky-card { box-shadow: 0 0 0 2px var(--seat, var(--brand)), var(--shadow-card); }
+.board-card.is-winner .sticky-card { box-shadow: 0 0 0 3px var(--warn), var(--shadow-card); }
+.board-agent {
+  position: absolute; top: -10px; right: 12px; width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center; font: 700 var(--fs-13) / 1 var(--font-display);
+  background: var(--brand-fill); color: var(--brand-ink); border: 2px solid var(--surface);
+  animation: board-pulse 1.6s ease-in-out infinite;
+}
+.board-crown { position: absolute; top: -18px; left: 10px; font-size: 28px; line-height: 1; z-index: 1; animation: board-crown var(--motion-spring, 400ms) both; }
+
+.board-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.board-pick .pick { min-height: var(--tap); min-width: 96px; border-radius: var(--r-pill); }
+.board-pick .pick.picked { background: var(--brand-fill); color: var(--brand-ink); }
+.pick-hint { font-size: var(--fs-13); color: var(--muted); }
+
+/* Revealed picks: one dot per pick in the voter's colour, popping in one after another. */
+.dots { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; flex: 1; min-height: 18px; }
+.vote-dot { width: 18px; height: 18px; border-radius: 50%; background: var(--seat, var(--brand-text)); border: 2px solid var(--surface); animation: board-dot var(--motion-spring, 400ms) both; }
+.board-dots { display: flex; align-items: center; gap: var(--s2); }
+
+/* The vote bar, its hint and the host's reveal. */
+.vote-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-bottom: var(--s4); }
+/* While a vote runs, its bar stays in view above a long stack of cards. */
+.board-canvas > .vote-bar { position: sticky; top: 0; z-index: 2; padding: var(--s2) 0; background: var(--bg); }
+.vote-bar .vote-session { flex: 1 1 320px; min-width: 0; }
+.vote-bar-hint { margin: 0; flex: 1 1 100%; font-size: var(--fs-13); color: var(--muted); }
+.vote-reveal { min-height: var(--tap); border-radius: var(--r-pill); }
+.vote-result { margin: 0 0 var(--s4); padding: var(--s2) var(--s3); border-radius: var(--r-lg); background: var(--raised); border: 1px solid var(--warn); font-weight: 600; }
+.vote-result-how { color: var(--muted); font-weight: 500; }
+
+/* Style vote: three large frames (at least 280 px), the same bar, a quiet "Describe your own". */
+.style-cards { list-style: none; margin: 0 0 var(--s3); padding: 0; display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+.style-card {
+  position: relative; width: 100%; min-height: 280px; display: flex; flex-direction: column; align-items: stretch; gap: var(--s2);
+  padding: var(--s3); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); border: 2px solid var(--line);
+  text-align: left; font: inherit; box-shadow: var(--shadow-card); transition: border-color var(--motion-ui), transform var(--motion-ui);
+}
+button.style-card { cursor: pointer; }
+button.style-card:hover { border-color: var(--brand-text); }
+.style-card img, .style-card-blank { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--r-md); background: var(--surface); }
+.style-card-blank { display: grid; place-items: center; font: 700 var(--fs-48) / 1 var(--font-display); color: var(--muted); }
+.style-card-label { font: 600 var(--fs-17) / 1.3 var(--font-display); }
+.style-card .tag { align-self: flex-start; }
+.style-card-mine { font-weight: 700; color: var(--brand-text); }
+.style-card.is-picked { border-color: var(--brand); transform: translateY(-2px); }
+.style-card.is-winner { border-color: var(--warn); }
+.style-own-link { min-height: var(--tap); }
+
+@keyframes board-dot { from { transform: scale(0); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes board-crown { from { transform: translateY(-12px) scale(.4) rotate(-20deg); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes board-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+
+/* styles.css turns animations off under prefers-reduced-motion; these say it here too. */
+@media (prefers-reduced-motion: reduce) {
+  .vote-dot, .board-crown, .board-agent { animation: none; }
+  .style-card { transition: none; }
+}

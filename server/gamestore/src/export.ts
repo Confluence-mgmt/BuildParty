@@ -14,7 +14,7 @@
  * certificates, and the CI-only addon. Built with `git archive` straight from
  * the tag, so files that were never committed cannot leak in.
  */
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { git, gitRawAsync } from "./git.ts";
@@ -105,6 +105,13 @@ export interface ExportOptions {
   creditLive?: (link: CreditLink) => boolean;
   /** T-29: rewrites each recipe file (a download by someone outside the party gets the scrubbed recipe). */
   recipeFile?: (path: string, body: Buffer) => Buffer;
+  /**
+   * T-38: builds extra files into the zip's top folder from the project at
+   * that version (a Roblox game's .rbxl). Gets a folder holding exactly the
+   * exported project files and a scratch folder; returns files to add (name
+   * in the zip, absolute path), or none.
+   */
+  extra?: (project: string, scratch: string) => Promise<{ name: string; path: string }[]>;
 }
 
 export async function exportGame(store: GameStore, id: string, version: string = MAIN, o: ExportOptions = {}): Promise<ExportResult> {
@@ -131,6 +138,21 @@ export async function exportGame(store: GameStore, id: string, version: string =
     mkdirSync(readmeDir);
     writeFileSync(join(readmeDir, readmeName), readme(store, id, version, commit, files, recipe, o));
     add.push(`--prefix=${id}/`, `--add-file=${join(readmeDir, readmeName)}`);
+    if (o.extra) {
+      // The project as exported (no .buildparty, no secrets), so a build sees exactly what the zip holds.
+      const project = join(tmp, "project", id);
+      for (const f of files.filter(isExported)) {
+        mkdirSync(dirname(join(project, f)), { recursive: true });
+        writeFileSync(join(project, f), store.read(id, f, version));
+      }
+      for (const x of await o.extra(project, join(tmp, "extra"))) {
+        if (!/^[A-Za-z0-9._-]+$/.test(x.name)) throw new Error(`bad extra file name ${x.name}`);
+        const dir = join(tmp, "extra-files", x.name);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, x.name), readFileSync(x.path));
+        add.push(`--prefix=${id}/`, `--add-file=${join(dir, x.name)}`);
+      }
+    }
     const keep = files.filter(isExported).map((f) => `:(literal)${f}`);
     if (keep.reduce((n, f) => n + f.length + 1, 0) > 1_500_000) throw new Error(`${id} has too many files to export`);
     const zip = (

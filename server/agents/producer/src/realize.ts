@@ -33,7 +33,9 @@ import type { ActionResult, IdeateResult, RealizeEvent, RealizeLink, Settled } f
 type HarnessAdapterRecord = (taskId: string, r: HarnessOutcome) => TaskRecord | undefined;
 
 export const REALIZE_STEPS: StepId[] = ["kit", "controls", "artStyle", "audioMood", "players", "target"];
-const IDEATE_STEPS = STEP_ORDER.filter((s) => !REALIZE_STEPS.includes(s));
+/** T-38: asked after the target question, only when the group picked Roblox. */
+export const ROBLOX_REALIZE_STEP: StepId = "robloxKit";
+const IDEATE_STEPS = STEP_ORDER.filter((s) => !REALIZE_STEPS.includes(s) && s !== ROBLOX_REALIZE_STEP);
 
 export type Stage = "idle" | "questions" | "approval" | "revising" | "approved" | "building" | "built";
 
@@ -57,6 +59,12 @@ export interface RealizeOptions {
   /** T-47: record (the Board's changes and evidence for a finished task) and onPaused (AI building is paused) go to the adapter. */
   harness?: { runner: HarnessRunner; outDir: string; record?: HarnessAdapterRecord; onPaused?: (r: HarnessOutcome) => void };
   onEvent?: (e: RealizeEvent) => void;
+  /**
+   * T-38: a remix keeps its original's engine. With a Roblox original the
+   * target question settles to Roblox and the Roblox kit question to the
+   * original's kit, without a vote (the game folder is already that project).
+   */
+  keep?: { engine: "roblox"; kit?: string };
 }
 
 interface Ballot {
@@ -195,6 +203,13 @@ export class RealizeSession {
   private async openQuestion(): Promise<void> {
     const q = await this.flow.question();
     if (!q) return this.finishQuestions();
+    const kept = this.kept(q);
+    if (kept) {
+      await this.flow.answer(kept.value);
+      this.emit({ type: "answer", step: q.step, value: kept.value, label: kept.label, how: "lock", counts: {} });
+      this.sayAll(`Kept from the original game: ${kept.label}.`);
+      return this.openQuestion();
+    }
     let options = q.options ?? [];
     let recommended = q.recommended;
     if (q.step === "artStyle") {
@@ -222,6 +237,18 @@ export class RealizeSession {
     const rec = options.find((x) => x.id === recommended)?.label ?? recommended;
     const list = options.map((x, i) => `${String.fromCharCode(97 + i)}) ${x.label}`).join("  ");
     this.sayAll(`Quick group vote: ${q.text} ${list}. Already picked for you: ${rec} (${q.why}) Say a letter, your own words, or "ok".`);
+  }
+
+  /** T-38: the answer a remix keeps from its original (its engine and kit), if this question has one. */
+  private kept(q: Question): { value: string; label: string } | undefined {
+    const k = this.o.keep;
+    if (k?.engine !== "roblox") return undefined;
+    if (q.step === "target") return { value: "roblox", label: q.options?.find((o) => o.id === "roblox")?.label ?? "Roblox" };
+    if (q.step === ROBLOX_REALIZE_STEP) {
+      const o = q.options?.find((x) => x.id === k.kit) ?? q.options?.find((x) => x.id === q.recommended);
+      return o ? { value: o.id, label: o.label } : undefined;
+    }
+    return undefined;
   }
 
   /** A member's vote: a letter, an option id, their own words, or "ok" for the default. */
@@ -253,6 +280,19 @@ export class RealizeSession {
     if (!b) return { ok: false, note: "I couldn't match that to an option." };
     await this.settle(b, "lock", { [b.key]: 1 });
     return { ok: true };
+  }
+
+  /**
+   * UI-3: the host (or the leader) ends the open question now, as if its time
+   * ran out: whoever has not voted takes the recommended answer.
+   */
+  async reveal(actorId: string): Promise<VoteReply> {
+    return this.cost(async () => {
+      if (!this.open) return { ok: false, note: "There is no question open right now." };
+      if (!this.canSteer(actorId)) return { ok: false, note: "Only the host (or the leader) can reveal the votes." };
+      await this.check(true);
+      return { ok: true };
+    });
   }
 
   /** Call regularly (T-15: every second). Past the deadline, everyone who has not voted takes the default. */

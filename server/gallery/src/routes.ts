@@ -33,7 +33,7 @@ import type Database from "better-sqlite3";
 import { z } from "zod";
 import { checkRepoPath, GAME_ID, isExported, NotFoundError, VERSION, type GameMeta, type GameStore } from "../../gamestore/src/index.ts";
 import { stubPublishChecks, type PublishChecks } from "./checks.ts";
-import { buildRecipe, findKey, funScore, genreOf, isText, lovedScore, nameOf, pitchOf, type PlaytestVersion, type Recipe } from "./recipe.ts";
+import { buildRecipe, engineOf, findKey, funScore, genreOf, isText, lovedScore, nameOf, pitchOf, type PlaytestVersion, type Recipe } from "./recipe.ts";
 import { isMultiplayerKit, KIT_FAMILIES, kitFamily, kitOfSoul, type KitFamily } from "./kits.ts";
 import { CONTENT_LEVELS, GalleryStore, newKey, SORTS, TakenDownError, VISIBILITIES, type BuildManifest, type ContentLevel, type Published, type Visibility } from "./store.ts";
 import { canView, levelFits, PLAY_TICKET_SEGMENT, sameKey, splitPlayTicket, type Access, type Role } from "./access.ts";
@@ -327,6 +327,8 @@ export function createGallery(d: GalleryDeps): Gallery {
       ...lovedScore(fun),
       kit: kitFamily(kit, p.genre),
       multiplayer: isMultiplayerKit(kit),
+      // T-38: the engine (a Roblox game is a .rbxl download, played in Roblox Studio).
+      engine: engineOf((p.recipe as Recipe | undefined)?.gameSoul, (p.recipe as Recipe | undefined) ?? undefined),
       makers: makers(p.slug),
       publishedAt: p.publishedAt,
     };
@@ -424,15 +426,13 @@ export function createGallery(d: GalleryDeps): Gallery {
   const isPng = (b: Buffer | undefined): b is Buffer => !!b && b.length > 8 && b.length <= MAX_COVER && b.subarray(0, 8).equals(PNG);
 
   /** The newest screenshot (T-24 thumbnails), else the newest style frame at that version. */
-  function latestScreenshot(id: string, version: string): Buffer | undefined {
+  function latestScreenshot(id: string, version: string, snap?: { files: string[]; read: (path: string) => Buffer | undefined }): Buffer | undefined {
     const shot = d.screenshot?.(id, partiesOf(id));
     if (isPng(shot)) return shot;
-    const frames = d.games
-      .files(id, version)
-      .filter((f) => /^\.buildparty\/style-frames\/[A-Za-z0-9._-]+\.png$/.test(f))
-      .sort();
+    const files = snap?.files ?? d.games.files(id, version);
+    const frames = files.filter((f) => /^\.buildparty\/style-frames\/[A-Za-z0-9._-]+\.png$/.test(f)).sort();
     for (const f of frames.reverse()) {
-      const b = d.games.read(id, f, version);
+      const b = snap ? snap.read(f) : d.games.read(id, f, version);
       if (isPng(b)) return b;
     }
     return undefined;
@@ -652,8 +652,13 @@ export function createGallery(d: GalleryDeps): Gallery {
     if (!(await hasBuild(slug, b.version))) {
       return void res.status(409).json({ error: `version ${b.version} has no web build yet; play-test it first so it gets one` });
     }
-    const files = d.games.files(slug, b.version);
-    const read = readAt(slug, b.version);
+    // T-97: one snapshot for every read below (the key scan, licences, the checks): three git
+    // processes, not two per file, so a busy server answers in seconds, not a minute.
+    const snap = d.games.snapshot(slug, b.version);
+    // The version moved while hasBuild ran (a rollback re-tags it): the checked files must be the recorded commit's.
+    if (snap.commit !== commit) return void res.status(409).json({ error: `version ${b.version} changed while publishing; try again` });
+    const files = snap.files;
+    const read = snap.read;
     // Anyone can download a public game's project: a key or private key in its files stops the publish.
     const keyIssues = [];
     for (const f of files.filter(isExported)) {
@@ -678,7 +683,7 @@ export function createGallery(d: GalleryDeps): Gallery {
       }
       if (!isPng(cover)) return void res.status(502).json({ error: "the cover could not be made" });
     } else if (b.cover === "screenshot" || !old?.cover) {
-      cover = latestScreenshot(slug, b.version);
+      cover = latestScreenshot(slug, b.version, snap);
     }
 
     const verdict = await checks.run({

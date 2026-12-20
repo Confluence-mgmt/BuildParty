@@ -21,6 +21,7 @@
  * - POST /parties/:id/ticket[?use=build] T-32a: a signed /play ticket (Bearer member or host token) {ticket, memberId, expiresAt}
  * - WS   /play/:partyId?ticket=...      T-32a: the world proxy checks the ticket before it takes a slot
  * - POST /parties/:id/callouts         T-21 call-outs (member token), GET /callout-shots/:id/:file (src/callouts.ts)
+ * - /parties/:id/library[/item|/pin|/change], GET /library/preview   UI-8 asset browser (src/library.ts)
  * - /auth/...                           accounts (T-27): passkeys, guest claim, My games (server/auth)
  * - GET /games/:id/remix-info, POST /games/:id/remix, GET /parties/:id/remix   T-30 remix (src/remix.ts)
  * - /api/gallery/..., /gallery/:slug, /gallery-files/..., /gallery-covers/...   the gallery (T-29, server/gallery), with a game store
@@ -37,6 +38,7 @@ import { BUILD_HEADERS } from "../../gallery/src/build-headers.ts";
 import { clientAddress, isTicket, parseTrustedProxy, WORLD_TICKET_TTL_SECONDS } from "../../auth/src/index.ts";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { isRobloxGame, NO_LIVE_WORLD } from "./robloxbuild.ts";
 import express, { type Request, type Response } from "express";
 import { matchMaker, Server } from "@colyseus/core";
 import { WebSocketTransport } from "@colyseus/ws-transport";
@@ -54,6 +56,7 @@ import { attachPlayProxy, createGameManagerFromEnv, defaultWorldsDir, publicGame
 import { createAccounts } from "./accounts.ts";
 import { mountCallouts } from "./callouts.ts";
 import { mountUploads } from "./uploads.ts";
+import { mountLibrary } from "./library.ts";
 import { mountPublishFreeze, mountRemix } from "./remix.ts";
 import { linkLive, type PublishedLookup, type WorldsLike } from "../../remix/src/index.ts";
 import type { LiveWorlds } from "./live.ts";
@@ -106,6 +109,8 @@ export interface PartyServer {
   ensureRoom(partyId: string): Promise<PartyRoom | undefined>;
   /** T-31: publish checks, content levels, reports, moderation (T-29's gallery calls it). */
   safety: Safety;
+  /** T-44: /health answers 503 from now on, so the proxy stops routing here (shutdown's first step). */
+  drain(): void;
   close(): Promise<void>;
 }
 
@@ -128,6 +133,8 @@ export interface PartyServerOptions {
   joinRate?: RoomDeps["joinRate"];
   /** T-21: call-outs per member (default one every 3 s, burst 3). */
   calloutRate?: { perSecond: number; burst: number };
+  /** UI-8: the free asset library (default: opened from BP_ASSET_CATALOG_DIR). */
+  library?: () => Promise<import("../../assets/catalog/catalog.ts").Catalog | undefined>;
   /** T-32a: call-out screenshot quota, TTL and upload budget (tests). */
   shots?: Partial<Pick<ShotKeeperOptions, "quotaBytes" | "ttlMs" | "upload" | "now">>;
   /** POST /parties per client IP per minute. */
@@ -184,6 +191,8 @@ export interface PartyServerOptions {
 }
 
 export function createPartyServer(config: Config, opts: PartyServerOptions = {}): PartyServer {
+  /** T-44: set by drain() when shutdown starts; /health then answers 503. */
+  let draining = false;
   const store = new Store(config.databasePath);
   let games: GameManager | undefined;
   if (opts.games !== undefined) games = opts.games ?? undefined;
@@ -223,6 +232,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
     // T-26: a party's own game opens its own web build (with every change), not the image's.
     ...(opts.live ? { gameWeb: (partyId: string) => opts.live!.webPath(partyId) } : {}),
     publicUrl: config.publicUrl,
+    // T-38: a Roblox game is played in Roblox Studio or a published place: no live world here.
+    noLiveWorld: (slug) => (/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(slug) && isRobloxGame(join(config.gamesDir, slug)) ? NO_LIVE_WORLD : undefined),
   });
 
   const pending = new Map<string, Promise<PartyRoom | undefined>>();
@@ -455,6 +466,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
           return { gameSlug: b.party.gameSlug, name: (id) => b.members.find((m) => m.id === (id === "host" ? b.party.hostId : id))?.name };
         },
       });
+      // UI-8: the asset browser (free library, keyword search, pin to the Board, change tasks).
+      mountLibrary(app, { store, ensureRoom, publicUrl: config.publicUrl, ...(opts.library ? { library: opts.library } : {}) });
       if (opts.gameStore) {
         const g = opts.gameStore;
         mountExport(app, {
@@ -497,6 +510,8 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
       if (gallery) app.use(gallery.router as unknown as express.RequestHandler);
 
       app.get("/health", (_req, res) => {
+        // T-44: Fly's health check gates traffic; a draining server says no.
+        if (draining) return void res.status(503).json({ ok: false, draining: true });
         res.json({ ok: true, protocol: PROTOCOL_VERSION, parties: store.partyIds().length });
       });
 
@@ -780,6 +795,9 @@ export function createPartyServer(config: Config, opts: PartyServerOptions = {})
 
   let closed = false;
   return {
+    drain() {
+      draining = true;
+    },
     server,
     store,
     gallery,

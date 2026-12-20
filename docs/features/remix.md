@@ -13,7 +13,8 @@ generation.
   only), `snapshot.ts` (one commit with no history: only what the public export
   holds), `licenses.ts` (an asset that forbids derivatives blocks the remix),
   `worlds.ts` (`copyWorld`, only the save frozen at publish),
-  `publications.ts`.
+  `publications.ts`. T-97: the licence check reads the version through
+  `GameStore.snapshot` (a few git processes, not two per file).
 - Party routes `server/app/src/remix.ts`: `GET /games/:id/remix-info`,
   `POST /games/:id/remix`. Web `/remix/:gameId`.
 - Decisions: [0030](../decisions/0030-remix.md),

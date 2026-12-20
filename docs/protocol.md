@@ -2,7 +2,7 @@
 
 # BuildParty protocol
 
-Protocol version: **4**. Every message carries `v: 4`.
+Protocol version: **5**. Every message carries `v: 5`.
 The party server rejects other versions with a `notice` of level `error`.
 
 Records live on the shared Board (`BoardState`). Clients send `ClientMessage`s and
@@ -24,6 +24,7 @@ receive `ServerMessage`s. Board actions are pure functions in `packages/board`.
 - [Callout](#callout)
 - [CalloutRequest](#calloutrequest)
 - [ConflictCard](#conflictcard)
+- [VoteSession](#votesession)
 - [BoardState](#boardstate)
 - [Session](#session)
 - [PartyGame](#partygame)
@@ -230,7 +231,7 @@ A member's own AI buddy
 
 ## Card
 
-A pitch, idea, objection or Director-merged pitch on the Board
+A pitch, idea, objection, Director-merged pitch or pinned library asset on the Board
 
 ```json
 {
@@ -256,8 +257,10 @@ A pitch, idea, objection or Director-merged pitch on the Board
         "pitch",
         "idea",
         "objection",
-        "merged"
-      ]
+        "merged",
+        "asset"
+      ],
+      "description": "asset (UI-8): a free-library asset a friend pinned with \"Start from this\" (an `asset` link holds its catalog id)"
     },
     "title": {
       "type": "string",
@@ -293,9 +296,10 @@ A pitch, idea, objection or Director-merged pitch on the Board
               "image",
               "card",
               "member",
-              "vibe"
+              "vibe",
+              "asset"
             ],
-            "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id"
+            "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id. asset (UI-8): a free-library catalog id, \"<source>/<pack>/<name>\""
           },
           "value": {
             "type": "string",
@@ -361,7 +365,7 @@ A pitch, idea, objection or Director-merged pitch on the Board
     "votes"
   ],
   "additionalProperties": false,
-  "description": "A pitch, idea, objection or Director-merged pitch on the Board"
+  "description": "A pitch, idea, objection, Director-merged pitch or pinned library asset on the Board"
 }
 ```
 
@@ -381,9 +385,10 @@ A typed reference on a card (version 2; replaces the free-text refs)
         "image",
         "card",
         "member",
-        "vibe"
+        "vibe",
+        "asset"
       ],
-      "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id"
+      "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id. asset (UI-8): a free-library catalog id, \"<source>/<pack>/<name>\""
     },
     "value": {
       "type": "string",
@@ -515,8 +520,10 @@ One unit of work in a lane, built by the studio harness
           "enum": [
             "pending",
             "pass",
-            "fail"
-          ]
+            "fail",
+            "skipped"
+          ],
+          "description": "\"skipped\" (T-38): the engine has no headless playtest (Roblox), so the playtest gate did not run; only the playtest gate can be skipped"
         },
         "reviewer": {
           "type": "string",
@@ -726,8 +733,10 @@ Gate results (T-07): build check, headless playtest, Reviewer judge
       "enum": [
         "pending",
         "pass",
-        "fail"
-      ]
+        "fail",
+        "skipped"
+      ],
+      "description": "\"skipped\" (T-38): the engine has no headless playtest (Roblox), so the playtest gate did not run; only the playtest gate can be skipped"
     },
     "reviewer": {
       "type": "string",
@@ -809,6 +818,18 @@ Live status line for one agent (latest per agent is kept)
       "type": "number",
       "minimum": 0,
       "maximum": 100
+    },
+    "cardIds": {
+      "description": "UI-3: the cards the agent is working on (its avatar shows on them)",
+      "maxItems": 12,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+      }
     }
   },
   "required": [
@@ -1331,6 +1352,147 @@ T-51b: a lane disagreement on the Board (server/mergequeue ConflictCardView)
 }
 ```
 
+## VoteSession
+
+UI-3: a timed vote on the Board. While open, each member's state shows only their own votes on the options
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "pitches",
+        "vibes"
+      ],
+      "description": "pitches: the game to make (merged or inspire pitches). vibes: inspire mode's vibe chips"
+    },
+    "options": {
+      "minItems": 1,
+      "maxItems": 12,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+      },
+      "description": "The card ids being voted on"
+    },
+    "perPerson": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 12,
+      "description": "Picks each member has (+1 votes over the options)"
+    },
+    "startedAt": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Epoch ms"
+    },
+    "endsAt": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991,
+      "description": "Epoch ms: the votes are revealed then at the latest"
+    },
+    "done": {
+      "maxItems": 6,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+      },
+      "description": "Who is done (tapped I'm done, or voted fully); never what they picked"
+    },
+    "locked": {
+      "description": "Who tapped I'm done: their picks are final",
+      "maxItems": 6,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "pattern": "^[A-Za-z0-9_-]+$",
+        "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+      }
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "open",
+        "revealed"
+      ]
+    },
+    "endedBy": {
+      "type": "string",
+      "enum": [
+        "timer",
+        "all-done",
+        "host"
+      ],
+      "description": "timer: time ran out. all-done: everyone connected is done. host: the host (or leader) revealed"
+    },
+    "result": {
+      "description": "The tally after the reveal: the winner, or the cards tied for a runoff",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "winner",
+            "runoff",
+            "leader-decides",
+            "no-votes"
+          ]
+        },
+        "cardIds": {
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "cardIds"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "id",
+    "kind",
+    "options",
+    "perPerson",
+    "startedAt",
+    "endsAt",
+    "done",
+    "status"
+  ],
+  "additionalProperties": false,
+  "description": "UI-3: a timed vote on the Board. While open, each member's state shows only their own votes on the options"
+}
+```
+
 ## BoardState
 
 Everything on the shared Board; the party server holds one per party
@@ -1523,8 +1685,10 @@ Everything on the shared Board; the party server holds one per party
               "pitch",
               "idea",
               "objection",
-              "merged"
-            ]
+              "merged",
+              "asset"
+            ],
+            "description": "asset (UI-8): a free-library asset a friend pinned with \"Start from this\" (an `asset` link holds its catalog id)"
           },
           "title": {
             "type": "string",
@@ -1560,9 +1724,10 @@ Everything on the shared Board; the party server holds one per party
                     "image",
                     "card",
                     "member",
-                    "vibe"
+                    "vibe",
+                    "asset"
                   ],
-                  "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id"
+                  "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id. asset (UI-8): a free-library catalog id, \"<source>/<pack>/<name>\""
                 },
                 "value": {
                   "type": "string",
@@ -1628,7 +1793,7 @@ Everything on the shared Board; the party server holds one per party
           "votes"
         ],
         "additionalProperties": false,
-        "description": "A pitch, idea, objection or Director-merged pitch on the Board"
+        "description": "A pitch, idea, objection, Director-merged pitch or pinned library asset on the Board"
       }
     },
     "lanes": {
@@ -1739,8 +1904,10 @@ Everything on the shared Board; the party server holds one per party
                 "enum": [
                   "pending",
                   "pass",
-                  "fail"
-                ]
+                  "fail",
+                  "skipped"
+                ],
+                "description": "\"skipped\" (T-38): the engine has no headless playtest (Roblox), so the playtest gate did not run; only the playtest gate can be skipped"
               },
               "reviewer": {
                 "type": "string",
@@ -1919,6 +2086,18 @@ Everything on the shared Board; the party server holds one per party
             "type": "number",
             "minimum": 0,
             "maximum": 100
+          },
+          "cardIds": {
+            "description": "UI-3: the cards the agent is working on (its avatar shows on them)",
+            "maxItems": 12,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+            }
           }
         },
         "required": [
@@ -1929,6 +2108,140 @@ Everything on the shared Board; the party server holds one per party
         "additionalProperties": false,
         "description": "Live status line for one agent (latest per agent is kept)"
       }
+    },
+    "vote": {
+      "description": "UI-3: the open (or last revealed) vote session",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "pitches",
+            "vibes"
+          ],
+          "description": "pitches: the game to make (merged or inspire pitches). vibes: inspire mode's vibe chips"
+        },
+        "options": {
+          "minItems": 1,
+          "maxItems": 12,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+          },
+          "description": "The card ids being voted on"
+        },
+        "perPerson": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 12,
+          "description": "Picks each member has (+1 votes over the options)"
+        },
+        "startedAt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Epoch ms"
+        },
+        "endsAt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Epoch ms: the votes are revealed then at the latest"
+        },
+        "done": {
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+          },
+          "description": "Who is done (tapped I'm done, or voted fully); never what they picked"
+        },
+        "locked": {
+          "description": "Who tapped I'm done: their picks are final",
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+          }
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "open",
+            "revealed"
+          ]
+        },
+        "endedBy": {
+          "type": "string",
+          "enum": [
+            "timer",
+            "all-done",
+            "host"
+          ],
+          "description": "timer: time ran out. all-done: everyone connected is done. host: the host (or leader) revealed"
+        },
+        "result": {
+          "description": "The tally after the reveal: the winner, or the cards tied for a runoff",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "winner",
+                "runoff",
+                "leader-decides",
+                "no-votes"
+              ]
+            },
+            "cardIds": {
+              "maxItems": 12,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[A-Za-z0-9_-]+$",
+                "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "cardIds"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "options",
+        "perPerson",
+        "startedAt",
+        "endsAt",
+        "done",
+        "status"
+      ],
+      "additionalProperties": false
     }
   },
   "required": [
@@ -2046,7 +2359,23 @@ Agent state outside the Board (not saved; rebuilt by the server)
             "type": "string",
             "maxLength": 200
           },
-          "description": "memberId to the option id (or own words) they voted"
+          "description": "memberId to the option id (or own words) they voted; only your own while hidden"
+        },
+        "hidden": {
+          "description": "UI-3: votes stay hidden until the question settles (the style vote)",
+          "type": "boolean"
+        },
+        "voted": {
+          "description": "UI-3: who has voted (never what)",
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+          }
         }
       },
       "required": [
@@ -2111,6 +2440,24 @@ Agent state outside the Board (not saved; rebuilt by the server)
               "lock",
               "timeout"
             ]
+          },
+          "value": {
+            "description": "UI-3: the winning option id (or own words)",
+            "type": "string",
+            "maxLength": 200
+          },
+          "counts": {
+            "description": "UI-3: votes per option, for the reveal",
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
           }
         },
         "required": [
@@ -2426,6 +2773,18 @@ Agent state outside the Board (not saved; rebuilt by the server)
           "current": {
             "type": "boolean",
             "description": "The game's files are this version now"
+          },
+          "by": {
+            "description": "UI-5: the member who froze it (started the playtest)",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "what": {
+            "description": "UI-5: what changed since the version before, in plain words",
+            "type": "string",
+            "maxLength": 200
           }
         },
         "required": [
@@ -2860,12 +3219,81 @@ Agent state outside the Board (not saved; rebuilt by the server)
           "description": "Where everyone plays the build (absolute, or a path on the party server)",
           "type": "string",
           "maxLength": 2048
+        },
+        "engine": {
+          "description": "T-38: the engine the build is for; absent: godot",
+          "type": "string",
+          "enum": [
+            "godot",
+            "roblox"
+          ]
+        },
+        "download": {
+          "description": "T-38: a Roblox build's place file, opened in Roblox Studio",
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "maxLength": 2048,
+              "description": "The .rbxl on the party server"
+            },
+            "file": {
+              "type": "string",
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "url",
+            "file"
+          ],
+          "additionalProperties": false
+        },
+        "publish": {
+          "description": "T-38: whether \"Publish to Roblox\" is on (the host's Open Cloud key, T-37) and why not",
+          "type": "object",
+          "properties": {
+            "on": {
+              "type": "boolean"
+            },
+            "reason": {
+              "type": "string",
+              "maxLength": 400
+            },
+            "busy": {
+              "description": "A publish is running",
+              "type": "boolean"
+            },
+            "url": {
+              "description": "The published place on roblox.com, after a publish",
+              "type": "string",
+              "maxLength": 2048
+            },
+            "version": {
+              "description": "The place version the last publish made",
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "on",
+            "reason"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
         "status"
       ],
       "additionalProperties": false
+    },
+    "engine": {
+      "description": "T-38: the game's engine once realize settled it (the target badge); absent: godot",
+      "type": "string",
+      "enum": [
+        "godot",
+        "roblox"
+      ]
     }
   },
   "required": [
@@ -3154,9 +3582,13 @@ Client to server
             {
               "type": "number",
               "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
             }
           ],
-          "description": "Protocol version (1 to 4)"
+          "description": "Protocol version (1 to 5)"
         },
         "type": {
           "type": "string",
@@ -3234,9 +3666,13 @@ Client to server
             {
               "type": "number",
               "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
             }
           ],
-          "description": "Protocol version (1 to 4)"
+          "description": "Protocol version (1 to 5)"
         },
         "type": {
           "type": "string",
@@ -3283,9 +3719,13 @@ Client to server
             {
               "type": "number",
               "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
             }
           ],
-          "description": "Protocol version (1 to 4)"
+          "description": "Protocol version (1 to 5)"
         },
         "type": {
           "type": "string",
@@ -3344,9 +3784,13 @@ Client to server
             {
               "type": "number",
               "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
             }
           ],
-          "description": "Protocol version (1 to 4)"
+          "description": "Protocol version (1 to 5)"
         },
         "type": {
           "type": "string",
@@ -3391,9 +3835,13 @@ Client to server
             {
               "type": "number",
               "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
             }
           ],
-          "description": "Protocol version (1 to 4)"
+          "description": "Protocol version (1 to 5)"
         },
         "type": {
           "type": "string",
@@ -3426,9 +3874,13 @@ Client to server
             {
               "type": "number",
               "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
             }
           ],
-          "description": "Protocol version (1 to 4)"
+          "description": "Protocol version (1 to 5)"
         },
         "type": {
           "type": "string",
@@ -3467,9 +3919,13 @@ Client to server
             {
               "type": "number",
               "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
             }
           ],
-          "description": "Protocol version (1 to 4)"
+          "description": "Protocol version (1 to 5)"
         },
         "type": {
           "type": "string",
@@ -3503,9 +3959,13 @@ Client to server
             {
               "type": "number",
               "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
             }
           ],
-          "description": "Protocol version (1 to 4)"
+          "description": "Protocol version (1 to 5)"
         },
         "type": {
           "type": "string",
@@ -3555,9 +4015,13 @@ Client to server
             {
               "type": "number",
               "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
             }
           ],
-          "description": "Protocol version (1 to 4)"
+          "description": "Protocol version (1 to 5)"
         },
         "type": {
           "type": "string",
@@ -3602,9 +4066,13 @@ Client to server
             {
               "type": "number",
               "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
             }
           ],
-          "description": "Protocol version (1 to 4)"
+          "description": "Protocol version (1 to 5)"
         },
         "type": {
           "type": "string",
@@ -3620,6 +4088,24 @@ Client to server
           "type": "string",
           "minLength": 1,
           "maxLength": 4000
+        },
+        "tags": {
+          "description": "UI-5: the fun card's tag chips (additive)",
+          "maxItems": 4,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "too-hard",
+              "too-easy",
+              "confusing",
+              "more"
+            ]
+          }
+        },
+        "more": {
+          "description": "UI-5 \"Say more\": keep the score and tags; the buddy asks what to change in chat (additive)",
+          "type": "boolean"
         }
       },
       "required": [
@@ -3648,9 +4134,13 @@ Client to server
             {
               "type": "number",
               "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
             }
           ],
-          "description": "Protocol version (1 to 4)"
+          "description": "Protocol version (1 to 5)"
         },
         "type": {
           "type": "string",
@@ -3694,9 +4184,13 @@ Client to server
             {
               "type": "number",
               "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
             }
           ],
-          "description": "Protocol version (1 to 4)"
+          "description": "Protocol version (1 to 5)"
         },
         "type": {
           "type": "string",
@@ -3736,9 +4230,13 @@ Client to server
             {
               "type": "number",
               "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
             }
           ],
-          "description": "Protocol version (1 to 4)"
+          "description": "Protocol version (1 to 5)"
         },
         "type": {
           "type": "string",
@@ -3772,9 +4270,13 @@ Client to server
             {
               "type": "number",
               "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
             }
           ],
-          "description": "Protocol version (1 to 4)"
+          "description": "Protocol version (1 to 5)"
         },
         "type": {
           "type": "string",
@@ -3815,9 +4317,13 @@ Client to server
             {
               "type": "number",
               "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
             }
           ],
-          "description": "Protocol version (1 to 4)"
+          "description": "Protocol version (1 to 5)"
         },
         "type": {
           "type": "string",
@@ -3857,9 +4363,13 @@ Client to server
             {
               "type": "number",
               "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
             }
           ],
-          "description": "Protocol version (1 to 4)"
+          "description": "Protocol version (1 to 5)"
         },
         "type": {
           "type": "string",
@@ -3893,9 +4403,13 @@ Client to server
             {
               "type": "number",
               "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
             }
           ],
-          "description": "Protocol version (1 to 4)"
+          "description": "Protocol version (1 to 5)"
         },
         "type": {
           "type": "string",
@@ -3942,9 +4456,13 @@ Client to server
             {
               "type": "number",
               "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
             }
           ],
-          "description": "Protocol version (1 to 4)"
+          "description": "Protocol version (1 to 5)"
         },
         "type": {
           "type": "string",
@@ -3997,9 +4515,13 @@ Client to server
             {
               "type": "number",
               "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
             }
           ],
-          "description": "Protocol version (1 to 4)"
+          "description": "Protocol version (1 to 5)"
         },
         "type": {
           "type": "string",
@@ -4020,6 +4542,132 @@ Client to server
       ],
       "additionalProperties": false,
       "description": "T-51b: one-tap Undo of the Director's pick (either owner, the host or the leader)"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
+            },
+            {
+              "type": "number",
+              "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
+            }
+          ],
+          "description": "Protocol version (1 to 5)"
+        },
+        "type": {
+          "type": "string",
+          "const": "vote-done"
+        }
+      },
+      "required": [
+        "v",
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "UI-3: I'm done voting in the open vote session (version 5)"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
+            },
+            {
+              "type": "number",
+              "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
+            }
+          ],
+          "description": "Protocol version (1 to 5)"
+        },
+        "type": {
+          "type": "string",
+          "const": "vote-reveal"
+        }
+      },
+      "required": [
+        "v",
+        "type"
+      ],
+      "additionalProperties": false,
+      "description": "UI-3: host (or leader): reveal the open vote now (the Board's session, else the hidden style question; version 5)"
+    },
+    {
+      "type": "object",
+      "properties": {
+        "v": {
+          "anyOf": [
+            {
+              "type": "number",
+              "const": 1
+            },
+            {
+              "type": "number",
+              "const": 2
+            },
+            {
+              "type": "number",
+              "const": 3
+            },
+            {
+              "type": "number",
+              "const": 4
+            },
+            {
+              "type": "number",
+              "const": 5
+            }
+          ],
+          "description": "Protocol version (1 to 5)"
+        },
+        "type": {
+          "type": "string",
+          "const": "publish-roblox"
+        },
+        "confirm": {
+          "type": "boolean",
+          "const": true,
+          "description": "The host confirmed in the client"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "confirm"
+      ],
+      "additionalProperties": false,
+      "description": "T-38: host only: publish the party's built .rbxl to the host's Roblox place (T-37 Open Cloud; refused while its keys are missing)"
     }
   ],
   "description": "Client to server"
@@ -4038,7 +4686,7 @@ Server to client
       "properties": {
         "v": {
           "type": "number",
-          "const": 4,
+          "const": 5,
           "description": "Protocol version"
         },
         "type": {
@@ -4239,8 +4887,10 @@ Server to client
                       "pitch",
                       "idea",
                       "objection",
-                      "merged"
-                    ]
+                      "merged",
+                      "asset"
+                    ],
+                    "description": "asset (UI-8): a free-library asset a friend pinned with \"Start from this\" (an `asset` link holds its catalog id)"
                   },
                   "title": {
                     "type": "string",
@@ -4276,9 +4926,10 @@ Server to client
                             "image",
                             "card",
                             "member",
-                            "vibe"
+                            "vibe",
+                            "asset"
                           ],
-                          "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id"
+                          "description": "game: a game named as a reference. url, image: a link. card: another card's id. member: a member's id (e.g. the leader an idea is for). vibe: an inspire-mode vibe chip id. asset (UI-8): a free-library catalog id, \"<source>/<pack>/<name>\""
                         },
                         "value": {
                           "type": "string",
@@ -4344,7 +4995,7 @@ Server to client
                   "votes"
                 ],
                 "additionalProperties": false,
-                "description": "A pitch, idea, objection or Director-merged pitch on the Board"
+                "description": "A pitch, idea, objection, Director-merged pitch or pinned library asset on the Board"
               }
             },
             "lanes": {
@@ -4455,8 +5106,10 @@ Server to client
                         "enum": [
                           "pending",
                           "pass",
-                          "fail"
-                        ]
+                          "fail",
+                          "skipped"
+                        ],
+                        "description": "\"skipped\" (T-38): the engine has no headless playtest (Roblox), so the playtest gate did not run; only the playtest gate can be skipped"
                       },
                       "reviewer": {
                         "type": "string",
@@ -4635,6 +5288,18 @@ Server to client
                     "type": "number",
                     "minimum": 0,
                     "maximum": 100
+                  },
+                  "cardIds": {
+                    "description": "UI-3: the cards the agent is working on (its avatar shows on them)",
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^[A-Za-z0-9_-]+$",
+                      "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                    }
                   }
                 },
                 "required": [
@@ -4645,6 +5310,140 @@ Server to client
                 "additionalProperties": false,
                 "description": "Live status line for one agent (latest per agent is kept)"
               }
+            },
+            "vote": {
+              "description": "UI-3: the open (or last revealed) vote session",
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64,
+                  "pattern": "^[A-Za-z0-9_-]+$",
+                  "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "pitches",
+                    "vibes"
+                  ],
+                  "description": "pitches: the game to make (merged or inspire pitches). vibes: inspire mode's vibe chips"
+                },
+                "options": {
+                  "minItems": 1,
+                  "maxItems": 12,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_-]+$",
+                    "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                  },
+                  "description": "The card ids being voted on"
+                },
+                "perPerson": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 12,
+                  "description": "Picks each member has (+1 votes over the options)"
+                },
+                "startedAt": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Epoch ms"
+                },
+                "endsAt": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991,
+                  "description": "Epoch ms: the votes are revealed then at the latest"
+                },
+                "done": {
+                  "maxItems": 6,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_-]+$",
+                    "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                  },
+                  "description": "Who is done (tapped I'm done, or voted fully); never what they picked"
+                },
+                "locked": {
+                  "description": "Who tapped I'm done: their picks are final",
+                  "maxItems": 6,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_-]+$",
+                    "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                  }
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "revealed"
+                  ]
+                },
+                "endedBy": {
+                  "type": "string",
+                  "enum": [
+                    "timer",
+                    "all-done",
+                    "host"
+                  ],
+                  "description": "timer: time ran out. all-done: everyone connected is done. host: the host (or leader) revealed"
+                },
+                "result": {
+                  "description": "The tally after the reveal: the winner, or the cards tied for a runoff",
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "winner",
+                        "runoff",
+                        "leader-decides",
+                        "no-votes"
+                      ]
+                    },
+                    "cardIds": {
+                      "maxItems": 12,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 64,
+                        "pattern": "^[A-Za-z0-9_-]+$",
+                        "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                      }
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "cardIds"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "options",
+                "perPerson",
+                "startedAt",
+                "endsAt",
+                "done",
+                "status"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -4698,7 +5497,7 @@ Server to client
       "properties": {
         "v": {
           "type": "number",
-          "const": 4,
+          "const": 5,
           "description": "Protocol version"
         },
         "type": {
@@ -4748,7 +5547,7 @@ Server to client
       "properties": {
         "v": {
           "type": "number",
-          "const": 4,
+          "const": 5,
           "description": "Protocol version"
         },
         "type": {
@@ -4787,7 +5586,7 @@ Server to client
       "properties": {
         "v": {
           "type": "number",
-          "const": 4,
+          "const": 5,
           "description": "Protocol version"
         },
         "type": {
@@ -4836,7 +5635,7 @@ Server to client
       "properties": {
         "v": {
           "type": "number",
-          "const": 4,
+          "const": 5,
           "description": "Protocol version"
         },
         "type": {
@@ -4939,7 +5738,23 @@ Server to client
                     "type": "string",
                     "maxLength": 200
                   },
-                  "description": "memberId to the option id (or own words) they voted"
+                  "description": "memberId to the option id (or own words) they voted; only your own while hidden"
+                },
+                "hidden": {
+                  "description": "UI-3: votes stay hidden until the question settles (the style vote)",
+                  "type": "boolean"
+                },
+                "voted": {
+                  "description": "UI-3: who has voted (never what)",
+                  "maxItems": 6,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_-]+$",
+                    "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+                  }
                 }
               },
               "required": [
@@ -5004,6 +5819,24 @@ Server to client
                       "lock",
                       "timeout"
                     ]
+                  },
+                  "value": {
+                    "description": "UI-3: the winning option id (or own words)",
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "counts": {
+                    "description": "UI-3: votes per option, for the reveal",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
                   }
                 },
                 "required": [
@@ -5319,6 +6152,18 @@ Server to client
                   "current": {
                     "type": "boolean",
                     "description": "The game's files are this version now"
+                  },
+                  "by": {
+                    "description": "UI-5: the member who froze it (started the playtest)",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[A-Za-z0-9_-]+$"
+                  },
+                  "what": {
+                    "description": "UI-5: what changed since the version before, in plain words",
+                    "type": "string",
+                    "maxLength": 200
                   }
                 },
                 "required": [
@@ -5753,12 +6598,81 @@ Server to client
                   "description": "Where everyone plays the build (absolute, or a path on the party server)",
                   "type": "string",
                   "maxLength": 2048
+                },
+                "engine": {
+                  "description": "T-38: the engine the build is for; absent: godot",
+                  "type": "string",
+                  "enum": [
+                    "godot",
+                    "roblox"
+                  ]
+                },
+                "download": {
+                  "description": "T-38: a Roblox build's place file, opened in Roblox Studio",
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "maxLength": 2048,
+                      "description": "The .rbxl on the party server"
+                    },
+                    "file": {
+                      "type": "string",
+                      "maxLength": 128
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "file"
+                  ],
+                  "additionalProperties": false
+                },
+                "publish": {
+                  "description": "T-38: whether \"Publish to Roblox\" is on (the host's Open Cloud key, T-37) and why not",
+                  "type": "object",
+                  "properties": {
+                    "on": {
+                      "type": "boolean"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "maxLength": 400
+                    },
+                    "busy": {
+                      "description": "A publish is running",
+                      "type": "boolean"
+                    },
+                    "url": {
+                      "description": "The published place on roblox.com, after a publish",
+                      "type": "string",
+                      "maxLength": 2048
+                    },
+                    "version": {
+                      "description": "The place version the last publish made",
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "on",
+                    "reason"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
                 "status"
               ],
               "additionalProperties": false
+            },
+            "engine": {
+              "description": "T-38: the game's engine once realize settled it (the target badge); absent: godot",
+              "type": "string",
+              "enum": [
+                "godot",
+                "roblox"
+              ]
             }
           },
           "required": [
@@ -5781,7 +6695,7 @@ Server to client
       "properties": {
         "v": {
           "type": "number",
-          "const": 4,
+          "const": 5,
           "description": "Protocol version"
         },
         "type": {
@@ -5877,7 +6791,7 @@ Server to client
       "properties": {
         "v": {
           "type": "number",
-          "const": 4,
+          "const": 5,
           "description": "Protocol version"
         },
         "type": {

@@ -561,12 +561,18 @@ test("T-20c: restart to a build that listens, then dies: not ok, rolled back, th
     // rollback, in the same game process (no manual rejoin), as the same member,
     // with their place and coins.
     const backFrom = Date.now();
+    // T-97: "everyone" includes Cy: the server's view must list all three members again and every
+    // friend must say connected. allOn looks at Ana and Ben only, so Cy's reconnect could still be
+    // on its way when the checks below ran (seen on busy runners: members [m-ana, m-ben]).
+    const membersNow = () => Object.values(seen("server")?.players ?? {}).map((p) => p.member ?? "").sort();
     await until("everyone back on v3 with places and coins, on their own", () =>
       allOn({ base: "v3", patches: 0 }) &&
       ["server", "ana", "ben"].every((n) => {
         const p = seen(n)!.players;
         return ["Ana", "Ben"].every((who) => near(p[who]!.pos, before[who]!.pos, 2) && p[who]!.coins === before[who]!.coins);
-      }),
+      }) &&
+      JSON.stringify(membersNow()) === JSON.stringify(membersBefore) &&
+      ["ana", "ben", "cy"].every((n) => seen(n)?.net?.phase === "connected"),
     15_000);
     timings.restart_listens_then_dies_back_ms = Date.now() - backFrom;
     console.log(`TIMING rollback done to every friend back on v3: ${Date.now() - backFrom} ms`);

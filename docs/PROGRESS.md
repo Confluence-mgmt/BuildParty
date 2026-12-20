@@ -1847,6 +1847,48 @@ Tests:
    later reader ignores the exit code); `chownTree`'s chmod in the
    supervisor's `finish` is unguarded.
 
+<!-- docs/progress/T-26f.md -->
+
+## T-26f: licensed 3D models run in live party worlds
+
+### Done
+
+T-26f: M3: library 3D models run in live party worlds, checked before Godot sees them ([task](tasks/T-26f-world-models.md), decision 0026f, [feature page](features/assets.md)). Closes T-52c's follow-up "party worlds refuse `.glb` outright".
+
+- **Licence gate:** `checkPartyProject` allows a `.glb`/`.gltf` (and its `.bin`) only when T-52c's `licenceReport` accepts that exact file and its class fits the world (class C and "unverified" private only; X and unknown never). Party worlds are private by default; `world: "public"` for builds served to non-members.
+- **Pre-check** (`server/sandbox/src/world-models.ts`): header, chunks, JSON, buffer/view/accessor bounds, node tree, uris (only `data:` or own-folder files), 25 MB/model, 150 MB/world, 5,000 nodes, 2M vertices, 4096x4096 pictures (env `BP_MODEL_*`).
+- **Sandboxed import check:** models imported alone in a scratch project via `runGodot("import")`; crash or hang refuses the model, cached by bytes.
+- **Live patches:** `pack.ts` `run()` (importGame and buildPack) runs both checks before Godot.
+- Review round 1 (independent reviewer): `.bin` and pictures bound by hash in public worlds (a swapped `.bin` behind a library `.gltf` was "verified"); pictures checked against the ledger; accessor decode cap, data-less accessors, sparse views, morph targets, animation and skin references, a 64-megapixel picture total (a 300M-item TANGENT had sent Godot's importer into a 120 s hang); the import check uses the game's own `.import`; the folder is checked again right before the world's import.
+- Review round 2: pictures go through the licence report (C/upload manifest lines no longer bind); accessors counted once per use (a 3M-item index reused by 200 primitives had pushed Godot to 5 GB), primitive and animation caps; the check copy gets the pictures' `.import`.
+- Review round 3: every model's `.import` is replaced whole with `MODEL_IMPORT` before any import (pictures embedded, no material extraction; patching was bypassed by repeated, quoted or misplaced keys, and Godot's defaults wrote loose PNG and `.tres` copies of textures); `.import` files with quoted or repeated keys or `materials/extract` refused (multi-line values understood); `[importer_defaults]` in project.godot refused.
+- Review round 4: config keys split over lines are refused (Godot's reader joins them) in `.import` files and project.godot; `save_to_file` refused on any `.import` line; project.godot may not set `use_hidden_project_data_directory` (it moved imports and `extension_list.cfg` to `godot/`, which let native code load in an import); `extension_list.cfg` refused anywhere.
+- `.import` rule: Godot's own empty `import_script/path=""` and `nodes/root_script=null` allowed; non-empty `_subresources` and material extract paths refused.
+- `server/safety/src/ledger.ts`: one parameter property made a plain field (strip-only loading).
+- Screenshot: `docs/screenshots/T-26f/models-in-world.png`.
+
+### Follow-ups
+
+- Gallery: publish still accepts "unverified" CC0 models; make them private-only there too (T-52c's check).
+- The merge queue's script-parse gate (engine adapter) imports a copy without the separate model import check.
+- The acceptance check "a player sees it in a running world (compose stack)" is covered by a real-Godot world run through the same launcher and a screenshot, not by the image job: add a model case to `deploy/worlds-check.sh` (needs a party game with a model through LiveWorlds).
+- The importer-crash check uses a stand-in importer (no real GLB is known to crash Godot 4.6's importer).
+- `webexport.ts` and `filecheck.ts` (engine adapters, T-34's files) admit models through `checkPartyProject` but skip the separate model import check; webexport runs in kind `export` (1.5 GB cap).
+- Fonts imported by the library write `script_support={}` in their `.import`, which the party-game check still refuses (T-26b rule): needs its own small fix.
+
+### Review round 5 (Dec 19)
+
+- `splitConfigKeys` (and so `importRunsCode` and the project.godot check) now also refuses an unquoted key with a space, tab or control character inside it: Godot's reader drops those, so `materials/ext ract=1` and `import_scr ipt/path="res://evil.gd"` were read as the real keys while slipping past the word checks. Tests in `server/sandbox/tests/world-models.test.ts`; every `project.godot` and `.import` in the repo still passes (167 files).
+- Re-reviewed round 4 (`splitConfigKeys`, `importRunsCode`, data-folder setting, `[importer_defaults]`, extension list): no other finding. The round-4 nits (`.translation` files, `.godot/` `.scn/.res`) stay follow-ups.
+
+### Handoff (Dec 18)
+
+- **State:** PR 118 (branch `claude/project-thread-2i8zc2`). All local suites green at the last push: sandbox 42/42 + real-Godot 9/9, livereload 23/23 + real-Godot model tests 2/2, gamehost 82/82, engines 38/38, lint and docs check. **Auto-merge is OFF**: it was paused when review round 1 asked for changes and stays off until a reviewer approves.
+- **Review:** four independent reviewer rounds, each found real bypasses; all fixed and tested. Round 4's fixes (split config keys, data-folder setting, extension list) are not re-reviewed yet.
+- **First step on resume:** run review round 5 on `server/sandbox/src/godot-env.ts` (`splitConfigKeys`, `importRunsCode`, the project.godot checks); if it approves and `ci` is green, turn auto-merge on (squash).
+- **Left:** the follow-ups above (gallery "unverified" policy, engine adapters without the import check, compose-stack model case, font `.import` `script_support`), plus round-4 nits: Godot writes `.translation` files next to a translation `.csv` on import, which `ALLOWED_EXT` refuses on the next check; `.godot/` is checked for `.gd/.tscn/.tres/.escn` only, not `.scn/.res`.
+- **Gotchas:** the licence report is loaded with a computed `import()` path (top-level await) so launcher packages don't type-check the safety SDKs; `server/safety/src/ledger.ts` must stay loadable under node's strip-only mode (no parameter properties). Model `.import` files are replaced whole by `pinModelImports` before every import, so a model's own import options are not kept. The container's commit-signing helper disappeared mid-session: the commits after the task-file commit are unsigned.
+
 <!-- docs/progress/T-26g.md -->
 
 ## T-26g: close the sandbox's env and network holes
@@ -2395,6 +2437,66 @@ T-36 (T-36 PR): M5 wave 3: three original multiplayer Roblox starter kits ([task
 - Float time in specs: step past a cooldown with a small margin
   (`COOLDOWN + 0.01`), since `10.6 - 10 < 0.6` in floating point.
 
+<!-- docs/progress/T-37.md -->
+
+## T-37: Roblox agents, reviewer evidence, Open Cloud adapters (off until keys)
+
+### Done
+
+T-37 (T-37 PR): M5 wave 3: AI workers can change Roblox games and the gates judge them without visuals ([task](tasks/T-37-roblox-agents.md), decision 0037, [feature page](features/roblox-agents.md)). `agents/roblox-programmer/AGENT.md` plus the `.claude/skills/roblox` skill (Luau style, server authority, testable modules, DataStore limits and pcall, no deprecated APIs, community standards). `server/gates/src/nonvisual.ts`: for an engine with no playtester the gates run build, skip the playtest gate with a reason, and a text-only Opus reviewer judges code evidence (steps, findings, tests by name, build flag, place tree, server remote handlers with unchecked client arguments); `gates check` on a Roblox game no longer throws. `server/engines/roblox/opencloud/`: place publish (assets API multipart upload plus operation poll) and in-place Luau test runs (bundled spec runner on a private test place), both off without keys and tested against a mocked HTTP layer. Mocked-model harness test "add a double-jump pad to the obby" on the real tools: the good change merges, a Luau type error and a failing spec stop at build, a client-trusting remote stops at the reviewer. Optional from Mike: ROBLOX_API_KEY plus universe and place ids to publish (parked in docs/launch.md)
+
+### Notes for the next worker
+
+- T-37 also fixed T-35's Lune runner: `tools/roblox/test.luau` parses
+  every spec before running any and writes a done file (argument 2) at
+  the end; `check.sh` `step_test` fails without `done <n> 0`. A yielding
+  spec used to end the run with exit 0 and pass the build gate.
+
+- T-38: pick the engine in the studio (`server/e2e/src/deps.ts` still uses
+  Godot) and load `agents/roblox-programmer` as the worker role for Roblox
+  games; use `nonVisualGates(checks)` when `engine.playtester` is missing.
+  The harness drops lead criteria that mention tests or logs
+  (`unseeableCriterion`), which is wrong for the non-visual reviewer.
+- Publish button: `publishPlace(rbxl)` after `RobloxAdapter.export(game,
+  "rbxl", out)`; show `openCloudStatus().publish.reason` while it is off.
+- `server/engines/roblox/luau-scan.ts` is the shared Luau scanner (blank
+  strings/comments, `blockEnd`, `blocksBalance`); use it rather than a new
+  regex for any Luau keyword scan. `runSpecsInPlace` needs the passing engine
+  check (with `roblox-test`) of the same game copy.
+- `make roblox-test` now also runs `server/gates` `npm run test:roblox`.
+
+- Merged main after PR 110 (T-35b) and PR 87 (T-26e). The worker jail hid tools/roblox/check.sh and the tool cache, so `run.ts` now binds tools/roblox and the real folder of every tool in the bin folder read-only. The T-37 parse-first pass sits under PR 110's runner (runIsolated, vfs snapshot, fresh mock per spec, one result file compared whole).
+
+### Handoff (Dec 18)
+
+- State: PR 101 is open with auto-merge (squash) on. It passed review round 13 with no findings. Main was merged in at 05e618d (PR 110 runner, PR 87 worker jail). At 06:45 UTC all CI jobs on that commit were green except remix-e2e, world-e2e and test (2), which were still running.
+- What's left: nothing in T-37's scope. If CI goes green, it merges by itself. Optional from Mike: ROBLOX_API_KEY plus universe and place ids to publish (Open Cloud stays off until then).
+- Gotchas: the T-26e worker jail shows only the generic toolchain, so `server/engines/roblox/run.ts` binds tools/roblox plus the real folder of every tool in the bin folder read-only. Stand-in bins in tests link to the real tools. CI runners lack unprivileged namespaces, so the Roblox gates tests use allowUnisolated. Every test that copies a game needs its own copy name, because shared names collide. Run Roblox tests with `BP_ENGINE_RUNTIME=roblox`; the tools install in about 3 s with `tools/roblox/install.sh`.
+- First step on resume: check PR 101's state (`gh api repos/Confluence-mgmt/BuildParty/pulls/101`). If it hasn't merged, read the failed job's log, fix only what failed, then merge main again only if the PR shows `dirty`.
+
+<!-- docs/progress/T-38.md -->
+
+## T-38: Roblox in the group flow
+
+### Done
+
+T-38 (T-38 PR): M5: a party can pick Roblox in the realize vote, choose an obby, arena or tycoon kit, split work into gameplay, world, UI and data lanes, and get a downloadable `.rbxl` with a 3-step open guide instead of a live world ([task](tasks/T-38-roblox-group-flow.md), [decision 0038](decisions/0038-roblox-group-flow.md), [feature page](features/roblox-group-flow.md)). New `skipped` gate result for the Roblox playtest; gallery and recipes carry the engine; remix keeps it; export adds the `.rbxl`. `make roblox-test` runs a mocked-model two-friend scenario where two lane tasks pass the real Roblox build gate. After T-37: real workers use its non-visual gates and the roblox-programmer role, and the host can Publish to Roblox (T-37 Open Cloud, off without keys). Godot flows unchanged
+
+### Notes for the next worker
+
+- After T-37 landed: real workers on a Roblox game use its non-visual gates
+  and the `roblox-programmer` role (`realtask.ts`), and the host's Publish to
+  Roblox button sends `publish-roblox`, which calls `publishPlace`. Neither has
+  had a paid or keyed live run yet.
+- Review round 1 notes kept open: the Board accepts a `skipped` playtest for
+  any engine (only Roblox gates ever produce one); a Roblox export builds the
+  place inside the request; a Godot game whose group later votes Roblox gets
+  the kit copied over its folder.
+- `server/app/tests/roblox/` builds with `allowUnisolated` (like the T-35 and
+  T-37 Roblox suites): CI runners have no unprivileged user namespaces, so the
+  jailed checks refuse there. Production keeps the sandbox.
+- Call-outs on Roblox (BPIds from each `KIT.md`) are not wired yet.
+
 <!-- docs/progress/T-39.md -->
 
 ## T-39: observability
@@ -2511,6 +2613,25 @@ T-43 (T-43 PR): M5 wave 2: onboarding and first-run polish in `app/web` ([task](
 5. No share-text endpoint was needed: the Discord text is built in the client
    from the Board's best pitch.
 
+<!-- docs/progress/T-44.md -->
+
+## T-44: launch readiness (deploy config + Mike's checklist)
+
+### Done
+
+T-44 (T-44 PR): M5 wave 5: everything for going hosted is in the repo and OFF until `FLY_API_TOKEN` exists ([task](tasks/T-44-launch-readiness.md), decision [0044](decisions/0044-boot-migrations.md), [feature page](features/launch.md)). Staging and production Fly apps (`deploy/fly.toml`, new `deploy/fly.staging.toml`: own app, volume, `PUBLIC_URL`, `TRUSTED_PROXY=private`; staging on fake models, $0), `[deploy] strategy = "rolling"`, `wait_timeout = "5m"`, health check on `/health`, `kill_signal = SIGTERM`, `kill_timeout = 30`; `fly-deploy.sh` takes `BP_FLY_CONFIG`. Boot-time migrations (`server/app/src/migrate.ts`): numbered, `schema_migrations`, one `BEGIN EXCLUSIVE` transaction as the lock (15 s, `MIGRATION_LOCK_TIMEOUT_MS`), all-or-nothing, refuse on failure, held lock or a newer database (`refusing to start`, exit 1); migration 1 adopts existing databases. Graceful shutdown (`shutdown.ts`): `/health` 503 draining, party server closes (worlds save), world store closes, final backup with what is left of 27 s, even after a failed step. `deploy/ops preflight` (`server/app/src/preflight.ts`): 12 checks, PASS/FAIL/SKIP, exit 1 on FAIL, `--strict` fails on SKIP; CI `image` job runs it inside the compose stack. Manual `staging-smoke` workflow (deploy staging, smoke, preflight over `flyctl ssh`, party e2e via `BP_E2E_BASE_URL`), skips without the token. [launch.md](launch.md): ordered 13-step go-hosted checklist with a time per step, and a table of what is off until each key exists.
+
+**Mike:** nothing new; the go-hosted session follows [launch.md](launch.md) "Go-hosted checklist" (Fly tokens in the `production` and `staging` environments first).
+
+### Notes for the next worker
+
+- A schema change to the party store = a new numbered migration in `MIGRATIONS` plus a test; never edit migration 1.
+- Never deployed (no token). First deploy: check logs for `database at migration` and "egress locked".
+- The task file's config, workflow and checklist checks live in `tests/test_launch.py` (new file, not `tests/test_deploy.py`, to keep T-17's tests apart).
+- Review round 1 (PR 137): `deploy/ops` drops root to `node` (flyctl ssh logs in as root and would leave root-owned folders on `/data`), the probe removes only its own object and empty folders it made (never recursive: round 2); shutdown's closing steps time out 5 s before the deadline so the backup always runs, drain holds 2 s; `Store` runs the baseline only on an unmigrated database; boot tests for both a failing migration and a newer database.
+- T-46 (M5 end to end) can run the staging smoke once a token exists; until then it runs dry.
+- Review round 3 (PR 137): approved (independent reviewer session).
+
 <!-- docs/progress/T-45.md -->
 
 ## T-45: Steam-ready desktop exports (upload off until Mike's keys)
@@ -2562,6 +2683,39 @@ T-45 (T-45 PR): M5 wave 3: Godot games build for the desktop and are laid out fo
   - macOS universal export needs ETC2/ASTC on.
   - Never copy `.godot`, and refuse links.
 - **First step on resume:** check that PR 102 merged. If it did not, merge `origin/main`, resolve the conflicts as above, run `make docs-fix` and `python3 -m pytest tests/`, then push.
+
+<!-- docs/progress/T-46.md -->
+
+## T-46: M5 end to end (dry, no spend)
+
+### Done
+
+T-46 (T-46 PR): M5 wave 6: the M5 end-to-end test, dry ([task](tasks/T-46-m5-e2e.md), [decision 0046](decisions/0046-m5-e2e.md), [feature page](features/m5-e2e.md)). Roblox group (`server/engines/roblox/m5-group.test.ts`, in the `roblox` job): obby kit, two lane tasks through the harness with the Roblox gates and merged, a jump out of reach stopped at the build gate, the `.rbxl` read back with Lune. Godot group and pre-launch (`app/web/tests/m5-e2e/`, new CI job `m5-e2e` required by `ci`, `make m5-e2e`): passkey, publish, "Desktop download" on the game page, Windows/Linux/macOS zips built by real Godot and downloaded logged out, the published project's export laid out for SteamPipe (dry) with the upload skipped; 2-tap onboarding on a phone; `/metrics` with and without the token; an injected crash at a mock Sentry, redacted; legal and licence pages; rate-limit spot checks (429 + Retry-After, 413, 411); backup mid-session, wipe, restore, and the party continues. Video per browser, screenshots and `results.json` in the CI artifact. Bug found and fixed: desktop builds and the Steam `Desc` were named after the kit, not the game (debug log D-009).
+
+T-46 follow-up (after T-38 and T-44 merged): the pending steps are real checks. In the browser on the real party server, two friends vote Roblox and the obby kit in realize and get a Roblox plan; a published Roblox game's gallery page and list say Roblox; a remix of it keeps Roblox and the kit without asking. `deploy/ops preflight --json` runs against the e2e server (no FAIL; SKIPs only for the R2 keys, `ADMIN_ACCOUNT_IDS`, `ANTHROPIC_API_KEY`). Two more bugs found and fixed: no Roblox game could be published (the safety check read the Roblox kit's own Luau and passed its text cap, D-010), and a remix of a Roblox game turned back into Godot (the Director rewrote its plan before realize read the engine, D-011; new `server/app/tests/remix-roblox.test.ts`).
+
+**M5 status: done.** Every M5 step passes in this run, nothing pending ([launch checklist](launch.md) is the next step for Mike: keys, a domain, lawyer review, then a guild alpha).
+
+Screenshots: [lobby on a phone](screenshots/T-46/02-lobby-ana-phone.png), [game page with desktop downloads](screenshots/T-46/04-game-page-desktop-downloads-anadesk-desktop.png), [the party after the restore](screenshots/T-46/06-after-restore-ben-desktop.png), [a Roblox plan picked in realize](screenshots/T-46/04b-roblox-plan-ben-desktop.png), [a Roblox game in the gallery](screenshots/T-46/04c-gallery-roblox-anadesk-desktop.png), [a remix that kept Roblox](screenshots/T-46/04d-remix-keeps-roblox-cleo-desktop.png).
+
+### Notes for the next worker
+
+- The Roblox party steps stop at the plan, before it is locked in: the `m5-e2e` job has no
+  Roblox tools, and the Roblox build, gates and `.rbxl` are checked in the
+  `roblox` job (`m5-group.test.ts`, T-38's `roblox-flow.test.ts`).
+- The e2e server runs with backups on (preflight fails
+  `BACKUP_EVERY_MINUTES=0`).
+- Seen here before T-37 (PR 101) merged: on a host with user namespaces the
+  worker jail did not show `tools/roblox` or the Roblox tools ("check.sh: No
+  such file or directory"); PR 101's read-only binds fix it, and this test
+  passes in the jail after merging main.
+- The spec's `get()` retries a fetch once: `spawnSync` steps block the
+  runner's event loop, so a kept-alive socket the server closed meanwhile
+  fails on reuse ("other side closed").
+- Review note (not done): `kitHashes()` walks `games/_kits`, `games/_roblox`,
+  `games/_shared` and `vendor` on disk, not `git ls-files`, so build output
+  left in a kit folder would also count as known. Low risk (the image ships
+  only tracked files); worth tightening if a kit ever writes into its folder.
 
 <!-- docs/progress/T-47.md -->
 
@@ -2974,6 +3128,48 @@ T-52c (T-52c PR): M7: library 3D models publish, licences bound to bytes ([task]
   publish result on the publish page.
 - Ledger per server: carry it in the T-40 backups.
 
+<!-- docs/progress/T-53.md -->
+
+## T-53: specialist role profiles
+
+### Done (dry, $0)
+
+[Task](tasks/T-53-role-profiles.md), decision
+[0053](decisions/0053-role-profiles.md), feature page
+[roles](features/roles.md).
+
+- Four profiles in `server/harness/agents/`: asset-scout, level-designer,
+  audio-designer, network-programmer. Each extends the generic worker and
+  adds skills, tools, a checklist, required evidence, a `when:` hint for the
+  lead and 3 dry example tasks. Game Designer folded into the lead's role
+  block.
+- The lead's plan has an optional `role`; the worker loads that profile and
+  its tools (asset tools as an in-process MCP server for asset-scout and
+  audio-designer). Off by default: `BP_ROLES=1` turns it on; off, prompts,
+  plan schema and tools are byte-identical to before.
+- Tests: `server/harness/tests/roles.test.ts` (6 tests: level task loads
+  level-designer and its tools, asset task gets the asset tools, no role
+  falls back to generic, lead role step only with the flag, profile
+  completeness, asset import confined to the copy). Harness suite 129/129
+  locally.
+
+### Not done: the live A/B (needs scheduling by the coordinator)
+
+Held by the coordinator (Dec 19 22:13): T-96 holds the CI runners and the
+budget line. The $0 gates replay cannot measure worker profiles (it replays
+stored worker copies, never a worker prompt). The A/B needs, in a follow-up
+task: 6 role-shaped eval tasks with verifiers on platformer and arena, a
+`roles` input on the worker-eval workflow (protected path), then two runs of
+the same 6 tasks, generic and `BP_ROLES=1`, about $10 to $15. Steps and the
+keep rule are in [roles](features/roles.md) "A/B". T-53 is fully done
+only when that result is recorded and losing profiles are deleted.
+
+- CI fix: the budget gap test lists `server/harness/src/roles.ts` as a tool
+  server; its asset search runs keyword-only (`model: null`), so it never
+  calls a model outside the harness result's metered cost.
+
+No spend: nothing paid ran, so no spend-log line.
+
 <!-- docs/progress/T-54.md -->
 
 ## T-54: worker eval suite (measure before spending)
@@ -3258,6 +3454,64 @@ T-54e's PR; PR 93 is superseded by it.
   21%). The one miss, brario-brick-ground, was a false accept by the gates.
   Above the 55% bar: PR 125 merges.
 
+<!-- docs/progress/T-55.md -->
+
+## T-55: persona playtest agents
+
+### In progress
+
+- T-55 (persona playtest agents, [task](tasks/T-55-persona-playtests.md),
+  [feature page](features/persona-playtests.md)). Dry harness done:
+  `tools/persona-playtest/` (Claude personas drive one Playwright context
+  each from the screenshot, the accessibility tree and a numbered list of
+  visible controls; automatic silent-wait, dead-end, content-level and page
+  error notes; code-made findings re-rated by Haiku on live runs; report plus
+  `findings.json` in `docs/ux-findings/`), personas and scenarios in
+  `evals/personas/`, `make persona-test` as its own CI job `persona` ($0),
+  `make persona-playtest SCENARIO=...` and the manual `persona-playtest`
+  workflow (paid). Dry calibration on the fixture found 3 of 3 seeded bugs.
+  Left: the first live run of all three scenarios plus `calibrate` after T-47
+  merges (about $25 to $35 in all; log each in docs/spend-log.md).
+
+### Notes for the next worker
+
+- Live run after T-47: start the stack with live models (the workflow does
+  `docker run -e BUILDPARTY_MODELS=live`), then run `calibrate` first; if
+  fewer than 2 of 3 seeds are found, tune the persona prompts in
+  `evals/personas/*.md` (not the matchers), and re-judge stored transcripts
+  with `rejudge --live` (Haiku, cents) before paying for new runs.
+- Seeds hook in through `seed_targets` (button label, `POST **/parties`,
+  `**/invite/**`). If UI-1 or later tasks rename "Start a party" or move those
+  routes, update the scenario's `seed_targets`, not the harness.
+- The page-side scripts are sent as strings (`pageScript` in `see.ts`)
+  because tsx adds a `__name` helper that doesn't exist in the page.
+- New personas (a remixer, a Roblox fan) are a new `.md` plus a scenario JSON;
+  `config.test.ts` pins the current scenario list, update it there.
+- Spend: a live run logs its row in a `finally`, so a crash still records
+  what it cost; pending rows in the spend log count at their cap (else $15).
+  Seed matchers read only a finding's title, quote and screen, never repro
+  steps (repro text always mentions invites and waits).
+
+### Handoff (Dec 18)
+
+- State: PR #82 (branch `claude/project-thread-p8j2o1`) has every T-55
+  change, an approving independent re-review (all 11 first-round findings
+  fixed), auto-merge on (squash). Last seen: CI queued on the newest merge of
+  main; earlier heads failed only on main's own problems (test timeout,
+  call-out sheet flake, both fixed on main by PRs 99, 111, 112).
+- Left: the PR merging; then the first live run after T-47 (calibrate first,
+  then the three scenarios, about $25 to $35, log each in
+  `docs/spend-log.md`).
+- Gotchas: `make persona-test` runs as its own CI job `persona` (needs docs,
+  lint, games); adding a CI job means updating the gate pins in
+  `tests/test_ci_speed.py` (`OTHER_JOBS`) and `tests/test_docs_process.py`.
+  Makefile `.PHONY` and `ci.yml` gate `needs` conflict on most merges of main:
+  keep main's line and re-add `persona-test persona-playtest` / `persona`.
+  Run `make docs-fix` after every merge. Fallback model cache prices in
+  `tools/persona-playtest/src/claude.ts` (sonnet-5, opus-5) are unverified.
+- First step on resume: check PR #82; if it is red, read the failed job's
+  log, merge main, `make docs-fix`, push. If merged, nothing is left until T-47.
+
 <!-- docs/progress/T-90.md -->
 
 ## T-90: write the Sunday resume handoff
@@ -3281,6 +3535,29 @@ PROGRESS.md (MD024); now `###`. Docs only, $0.
 - Each open PR's own `docs/progress/<id>.md` has a "Handoff (Dec 18)"
   section with more detail than the handoff's table.
 - Auto-merge kept working over the weekend: refresh the PR table first.
+
+<!-- docs/progress/T-91.md -->
+
+## T-91: research how AI game agents get reliable results
+
+### Done
+
+T-91 (T-91 PR): [research/reliability-best-practices.md](research/reliability-best-practices.md)
+compares our gates, worker and eval with published practice (Anthropic eval
+and harness posts, SWE-bench Verified, agent-written-test study, GameDevBench,
+GameCraft-Bench, GameLogicBench, SWE-Game, VideoGameQA-Bench, self-repair
+study, Summer's harness). Finding: the worker is not the bottleneck (solved
+100%); worker-written demo checks used as a gate, an uncalibrated LLM
+reviewer and infra failures scored as worker failures are. Eight ranked
+changes; top three: separate infra failures with a shared $0 preflight, a $0
+gate replay loop scored against the verifier, worker demos as evidence not a
+gate. Docs only, $0 ([task](tasks/T-91-reliability-research.md)).
+
+### Notes for the next worker
+
+- Every gate change in the list is accepted only when the $0 replay (change 2)
+  shows recall up and precision at least 95%; build that first.
+- Rosebud and Astrocade publish no verification detail; don't spend time there.
 
 <!-- docs/progress/T-92.md -->
 
@@ -3957,6 +4234,59 @@ does not have, so this checks that the fixes broke nothing, not the new bar.
 
 1. Run the 10 measured runs; fix only what they show.
 
+<!-- docs/progress/T-97.md -->
+
+## T-97: fix the root causes of flaky CI tests
+
+### Done
+
+[Task](tasks/T-97-ci-flakes.md), feature pages [ci](features/ci.md)
+("Flaky tests (T-97)", the full table) and [gallery](features/gallery.md).
+No API spend; no live, eval or replay workflow dispatched.
+
+Found from the REST API: 21 `ci` runs on Dec 19-20 failed and then passed
+on a plain re-run. Each failing step's log was read; the fixes:
+
+- **Publish and remix blocked the server** (remix-e2e publish over its 60 s
+  wait, reproduced locally on the first try under 6 busy loops). Each file
+  read was two `git` processes; publish made about 600. New
+  `GameStore.snapshot` (one `ls-tree`, one `git cat-file --batch`, big blobs
+  read on demand) is used by publish and the remix licence check. Under the
+  same load: publish 58 s to about 14 s, remix over 20 s to about 9 s.
+- **Half-written `state.json`** in mp-smoke's CI driver (gamehost reconnect
+  kick/leave, worlds second connection): now `.tmp` plus rename, as the
+  kits' driver does.
+- **Worlds two Sams**: the walk could end on the other Sam's spot (same row,
+  240 px apart, cut short on a busy server); mp-smoke now walks down, away
+  from the stander. "Done walking" waits for a still position.
+- **Livereload listens-then-dies**: "everyone back" now waits for Cy too
+  (members on the server and every friend connected).
+- **World-e2e restart**: "standing still" is a position still for 1 s on
+  the server; a hero riding a moving platform steps off first.
+- **Not found** (diagnostics added instead): remix-e2e phone tab bar missing
+  after the world step (8 of 21; passes locally, also under load: the
+  failure now prints the page URL, width, shell, text and page errors);
+  world-e2e "no live critter" (prints both views); a Godot segfault in
+  `--import` (rebase gate: Godot's output was thrown away, now shown).
+- **Persona "Unable to capture screenshot"** (hit this PR's own first `ci`
+  run): the driver now waits for a drawn frame before each screenshot.
+- **Review round 1** (reviewer subagent): batch reads capped at 32 MiB per
+  call (a big game no longer risks one giant buffer), publish 409s if the
+  version moved between the commit it records and the files it checks, and
+  the snapshot tests assert which path read each blob.
+
+Tests: `server/gamestore/tests/snapshot.test.ts` (3 new). Under CPU load:
+gamehost reconnect 3 of 3 (6 busy loops), worlds identity Sams and second
+connection 6 of 6 (2 loops), livereload reload 2 of 2 (3 loops; at 6 loops
+two other assertions fail on timing budgets the product promises: a 15 s
+restart and "a friend reached the dying build", never seen on CI), remix-e2e
+1 of 1 (6 loops), world-e2e 1 of 1 (3 loops).
+
+### Next
+
+- If the phone tab failure comes back, its message now says what Gus's page
+  showed; fix from that.
+
 <!-- docs/progress/UI-1.md -->
 
 ## UI-1: design system + Party Room shell
@@ -4018,6 +4348,57 @@ puts list items in a `role=log` (axe now covers the chat). Feature page
   list there.
 - Follow-up: chips for interview questions (needs option ids in the flow).
 
+<!-- docs/progress/UI-3.md -->
+
+## UI-3: Board + style vote (hidden, timed votes)
+
+### Done
+
+UI-3: Board canvas and style vote with hidden, timed vote sessions (M6 wave 2, hybrid UI spec rows 4 and 5). Server: `startVote`, `voteDone`, `revealVote`, `endVote`, `boardView` and `sessionView` in `packages/board`; per-member patches in the party room so no state patch shows another member's pick; ends on the timer, everyone done or the host's Reveal; tie rules unchanged; protocol 5 (`vote-done`, `vote-reveal`). Client: three frames (Game idea, World, Rules) of sticky cards in the poster's colour with agents on cards, the VoteSession bar ("Pick your N · timer · N of M done · I'm done"), swipe to pick on phone, a reveal that drops dots in seat colours and crowns the winner, and a style vote of three large style cards with "Describe your own". Feature page [board.md](features/board.md), decision [0061c](decisions/0061c-hidden-votes.md), [task](tasks/UI-3-board-style-vote.md), screenshots in `docs/screenshots/UI-3/`.
+
+### Notes for later tasks
+
+- Cards are `[data-testid="card"]` with `data-card-id` and `data-kind`; the
+  pick button is `getByTestId("vote-up")` (the old `article.card-*` selectors
+  are gone).
+- UI-4 and UI-8: start a Board vote with the `startVote` action; read
+  `board.vote` for the bar; reuse `VoteBar`.
+
+### Handoff (Dec 18)
+
+- **State:** PR #107 (branch `claude/project-thread-o6ls36`), auto-merge (squash) on.
+  Reviewer re-review: APPROVE. CI was fully green on dd1c6fe. After merging main
+  (UI-6, T-20d, T-26e) at 19cfdc1, only `world-e2e` failed, in the call-out step
+  ("Cy picked a critter within 6 tries"). This PR doesn't touch that code, and it
+  passed on dd1c6fe. The handoff commit starts a fresh run.
+- **Left:** get `ci` green and let auto-merge land it. If `world-e2e` fails the
+  same way again, compare with main's own `world-e2e` after T-20d (#108): a red
+  main means it isn't UI-3's failure.
+- **Gotchas:** protocol 5 (4 is T-50's, PR 76: whichever merges second fixes the
+  `cv` union). The real-server e2e realize loops match `REALIZE_VOTE` (Group vote
+  or Pick a look), and each friend waits for the same question before voting.
+  Reveal dots are `.vote-dot` (styles.css already has `.dot`).
+- **Update 07:50:** CI went fully green on 0ec5a7b (world-e2e passed), but by
+  then main had taken UI-4 (#119), T-15h (#115) and T-26c (#117), and the PR showed
+  `dirty`. Merging main conflicts in 7 files: `packages/board/src/index.ts`,
+  `server/app/src/room.ts`, `app/web/party/src/components/NowPanel.tsx`,
+  `app/web/mock/server.ts` and the party/world/remix e2e specs. UI-4 added a
+  ready-check and lanes on the same Board, room and NowPanel code. Keep both
+  sides: UI-3's vote session and per-member `boardView` patches, and UI-4's
+  ready-check. In the e2e realize loops, keep `REALIZE_VOTE` plus the
+  wait-for-same-question fix, and add UI-4's "I'm in / Lock it in" step.
+- **First step on resume:** `gh api repos/Confluence-mgmt/BuildParty/pulls/107`;
+  if it shows `dirty`, merge main, run `make docs-fix`, and push.
+- **Update Dec 19:** merged main (UI-4, T-50, T-94 and the rest). Kept both sides:
+  protocol 5 accepts T-50's `via` and UI-4's `ready`/`lock-plan` (21 client
+  message types), the room routes `lock-plan` and `vote-reveal`, the mock's stage
+  is `questions` only while idle, and the e2e realize loops use `REALIZE_VOTE`
+  with UI-4's "I'm in / Lock it in" step. T-94's new party-run loop in
+  world.e2e.spec.ts got the same `REALIZE_VOTE` and wait-for-same-question fix
+  (without it the hidden style vote would stall that loop). Local: packages,
+  web unit (361) and mock Playwright (50/50), server/app 256/258 (the 2 misses are
+  t26d-build-origin fake-Godot export tests, untouched by this PR, sandbox-only).
+
 <!-- docs/progress/UI-4.md -->
 
 ## UI-4: plan approval + build lanes
@@ -4063,6 +4444,27 @@ screenshots [docs/screenshots/UI-4](screenshots/UI-4/).
 - **Left (follow-ups, not blockers):** LaneCard says "Director's buddy" for unclaimed lanes (needs an owner-label prop on the UI-1 primitive); the preview shows the last finished build only; T-47 writes Task.progress/changes/etaMin (identical zod lines in both PRs: whichever merges second keeps one copy).
 - **Gotchas:** `.gitignore` ignores any `build/` dir, so the web code lives in components/plan/. Protocol stays v3 (T-50 = v4, UI-3 = v5 pending). Plan region renamed "Lock in the plan"; e2e lock-in = testids im-in then lock-in. Mock /approval now resets seeded tasks to todo; /build-step moves lanes. realize.ts: `lock()` is the realize-question lock; the plan lock is `lockPlan()`.
 
+<!-- docs/progress/UI-5.md -->
+
+## UI-5: play, feedback, live world
+
+### Done
+
+UI-5: play-first stage and live world (M6 wave 2, hybrid UI spec rows 8 and 9): the game is the Stage (big **Play** for the live world, **Play version n** during a playtest) in T-26d's sandboxed frame with a thin HUD (friends in seat colours, who is building now), full-bleed on phones, phase bar collapsed to **Back to party** on desktop; the fun card after a session ("How fun? 1 to 5", tag chips too hard / too easy / confusing / more!, **Say more** hands over to the buddy); save points "v3 · what changed · fun · who · when · Rewind here" with a confirmation that names what changes and "Rewinding is free and keeps everyone's notes" (verified true); world toasts in the requester's colour for 4 s with a host **Undo** through the same confirmation; the call-out sheet as a bottom Sheet with big chips. Additive protocol fields: `playtest.tags`, `playtest.more`, `versions[].by`, `versions[].what` (no bump). Tests: `app/web/tests/e2e/play.spec.ts`, `tests/unit/play.test.tsx`, `tests/unit/playtest.test.tsx`, `server/agents/feedback/tests/feedback.test.ts`, `packages/protocol/tests/protocol.test.ts`; world-e2e, remix-e2e and party-e2e moved to `data-testid`. Screenshots: `docs/screenshots/UI-5/`. Decision [0065](decisions/0065-play-stage-save-points.md), task [UI-5](tasks/UI-5-play-world.md), feature pages [playtest.md](features/playtest.md) and [live-world.md](features/live-world.md).
+
+### Follow-ups
+
+- Per-change Undo for a world toast through the merge queue's parked versions (T-51), instead of rewinding to the latest save point.
+- `styles.css` still holds the old `.world-toast*`, `.world-frame` and `.callout-backdrop`/`.callout-sheet` rules, now unused: drop them in UI-7's sweep.
+- The phase banner's "Play the game" link duplicates the big Play on the stage once built: UI-4 (NowPanel) can drop it.
+
+### Handoff (Dec 18)
+
+- **State:** PR 106 (branch `claude/project-thread-6ds240`) has every UI-5 feature, two independent reviewer rounds addressed, auto-merge (squash) on. Main merged in at 06:00 UTC (after T-26d #88, T-15g #111, UI-2, UI-6, T-54c #109). The last full CI run (27d3fe8) was all green; the run after that failed only on the call-out e2e marker check, which is now fixed in the head.
+- **Left:** nothing in scope. Wait for green CI; re-merge main if a conflict appears. The follow-ups above (per-change Undo, etc.) are new tasks.
+- **Gotchas:** the Stage frame (`components/play/PlayView.tsx`) carries T-26d's `sandbox="allow-scripts allow-pointer-lock"`; call-outs come in as `"null"`-origin messages from the page's own frames (`lib/callout.ts`). The bottom Sheet slides in, so e2e checks must measure positions after `getAnimations()` finish (`tests/e2e/callout.spec.ts`). Format only the files you own with `prettier --print-width 180`; PartyScreen is hand-edited to keep its diff small. After merging main, run `npm run build` in `packages/protocol`, then `make docs-fix`.
+- **First step on resume:** check PR 106's checks. If one is red, read its job log (`gh api repos/Confluence-mgmt/BuildParty/actions/jobs/<id>/logs`), reproduce with `npx playwright test <spec> --trace off` in `app/web`, then fix and push.
+
 <!-- docs/progress/UI-6.md -->
 
 ## UI-6: landing, gallery, remix pages, admin restyle
@@ -4078,6 +4480,114 @@ UI-6: Landing, gallery, game and remix pages and admin restyled on UI-1's compon
   kits shared worlds.
 - UI-7 can re-record the landing and gallery from `tests/e2e/ui6.spec.ts`
   fixtures (`BP_SCREENSHOTS=1`).
+
+<!-- docs/progress/UI-7.md -->
+
+## UI-7: UX end to end re-record + journey video
+
+### Done
+
+UI-7 (M6 wave 3): **M6 (UI overhaul) is done.** One journey test,
+`app/web/tests/e2e/journey.spec.ts`, takes three friends (Mike hosting on a
+desktop, Ana on a phone, Raj on a laptop) through the whole product on the new
+UI against the mock party server ($0): landing, room code, lobby, buddy chips,
+Board vote and reveal, style vote and reveal, plan ready-check and Lock it in,
+build lanes, the game as the Stage, play and rate, the live world with a toast,
+a save-point rewind, publish, and the gallery game page (17 steps, 35 screens).
+Every screen gets the UX lint (axe WCAG 2.1 AA, every visible control 48 px,
+no sideways scroll at 360 px); findings are collected and fail the test at the
+end. The lint found and UI-7 fixed: the Board's Pick button said "Pick X" while
+showing "Picked ✓" (axe label-content-name-mismatch; now "Picked X", the tick
+`aria-hidden`), and the publish page's visibility and cover radios were 23 px
+taps (now 48 px rows). The recording also showed a bug no lint rule
+catches: on a 1280 px laptop the build lanes squeezed each lane title to one
+letter a line (12 px wide); the status badge now wraps under the title
+(`components/plan/plan.css`) and the journey asserts titles stay over 60 px.
+The journey runs in `web-test` on every PR; `make
+ui-journey` also records it: one screenshot per step at 390x844 and 1440x900 (Raj's
+extra ones at 1280x800, named `laptop`),
+`sheet.png`, `steps.json` and a side-by-side `journey.mp4`
+(`scripts/ui/journey-video.sh`, ffmpeg). Sheet and video in
+`docs/screenshots/UI-7/`; walkthrough page with every step:
+<https://claude.ai/artifact/Fqn1jYGUx2LsTQJ6WUGmfV> (project files
+`ui-redesign/journey-v1/`). Rough edges a lint can't see:
+[ux-backlog.md](ux-backlog.md) (9 rows, 1 high: no Publish entry point in
+the party). party-e2e (real server, dry workers) passed 4 of 4 locally on
+the new UI; world-e2e and remix-e2e (real Godot) run on this PR's `ci`. Feature page [ui.md](features/ui.md) ("UX journey"),
+[task](tasks/UI-7-ux-journey.md).
+
+### Review follow-up
+
+The independent review of PR 142 (it merged on green `ci` before the review
+was in) asked for: both sizes on every step (step 4 now has Mike's desktop,
+step 14 the rewind sheet on Mike's phone, linted too), Raj's 1280x800 shots
+named `laptop`, before/after pairs for the screens UI-7 changed
+(`docs/screenshots/UI-7/before-after-*.jpg`: publish at 390 and 1440, build
+lanes at 390, 1440 and 1280), and lane titles back to
+`overflow-wrap: anywhere` so a long unbroken title can still shrink (the
+journey's over-60 px check stays).
+
+### Notes for later tasks
+
+- The journey uses the mock server's hooks for what agents do (seed, vote,
+  style, approval, build-step, play, reload) and browser routes for the
+  account, publish and gallery APIs (the mock has none). Real-server coverage
+  of the same screens stays in party-e2e, world-e2e and remix-e2e.
+- A screen change that breaks the journey: fix the selector in
+  `journey.spec.ts` by `data-testid`, never by text.
+- Lint waits for finite animations to finish before axe (sheets fade in; a
+  mid-fade sheet reads as low contrast).
+
+<!-- docs/progress/UI-8.md -->
+
+## UI-8: asset browser + real kitbash style frames
+
+### Done
+
+UI-8: "pick a character, then change it" (M6 wave 2c, research AL-3 and AL-4). Asset library panel on the Stage (phone first): grid of the free T-52 library with kind, style and licence chips, search as you type, a detail sheet with the licence in plain words; "Start from this" pins an `asset` card (new card kind, additive, protocol 5) to the Board that friends vote on (▲ ▼ and UI-3's hidden vote when it names asset cards; `tally` counts them only when named); "Change these things" sends the Asset Scout a recolour (2D palette remap, 3D material colours, deterministic `assets_recolour` / `mcp__assets__recolour` tool with a hash-bound sidecar for the copy), a swap, or (only with an image key, off now) a reference edit: an idea card before the game, the call-out path (buddy confirms, then a task) after. The pinned assets the party voted for go into the game folder before the first build task (files, manifest, credits, a "Start from" GameSoul section) and are in version 1 (`server/app/tests/start-from.test.ts`). Real style frames: `KitbashStyleFrames` picks up to 3 fitting packs per option and renders a kitbash scene in sandboxed Godot under Xvfb; a keyless run yields 3 real frames at $0 (2D and 3D, real-Godot test), the router only for an option no pack fits. Routes in `server/app/src/library.ts` (T-41 inventory updated). Tests: `server/assets` (ui8 + godot kitbash), `server/app/tests/library.test.ts`, `packages/board` votes, Playwright `tests/e2e/ui8.spec.ts`. Feature page [asset-browser.md](features/asset-browser.md), decision [0068](decisions/0068-asset-browser-kitbash-frames.md), [task](tasks/UI-8-asset-browser.md), screenshots in `docs/screenshots/UI-8/`.
+
+### Notes for later tasks
+
+- Won asset cards seed the first build in `PartyAgents.runBuild` (after the
+  kit copy, before the first task): `seedStartFrom` / `wonAssetCards` in
+  `server/app/src/library.ts`; `AgentDeps.library` injects a catalog in
+  tests. `tests/party-run.ts` now exports `pitch`, `watchSession` and `F`.
+- Asset cards are `[data-testid="card"][data-kind="asset"]`; the panel is
+  `data-testid="asset-browser"`, tiles `asset-tile` (`data-asset-id`), the
+  sheet `asset-sheet`, buttons `asset-pin`, `asset-change-open`,
+  `asset-change-send`.
+- The committed frames show the fixture packs' cubes; re-run
+  `BP_KITBASH_OUT=<dir> npm run test:godot` in `server/assets` on a machine
+  with the real mirror for real-art frames (UI-7's journey video).
+
+<!-- docs/progress/UI-9.md -->
+
+## UI-9: fix the UX backlog's high and medium rows
+
+### Done
+
+UI-9: the six high and medium rows of [ux-backlog.md](ux-backlog.md),
+found by the UI-7 journey. (1) The host gets **Publish to the gallery** under
+the save points once there is a game (a link to `/me/publish?game=<slug>`;
+not for Roblox games; friends don't see it). (2) A lane nobody claimed reads
+**Open lane** with a **Claim** button on the plan, and "Open lane: the
+Director's worker builds it" on the build board, instead of "Director's
+buddy". (3) The site footer with the cookie notice is hidden while the world
+is full-bleed. (4) "Back to party" clears the world toast. (5) The sticky
+"Talk to <buddy>" button is off while a Board vote is open. (6) In Play the
+host controls no longer offer "Start ideate" or "Plan approved". The UI-7
+journey checks each one (it fails on the UI before this task) and clicks the
+new Publish button on its way to the publish page. Before/after pairs in
+`docs/screenshots/UI-9/`. Task [UI-9](tasks/UI-9-ux-backlog-fixes.md);
+feature pages [plan-and-build.md](features/plan-and-build.md),
+[playtest.md](features/playtest.md), [live-world.md](features/live-world.md).
+
+### Notes for later tasks
+
+- Rows 7 to 9 of the backlog (low) are still open.
+- `LaneView.open` (components/plan/lanes.ts) and `LaneCard`'s `open` prop
+  mark an unclaimed lane; `WorldToast`'s `playing` prop clears it on leaving
+  the world.
 
 <!-- docs/progress/open-items.md -->
 

@@ -71,6 +71,7 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-26c-game-isolation.md](T-26c-game-isolation.md): T-26c: party game code runs isolated from the app (own uid and namespaces)
 - [T-26d-export-presets.md](T-26d-export-presets.md): T-26d: server-owned export presets and a sandboxed build origin
 - [T-26e-harness-sandbox.md](T-26e-harness-sandbox.md): T-26e: the studio harness sandbox sees only its workspace
+- [T-26f-world-models.md](T-26f-world-models.md): T-26f: licensed 3D models run in live worlds, safely
 - [T-26g-sandbox-env-network.md](T-26g-sandbox-env-network.md): T-26g: close the sandbox's env and network holes
 - [T-27-accounts.md](T-27-accounts.md): T-27: accounts (passkeys) + claiming guest identities
 - [T-27b-deploy-safe-origin.md](T-27b-deploy-safe-origin.md): T-27b: deploy-safe origin for accounts
@@ -88,12 +89,16 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-35-roblox-toolchain.md](T-35-roblox-toolchain.md): T-35: Roblox toolchain, smoke place and RobloxAdapter
 - [T-35b-roblox-gate-fixes.md](T-35b-roblox-gate-fixes.md): T-35b: close the Roblox test-gate hole and the kits' rejoin bugs
 - [T-36-roblox-kits.md](T-36-roblox-kits.md): T-36: Roblox starter kits (obby, arena, tycoon)
+- [T-37-roblox-agents.md](T-37-roblox-agents.md): T-37: Roblox agents, reviewer evidence, Open Cloud adapters (off until keys)
+- [T-38-roblox-group-flow.md](T-38-roblox-group-flow.md): T-38: Roblox in the group flow
 - [T-39-observability.md](T-39-observability.md): T-39: observability
 - [T-40-backups.md](T-40-backups.md): T-40: backups + restore drill
 - [T-41-rate-limits.md](T-41-rate-limits.md): T-41: rate-limit and abuse audit across all routes
 - [T-42-legal.md](T-42-legal.md): T-42: legal and licence pages (drafts for Mike's lawyer)
 - [T-43-onboarding.md](T-43-onboarding.md): T-43: onboarding and first-run polish
+- [T-44-launch-readiness.md](T-44-launch-readiness.md): T-44: launch readiness (deploy config + Mike's checklist)
 - [T-45-steam-desktop.md](T-45-steam-desktop.md): T-45: Steam-ready desktop exports (upload off until Mike's keys)
+- [T-46-m5-e2e.md](T-46-m5-e2e.md): T-46: M5 end to end (dry, no spend)
 - [T-47-real-workers.md](T-47-real-workers.md): T-47: real AI workers build the game inside a party
 - [T-48-usage-not-budget.md](T-48-usage-not-budget.md): T-48: show usage, not budget (no money talk to players)
 - [T-49-docs-rule.md](T-49-docs-rule.md): T-49: make "document everything" a repo rule
@@ -106,18 +111,27 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [T-52-asset-catalog.md](T-52-asset-catalog.md): T-52: free asset catalog + search and import tools (library first, no keys)
 - [T-52b-licence-enforcement.md](T-52b-licence-enforcement.md): T-52b: licence enforcement at publish and remix + bring your own assets
 - [T-52c-library-models-publish.md](T-52c-library-models-publish.md): T-52c: library models pass the publish licence check
+- [T-53-role-profiles.md](T-53-role-profiles.md): T-53: specialist role profiles, kept only if they win an A/B
 - [T-54-worker-eval.md](T-54-worker-eval.md): T-54: worker eval suite (measure before spending)
 - [T-54b-worker-eyes.md](T-54b-worker-eyes.md): T-54b: give the worker eyes, repair instead of restart, kit cards
 - [T-54c.md](T-54c.md): T-54c: "code decides" reviewer, calibrated on eval data
 - [T-54d-playtest-player-lookup.md](T-54d-playtest-player-lookup.md): T-54d: the playtest gate finds a late-spawning player, never its container
 - [T-54e-infra-error-demo-evidence.md](T-54e-infra-error-demo-evidence.md): T-54e: real workers pass their self-check (infra_error, shared engine config, demos as evidence)
+- [T-55-persona-playtests.md](T-55-persona-playtests.md): T-55: persona playtest agents
 - [T-90-sunday-handoff.md](T-90-sunday-handoff.md): T-90: write the Sunday resume handoff (docs only, S)
+- [T-91-reliability-research.md](T-91-reliability-research.md): T-91: research how AI game agents get reliable results (docs only, S)
 - [T-92-wrong-change-eval.md](T-92-wrong-change-eval.md): T-92: a wrong-change eval set and a $0 gates replay (M)
 - [T-93-gates-replay.md](T-93-gates-replay.md): T-93: $0 gate replay on stored eval attempts (S to M)
 - [T-94-party-runs.md](T-94-party-runs.md): T-94: ten varied live party runs, idea to a live game
 - [T-95-gates-catch-wrong.md](T-95-gates-catch-wrong.md): T-95: make the gates catch wrong changes (M)
 - [T-96-real-role-models.md](T-96-real-role-models.md): T-96: real role models in the party runs (M)
+- [T-97-ci-flakes.md](T-97-ci-flakes.md): T-97: fix the root causes of flaky CI tests (M)
 - [UI-1-design-system.md](UI-1-design-system.md): UI-1: design system + Party Room shell
 - [UI-2-lobby-chat.md](UI-2-lobby-chat.md): UI-2: invite, lobby, buddy chat
+- [UI-3-board-style-vote.md](UI-3-board-style-vote.md): UI-3: Board + style vote (hidden, timed votes)
 - [UI-4-plan-build-lanes.md](UI-4-plan-build-lanes.md): UI-4: plan approval + build lanes
+- [UI-5-play-world.md](UI-5-play-world.md): UI-5: play, feedback, live world
 - [UI-6-landing-gallery.md](UI-6-landing-gallery.md): UI-6: landing, gallery, remix pages, admin restyle
+- [UI-7-ux-journey.md](UI-7-ux-journey.md): UI-7: UX end to end re-record + journey video
+- [UI-8-asset-browser.md](UI-8-asset-browser.md): UI-8: "pick a character, then change it": asset browser + real style frames
+- [UI-9-ux-backlog-fixes.md](UI-9-ux-backlog-fixes.md): UI-9: fix the UX backlog's high and medium rows

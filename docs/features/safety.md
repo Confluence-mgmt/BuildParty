@@ -15,6 +15,12 @@ admin queue at `/admin` hides, restores, unpublishes and bans.
   text and vision checks, fails closed), `classifier.ts`, `extract.ts`,
   `levels.ts`, `store.ts` (reports, hash-chained audit log), `safety.ts`
   (routes at `/safety`).
+- Files that are exact copies of our own kits and vendored templates
+  (`KNOWN_ROOTS` in `extract.ts`: `games/_kits`, `games/_roblox`,
+  `games/_shared`, `vendor`) are skipped by the text and image checks; only
+  what a party changed or added goes to the model. The Roblox kits joined
+  the list in T-46: before that no Roblox game could be published (debug
+  log D-010).
 - Decisions: [0031](../decisions/0031-publish-safety.md),
   [0031b](../decisions/0031b-gallery-access.md).
 

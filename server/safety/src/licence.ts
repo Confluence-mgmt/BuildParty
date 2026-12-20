@@ -55,7 +55,7 @@ export const MODEL_EXT = /\.(glb|gltf)$/i;
 export interface LicenceOptions {
   /** Upload and refusal records by sha256 (default: the process ledger, see ledger.ts). */
   ledger?: LicenceLedger;
-  /** Hashes of our own kit files (skipped); default every file under games/_kits, games/_shared, vendor. */
+  /** Hashes of our own kit files (skipped); default every file under games/_kits, games/_roblox, games/_shared, vendor. */
   known?: Set<string>;
 }
 

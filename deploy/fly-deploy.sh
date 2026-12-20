@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# Deploy step of .github/workflows/deploy-app.yml (T-17).
+# Deploy step of .github/workflows/deploy-app.yml (T-17) and staging-smoke.yml (T-44).
 # Without FLY_API_TOKEN it prints a notice and exits 0: deploying is optional
 # and must never block anything. With the token it creates the Fly app and its
 # volume on the first run (needs an org-scoped token; with an app deploy token,
 # create them once by hand, see docs/deploy.md), then deploys.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-CONFIG=deploy/fly.toml
+# T-44: BP_FLY_CONFIG picks the environment: deploy/fly.toml (production,
+# the default) or deploy/fly.staging.toml.
+CONFIG=${BP_FLY_CONFIG:-deploy/fly.toml}
 APP=$(awk -F'"' '/^app *=/ {print $2; exit}' "$CONFIG")
 REGION=$(awk -F'"' '/^primary_region *=/ {print $2; exit}' "$CONFIG")
 VOLUME=$(awk -F'"' '/^ *source *=/ {print $2; exit}' "$CONFIG")
