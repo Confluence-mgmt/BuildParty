@@ -41,6 +41,12 @@ badges and live status lines.
   host Reveal now) and `StyleVote.tsx` (three large style cards, "Describe
   your own" link, crowned reveal). Reveal dots animate in seat colours; reduced
   motion turns the animation off.
+- UI-10: the style reveal reads "<look> wins!". When time ran out (or the host
+  revealed early) it names who didn't vote: "(Mike didn't vote, so they took
+  the recommended look.)", from the answer's optional `defaulted` member ids
+  (additive protocol field, filled by the Producer's `RealizeSession` and the
+  mock). A host lock adds "(The host locked it in.)"; an older server that
+  sends no names gets no aside, never the old "anyone who didn't vote" line.
 - Decision: [0061c](../decisions/0061c-hidden-votes.md).
 
 ## How to test it

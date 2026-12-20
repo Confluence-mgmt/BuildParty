@@ -30,6 +30,12 @@ UI-9: a lane nobody claimed reads **Open lane** (a "+" seat, no colour) on
 the plan with a **Claim** button (`claim-lane`), and on the build board as
 "Open lane: the Director's worker builds it", instead of "Director's buddy".
 
+UI-10: once the game is built (`session.stage` `built`) and every lane is in
+Ready, the build view folds to one line, "3 of 3 lanes ready", with **Show
+lanes** (`build-lanes-toggle`, `aria-expanded`) to open the full board again.
+The game is the Stage by then, so a phone reaches the save points without
+scrolling past three lane columns. A lane still not Ready keeps the board open.
+
 ## How it works
 
 - Protocol (additive, version 3 kept): `Party.ready` (ids that tapped I'm in),

@@ -2458,6 +2458,18 @@ Agent state outside the Board (not saved; rebuilt by the server)
               "minimum": 0,
               "maximum": 9007199254740991
             }
+          },
+          "defaulted": {
+            "description": "UI-10: who didn't vote in time and took the recommended answer, for the reveal",
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9_-]+$",
+              "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
+            }
           }
         },
         "required": [
@@ -5836,6 +5848,18 @@ Server to client
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
+                    }
+                  },
+                  "defaulted": {
+                    "description": "UI-10: who didn't vote in time and took the recommended answer, for the reveal",
+                    "maxItems": 6,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64,
+                      "pattern": "^[A-Za-z0-9_-]+$",
+                      "description": "Stable id: letters, digits, - and _ (1 to 64 chars)"
                     }
                   }
                 },

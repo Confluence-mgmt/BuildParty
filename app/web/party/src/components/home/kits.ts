@@ -20,3 +20,6 @@ export const KIT_CHIPS: KitChip[] = [
 ];
 
 export const kitLabel = (id: string | undefined) => KIT_CHIPS.find((k) => k.id === id)?.label;
+
+/** UI-10: the kit's thumbnail, the fallback cover for a game that has none yet. */
+export const kitThumb = (id: string | undefined) => KIT_CHIPS.find((k) => k.id === id)?.thumb;

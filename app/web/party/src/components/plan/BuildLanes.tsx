@@ -51,16 +51,38 @@ export function BuildLanes({ board, session }: { board: BoardState; session?: Se
   const id = useId();
   const [open, setOpen] = useState<string>();
   const [tab, setTab] = useState<"lanes" | "preview">("lanes");
+  const [unfolded, setUnfolded] = useState(false);
   const lanes = laneViews(board);
   if (!lanes.length) return null;
   const opened = lanes.find((l) => l.id === open);
   const ready = lanes.filter((l) => l.column === "ready").length;
-  return (
-    <section className={`section build-view show-${tab}`} aria-labelledby={id} data-testid="build-lanes">
-      <h2 id={id}>Building</h2>
+  // UI-10: once the game is built and every lane is Ready, the lanes fold to one line (the game is the Stage now).
+  const done = session?.stage === "built" && ready === lanes.length;
+  const head = (
+    <div className="build-fold-row">
       <p className="hint build-count" aria-live="polite">
         {ready} of {lanes.length} lanes ready
       </p>
+      {done && (
+        <button type="button" className="link build-fold" aria-expanded={unfolded} data-testid="build-lanes-toggle" onClick={() => setUnfolded(!unfolded)}>
+          {unfolded ? "Hide lanes" : "Show lanes"}
+        </button>
+      )}
+    </div>
+  );
+  if (done && !unfolded)
+    return (
+      <section className="section build-view is-folded" aria-labelledby={id} data-testid="build-lanes">
+        <h2 id={id} className="visually-hidden">
+          Built
+        </h2>
+        {head}
+      </section>
+    );
+  return (
+    <section className={`section build-view show-${tab}`} aria-labelledby={id} data-testid="build-lanes">
+      <h2 id={id}>{done ? "Built" : "Building"}</h2>
+      {head}
       <div className="build-tabs" role="tablist" aria-label="Build view">
         <button type="button" role="tab" aria-selected={tab === "lanes"} data-testid="build-tab-lanes" onClick={() => setTab("lanes")}>
           Lanes
