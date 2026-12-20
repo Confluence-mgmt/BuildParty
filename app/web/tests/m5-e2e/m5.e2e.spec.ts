@@ -257,12 +257,13 @@ async function realize(people: Person[], pick: Record<string, RegExp>): Promise<
   for (let i = 0; i < 16; i++) {
     const vote = host.page.getByRole("region", { name: REALIZE_VOTE });
     const approve = host.page.getByRole("region", { name: /Lock in the plan/ });
-    await expect(vote.or(approve)).toBeVisible({ timeout: 60_000 });
+    await expect(vote.or(approve).first()).toBeVisible({ timeout: 60_000 });
     if (await approve.isVisible()) return seen;
     const question = (await vote.locator(".question").innerText()).trim();
     for (const p of people) {
       const v = p.page.getByRole("region", { name: REALIZE_VOTE }).filter({ has: p.page.locator(".question", { hasText: question }) });
-      if (!(await v.waitFor({ timeout: 15_000 }).then(() => true, () => false))) continue;
+      // Every friend votes on every question: a page that never shows it fails here, not as a timeout later.
+      await v.waitFor({ timeout: 15_000 });
       let button = v.getByRole("button", { name: REALIZE_PICK_A });
       for (const [k, re] of Object.entries(pick)) {
         const b = v.getByRole("button", { name: re });
@@ -568,7 +569,7 @@ test("M5: a Godot group ships for desktop and Steam; backups, metrics, errors, l
     for (const c of report.checks.filter((x) => x.status === "skip")) expect(c.detail, `${c.id} skips only for a missing key or Mike-only setting`).toMatch(/\bkeys?\b|\bno [A-Z][A-Z0-9_]{2,}/);
     expect(report.ok).toBe(true);
     expect(r.code, r.out).toBe(0);
-    test.info().annotations.push({ type: "preflight", description: report.checks.map((c) => `${c.id}:${c.status}`).join(" ") });
+    results.push({ step: "ops preflight checks", status: "passed", detail: report.checks.map((c) => `${c.id}:${c.status}`).join(" ") });
   });
 
   writeFileSync(join(OUT, "zips.json"), JSON.stringify(zips, null, 2));

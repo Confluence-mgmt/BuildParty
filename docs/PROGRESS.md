@@ -2712,6 +2712,10 @@ Screenshots: [lobby on a phone](screenshots/T-46/02-lobby-ana-phone.png), [game 
 - The spec's `get()` retries a fetch once: `spawnSync` steps block the
   runner's event loop, so a kept-alive socket the server closed meanwhile
   fails on reuse ("other side closed").
+- Review note (not done): `kitHashes()` walks `games/_kits`, `games/_roblox`,
+  `games/_shared` and `vendor` on disk, not `git ls-files`, so build output
+  left in a kit folder would also count as known. Low risk (the image ships
+  only tracked files); worth tightening if a kit ever writes into its folder.
 
 <!-- docs/progress/T-47.md -->
 
