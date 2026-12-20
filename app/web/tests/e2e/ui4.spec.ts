@@ -121,6 +121,11 @@ test("three people tap I'm in, the host locks it in, and the lanes move through 
     step += 1;
     await expect(h.page.getByTestId("build-lanes")).toBeVisible();
     await h.page.waitForTimeout(150);
+    // UI-10: once the game is built with every lane Ready the lanes fold to one line; open them to read the last column.
+    if ((await lanes.locator('[data-testid="build-lanes-toggle"][aria-expanded="false"]').count()) > 0) {
+      await expect(lanes).toContainText(`${lanesOnBoard.length} of ${lanesOnBoard.length} lanes ready`);
+      await lanes.getByTestId("build-lanes-toggle").click();
+    }
     await record();
     if (step === 2) {
       // A mixed board: one lane testing, one building (desktop: lanes left, preview right at 40%).
@@ -146,7 +151,9 @@ test("three people tap I'm in, the host locks it in, and the lanes move through 
   await shot(h.page, "changes-host-desktop-1440", false);
   await sheet.getByRole("button", { name: "Close" }).click();
 
-  // --- phones: the preview is a tab
+  // --- phones: the preview is a tab (UI-10: the built lanes are folded on the phone too; open them first)
+  await expect(tia.getByTestId("build-lanes")).toHaveClass(/is-folded/);
+  await tia.getByTestId("build-lanes-toggle").click();
   await tia.getByTestId("build-tab-preview").click();
   await expect(tia.getByTestId("build-preview")).toBeVisible();
   await expect(tia.getByTestId("build-board")).toBeHidden();
