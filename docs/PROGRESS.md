@@ -3824,6 +3824,7 @@ the series unless a cause repeats (Mike's rule). Same columns as series 1.
 | Run | Scenario | Kit | Result | Product steps all passed | Min | Workers $ | Roles $ | Notes |
 |---|---|---|---|---|---|---|---|---|
 | 1 | s1 | platformer | **fail** | no | 27.4 | $0 | $0.35 | wrong kit: three platformer pitches (foggy swamp, lily pads, stomp bugs) became "Pond Dash at Dusk", a "sunset pond racer"; the live realize flow recommended the racing kit (not a hot-reload kit), so the build stopped before any worker ran. Same family as series 1 runs 5 and 8 (the genre lost between the friends words and the realize flow) |
+| 2 | s2 | arena | **fail** | no | 32.6 | $2.11 | $0.38 | Build and play worked: "Honey Hop" (kept meadow, swarm), first version in 8.0 min, all three moved and scored. "make the enemies slower" measured 85 -> 55 px/s, live in 7.1 min. "add a shield pickup that blocks one hit" hit the 12-min worker wall (plan task 4, a honey-jar meter, hit the same wall beside it on the same runner). Worker time, not the bar. Killed workers are not metered, so real spend is a little higher |
 
 ### Strict series 1 (live models, scenarios s1-s10)
 
