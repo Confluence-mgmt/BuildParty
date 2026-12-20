@@ -206,7 +206,12 @@ test("three friends: hello to an approved plan to a play link, then a playtest a
     expect(seen.at(-1), `${lane} ends Ready`).toBe("ready");
     expect(seen.length, `${lane} moved through the columns: ${seen.join(" > ")}`).toBeGreaterThan(1);
   }
-  await expect(ana.page.getByTestId("col-ready").getByTestId("lane-card")).toHaveCount(Object.keys(cols).length);
+  // UI-10: built with every lane Ready, the lanes fold to one line; Show lanes opens them again.
+  const n = Object.keys(cols).length;
+  await expect(ana.page.getByTestId("build-lanes")).toContainText(`${n} of ${n} lanes ready`);
+  await expect(ana.page.getByTestId("build-lanes").getByTestId("lane-card")).toHaveCount(0);
+  await ana.page.getByTestId("build-lanes-toggle").click();
+  await expect(ana.page.getByTestId("col-ready").getByTestId("lane-card")).toHaveCount(n);
   await shot(ana, "08a-lanes-ready");
   await tab(ben, "Board");
   await expect(ben.page.getByRole("img", { name: "build: pass" }).first()).toBeVisible();
