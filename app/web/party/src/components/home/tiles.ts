@@ -1,12 +1,13 @@
 import type { GameTileProps } from "../ui";
 import type { GameCard } from "../../net/gallery";
+import { kitThumb } from "./kits";
 
-/** A gallery card as a UI-1 GameTile: makers get one colour each, in the order the game credits them. */
+/** A gallery card as a UI-1 GameTile: makers get one colour each, in the order the game credits them; no cover yet means its kit's thumbnail (UI-10). */
 export function toTile(g: GameCard): GameTileProps {
   return {
     title: g.title,
     href: `/gallery/${encodeURIComponent(g.slug)}`,
-    cover: g.coverUrl,
+    cover: g.coverUrl ?? kitThumb(g.kit),
     makers: g.makers.map((name, i) => ({ name, seatIndex: i })),
     loved: g.loved,
     friendsPlayed: g.friendsPlayed,

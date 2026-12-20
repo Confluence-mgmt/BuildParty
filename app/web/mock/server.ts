@@ -326,7 +326,7 @@ export class MockPartyRoom extends Room {
   }
 
   /** UI-3 test hook: the Art Director's style vote (three frames, hidden votes), as the real Producer runs it. */
-  style?: { votes: Map<string, string>; deadline: number; answer?: { value: string; label: string; how: "votes" | "lock" | "timeout"; counts: Record<string, number> } };
+  style?: { votes: Map<string, string>; deadline: number; answer?: { value: string; label: string; how: "votes" | "lock" | "timeout"; counts: Record<string, number>; defaulted?: string[] } };
   static STYLES = [
     { id: "s1", label: "Glowing pixel caves, deep blues with bright fungus" },
     { id: "s2", label: "Soft ink sketches on cave paper, one green accent" },
@@ -381,7 +381,8 @@ export class MockPartyRoom extends Room {
   settleStyle(how: "votes" | "timeout") {
     const st = this.style;
     if (!st || st.answer) return;
-    for (const m of this.board.members) if (!st.votes.has(m.id) && how === "timeout") st.votes.set(m.id, "s1");
+    const defaulted = how === "timeout" ? this.board.members.filter((m) => !st.votes.has(m.id)).map((m) => m.id) : [];
+    for (const id of defaulted) st.votes.set(id, "s1");
     const counts: Record<string, number> = {};
     for (const val of st.votes.values()) counts[val] = (counts[val] ?? 0) + 1;
     const best = Math.max(0, ...Object.values(counts));
@@ -389,7 +390,7 @@ export class MockPartyRoom extends Room {
     const host = st.votes.get(this.hostMemberId);
     const value = tied.length === 1 ? tied[0]! : host && tied.includes(host) ? host : "s1";
     const label = MockPartyRoom.STYLES.find((o) => o.id === value)?.label ?? value;
-    st.answer = { value, label, how, counts };
+    st.answer = { value, label, how, counts, ...(defaulted.length ? { defaulted } : {}) };
     this.sendSession();
   }
 

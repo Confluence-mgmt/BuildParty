@@ -46,7 +46,7 @@ export type Settled = "votes" | "lock" | "timeout";
 /** Structured events for T-15 (and tests); members get plain lines through `say`. */
 export type RealizeEvent =
   | { type: "question"; step: string; text: string; options: { id: string; label: string }[]; recommended: string; deadline: number }
-  | { type: "answer"; step: string; value: string; label: string; how: Settled; counts: Record<string, number> }
+  | { type: "answer"; step: string; value: string; label: string; how: Settled; counts: Record<string, number>; defaulted?: string[] }
   | { type: "style-options"; options: { id: string; label: string }[] }
   | { type: "style-frames"; frames: { optionId: string; cardId: string; url: string }[] }
   | { type: "style-bible"; path: string; optionId: string }

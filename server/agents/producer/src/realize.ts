@@ -327,10 +327,10 @@ export class RealizeSession {
       hostId: st.party.hostId,
       leaderId: st.party.mode === "leader" ? st.party.leaderId : undefined,
     });
-    await this.settle(winner ?? def, timedOut && missing.length ? "timeout" : "votes", counts);
+    await this.settle(winner ?? def, timedOut && missing.length ? "timeout" : "votes", counts, missing);
   }
 
-  private async settle(b: Ballot, how: Settled, counts: Record<string, number>): Promise<void> {
+  private async settle(b: Ballot, how: Settled, counts: Record<string, number>, defaulted: string[] = []): Promise<void> {
     const open = this.open!;
     this.open = undefined;
     const step = open.question.step;
@@ -343,7 +343,7 @@ export class RealizeSession {
     }
     const r = await this.flow.answer(flowAnswer);
     if (r.redirect || r.retry) await this.flow.answer("ok"); // the flow refused it (named IP): take the default
-    this.emit({ type: "answer", step, value: b.value, label: b.label, how, counts });
+    this.emit({ type: "answer", step, value: b.value, label: b.label, how, counts, ...(defaulted.length ? { defaulted } : {}) });
     const why = how === "lock" ? "locked by the host" : how === "timeout" ? "time's up, the rest took the default" : "the group voted";
     this.sayAll(`Settled (${why}): ${b.label}.${r.note ? ` ${r.note}` : ""}`);
     await this.openQuestion();

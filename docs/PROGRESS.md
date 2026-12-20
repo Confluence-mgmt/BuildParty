@@ -4589,6 +4589,37 @@ feature pages [plan-and-build.md](features/plan-and-build.md),
   mark an unclaimed lane; `WorldToast`'s `playing` prop clears it on leaving
   the world.
 
+<!-- docs/progress/UI-10.md -->
+
+## UI-10: fix the UX backlog's three low rows
+
+### Done
+
+UI-10: rows 7 to 9 of [ux-backlog.md](ux-backlog.md), so every row of the
+backlog is now fixed. (7) Once the game is built and every lane is Ready, the
+build lanes fold to one "3 of 3 lanes ready" line with **Show lanes**, so a
+phone reaches the save points right under the playtest. (8) The style reveal
+reads "<look> wins!" and names who didn't vote ("Mike didn't vote, so they
+took the recommended look."), from a new optional `defaulted` list on the
+realize answer (additive protocol field; the Producer and the mock fill it);
+no names means no aside. (9) A tile with no cover shows its kit's thumbnail,
+and the landing's starter tiles do too, instead of a big letter on grey.
+Unit tests (`build`, `votes`, `onboarding`, Producer `scenarios`) and the UI-7
+journey check each fix; they fail on the UI before it. Before/after pairs in
+`docs/screenshots/UI-10/`. $0: no live runs. Task
+[UI-10](tasks/UI-10-ux-backlog-low-rows.md); feature pages
+[plan-and-build.md](features/plan-and-build.md),
+[board.md](features/board.md), [gallery.md](features/gallery.md).
+
+### Notes for later tasks
+
+- The backlog's last note ("Couldn't load your usage right now", seen only on
+  the mock server, which has no usage route) is not a row and was not changed.
+- `BuildLanes` folds only when `session.stage === "built"` and all lanes are
+  Ready; `build-lanes-toggle` opens it. `revealAside()` in
+  `components/board/StyleVote.tsx` builds the reveal's aside; `kitThumb()` in
+  `components/home/kits.ts` is the fallback cover.
+
 <!-- docs/progress/open-items.md -->
 
 ## M4: what needs Mike

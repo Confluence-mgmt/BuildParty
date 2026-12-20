@@ -134,6 +134,7 @@ describe("realize together scenarios", () => {
     const kit = s.events.find((e) => e.type === "answer" && e.step === "kit");
     assert.ok(kit && kit.type === "answer" && kit.how === "timeout");
     assert.equal(kit.counts[kit.value], kit.value === s.events.find((e) => e.type === "question")!.recommended ? 2 : 1);
+    assert.deepEqual(kit.defaulted, ["m1", "m3"], "UI-10: the answer names who didn't vote, for the reveal");
 
     assert.equal((await s.lock("m2", "a")).ok, false, "a friend cannot lock");
     assert.equal((await s.lock("m1", "ok")).ok, true);

@@ -1038,7 +1038,7 @@ export class PartyAgents implements BuddyGateway {
   private onRealizeEvent(e: RealizeEvent): void {
     switch (e.type) {
       case "answer":
-        this.answers.push({ step: e.step, label: e.label.slice(0, 280), how: e.how, value: e.value.slice(0, 200), counts: Object.fromEntries(Object.entries(e.counts).filter(([k]) => k.length <= 200).slice(0, 12)) });
+        this.answers.push({ step: e.step, label: e.label.slice(0, 280), how: e.how, value: e.value.slice(0, 200), counts: Object.fromEntries(Object.entries(e.counts).filter(([k]) => k.length <= 200).slice(0, 12)), ...(e.defaulted?.length ? { defaulted: e.defaulted.slice(0, 6) } : {}) });
         if (e.step === "artStyle") this.style = e.label;
         break;
       case "style-options":

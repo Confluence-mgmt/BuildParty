@@ -135,3 +135,4 @@ or `ci` and `docs` fail. `make docs-fix` sorts it and adds missing lines.
 - [UI-7-ux-journey.md](UI-7-ux-journey.md): UI-7: UX end to end re-record + journey video
 - [UI-8-asset-browser.md](UI-8-asset-browser.md): UI-8: "pick a character, then change it": asset browser + real style frames
 - [UI-9-ux-backlog-fixes.md](UI-9-ux-backlog-fixes.md): UI-9: fix the UX backlog's high and medium rows
+- [UI-10-ux-backlog-low-rows.md](UI-10-ux-backlog-low-rows.md): UI-10: fix the UX backlog's three low rows
