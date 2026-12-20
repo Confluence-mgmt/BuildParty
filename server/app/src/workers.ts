@@ -22,6 +22,7 @@ import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { HarnessCall, HarnessOutcome, HarnessRunner } from "../../agents/producer/src/adapter.ts";
 import { meteredRunner } from "../../budget/src/registry.ts";
+import { contTree, FriendsFirst } from "./friend-first.ts";
 import { workerEnv } from "./worker-env.ts";
 
 const REPO_ROOT_DIR = resolve(fileURLToPath(new URL("../../..", import.meta.url)));
@@ -78,6 +79,8 @@ export interface RealRunnerOptions {
   log?: (line: string) => void;
   /** Wall-clock limit for one task's worker child (default WORKER_WALL_MS); past it the child's process group is killed. */
   wallMs?: number;
+  /** T-98: pause this party's plan-task workers while a friend's change runs (default on for the child runner). */
+  friendsFirst?: boolean;
 }
 
 /** A task's worker child may run this long before it is killed (a hung worker must never hold the merge queue). */
@@ -109,7 +112,7 @@ export function partyAttemptsDir(root: string, partyId: string): string {
 export function realHarnessRunner(o: RealRunnerOptions): HarnessRunner {
   const workRoot = resolve(o.workRoot ?? join(process.env.BP_WORK_ROOT || "/tmp", "bp-workers"), o.partyId);
   const attemptsDir = partyAttemptsDir(o.attemptsRoot, o.partyId);
-  const exec = o.exec ?? childExec(o.log, process.env, o.wallMs);
+  const exec = o.exec ?? childExec(o.log, process.env, o.wallMs, o.friendsFirst === false ? undefined : new FriendsFirst(undefined, o.log));
   const log = o.log ?? (() => undefined);
   return meteredRunner(async (call) => {
     mkdirSync(workRoot, { recursive: true });
@@ -130,7 +133,7 @@ export function pausedRunner(log?: (line: string) => void): HarnessRunner {
 }
 
 /** Runs src/worker-main.ts as a child with `workerEnv`, the task on stdin, the HarnessResult JSON on stdout. */
-export function childExec(log?: (line: string) => void, env: NodeJS.ProcessEnv = process.env, wallMs = WORKER_WALL_MS): (t: RealTask) => Promise<HarnessOutcome> {
+export function childExec(log?: (line: string) => void, env: NodeJS.ProcessEnv = process.env, wallMs = WORKER_WALL_MS, friendsFirst?: FriendsFirst): (t: RealTask) => Promise<HarnessOutcome> {
   return (t) =>
     runChild(process.execPath, ["--import", "tsx", join(REPO_ROOT_DIR, "server/app/src/worker-main.ts")], {
       cwd: join(REPO_ROOT_DIR, "server/app"),
@@ -138,7 +141,13 @@ export function childExec(log?: (line: string) => void, env: NodeJS.ProcessEnv =
       input: JSON.stringify(t),
       wallMs,
       ...(log ? { log } : {}),
+      ...(friendsFirst ? { priority: { q: friendsFirst, friend: isFriendTask(t.call.taskId) } } : {}),
     });
+}
+
+/** A friend's own change (a call-out, request or follow-up: ids "t-..."), not one of the plan's tasks ("P-..."). */
+export function isFriendTask(taskId: string): boolean {
+  return taskId.startsWith("t-");
 }
 
 /**
@@ -146,31 +155,54 @@ export function childExec(log?: (line: string) => void, env: NodeJS.ProcessEnv =
  * parses its stdout as the outcome. Exit 3 is a refusal; past `wallMs` the whole
  * group is killed and the outcome says the worker ran out of time.
  */
-export function runChild(cmd: string, args: string[], o: { cwd: string; env: NodeJS.ProcessEnv; input: string; wallMs: number; log?: (line: string) => void }): Promise<HarnessOutcome> {
+export function runChild(cmd: string, args: string[], o: { cwd: string; env: NodeJS.ProcessEnv; input: string; wallMs: number; log?: (line: string) => void; priority?: { q: FriendsFirst; friend: boolean } }): Promise<HarnessOutcome> {
   return new Promise((res) => {
     const p = spawn(cmd, args, { cwd: o.cwd, env: o.env, stdio: ["pipe", "pipe", "pipe"], detached: true });
     let stdout = "";
     let stderr = "";
     let timedOut = false;
-    const timer = setTimeout(() => {
+    const kill = () => {
       timedOut = true;
+      if (p.pid && o.priority) contTree(p.pid); // a stopped tree must run to die cleanly
       try {
         if (p.pid) process.kill(-p.pid, "SIGKILL");
       } catch {
         p.kill("SIGKILL");
       }
-    }, o.wallMs);
+    };
+    // T-98: the wall clock stops while a plan worker is paused for a friend's change.
+    let left = o.wallMs;
+    let since = Date.now();
+    let timer: NodeJS.Timeout | undefined = setTimeout(kill, left);
+    const clear = () => {
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+      if (p.pid) o.priority?.q.remove(p.pid);
+    };
+    if (p.pid && o.priority) {
+      o.priority.q.add(p.pid, o.priority.friend, {
+        paused: () => {
+          if (timer) clearTimeout(timer);
+          timer = undefined;
+          left -= Date.now() - since;
+        },
+        resumed: () => {
+          since = Date.now();
+          if (!timedOut) timer = setTimeout(kill, Math.max(0, left));
+        },
+      });
+    }
     p.stdout.on("data", (d) => (stdout += d));
     p.stderr.on("data", (d) => {
       stderr += d;
       for (const l of String(d).split("\n")) if (l.trim()) o.log?.(l);
     });
     p.on("error", (e) => {
-      clearTimeout(timer);
+      clear();
       res({ status: "error", error: `could not start the worker: ${e.message}` });
     });
     p.on("close", (code) => {
-      clearTimeout(timer);
+      clear();
       if (timedOut) {
         const why = `the worker ran out of time (${Math.round(o.wallMs / 60_000)} min)`;
         res({ status: "error", error: why, failureReport: why });

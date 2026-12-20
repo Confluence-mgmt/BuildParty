@@ -19,6 +19,12 @@ live.
   before", "doesn't change", "keeps its") while at least one other check
   remains: in a live run the reviewer refused a correct speed change over
   them. Limit: any check with those words goes, even one the friend asked for.
+  The prompt also says to check the plainest case of the ask (one jump
+  from the floor, the hero on flat ground) and never name a place, move or
+  mechanic the friend did not mention (T-98: T-96 platformer check run 2,
+  where "a wall-jump carries the hero higher up a chimney" got a correct
+  "make jumps much higher" refused three times). Prompt only, measured by
+  the T-98 re-runs.
 - Route `POST /parties/:id/callouts` (`server/app/src/callouts.ts`),
   screenshots members only with quotas (`server/app/src/shots.ts`).
 - Web: "Play here" overlay, call-out sheet, Call-outs panel.

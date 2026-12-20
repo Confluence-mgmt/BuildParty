@@ -4287,6 +4287,31 @@ restart and "a friend reached the dying build", never seen on CI), remix-e2e
 - If the phone tab failure comes back, its message now says what Gus's page
   showed; fix from that.
 
+<!-- docs/progress/T-98.md -->
+
+## T-98: friends' changes first, and call-out checks of the plain ask
+
+### Status
+
+[Task](tasks/T-98-friends-first.md). Feature pages:
+[ai-workers](features/ai-workers.md) ("Friends first") and
+[call-outs](features/call-outs.md).
+
+- Friends first: `server/app/src/friend-first.ts` (pause and resume of a
+  plan worker's process tree, wall clock stopped while paused), wired in
+  `runChild` / `childExec` / `realHarnessRunner`
+  (`server/app/src/workers.ts`). Tests: `server/app/tests/friends-first.test.ts`
+  (order of pause and resume, real process tree stopped and resumed, a
+  1.5 s pause does not count against a 1.8 s wall, a worker over its
+  running time is still killed).
+- Call-out prompt: plainest case of the ask, nothing the friend didn't say
+  (`server/agents/callout/src/model.ts`).
+
+### Live re-runs (s5, s7, s9; paid stop $285 overall)
+
+| Run | Scenario | Kit | Result | Product steps all passed | Min | Workers $ | Roles $ | Notes |
+|---|---|---|---|---|---|---|---|---|
+
 <!-- docs/progress/UI-1.md -->
 
 ## UI-1: design system + Party Room shell
