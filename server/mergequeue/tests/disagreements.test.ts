@@ -649,3 +649,23 @@ test("T-94: a friend's call-out that clashes with the plan's own task is redone 
     r.done();
   }
 });
+
+test("T-96: a call-out whose files a plan task changed elsewhere merges on top (three-way, gated again), no redo", async () => {
+  // Platformer check runs 3 and 7: a plan task changed the level file live, the friend's change touched other
+  // lines of it, and the queue sent the change back for a whole new worker run (5-8 min). Separate lines merge.
+  const r = rig({ party: leader("cy") });
+  try {
+    assert.equal((await r.first()).status, "merged");
+    const hearts = PLAYER.replace("HEARTS := 3", "HEARTS := 5");
+    const before = r.gates.runs.length;
+    const out = await r.q.enqueue(change(r.v0, "v0", "t-co_hearts", "callouts", { "scripts/player.gd": hearts }, { ownerId: "ben", title: "More hearts", kind: "callout" }));
+    assert.equal(out.status, "merged", JSON.stringify(out));
+    const now = read(r.live, "scripts/player.gd");
+    assert.match(now, /SPEED := 260/, "the plan's change stays live");
+    assert.match(now, /HEARTS := 5/, "the friend's change is live on top");
+    assert.ok(r.gates.runs.length > before, "the merged version went through the gates");
+    assert.deepEqual(r.asked, [], "no owner was asked");
+  } finally {
+    r.done();
+  }
+});

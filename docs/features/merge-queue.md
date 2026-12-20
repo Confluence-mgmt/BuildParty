@@ -18,6 +18,16 @@ then the leader or a vote decides.
    merges again during it can still fail that rerun). Only two people's asks
    go to the owners. Test:
    `server/mergequeue/tests/disagreements.test.ts` ("T-94: ...").
+   **T-96:** first the queue tries a line-based three-way merge
+   (`merge3`) of every moved file; when the two changes touch separate
+   lines it merges the friend's change on top (log line "merged on top
+   of ...") and gates the result with the queue's own re-check (the
+   engine parses what changed, as for any rebased batch); only overlapping
+   lines, binary files, or files both sides created or deleted are redone.
+   Measured cause: platformer check runs 3 and 7, where a plan task had
+   changed the level file and each redo cost a whole new worker run
+   (5-8 min) that outlasted the friend's wait. Test: "T-96: a call-out
+   whose files a plan task changed elsewhere merges on top".
 1. **Clean merge.** If the two changes touch the same file in separate
    places, the Director merges them and nobody is asked.
 2. **Pause.** Otherwise the waiting change stops, and so does any later

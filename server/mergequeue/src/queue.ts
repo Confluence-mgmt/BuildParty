@@ -24,6 +24,7 @@ import { dirname, join } from "node:path";
 import { createWorkerCopy, listFiles, treeHash } from "../../harness/src/workspace.ts";
 import type { GateName, GateReport } from "../../harness/src/types.ts";
 import { classify } from "../../livereload/src/classify.ts";
+import { merge3 } from "./merge3.ts";
 import { diffGames } from "../../livereload/src/diff.ts";
 import type { Change, ConflictCase, FileMap, ItemState, MergeQueueOptions, Outcome, Parked, QueueItemView, QueueView } from "./types.ts";
 
@@ -511,6 +512,23 @@ export class MergeQueue {
     return out;
   }
 
+  /** The change's files with every moved text file three-way merged onto live; undefined on any overlap. */
+  private mergeOnTop(c: Change, moved: string[]): FileMap | undefined {
+    const text = (b: Buffer | null | undefined) => (b == null ? null : b.toString("utf8"));
+    const isText = (b: Buffer | null | undefined) => b == null || !b.subarray(0, 8000).includes(0);
+    const out: FileMap = new Map(c.files);
+    for (const f of moved) {
+      const base = c.base.get(f);
+      const live = readOrNull(join(this.o.liveDir, f));
+      const want = c.files.get(f);
+      if (base == null || live == null || want == null || !isText(base) || !isText(live) || !isText(want)) return undefined;
+      const m = merge3(text(base), text(live), text(want));
+      if (!m.ok) return undefined;
+      out.set(f, Buffer.from(m.text, "utf8"));
+    }
+    return out;
+  }
+
   /**
    * The files to merge for the head; undefined when it left the queue or a
    * Director case started (the item waits aside until it is decided).
@@ -542,7 +560,16 @@ export class MergeQueue {
         // T-94: a friend's call-out or request against the plan's own work (or the other way round) is no
         // disagreement between people: both are wanted, so the later one is redone on top. (Live party run
         // 10: "add a big coin" was parked after a timeout because a plan task had edited the same files.)
-        if (w.kind && w.kind !== c.kind) return rework(`${moved.join(", ")} changed live (by "${w.title}"); redo the change on ${newBase}`);
+        if (w.kind && w.kind !== c.kind) {
+          // T-96: when the two changes touch separate lines, merge them here (the candidate is gated again
+          // below) instead of a whole new worker run (platformer check runs 3 and 7: 5-8 min per redo).
+          const merged = this.mergeOnTop(c, moved);
+          if (merged) {
+            this.log(`${c.id}: merged on top of "${w.title}" (${moved.join(", ")}, separate lines)`);
+            return merged;
+          }
+          return rework(`${moved.join(", ")} changed live (by "${w.title}"); redo the change on ${newBase}`);
+        }
         movers.set(w.laneId, w);
         continue;
       }
