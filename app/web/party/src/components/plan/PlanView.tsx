@@ -69,15 +69,21 @@ export function PlanView({ board, me, session, send, usage }: { board: BoardStat
         {lanes.map((l) => (
           <li key={l.id} className="plan-lane" style={seatStyle(l.seatIndex)} data-testid="plan-lane" data-lane-id={l.id}>
             <span className="seat-avatar small" aria-hidden="true">
-              {initial(l.owner)}
+              {l.open ? "+" : initial(l.owner)}
             </span>
             <div className="plan-lane-text">
               <strong>{l.name}</strong>
               <span className="plan-lane-goal">{l.goal}</span>
               <span className="plan-lane-meta">
-                {l.owner} · {l.tasks.length} {l.tasks.length === 1 ? "task" : "tasks"}
+                {l.open ? "Open lane" : l.owner} · {l.tasks.length} {l.tasks.length === 1 ? "task" : "tasks"}
               </span>
             </div>
+            {/* UI-9: an open lane reads as open, with one tap to claim it (else the Director's worker builds it). */}
+            {l.open && me && (
+              <button type="button" className="secondary plan-lane-claim" data-testid="lane-claim" aria-label={`Claim ${l.name}`} onClick={() => send({ v, type: "claim-lane", laneId: l.id })}>
+                Claim
+              </button>
+            )}
           </li>
         ))}
       </ul>

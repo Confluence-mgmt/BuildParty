@@ -29,6 +29,8 @@ export interface WorldToastProps {
   board?: BoardState;
   /** Undo (UI-5): shown on a done update when the host can rewind to the save point before it. */
   onUndo?: () => void;
+  /** UI-9: whether the person is in the world; leaving it clears the toast (it would sit over the Stage's sheets). */
+  playing?: boolean;
 }
 
 /**
@@ -37,8 +39,13 @@ export interface WorldToastProps {
  * colour. A done update hides itself after 4 s; a failure stays until
  * dismissed.
  */
-export function WorldToast({ reload, board, onUndo }: WorldToastProps) {
+export function WorldToast({ reload, board, onUndo, playing }: WorldToastProps) {
   const [hidden, setHidden] = useState<number>();
+  const [wasPlaying, setWasPlaying] = useState(playing);
+  if (wasPlaying !== playing) {
+    setWasPlaying(playing);
+    if (wasPlaying && !playing && reload) setHidden(reload.id);
+  }
   useEffect(() => {
     if (!reload || reload.event !== "world.reloaded") return;
     const t = setTimeout(() => setHidden(reload.id), AUTO_HIDE_MS);

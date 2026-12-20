@@ -93,3 +93,6 @@
 @media (prefers-reduced-motion: reduce) {
   .play-hero, .fun-card, .world-toast-wrap .toast { animation: none !important; transition: none !important; }
 }
+/* UI-9: the host's way to the gallery, under the save points. */
+.publish-cta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s3); }
+.publish-cta .button { min-height: var(--tap); display: inline-flex; align-items: center; }

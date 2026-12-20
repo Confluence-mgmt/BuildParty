@@ -47,3 +47,5 @@
 .shell-play .shell-stage { min-height: 100dvh; }
 .play-hud { position: fixed; top: calc(var(--s2) + env(safe-area-inset-top, 0)); left: var(--s2); right: var(--s2); z-index: 20; display: flex; justify-content: space-between; pointer-events: none; }
 .play-hud button { pointer-events: auto; border-radius: var(--r-pill); min-height: var(--tap); }
+/* UI-9: the cookie notice (site footer) stays in the page flow, never under the full-bleed world. */
+body:has(.shell-play) .site-footer { display: none; }

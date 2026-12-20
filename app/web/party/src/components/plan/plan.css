@@ -57,3 +57,6 @@
 @media (prefers-reduced-motion: reduce) {
   .build-view *, .plan-view * { animation: none !important; transition: none !important; }
 }
+/* UI-9: an open lane's Claim button sits at the right of its plan card. */
+.plan-lane-text { flex: 1; }
+.plan-lane-claim { flex: none; align-self: center; }

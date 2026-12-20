@@ -110,6 +110,8 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
   const focusChat = () => (document.querySelector(".col-chat .composer input") as HTMLInputElement | null)?.focus();
   const onChat = layout === "desktop" ? focusChat : () => setTab("buddy");
   const early = board.party.phase === "lobby" || board.party.phase === "ideate";
+  // UI-9: while a Board vote is open the sticky "Talk to <buddy>" would sit over the cards being picked.
+  const voting = board.vote?.status === "open";
   const host = board.members.find((m) => m.id === board.party.hostId);
   const statusOf = (buddy: string) => board.status.find((s) => s.agent === buddy)?.text;
   const seats = (compact: boolean) =>
@@ -155,7 +157,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
       overlays={
         <>
           {sheet}
-          <WorldToast reload={view.reload} board={board} onUndo={undoTo ? () => play.askRewind(undoTo, "undo") : undefined} />
+          <WorldToast reload={view.reload} board={board} playing={!!play.playing} onUndo={undoTo ? () => play.askRewind(undoTo, "undo") : undefined} />
         </>
       }
       notices={<Notices view={view} onDismiss={onDismissNotice} onRetry={onRetry} />}
@@ -224,7 +226,7 @@ export function PartyScreen({ view, send, layout, inviteUrl, onDismissNotice, on
           }}
         />
       }
-      primaryAction={early ? { label: `Talk to ${buddyName}`, onClick: () => setTab("buddy") } : undefined}
+      primaryAction={early && !voting ? { label: `Talk to ${buddyName}`, onClick: () => setTab("buddy") } : undefined}
     />
       )}
     </PlayProvider>

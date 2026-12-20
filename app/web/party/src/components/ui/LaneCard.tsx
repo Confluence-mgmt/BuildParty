@@ -17,21 +17,23 @@ export interface LaneCardProps {
   /** Things changed so far; shows the ChangesChip. */
   changes?: number;
   onOpenChanges?: () => void;
+  /** UI-9: nobody claimed the lane; it shows as open, not as the Director's. */
+  open?: boolean;
 }
 
 /** UI-1: one build lane as a Kanban card (visual only; UI-4 renders T-47's lane state). */
-export function LaneCard({ title, owner, seatIndex, status, detail, progress, changes, onOpenChanges }: LaneCardProps) {
+export function LaneCard({ title, owner, seatIndex, status, detail, progress, changes, onOpenChanges, open }: LaneCardProps) {
   const pct = progress === undefined ? undefined : Math.round(Math.min(1, Math.max(0, progress)) * 100);
   return (
     <article className={`lane-card lane-${status}`} aria-label={title} style={seatStyle(seatIndex)}>
       <header>
         <span className="seat-avatar small" aria-hidden="true">
-          {initial(owner)}
+          {open ? "+" : initial(owner)}
         </span>
         <h3>{title}</h3>
         <span className={`lane-status lane-status-${status}`}>{STATUS[status]}</span>
       </header>
-      <p className="lane-owner">{owner}'s buddy</p>
+      <p className="lane-owner">{open ? "Open lane: the Director's worker builds it" : `${owner}'s buddy`}</p>
       {detail && <p className="lane-detail">{detail}</p>}
       {pct !== undefined && (
         <div className="lane-progress" role="progressbar" aria-label={`${title} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}>

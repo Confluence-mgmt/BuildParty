@@ -174,6 +174,8 @@ function HostControls({ board, me, send }: { board: BoardState; me: string; send
           )}
         </div>
       )}
+      {/* UI-9: in Play the game is built; "Start ideate" and "Plan approved" read like a way back that resets it. */}
+      {board.party.phase !== "play" && (
       <div className="row actions">
         {/* UI-2: in the lobby the host's button says what it means; alone, the "Play solo?" card above stands in for it. */}
         {!(lobbyStart && alone) && (
@@ -197,6 +199,7 @@ function HostControls({ board, me, send }: { board: BoardState; me: string; send
           </button>
         )}
       </div>
+      )}
       {needsApproval && <p className="hint">Approve the plan before building starts.</p>}
     </fieldset>
   );

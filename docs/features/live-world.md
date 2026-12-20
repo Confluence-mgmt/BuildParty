@@ -23,6 +23,10 @@ phone or desktop, while the game keeps changing under them.
   the screenshot and marker, big chips and "Say it your way"; T-21's capture
   and routing are unchanged.
 
+UI-9: leaving the world ("Back to party") clears its toast, so it can't sit
+over the Stage's sheets; while the world is full-bleed the site footer with
+the cookie notice is hidden (`shell.css`, `body:has(.shell-play)`).
+
 ## How it works
 
 - Netcode: Godot's built-in WebSocket multiplayer behind the `Net` autoload

@@ -255,6 +255,8 @@ test("UI-7 journey: landing to the gallery game page, three people, UX lint on e
   await card(ana.page, "Robot swarm").getByTestId("vote-up").tap();
   await card(raj.page, "Robot swarm").getByTestId("vote-up").click();
   await expect(mike.page.getByTestId("vote-bar")).toContainText("2 of 3 done");
+  // UI-9: while the vote is open the sticky "Talk to <buddy>" stays off Ana's phone (it covered the cards).
+  await expect(ana.page.locator(".shell-primary")).toHaveCount(0);
   await step("board-vote", "Board vote", "Picks stay hidden until the reveal: Mike sees \"2 of 3 done\" but not who picked what.", [mike, ana], '[data-testid="board-canvas"]');
   await mike.page.getByTestId("vote-reveal").click();
   for (const p of [mike, ana, raj]) await expect(p.page.getByTestId("vote-result")).toContainText("Robot swarm wins!");
@@ -278,6 +280,13 @@ test("UI-7 journey: landing to the gallery game page, three people, UX lint on e
   const plan = mike.page.getByTestId("plan-view");
   await expect(plan).toBeVisible();
   await expect(plan.getByTestId("lock-in")).toBeDisabled();
+  // UI-9: a lane nobody claimed reads "Open lane" with a Claim button, not "Director"; Raj claims Robots.
+  const robots = (p: Page) => p.getByTestId("plan-view").locator('[data-lane-id="robots-lane"]');
+  await expect(robots(mike.page)).toContainText("Open lane");
+  await expect(plan).not.toContainText("Director");
+  await robots(raj.page).getByTestId("lane-claim").click();
+  await expect(robots(mike.page)).toContainText("Raj · 1 task");
+  await expect(robots(mike.page).getByTestId("lane-claim")).toHaveCount(0);
   await ana.page.getByTestId("plan-view").getByTestId("im-in").tap();
   await expect(mike.page.getByRole("listitem", { name: "Ana is in" })).toBeVisible();
   await step("plan", "Plan ready-check", "The plan in plain words. Ana tapped \"I'm in\"; Lock it in waits for Raj.", [mike, ana], '[data-testid="plan-view"]');
@@ -290,6 +299,8 @@ test("UI-7 journey: landing to the gallery game page, three people, UX lint on e
   await expect(lanes).toBeVisible();
   for (let i = 0; i < 2; i++) await mike.page.request.post(`${MOCK}/mock/parties/${partyId}/build-step`);
   await expect(lanes.getByTestId("col-testing")).toContainText("Playtest bot passed ✓");
+  await expect(lanes.locator('[data-lane-id="ui"]')).toContainText("Open lane");
+  await expect(lanes).not.toContainText("Director's buddy");
   // On Raj's laptop (1280 px) each lane column is narrow: its title must still read as words, not one letter a line.
   const titles = await raj.page.getByTestId("build-lanes").getByTestId("lane-card").locator("h3").evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
   expect.soft(Math.min(...titles), "lane titles squeezed on a 1280 px laptop").toBeGreaterThan(60);
@@ -304,6 +315,10 @@ test("UI-7 journey: landing to the gallery game page, three people, UX lint on e
   await mike.page.request.post(`${MOCK}/mock/parties/${partyId}/play`);
   await expect(mike.page.getByTestId("play-stage").getByTestId("play-big")).toBeVisible();
   await expect(ana.page.getByTestId("play-big")).toBeVisible();
+  // UI-9: the host publishes from the party; friends don't see it. No phase buttons in Play.
+  await expect(mike.page.getByTestId("publish-game")).toHaveAttribute("href", "/me/publish?game=glow");
+  await expect(ana.page.getByTestId("publish-game")).toHaveCount(0);
+  await expect(mike.page.getByTestId("start-phase")).toHaveCount(0);
   await step("play-stage", "Game is the Stage", "Built: a big Play button, and save points underneath with who made each change.", [mike, ana], '[data-testid="play-stage"]');
   await mike.page.getByTestId("playtest-start").click();
   await expect(ana.page.getByTestId("play-big")).toHaveText(/Play version 3/);
@@ -338,9 +353,13 @@ test("UI-7 journey: landing to the gallery game page, three people, UX lint on e
   await fetch(`${MOCK}/mock/parties/${partyId}/reload`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ who: "Ana", task: "jumps higher" }) });
   await expect(mike.page.getByTestId("world-toast")).toContainText("Ana's buddy: jumps higher");
   await expect(ana.page.getByTestId("world-toast").getByRole("status")).toBeVisible();
+  // UI-9: the cookie notice (never dismissed in this run) stays off the world.
+  await expect(ana.page.locator(".site-footer")).toBeHidden();
   await step("world-toast", "Live world with a toast", "Everyone plays the live world. Ana's change lands without a reload; the toast says whose buddy made it.", [mike, ana]);
   await mike.page.getByRole("button", { name: "Back to party" }).click();
   await ana.page.getByRole("button", { name: "Back to party" }).click();
+  // UI-9: leaving the world clears its toast (it sat over the rewind sheet).
+  await expect(mike.page.getByTestId("world-toast")).toHaveCount(0);
 
   // 11. Rewind to a save point: the sheet names what gets undone.
   await mike.page.getByTestId("rewind-1").click();
@@ -355,7 +374,8 @@ test("UI-7 journey: landing to the gallery game page, three people, UX lint on e
   await step("rewound", "Back on v1", "Everyone is back on v1; the save points show where the game is now.", [mike, ana], '[data-testid="save-points"]');
 
   // 12. Publish: Mike picks the version, title and visibility.
-  await mike.page.goto("/me/publish?game=glow");
+  await mike.page.getByTestId("publish-game").click();
+  await expect(mike.page).toHaveURL(/\/me\/publish\?game=glow$/);
   await expect(mike.page.getByRole("heading", { name: "Publish a game" })).toBeVisible();
   const phonePublish = await person(browser, "Mike-phone", "phone");
   await phonePublish.page.goto("/me/publish?game=glow");
