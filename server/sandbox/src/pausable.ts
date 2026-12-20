@@ -10,8 +10,10 @@
  * Only on when BP_PAUSABLE=1 (the party sets it for its worker children);
  * everywhere else this is a plain setTimeout. A stop is known for sure by
  * the SIGCONT that ends it (a busy event loop is not a stop): the SIGCONT
- * handler adds the time since the last heartbeat (minus one beat, so a stop
- * is under-counted by at most BEAT_MS, never over-counted). Each timer keeps
+ * handler adds the time since the last heartbeat (minus one beat). A stop
+ * alone is under-counted by at most BEAT_MS; a stop that overlaps a blocked
+ * event loop also counts the blocked time (the timeout runs that much longer;
+ * the worker's outer wall still bounds it). Each timer keeps
  * a deadline in running time and, when it fires, re-arms for what is left.
  */
 import { performance } from "node:perf_hooks";

@@ -57,7 +57,8 @@ The real path, per task:
    adds the stopped time, so a busy event loop never counts; each timer
    keeps a deadline in running time; used by `server/harness/src/sandbox.ts`
    and `server/sandbox/src/run.ts`; a stop is under-counted by at most half
-   a second). A plan worker waits at most 10 minutes in
+   a second, but a stop that overlaps a blocked event loop also counts the
+   blocked time). A plan worker waits at most 10 minutes in
    all (`MAX_PAUSE_MS`), then runs beside friends' changes. One queue per
    party (`friendsFirstFor`), shared by every runner of the party, kept for
    the process's life; a worker leaves it on exit (its pid may be reused

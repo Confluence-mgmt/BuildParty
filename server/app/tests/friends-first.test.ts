@@ -99,3 +99,12 @@ test("friendsFirst: false gives a runner no queue; by default it gets the party'
   assert.equal(runnerQueue({ partyId: "p_off", friendsFirst: false }), undefined);
   assert.equal(runnerQueue({ partyId: "p_on" }), friendsFirstFor("p_on"));
 });
+
+test("worker children the party may pause get BP_PAUSABLE=1; others don't", { skip: process.platform !== "linux" }, async () => {
+  const print = ["-e", "process.stdout.write(JSON.stringify({ status: String(process.env.BP_PAUSABLE) }))"];
+  const env = { ...process.env, BP_PAUSABLE: undefined };
+  const on = await runChild("node", print, { cwd: "/tmp", env, input: "", wallMs: 5000, priority: { q: new FriendsFirst(), friend: false } });
+  const off = await runChild("node", print, { cwd: "/tmp", env, input: "", wallMs: 5000 });
+  assert.equal(on.status, "1");
+  assert.equal(off.status, "undefined");
+});
