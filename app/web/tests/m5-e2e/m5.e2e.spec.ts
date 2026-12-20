@@ -3,8 +3,9 @@
 // server as `npm start` (and the Docker image) wires it: server/app/src/boot.ts
 // with fake models, through server/app/tests/m5-e2e/server.ts (one test hook:
 // SIGUSR2 throws an injected error). Real Godot for the desktop exports.
-// The Roblox group runs on the real Roblox tools in the `roblox` CI job
-// (server/engines/roblox/m5-group.test.ts).
+// The Roblox group's lane tasks, gates and .rbxl run on the real Roblox tools
+// in the `roblox` CI job (server/engines/roblox/m5-group.test.ts); its party
+// steps (the realize pick, the gallery's engine, a remix) run here.
 //
 //   1. Onboarding: Ana, on a phone, goes from the landing page to her lobby in
 //      exactly 2 taps; Ben joins from the invite link on a desktop.
@@ -13,13 +14,16 @@
 //      offers desktop downloads; real Godot builds the Windows, Linux and
 //      macOS zips, which download; the published project's export zip is laid
 //      out for SteamPipe (dry) and the upload step skips without Steam keys.
+//   2b. Roblox group: Ben remixes Rooftop Relay with Cleo and they vote Roblox,
+//      then the obby kit, in realize: the plan is a Roblox plan with Roblox
+//      lanes. Ana publishes Sky Steps (a Roblox game); its gallery page says
+//      Roblox; Cleo's remix of it keeps Roblox and the obby kit without a vote.
 //   3. /metrics: refused without the token; with it, it shows this run.
 //   4. ErrorReporter: an injected crash (outside any request) reaches the mock Sentry, redacted.
 //   5. Legal pages and the licence page render.
 //   6. Rate limits: auth class 429 with Retry-After, 413, 411.
 //   7. Backup mid-session, stop, wipe, restore, start: the party continues.
-//   8. `ops preflight` (T-44): passes or skips only key-gated items; pending
-//      (an annotated skip, never a silent pass) until T-44 is on main.
+//   8. `ops preflight` (T-44, deploy/ops): passes or skips only key-gated items.
 // Videos, screenshots and results.json in test-results/m5-e2e/.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createServer, request as httpRequest, type Server } from "node:http";
@@ -48,7 +52,7 @@ const data = join(root, "data");
 const backups = join(root, "backups");
 const seedFile = join(root, "seed.json");
 const log: string[] = [];
-const results: { step: string; status: "passed" | "pending" | "failed"; detail?: string }[] = [];
+const results: { step: string; status: "passed" | "failed"; detail?: string }[] = [];
 let server: ChildProcess | undefined;
 
 // ------------------------------------------------------------------ mock Sentry
@@ -174,7 +178,7 @@ interface Person {
   passkey?: { cdp: CDPSession; id: string };
 }
 
-const ADDRESS: Record<string, string> = { Ana: "198.51.100.20", AnaDesk: "198.51.100.20", Ben: "203.0.113.30" };
+const ADDRESS: Record<string, string> = { Ana: "198.51.100.20", AnaDesk: "198.51.100.20", Ben: "203.0.113.30", Cleo: "203.0.113.41" };
 
 async function person(browser: Browser, name: string, phone: boolean, init?: (ctx: BrowserContext) => Promise<unknown>): Promise<Person> {
   const ctx = await browser.newContext({
@@ -238,10 +242,48 @@ async function get(url: string, init?: RequestInit): Promise<Response> {
   }
 }
 
+const REALIZE_VOTE = /^(Group vote|Pick a look)$/;
+const REALIZE_PICK_A = /^(Vote a|Pick style a): /;
+
+/**
+ * Every realize question until the plan waits to be locked in. Each friend
+ * votes the option a `pick` pattern names when the question has one (and that
+ * pick is marked seen), else option a (the M3/M4 e2es' way). Stops at the plan.
+ */
+async function realize(people: Person[], pick: Record<string, RegExp>): Promise<Record<string, boolean>> {
+  const host = people[0]!;
+  const seen = Object.fromEntries(Object.keys(pick).map((k) => [k, false]));
+  for (const p of people) await expect(p.page.getByTestId("phase-banner")).toContainText("Realize together", { timeout: 60_000 });
+  for (let i = 0; i < 16; i++) {
+    const vote = host.page.getByRole("region", { name: REALIZE_VOTE });
+    const approve = host.page.getByRole("region", { name: /Lock in the plan/ });
+    await expect(vote.or(approve).first()).toBeVisible({ timeout: 60_000 });
+    if (await approve.isVisible()) return seen;
+    const question = (await vote.locator(".question").innerText()).trim();
+    for (const p of people) {
+      const v = p.page.getByRole("region", { name: REALIZE_VOTE }).filter({ has: p.page.locator(".question", { hasText: question }) });
+      // Every friend votes on every question: a page that never shows it fails here, not as a timeout later.
+      await v.waitFor({ timeout: 15_000 });
+      let button = v.getByRole("button", { name: REALIZE_PICK_A });
+      for (const [k, re] of Object.entries(pick)) {
+        const b = v.getByRole("button", { name: re });
+        if (await b.count()) {
+          seen[k] = true;
+          button = b;
+        }
+      }
+      await button.click();
+    }
+    await expect(host.page.getByRole("region", { name: REALIZE_VOTE }).locator(".question").filter({ hasText: question })).toHaveCount(0, { timeout: 30_000 });
+  }
+  throw new Error("realize never reached the plan");
+}
+
 // ------------------------------------------------------------------ the run
 
 test("M5: a Godot group ships for desktop and Steam; backups, metrics, errors, legal, onboarding and limits hold in one session", async ({ browser }) => {
-  const seed = JSON.parse(readFileSync(seedFile, "utf8")) as { partyId: string; hostToken: string; slug: string };
+  type Seat = { partyId: string; hostToken: string; slug: string };
+  const seed = JSON.parse(readFileSync(seedFile, "utf8")) as Seat & { roblox: Seat };
   const ana = await person(browser, "Ana", true, async (ctx) =>
     // Every tap, kept across page loads in this tab (sessionStorage), so a flow that reloads cannot reset the count.
     ctx.addInitScript(() => {
@@ -276,10 +318,11 @@ test("M5: a Godot group ships for desktop and Steam; backups, metrics, errors, l
 
   const anaDesk = await person(browser, "AnaDesk", false, async (ctx) =>
     ctx.addInitScript(
-      ([partyId, hostToken]) => {
-        if (!localStorage.getItem(`buildparty.seat.${partyId}`)) localStorage.setItem(`buildparty.seat.${partyId}`, JSON.stringify({ name: "Ana", hostToken }));
+      (seats) => {
+        for (const [partyId, hostToken] of seats)
+          if (!localStorage.getItem(`buildparty.seat.${partyId}`)) localStorage.setItem(`buildparty.seat.${partyId}`, JSON.stringify({ name: "Ana", hostToken }));
       },
-      [seed.partyId, seed.hostToken],
+      [[seed.partyId, seed.hostToken], [seed.roblox.partyId, seed.roblox.hostToken]],
     ),
   );
   const version = "bp-v1";
@@ -354,6 +397,73 @@ test("M5: a Godot group ships for desktop and Steam; backups, metrics, errors, l
     const up = run("bash", [join(REPO, "tools/steam/upload.sh"), desk, "--preview"], REPO, { STEAM_APP_ID: "", STEAM_BUILDER_USER: "", STEAM_CONFIG_VDF: "" });
     expect(up.code, up.out).toBe(0);
     expect(up.out).toMatch(/SKIP/);
+  });
+
+  const cleo = await person(browser, "Cleo", false);
+  /** A party's remix game (the lobby banner's answer) and its plan.json on the server's data volume. */
+  const remixGame = async (partyPath: string) => (await (await get(`${BASE}/parties/${partyPath.split("/").pop()}/remix`)).json()).gameId as string;
+  const planOf = (gameId: string) => JSON.parse(readFileSync(join(data, "games", gameId, ".buildparty/plan.json"), "utf8")) as { engine?: string; kit?: { slug?: string } };
+
+  await step("Roblox group: two friends vote Roblox and the obby kit in realize; the gallery says Roblox; a remix keeps it", async () => {
+    // 1. Ben remixes Rooftop Relay (start fresh), Cleo joins, and the two pick Roblox in the realize vote.
+    await ben.page.goto(`${BASE}/remix/${seed.slug}?version=${version}`);
+    await ben.page.getByLabel("Your name").fill("Ben");
+    await ben.page.getByRole("button", { name: "Remix" }).click();
+    await expect(ben.page).toHaveURL(/\/party\/p_\w+$/);
+    const picked = new URL(ben.page.url()).pathname;
+    await ben.page.waitForFunction(() => Object.keys(localStorage).some((k) => k.startsWith("buildparty.seat.") && /hostToken/.test(localStorage.getItem(k) ?? "")));
+    const invite = await ben.page.getByLabel("Invite link").inputValue();
+    await cleo.page.goto(invite);
+    await cleo.page.getByLabel("Your name").fill("Cleo");
+    await cleo.page.getByRole("button", { name: "Join" }).click();
+    await expect(cleo.page).toHaveURL(new RegExp(`${picked}$`));
+    await ben.page.getByTestId("start-phase").click();
+    for (const p of [ben, cleo]) {
+      const base = p.page.getByRole("article", { name: "Remix: Rooftop Relay" });
+      await expect(base).toBeVisible({ timeout: 30_000 });
+      await base.getByRole("button", { name: /^Vote up / }).click();
+    }
+    const steps = await realize([ben, cleo], { Roblox: /^Vote [a-z]: Roblox: builds and tests here/, kit: /^Vote [a-z]: Roblox obby: / });
+    expect(steps.Roblox, "the target question offers Roblox").toBe(true);
+    expect(steps.kit, "the Roblox kit question follows it").toBe(true);
+    const pickedGame = await remixGame(picked);
+    expect(planOf(pickedGame)).toMatchObject({ engine: "roblox", kit: { slug: "obby" } });
+    const plan = ben.page.getByTestId("plan-view");
+    for (const lane of ["Gameplay", "World", "UI", "Data"]) await expect(plan, `the ${lane} lane`).toContainText(lane);
+    await shot(ben, "04b-roblox-plan");
+
+    // 2. Ana publishes Sky Steps (a Roblox game); its gallery page and the gallery list say Roblox.
+    await anaDesk.page.goto(BASE + "/me/publish");
+    const row = anaDesk.page.getByRole("listitem", { name: "Sky Steps" });
+    await row.getByRole("button", { name: "Publish" }).click();
+    await expect(anaDesk.page.getByLabel("Version")).toHaveValue(version);
+    await anaDesk.page.getByLabel(/^Public/).check();
+    await anaDesk.page.getByRole("button", { name: "Publish", exact: true }).click();
+    await anaDesk.page.getByRole("status").getByRole("link", { name: "Open the game page" }).click();
+    await expect(anaDesk.page).toHaveURL(new RegExp(`/gallery/${seed.roblox.slug}$`));
+    await expect(anaDesk.page.getByTestId("engine-tag")).toHaveText("Roblox");
+    await expect(anaDesk.page.getByText("Download project and .rbxl")).toBeVisible();
+    await shot(anaDesk, "04c-gallery-roblox");
+    const { games: cards } = (await (await get(`${BASE}/api/gallery?sort=new`)).json()) as { games: { slug: string; engine?: string }[] };
+    expect(cards.find((c) => c.slug === seed.roblox.slug)?.engine, "the gallery card's engine").toBe("roblox");
+    expect(cards.find((c) => c.slug === seed.slug)?.engine).toBe("godot");
+
+    // 3. Cleo remixes Sky Steps: realize keeps Roblox and the obby kit without asking.
+    await cleo.page.goto(`${BASE}/remix/${seed.roblox.slug}?version=${version}`);
+    await cleo.page.getByLabel("Your name").fill("Cleo");
+    await cleo.page.getByRole("button", { name: "Remix" }).click();
+    await expect(cleo.page).toHaveURL(/\/party\/p_\w+$/);
+    const kept = new URL(cleo.page.url()).pathname;
+    await cleo.page.getByTestId("start-phase").click();
+    const base = cleo.page.getByRole("article", { name: "Remix: Sky Steps" });
+    await expect(base).toBeVisible({ timeout: 30_000 });
+    await base.getByRole("button", { name: /^Vote up / }).click();
+    const asked = await realize([cleo], { target: /^Vote [a-z]: Roblox: builds and tests here/, kit: /^Vote [a-z]: Roblox obby: / });
+    expect(asked, "a remix of a Roblox game is never asked the target or the Roblox kit").toEqual({ target: false, kit: false });
+    await expect(cleo.page.getByRole("log", { name: /Chat with/ })).toContainText("Kept from the original game: Roblox", { timeout: 15_000 });
+    expect(planOf(await remixGame(kept))).toMatchObject({ engine: "roblox", kit: { slug: "obby" } });
+    await shot(cleo, "04d-remix-keeps-roblox");
+    await ben.page.goto(BASE + party);
   });
 
   await step("/metrics: refused without the token; with it, this run's parties, players and requests", async () => {
@@ -448,15 +558,10 @@ test("M5: a Godot group ships for desktop and Steam; backups, metrics, errors, l
     expect((await get(`${BASE}/gallery/${seed.slug}`)).status).toBe(200);
   });
 
-  await test.step("ops preflight: passes, or skips only the key-gated items", async () => {
-    // T-44's operator command (deploy/ops, the image's /app/deploy/ops). Pending, never passed, until it is on main.
+  await step("ops preflight: passes, or skips only the key-gated items", async () => {
+    // T-44's operator command (deploy/ops, the image's /app/deploy/ops), against this server with its own env.
     const ops = join(REPO, "deploy/ops");
-    if (!existsSync(ops)) {
-      expect(existsSync(join(REPO, "server/app/src/preflight.ts")), "preflight.ts exists but deploy/ops does not: point this step at T-44's entry point").toBe(false);
-      results.push({ step: "ops preflight", status: "pending", detail: "T-44 not on main yet" });
-      test.info().annotations.push({ type: "pending", description: "ops preflight: T-44 not on main yet" });
-      return;
-    }
+    expect(existsSync(ops), "T-44's deploy/ops").toBe(true);
     const r = run("sh", [ops, "preflight", "--base", BASE, "--json"], REPO);
     const report = JSON.parse(r.out.slice(r.out.indexOf("{"))) as { ok: boolean; checks: { id: string; status: string; detail: string }[] };
     writeFileSync(join(OUT, "preflight.json"), JSON.stringify(report, null, 2));
@@ -464,9 +569,9 @@ test("M5: a Godot group ships for desktop and Steam; backups, metrics, errors, l
     for (const c of report.checks.filter((x) => x.status === "skip")) expect(c.detail, `${c.id} skips only for a missing key or Mike-only setting`).toMatch(/\bkeys?\b|\bno [A-Z][A-Z0-9_]{2,}/);
     expect(report.ok).toBe(true);
     expect(r.code, r.out).toBe(0);
-    results.push({ step: "ops preflight", status: "passed", detail: report.checks.map((c) => `${c.id}:${c.status}`).join(" ") });
+    results.push({ step: "ops preflight checks", status: "passed", detail: report.checks.map((c) => `${c.id}:${c.status}`).join(" ") });
   });
 
   writeFileSync(join(OUT, "zips.json"), JSON.stringify(zips, null, 2));
-  for (const p of [ana, ben, anaDesk]) await p.ctx.close();
+  for (const p of [ana, ben, anaDesk, cleo]) await p.ctx.close();
 });

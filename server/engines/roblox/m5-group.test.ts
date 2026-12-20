@@ -8,8 +8,8 @@
 // Runs on the real tools only (BP_ENGINE_RUNTIME=roblox, the `roblox` CI job,
 // `make roblox-test`); elsewhere it skips. The lane changes are scripted (dry,
 // no model), as in the M3/M4 e2es. Picking Roblox in realize, the gallery's
-// engine label and remix keeping the engine need T-38 / T-37 on main; until
-// then they are listed as pending in docs/features/m5-e2e.md.
+// engine label and a remix keeping the engine run in the browser on the real
+// party server: app/web/tests/m5-e2e/m5.e2e.spec.ts (the `m5-e2e` job).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";

@@ -10,6 +10,7 @@ test (T-46) and runs in `ci` on every heavy change.
 | Part | Where | What it checks |
 |---|---|---|
 | Roblox group | `server/engines/roblox/m5-group.test.ts`, `roblox` CI job (`make roblox-test`) | A game from the obby kit (plan engine `roblox`); Ana's lane task (a new finish pad) and Ben's (a hazard on it) each run through the studio harness with T-37's Roblox gates (build = Selene, StyLua, luau-lsp, Lune specs, Rojo build; playtest skipped; code-evidence reviewer; merge) and merge; a jump out of reach stops at the build gate, is not merged, and the adapter's own check names the Lune specs; the `.rbxl` download opens in Lune's `roblox` library with both changes and without the refused one |
+| Roblox group in the party | `app/web/tests/m5-e2e/m5.e2e.spec.ts`, `m5-e2e` CI job | Ben remixes Rooftop Relay with Cleo; in realize both vote **Roblox** for the target, then the **obby** kit: the plan is a Roblox plan (`plan.json` engine `roblox`, kit `obby`; Gameplay, World, UI and Data lanes). Ana publishes Sky Steps (a game made from the obby kit): the game page's engine tag says Roblox, the download says "Download project and .rbxl", and `/api/gallery` lists it as `roblox` (Rooftop Relay as `godot`). Cleo remixes Sky Steps: realize never asks the target or the Roblox kit, her buddy says "Kept from the original game: Roblox", and the remix's plan is Roblox with the obby kit |
 | Godot group | `app/web/tests/m5-e2e/m5.e2e.spec.ts`, `m5-e2e` CI job (`make m5-e2e`) | The host saves her stuff (passkey) and publishes the platformer game; the game page shows "Desktop download"; logged out, the Windows, Linux and macOS zips build with real Godot and download; the published project's export zip goes through the desktop exporter to a dry SteamPipe layout (Preview, placeholder ids, the game's own name) and `upload.sh` says SKIP |
 | Onboarding | same | Landing to lobby in exactly 2 taps on a phone (counted across page loads, name left prefilled); a friend joins from the invite link |
 | Metrics | same | `/metrics` is 401 without `METRICS_TOKEN`; with it, 2 parties, 3 members, the desktop route's requests, uptime |
@@ -17,14 +18,14 @@ test (T-46) and runs in `ci` on every heavy change.
 | Legal | same | The six legal pages with the DRAFT note, `/legal/licenses` lists Godot |
 | Rate limits | same | One address flooding `POST /parties/:id/ticket` (auth class) gets 429 with `Retry-After`; a 4 MB `Content-Length` gets 413; a chunked write gets 411; the party's own friends are untouched |
 | Backup drill | same | `backup run` mid-session, server stopped, data dir deleted, `backup restore --at <that id>`, server started: both browsers reload into the same party, 2 seats filled, Ben's buddy answers him, the published game is back |
-| Preflight | same | `ops preflight` (T-44) passes, or skips only key-gated items. Until T-44 is on main the step is recorded as **pending** in `results.json` and as a test annotation, never as a pass; once T-44 lands it runs `deploy/ops preflight --base <server> --json`: no FAIL, and every SKIP names a missing key or Mike-only setting |
+| Preflight | same | `deploy/ops preflight --base <server> --json` (T-44) against this server with its own env: no FAIL, and every SKIP names a missing key or Mike-only setting (today: the R2 keys, `ADMIN_ACCOUNT_IDS`, `ANTHROPIC_API_KEY`) |
 
 Artifacts (CI artifact `m5-e2e`): a video per browser, screenshots,
-`results.json` (every step: passed, pending or failed; also in the job
+`results.json` (every step: passed or failed; also in the job
 summary), `metrics.txt`, `sentry-envelope.txt`, `app_build.vdf`,
 `server.log`. Screenshots of a run: [lobby on a phone](../screenshots/T-46/02-lobby-ana-phone.png),
 [game page with desktop downloads](../screenshots/T-46/04-game-page-desktop-downloads-anadesk-desktop.png),
-[the party after the restore](../screenshots/T-46/06-after-restore-ben-desktop.png).
+[the party after the restore](../screenshots/T-46/06-after-restore-ben-desktop.png), [a Roblox plan picked in realize](../screenshots/T-46/04b-roblox-plan-ben-desktop.png), [a Roblox game in the gallery](../screenshots/T-46/04c-gallery-roblox-anadesk-desktop.png), [a remix that kept Roblox](../screenshots/T-46/04d-remix-keeps-roblox-cleo-desktop.png).
 
 ## How it works
 
@@ -58,10 +59,15 @@ desktop exports); the Roblox group about 20 s.
 
 ## Limits
 
-- **Pending until their tasks land** (each turns into a real check then):
-  picking Roblox in realize and the gallery's engine label and remix
-  keeping the engine (T-38); `ops preflight` (T-44). The Roblox
-  group's lane changes are scripted, like the M3/M4 e2es' lane agent.
+- Nothing is pending: the T-38 and T-44 steps became real checks once
+  they merged. The Roblox group's lane changes are scripted, like the
+  M3/M4 e2es' lane agent, and its party steps stop at the plan, before lock-in
+  (the `m5-e2e` job has no Roblox tools; the build and `.rbxl` are the
+  `roblox` job's). Sky Steps' party build is a stand-in page, like
+  Rooftop Relay's.
+- Bugs this run found and fixed: D-009 (kit name in desktop and Steam
+  builds), D-010 (no Roblox game could be published), D-011 (a remix of a
+  Roblox game turned back into Godot); see the [debug log](../debug-log.md).
 - The Roblox checks allow an unisolated fallback, as T-35's and T-37's
   runtime tests do (CI runners have no unprivileged namespaces); where the
   jail exists they run in it (T-37 binds `tools/roblox` read-only).

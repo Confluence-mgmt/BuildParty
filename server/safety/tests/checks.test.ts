@@ -152,6 +152,31 @@ test("our real kit files are known: a fresh platformer kit game sends none of it
   assert.ok(r.checked.kitFiles > 10);
 });
 
+test("T-46: our Roblox kits are known too: a fresh obby kit game publishes and sends none of its text to the model", async () => {
+  const { readdirSync, readFileSync, statSync } = await import("node:fs");
+  const { join, relative } = await import("node:path");
+  const { REPO_ROOT } = await import("../src/policy.ts");
+  const root = join(REPO_ROOT, "games/_roblox/obby");
+  const files: Record<string, Buffer> = {};
+  const walk = (d: string) => {
+    for (const n of readdirSync(d)) {
+      const p = join(d, n);
+      if (statSync(p).isDirectory()) walk(p);
+      else files[relative(root, p)] = readFileSync(p);
+    }
+  };
+  walk(root);
+  // Before the fix the kit's own Luau went to the text check and passed its 80,000-character cap (debug log D-010).
+  const fake = new FakeSafetyClassifier([]);
+  const r = await createPublishChecks({ classifier: fake }).run(game(files));
+  assert.equal(r.pass, true, JSON.stringify(r.issues));
+  assert.equal(r.checked.kitFiles, Object.keys(files).length, "every kit file is known");
+  // A friend's own change is still read.
+  const mine = await createPublishChecks({ classifier: fake }).run(game({ ...files, "src/shared/Title.luau": Buffer.from('return "Sky Steps by the sky gang"\n') }));
+  assert.equal(mine.checked.kitFiles, Object.keys(files).length);
+  assert.ok(mine.checked.texts > r.checked.texts, "the new file's text is checked");
+});
+
 test("fail closed: a model error, no model, a skipped item, a refusal all block with a plain reason", async () => {
   const failing = new FakeSafetyClassifier();
   failing.failWith = "the safety model timed out";

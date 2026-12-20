@@ -2692,20 +2692,19 @@ T-45 (T-45 PR): M5 wave 3: Godot games build for the desktop and are laid out fo
 
 T-46 (T-46 PR): M5 wave 6: the M5 end-to-end test, dry ([task](tasks/T-46-m5-e2e.md), [decision 0046](decisions/0046-m5-e2e.md), [feature page](features/m5-e2e.md)). Roblox group (`server/engines/roblox/m5-group.test.ts`, in the `roblox` job): obby kit, two lane tasks through the harness with the Roblox gates and merged, a jump out of reach stopped at the build gate, the `.rbxl` read back with Lune. Godot group and pre-launch (`app/web/tests/m5-e2e/`, new CI job `m5-e2e` required by `ci`, `make m5-e2e`): passkey, publish, "Desktop download" on the game page, Windows/Linux/macOS zips built by real Godot and downloaded logged out, the published project's export laid out for SteamPipe (dry) with the upload skipped; 2-tap onboarding on a phone; `/metrics` with and without the token; an injected crash at a mock Sentry, redacted; legal and licence pages; rate-limit spot checks (429 + Retry-After, 413, 411); backup mid-session, wipe, restore, and the party continues. Video per browser, screenshots and `results.json` in the CI artifact. Bug found and fixed: desktop builds and the Steam `Desc` were named after the kit, not the game (debug log D-009).
 
-**M5 status:** every M5 piece on main passes this run. Pending (recorded as pending, never passed): picking Roblox in realize, the gallery's engine label and remix keeping the engine (T-38), and `ops preflight` (T-44). When those land, the T-46 follow-up turns each into a real step; then M5 is done and the next step for Mike is the [launch checklist](launch.md) (keys, a domain, lawyer review, then a guild alpha).
+T-46 follow-up (after T-38 and T-44 merged): the pending steps are real checks. In the browser on the real party server, two friends vote Roblox and the obby kit in realize and get a Roblox plan; a published Roblox game's gallery page and list say Roblox; a remix of it keeps Roblox and the kit without asking. `deploy/ops preflight --json` runs against the e2e server (no FAIL; SKIPs only for the R2 keys, `ADMIN_ACCOUNT_IDS`, `ANTHROPIC_API_KEY`). Two more bugs found and fixed: no Roblox game could be published (the safety check read the Roblox kit's own Luau and passed its text cap, D-010), and a remix of a Roblox game turned back into Godot (the Director rewrote its plan before realize read the engine, D-011; new `server/app/tests/remix-roblox.test.ts`).
 
-Screenshots: [lobby on a phone](screenshots/T-46/02-lobby-ana-phone.png), [game page with desktop downloads](screenshots/T-46/04-game-page-desktop-downloads-anadesk-desktop.png), [the party after the restore](screenshots/T-46/06-after-restore-ben-desktop.png).
+**M5 status: done.** Every M5 step passes in this run, nothing pending ([launch checklist](launch.md) is the next step for Mike: keys, a domain, lawyer review, then a guild alpha).
+
+Screenshots: [lobby on a phone](screenshots/T-46/02-lobby-ana-phone.png), [game page with desktop downloads](screenshots/T-46/04-game-page-desktop-downloads-anadesk-desktop.png), [the party after the restore](screenshots/T-46/06-after-restore-ben-desktop.png), [a Roblox plan picked in realize](screenshots/T-46/04b-roblox-plan-ben-desktop.png), [a Roblox game in the gallery](screenshots/T-46/04c-gallery-roblox-anadesk-desktop.png), [a remix that kept Roblox](screenshots/T-46/04d-remix-keeps-roblox-cleo-desktop.png).
 
 ### Notes for the next worker
 
-- When T-38 lands: in `m5-group.test.ts` (or a browser step) let two friends
-  pick Roblox in realize, then check the gallery's engine label and that a
-  remix keeps `engine: "roblox"`.
-- T-44 (PR 137): the preflight step runs `deploy/ops preflight --base <server>
-  --json` as soon as `deploy/ops` is on main (no FAIL; every SKIP names a
-  missing key or Mike-only setting). Checked locally with PR 137's files:
-  8 pass, 3 skip (R2 keys, ADMIN_ACCOUNT_IDS, ANTHROPIC_API_KEY). The e2e
-  server runs with backups on (preflight fails `BACKUP_EVERY_MINUTES=0`).
+- The Roblox party steps stop at the plan, before it is locked in: the `m5-e2e` job has no
+  Roblox tools, and the Roblox build, gates and `.rbxl` are checked in the
+  `roblox` job (`m5-group.test.ts`, T-38's `roblox-flow.test.ts`).
+- The e2e server runs with backups on (preflight fails
+  `BACKUP_EVERY_MINUTES=0`).
 - Seen here before T-37 (PR 101) merged: on a host with user namespaces the
   worker jail did not show `tools/roblox` or the Roblox tools ("check.sh: No
   such file or directory"); PR 101's read-only binds fix it, and this test
@@ -2713,6 +2712,10 @@ Screenshots: [lobby on a phone](screenshots/T-46/02-lobby-ana-phone.png), [game 
 - The spec's `get()` retries a fetch once: `spawnSync` steps block the
   runner's event loop, so a kept-alive socket the server closed meanwhile
   fails on reuse ("other side closed").
+- Review note (not done): `kitHashes()` walks `games/_kits`, `games/_roblox`,
+  `games/_shared` and `vendor` on disk, not `git ls-files`, so build output
+  left in a kit folder would also count as known. Low risk (the image ships
+  only tracked files); worth tightening if a kit ever writes into its folder.
 
 <!-- docs/progress/T-47.md -->
 

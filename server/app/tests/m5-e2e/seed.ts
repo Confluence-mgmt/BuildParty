@@ -5,9 +5,12 @@
  * its party build. The build is a small stand-in page: the gallery serves
  * it; the desktop downloads are real Godot exports of the tagged commit
  * (server/app/src/desktop.ts), which is what this e2e checks.
- * Writes { partyId, hostToken, slug } to $M5_SEED.
+ * The Roblox group's game too: a second party of Ana's with "Sky Steps", made
+ * from the Roblox obby kit (plan engine roblox, kit obby), one version
+ * (bp-v1), for the gallery's engine label and a remix that keeps Roblox.
+ * Writes { partyId, hostToken, slug, roblox: { partyId, hostToken, slug } } to $M5_SEED.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "../../src/config.ts";
@@ -24,6 +27,8 @@ const SLUG = "rooftop-relay";
 const store = new Store(config.databasePath);
 const made = Party.create(store, { hostName: "Ana" }, config.snapshotEvery);
 if ("error" in made) throw new Error(made.error.message);
+const madeRoblox = Party.create(store, { hostName: "Ana" }, config.snapshotEvery);
+if ("error" in madeRoblox) throw new Error(madeRoblox.error.message);
 store.close();
 
 const games = new GameStore({ root: config.gamesDir, objects: objectStoreFromEnv({}, join(dirname(config.databasePath), "objects")) });
@@ -66,6 +71,54 @@ writeFileSync(
 <body><p id="who">Rooftop Relay is running</p></body></html>`,
 );
 
+// The Roblox group's game: the obby kit's Rojo project, as T-38's realize leaves it.
+const ROBLOX_SLUG = "sky-steps";
+// A Rojo project, not a Godot one: copied into the workspace and adopted (as T-38's realize leaves it).
+const rws = join(config.gamesDir, ROBLOX_SLUG);
+cpSync(join(REPO, "games/_roblox/obby"), rws, { recursive: true });
+games.adopt(ROBLOX_SLUG, rws, { credits: ["Ana", "Ben"] });
+games.addParty(ROBLOX_SLUG, madeRoblox.party.id);
+const putR = (f: string, body: string) => {
+  mkdirSync(dirname(join(rws, f)), { recursive: true });
+  writeFileSync(join(rws, f), body);
+};
+putR(
+  ".buildparty/GameSoul.md",
+  "# Sky Steps\n\n**Pitch:** Hop up a staircase of floating sky islands and beat your best time to the top.\n\n**Core loop (30s):** jump, land on the next island, touch the checkpoint\n\n## Build\n\n- **Engine:** roblox\n- **Genre:** Platformer\n- **Kit:** `obby`\n- **Players:** 1 to 8\n",
+);
+putR(
+  ".buildparty/plan.json",
+  JSON.stringify({
+    version: 1,
+    revision: 1,
+    engine: "roblox",
+    kit: { slug: "obby" },
+    lanes: [
+      { id: "gameplay", name: "Gameplay", focus: "checkpoints and the timer", ownerId: madeRoblox.hostMemberId },
+      { id: "world", name: "World", focus: "the sky islands", ownerId: "director" },
+    ],
+    tasks: [
+      { id: "t1", laneId: "gameplay", title: "Checkpoints count in order", acceptance: ["test: Checkpoints.spec.luau"] },
+      { id: "t2", laneId: "world", title: "Twelve sky islands", acceptance: ["test: BPIds.spec.luau"] },
+    ],
+  }),
+);
+games.commit(ROBLOX_SLUG, "Sky islands and checkpoints");
+games.tag(ROBLOX_SLUG, "bp-v1");
+// Its party build for that version: for Roblox, T-38's download page (a stand-in here; the real .rbxl is the `roblox` job's).
+mkdirSync(join(config.playDir, `${ROBLOX_SLUG}--v1`), { recursive: true });
+writeFileSync(
+  join(config.playDir, `${ROBLOX_SLUG}--v1`, "index.html"),
+  `<!doctype html><html><head><meta charset="utf-8"><title>Sky Steps</title></head>
+<body><h1>Sky Steps</h1><p>A Roblox game: download the .rbxl and open it in Roblox Studio.</p></body></html>`,
+);
+
 mkdirSync(dirname(out), { recursive: true });
-writeFileSync(out, JSON.stringify({ partyId: made.party.id, hostToken: made.hostToken, slug: SLUG }));
-console.log(`[m5-seed] party ${made.party.id} with game ${SLUG} bp-v1`);
+writeFileSync(
+  out,
+  JSON.stringify({
+    partyId: made.party.id, hostToken: made.hostToken, slug: SLUG,
+    roblox: { partyId: madeRoblox.party.id, hostToken: madeRoblox.hostToken, slug: ROBLOX_SLUG },
+  }),
+);
+console.log(`[m5-seed] party ${made.party.id} with game ${SLUG} bp-v1; party ${madeRoblox.party.id} with Roblox game ${ROBLOX_SLUG} bp-v1`);
