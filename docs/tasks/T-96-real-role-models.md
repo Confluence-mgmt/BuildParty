@@ -41,6 +41,46 @@ test patch floor after a restart), and one (call-out checks beyond the ask)
 has a held prompt fix. The flag and the fixes merge; reaching the bar
 on the platformer moves to the next task.
 
+
+## What to run when credit arrives (Dec 20, paid runs stopped at ~$277)
+
+Paid runs stop until Mike adds credit. Ranked by the number each one moves.
+Costs are from the measured runs: a strict party run costs $1.8 to $3.3
+($2.5 on average, about $0.36 of it role models); killed workers are not
+metered, so add about 10%.
+
+1. **Clean strict series of 10 on the latest code** (about $25-30, 4-5 hours
+   of runner time). Mixed: 5 arena + 5 platformer, 10 fresh scenarios added
+   to `party-runs-strict.json` first (none of the 10 used in T-96 or T-98),
+   so the fixes are not tuned to them. No fixes mid-series, unless one cause
+   fails 2 runs (Mike's rule). **Moves:** the headline strict pass rate on
+   the code we ship. Today it is 9 of 18 clean (50%) overall, or 3 of 3
+   (platformer only) since T-98 (re-runs of 3 earlier failures). Bar: 7 of
+   10. The question it answers is whether T-98's friends-first change and
+   the merge-on-top change hold on scenarios they were not fixed on.
+2. **T-53 specialist roles, live A/B** (about $10-15; steps in
+   [roles](../features/roles.md#ab-the-follow-up-that-decides-which-profiles-stay)).
+   6 role-shaped eval tasks with hidden verifiers (asset, level, audio,
+   network; platformer and arena), run twice through worker-eval: generic,
+   then `BP_ROLES=1`. It needs a `roles` input on the worker-eval workflow
+   (a protected path, so the task file must list it). **Moves:** worker
+   pass@1 on role tasks, generic against profile, at about the same cost.
+   Keep a profile only if it wins; T-53 is done only when the losers are
+   deleted.
+3. **3D open-world party runs** (about $8-10 for 3 runs, plus the runner: an
+   8-core GitHub larger runner, billed per minute; prices in
+   [ci](../features/ci.md#runner-cost-options-needs-mike), listed in
+   docs/launch.md "Needs Mike"). On the 4-core runner open-world passed 0 of
+   3, all lost to runner CPU (three software-rendered 3D clients plus the
+   studio), not to the product (T-94 series 3). **Moves:** open-world from
+   "unmeasured" to a real x of 3, and the open-world share of the next
+   10-run series. Run 3 first; add open-world to the mixed series only if
+   they pass.
+
+Not paid, can run any time: `make gates-replay-set` (gate precision and
+recall on the 64-attempt set), the dry party-run regression
+(`BP_STRICT_RECORD=1`, all strict scenarios), and the unit suites.
+
 ## Out of scope
 
 Open-world runs (runner capacity), flaky gamehost/worlds tests (next task).
