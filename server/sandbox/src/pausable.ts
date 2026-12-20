@@ -3,38 +3,46 @@
  *
  * The party pauses a plan task's worker (SIGSTOP on its whole process tree,
  * server/app/src/friend-first.ts) while a friend's change runs. A plain
- * setTimeout keeps counting wall time through the pause, so on SIGCONT every
- * overdue tool-run or check timeout would fire at once and kill a run that
- * had barely used its time. A heartbeat notices the gaps (a tick that comes
- * far later than scheduled means the process was stopped); a timer that fires
- * late re-arms itself for the stopped time it saw.
+ * setTimeout keeps counting through the pause, so on SIGCONT every overdue
+ * tool-run or check timeout would fire at once and kill a run that had
+ * barely used its time.
+ *
+ * Only on when BP_PAUSABLE=1 (the party sets it for its worker children);
+ * everywhere else this is a plain setTimeout. A stop is known for sure by
+ * the SIGCONT that ends it (a busy event loop is not a stop): the SIGCONT
+ * handler adds the time since the last heartbeat (minus one beat, so a stop
+ * is under-counted by at most BEAT_MS, never over-counted). Each timer keeps
+ * a deadline in running time and, when it fires, re-arms for what is left.
  */
+import { performance } from "node:perf_hooks";
 
 const BEAT_MS = 500;
-/** A gap longer than this between heartbeats counts as stopped time (a busy event loop alone stays well under it). */
-const GAP_MS = 2_000;
 
 let stoppedMs = 0;
-let lastBeat = Date.now();
-let beat: NodeJS.Timeout | undefined;
+let lastBeat = performance.now();
+let started = false;
 
-/** Folds the gap since the last heartbeat into the stopped total. Safe to call any time. */
-function sync(now = Date.now()): void {
-  const gap = now - lastBeat;
-  if (gap > GAP_MS) stoppedMs += gap - BEAT_MS;
-  lastBeat = now;
+function start(): void {
+  if (started) return;
+  started = true;
+  lastBeat = performance.now();
+  // The beat stamps in the check phase (setImmediate), after the poll phase where a pending SIGCONT is handled,
+  // so the first beat after a resume can't hide the stop from the handler.
+  setInterval(() => setImmediate(() => (lastBeat = performance.now())), BEAT_MS).unref();
+  process.on("SIGCONT", () => {
+    const now = performance.now();
+    stoppedMs += Math.max(0, now - lastBeat - BEAT_MS);
+    lastBeat = now;
+  });
 }
 
-function ensureBeat(): void {
-  if (beat) return;
-  lastBeat = Date.now();
-  beat = setInterval(() => sync(), BEAT_MS);
-  beat.unref();
+/** Whether timers here skip stopped time (BP_PAUSABLE=1). */
+export function pausableOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.BP_PAUSABLE === "1";
 }
 
-/** Milliseconds this process has spent stopped (as seen by the heartbeat) so far. */
+/** Milliseconds this process has spent stopped so far (0 when off). */
 export function stoppedSoFar(): number {
-  sync();
   return stoppedMs;
 }
 
@@ -43,22 +51,33 @@ export interface PausableTimer {
 }
 
 /**
- * Like setTimeout(fn, ms), but time the process spent stopped does not count.
- * `unref` as for a Node timer.
+ * Like setTimeout(fn, ms), but with BP_PAUSABLE=1 time the process spent
+ * stopped does not count. `unref` as for a Node timer.
  */
 export function pausableTimeout(fn: () => void, ms: number, o: { unref?: boolean } = {}): PausableTimer {
-  ensureBeat();
   let t: NodeJS.Timeout | undefined;
   let cleared = false;
-  let owed = stoppedSoFar();
+  if (!pausableOn()) {
+    t = setTimeout(fn, ms);
+    if (o.unref) t.unref();
+    return { clear: () => clearTimeout(t) };
+  }
+  start();
+  const t0 = performance.now();
+  const base = stoppedMs;
   const arm = (wait: number) => {
-    t = setTimeout(() => {
-      const now = stoppedSoFar();
-      const extra = now - owed;
-      owed = now;
-      if (extra > 0 && !cleared) return arm(extra);
-      if (!cleared) fn();
-    }, wait);
+    t = setTimeout(
+      () =>
+        // After the poll phase, so a SIGCONT that just woke the process is already counted.
+        setImmediate(() => {
+          if (cleared) return;
+          const ran = performance.now() - t0 - (stoppedMs - base);
+          const left = ms - ran;
+          if (left > 1) arm(left);
+          else fn();
+        }),
+      wait,
+    );
     if (o.unref) t.unref();
   };
   arm(ms);

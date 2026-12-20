@@ -52,9 +52,12 @@ The real path, per task:
    it, sandboxed tool runs included, read from `/proc`); they resume
    (SIGCONT) once no friend's change runs. The outer wall clock stops while
    paused, and so do the tool-run and check timeouts inside the worker
-   (`server/sandbox/src/pausable.ts`: a heartbeat sees the stopped time and
-   a late timer re-arms for it; used by `server/harness/src/sandbox.ts` and
-   `server/sandbox/src/run.ts`). A plan worker waits at most 10 minutes in
+   (`server/sandbox/src/pausable.ts`, on only with `BP_PAUSABLE=1`, which
+   the party sets for its worker children: the SIGCONT that ends a stop
+   adds the stopped time, so a busy event loop never counts; each timer
+   keeps a deadline in running time; used by `server/harness/src/sandbox.ts`
+   and `server/sandbox/src/run.ts`; a stop is under-counted by at most half
+   a second). A plan worker waits at most 10 minutes in
    all (`MAX_PAUSE_MS`), then runs beside friends' changes. One queue per
    party (`friendsFirstFor`), shared by every runner of the party, kept for
    the process's life; a worker leaves it on exit (its pid may be reused

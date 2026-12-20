@@ -170,7 +170,9 @@ export function isFriendTask(taskId: string): boolean {
  */
 export function runChild(cmd: string, args: string[], o: { cwd: string; env: NodeJS.ProcessEnv; input: string; wallMs: number; log?: (line: string) => void; priority?: { q: FriendsFirst; friend: boolean } }): Promise<HarnessOutcome> {
   return new Promise((res) => {
-    const p = spawn(cmd, args, { cwd: o.cwd, env: o.env, stdio: ["pipe", "pipe", "pipe"], detached: true });
+    // T-98: a worker the party may pause keeps its tool-run and check timeouts in running time (server/sandbox/src/pausable.ts).
+    const env = o.priority ? { ...o.env, BP_PAUSABLE: "1" } : o.env;
+    const p = spawn(cmd, args, { cwd: o.cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: true });
     let stdout = "";
     let stderr = "";
     let timedOut = false;
