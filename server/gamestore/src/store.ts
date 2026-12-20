@@ -603,6 +603,58 @@ export class GameStore {
     return r.stdout;
   }
 
+  /**
+   * T-97: one version's files for many reads (publish checks scan every file).
+   * `read` and `files` each cost two git processes; a snapshot resolves the
+   * commit once, lists the tree once and reads every blob up to `batchMax`
+   * bytes in one `git cat-file --batch`, so a scan of a few hundred files is
+   * three processes instead of several hundred (58 s of a blocked event loop
+   * on a busy 4-core runner, measured). Bigger blobs are read one by one, on
+   * demand. `read` returns undefined for a path the version does not have.
+   */
+  snapshot(id: string, version: string = MAIN, o: { batchMax?: number } = {}): { commit: string; files: string[]; read: (path: string) => Buffer | undefined } {
+    const commit = this.resolve(id, version);
+    const gitDir = this.repoDir(id);
+    const batchMax = o.batchMax ?? 2 * 1024 * 1024;
+    const blobs = new Map<string, { oid: string; size: number }>();
+    const tree = gitRaw(["ls-tree", "-r", "-l", "-z", commit], { gitDir }).stdout.toString("utf8");
+    for (const entry of tree.split("\0")) {
+      const tab = entry.indexOf("\t");
+      if (tab < 0) continue;
+      const [, type, oid, size] = entry.slice(0, tab).split(/\s+/);
+      if (type === "blob" && oid) blobs.set(entry.slice(tab + 1), { oid, size: Number(size) });
+    }
+    let cache: Map<string, Buffer> | undefined;
+    const load = (): Map<string, Buffer> => {
+      const m = new Map<string, Buffer>();
+      const oids = [...new Set([...blobs.values()].filter((b) => b.size <= batchMax).map((b) => b.oid))];
+      if (!oids.length) return m;
+      const out = gitRaw(["cat-file", "--batch"], { gitDir, input: oids.join("\n") + "\n" }).stdout;
+      // Each object: "<oid> <type> <size>\n<content>\n"; a missing one: "<oid> missing\n".
+      let at = 0;
+      while (at < out.length) {
+        const nl = out.indexOf(0x0a, at);
+        if (nl < 0) break;
+        const [oid, type, size] = out.subarray(at, nl).toString("utf8").split(" ");
+        if (type === "missing" || size === undefined) {
+          at = nl + 1;
+          continue;
+        }
+        const n = Number(size);
+        m.set(oid!, out.subarray(nl + 1, nl + 1 + n));
+        at = nl + 1 + n + 1;
+      }
+      return m;
+    };
+    const read = (path: string): Buffer | undefined => {
+      const b = blobs.get(path);
+      if (!b) return undefined;
+      if (b.size <= batchMax) return (cache ??= load()).get(b.oid);
+      return gitRaw(["cat-file", "blob", b.oid], { gitDir }).stdout;
+    };
+    return { commit, files: [...blobs.keys()], read };
+  }
+
   /** Every file path at a version. */
   files(id: string, version: string = MAIN): string[] {
     const commit = this.resolve(id, version);

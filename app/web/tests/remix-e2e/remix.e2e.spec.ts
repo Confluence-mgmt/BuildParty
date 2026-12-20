@@ -174,6 +174,9 @@ async function person(browser: Browser, name: string, phone: boolean, passkey = 
   // sandboxed game frame's fetches CORS preflights.
   await ctx.route("**/*", (route) => route.continue({ headers: { ...route.request().headers(), "x-forwarded-for": ADDRESS[name]! } }));
   const page = await ctx.newPage();
+  // T-97: a render error unmounts the whole party page (no error boundary): keep it for the failure message.
+  page.on("pageerror", (e) => log.push(`[${name} page] pageerror: ${e.message}`));
+  page.on("crash", () => log.push(`[${name} page] crashed`));
   const p: Person = { name, phone, ctx, page };
   if (passkey) {
     // A Chrome virtual authenticator: this browser's platform passkey (a fingerprint that always says yes).
@@ -194,7 +197,15 @@ const shot = (p: Person, step: string, page: Page = p.page, fullPage = false) =>
 const SHELL_TAB = { "Buddy chat": "tab-buddy", Board: "tab-stage", Party: "tab-party" } as const;
 
 async function tab(p: Person, name: "Buddy chat" | "Board" | "Party") {
-  if (p.phone) await p.page.getByTestId(SHELL_TAB[name]).click();
+  if (!p.phone) return;
+  // T-97: seen 8 times on CI (never locally, even under load): Gus's phone party page had no tab
+  // bar right after the world step. Say what the page showed instead of a bare timeout.
+  try {
+    await p.page.getByTestId(SHELL_TAB[name]).click();
+  } catch (e) {
+    const shown = await p.page.evaluate(() => ({ url: location.href, w: innerWidth, shell: document.querySelector("[data-testid=party-shell]")?.className ?? "none", text: document.body.innerText.slice(0, 600) })).catch((x: Error) => x.message);
+    throw new Error(`${(e as Error).message}\n${p.name}'s page: ${JSON.stringify(shown)}\n${log.filter((l) => /\] (pageerror|crashed)/.test(l)).slice(-10).join("\n")}\n${log.slice(-15).join("\n")}`);
+  }
 }
 
 /** "Save my stuff": one passkey makes the account and claims every seat this browser holds. Back to `back` after. */

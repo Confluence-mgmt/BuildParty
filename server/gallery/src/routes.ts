@@ -426,15 +426,13 @@ export function createGallery(d: GalleryDeps): Gallery {
   const isPng = (b: Buffer | undefined): b is Buffer => !!b && b.length > 8 && b.length <= MAX_COVER && b.subarray(0, 8).equals(PNG);
 
   /** The newest screenshot (T-24 thumbnails), else the newest style frame at that version. */
-  function latestScreenshot(id: string, version: string): Buffer | undefined {
+  function latestScreenshot(id: string, version: string, snap?: { files: string[]; read: (path: string) => Buffer | undefined }): Buffer | undefined {
     const shot = d.screenshot?.(id, partiesOf(id));
     if (isPng(shot)) return shot;
-    const frames = d.games
-      .files(id, version)
-      .filter((f) => /^\.buildparty\/style-frames\/[A-Za-z0-9._-]+\.png$/.test(f))
-      .sort();
+    const files = snap?.files ?? d.games.files(id, version);
+    const frames = files.filter((f) => /^\.buildparty\/style-frames\/[A-Za-z0-9._-]+\.png$/.test(f)).sort();
     for (const f of frames.reverse()) {
-      const b = d.games.read(id, f, version);
+      const b = snap ? snap.read(f) : d.games.read(id, f, version);
       if (isPng(b)) return b;
     }
     return undefined;
@@ -654,8 +652,11 @@ export function createGallery(d: GalleryDeps): Gallery {
     if (!(await hasBuild(slug, b.version))) {
       return void res.status(409).json({ error: `version ${b.version} has no web build yet; play-test it first so it gets one` });
     }
-    const files = d.games.files(slug, b.version);
-    const read = readAt(slug, b.version);
+    // T-97: one snapshot for every read below (the key scan, licences, the checks): three git
+    // processes, not two per file, so a busy server answers in seconds, not a minute.
+    const snap = d.games.snapshot(slug, b.version);
+    const files = snap.files;
+    const read = snap.read;
     // Anyone can download a public game's project: a key or private key in its files stops the publish.
     const keyIssues = [];
     for (const f of files.filter(isExported)) {
@@ -680,7 +681,7 @@ export function createGallery(d: GalleryDeps): Gallery {
       }
       if (!isPng(cover)) return void res.status(502).json({ error: "the cover could not be made" });
     } else if (b.cover === "screenshot" || !old?.cover) {
-      cover = latestScreenshot(slug, b.version);
+      cover = latestScreenshot(slug, b.version, snap);
     }
 
     const verdict = await checks.run({

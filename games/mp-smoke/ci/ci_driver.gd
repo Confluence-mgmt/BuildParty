@@ -179,10 +179,16 @@ func _on_failed(reason: String) -> void:
 	_quit(0 if _expect_reject else 5)
 
 
+## T-97: through a .tmp file and a rename (as the kits' driver does), so a test
+## that reads state.json every few ms never sees half a file. Hold mode
+## rewrites it every 0.25 s, and a half-written read failed the gamehost
+## reconnect and worlds identity tests on busy runners.
 func _write(data: Dictionary) -> void:
-	var f := FileAccess.open(_out.path_join("state.json"), FileAccess.WRITE)
+	var path := _out.path_join("state.json")
+	var f := FileAccess.open(path + ".tmp", FileAccess.WRITE)
 	f.store_string(JSON.stringify(data, "  "))
 	f.close()
+	DirAccess.rename_absolute(path + ".tmp", path)
 
 
 func _quit(code: int) -> void:
