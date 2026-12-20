@@ -365,9 +365,10 @@ const CORE_LOOP = /core loop/i;
  */
 export function withCoreLoop(d: SplitDraft, flowPlan: BuildPlan): SplitDraft {
   const loop = flowPlan.tasks?.find((t) => CORE_LOOP.test(t.title));
-  if (!loop || d.tasks.length < 1 || d.tasks.slice(1, 3).some((t) => CORE_LOOP.test(t.title))) return d;
+  // Over the limit stays over (fromDraft rejects it); a core loop anywhere in the first three counts.
+  if (!loop || d.tasks.length < 1 || d.tasks.length > LIMITS.maxTasks || d.tasks.slice(0, 3).some((t) => CORE_LOOP.test(t.title))) return d;
   const lane = d.tasks[1]?.laneId ?? d.tasks[0]!.laneId;
-  const moved = d.tasks.slice(1, d.tasks.length >= LIMITS.maxTasks ? LIMITS.maxTasks - 1 : undefined).map((t) => ({ ...t, dependsOn: t.dependsOn.map((n) => (n >= 2 ? n + 1 : n)) }));
+  const moved = d.tasks.slice(1, d.tasks.length === LIMITS.maxTasks ? LIMITS.maxTasks - 1 : undefined).map((t) => ({ ...t, dependsOn: t.dependsOn.map((n) => (n >= 2 ? n + 1 : n)) }));
   const core = { laneId: lane, title: loop.title, task: loop.task, acceptance: [...loop.acceptance], dependsOn: [1], mechanic: loop.mechanic ?? true };
   return { ...d, tasks: [d.tasks[0]!, core, ...moved] };
 }

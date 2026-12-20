@@ -9,4 +9,5 @@ test("the starter plan's Core loop task is a level task; requests and other plan
   assert.equal(levelTask("Make the kit yours: Read KIT.md"), false);
   assert.equal(levelTask("Change ground color to grass green. A player called out the game"), false);
   assert.equal(levelTask("Add a core loop counter to the HUD"), false);
+  assert.equal(levelTask("Core loop polish: smoother camera"), false, "only the starter plan's own title");
 });

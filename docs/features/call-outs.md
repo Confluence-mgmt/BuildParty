@@ -14,6 +14,11 @@ live.
 - Router `server/agents/callout/src/` (`router.ts`: object to scene file to
   lane by Board path claims, then history, else the Director; `model.ts`:
   Sonnet vision drafts title and acceptance; `shots.ts`: checks the image).
+  The model writes 1 to 3 checks of the asked change. `focusChecks` (T-96)
+  drops regression-style checks ("still", "no other", "unchanged", "as
+  before", "doesn't change", "keeps its") while at least one other check
+  remains: in a live run the reviewer refused a correct speed change over
+  them. Limit: any check with those words goes, even one the friend asked for.
 - Route `POST /parties/:id/callouts` (`server/app/src/callouts.ts`),
   screenshots members only with quotas (`server/app/src/shots.ts`).
 - Web: "Play here" overlay, call-out sheet, Call-outs panel.

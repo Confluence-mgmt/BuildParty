@@ -109,6 +109,13 @@ export function reserveSlug(title: string, gamesRoot: string): string {
   throw new Error(`no free game folder for ${title}`);
 }
 
+/** T-96 review: one text per friend (a friend with two cards still has one say in the genre count). */
+function perFriend(cards: Card[]): string[] {
+  const by = new Map<string, string[]>();
+  for (const c of cards) by.set(c.authorId, [...(by.get(c.authorId) ?? []), `${c.title}. ${c.oneLine}`]);
+  return [...by.values()].map((t) => t.join(" "));
+}
+
 function genreFor(texts: string[], vibeId?: string, friends: string[] = []): Genre {
   // T-96 (strict run 5): when most of the friends' own cards name one genre, it wins over the merged
   // card's wording (live models turned three platformer pitches into "a candy factory puzzle").
@@ -218,7 +225,7 @@ export function flowStateFor(input: SoulInput, slug: string): FlowState {
   if (ip) pitch = ip.take;
 
   // T-30: a remix keeps the original's genre (its folder already holds the original's code and kit).
-  const genre = input.remix?.genre ? genreFor([input.remix.genre, winnerText, ...parentTexts], vibeId) : genreFor([winnerText, ...parentTexts], vibeId, input.friends?.length ? input.friends.map((c) => `${c.title}. ${c.oneLine}`) : parentTexts);
+  const genre = input.remix?.genre ? genreFor([input.remix.genre, winnerText, ...parentTexts], vibeId) : genreFor([winnerText, ...parentTexts], vibeId, perFriend(input.friends?.length ? input.friends : addOns));
   // The kit must be one we have (KITS); kitFor falls back to the default genre's kit.
   // A party gets the genre's shared-world kit first (T-19): that kit plays online
   // from the first build, so online play is not parked.

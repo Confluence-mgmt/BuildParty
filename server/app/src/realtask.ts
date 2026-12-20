@@ -58,7 +58,7 @@ export function contractsOn(env: NodeJS.ProcessEnv = process.env): boolean {
  * attempt (clean runs 5, 7, 9), and the T-95 set had no such task: it keeps today's gates.
  */
 export function levelTask(task: string): boolean {
-  return /^Core loop\b/i.test(task.trim());
+  return /^Core loop:/i.test(task.trim());
 }
 
 /** The real roles and gates (T-34: the engine adapter supplies checks and playtester). */

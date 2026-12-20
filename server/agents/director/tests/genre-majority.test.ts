@@ -49,4 +49,18 @@ describe("genre: the friends' own pitches outvote the merged card", () => {
     }, "pond");
     assert.equal(st.answers.genre, "platformer");
   });
+
+  it("a friend with two platformer cards still counts once: no majority, the winner decides", () => {
+    const st = flowStateFor({
+      winner: card("w", "Crate Lab", "A puzzle where we push crates onto plates"),
+      addOns: [],
+      friends: [
+        ({ id: "a1", kind: "pitch", title: "Jumpy", oneLine: "A platformer with jumps", authorId: "a", votes: [] }) as never,
+        ({ id: "a2", kind: "pitch", title: "Jumpier", oneLine: "A platformer with double jumps", authorId: "a", votes: [] }) as never,
+        card("b", "Crates", "Push crates onto plates"),
+      ],
+      gamesRoot,
+    }, "crate2");
+    assert.equal(st.answers.genre, "puzzle");
+  });
 });

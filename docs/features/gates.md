@@ -208,6 +208,19 @@ the first worker, on the unchanged game, from the player's words
 and passed to every attempt's gates. A writer failure means no contract,
 so today's gates.
 
+T-96 changes (from live-model party runs, not re-measured on the replay
+set; see decision 0095):
+
+- The starter plan's **Core loop** task writes no contract (`levelTask` in
+  `server/app/src/realtask.ts`, harness option `noContract`). It builds the
+  level, and three blind contracts for it fixed positions the worker had
+  yet to choose and refused every attempt. Its playtest and reviewer gates
+  stay.
+- Writer prompt (`server/harness/agents/contract-writer/AGENT.md`): an ask
+  without a number gets a lower bound of at least 1.3x the base and an upper
+  bound no tighter than 3x; speeds are read as a mean over a window, not one
+  frame's maximum; never check positions of level content the task builds.
+
 Demo probes added for contracts (`server/gates/src/demo.ts`, replayed by
 `games/_shared/demo/demo.gd`): `text` (first shown Label, RichTextLabel or
 Label3D matching `pattern`; capture group 1 read as a number when it is

@@ -190,6 +190,11 @@ describe("plan lint: task size (RS-5)", () => {
     assert.equal(full.tasks.length, LIMITS.maxTasks);
     assert.equal(full.tasks[1].title, "Core loop");
     assert.equal(full.tasks.at(-1)!.title, `Task ${LIMITS.maxTasks - 1}`);
+    // Review (T-96): a draft over the limit is still refused, not trimmed into a valid plan.
+    assert.equal(fromDraft(input, { lanes, tasks: Array.from({ length: LIMITS.maxTasks + 1 }, (_, i) => t(`Task ${i + 1}`, i ? [1] : [])) }, 1), null);
+    // A core loop as the model's task 1 counts: no second one.
+    const first = fromDraft(input, { lanes, tasks: [t("Core loop: run and stomp", []), t("Spikes", [1]), t("Coins", [1])] }, 1)!;
+    assert.deepEqual(first.tasks.map((x) => x.title), ["Core loop: run and stomp", "Spikes", "Coins"]);
   });
 
   it("the Producer prompt carries numeric size examples and the evidence types", () => {

@@ -1062,7 +1062,7 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
       }
     });
 
-    const ask = async (r: PartyRun["requests"][number]): Promise<{ r: PartyRun["requests"][number]; at: number }> => {
+    const ask = async (r: PartyRun["requests"][number]): Promise<{ r: PartyRun["requests"][number]; at: number; base0?: string }> => {
       const p = by[r.who];
       await tab(p, "Buddy chat");
       const before = await chatLog(p).getByTestId("chat-msg").count();
@@ -1083,10 +1083,11 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
         result.fallbacks = ((result.fallbacks as number | undefined) ?? 0) + 1;
         if (STRICT && MODELS === "live") strict(false, `${p.name}'s buddy used the built-in wording, not the call-out model: ${askBack}`);
       }
-      return { r, at: await say(p, "yes") };
+      const base0 = serverProbe()?.version.base;
+      return { r, at: await say(p, "yes"), base0 };
     };
     /** Waits for the asked change's worker, then for its patch in every world. */
-    const land = async ({ r, at }: { r: PartyRun["requests"][number]; at: number }, patchesAtLeast: () => number): Promise<RequestResult> => {
+    const land = async ({ r, at, base0 }: { r: PartyRun["requests"][number]; at: number; base0?: string }, patchesAtLeast: () => number): Promise<RequestResult> => {
       const out: RequestResult = { who: r.who, text: r.text, kind: r.kind };
       result.requests.push(out);
       // T-96: up to the worker's own 12-min wall plus a minute, so a slow change ends with its real outcome
@@ -1102,7 +1103,7 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
       const refusal = log.map((l) => merged.exec(l)).find((m) => m?.[1]);
       if (refusal) throw new Error(`"${r.text}" passed its gates but the merge queue refused it: ${refusal[1]!.slice(0, 300)}`);
       // T-96: a change that took the restart path puts the world on a new base with no patches: the same base as the server proves it is in.
-      const restarted = serverProbe()?.version.base !== startBase;
+      const restarted = serverProbe()?.version.base !== (base0 ?? startBase); // the base when this request was asked
       const atMerge = restarted ? (serverProbe()?.version.patches ?? []).length : Math.max(patchesAtLeast(), (serverProbe()?.version.patches ?? []).length);
       const seen = await everyone(players, `"${r.text}" live in every world`, (v) => samePatches(v, atMerge), LIVE ? 5 * 60_000 : 120_000);
       out.liveMs = Math.max(...Object.values(seen)) - at;

@@ -83,6 +83,16 @@ what a planner's contract buys.
   Next step there: a `kind` (changed / kept) on each check, with code
   refusing a contract whose kept checks fail on the unchanged game.
 
+## T-96 changes (not re-measured)
+
+Live-model party runs (docs/progress/T-96.md) changed two things the
+held-out score above did not measure: the writer prompt (3x upper bound for
+an ask without a number, speeds as a window mean, no positions of new level
+content) and the starter plan's Core loop task, which writes no contract.
+The looser upper bound can lower recall on "too much" wrong changes.
+Follow-up: re-run `make gates-replay-set` on the new prompt and add
+level-building tasks to the set (it has none).
+
 ## Rejected
 
 - **Tuning the reviewer prompt** to accept more: the reviewers' false
