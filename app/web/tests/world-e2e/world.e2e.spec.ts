@@ -1099,7 +1099,14 @@ test(`T-94 party run ${RUN_N || "(none)"}: idea to a live game, then the friends
       // The merge queue says "merged mN: <task> (live in ...)" once the patch is live on the server; the rest
       // of the plan may land live patches meanwhile, so every friend must then catch up to at least that many.
       const merged = new RegExp(`\\] (?:merged m\\d+: ${h.taskId}\\b|${h.taskId}: rejected \\((.*))`);
-      await expect.poll(() => log.some((l) => merged.test(l)), { timeout: 5 * 60_000, intervals: [1000] }).toBe(true);
+      // T-96: a change that clashes with a plan task merged meanwhile goes back to its worker ("rework ... redo the
+      // change on mN"), which is a whole new worker run: wait for it like the first one (platformer check run 3 gave
+      // up at 5 min while the redo was still going).
+      const rework = new RegExp(`\\] ${h.taskId}: rework \\(`);
+      for (const t0 = Date.now(); !log.some((l) => merged.test(l)); await new Promise((res) => setTimeout(res, 1000))) {
+        const limit = LIVE && log.some((l) => rework.test(l)) ? 14 * 60_000 : 5 * 60_000;
+        if (Date.now() - t0 > limit) throw new Error(`"${r.text}" passed its gates but never merged in ${limit / 60_000} min`);
+      }
       const refusal = log.map((l) => merged.exec(l)).find((m) => m?.[1]);
       if (refusal) throw new Error(`"${r.text}" passed its gates but the merge queue refused it: ${refusal[1]!.slice(0, 300)}`);
       // T-96: a change that took the restart path puts the world on a new base with no patches: the same base as the server proves it is in.
